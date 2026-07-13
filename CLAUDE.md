@@ -28,6 +28,17 @@ proof discharges them — speed is earned by proof, never by weakening a check.
 
 ## Standing rules (owner-ratified; do not relitigate)
 
+- English-only repository: every new or modified repository artifact must be
+  written in English. This includes source identifiers that use natural-language
+  words, comments, diagnostics, string literals intended for readers, test names,
+  fixtures, documentation, reports, plans, prompts, project-authored datasets,
+  and file or directory names. Do not add translations or language-suffixed
+  variants. Programming-language tokens, formal mathematical notation, numeric
+  data, and external proper names are allowed, but all surrounding prose must be
+  English. Before finishing a change, scan changed contents and filenames for
+  non-English prose.
+- `CLAUDE.md` and `AGENTS.md` are repository-level agent instructions and must
+  remain byte-identical. Update both in the same change.
 - Durability: commit + one `decision-gates.md` line per completed step.
   Sessions get rewound; git log + gates tail are how work resumes.
 - Fact channels (anything that lets the optimizer assume more) get hostile
