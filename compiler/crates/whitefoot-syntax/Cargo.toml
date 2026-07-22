@@ -11,6 +11,7 @@ publish = false
 whitefoot-contract = { path = "../whitefoot-contract" }
 whitefoot-language-data = { path = "../whitefoot-language-data" }
 whitefoot-lexer = { path = "../whitefoot-lexer" }
+whitefoot-syntax-data = { path = "../whitefoot-syntax-data" }
 
 [lib]
 doctest = false
