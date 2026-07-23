@@ -1,14 +1,9 @@
 use std::collections::HashMap;
 
 use crate::syntax::NodeId;
-use crate::{
-    DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
-    UnsupportedSemanticFeature,
-};
+use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
-use super::super::super::super::model::{
-    CheckedExpression, CheckedMode, CheckedNumericType, CheckedType,
-};
+use super::super::super::super::model::{CheckedExpression, CheckedMode, CheckedType};
 use super::super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PreludeType, TypedExpression,
 };
@@ -35,47 +30,11 @@ impl<'unit, 'classified, 'lexed, 'source> Checker<'unit, 'classified, 'lexed, 's
                 },
             );
         }
-        let targs = self
-            .tree
-            .first_child_with(node, Production::Targs)?
-            .ok_or_else(|| {
-                self.issue_value(SemanticRule::Fn2, node, SemanticIssueKind::InvalidOperation)
-            })?;
-        let targs = self.tree.children_with(targs, Production::Targ)?;
-        if targs.len() != 2 {
-            return self.issue_node(SemanticRule::Op1, node, SemanticIssueKind::InvalidOperation);
-        }
-        let mut types = Vec::with_capacity(2);
-        for targ in targs {
-            let type_node = self
-                .tree
-                .first_child_with(targ, Production::Type)?
-                .ok_or_else(|| {
-                    self.issue_value(SemanticRule::Op1, node, SemanticIssueKind::InvalidOperation)
-                })?;
-            let ty = match self.parse_type_with(type_node, &function.substitution)? {
-                CheckedType::Integer(ty) => CheckedNumericType::Integer(ty),
-                CheckedType::Float(ty) => CheckedNumericType::Float(ty),
-                CheckedType::GenericInt(_) => {
-                    return self.unsupported(UnsupportedSemanticFeature::Generics, type_node);
-                }
-                _ => {
-                    return self.issue_node(
-                        SemanticRule::Op1,
-                        node,
-                        SemanticIssueKind::InvalidOperation,
-                    );
-                }
-            };
-            types.push(ty);
-        }
-        let [source, destination] = types.as_slice() else {
-            return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
-        };
+        let [source, destination] = self.numeric_type_arguments(node, function)?;
         if source == destination {
             return self.issue_node(SemanticRule::Op6, node, SemanticIssueKind::InvalidOperation);
         }
-        let result = if source.converts_totally_to(*destination) {
+        let result = if source.converts_totally_to(destination) {
             destination.ty()
         } else {
             let error = CheckedType::Nominal(self.prelude_nominal(PreludeType::NarrowError)?);
@@ -94,8 +53,8 @@ impl<'unit, 'classified, 'lexed, 'source> Checker<'unit, 'classified, 'lexed, 's
         }
         Ok(TypedExpression::owned(
             CheckedExpression::NumericConversion {
-                source: *source,
-                destination: *destination,
+                source,
+                destination,
                 value: Box::new(argument.expression),
                 result,
             },
