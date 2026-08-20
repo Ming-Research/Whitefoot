@@ -1,6 +1,6 @@
 # Kernel Specification v0.33
 
-Status: CANDIDATE v0.33 supersedes v0.32 5ea3927aef20d08e1c9c80a50242628f2c469974261b68c696ee2db3934e6bf5
+Status: ACTIVE v0.33
 Prior versions: the immutable `spec/kernel-spec-vN.md` archives and the `ACTIVE-SPEC:` chain in `governance/APPROVALS.md`.
 
 META-5 delta declaration: numbered rules +0/-0 (135 remain); grammar productions +6/-6 (74 remain); unique fixed lowercase grammar atoms net +1; writer operation spellings +13/-4 (the five bare infix exact spellings remain); runtime-trap families +0/-4, leaving only claims; entry forms +0/-1; contract block forms +1/-2; named result bindings become mandatory; system operations +1 and declaration records +7; exception clauses for executable entry requirements, integer/runtime range fallback, and allocation-size traps are removed.
