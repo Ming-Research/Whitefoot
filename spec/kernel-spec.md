@@ -1,6 +1,6 @@
 # Kernel Specification v0.34
 
-Status: CANDIDATE v0.34 supersedes v0.33 fc6b5a109e56b4bcd93d30ef934d3c78eca9bddafd640d30c10649e9ba62d08f
+Status: ACTIVE v0.34
 Prior versions: the immutable `spec/kernel-spec-vN.md` archives and the `ACTIVE-SPEC:` chain in `governance/APPROVALS.md`.
 
 META-5 delta declaration: numbered rules +0/-0 (135 remain); grammar productions +0/-0 (74 remain); unique fixed lowercase grammar atoms +0/-0; writer operation spellings +0/-0; runtime-trap families +0/-0; accepted source is tightened so a claim is legal only as a current-function-local, total observational, checker-unknown, component- and occurrence-necessary proof residual with one structured five-field derivation record; any claim whose component reads a user-call or system-call result, directly or through value, control, holder, or storage flow, becomes a hard source error, as does every redundant, refuted, vacuous, inconsistent, overlapping, malformed, or non-residual claim; every accepted claim remains an executed runtime check and the claim grammar, effect, lowering, trap identity, and failure behavior are unchanged.
