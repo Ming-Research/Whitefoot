@@ -1,6 +1,6 @@
 # Kernel Specification v0.42
 
-Status: CANDIDATE v0.42 supersedes v0.41 899437ecf48691b9bc436c86a56ccc2a47fc4eb9290d546010296db7808c5761
+Status: ACTIVE v0.42
 Prior versions: the immutable `spec/kernel-spec-vN.md` archives and the `ACTIVE-SPEC:` chain in `governance/APPROVALS.md`.
 
 META-5 delta declaration: numbered rules +1/-0 (132 remain); grammar productions +0/-0 (83 remain); unique fixed lowercase grammar atoms +0/-0 (54 remain); compound punctuation tokens +0/-0 (8 remain); token bytes +0/-0; writer operation spellings +0/-0; opaque system nominal spellings +0/-0; runtime-trap families +0/-0 (0 remain); entry forms +0/-0 (1 remains); contract block forms +0/-0; system operations and declaration records +0/-0 (203 remain); exception clauses +0/-0. The added rule is [FORM-8]; no rule id is retired. No production is added or removed: `mode`, `borrow_expr`, `region_stmt`, and the `slice` and `arena` alternatives of `type` each gain one optional REGIONID decision, and no spelling is added.
