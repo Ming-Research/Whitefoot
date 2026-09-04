@@ -1,6 +1,6 @@
 # Kernel Specification v0.43
 
-Status: CANDIDATE v0.43 supersedes v0.42 6b935d2ea7729876fc96533b5559f6f58598e335b4b5cffad86cc4782c0eed26
+Status: ACTIVE v0.43
 Prior versions: the immutable `spec/kernel-spec-vN.md` archives and the `ACTIVE-SPEC:` chain in `governance/APPROVALS.md`.
 
 META-5 delta declaration: numbered rules +0/-0 (132 remain); grammar productions +0/-0 (83 remain); unique fixed lowercase grammar atoms +0/-0 (54 remain); compound punctuation tokens +0/-0 (8 remain); token bytes +0/-0; writer operation spellings +0/-0; opaque system nominal spellings +0/-0; runtime-trap families +0/-0 (0 remain); entry forms +0/-0 (1 remains); contract block forms +0/-0; system operations and declaration records +0/-0 (203 remain); exception clauses +0/-0. No rule id is added or retired; [OWN-3], [OWN-11], [FORM-8], and [ENT-6] are amended. No production is added, removed, or given a new decision: neither amendment adds a spelling and the first deletes one.
