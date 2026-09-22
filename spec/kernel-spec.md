@@ -1,4 +1,4 @@
-# Kernel Specification v0.64
+# Kernel Specification v0.65
 
 Prior versions: the immutable `spec/kernel-spec-vN.md` archives. These bytes are this version's identity; nothing else records it.
 
