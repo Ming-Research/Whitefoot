@@ -1,8 +1,12 @@
-fn page_width(p: &Paged<u64>, k: u64) -> result: u64 pure contract {
+fn ignore(page: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn touch_page(p: &Paged<u64>, k: u64) -> result: unit pure contract {
   requires k < p^.pages.len;
 } {
-  let page = &p^.pages[k];
-  return page^.len;
+  ignore(page: &p^.pages[k]);
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
