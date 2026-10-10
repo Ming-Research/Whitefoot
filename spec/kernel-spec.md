@@ -1,4 +1,4 @@
-# Kernel Specification v0.117
+# Kernel Specification v0.118
 
 Rule IDs are stable; diagnostics cite rule IDs.
 
