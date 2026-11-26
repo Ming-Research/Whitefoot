@@ -413,8 +413,10 @@ join.
   each, more with exclusions, so N1 alone does not bound the worst time.
 - **Joins: the selector alone.** The weakest bound proves nothing more,
   doubles the derivation time, makes the Firn build 34% slower (22.7 s
-  against 17.0 s) and has more records above 8. What it saves, two open
-  items per join on a chain of joins, the N1 ceiling already admits.
+  against 17.0 s) and has more records above 8. What it saves is about two
+  open items per join on a chain of joins that each update one value, as in
+  the probe; at a ceiling of 16 such a chain reaches the ceiling after about
+  eight joins. No workload record is above 4 under the selector join alone.
 
 ## The owner's answers
 
