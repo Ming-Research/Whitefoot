@@ -1902,34 +1902,71 @@ gives a call that carries the attribute the preserved-register mask of the GHC
 convention, which preserves nothing. Both sides are needed: a callee that saves
 nothing under a caller that still counts on RBP surviving would be wrong code.
 The change puts the attribute on every part definition and every call into or
-between parts, including the enclosing function's call of the dispatch
-function, and not on the enclosing definition, which keeps the C convention, so
-RBP is saved once around the whole chain. The [musttail
+between parts, and on the one call that an entry function makes into the chain
+(below); the enclosing function carries none and calls the entry function,
+which keeps RBP, so RBP is saved once around the whole chain. The [musttail
 verifier](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/IR/Verifier.cpp)
 checks conventions, prototypes and ABI attributes of parameters, not agreement
 on this target-specific string attribute, so the emission tests check every
 definition and call explicitly. The always-inlined dispatcher's cloned
-`musttail` becomes an ordinary call in the enclosing function when inlined, and
+`musttail` becomes an ordinary call in the entry function when inlined, and
 keeps the attribute.
 
-What the entry saves: a call that carries the attribute preserves no register,
-so the C-convention function around the chain saves every register its own
-convention keeps, not only RBP. The assembly that a failing probe test printed
-for the attributed module on the Linux runner with LLVM 22 (fast workflow run
+What the first design saved, and why it changed. In the first design the
+enclosing function, which has the C convention, called the chain with the
+attribute on the call, so it saved every register its own convention keeps. The
+assembly that a failing probe test printed for that shape on the Linux runner
+with LLVM 22 (fast workflow run
 [45760340146](https://github.com/Ming-Research/Whitefoot/actions/runs/45760340146),
 commit 4cff5d48c5c3480a00049f77eefb9f7630864739) has `probe_entry` push RBP, R15,
 R14, R13, R12 and RBX once each, plus one alignment push, around its one
 call and pop them after it, while the handler and the direct tail transfer
-contain no push or pop. That cost is paid once for each entry into a chain, not
-for each transfer between parts; the timing below is what shows whether the
-saving outweighs it on the interpreters.
+contain no push or pop. A function that holds a frame pointer cannot make such
+a call. The full sanitizer workflow of this change
+([run 45865199275](https://github.com/Ming-Research/Whitefoot/actions/runs/45865199275),
+job `asan programs`) failed in
+`programs::heap::owned_link_cursors_walk_edit_and_reset_lists_and_trees`: the
+program ended on SIGSEGV with no sanitizer report, which is what the floor
+runtime's fault handler leaves (it restores the default disposition and
+re-raises, `wf_floor.c`). The same test run in a child of a diagnostic test (a
+commit object, not merged) under AddressSanitizer passed without the attribute
+([run 45867399618](https://github.com/Ming-Research/Whitefoot/actions/runs/45867399618))
+and failed with it ([run 45867397074](https://github.com/Ming-Research/Whitefoot/actions/runs/45867397074)),
+and the registers its fault handler printed
+([run 45867847938](https://github.com/Ming-Research/Whitefoot/actions/runs/45867847938))
+were `rip` equal to the faulting address, `0x7145017e25c0`, an address in no
+loaded module, with RBP and RSP in the stack mapping a frame apart: an
+instruction fetch from a data address, as a `ret` through a stack that was
+restored from a wrong RBP does. That reading is an inference from those
+registers and from the control, not a disassembly of the failing function. On
+that reading, AddressSanitizer pads and aligns the frame the enclosing function
+owns, the host gives a function that realigns its stack a frame pointer in RBP
+and restores the stack pointer from it on return (`lea -N(%rbp), %rsp`, as in the
+C runtime functions that the diagnostic run listed), and the attribute on the
+enclosing function's call told the host that RBP was clobbered, which a frame
+pointer does not survive, while the parts did clobber it. Whether a function
+needs a frame pointer is the host's decision, so no emission can promise that
+an enclosing function has none.
+
+The enclosing function therefore calls an entry function, `<function>.enter`,
+which has the parts' convention without the attribute, is never inlined and
+never turns its call into a jump (`noinline`, `"disable-tail-calls"="true"`),
+and repeats the parts' parameters one for one. Its convention preserves RBP, so
+the enclosing function calls it as it called the chain before the attribute;
+its one call into the chain, the header's transfer after inlining, carries the
+attribute, so the entry function is the one place that saves RBP. The extra cost
+is a call and a return for each entry into a chain; whether the handlers' saving
+outweighs it is the measurement below. The attribute is still written only where
+the probe passes, and the entry function only where the attribute is.
 
 An unknown string attribute is accepted by every LLVM, so acceptance does not
 qualify it. The host probe assembles a module with handlers that clobber RBP
 through inline assembly, direct and indirect guaranteed tail calls, an
-always-inlined dispatcher and a C entry, with the attribute on every definition
-and call, and requires no mention of `%rbp` in the handlers and one push and
-one pop in the entry. Its module without the attribute must fail the same
+always-inlined dispatcher, an entry function of the parts' convention and a C
+function that calls it, with the attribute on every part definition and call
+into or between parts and on the entry function's call into the chain, and
+requires no mention of `%rbp` in the handlers and one push and one pop in the
+entry function. Its module without the attribute must fail the same
 requirement, and so must the module that carries the attribute on definitions
 only; the toolchain tests check both. The probe runs only where the compiler's
 own host is x86-64 and `preserve_nonecc` was accepted; elsewhere, Apple clang
@@ -1940,9 +1977,13 @@ change does not reuse text with the old private ABI.
 This removes callee preservation of RBP used as a temporary. It does not remove
 a frame pointer a function genuinely requires: [frame
 lowering](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86FrameLowering.cpp)
-can independently require RBP, and an enclosing function with an active frame
-pointer around a clobbering call needs extra frame maintenance besides saving
-its caller's RBP.
+can independently require RBP, and the entry function above is what keeps such a
+function working. The toolchain tests run a program in which a C-convention
+function with an over-aligned local, which gives it a frame pointer, calls a
+handler that clobbers RBP: it fails when the call is direct and passes through
+the entry function, and a test of the emitted assembly under AddressSanitizer's
+instrumentation checks that the only call into the chain is the entry
+function's.
 
 **Tail target: no emitter repair.** The target of an indirect tail call must be
 in the register class [`GR64_TC`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86RegisterInfo.td#L631),
@@ -2001,7 +2042,12 @@ probe is therefore about a quarter of the facts' start-up cost and 15 to 22 ms
 for each compiler process; this is a single measurement and a bound on the
 order of magnitude, not a distribution.
 
-**Machine-code result, 2026-11-26.** The temporary check of this change
+**Machine-code result of the first design, 2026-11-26.** In this design the
+enclosing `wf_run` was the boundary, with no entry function, which the
+sanitizer run above showed wrong. The handlers' code is the parts' emitted IR,
+which the entry function leaves as it was; the boundary counts below are of the
+old shape and are rerun for the new one under its own heading. The temporary
+check of this change
 ([run 45800602184](https://github.com/Ming-Research/Whitefoot/actions/runs/45800602184),
 candidate commit 762131d5bb, LLVM 22 on the Linux runner, v2h built by the
 candidate and by the merge-base compiler) disassembled every `wf_run.arm.*`

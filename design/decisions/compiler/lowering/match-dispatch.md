@@ -20,7 +20,7 @@ The parts use `preserve_none` where a run-time probe finds the host clang takes 
 - rejected: an agent proposed forming the handler table's address in each arm; the owner rejected it, because it cost two instructions per dispatch, and the address is a parameter wherever a register is left for it.
 
 ### decision dispatch-parts-save-no-rbp-where-the-host-honors-it
-On x86-64, every part's definition and every call into or between the parts carries `no_callee_saved_registers` where a run-time probe shows the host honors it, so handlers do not save RBP.
+Where a probe shows the x86-64 host honors `no_callee_saved_registers`, parts and calls between them carry it, so handlers save no RBP; the enclosing function calls an entry function that keeps RBP.
 - rejected: an agent proposed the GHC convention for the x86-64 parts, which saves nothing and needs no probe; the owner rejected it, because it passes 10 integer registers against 11, so a loop needing 11 moves a value to the frame, a cost not yet measured.
 
 ### decision a-dispatch-slot-that-never-crosses-a-transfer-belongs-to-its-part

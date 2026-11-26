@@ -210,33 +210,84 @@ fn the_parts_attribute_needs_x86_64_preserve_none_and_the_probed_fact() {
     }
 }
 
-/// The attribute is on every part's definition and on every call into or
-/// between the parts, direct or through the table or handler word, and
-/// never on the enclosing definition, which keeps the C convention and so
-/// preserves RBP once for the whole chain.
+/// The function the enclosing function of the split loop `base` calls to
+/// reach the chain: the entry function where the parts carry the attribute,
+/// the dispatch function itself otherwise.
+fn entry_symbol(base: &str) -> String {
+    if host_attribute().is_empty() {
+        format!("{base}.dispatch")
+    } else {
+        format!("{base}.enter")
+    }
+}
+
+/// The calls of `symbol` that are not guaranteed tail calls, in one function's
+/// text.
+fn plain_calls(text: &str, symbol: &str) -> Vec<String> {
+    let callee = format!("@{symbol}(");
+    text.lines()
+        .filter(|line| line.contains(&callee) && line.contains("call ") && !line.contains("musttail"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The attribute is on every part's definition and on every call between the
+/// parts, direct or through the table or handler word, and on the one call
+/// the entry function makes into the chain. The enclosing function never
+/// calls a part: where the parts have the attribute it calls the entry
+/// function, which has their convention and not the attribute and which is
+/// never inlined or turned into a jump, so the enclosing function keeps the
+/// C convention and a frame pointer it holds survives the chain.
 fn assert_part_attribute(module: &str, base: &str, arms: usize) {
     let attribute = host_attribute();
-    let enclosing = module
-        .lines()
-        .find(|line| line.starts_with("define ") && line.contains(&format!(" @{base}(")))
-        .unwrap_or_else(|| panic!("missing definition of {base}: {module}"));
+    let (convention, _) = host_convention();
+    let enclosing = definition(module, base);
+    let header = enclosing.lines().next().expect("a definition header");
     assert!(
-        !enclosing.contains("no_callee_saved_registers"),
-        "the enclosing function keeps its ordinary ABI: {enclosing}"
+        !header.contains("no_callee_saved_registers"),
+        "the enclosing function keeps its ordinary ABI: {header}"
     );
-    let entry = format!("@{base}.dispatch(");
-    let entries = module
-        .lines()
-        .filter(|line| line.contains(&entry) && line.contains("call ") && !line.contains("musttail"))
-        .collect::<Vec<_>>();
-    assert!(!entries.is_empty(), "the enclosing function enters the chain: {module}");
-    for line in entries {
-        assert_eq!(
-            line.contains("no_callee_saved_registers"),
-            !attribute.is_empty(),
-            "{line}"
+    if attribute.is_empty() {
+        assert!(
+            !plain_calls(enclosing, &format!("{base}.dispatch")).is_empty(),
+            "the enclosing function enters the chain: {enclosing}"
         );
-        assert!(attribute.is_empty() || line.trim_end().ends_with(attribute), "{line}");
+        assert!(!module.contains(&format!("@{base}.enter")), "{module}");
+    } else {
+        let entries = plain_calls(enclosing, &format!("{base}.enter"));
+        assert!(!entries.is_empty(), "the enclosing function enters the chain: {enclosing}");
+        for line in &entries {
+            assert!(
+                !line.contains("no_callee_saved_registers"),
+                "the entry function keeps RBP, so its call needs no attribute: {line}"
+            );
+        }
+        for part in std::iter::once(format!("{base}.dispatch"))
+            .chain((0..arms).map(|arm| format!("{base}.arm.{arm}")))
+        {
+            assert!(
+                !enclosing.contains(&format!("@{part}(")),
+                "the enclosing function names no part, so none of its calls clobbers RBP: {enclosing}"
+            );
+        }
+        let entry = definition(module, &format!("{base}.enter"));
+        let entry_header = entry.lines().next().expect("a definition header");
+        assert!(
+            entry_header.starts_with(&format!("define internal {convention}"))
+                && entry_header.contains(" noinline")
+                && entry_header.contains("\"disable-tail-calls\"=\"true\"")
+                && !entry_header.contains("no_callee_saved_registers"),
+            "the entry function has the parts' convention, is never inlined or made a jump, \
+             and keeps RBP: {entry_header}"
+        );
+        let inner = plain_calls(entry, &format!("{base}.dispatch"));
+        assert_eq!(inner.len(), 1, "the entry function calls the chain once: {entry}");
+        assert!(
+            inner[0].trim_end().ends_with(attribute),
+            "its one call tells its caller every register is clobbered: {}",
+            inner[0]
+        );
+        assert!(!entry.contains("musttail"), "{entry}");
     }
     for symbol in std::iter::once(format!("{base}.dispatch"))
         .chain((0..arms).map(|arm| format!("{base}.arm.{arm}")))
@@ -411,10 +462,11 @@ fn a_header_match_loop_is_split_into_one_function_per_arm() {
             );
         }
         let enclosing = emitted_body(&module, "run");
+        let entered = entry_symbol("wf_run");
         assert!(
-            enclosing.contains(&format!("call {convention}i64 @wf_run.dispatch("))
+            enclosing.contains(&format!("call {convention}i64 @{entered}("))
                 && !enclosing.contains("musttail"),
-            "the enclosing function calls the dispatch function once and returns its result: {enclosing}"
+            "the enclosing function calls the chain's entry once and returns its result: {enclosing}"
         );
     } else {
         assert!(!module.contains("@wf_run.dispatch"), "{module}");
@@ -471,12 +523,17 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(enclosing.matches("%wf.frame = alloca {").count(), 1);
     assert_eq!(enclosing.matches(" = alloca ").count(), 1, "{enclosing}");
     assert!(enclosing.contains(", ptr %wf.frame, i32 0, i32 "));
+    let entered = entry_symbol("wf_run");
     let call = enclosing
         .lines()
-        .find(|line| line.contains("@wf_run.dispatch("))
-        .expect("the enclosing function calls dispatch");
+        .find(|line| line.contains(&format!("@{entered}(")))
+        .expect("the enclosing function calls the chain's entry");
     assert!(call.contains("ptr %wf.frame"), "{call}");
-    for symbol in ["wf_run.dispatch", "wf_run.arm.0", "wf_run.arm.1"] {
+    let mut parts = vec!["wf_run.dispatch", "wf_run.arm.0", "wf_run.arm.1"];
+    if entered.ends_with(".enter") {
+        parts.push(&entered);
+    }
+    for symbol in parts {
         let part = definition(&module, symbol);
         let signature = part.lines().next().expect("a part signature");
         assert_eq!(signature.matches("ptr %wf.frame").count(), 1, "{part}");
@@ -3762,20 +3819,165 @@ fn the_attribute_removes_every_rbp_save_from_the_parts_it_is_written_on() {
     );
 }
 
+/// The functions of an assembly listing, each by its label, with its
+/// instructions one per line and their whitespace collapsed. A cold split of
+/// a function is a function of its own here, as it is in the listing.
+fn assembly_functions(assembly: &str) -> Vec<(String, String)> {
+    let mut functions: Vec<(String, String)> = Vec::new();
+    let mut current: Option<(String, String)> = None;
+    for line in assembly.lines() {
+        let code = line.split('#').next().unwrap_or("");
+        let code = code.split_whitespace().collect::<Vec<_>>().join(" ");
+        if code.starts_with(".Lfunc_end") {
+            functions.extend(current.take());
+        } else if let Some(label) = code
+            .strip_suffix(':')
+            .filter(|label| !label.starts_with('.') && !label.contains(' '))
+        {
+            functions.extend(current.take());
+            current = Some((label.to_owned(), String::new()));
+        } else if let Some((_, body)) = current.as_mut() {
+            body.push_str(&code);
+            body.push('\n');
+        }
+    }
+    functions.extend(current);
+    functions
+}
+
+/// The pushes and pops of `%rbp` in one function's instructions.
+fn rbp_pushes_and_pops(body: &str) -> (usize, usize) {
+    let mut counts = (0, 0);
+    for line in body.lines() {
+        match line.split(' ').collect::<Vec<_>>().as_slice() {
+            ["push" | "pushq", "%rbp"] => counts.0 += 1,
+            ["pop" | "popq", "%rbp"] => counts.1 += 1,
+            _ => {}
+        }
+    }
+    counts
+}
+
+/// Whether one function's instructions hold a call through a register or
+/// memory, which is what the header's transfer becomes once the host inlines
+/// the header.
+fn has_indirect_call(body: &str) -> bool {
+    body.lines().any(|line| {
+        let mut words = line.split(' ');
+        words.next().is_some_and(|word| word.starts_with("call"))
+            && words.next().is_some_and(|operand| operand.starts_with('*'))
+    })
+}
+
+/// The assembly the host produces for an emitted module admitted to
+/// AddressSanitizer as `LlvmModule::sanitized` admits it, at the shipped
+/// optimization level and with the arguments a sanitized build adds. The
+/// instrumentation needs no runtime until link time.
+fn sanitized_host_assembly(module: &str) -> String {
+    let group = "attributes #0 = {";
+    assert!(module.contains(group), "{module}");
+    let admitted = module.replacen(
+        group,
+        &format!("{group} {}", crate::Sanitizer::Address.function_attribute()),
+        1,
+    );
+    let directory = super::test_directory();
+    let input = directory.join("program.ll");
+    std::fs::write(&input, admitted).expect("write the module");
+    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    let output = std::process::Command::new(crate::clang_executable())
+        .arg("-x")
+        .arg("ir")
+        .arg(&input)
+        .args(crate::HOST_OPTIMIZATION_ARGUMENTS)
+        .args(crate::Sanitizer::Address.clang_arguments())
+        .arg("-S")
+        .arg("-o")
+        .arg("-")
+        .output()
+        .expect("invoke host clang");
+    assert!(
+        output.status.success(),
+        "clang rejected the module:\n{}\n{module}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(&directory).expect("remove the assembly directory");
+    String::from_utf8(output.stdout).expect("assembly is UTF-8")
+}
+
+/// AddressSanitizer pads and aligns the frame the enclosing function owns
+/// more than the stack is aligned, so the host gives that function a frame
+/// pointer in RBP and restores its stack pointer from it on return. A call
+/// that tells its caller every register is clobbered, RBP included, would
+/// leave that frame pointer garbage and the return a jump into the heap, so
+/// the enclosing function calls the entry function, which keeps RBP, and the
+/// one call into the chain is the entry function's. A sanitized program that
+/// ran the chain from such a function crashed with a fault at an address
+/// that held data (`programs::heap`, the owned link cursors).
+#[test]
+fn a_sanitized_frame_pointer_holder_calls_the_chain_only_through_the_entry_function() {
+    if host_attribute().is_empty() {
+        if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
+            panic!("the pinned LLVM on Linux x86-64 honors the attribute");
+        }
+        return;
+    }
+    let module = emit(REPLACING.as_bytes());
+    let base = if module.contains(" @wf_run.body(") {
+        "wf_run.body"
+    } else {
+        "wf_run"
+    };
+    assert!(module.contains(&format!("@{base}.arm.0(")), "{module}");
+    let functions = assembly_functions(&sanitized_host_assembly(&module));
+    let entry_label = format!("{base}.enter");
+    let entry = functions
+        .iter()
+        .find(|(label, _)| *label == entry_label)
+        .unwrap_or_else(|| panic!("the entry function is in the assembly: {functions:?}"));
+    assert!(has_indirect_call(&entry.1), "the entry function makes the one call into the chain: {entry:?}");
+    assert_eq!(
+        rbp_pushes_and_pops(&entry.1),
+        (1, 1),
+        "the entry function keeps RBP across its call: {entry:?}"
+    );
+    for (label, body) in &functions {
+        assert!(
+            *label == entry_label || !has_indirect_call(body),
+            "{label} calls the chain itself, with RBP clobbered under its frame pointer: {body}"
+        );
+    }
+    let callers = functions
+        .iter()
+        .filter(|(_, body)| {
+            body.lines().any(|line| {
+                let mut words = line.split(' ');
+                words.next().is_some_and(|word| word.starts_with("call"))
+                    && words.next() == Some(entry_label.as_str())
+            })
+        })
+        .collect::<Vec<_>>();
+    assert!(!callers.is_empty(), "something calls the entry function: {functions:?}");
+    assert!(
+        callers.iter().any(|(_, body)| body.lines().any(|line| line == "movq %rsp, %rbp")),
+        "the sanitizer gives the caller a frame pointer, which is the case this test is for: {callers:?}"
+    );
+}
+
 /// The header of a split loop is `alwaysinline`, so after the optimizer the
 /// only call into the chain is the header's indirect transfer, turned from a
-/// `musttail` into an ordinary call in the enclosing function. Under
+/// `musttail` into an ordinary call in the entry function. Under
 /// `preserve_none` RBP is the one register the callee keeps; with the
-/// attribute on that call its caller treats RBP like every other register as
-/// clobbered, and without it `main` keeps the `code` box it reuses for the
-/// second run in RBP, which the parts of the replacing interpreter use as a
-/// scratch register and, under the attribute, do not restore: the run
-/// crashes. The text of the module cannot show this, because it holds the
-/// attribute on the call before the header is inlined and says nothing of
-/// what survives the inlining. The expected total is computed here: an
-/// iteration adds 3 + 144 (the even extras) on `Add`, 156 (the odd extras)
-/// on `Dec` and 1 + 100 to the replaced box, 404 in all, and the first run's
-/// result is added to the second's after the second returns.
+/// attribute on that call the entry function treats RBP like every other
+/// register as clobbered and saves it for its caller, and without it `main`
+/// keeps the `code` box it reuses for the second run in RBP, which the parts
+/// of the replacing interpreter use as a scratch register and, under the
+/// attribute, do not restore: the run crashes. The text of the module cannot
+/// show this, because it holds the attribute on the call before the header is
+/// inlined and says nothing of what survives the inlining. The expected total
+/// is computed here: an iteration adds 3 + 144 (the even extras) on `Add`, 156
+/// (the odd extras) on `Dec` and 1 + 100 to the replaced box, 404 in all, and
+/// the first run's result is added to the second's after the second returns.
 #[test]
 fn a_caller_s_callee_saved_values_survive_a_split_loop() {
     let first = 1000_u64 * 404;

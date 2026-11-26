@@ -268,14 +268,18 @@ fn preserve_none_supported(toolchain: &Toolchain, directory: &Path) -> io::Resul
 }
 
 /// The private dispatch ABI of the parts, which the probe below models: an
-/// always-inlined dispatcher whose indirect `musttail` call becomes the C
-/// entry's ordinary call, handlers that clobber RBP, and the one boundary
-/// that must preserve it. `definition_attribute` and `call_attribute` are
-/// the attribute text on every definition and every call, or empty.
+/// always-inlined dispatcher whose indirect `musttail` call becomes an
+/// ordinary call in the entry function, handlers that clobber RBP, the entry
+/// function, which has the parts' convention without the attribute and so
+/// holds the one save of RBP, and the C-convention function that calls it.
+/// `definition_attribute` and `call_attribute` are the attribute text on every
+/// part's definition and every call into or between the parts, or empty.
 ///
 /// Both globals take a handler's address: an internal function nothing
 /// refers to is deleted by `-O2`, and a probe whose handler is missing from
-/// the assembly could never be told from one that saves nothing.
+/// the assembly could never be told from one that saves nothing. The entry
+/// function is never inlined, and never turns its call into a jump, which
+/// would hand the clobbered RBP to its caller.
 fn no_callee_saved_registers_module(definition_attribute: &str, call_attribute: &str) -> String {
     format!(
         "@probe_targets = global ptr @probe_direct\n\
@@ -295,8 +299,11 @@ fn no_callee_saved_registers_module(definition_attribute: &str, call_attribute: 
          %target = load ptr, ptr %targets\n  \
          %result = musttail call preserve_nonecc i64 %target(ptr %targets, i64 %value){call_attribute}\n  \
          ret i64 %result\n}}\n\
-         define i64 @probe_entry(ptr %targets, i64 %value) {{\n  \
+         define internal preserve_nonecc i64 @probe_enter(ptr %targets, i64 %value) noinline \"disable-tail-calls\"=\"true\" {{\n  \
          %result = call preserve_nonecc i64 @probe_dispatch(ptr %targets, i64 %value){call_attribute}\n  \
+         ret i64 %result\n}}\n\
+         define i64 @probe_entry(ptr %targets, i64 %value) {{\n  \
+         %result = call preserve_nonecc i64 @probe_enter(ptr %targets, i64 %value)\n  \
          ret i64 %result\n}}\n"
     )
 }
@@ -380,8 +387,9 @@ fn rbp_preservation(assembly: &str) -> (usize, usize) {
 
 /// What the probe module's assembly must show for the attribute to be
 /// honored: the handlers and the direct and indirect transfers mention
-/// `%rbp` nowhere, not as a push or as a memory save either, and the C entry
-/// that the always-inlined dispatcher joined preserves it exactly once.
+/// `%rbp` nowhere, not as a push or as a memory save either, and the entry
+/// function that the always-inlined dispatcher joined preserves it exactly
+/// once, with the C-convention function that calls it present.
 fn no_callee_saved_registers_contract(assembly: &str) -> bool {
     ["probe_handler", "probe_direct", "probe_indirect"]
         .into_iter()
@@ -396,8 +404,9 @@ fn no_callee_saved_registers_contract(assembly: &str) -> bool {
                 })
             })
         })
-        && probe_function_assembly(assembly, "probe_entry")
+        && probe_function_assembly(assembly, "probe_enter")
             .is_some_and(|body| rbp_preservation(body) == (1, 1))
+        && probe_function_assembly(assembly, "probe_entry").is_some()
 }
 
 /// String attributes are ignored by a backend that does not know them, so a
@@ -595,10 +604,11 @@ mod tests {
         );
     }
     const ATTRIBUTE: &str = " \"no_callee_saved_registers\"";
-    const PROBE_FUNCTIONS: [&str; 4] = [
+    const PROBE_FUNCTIONS: [&str; 5] = [
         "probe_handler",
         "probe_direct",
         "probe_indirect",
+        "probe_enter",
         "probe_entry",
     ];
 
@@ -665,8 +675,8 @@ mod tests {
             );
         }
         if facts.no_callee_saved_registers {
-            // A definition-side attribute alone leaves the entry's call
-            // promising RBP survives, which would be wrong code.
+            // A definition-side attribute alone leaves the entry function's
+            // call promising RBP survives, which would be wrong code.
             let missing_call = assemble("register_missing_call", ATTRIBUTE, "")
                 .expect("the module with definition attributes only assembles");
             for name in PROBE_FUNCTIONS {
@@ -688,7 +698,12 @@ mod tests {
     #[test]
     fn the_register_probe_module_refers_to_every_part_it_defines() {
         let module = no_callee_saved_registers_module(ATTRIBUTE, ATTRIBUTE);
-        for name in ["probe_handler", "probe_direct", "probe_indirect"] {
+        for name in [
+            "probe_handler",
+            "probe_direct",
+            "probe_indirect",
+            "probe_enter",
+        ] {
             assert!(
                 module.contains(&format!("define internal preserve_nonecc i64 @{name}(")),
                 "{name} is an internal part of the probe: {module}"
@@ -707,7 +722,8 @@ mod tests {
         let accepted = "probe_handler:\n\tretq\n.Lfunc_end0:\n\
                         probe_direct:\n\tjmp probe_handler\n.Lfunc_end1:\n\
                         probe_indirect:\n\tjmpq *%rax\n.Lfunc_end2:\n\
-                        probe_entry:\n\tpushq %rbp\n\tcallq *%rax\n\tpopq %rbp\n\tretq\n.Lfunc_end3:\n";
+                        probe_enter:\n\tpushq %rbp\n\tcallq *%rax\n\tpopq %rbp\n\tretq\n.Lfunc_end3:\n\
+                        probe_entry:\n\tpushq %rax\n\tcallq probe_enter\n\tpopq %rcx\n\tretq\n.Lfunc_end4:\n";
         assert!(no_callee_saved_registers_contract(accepted));
         for rejected in [
             accepted.replace("probe_handler:\n", "probe_handler:\n\tpushq %rbp\n"),
@@ -716,13 +732,123 @@ mod tests {
             accepted.replace("probe_handler:\n", "probe_handler:\n\tmovq %rbp, (%rsp)\n"),
             accepted.replace("\tpushq %rbp\n", ""),
             accepted.replace("\tpopq %rbp\n", ""),
-            accepted.replace("probe_entry:\n", "probe_entry:\n\tpushq %rbp\n\tpopq %rbp\n"),
+            accepted.replace("probe_enter:\n", "probe_enter:\n\tpushq %rbp\n\tpopq %rbp\n"),
+            // The call turned into a jump leaves RBP clobbered for the caller.
+            accepted.replace(
+                "probe_enter:\n\tpushq %rbp\n\tcallq *%rax\n\tpopq %rbp\n\tretq\n",
+                "probe_enter:\n\tjmpq *%rax\n",
+            ),
             accepted.replace("probe_handler:", "missing_handler:"),
             accepted.replace("probe_direct:", "missing_direct:"),
             accepted.replace("probe_indirect:", "missing_indirect:"),
+            accepted.replace("probe_enter:", "missing_enter:"),
             accepted.replace("probe_entry:", "missing_entry:"),
         ] {
             assert!(!no_callee_saved_registers_contract(&rejected), "{rejected}");
         }
+    }
+
+    /// The program of the entry function's reason: a C-convention function
+    /// whose over-aligned local gives it a frame pointer in RBP calls a chain
+    /// whose handler clobbers RBP, and returns through that frame pointer.
+    /// Calling the handler directly under the attribute leaves the frame
+    /// pointer clobbered; calling it through an entry function that has the
+    /// convention without the attribute, and saves RBP around the one call,
+    /// does not.
+    fn frame_pointer_holder_program(through_entry: bool) -> String {
+        let call = if through_entry {
+            "call preserve_nonecc i64 @enter(i64 %value)"
+        } else {
+            "call preserve_nonecc i64 @handler(i64 %value) \"no_callee_saved_registers\""
+        };
+        format!(
+            "define internal preserve_nonecc i64 @handler(i64 %value) noinline \"no_callee_saved_registers\" {{\n  \
+             call void asm sideeffect \"xorl %ebp, %ebp\", \"~{{rbp}}\"()\n  ret i64 %value\n}}\n\
+             define internal preserve_nonecc i64 @enter(i64 %value) noinline \"disable-tail-calls\"=\"true\" {{\n  \
+             %result = call preserve_nonecc i64 @handler(i64 %value) \"no_callee_saved_registers\"\n  \
+             ret i64 %result\n}}\n\
+             define i64 @holder(i64 %value) noinline {{\n  \
+             %slot = alloca [64 x i8], align 64\n  \
+             call void asm sideeffect \"\", \"r,~{{memory}}\"(ptr %slot)\n  \
+             %result = {call}\n  \
+             call void asm sideeffect \"\", \"r,~{{memory}}\"(ptr %slot)\n  \
+             ret i64 %result\n}}\n\
+             define i32 @main() {{\n  \
+             %result = call i64 @holder(i64 41)\n  \
+             %same = icmp eq i64 %result, 41\n  \
+             %code = select i1 %same, i32 0, i32 1\n  \
+             ret i32 %code\n}}\n"
+        )
+    }
+
+    /// Whether the program ran and returned success, or `None` where the
+    /// host refused to build it.
+    fn run_probe_program(
+        toolchain: &Toolchain,
+        directory: &Path,
+        name: &str,
+        module: &str,
+    ) -> Option<bool> {
+        let input = directory.join(format!("{name}.ll"));
+        let executable = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        fs::write(&input, module).expect("write the probe program");
+        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        let built = toolchain
+            .command()
+            .args(["-x", "ir", "-O2", "-o"])
+            .arg(&executable)
+            .arg(&input)
+            .output()
+            .expect("run the host compiler");
+        if !built.status.success() {
+            return None;
+        }
+        #[allow(clippy::disallowed_methods, reason = "the probe program, not a test program")]
+        let ran = std::process::Command::new(&executable)
+            .output()
+            .expect("run the probe program");
+        Some(ran.status.success())
+    }
+
+    /// The reason a function that calls the chain must not call a part
+    /// directly where a frame pointer may be in RBP, as a function the
+    /// sanitizer pads and aligns is: the host does not preserve the frame
+    /// pointer across a call whose attribute says every register is
+    /// clobbered. The control shows the program can fail; the entry
+    /// function, which has the convention that keeps RBP, is what lets it
+    /// pass.
+    #[test]
+    fn a_frame_pointer_holder_survives_the_chain_through_the_entry_function() {
+        prepare_toolchain().expect("prepare host toolchain before reading emission facts");
+        if !(cfg!(target_arch = "x86_64")
+            && facts().preserve_none
+            && facts().no_callee_saved_registers)
+        {
+            return;
+        }
+        let toolchain = resolved_toolchain().expect("prepared source-build toolchain");
+        let directory = ProbeDirectory::new().expect("create probe directory");
+        let through_entry = run_probe_program(
+            toolchain,
+            &directory.0,
+            "holder_entry",
+            &frame_pointer_holder_program(true),
+        );
+        assert_eq!(
+            through_entry,
+            Some(true),
+            "a frame pointer survives the chain through the entry function"
+        );
+        let direct = run_probe_program(
+            toolchain,
+            &directory.0,
+            "holder_direct",
+            &frame_pointer_holder_program(false),
+        );
+        assert_eq!(
+            direct,
+            Some(false),
+            "the control: a frame pointer does not survive a direct call of the chain"
+        );
     }
 }
