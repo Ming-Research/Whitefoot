@@ -14,11 +14,11 @@
 # interpreter-compare/run.sh, which a temporary workflow on a work branch can
 # run too.
 #
-# NOISE FLOOR. None is recorded yet: the first run on the 14900K measures it
-# (the `floor` line of its summary), and research/experiments/
-# interpreter-compare/RESULTS.md records the value with its run. A floor from
-# another workflow or setting does not carry over; it holds for one launcher,
-# one image kind, one CPU and one iteration count.
+# NOISE FLOOR. A run given no floor measures it (the `floor` line of its
+# summary), and research/experiments/interpreter-compare/RESULTS.md records each
+# value with its run (CoreMark at 2000 and at 20000 iterations, CPU 2). A floor
+# from another workflow or setting does not carry over; it holds for one
+# launcher, one image kind, one CPU and one iteration count.
 #
 # research-boundary: manual-only
 # Explicitly requested comparison; no push or pull-request trigger. GitHub

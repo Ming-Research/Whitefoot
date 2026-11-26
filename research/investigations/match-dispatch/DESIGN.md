@@ -1902,41 +1902,51 @@ commit e1f0431cc, GitHub's ubuntu-24.04, AMD EPYC 7763, clang 22.1.8; base =
   that trial (candidate/base 0.9490 at 2000, 0.9694 at 20000, twin 1.0017 and
   1.0341) are two rounds on a shared host and judge nothing.
 
-**Result: 14900K runs, invalid timing data.** Four runs of
-`interpreter-compare`, each 10 rounds on CPU 2 of the 14900K, dispatched from
-main. None is counted and none is reinterpreted. The first two (candidate
-e1f0431cc, base 1caef2cd5) were given no residual limit; the other two
-(candidate f6eeea63b, base ecbb44629, the merge base with main) were given
-the 0.005 s limit set before measuring and failed on it.
+**Result: 14900K runs not counted.** Six dispatches of `interpreter-compare`
+on the 14900K, from main, gave no counted timing. The first two (candidate
+e1f0431cc, base 1caef2cd5) were given no residual limit and no floor. The
+others (candidate f6eeea63b, base ecbb44629, the merge base with main) were
+given the 0.005 s limit set before measuring. Their timing is not
+reinterpreted.
 
-| run | iterations | candidate/base (95%) | twin/base (95%) | twin noise | spread (upper) | residual median / max |
-| --- | --- | --- | --- | --- | --- | --- |
-| 45762228469 | 2000 | 0.8856 [0.7658, 0.9981] | 1.0166 [0.8205, 1.1671] | 0.1733 | 0.1187 (0.2728) | 0.0026 / 0.0904 s |
-| 45762241095 | 20000 | 0.9247 [0.6816, 1.1243] | 0.9258 [0.6926, 1.3772] | 0.3423 | 0.2749 (0.3798) | 1.0278 / 3.7313 s |
-| 45821257675 | 2000 | 0.8720 [0.6063, 1.0016] | 0.9486 [0.7573, 1.0906] | 0.1666 | 0.1215 (0.2665) | 0.0578 / 0.5154 s |
+| run | iterations | outcome | candidate/base (95%) | twin/base (95%) | twin noise | spread (upper) | residual median / max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 45762228469 | 2000 | timed, no limit | 0.8856 [0.7658, 0.9981] | 1.0166 [0.8205, 1.1671] | 0.1733 | 0.1187 (0.2728) | 0.0026 / 0.0904 s |
+| 45762241095 | 20000 | timed, no limit | 0.9247 [0.6816, 1.1243] | 0.9258 [0.6926, 1.3772] | 0.3423 | 0.2749 (0.3798) | 1.0278 / 3.7313 s |
+| 45821257675 | 2000 | residual above the limit | 0.8720 [0.6063, 1.0016] | 0.9486 [0.7573, 1.0906] | 0.1666 | 0.1215 (0.2665) | 0.0578 / 0.5154 s |
+| 45822651066 | 20000 | stopped by the self-test | - | - | - | - | - |
+| 45823019723 | 2000 | stopped by the self-test | - | - | - | - | - |
 
 The twin, a byte copy of the base, differs from it by a median 12% at 2000 and
-27% at 20000 in the first pair, and by 12% at 2000 in the third run. The 20000
-run's median residual is 1.03 s against the 0.005 s limit; single launches of
-one image at 2000 took 0.39 s to 0.61 s of CPU time (run 45821257675: rounds 0
-and 1 at 0.39 s, rounds 2 to 4 at 0.5 s to 0.6 s, rounds 8 and 9 at 0.58 s with
-wall time equal to CPU time). The floors these runs would print
-(coremark=0.2728, 0.3799 and 0.2665) are noise, not a floor to judge with.
-The cause was not isolated here. Observed (checked with `gh run view` and the
-jobs API): for the first pair, job `par-suite paired (14900k)` of another
-work's temporary workflow, run 45748510034, was in progress on the same machine
-from 03:22 UTC to past 06:05 UTC, and other works' CI ran on it at the same
-time. For run 45821257675 (timing 12:38:46 to 12:39:06 UTC) the jobs API lists
-no other job on a runner labelled 14900k in that window: the engine's `fast`
-jobs of this work and of other works (runners 14900k-2, 14900k-7, 14900k) ended
-by 12:38:36 or began at 12:39:22, so repository CI jobs do not account for it
-and no process outside the repository's CI is visible to the API. The 14900K
-serves several runner instances (14900k, 14900k-2, 14900k-3 and 14900k-7
-appear in these runs) for every work's checks, so a quiet window is not given
-by the dispatch. Competing load on the pinned
-CPU or its sibling thread, or a change of the core's clock after the build
-step's load, would give the CPU times seen and is the inferred cause; the
-instrument records neither. No timing result is recorded yet.
+27% at 20000 in the first pair, and by 12% at 2000 in run 45821257675. The
+20000 run's median residual is 1.03 s against the 0.005 s limit; single launches
+of one image at 2000 took 0.39 s to 0.61 s of CPU time (run 45821257675: rounds
+0 and 1 at 0.39 s, rounds 2 to 4 at 0.5 s to 0.6 s, rounds 8 and 9 at 0.58 s
+with wall time equal to CPU time). The two runs stopped by the self-test (the
+instrument's own CPU-bound counter did not get most of its wall time, 12:47:39
+to 12:48:00 and 12:48:38 to 12:48:58 UTC, before any timing or build) ran while
+a `tests` job of another `fast` run (45822829834, runner 14900k-6) had been
+going since 12:46:44. The floors the timed runs would print (coremark=0.2728,
+0.3799 and 0.2665) are noise, not a floor to judge with.
+
+The cause of the first three was not isolated. Observed (checked with
+`gh run view` and the jobs API): for the first pair, job `par-suite paired
+(14900k)` of another work's temporary workflow, run 45748510034, was in
+progress on the same machine from 03:22 UTC to past 06:05 UTC, and other works'
+CI ran on it at the same time. For run 45821257675 (timing 12:38:46 to 12:39:06
+UTC) the jobs API lists no other job on a runner labelled 14900k in that
+window: the engine's `fast` jobs of this work and of other works (runners
+14900k-2, 14900k-7, 14900k) ended by 12:38:36 or began at 12:39:22, so
+repository CI jobs do not account for it and no process outside the
+repository's CI is visible to the API. The 14900K serves several runner
+instances (14900k, 14900k-2, 14900k-3, -5, -6 and -7 appear in these runs) for
+every work's checks, including the `fast` run that `run_tests` starts, so a
+quiet window is not given by the dispatch. Competing load on the pinned CPU or
+its sibling thread, or a change of the core's clock after the build step's
+load, would give the CPU times seen and is the inferred cause; the instrument
+records neither.
+
+<DECIDING>
 
 ### Constructor and runtime-boundary audit
 
