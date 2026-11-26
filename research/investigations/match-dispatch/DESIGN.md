@@ -1979,10 +1979,25 @@ This removes callee preservation of RBP used as a temporary. It does not remove
 a frame pointer a function genuinely requires: [frame
 lowering](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86FrameLowering.cpp)
 can independently require RBP, as it does for the enclosing function of a
-sanitized build. The toolchain tests measure the stack alignment a part is
-entered with from a function that has an over-aligned local, and a test of the
-emitted assembly under AddressSanitizer's instrumentation checks that the only
-call into the chain is the entry function's.
+sanitized build. A test of the emitted assembly under AddressSanitizer's
+instrumentation checks that the only call into the chain is the entry
+function's, and that the entry function holds the one save and one restore of
+RBP.
+
+Two small programs on the Linux runner did not reproduce the crash. In the
+first (a test of commit d1b202350, since replaced), a C-convention function
+with an over-aligned local and a frame pointer calls a part that clobbers RBP
+directly under the attribute; the program returned the right result where the
+test expected it to fail. In the second,
+the same part reads its stack pointer at its first instruction: the low four
+bits are 8, as the ABI gives a function entry, both when the call goes through
+the entry function and when it is direct (a test of commit 842f2c98d, run
+[45872220501](https://github.com/Ming-Research/Whitefoot/actions/runs/45872220501);
+the test and its helpers were removed after the run because neither shape
+failed). Neither a clobbered frame pointer nor a misaligned entry explains the
+failure in that program, so what separates the two shapes there is not known;
+the sanitizer workflow's program run is the check that the entry function
+shape works.
 
 **Tail target: no emitter repair.** The target of an indirect tail call must be
 in the register class [`GR64_TC`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86RegisterInfo.td#L631),

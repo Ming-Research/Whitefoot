@@ -41,6 +41,7 @@ mod integer_negation;
 mod layout_transfers;
 mod loop_split;
 mod match_dispatch;
+mod match_dispatch_attribute;
 mod owned_places;
 mod parallel;
 /// Union-laid-out payload enums (compiler/payload-enum-layout).
