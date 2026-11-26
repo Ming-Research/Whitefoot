@@ -682,9 +682,8 @@ def inline_helpers(arms, helpers):
         name, arguments = call.group(1), call.group(2)
         result, body = bodies[name]
         if any("give " in b for b in body):
-            # A body that delivers a value from a match stays a call, as
-            # recorded in research/investigations/match-dispatch/DESIGN.md,
-            # "Stage 3 v2 so far"; this step keeps that interpreter form.
+            # A body that delivers a value from a match stays a call: the
+            # checker's delivery of such values grows with the function.
             out.append(line)
             kept.add(name)
             i += 1
