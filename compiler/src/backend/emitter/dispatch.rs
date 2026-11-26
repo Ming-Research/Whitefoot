@@ -65,14 +65,13 @@ pub(crate) struct PartAbi {
 /// uses it as a scratch register would save and restore it on every
 /// transfer. Where the host's x86-64 backend is probed to honor
 /// `"no_callee_saved_registers"` on definitions and calls alike, the
-/// attribute removes that preservation from the chain, and the entry function
-/// (`emit_dispatch_entry`), which keeps the convention without the attribute,
-/// preserves RBP once around it.
+/// attribute removes that preservation from the chain. A call under the
+/// attribute tells its caller that RBP is clobbered, so its caller saves it
+/// around the call: the enclosing function does not make that call, and the
+/// entry function (`emit_dispatch_entry`), which has the parts' convention
+/// without the attribute, does and is the one place that saves RBP.
 /// Definitions and calls both carry it: a callee that saves nothing under a
-/// call that still counts on RBP surviving would be wrong code. The enclosing
-/// definition and its call carry none: the enclosing function may hold a frame
-/// pointer in RBP, which a call that clobbers RBP would leave broken, and its
-/// own callers count on the C convention.
+/// call that still counts on RBP surviving would be wrong code.
 /// Every other target and host gets no attribute.
 pub(crate) fn convention_for(facts: &crate::toolchain::ToolchainFacts, triple: &str) -> PartAbi {
     let aarch64 = triple.starts_with("aarch64");
@@ -1152,8 +1151,7 @@ impl FunctionEmitter<'_, '_> {
         let convention = dispatch.convention;
         // A transfer between parts carries the parts' attribute. The
         // enclosing function does not call a part: where the parts have the
-        // attribute it calls their entry function, whose convention keeps
-        // RBP, so a frame pointer it holds survives the chain.
+        // attribute it calls their entry function, which saves RBP once.
         let (symbol, attribute) = if tail {
             (dispatch.symbol.clone(), dispatch.attribute)
         } else if dispatch.attribute.is_empty() {
@@ -1444,19 +1442,18 @@ impl FunctionEmitter<'_, '_> {
     /// Defines the function the enclosing function calls to reach the chain,
     /// where the parts carry the attribute of [`PartAbi`].
     ///
-    /// The attribute makes a part clobber every register, RBP included, and a
-    /// call into a part tells the caller so. A function that holds a frame
-    /// pointer in RBP cannot make such a call: its epilogue restores the
-    /// stack pointer from RBP, and the host gives a function a frame pointer
-    /// whenever it needs one, as for a stack object the sanitizer pads and
-    /// aligns more than the stack is. This function has the parts'
-    /// convention without the attribute, so it preserves RBP and the
-    /// enclosing function calls it as it called the chain before the
-    /// attribute; its own call into the chain is the only one that clobbers
-    /// RBP, and it is the one place that saves it. It repeats the parts'
-    /// parameters one for one and so moves no register. It is never inlined
-    /// and never turns its call into a jump, either of which would hand the
-    /// clobbered RBP back to the enclosing function.
+    /// A call under the attribute tells its caller that every register, RBP
+    /// included, is clobbered, so its caller saves RBP around it. Where the
+    /// enclosing function made that call itself, a sanitized build, which pads
+    /// and aligns the enclosing function's stack, crashed a program that ran
+    /// the loop with signal 11 (research/investigations/match-dispatch/
+    /// DESIGN.md, "Handler RBP preservation and tail targets on LLVM 22").
+    /// This function has the parts' convention without the attribute and
+    /// saves RBP in its own entry, and the enclosing function calls it as it
+    /// called the chain before the attribute. It repeats the parts' parameters
+    /// one for one and so moves no register. It is never inlined and never
+    /// turns its call into a jump, either of which would hand the clobbered
+    /// RBP back to the enclosing function.
     fn emit_dispatch_entry(&mut self, module: &mut Module) -> Result<(), BackendFailure> {
         let dispatch = self.dispatch.as_ref().ok_or(BackendFailure::InvalidIr)?;
         if dispatch.attribute.is_empty() {

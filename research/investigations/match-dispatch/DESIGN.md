@@ -1912,7 +1912,7 @@ definition and call explicitly. The always-inlined dispatcher's cloned
 `musttail` becomes an ordinary call in the entry function when inlined, and
 keeps the attribute.
 
-What the first design saved, and why it changed. In the first design the
+What the first design did, and why it changed. In the first design the
 enclosing function, which has the C convention, called the chain with the
 attribute on the call, so it saved every register its own convention keeps. The
 assembly that a failing probe test printed for that shape on the Linux runner
@@ -1921,8 +1921,7 @@ with LLVM 22 (fast workflow run
 commit 4cff5d48c5c3480a00049f77eefb9f7630864739) has `probe_entry` push RBP, R15,
 R14, R13, R12 and RBX once each, plus one alignment push, around its one
 call and pop them after it, while the handler and the direct tail transfer
-contain no push or pop. A function that holds a frame pointer cannot make such
-a call. The full sanitizer workflow of this change
+contain no push or pop. The full sanitizer workflow of this change
 ([run 45865199275](https://github.com/Ming-Research/Whitefoot/actions/runs/45865199275),
 job `asan programs`) failed in
 `programs::heap::owned_link_cursors_walk_edit_and_reset_lists_and_trees`: the
@@ -1936,28 +1935,30 @@ and the registers its fault handler printed
 ([run 45867847938](https://github.com/Ming-Research/Whitefoot/actions/runs/45867847938))
 were `rip` equal to the faulting address, `0x7145017e25c0`, an address in no
 loaded module, with RBP and RSP in the stack mapping a frame apart: an
-instruction fetch from a data address, as a `ret` through a stack that was
-restored from a wrong RBP does. That reading is an inference from those
-registers and from the control, not a disassembly of the failing function. On
-that reading, AddressSanitizer pads and aligns the frame the enclosing function
-owns, the host gives a function that realigns its stack a frame pointer in RBP
-and restores the stack pointer from it on return (`lea -N(%rbp), %rsp`, as in the
-C runtime functions that the diagnostic run listed), and the attribute on the
-enclosing function's call told the host that RBP was clobbered, which a frame
-pointer does not survive, while the parts did clobber it. Whether a function
-needs a frame pointer is the host's decision, so no emission can promise that
-an enclosing function has none.
+instruction fetch from a data address.
 
-The enclosing function therefore calls an entry function, `<function>.enter`,
+The sanitized assembly of the first design's enclosing function, printed by the
+assembly test while it failed on a variant that called the chain directly (a
+commit object, not merged), realigns the stack (`andq $-32, %rsp`), reserves its
+frame, and saves RBP around the attributed call, `pushq %rbp`,
+`callq *16(%r9)`, `popq %rbp`. The host therefore did preserve RBP across that
+call, and an RBP that the call left clobbered is not what failed. This record
+does not establish what the crash was.
+
+The enclosing function calls an entry function, `<function>.enter`,
 which has the parts' convention without the attribute, is never inlined and
 never turns its call into a jump (`noinline`, `"disable-tail-calls"="true"`),
 and repeats the parts' parameters one for one. Its convention preserves RBP, so
 the enclosing function calls it as it called the chain before the attribute;
 its one call into the chain, the header's transfer after inlining, carries the
-attribute, so the entry function is the one place that saves RBP. The extra cost
-is a call and a return for each entry into a chain; whether the handlers' saving
-outweighs it is the measurement below. The attribute is still written only where
-the probe passes, and the entry function only where the attribute is.
+attribute, so the entry function is the one place that saves RBP. With this
+shape the same program test passed under AddressSanitizer (a diagnostic
+commit over the heap, containers, text and traversal program tests,
+[run 45870333883](https://github.com/Ming-Research/Whitefoot/actions/runs/45870333883)).
+The extra cost is a call and a return for each entry into a chain; whether the
+handlers' saving outweighs it is the measurement below. The attribute is still
+written only where the probe passes, and the entry function only where the
+attribute is.
 
 An unknown string attribute is accepted by every LLVM, so acceptance does not
 qualify it. The host probe assembles a module with handlers that clobber RBP
@@ -1977,13 +1978,11 @@ change does not reuse text with the old private ABI.
 This removes callee preservation of RBP used as a temporary. It does not remove
 a frame pointer a function genuinely requires: [frame
 lowering](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86FrameLowering.cpp)
-can independently require RBP, and the entry function above is what keeps such a
-function working. The toolchain tests run a program in which a C-convention
-function with an over-aligned local, which gives it a frame pointer, calls a
-handler that clobbers RBP: it fails when the call is direct and passes through
-the entry function, and a test of the emitted assembly under AddressSanitizer's
-instrumentation checks that the only call into the chain is the entry
-function's.
+can independently require RBP, as it does for the enclosing function of a
+sanitized build. The toolchain tests measure the stack alignment a part is
+entered with from a function that has an over-aligned local, and a test of the
+emitted assembly under AddressSanitizer's instrumentation checks that the only
+call into the chain is the entry function's.
 
 **Tail target: no emitter repair.** The target of an indirect tail call must be
 in the register class [`GR64_TC`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86RegisterInfo.td#L631),
@@ -2044,31 +2043,32 @@ order of magnitude, not a distribution.
 
 **Machine-code result of the first design, 2026-11-26.** In this design the
 enclosing `wf_run` was the boundary, with no entry function, which the
-sanitizer run above showed wrong. The handlers' code is the parts' emitted IR,
-which the entry function leaves as it was; the boundary counts below are of the
-old shape and are rerun for the new one under its own heading. The temporary
-check of this change
+sanitizer run above showed wrong. The temporary check of this change
 ([run 45800602184](https://github.com/Ming-Research/Whitefoot/actions/runs/45800602184),
 candidate commit 762131d5bb, LLVM 22 on the Linux runner, v2h built by the
 candidate and by the merge-base compiler) disassembled every `wf_run.arm.*`
 and cold symbol, 362 handlers each. The candidate has no push or pop of RBP in
 any handler (0 of 362); the merge-base build has them in 92. Its `wf_run`
-boundary has one push and one pop of RBP (42 instructions). The handlers hold
-10253 instructions in the candidate and 10522 in the base. `I32Clz` and
-`I64Clz` go from 25 instructions with one push and two pops to 22 with none,
-and `GlobalSet` from 25 with one push and one pop to 23; `I32Sub`, `I64Sub`,
-`I32And` and `I64And` save no RBP in the base either (22 instructions in both
-builds), so the check requires its control only of Clz and GlobalSet and
-reports the others. The tail-jump register copy remains: 329 handlers end in a
-copy into the jump register in both builds, as the target-class constraint above
-predicts. The candidate's 2000-iteration CoreMark prints the four recorded CRCs
-(0xe714, 0x1fd7, 0x8e3a, 0x4983). These are instruction counts and a
-correctness check; they say nothing about speed, which only the 14900K run of
-`compiler-compare.yml` can.
-With the control required only of Clz and GlobalSet, the same check passed as a
-whole in [run 45802062823](https://github.com/Ming-Research/Whitefoot/actions/runs/45802062823)
-on commit 9dedc7b77 with the same counts and CRCs. The workflow that ran these
-checks, `.github/workflows/tmp-handler-rbp.yml`, was a temporary file of the
-work branch; it is not part of the merge, and its last version is the one in
-commit 9dedc7b77. The compiler files the runs exercised (the dispatch emitter,
-`toolchain.rs`, `driver.rs`) are unchanged since that commit.
+boundary has one push and one pop of RBP (42 instructions).
+
+**Machine-code result of the entry-function design, 2026-11-26.** The same
+check on commit 4ca5ef6d1
+([run 45870325414](https://github.com/Ming-Research/Whitefoot/actions/runs/45870325414),
+job `handler-code`, adapted to the entry function) found 362 handlers in each
+build; the candidate has no push or pop of RBP in any of them (0 of 362) and the
+merge-base build has them in 92. The candidate's `wf_run.enter` has 4
+instructions, one push and one pop of RBP; the enclosing `wf_run` is reported
+and not checked. The handlers hold 10253 instructions in the candidate and
+10522 in the base. `I32Clz` and `I64Clz` go from 25 instructions with one push
+and two pops to 22 with none, and `GlobalSet` from 25 with one push and one pop
+to 23; `I32Sub`, `I64Sub`, `I32And` and `I64And` save no RBP in the base either
+(22 instructions in both builds), so the check requires its control only of Clz
+and GlobalSet and reports the others. The tail-jump register copy remains: 329
+handlers end in a copy into the jump register in both builds, as the
+target-class constraint above predicts. The candidate's 2000-iteration CoreMark
+prints the four recorded CRCs (0xe714, 0x1fd7, 0x8e3a, 0x4983). These are
+instruction counts and a correctness check; they say nothing about speed, which
+only the 14900K run of `compiler-compare.yml` can. The workflow that ran these
+checks, `.github/workflows/tmp-handler-rbp.yml`, was a temporary file of the work
+branch; it is not part of the merge, and its last version is the one in commit
+d1b202350.

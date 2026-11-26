@@ -748,23 +748,24 @@ mod tests {
         }
     }
 
-    /// The program of the entry function's reason: a C-convention function
-    /// whose over-aligned local gives it a frame pointer in RBP calls a chain
-    /// whose handler clobbers RBP, and returns through that frame pointer.
-    /// Calling the handler directly under the attribute leaves the frame
-    /// pointer clobbered; calling it through an entry function that has the
-    /// convention without the attribute, and saves RBP around the one call,
-    /// does not.
-    fn frame_pointer_holder_program(through_entry: bool) -> String {
+    /// A program whose `holder` has an over-aligned local, as a function the
+    /// sanitizer pads and aligns has, and calls a chain's part either through
+    /// the entry function or directly under the attribute. The part reads the
+    /// low four bits of its stack pointer, and `main` returns them as its exit
+    /// status: 8 where the part is entered as the ABI says a function is.
+    fn chain_entry_alignment_program(through_entry: bool) -> String {
         let call = if through_entry {
             "call preserve_nonecc i64 @enter(i64 %value)"
         } else {
             "call preserve_nonecc i64 @handler(i64 %value) \"no_callee_saved_registers\""
         };
         format!(
-            "define internal preserve_nonecc i64 @handler(i64 %value) noinline \"no_callee_saved_registers\" {{\n  \
-             call void asm sideeffect \"xorl %ebp, %ebp\", \"~{{rbp}}\"()\n  ret i64 %value\n}}\n\
-             define internal preserve_nonecc i64 @enter(i64 %value) noinline \"disable-tail-calls\"=\"true\" {{\n  \
+            "define internal preserve_nonecc i64 @handler(i64 %value) noinline \
+             \"no_callee_saved_registers\" \"frame-pointer\"=\"none\" {{\n  \
+             %sp = call i64 asm sideeffect \"movq %rsp, $0\", \"=r\"()\n  \
+             %low = and i64 %sp, 15\n  ret i64 %low\n}}\n\
+             define internal preserve_nonecc i64 @enter(i64 %value) noinline \
+             \"disable-tail-calls\"=\"true\" {{\n  \
              %result = call preserve_nonecc i64 @handler(i64 %value) \"no_callee_saved_registers\"\n  \
              ret i64 %result\n}}\n\
              define i64 @holder(i64 %value) noinline {{\n  \
@@ -774,21 +775,19 @@ mod tests {
              call void asm sideeffect \"\", \"r,~{{memory}}\"(ptr %slot)\n  \
              ret i64 %result\n}}\n\
              define i32 @main() {{\n  \
-             %result = call i64 @holder(i64 41)\n  \
-             %same = icmp eq i64 %result, 41\n  \
-             %code = select i1 %same, i32 0, i32 1\n  \
-             ret i32 %code\n}}\n"
+             %low = call i64 @holder(i64 41)\n  \
+             %code = trunc i64 %low to i32\n  ret i32 %code\n}}\n"
         )
     }
 
-    /// Whether the program ran and returned success, or `None` where the
-    /// host refused to build it.
+    /// The exit status the program ran with, or `None` where the host refused
+    /// to build it or the program ended by a signal.
     fn run_probe_program(
         toolchain: &Toolchain,
         directory: &Path,
         name: &str,
         module: &str,
-    ) -> Option<bool> {
+    ) -> Option<i32> {
         let input = directory.join(format!("{name}.ll"));
         let executable = directory.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         fs::write(&input, module).expect("write the probe program");
@@ -807,18 +806,15 @@ mod tests {
         let ran = std::process::Command::new(&executable)
             .output()
             .expect("run the probe program");
-        Some(ran.status.success())
+        ran.status.code()
     }
 
-    /// The reason a function that calls the chain must not call a part
-    /// directly where a frame pointer may be in RBP, as a function the
-    /// sanitizer pads and aligns is: the host does not preserve the frame
-    /// pointer across a call whose attribute says every register is
-    /// clobbered. The control shows the program can fail; the entry
-    /// function, which has the convention that keeps RBP, is what lets it
-    /// pass.
+    /// A function that has an over-aligned local and calls the chain enters
+    /// it with the stack alignment the ABI gives a function entry (8 modulo 16
+    /// at the first instruction) where it calls through the entry function.
+    /// The direct call is measured beside it and its status is in the message.
     #[test]
-    fn a_frame_pointer_holder_survives_the_chain_through_the_entry_function() {
+    fn the_chain_is_entered_with_the_abi_stack_alignment_through_the_entry_function() {
         prepare_toolchain().expect("prepare host toolchain before reading emission facts");
         if !(cfg!(target_arch = "x86_64")
             && facts().preserve_none
@@ -832,23 +828,18 @@ mod tests {
             toolchain,
             &directory.0,
             "holder_entry",
-            &frame_pointer_holder_program(true),
-        );
-        assert_eq!(
-            through_entry,
-            Some(true),
-            "a frame pointer survives the chain through the entry function"
+            &chain_entry_alignment_program(true),
         );
         let direct = run_probe_program(
             toolchain,
             &directory.0,
             "holder_direct",
-            &frame_pointer_holder_program(false),
+            &chain_entry_alignment_program(false),
         );
         assert_eq!(
-            direct,
-            Some(false),
-            "the control: a frame pointer does not survive a direct call of the chain"
+            (through_entry, direct),
+            (Some(8), Some(8)),
+            "stack pointer modulo 16 at the part's first instruction, through the entry function and direct"
         );
     }
 }

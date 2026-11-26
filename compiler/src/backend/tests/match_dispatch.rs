@@ -236,8 +236,8 @@ fn plain_calls(text: &str, symbol: &str) -> Vec<String> {
 /// the entry function makes into the chain. The enclosing function never
 /// calls a part: where the parts have the attribute it calls the entry
 /// function, which has their convention and not the attribute and which is
-/// never inlined or turned into a jump, so the enclosing function keeps the
-/// C convention and a frame pointer it holds survives the chain.
+/// never inlined or turned into a jump, so the one save of RBP is in that
+/// function.
 fn assert_part_attribute(module: &str, base: &str, arms: usize) {
     let attribute = host_attribute();
     let (convention, _) = host_convention();
@@ -259,7 +259,7 @@ fn assert_part_attribute(module: &str, base: &str, arms: usize) {
         for line in &entries {
             assert!(
                 !line.contains("no_callee_saved_registers"),
-                "the entry function keeps RBP, so its call needs no attribute: {line}"
+                "the entry function's convention keeps RBP, so its call needs no attribute: {line}"
             );
         }
         for part in std::iter::once(format!("{base}.dispatch"))
@@ -267,7 +267,7 @@ fn assert_part_attribute(module: &str, base: &str, arms: usize) {
         {
             assert!(
                 !enclosing.contains(&format!("@{part}(")),
-                "the enclosing function names no part, so none of its calls clobbers RBP: {enclosing}"
+                "the enclosing function names no part, so none of its calls is under the attribute: {enclosing}"
             );
         }
         let entry = definition(module, &format!("{base}.enter"));
@@ -278,13 +278,13 @@ fn assert_part_attribute(module: &str, base: &str, arms: usize) {
                 && entry_header.contains("\"disable-tail-calls\"=\"true\"")
                 && !entry_header.contains("no_callee_saved_registers"),
             "the entry function has the parts' convention, is never inlined or made a jump, \
-             and keeps RBP: {entry_header}"
+             and carries no attribute: {entry_header}"
         );
         let inner = plain_calls(entry, &format!("{base}.dispatch"));
         assert_eq!(inner.len(), 1, "the entry function calls the chain once: {entry}");
         assert!(
             inner[0].trim_end().ends_with(attribute),
-            "its one call tells its caller every register is clobbered: {}",
+            "its one call is under the attribute: {}",
             inner[0]
         );
         assert!(!entry.contains("musttail"), "{entry}");
@@ -3905,15 +3905,15 @@ fn sanitized_host_assembly(module: &str) -> String {
     String::from_utf8(output.stdout).expect("assembly is UTF-8")
 }
 
-/// AddressSanitizer pads and aligns the frame the enclosing function owns
-/// more than the stack is aligned, so the host gives that function a frame
-/// pointer in RBP and restores its stack pointer from it on return. A call
-/// that tells its caller every register is clobbered, RBP included, would
-/// leave that frame pointer garbage and the return a jump into the heap, so
-/// the enclosing function calls the entry function, which keeps RBP, and the
-/// one call into the chain is the entry function's. A sanitized program that
-/// ran the chain from such a function crashed with a fault at an address
-/// that held data (`programs::heap`, the owned link cursors).
+/// Under AddressSanitizer the enclosing function has a padded and realigned
+/// frame and a frame pointer. A sanitized program that ran the chain from
+/// that function with the call into the chain under the attribute crashed
+/// with signal 11 (`programs::heap`, the owned link cursors;
+/// research/investigations/match-dispatch/DESIGN.md). The enclosing function
+/// calls the entry function and the call into the chain is the entry
+/// function's alone: in the sanitized host assembly the entry function holds
+/// the one save and one restore of RBP and the only indirect call, and the
+/// function that calls it has a frame pointer.
 #[test]
 fn a_sanitized_frame_pointer_holder_calls_the_chain_only_through_the_entry_function() {
     if host_attribute().is_empty() {
@@ -3930,11 +3930,12 @@ fn a_sanitized_frame_pointer_holder_calls_the_chain_only_through_the_entry_funct
     };
     assert!(module.contains(&format!("@{base}.arm.0(")), "{module}");
     let functions = assembly_functions(&sanitized_host_assembly(&module));
+    let labels = functions.iter().map(|(label, _)| label.as_str()).collect::<Vec<_>>();
     let entry_label = format!("{base}.enter");
     let entry = functions
         .iter()
         .find(|(label, _)| *label == entry_label)
-        .unwrap_or_else(|| panic!("the entry function is in the assembly: {functions:?}"));
+        .unwrap_or_else(|| panic!("the entry function is in the assembly: {labels:?}"));
     assert!(has_indirect_call(&entry.1), "the entry function makes the one call into the chain: {entry:?}");
     assert_eq!(
         rbp_pushes_and_pops(&entry.1),
@@ -3944,7 +3945,7 @@ fn a_sanitized_frame_pointer_holder_calls_the_chain_only_through_the_entry_funct
     for (label, body) in &functions {
         assert!(
             *label == entry_label || !has_indirect_call(body),
-            "{label} calls the chain itself, with RBP clobbered under its frame pointer: {body}"
+            "{label} calls the chain itself: {body}"
         );
     }
     let callers = functions
@@ -3957,10 +3958,11 @@ fn a_sanitized_frame_pointer_holder_calls_the_chain_only_through_the_entry_funct
             })
         })
         .collect::<Vec<_>>();
-    assert!(!callers.is_empty(), "something calls the entry function: {functions:?}");
+    assert!(!callers.is_empty(), "something calls the entry function: {labels:?}");
     assert!(
         callers.iter().any(|(_, body)| body.lines().any(|line| line == "movq %rsp, %rbp")),
-        "the sanitizer gives the caller a frame pointer, which is the case this test is for: {callers:?}"
+        "the sanitizer gives the caller a frame pointer, which is the case this test is for: {:?}",
+        callers.iter().map(|(label, _)| label).collect::<Vec<_>>()
     );
 }
 
