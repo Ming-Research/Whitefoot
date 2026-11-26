@@ -32,7 +32,7 @@ pub(crate) struct ToolchainFacts {
     /// The host's x86-64 backend honors `"no_callee_saved_registers"` on both
     /// a definition and the calls into it, so that a private
     /// `preserve_nonecc` function using RBP as a scratch register saves
-    /// nothing while the C boundary around the chain still preserves it
+    /// nothing while the entry function around the chain still preserves it
     /// (decision `dispatch-parts-save-no-rbp-where-the-host-honors-it`). Always
     /// false off x86-64.
     pub(crate) no_callee_saved_registers: bool,
