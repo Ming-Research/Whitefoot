@@ -1946,7 +1946,42 @@ its sibling thread, or a change of the core's clock after the build step's
 load, would give the CPU times seen and is the inferred cause; the instrument
 records neither.
 
-<DECIDING>
+**Result: floor runs.** The first run of each size, given no floor, measured
+it. Both passed the residual check and count as floor measurements; the
+numbers and their runs are in
+[`research/experiments/interpreter-compare/RESULTS.md`](../../experiments/interpreter-compare/RESULTS.md#14900k-noise-floors-of-interpreter-compare)
+(2000 iterations: run 45822634878, `coremark=0.0115`; 20000 iterations: run
+45821277644, `coremark=0.0623`). The 2000 run is clean and read candidate/base
+0.9329 [0.9254, 0.9507] with its twin at 0.9998 [0.9942, 1.0114]; being given
+no floor, it decides nothing. The 20000 run's floor was measured while other
+works' `tests` jobs shared the machine (RESULTS.md) and is wide.
+
+**Result: deciding runs, none counted.** Each size's deciding run was given
+the floor of its floor run, `residual_limit` 0.005 s and 10 rounds. Both of
+the first dispatches were stopped by the self-test (the two rows above whose
+outcome says so). The two redispatches ran, and neither counts:
+
+| run | iterations | floor given | candidate/base (95%) | twin/base (95%) | twin noise | spread (upper) | residual median / max | outcome |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 45823210607 | 20000 | 0.0623 | 0.9893 [0.7279, 1.3928] | 1.0996 [0.8613, 1.7932] | 0.4660 | 0.2377 (0.7932) | 0.0012 / 4.0998 s | not counted: spread above the floor |
+| 45823324268 | 2000 | 0.0115 | 0.9183 [0.5790, 1.5470] | 0.9959 [0.8182, 1.4328] | 0.3073 | 0.1246 (0.5033) | 0.4169 / 0.6069 s | not counted: residual above the limit |
+
+Single launches took between 3.72 s and 6.57 s of CPU time at 20000
+iterations in run 45823210607 (the floor run's launches took 4.1 s to 5.9 s),
+and wall time was up to twice the CPU time at 2000 in run 45823324268. The jobs API lists, on other runner instances of the same machine
+and overlapping the 20000 timing (12:52:05 to 12:54:40 UTC), the `tests` jobs
+of `fast` runs 45822829834 (14900k-6, from 12:46:44 to 12:56:21), 45823391755
+(14900k-4, 12:50:28 to 12:52:23) and 45823582922 (14900k-5, 12:51:46 to
+12:53:16), and for the 2000 timing (12:57:07 UTC) two further `tests` jobs
+(from 12:56:09 and 12:57:59). So the machine was not quiet in either run, and
+neither run's numbers are read. No deciding run counts, so the proposal is
+neither kept nor withdrawn on timing yet; the ratios of the not-counted runs
+(0.9893 and 0.9183) and of the two floor runs (0.9194 and 0.9329) are not
+evidence. What the machine-code and hosted-run results above show, and what the
+unjudged floor runs hint at (candidate launches about 7% shorter in the rounds
+where base, twin and candidate agree on the machine's state), does not stand in
+for the decision.
+
 
 ### Constructor and runtime-boundary audit
 
