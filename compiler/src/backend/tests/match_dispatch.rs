@@ -1163,7 +1163,7 @@ fn high_tags_keep_their_bits_through_construction_storage_match_and_dispatch() {
 /// only the counter `p0` changes and the rest stay as they entered. Starting
 /// from p0 = 7 and the others at 1, it returns the sum of p1 to p29 once p0
 /// reaches zero: 232 when they change, 29 when they stay.
-fn thirty_values(changing: bool) -> String {
+pub(super) fn thirty_values(changing: bool) -> String {
     let names: Vec<String> = (0..30).map(|index| format!("p{index}")).collect();
     let parameters = names
         .iter()

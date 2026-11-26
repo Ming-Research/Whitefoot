@@ -3,7 +3,7 @@
 //! enclosing function calls to reach the chain.
 
 use super::match_dispatch::{
-    definition, enum_interpreter, host_convention, scalar_interpreter, REPLACING,
+    definition, enum_interpreter, host_convention, scalar_interpreter, thirty_values, REPLACING,
 };
 use super::{compile_and_run, emit};
 
