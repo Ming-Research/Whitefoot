@@ -84,10 +84,17 @@ Whitefoot's extra merge preconditions:
 2. Each specification change is recorded in `spec/log.md`.
 3. When the merge changes the concurrent map's runtime or its test,
    `map-sanitizers.yml` passes on the exact revision being merged.
-4. `sanitizers.yml` passes on the exact revision being merged: no sanitizer
-   reports on an accepted program
+4. `sanitizers.yml` and `io-hosts.yml` pass on the exact revision being
+   merged wherever its change from its merge base with `main` touches a path
+   their jobs read; `.github/change-scope.sh` names those paths and decides,
+   and a run whose change touches none passes saying so. The sanitizers
+   report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
-   `sanitizers-run-in-their-own-workflow`).
+   `sanitizers-run-in-their-own-workflow`). Both run whole on `main` every
+   night, and a red nightly run is a red `main`. The owner decided this on
+   2026-11-26, because the sanitizers had failed in none of 38 merge checks,
+   each check spent 6 to 7 minutes on each of the two workflows, and two of
+   every three merges changed no compiler code.
 5. If the merge changes `spec/kernel-spec.md` or conformance evidence, the
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
@@ -242,8 +249,8 @@ program execution.
   exists in the checked head, and while it fails the correctness groups and
   `Gate on both platforms` do not run. The success of `Gate on both platforms`
   on the exact revision to be merged, a head current with `main`, is that
-  revision's `make check`. It needs `python3`, `jq`, LLD on Linux (`ld.lld`)
-  and the `time` utility.
+  revision's `make check`. It needs `python3`, `jq` and LLD on Linux
+  (`ld.lld`).
 - Writing and the full check: a push to a draft pull request starts no gate,
   so the result for what a change touches comes from a temporary workflow
   (below). Once the review has passed, delete the `tmp-` file, merge `main`
@@ -257,12 +264,12 @@ program execution.
   `compute-regression.yml` runs when the pull request is marked ready and
   skips no earlier hand-started run.
 - `make design-ready` runs in `design-readiness.yml`.
-- CI only: `io-hosts.yml`, on the same revisions as the gate (Linux io_uring
-  and Windows IOCP),
-  `sanitizers.yml` on the same revisions as the gate (the corpus target's
-  programs and running conformance cases, the cases also with `--par`, under
-  AddressSanitizer with UndefinedBehaviorSanitizer and under ThreadSanitizer;
-  any report fails it),
+- CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
+  `sanitizers.yml` (the corpus target's programs and running conformance
+  cases, the cases also with `--par`, under AddressSanitizer with
+  UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
+  each on the same revisions as the gate where the change touches a path its
+  jobs read (`.github/change-scope.sh`), and whole on `main` every night,
   `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
@@ -277,8 +284,9 @@ program execution.
   `firn-check-time.yml` (Firn's check on the 14900K runner) on request, which
   are experiments and never a gate.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
-  the Rust tests an agent names, and the `static` and `runtime` groups when
-  named. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
+  the Rust tests and conformance cases an agent names, and the `static` and
+  `runtime` groups when named; it keeps each work's build on the 14900K, and
+  `fast-state.yml` keeps main's build there after each push to `main`. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
   its results as JUnit XML (`.github/junit.py`); each file's header says how.
@@ -308,8 +316,9 @@ compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
 CI runs heavy commands under `perl .github/run-check.pl <label> <command> ...`,
 as the `make` targets do. It holds one host-wide lock,
 leaves Cargo and the test harness at every available processor unless
-`CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints wall, user and
-system time every 30 seconds, and stops a command after 30 minutes unless
+`CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints the wall time
+every 30 seconds and when the command ends, with the command's user and system
+time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
 the command's status. Linux budgets are per CPU model: 1.1 times the maximum of

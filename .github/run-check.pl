@@ -68,6 +68,10 @@ my $host = $hosts{$^O} // $^O;
 my %report_only = map { $_ => 1 } grep { length } split /,/, $ENV{WHITEFOOT_BUDGET_REPORT_ONLY} // '';
 my $limit = $ENV{WHITEFOOT_CHECK_TIMEOUT} // 1800;
 $limit =~ /^\d+$/ && $limit > 0 or die "WHITEFOOT_CHECK_TIMEOUT must be positive seconds\n";
+# How long a stopped group has between TERM and KILL. The fast workflow gives
+# a test stopped for time 10 seconds, as the wf-agents engine's projects do.
+my $kill_after = $ENV{WHITEFOOT_CHECK_KILL_AFTER} // 2;
+$kill_after =~ /^\d+$/ or die "WHITEFOOT_CHECK_KILL_AFTER must be whole seconds\n";
 my $started = clock_gettime(CLOCK_MONOTONIC);
 my $next_report = $started + 30;
 my ($cancelled, $stopping);
@@ -85,7 +89,10 @@ if ($child == 0) {
         defined setpgid(0, 0) or die "create check process group: $!\n";
         $ENV{WHITEFOOT_CHECK_PGID} = $$;
     }
-    exec '/usr/bin/time', '-p', @ARGV;
+    # No external `time`: Git for Windows, whose perl runs this wrapper on the
+    # Windows hosts, has no /usr/bin/time. The CPU times come from this
+    # process's own `times` below.
+    exec { $ARGV[0] } @ARGV;
     die "execute check: $!\n";
 }
 my $group = $owns_lock ? $child : $ENV{WHITEFOOT_CHECK_PGID};
@@ -116,7 +123,7 @@ while (1) {
         kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER} if !$owns_lock;
         kill 'TERM', -$group;
     }
-    if (defined $stopping && $now - $stopping >= 2) {
+    if (defined $stopping && $now - $stopping >= $kill_after) {
         kill 'KILL', -$group;
         waitpid($child, 0) if !defined $status;
         last;
@@ -131,6 +138,17 @@ while (1) {
 }
 my $code = $cancelled // (($status & 127) ? 128 + ($status & 127) : $status >> 8);
 my $elapsed = clock_gettime(CLOCK_MONOTONIC) - $started;
+if (defined $status && $host ne 'windows') {
+    # The format of `time -p`: the command's wall time and the CPU times of
+    # everything this process has reaped, which is the command and its
+    # descendants that were waited for. A Windows host prints none of the three
+    # lines: its perl counts no native descendant's CPU time (a cargo, clang or
+    # test image child shows 0; research/investigations/test-economy/
+    # time-budgets.md, "Windows I/O host stages"), so the numbers would be
+    # wrong, and the END line below already gives the wall time.
+    my ($user, $system) = (times)[2, 3];
+    printf STDERR "real %.2f\nuser %.2f\nsys %.2f\n", $completed - $started, $user, $system;
+}
 printf "== END %s: %.2f s, exit %d ==\n", $label, $elapsed, $code;
 check_budget($label, $elapsed) if !defined $cancelled;
 exit $code;

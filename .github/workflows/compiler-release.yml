@@ -37,11 +37,17 @@
 # LLVM source pins live in .github/toolchain/llvm-assets.json; the Windows
 # package takes clang and lld from the pinned llvm-mingw release, not from the
 # LLVM project's own archives, which have no MinGW sysroot.
+# Each package's manifest also records the answers of its clang to the
+# compiler's capability probes (clang_facts), asked once here of the staged
+# clang, so the compiler in the installed package takes them instead of probing
+# when the clang's version line is the recorded one.
 # Bundled candidates are retained as workflow artifacts and must pass reusable
 # exact-archive acceptance before publication, including macOS host-clang
-# isolation and a Windows container that holds no other compiler. The workflow
-# revision supplies the maintained acceptance runner and witness; the source
-# commit still owns the archived compiler/language bytes and manifest identity.
+# isolation, a Windows container that holds no other compiler, and the gate's
+# compiler tests and conformance cases run with each archive's own clang. The
+# workflow revision supplies the maintained acceptance runner and witness; the
+# source commit still owns the archived compiler/language bytes, its compiler
+# tests and manifest identity.
 # Unsupported witness behavior fails qualification without changing
 # expectations. Linux x86-64, macOS arm64 and Windows x86-64 are offered; a
 # lightweight release has no Windows archive, since a downstream's compiler
@@ -84,12 +90,19 @@
 # host uses that same major, which Whitefoot-kit installs from the manifest's
 # linux_llvm_major (compiler/downstream-releases).
 #
-# A push that changes this file, package-acceptance.yml, .github/toolchain or
-# the witness programs in tests/package-fixtures runs it as a dry run: it
-# builds, smoke-tests and packages the pushed commit as a bundled package, runs
-# that package's acceptance and keeps the files as a workflow artifact,
-# publishing nothing, so a change to the release path runs before it reaches
-# main. The push dry run exercises the bundled path only; `-f dry_run=true` on
+# A pull request whose own change touches this file, package-acceptance.yml,
+# .github/toolchain or the witness programs in tests/package-fixtures runs it
+# as a dry run when it opens and on each push to its branch, drafts included:
+# it builds, smoke-tests and packages the pull request's head commit as a
+# bundled package, runs that package's acceptance and keeps the files as a
+# workflow artifact, publishing nothing, so a change to the release path runs
+# before it reaches main. A push to main that brings such a change runs it
+# again on the pushed commit. GitHub reads a pull request's paths from its
+# change since its merge base, so merging main into a branch, as the wf-agents
+# engine does for its works, starts no dry run, and a push to any branch but
+# main starts none. GitHub sends no pull request event while the pull request
+# conflicts with its base, so such a pull request runs it once the conflict is
+# resolved. The dry run exercises the bundled path only; `-f dry_run=true` on
 # a dispatch runs the lightweight path, or with `-f bundle_toolchain=true` the
 # bundled one, the same way and publishes nothing, so a change to the
 # lightweight path is run by dispatching that. A dry run stops before the
@@ -119,6 +132,13 @@ on:
         type: boolean
         default: false
   push:
+    branches: [main]
+    paths:
+      - .github/workflows/compiler-release.yml
+      - .github/workflows/package-acceptance.yml
+      - .github/toolchain/**
+      - tests/package-fixtures/**
+  pull_request:
     paths:
       - .github/workflows/compiler-release.yml
       - .github/workflows/package-acceptance.yml
@@ -162,25 +182,33 @@ jobs:
           fetch-depth: 0
 
       # A release is only ever of a main commit whose own gate run passed; the
-      # dry run takes the pushed commit and reports the gate lookup instead of
-      # requiring it, since the push that triggers it starts that commit's
-      # gate at the same moment.
+      # dry run takes the pushed commit, or the pull request's head, and
+      # reports the gate lookup instead of requiring it, since the push or
+      # opening that starts it starts that commit's gate, if any, at the same
+      # moment.
       - name: Resolve the commit, its gate run and its specification version
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED: ${{ inputs.commit }}
           EXPERIMENT: ${{ inputs.experiment }}
-          # A push dry run takes the bundled path, the one with acceptance
-          # jobs, so a change to it is qualified before anything is published.
-          BUNDLE_TOOLCHAIN: ${{ inputs.bundle_toolchain || github.event_name == 'push' }}
+          # A dry run of a push or a pull request takes the bundled path, the
+          # one with acceptance jobs, so a change to it is qualified before
+          # anything is published.
+          BUNDLE_TOOLCHAIN: ${{ inputs.bundle_toolchain || github.event_name == 'push' || github.event_name == 'pull_request' }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PULL_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
           prefix=wf-
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             commit=$GITHUB_SHA
+            publish=false
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # GITHUB_SHA is GitHub's trial merge of the head into the base,
+            # which no branch holds; the head is the commit that was pushed.
+            commit=$(git rev-parse --verify "$PULL_HEAD^{commit}")
             publish=false
           elif [ "$EXPERIMENT" = true ]; then
             if [ -z "$REQUESTED" ]; then
@@ -415,6 +443,22 @@ jobs:
           cp compiler/target/gate/whitefootc "$BUNDLE_DIR/bin/whitefootc"
           python3 .bundle-recipe/.github/toolchain/stage-language.py "$BUNDLE_DIR"
 
+      # The package carries one fixed clang, so its answers to the compiler's
+      # capability probes are fixed too. The staged compiler asks the staged
+      # clang once, here, through its own report, and the answers go into the
+      # manifest, which the compiler in the installed package takes in place
+      # of probing (compiler/toolchain-resolution). The witness is the recipe's
+      # revision's, as the acceptance's is.
+      - name: Record the bundled clang's answers in the manifest
+        if: needs.resolve.outputs.bundle == 'true'
+        run: |
+          set -euo pipefail
+          "$BUNDLE_DIR/bin/whitefootc" --report -o "$RUNNER_TEMP/clang-facts-witness" \
+            .bundle-recipe/tests/package-fixtures/waiting.wf > "$RUNNER_TEMP/clang-facts-report.txt"
+          cat "$RUNNER_TEMP/clang-facts-report.txt"
+          python3 .bundle-recipe/.github/toolchain/record-clang-facts.py \
+            "$RUNNER_TEMP/clang-facts-report.txt" "$BUNDLE_DIR/toolchain-manifest.json"
+
       - name: Smoke-test the staged bundled compiler
         if: needs.resolve.outputs.bundle == 'true'
         run: |
@@ -518,6 +562,17 @@ jobs:
           set -euo pipefail
           cp compiler/target/gate/whitefootc.exe "$BUNDLE_DIR/bin/whitefootc.exe"
           python .bundle-recipe/.github/toolchain/stage-language.py "$BUNDLE_DIR"
+
+      # As in the other packages: the staged compiler asks the staged clang once
+      # and the manifest keeps the answers.
+      - name: Record the bundled clang's answers in the manifest
+        run: |
+          set -euo pipefail
+          "$BUNDLE_DIR/bin/whitefootc.exe" --report -o "$RUNNER_TEMP/clang-facts-witness.exe" \
+            .bundle-recipe/tests/package-fixtures/waiting.wf > "$RUNNER_TEMP/clang-facts-report.txt"
+          cat "$RUNNER_TEMP/clang-facts-report.txt"
+          python .bundle-recipe/.github/toolchain/record-clang-facts.py \
+            "$RUNNER_TEMP/clang-facts-report.txt" "$BUNDLE_DIR/toolchain-manifest.json"
 
       - name: Smoke-test the staged bundled compiler
         run: |
@@ -678,10 +733,10 @@ jobs:
           QUALIFIED: ${{ needs.acceptance.outputs.qualified }}
         run: |
           if [ "$QUALIFIED" = true ]; then
-            echo 'The exact bundled archives passed package acceptance, including macOS host-clang isolation.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'The exact bundled archives passed package acceptance, including macOS host-clang isolation and the gate compiler tests run with the clang of each archive.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo '::warning::Bundled publication is blocked: package acceptance or macOS host-clang isolation is failed or unverified. Candidate bytes remain in release-bundled-candidate.'
-            echo 'Bundled publication is blocked. Package acceptance and verified macOS host-clang isolation are required; inspect the acceptance artifacts. The exact candidate bytes remain in release-bundled-candidate.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::warning::Bundled publication is blocked: package acceptance, the gate compiler tests with the packaged clang or macOS host-clang isolation is failed or unverified. Candidate bytes remain in release-bundled-candidate.'
+            echo 'Bundled publication is blocked. Package acceptance, the gate compiler tests with the packaged clang and verified macOS host-clang isolation are required; inspect the acceptance artifacts. The exact candidate bytes remain in release-bundled-candidate.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
   publish:
@@ -720,7 +775,7 @@ jobs:
           toolchain_notes="whitefootc builds programs with /usr/bin/clang, and on Linux links them with ld.lld."
           if [ "$BUNDLE" = true ]; then
             again="$again -f bundle_toolchain=true"
-            toolchain_notes="These Linux x86-64, macOS arm64 and Windows x86-64 archives contain the compiler with sibling clang/lld, LLVM resources, licenses, language inputs and package checksums. Linux links with bundled ld.lld. macOS requires Apple's SDK and system linker; its bundled libLTO is used for LTO. Windows needs no Visual Studio, Windows SDK, Rust or LLVM: extract whitefootc-windows-x86_64-bundled.zip into any directory and run bin\\whitefootc.exe, which compiles for x86_64-w64-windows-gnu (MinGW headers and import libraries, the Universal C Runtime that ships with Windows) with the bundled clang and lld. Exact-archive package acceptance, including verified macOS host-clang isolation and a clean Windows Server 2022 container (no other Windows release was checked), passed before publication."
+            toolchain_notes="These Linux x86-64, macOS arm64 and Windows x86-64 archives contain the compiler with sibling clang/lld, LLVM resources, licenses, language inputs and package checksums. Linux links with bundled ld.lld. macOS requires Apple's SDK and system linker; its bundled libLTO is used for LTO. Windows needs no Visual Studio, Windows SDK, Rust or LLVM: extract whitefootc-windows-x86_64-bundled.zip into any directory and run bin\\whitefootc.exe, which compiles for x86_64-w64-windows-gnu (MinGW headers and import libraries, the Universal C Runtime that ships with Windows) with the bundled clang and lld. Exact-archive package acceptance, including verified macOS host-clang isolation, a clean Windows Server 2022 container (no other Windows release was checked), and the gate's compiler tests and conformance cases run with each archive's own clang (on Windows, the Windows host cases of the I/O host checks), passed before publication. Each package's manifest records its clang's answers to the compiler's capability probes, which the compiler takes instead of probing."
             toolchain_notes="$toolchain_notes
           The Linux qualification test host is Ubuntu 24.04. Install its host prerequisites with:
           sudo apt-get install libc6-dev libgcc-13-dev libstdc++6 zlib1g libxml2 libicu74 liblzma5
