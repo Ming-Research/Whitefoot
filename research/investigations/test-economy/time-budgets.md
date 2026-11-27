@@ -735,8 +735,9 @@ in run 37395370468, with the two build steps swapped, the first took 107.2 s
 and the second 93.2 s. The owner set the budget directly to 130 s on
 2026-10-05, about 10 s over that slowest run, in the same ruling that fixed
 every later raise at 10 s; `performance-baseline-compiler` then kept 105 s, over its slowest run of 97.3 s. Why the first cold build is
-slower was not measured; an untimed warm-up before both builds would remove
-the difference instead of covering it.
+slower was not measured then; an untimed warm-up before both builds would
+remove the difference instead of covering it. The section "The first compiler
+build's extra time (2026-11-25)" below measures it.
 
 **`performance-baseline-compiler` raised to 115 s.** The baseline build
 compiles main's source, which no pull request changes, yet it overran 105 s on
@@ -1589,6 +1590,283 @@ chose on 2026-10-09 (above): it is path-filtered and rare, and a path-filtered
 workflow that listed `ready_for_review` would be waited for after a ready mark
 even when no path matched.
 
+### The slowest gate groups run in parts (2026-11-25)
+
+Question: can the hosted Linux gate give every job's result within six
+minutes of the push when no job waits for a runner, with the tested cases and
+verdicts unchanged? Comparison: the gate with each group run whole against the
+gate with the unit and corpus groups run as parts that each build for
+themselves. The change is rejected if any of five consecutive hand-started runs
+of one head, each started after the previous run's jobs ended and with every
+job started within 60 s of its creation, takes more than 360 s from the run's
+creation to its last job's end.
+
+Before the change, the one gate run on the main line that the engine recorded
+for commit 1bbc3b378 (2026-11-25, Linux) took, per job: corpus 438 s, unit
+402 s, static 129 s, runtime 68 s, the job that selects the groups 12 s, the
+check for a temporary workflow 5 s and the final job 18 s. The slowest group
+bounded the run; the job that selects groups, the check for a temporary
+workflow and the final job are serial with it and took 35 s together. The owner's figures for 25 pushes since 2026-10-23,
+shortest 381 s and median 454 s with none under six minutes, give the same
+shape.
+
+The parts. The unit group's library tests run in four parts, positions p of the
+bytewise-sorted names with `p mod 4 == i-1`, by exact name. The corpus group
+runs the conformance walk in three parts over every third manifest case
+(`WHITEFOOT_CONFORMANCE_SHARD`, the variable the sanitizer workflow already
+uses), the proof-receipt test alone over every case in one process, and every
+other test of the CLI and integration targets in one part (`--exact --skip` of
+the two). The earlier trial on `claude/gate-shards`, which ran the receipt test
+over each walk subset in every corpus part and again whole, put the walk and the
+receipt test in one part when divided by name (196 s of test execution in that
+part against 26 s and 36 s in the other two), which is why the walk is divided by case and the
+receipt test runs once, whole: the whole run checks every case against one
+cache, which three subsets do not.
+
+Caching the Cargo dependencies, the build directory and LLVM was tried before
+(a pull request of the project, number 433, reported in the item that asked for
+this change, whose record this repository does not hold): a cold run took
+228 s and a warm one 225 s, so the gate does not cache them.
+
+Each part's time budget is its own row. Its initial value in every CPU column is
+the whole group's current row, which a part's share of the work cannot exceed;
+the existing rule recomputes it once a CPU class has 20 runs of the part.
+
+#### First run of the parts (commit e5516c68b, three unit parts)
+
+A push to a `wf-try` branch ran the gate's selection job and its matrix jobs
+from a temporary copy of the workflow (the final job and the scope check were
+left out), with the unit group in three parts. Every job was green. The run was
+created at 19:18:10 and its first job started 2 min 13 s later, which is
+queueing and counts for nothing here; the matrix jobs started 27 to 41 s after
+the selection job's 17 s ended. Per job, with its CPU model, the compile (the
+`compiler/test-build-*` stage) and the test run (the `compiler/test-*` stage),
+all in seconds, the rest of a job being its setup (checkout, toolchain, Rust
+components: 46 s to 69 s):
+
+| Job | CPU model | Job | Compile | Tests |
+|---|---|---|---|---|
+| unit 1 of 3 | Xeon 6975P-C | 256 | 153 | 47 |
+| unit 2 of 3 | Xeon 8573C | 302 | 194 | 59 |
+| unit 3 of 3 | EPYC 9V74 | 260 | 160 | 47 |
+| corpus walk 1 of 3 | Xeon 6975P-C | 202 | 102 | 44 |
+| corpus walk 2 of 3 | Xeon 6975P-C | 224 | 105 | 44 |
+| corpus walk 3 of 3 | Xeon 6975P-C | 204 | 101 | 47 |
+| corpus receipts | Xeon 6975P-C | 324 | 101 | 145 |
+| corpus rest | Xeon 6975P-C | 223 | 106 | 55 |
+| static | | 143 | | |
+| runtime | | 65 | | |
+
+The last job ended 6 min 5 s after the selection job ended. Two jobs set it:
+the receipt test, which runs over one cache in one process and took 145 s after
+a 101 s compile, and the unit part with the slowest compile. Each compile is
+the same for every part of a group (153 s to 194 s for the library's tests,
+101 s to 106 s for the integration targets), so more parts shorten only the
+test run. The setup of 46 s to 69 s is 15 s to 20 s of checkout (the whole
+history, and the design-tree submodule) and 25 s to 50 s of the toolchain step,
+which installs LLVM and then the Rust components (about 12 s), one after the
+other. The compile uses neither clang nor lld (neither `compiler/build.rs` nor
+`compiler/Cargo.toml` names them); the tests that run programs do.
+
+#### Changes after the first run, and two more runs
+
+Three changes followed from the table. Only the static group checks out the
+history and the design-tree submodule, since no other group's recipe or test
+runs git. The unit group runs in four parts instead of three, since its compile
+is the same for every part and more parts shorten only the 47 s to 59 s of test
+run. The LLVM install starts in the background at the start of the job
+(`.github/host-toolchain.sh`) and the stage waits for it where its tests begin,
+so it overlaps the compile; a group that does not compile first waits before
+its stage starts, so that the wait is not part of the stage's time.
+
+The second run (commit a9113839, the wait inside every group's stage) had every
+job green but one: the runtime job's stage took 57.2 s against its budget of
+40 s, because the 25 s to 35 s wait for the install was inside it with nothing
+to overlap. The third run (commit 4cb0d5565, the wait before the stage of the
+groups that do not compile first) was green in every job, the runtime stage
+taking 26.0 s. Both runs, again from the temporary workflow without the final
+job, were created and began at once (the selection job started 3 s to 4 s after
+the creation, the matrix jobs 3 s after it ended), and both ended 293 s after
+their creation:
+
+| Job (third run) | CPU model | Job | Compile | Tests |
+|---|---|---|---|---|
+| unit 1 of 4 | Xeon 6975P-C | 207 | 145.5 | 40.1 |
+| unit 2 of 4 | Xeon 6975P-C | 206 | 152.1 | 35.2 |
+| unit 3 of 4 | Xeon 6975P-C | 215 | 158.9 | 30.0 |
+| unit 4 of 4 | Xeon 6975P-C | 212 | 154.1 | 32.3 |
+| corpus walk 1 of 3 | Xeon 6975P-C | 171 | 103.2 | 42.9 |
+| corpus walk 2 of 3 | Xeon 6975P-C | 164 | 98.0 | 41.4 |
+| corpus walk 3 of 3 | EPYC 7763 | 230 | 137.1 | 68.1 |
+| corpus receipts | Xeon 6975P-C | 268 | 99.8 | 145.9 |
+| corpus rest | Xeon 6975P-C | 177 | 102.4 | 54.3 |
+| static | EPYC 9V45 | 96 | | |
+| runtime | Xeon 6975P-C | 77 | | |
+
+The receipt job, 324 s in the first run on the same CPU model, took 272 s in the
+second and 268 s in the third: a job's setup before its stage fell from 69 s to
+22 s, and the receipt test (145.9 s here) is now most of what is left of it. The
+temporary copy of the workflow has the selection job but not the final job,
+which took 18 s in the recorded run before the change, so the time from a run's
+creation to the end of its final job is not measured by these runs.
+
+The tests run are the same as before. The unit parts reported 768, 769, 769 and
+768 results, 3074 in all, as the three parts of the first run did (1025, 1025
+and 1024). The `rest` part reported 41 results of the CLI's own tests and 199
+(one ignored) of the integration target, and the walk and the receipt test were
+reported once in each of their parts: together the 41 and 202 results that the
+whole group reports on main (`41 passed` and `201 passed; 1 ignored`). Each of
+the three walk parts reported `Pass=1052`, 3156 cases together, which is the
+number of manifest lines that carry an `id` (the other 13 lines are coverage
+annotations the loader leaves out); the receipt test reported 6312 checks,
+twice 3156.
+
+#### The workflow itself, on the head
+
+Two hand-started runs of the changed `gate.yml` followed on the head
+(commit 52a0ac19b), with the temporary workflow removed.
+
+The first, Linux only (run 45734952693), was green in every job, the final job
+included, and ended 399 s after its creation. Its selection job ran 19 s, the
+check for a temporary workflow 4 s, and the matrix jobs started 34 s to 35 s
+after the creation; the final job took 23 s. The receipt job took 336 s: it ran
+on an AMD EPYC 7763, where the compile took 121.2 s and the receipt test
+202.8 s. The other jobs took 81 s to 239 s (the unit parts 205 s to 239 s, the
+slowest of them on the same CPU model).
+
+The second, with the `macos` input (run 45736574792), was green in every job and
+the final job passed, with macOS running each group whole under the group's
+name (`static (macos-15)`, `unit (macos-15)`, `corpus (macos-15)`,
+`runtime (macos-15)`, the names `compiler-release.yml` looks for). It ended
+495 s after its creation, set by the macOS corpus job (429 s). Its Linux jobs
+began 34 s after the creation; the receipt job took 353 s, again on an
+AMD EPYC 7763 (compile 134.0 s, receipt test 203.7 s).
+
+The receipt test over the same 3156 cases took 144.7 s to 146.8 s on the Xeon
+6975P-C in three runs and 202.8 s to 203.7 s on the EPYC 7763 in two; it runs on
+one thread, so only the CPU's speed shortens it. On the faster CPU the receipt
+job took 268 s to 272 s and the run's last matrix job ended 293 s after the
+creation, with the final job to follow (the temporary runs had no final job).
+On the EPYC 7763 the run ended 399 s after its creation. Whether a run is within
+360 s therefore depends on the CPU model the receipt job is given, unless the
+receipt test, whose verdicts must stay, takes less time or its job a faster host.
+
+A third hand-started run, Linux only, on the head after main's change to the
+merge base choice (run 45750511818, commit ab5a8648a), was green in every job,
+the final job included, and ended 334 s after its creation. Its matrix jobs
+started 35 s after the creation and the final job took 23 s. The receipt job
+took 272 s on a Xeon 6975P-C (compile 102.8 s, receipt test 145.2 s); the unit
+parts took 199 s to 215 s, the corpus parts 146 s to 174 s, `static` 129 s and
+`runtime` 71 s (on an EPYC 7763), so no part other than the receipt job went
+over 4 min 30 s, and the receipt job went 2 s over it. Of the three runs of the
+changed workflow, the two that gave the receipt job the EPYC 7763 ended after
+399 s and 495 s (the second with macOS), the one that gave it the Xeon 6975P-C
+after 334 s.
+
+A fourth run on the final head, Linux only (run 45752662211, commit 75412ab8c),
+was green in every job and ended 328 s after its creation: the matrix jobs
+started 36 s after it, the receipt job took 267 s, the unit parts 210 s to 242 s,
+the final job 23 s.
+
+#### Two runs on the head after the test review (commit 5f276229c)
+
+No ref held this head: the engine removes the `wf-try` ref of a call once the
+call has run, and a push of one by hand was not allowed. So `gate.yml` was
+dispatched on the ref `wf-try/work-283-26e0fade/call/57`, which holds 75412ab8c
+and a `gate.yml` with the same bytes as the head's (`git diff` between the two
+commits is empty for that file), with the workflow's `commit` input naming the
+head: every job checked out and ran the head's files. The final job reads the
+runs of the ref's own commit (75412ab8c), not of the head, so its pass says
+only that the head's `gate-both-platforms.sh` found the head's expected job
+names green there; the verdicts on the head are read below from the jobs of
+the two runs themselves.
+
+The Linux-only run (45761258632, created 05:23:18) was green in every job and
+ended 337 s after its creation; the matrix jobs started 32 s to 33 s after it,
+and the final job ran from 313 s to 337 s:
+
+| Job | CPU model | Job | Compile | Tests |
+|---|---|---|---|---|
+| unit 1 of 4 | Xeon 6975P-C | 219 | 151.9 | 39.0 |
+| unit 2 of 4 | EPYC 9V45 | 173 | 128.9 | 31.4 |
+| unit 3 of 4 | Xeon 6975P-C | 202 | 151.6 | 29.1 |
+| unit 4 of 4 | EPYC 9V45 | 165 | 122.9 | 30.1 |
+| corpus walk 1 of 3 | Xeon 8573C | 209 | 137.1 | 55.5 |
+| corpus walk 2 of 3 | Xeon 8573C | 174 | 112.0 | 48.7 |
+| corpus walk 3 of 3 | Xeon 6975P-C | 167 | 97.0 | 45.2 |
+| corpus receipts | Xeon 6975P-C | 276 | 104.9 | 145.9 |
+| corpus rest | EPYC 9V45 | 151 | 88.8 | 50.4 |
+| static | Xeon 6975P-C | 111 | | |
+| runtime | Xeon 6975P-C | 81 | | |
+
+The run with the `macos` input (45761335261, created 05:24:01) was green in
+every job, the final job included, and ended 473 s after its creation. Its jobs
+started 31 s to 33 s after it. The Linux parts took 160 s to 264 s (the receipt
+job 264 s on a Xeon 6975P-C, its test 144.6 s; the slowest other part, unit 2
+of 4, 242 s on an EPYC 7763), `runtime` 57 s and `static` 119 s. The four macOS
+jobs ran each group whole under the group's name and took `static (macos-15)`
+194 s, `unit (macos-15)` 366 s, `corpus (macos-15)` 421 s and `runtime
+(macos-15)` 46 s. On macOS `static` fetched the whole history and `main`, and
+`unit` took one commit and started the toolchain script, which installs
+nothing there. The whole macOS groups reported 3069 unit tests and 41 and 170
+corpus tests, as in the earlier macOS run (45736574792).
+
+The tests run are the same as the whole groups of main at the same sources
+(the branch changes no Rust source or test; its only change under `compiler/`
+is the 13 lines of `compiler/Makefile` that take the part). Main's gate run on
+1caef2cd5 (45757076977), whole groups: the unit job `3074 passed; 0 failed; 0
+ignored`, the corpus job `41 passed` and `201 passed; 1 ignored`. In the
+Linux-only run each unit part listed 3074 tests and ran its share, 769, 769,
+768 and 768, 3074 together. The corpus parts reported `rest` 41 passed and
+199 passed, 1 ignored (241 selected, which is the 243 listed minus the two
+manifest-wide tests), each of the three walk parts and the receipt test 1 passed:
+41 passed and 201 passed, 1 ignored together. Each walk part printed
+`Pass=1052`, 3156 cases, which is the number of lines of
+`tests/conformance/manifest.jsonl` that carry an `"id"` (`grep -c '"id"'`).
+
+Not yet measured: the five runs of the question above on pushes to main after the merge. They are appended here,
+each with its job times and the CPU model of its jobs, when they have run.
+
+### The final job read a job listing that lagged, and two runs ended red without a failing group
+
+Read with `gh api` on 2026-11-25 from the runs' records; the listing's lag
+itself was not seen again, only its effect in the final job's log.
+
+Run 39607651901 (a manual run on a work branch, head `291b948e`), second
+attempt, which re-ran only `corpus (ubuntu-24.04)`. The group job ended at
+13:40:45 with `success` and `Gate on both platforms` started at 13:40:48. Its
+log shows four listings, at 13:41:00, 13:41:33, 13:42:05 and 13:42:38, each
+with `MISSING corpus (ubuntu-24.04): no gate job` and every other group `ok`,
+and the step failed. The script keeps only jobs that have a `completed_at`
+(`.github/gate-both-platforms.sh`, `list`), and the revision's job listing
+had no completed entry for the re-run job for at least those 98 s; the owner
+saw it show the job complete at 13:46:42. Attempt 3, started 13:47, passed.
+The listing was the only source the final job read for this run's own groups.
+`needs.gate.result` of the same run, which the engine's mode of the same step
+already reads, is `success` as soon as every group job has ended.
+
+Run 40115097375 (main, head `a4f69f2e`), first attempt. The three jobs
+`corpus`, `static` and `unit` (Linux) ended `cancelled` at 17:33:21, 17:33:21
+and 17:30:34 with the annotation "The job has exceeded the maximum execution
+time of 15m0s", while their own durations were not that long: `corpus` and
+`static` list no step at all (the runner never reported one), and `unit` lists
+every step as succeeded, the last ending at 17:19:42. The final job ran (it
+runs on `!cancelled()`, so the run itself was not cancelled) and its log shows
+`list jobs of run 40115097375` failing five times with HTTP 502 from 17:33:45
+to 17:35:42. The fourth group job of that attempt shows the same delay without
+losing its result: `runtime (ubuntu-24.04)` has every step ended by 17:14:20,
+a minute after it began, and was recorded complete, with `success`, only at
+17:24:40. So GitHub recorded job completions about ten minutes late in that
+run (the `unit` job's last step ended 17:19:42 and the job was cancelled at
+17:30:34, `corpus` and `static` at 17:33:21, twenty minutes after they began
+and so past the 15 minutes their `timeout-minutes` allows), and a job whose
+completion had not been recorded by the time limit was stopped by it. The
+jobs did not run too long. The cause is on GitHub's side (the runner's step
+results and the job's completion reached the service late or never), and the
+jobs ended with no conclusion that says the group passed, so nothing in the
+run can show them green; attempt 2 of the same run, started 2026-10-29, passed
+every group. Only a re-run settles such a run.
+
 ### Candidate-compiler build budget per processor (2026-11-25)
 
 The `performance-candidate-compiler` stage was 145 s for every Linux class (set
@@ -1624,6 +1902,829 @@ rows; the owner's numbers are the stated ones, which are 20, 35 and 30 s below t
 The Xeon 8573C's three builds are 139.9 s at most with a median of 138.2 s, 160 s by the
 rule, so its column is the row's largest class, 165 s.
 
+### The first compiler build's extra time (2026-11-25)
+
+`compute-regression.yml` times the candidate compiler's cold build
+(`performance-candidate-compiler`) as the first heavy step of its job, and
+since the merge-base compiler is cached ("Xeon Platinum 8573C column" above)
+it is usually the only compiler the job builds. The first cold build of a job
+is the slower one whichever compiler it builds ("`performance-candidate-compiler`
+raised to 130 s" above), so the stage's budget covers time that is not the
+candidate's. This section asks where that time goes.
+
+**What the logs already show.** `run-check.pl` runs each stage under
+`/usr/bin/time -p`, so the job logs carry its user and system time. In the two
+dispatched runs that swapped the build order, read again on 2026-11-25:
+
+| run | first build | real s | user s | sys s | second build | real s | user s | sys s |
+|---|---|---:|---:|---:|---|---:|---:|---:|
+| 37395372973 | candidate | 101.55 | 164.15 | 1.54 | baseline | 93.17 | 162.36 | 1.37 |
+| 37395370468 | baseline | 107.10 | 163.19 | 1.56 | candidate | 93.20 | 162.37 | 1.42 |
+
+The first build used about 1% more user time and took 9% and 15% more wall
+time: its extra time is spent waiting, not computing. The host step of a
+2026-11-25 pull request run (45604514931, an Intel Xeon 6975P-C) shows the
+same kind of wait on a smaller scale: `/usr/bin/clang --version`, which reads
+clang's binary and libraries for the first time in the job, took 5.0 s.
+
+**Question and comparison, fixed before measuring.** A temporary workflow
+(`tmp-first-build.yml`, run on the work branch, not kept) builds the
+compiler's current source twice in each of 18 hosted `ubuntu-24.04` jobs, with
+the job's two Cargo jobs, each build into its own empty target directory
+after `cargo fetch`, so the two builds do the same work. Before the first
+build each job applies one of three preparations, six jobs each: none;
+reading every file of the active Rust toolchain (`rustc --print sysroot`) into
+the page cache; or a 60 s wait that reads nothing. Each build records its wall,
+user and system time, major page faults and file-system inputs (GNU `time`),
+and the host's I/O and CPU pressure (`/proc/pressure`), page-ins and
+`/proc/stat` counters around it and around the preparation.
+
+- The cold page cache of the Rust toolchain (rustc, LLVM, the standard
+  library, the linker) is the cause if, with no preparation, the first build
+  takes at least 5% longer than the second in most jobs with user time within
+  3% and far more file-system inputs and I/O stall, while after reading the
+  toolchain the first build is within 3% of the second in at least five of six
+  jobs and its inputs fall to the second's.
+- It is not the cause if reading the toolchain removes less than half of the
+  first build's median excess, or if the 60 s wait removes it as well (median
+  ratio within 3%), which would point to something that passes with time at
+  the start of a job, such as other activity on the host.
+- A preparation is sufficient for the stage if the first build is within 5% of
+  the second in every job of its arm.
+
+**What the experiment leaves out.** Its jobs restore no Cargo cache. The order
+effect it explains was measured in runs whose cache step missed (both runs in
+the table above log `Cache not found` for the `formal-compute` key), so neither
+the writeback of a restored `compiler/target` nor a restored build state can
+account for it. A run whose cache step hits restores the target directory of
+an earlier run of the same pull request, and Cargo's fingerprints then leave
+the locked dependencies built and recompile only the `whitefoot` crate (read
+from Cargo's rules, not observed in a run): a smaller build than a miss, which
+therefore does not set the stage's slowest time. Whether that restore's
+writeback slows the smaller build is not measured.
+
+**Result (2026-11-25).** The experiment ran twice, in runs 45631141666
+(commit `e81a64b67`) and 45632270254 (commit `99850e82c`), each with the 18
+jobs above; the criteria are applied to each run and to the 36 jobs together.
+The jobs landed on whatever hosts the pool gave them, so the arms' CPU models
+differ (below). Ratio is the first build's wall time over the second's; inputs
+are GNU `time`'s file-system inputs (blocks) of the build; the stall is the
+build's `/proc/pressure/io` "full" time. The numbers of each job are in
+[first-build-jobs-2026-11-25.tsv](first-build-jobs-2026-11-25.tsv), from which
+every figure below can be recomputed.
+
+| arm (jobs) | median ratio | range | first build 5% or more longer | median excess s | inputs, first / second (median) | I/O stall s, first / second (median) |
+|---|---:|---|---:|---:|---|---|
+| none (12) | 1.068 | 0.985 to 1.104 | 9 | 7.3 | 366,044 / 12 | 5.27 / 0.00 |
+| toolchain read (12) | 0.999 | 0.979 to 1.015 | 0 | -0.1 | 5,952 / 0 | 0.34 / 0.01 |
+| 60 s wait (12) | 1.050 | 0.988 to 1.085 | 6 | 5.5 | 366,004 / 16 | 3.68 / 0.01 |
+
+Per run, the none arm's median ratio is 1.060 (45632270254) and 1.073
+(45631141666), the toolchain arm's 0.994 and 1.008, the wait arm's 1.035 and
+1.053. Against the criteria fixed above:
+
+- The cold page cache is the cause. With no preparation the first build took
+  5% or more longer in 9 of 12 jobs, and in 8 of those its user time was
+  within 3% of the second's; its inputs were about 366,000 against 12 and its
+  I/O stall 5.3 s against none. After reading the toolchain the first build was
+  within 3% of the second in 12 of 12 jobs, and its inputs fell by 98% (to
+  5,944 to 5,952 in every job, which the second build reads none of; what
+  they are was not traced).
+- The two conditions that reject the cause do not hold. Reading the toolchain
+  removed all of the median excess (7.3 s to -0.1 s), more than half, and the
+  60 s wait did not remove it: its median ratio, 1.050, is outside 3%, and its
+  builds read as many blocks as the none arm's, since a wait reads nothing.
+- The preparation is sufficient: the first build was within 5% of the second in
+  every job of the toolchain arm, the largest ratio being 1.015.
+- The preparation itself took 11.3 to 36.3 s, median 16.7 s, on the 12 hosts,
+  more than the "several to a dozen-odd seconds" the choice between
+  preparations was given. It is outside every labeled stage.
+
+The excess is not the same on every host. In the none arm the Xeon 6975P-C
+(five jobs; it is not a column of the table) took 6.9 to 10.4% longer, the
+EPYC 7763 and 9V74 5.3 to 7.6% (two jobs each), and the two Xeon Platinum 8573C
+jobs 0.985 and 0.999, although their first builds read as many blocks (about
+366,000) and stalled 1.8 and 2.4 s on I/O. The 8573C jobs ran 138 to 140 s for
+both builds, so what the first build lost there did not show as a longer first
+build. The excess therefore depends on the host's disk as well as on the
+cache being cold, and the arms' models were not balanced (the wait arm has
+six Xeon 6975P-C jobs of twelve, the toolchain arm five).
+
+**Two measurements after the preparation is chosen, fixed before they run.**
+Both use temporary workflows on the work branch (`tmp-candidate-samples.yml`,
+`tmp-build-order.yml`, not kept) that do what a `compute-regression.yml` run
+does up to its compiler builds on hosted `ubuntu-24.04` machines: the same
+host check, the merge-base worktree, the same untimed preparation step and the
+same labeled stages and build commands, with no cache restored or saved, so
+every build is into an empty target directory.
+
+- The order check runs one job with the candidate built first and one with the
+  merge-base compiler first, each building both. A job passes if its first
+  build is within 5% of its second. A failing job means the preparation does
+  not remove the order effect, and the preparation is chosen again.
+- The samples budget `performance-candidate-compiler` by the table's rule. A
+  batch is 40 jobs, 20 at a time, and a machine whose CPU model is not a column
+  of the table builds nothing; batches repeat until each of the three EPYC
+  columns and the Xeon 6975P-C column has 20 counted runs, and stop after ten
+  batches (400 jobs, the first included). The stop depends on the counts, never
+  on the times. The Xeon 6975P-C took 16 of the 36 jobs of the first
+  experiment and 50 of the 80 of the second and third batches, which built
+  nothing on it because the table had no column for it; it was given one before
+  the fourth batch and is sampled from then on. A batch after the third names in
+  its commit message the classes that already have 20 counted runs, whose jobs
+  build nothing. A job's log counts only if it shows no cache action and as
+  many `Compiling` lines as a build into an empty target directory (9 at
+  `e7974f0c5`). The rule's value is taken whatever it is: where it is not below
+  the present 160 s (every Linux class, when this was written) the stage's
+  budget does not fall, which is a result, not a failure of the sampling. A class with fewer than 20 counted runs keeps its
+  value, and a Xeon column follows the owner-column rule of
+  `.github/recompute-time-budgets.py`. Only runs after the preparation count;
+  the earlier runs, which include the first build's extra time, are left out.
+  From the second batch each job publishes its sample as a branch of the
+  repository, readable with git when the API's rate limit holds back the logs;
+  the first batch and the order check are read from their logs.
+
+The temporary workflows are removed from the branch before it merges; their
+text is in commits `99850e82c` (the first-build experiment) and `e9afbfb98`
+(the sampling and the order check).
+
+**Result of the order check (2026-11-25).** Run 45682988713 (commit
+`0acced3b9`) ran the two jobs after the preparation, each building both
+compilers cold:
+
+| first build | host | first s | second s | first over second |
+|---|---|---:|---:|---:|
+| merge-base compiler | EPYC 9V45 | 104.54 | 102.94 | +1.6% |
+| candidate | Xeon 6975P-C | 105.92 | 104.11 | +1.7% |
+
+Both jobs are within 5%, so the preparation removes the order effect that the
+two October runs showed (9% and 15% over the second build, table above). Each
+job's two builds show 9 `Compiling` lines. One job ran on each host, so the
+check shows the effect gone on two models, not a comparison between models.
+
+**Result of the sampling (2026-11-25 and 2026-11-26).** Eight batches of 40
+jobs ran, 320 jobs in all, started from commits `0acced3b9` (run 45682988613),
+`55f3b140e` (45684558422), `e45d9cfce` (45684558937), `cae1e3331`
+(45687427581), `fce58e882` (45687428489), `d0a6832d0` (45731415552),
+`95e71b441` (45731415194) and `738e4eaec` (45731415522). The Xeon 6975P-C had
+no column until the fourth batch, so its jobs built nothing in the first three
+and in the fifth and later batches (the fifth names it after `skip:`, the sixth
+to eighth also the two EPYC classes that had 20). The 6975P-C's 23 runs are
+all from the fourth batch. The sixth to eighth batches were started together
+once the first five left the 9V45 at 14 runs, so the stop condition (20 counted
+runs in each of the three EPYC classes and the 6975P-C) held by the seventh and
+the eighth batch's jobs were counted as well. Eight batches are under the cap
+of ten. Every one of the 111 builds exited 0 and shows 9 `Compiling` lines; the
+first batch's were read from its job logs, the others from the published
+branch subjects. No log shows a cache action (the workflow restores and saves
+none). Seven jobs ran on a Xeon Platinum 8370C and one on a Xeon 6973P-C; they are
+not columns of the table and built nothing. The 111 counted builds are listed in
+[candidate-build-samples-2026-11.tsv](candidate-build-samples-2026-11.tsv), from
+which each count, median and maximum below can be recomputed.
+
+Main changed under the work while it was open: the rule gained the distance of
+the maximum above the median ("The margin of the budget rule" above) and the
+owner set the stage per class (section above), so the recompute was run again
+on the merged table, with `.github/recompute-time-budgets.py table --write`
+(window of 50, all runs counted). The column "1.1 x max" is the fixed 10% rule
+the sampling was planned under, which the earlier version of this record gave;
+"rule" is the table's rule now:
+
+| class | counted runs | min s | median s | max s | 1.1 x max | rule | cell on main | new cell |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| epyc-7763 | 24 | 127.15 | 131.5 | 137.00 | 155 | 160 | 165 | 160 |
+| epyc-9v74 | 29 | 104.83 | 109.2 | 139.59 | 155 | 185 | 150 | 185 |
+| epyc-9v45 | 23 | 89.00 | 94.9 | 110.26 | 125 | 140 | 135 | 140 |
+| xeon-6975p | 23 | 103.31 | 107.6 | 109.43 | 125 | 125 | no column (165) | 125 |
+| xeon-8573c | 12 | 115.73 | 138.3 | 146.80 | 165 | 170 | 165 | 185 |
+
+The 8573C cell has 12 runs, so it follows the owner-column rule: the larger of
+the row's largest recomputed class value (185, the 9V74's) and its own 12 runs
+by the rule (170). It therefore rises by 20 s, and so does the value an
+unmapped model takes, since that is the largest Linux cell of the row.
+Three cells rise over the owner's values on main (the 9V74 by 35 s, the 9V45 by
+5 s and the 8573C by 20 s), which is the owner's to accept: the cells the owner
+set are below the rule's on this row, as the section above records for the
+runs it was set from.
+
+What the numbers show:
+
+- The 7763's cold build took 127.15 to 137.00 s with the preparation (116.2 to
+  146.2 s in its nine runs of October without it), so the 93 s of the October
+  pair is not what it takes now, and its cell falls only from 165 to 160 s.
+- The 9V74's cell rises from 150 to 185 s. Four of its 29 builds (132.37,
+  137.28, 138.99 and 139.59 s) took 132 to 140 s against 104.83 to 115.75 s for
+  the other 25, and the rule adds the maximum's distance above the median
+  (30.4 s) to 1.1 times the maximum. Without the four, 25 builds with a median
+  of 108.9 s would give 135 s; with them it is 185 s. They were taken as they
+  are, and no run was repeated. The owner's 150 s is 7.5% over the slowest of
+  the 29.
+- The 9V45's cell rises from 135 to 140 s, which is 27% over its slowest build
+  (110.26 s); the owner's 135 s is 22% over it. The 6975P-C's cell, which had
+  none, is 125 s, 14% over its slowest build (109.43 s), 40 s under the 165 s an
+  unmapped model takes. The 6975P-C took 180 of the 320 jobs (56%), so most of
+  a pull request run's candidate builds are judged by this cell.
+- The 8573C ran 115.73 to 146.80 s in 12 runs and is the slowest class, but its
+  own runs give 170 s, under the row's largest class, so its cell is the
+  9V74's 185 s.
+
+What this leaves out: the builds ran into an empty target directory, so a run
+whose cache step hits builds less and is judged by the same cell; whether the
+cache's writeback slows that smaller build was not measured; the pool's mix of
+CPU models is not controlled (of the 320 jobs, the 6975P-C took 180, the 7763
+50, the 9V74 47, the 9V45 23, the 8573C 12, the 8370C 7 and the 6973P-C 1), so
+these shares are of one day and may change.
+
+### Windows I/O host stages and the compiler build stage (2026-11-25)
+
+**Question.** Can `run-check.pl` hold each step of `io-hosts.yml`'s
+`completion-windows` job, whose steps ran outside it with no budget, and what
+does each step take; and what does the `compiler/build` stage take on hosted
+Linux runners, a labeled stage with no row whose runs on CI are rare.
+
+**Earlier Windows runs.** Read from the Actions API on 2026-11-25: the
+`completion-windows` job of 79 `io-hosts.yml` runs, the newest 40 runs on
+`main` and the newest 40 manual runs (one is both), every one successful,
+2026-10-23 04:09Z to 2026-11-25 12:15Z, with step times at the API's
+one-second resolution. The job took 258 to
+493 s (median 380). Its Rust step, which builds the compiler with the corpus
+harness and runs the Windows cases, took 200 to 404 s (median 298); 3 of the 79
+took more than 360 s. In run 45611988088 its build took 268 s ("Finished ...
+in 4m 28s") and its cases 44.11 s. Every other step took at most 27 s (`Record
+the host`; median 8), the llvm-mingw download at most 15 s and the driver links
+at most 27 s.
+
+**Probe on windows-latest.** Temporary workflow run 45622841522, commit
+a49185fdc, job `windows-probe` (139235247506), read from its log. Every step
+that might fail was marked to continue, and the job carries four failure
+annotations, exit statuses 2, 17, 1 and 1.
+
+- *The host.* `shell: bash` is `C:\Program Files\Git\bin\bash.EXE --noprofile
+  --norc -e -o pipefail {0}`. Its `perl` is `/usr/bin/perl` (Perl 5.42.3), with
+  Strawberry Perl third on the path, and `$^O` is `cygwin`. `/usr/bin` has
+  `env`, `kill`, `ps` and `timeout` and no `time`; the one `time.exe` on the
+  image is MSYS2's, at `/c/msys64/usr/bin`. `$RUNNER_TEMP` is `D:\a\_temp`,
+  `/d/a/_temp` in the form the wrapper reads, and the step's script `{0}` is
+  a Windows path, `D:\a\_temp\<guid>.sh`.
+- *The shipped wrapper.* Its `exec '/usr/bin/time', '-p', @ARGV` fails with
+  "Can't exec /usr/bin/time" and exit status 2: that is the step whose custom
+  shell started the wrapper inline (`shell: bash -c 'exec perl
+  .github/run-check.pl probe-inline bash --noprofile --norc -eo pipefail "$0"'
+  {0}`), which shows that the single quotes and `"$0"` reach the wrapper
+  intact, and the shipped test script `.github/test-run-check.sh`, which fails
+  at its first check (status 2 where it expects 17). The same test script
+  against a copy whose child runs the command itself (`exec { $ARGV[0] }
+  @ARGV`) passed to its last line, "check runner: status, nesting, exclusion,
+  limits, timeout, cancellation, orphan cleanup and time budgets pass", in 21 s.
+  So the wrapper's fork, process group, lock under `/tmp` and absolute
+  `/d/a/_temp/...` record work under this perl.
+- *The helper form.* A step run as `shell: bash <helper> LABEL {0}`, whose
+  helper `exec`s the wrapper around `bash --noprofile --norc -eo pipefail
+  "$2"`, ran the step's script with `errexit` and `pipefail` on, kept its exit
+  status (1 for `false`, 17 for `exit 17`) and printed the `== END` line.
+- *Native processes under the wrapper.* A deadline of 3 s over `cmd //c "ping
+  -n 40 ..."` (a native child and its native child) and over `ping` alone
+  stopped both: `== STOP ...: deadline exceeded ==`, exit 124 after 5.15 s,
+  and `tasklist` listed no `ping` or `cmd` 3 s later. A native exit status
+  passes through (`cmd //c "exit 5"` gave 5). A native process left running
+  after the command exits is not seen: `cmd //c "start /b ping -n 20 ..."`
+  ended with exit 0 after 0.11 s and `ping.exe` stayed in `tasklist`; an msys
+  process left running (`sh -c 'sleep 20 & echo started'`) is seen, `== ...
+  left child processes after command exit ==`, exit 1.
+- *CPU times.* After a CPU-bound native child (`powershell` summing three
+  million integers) Perl's `times` gave children's user and system time 0 and
+  0; after a CPU-bound msys child (`sh` counting to 100,000) it gave 0.687 and
+  0.061. Under this perl the wrapper's `user` and `sys` lines would count msys
+  processes only: a native child such as `cargo`, `clang` or a test image would
+  show 0. The wrapper therefore prints no `real`, `user` or `sys` line on a
+  Windows host, and the `== END` line gives the wall time there. A job-object
+  count of the native children would give real CPU times; it needs a native
+  helper, and the budgets read wall time only.
+
+**Seven wrapped samples.** The same run's seven `windows-wrapped` jobs
+(139235248500, 139235248315, 139235248002, 139235248029, 139235248120,
+139235247910, 139235247922, in this order below) ran a copy of
+`completion-windows` with every run step under that helper and the direct-exec
+wrapper, the Rust step split into its build (`--no-run`) and its cases. All
+seven passed every step. Each time is the wrapper's `== END` line in seconds,
+and the budget is the Windows rule (1.25 times the slowest, rounded up to 5 s,
+at least 10 s):
+
+| Stage | Seven samples | Max | Budget |
+|---|---|---:|---:|
+| `windows-llvm-mingw` | 10.42 10.31 7.93 10.42 8.25 16.27 12.37 | 16.27 | 25 |
+| `windows-clang-identity` | 0.43 0.86 0.74 0.97 0.85 0.34 0.55 | 0.97 | 10 |
+| `windows-host` | 14.09 12.66 10.63 13.18 12.01 13.23 30.11 | 30.11 | 40 |
+| `windows-test-images` | 10.64 9.82 6.53 10.31 6.92 8.22 10.81 | 10.81 | 15 |
+| `windows-image-imports` | 1.39 1.38 0.84 1.40 0.86 1.08 1.40 | 1.40 | 10 |
+| `windows-sched-deque` | 0.11 0.21 0.11 0.21 0.11 0.11 0.11 | 0.21 | 10 |
+| `windows-sched-cpu-policy` | 1.49 1.38 0.95 1.44 0.95 1.08 1.38 | 1.49 | 10 |
+| `windows-sched-startup` | 0.31 0.33 0.31 0.32 0.32 0.22 0.44 | 0.44 | 10 |
+| `windows-default-route` | 0.34 0.34 0.32 0.34 0.32 0.33 0.33 | 0.34 | 10 |
+| `windows-adapter-probe` | 0.11 0.11 0.11 0.11 0.11 0.11 0.11 | 0.11 | 10 |
+| `windows-bounded-send` | 2.85 2.81 2.80 2.78 2.79 2.82 2.85 | 2.85 | 10 |
+| `windows-ordinary-values` | 0.33 0.33 0.22 0.34 0.22 0.21 0.33 | 0.34 | 10 |
+| `windows-bridge-init` | 0.22 0.21 0.12 0.21 0.11 0.11 0.22 | 0.22 | 10 |
+| `windows-corpus-build` | 266.31 255.13 179.01 266.58 188.11 212.70 317.18 | 317.18 | 400 |
+| `windows-corpus` | 50.53 42.17 31.39 42.58 33.46 36.75 45.06 | 50.53 | 65 |
+| `windows-driver-links` | 24.67 18.54 12.83 19.36 13.07 15.89 21.08 | 24.67 | 35 |
+
+The processors the host step printed were AMD EPYC 7763 (jobs 1 and 7), Intel
+Xeon Platinum 8573C (jobs 2 and 4), AMD EPYC 9V45 (jobs 3 and 5) and 9V74
+(job 6); the slowest build, 317.18 s, ran on a 7763, and the Windows column
+is one column for all of them. Against the 79 earlier
+runs, the build and case budgets together (465 s) lie above the slowest earlier
+Rust step (404 s).
+
+**Cold `compiler/build` on hosted Linux.** The same run's twenty `linux-build`
+jobs on `ubuntu-24.04` (four processors), each a fresh checkout, `cargo fetch
+--locked`, then `make -C compiler build`. The wrapper's `== END compiler/build`
+time of each job, by the processor in its log, in seconds:
+
+| Processor (`model name`) | Class column | Runs | Times | Max | Budget rule, rounded up to 5 s |
+|---|---|---:|---|---:|---:|
+| AMD EPYC 7763 64-Core Processor | `epyc-7763` | 4 | 113.68 114.29 107.98 114.10 | 114.29 | 126.12 → 130 |
+| AMD EPYC 9V45 96-Core Processor | `epyc-9v45` | 2 | 81.04 87.44 | 87.44 | 99.38 → 100 |
+| AMD EPYC 9V74 80-Core Processor | `epyc-9v74` | 0 | | | |
+| INTEL(R) XEON(R) PLATINUM 8573C | `xeon-8573c` | 0 | | | |
+| Intel(R) Xeon(R) 6975P-C | `xeon-6975p` (added by main after the sampling) | 13 | 90.74 94.56 94.95 94.05 92.03 93.95 98.06 92.75 89.42 92.15 88.62 91.73 92.63 | 98.06 | 113.30 → 115 |
+| Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz | none | 1 | 115.47 | 115.47 | |
+
+No class has the 20 runs the rule asks for; the 20 jobs are all the hosted
+runs of the stage there are. Sampling the four mapped classes to 20 runs each
+would take at least 74 more builds (four times 20, less the six runs they have),
+about 2 to 3 minutes of runner time each, so about 3 hours: an estimate from
+these 20 jobs, not a measurement, and a low one, since the job does not choose
+its processor and 14 of the 20 landed on the two models that had no column when
+the samples were read (the 6975P-C has one since the merge of main at 196152d23).
+The row's cells, by the rule of the
+budget-row decision for a row new to the table (each class with runs, the
+budget rule on the runs it has, which is 1.1 times the maximum plus the
+maximum's distance above the median, rounded up to 5 s with the 10 s floor; a
+class with no run, the row's largest value; a model without a column, the
+stage's largest Linux class value and a note): 130 for `epyc-7763`, 130 for
+`epyc-9v74`, 100 for `epyc-9v45` and 130 for `xeon-8573c`, and, after the
+merge of main at 196152d23 added the `xeon-6975p` column, 130 for it: the
+column is an owner column with 13 runs of this stage, which the rule gives 115
+(1.1 times 98.06 s plus 98.06 s less the median 92.63 s is 113.30 s; checked
+with `budget_for` of `.github/recompute-time-budgets.py`), and an owner column
+of a model with fewer than 20 runs takes the larger of that and the row's
+largest (decision owner-added-columns-take-the-larger-value). The cells were
+first computed on 2026-11-25 as the maximum plus 10%, the rule then in force;
+after the rule of "The margin of the budget rule" reached the branch on
+2026-11-26 they were recomputed with `RULES["spread"]` of
+`.github/recompute-time-budgets.py` on the same times (113.68, 114.29, 107.98
+and 114.10 s give 126.12 s; 81.04 and 87.44 s give 99.38 s) and are the same
+five-second steps under both rules. The 6975P-C's 13 runs and the one on a Xeon
+Platinum 8370C, which has no column, ran within these cells (98.06 and 115.47 s
+against 130 s). Earlier CI runs of the stage, from the logs of the `io-bench.yml`
+jobs read the same day (26 jobs that ran it, one build per compared revision):
+20.95 to 33.64 s on the self-hosted runner `whitefoot-14900k` or `14900k`
+(2026-10-04 to 2026-10-24), 107.42 and 60.40 s on `14900k-2` (2026-11-25), and
+109.68 s on one hosted runner (2026-10-24). The `compute-bench.yml` logs were
+not read. No workflow that runs the stage names a budget record, so an overrun
+there is printed in the log and fails no job.
+
+**The table in use (2026-11-25).** A temporary workflow built the stage three
+times on one hosted runner, an AMD EPYC 9V45 (class column 100 s), each build
+cold and with a budget record, which the workflows that run the stage do not
+set (run 45679642459 on commit a1109614a, whose logs were read; the same
+workflow on the head commit 23a294d48, run 45681749970, passed its three steps
+and its logs were not read):
+
+| Table | Build time | Wrapper's line | Verdict exit |
+|---|---:|---|---:|
+| the branch's | 77.53 s | `== BUDGET compiler/build: 77.5 s of 100 s (linux) ==` | 0 |
+| a copy giving the stage 1 s | 79.12 s | `== OVER BUDGET: enforced: compiler/build took 79.1 s, over its 1 s linux budget ==` | 1 |
+| `main`'s, with no row | 79.64 s | `== OVER BUDGET: enforced: compiler/build has no linux budget in ... ==` | 1 |
+
+A manual run of `io-hosts.yml` on commit 23a294d48 (run 45682294237) passed all
+19 steps of `completion-windows`, including the final verdict step. GitHub's
+step records give whole seconds: the program-case build took 259 s of its 400 s
+budget, the cases 46 s of 65 s, the driver links 23 s of 35 s and the test
+images 11 s of 15 s. The run's logs were not read, because the account's API
+quota was spent, so its `== START` and `== END` lines are not recorded here. The
+verdict then passed when its record file was never written, so that run alone
+did not show that the steps ran under the wrapper. From commit a57eb3342 the
+verdict step fails when the record does not exist, which the wrapper creates
+before it runs any stage, and the wrapper test requires the record to exist,
+and be empty, after a stage within its budget.
+
+**The wrapper test against its probes (2026-11-25).** A temporary workflow ran
+`.github/test-run-check.sh` of the head on `ubuntu-24.04` (run 45686947823, probe
+commit 7b919be69 on top of a57eb3342) against the wrapper of each probe and
+required the test to fail at the line the probe is meant to reach, reading the
+last commands of the shell's trace. All five steps passed: the head's wrapper
+passes the test; the wrapper without the Windows host guard (2fa583063) fails at
+the `grep -qE '^(real|user|sys) '` line; the wrapper that reads its own CPU
+times (270f1e7a4) fails at the awk that requires `real`, `user` of at least 0.3 s
+and `sys` before `== END cpu:`; the wrapper without the `cygwin` host name
+(1dd59da81) fails at the grep for the Windows budget; and the wrapper without
+the up-front creation of the record fails at the new `test -e` on the record.
+
+The same workflow ran again with the test as commit af527d5ca extended it: 153
+lines that read `io-hosts.yml`, the table and `compiler/Makefile`, run the job's
+default shell and run its last step (run 45690894835 on commit b7d4fee92, which
+adds the workflow to af527d5ca). All 14 steps passed. The runner's `awk` was GNU
+Awk 5.2.1 (`/usr/bin/gawk`) and its `sh` was dash; the test passes there as it
+does under the awk and `sh` of macOS. Nine probes made the test fail at the line
+each is meant to reach, read from the shell's trace: the four above; a step of
+the job without an id (`grep -qx noid`); a default shell that does not run the
+wrapper (the `grep` for `run-check.pl "$GITHUB_ACTION"`); a step with no row in
+the table (the `cmp` of the step ids and the rows); a verdict step whose message
+is not the guard's (the `grep` on `verdict-unset.log`); and no `compiler/build`
+row (the awk that ends `exit (!found || bad)`).
+
+**The Windows job under four probes (2026-11-25).** The REST quota of the
+account was spent, so no manual run was possible; four temporary workflows,
+each started by the push of its commit at 19:37 UTC, ran a copy of the
+`completion-windows` job on `windows-latest`. The copy is the text of
+`io-hosts.yml` from `completion-windows:` to the job's last step except the two
+lines that tie it to the scope job (`needs` and `if`), with one more last step
+that asserts what the record of the timing script holds. The commits are
+children of a57eb3342 and are not on the branch. Job and step results were read
+through GraphQL, where each job's annotations hold the asserting step's notice:
+
+| Probe | Commit, run | Steps that failed | The record, as the asserting step read it |
+|---|---|---|---|
+| none | c10caa455, 45686947337 | none | exists, no `ENFORCED` entry |
+| `windows-test-images` at 1 s | 6aadab2d6, 45686948134 | the verdict step | exactly one entry: `ENFORCED: windows-test-images took 6.7 s, over its 1 s windows budget` |
+| every `windows-*` row at 0 s | ce6359c6b, 45687066065 | the verdict step | 16 entries, whose labels are the 16 table rows |
+| the job's default shell is plain `bash` | 268af7a77, 45686948835 | the verdict step | the file does not exist |
+
+The labels of the 0 s run are `windows-adapter-probe`, `windows-bounded-send`,
+`windows-bridge-init`, `windows-clang-identity`, `windows-corpus`,
+`windows-corpus-build`, `windows-default-route`, `windows-driver-links`,
+`windows-host`, `windows-image-imports`, `windows-llvm-mingw`,
+`windows-ordinary-values`, `windows-sched-cpu-policy`, `windows-sched-deque`,
+`windows-sched-startup` and `windows-test-images`: every timed step reached the
+wrapper under its own id, hyphens included, and its budget row was found. The
+plain-shell run shows that the new check in the verdict step, and not the timing
+script, ends a job whose steps were not timed. In the run without a probe,
+GitHub's step records give, in whole seconds: building the program cases 179 s
+(budget 400 s), running them 31 s (65 s), the driver links 12 s (35 s) and the
+test images 7 s (15 s); the 0 s run took 253, 42, 20 and 10 s. The logs of these
+runs, whose `== START` and `== END` lines name each label, were not read.
+
+**A step that main added, found by the form test on the self-hosted runner
+(2026-11-26).** The `static` check of the fast workflow, which runs
+`.github/test-run-check.sh` as part of `repository-invariants` on the
+self-hosted 14900K runner, failed with no message about 19.6 s into the test, on
+commit 213247340 (run 45787129711) and again on 435144ab2 (run 45795788323), at
+the same recipe line and after the same time, which a timing flake would not
+repeat. A temporary
+workflow on the same runner class (run 45795787453, commit 435144ab2) ran the
+test as `sh -x` under the wrapper, as that job does. The host was Ubuntu 26.04.1
+LTS with `sh` dash, `awk` mawk 1.3.4 20260129, bash 5.3.9 and perl 5.40.1; the
+trace has 301 lines and ends at `grep -qx noid .../windows-steps` and `exit 1`:
+the awk that lists the Windows job's steps printed a step without an id. The
+step is "Bound Windows connects to a listener that never answers", which main
+added in commit fdeb8cd41 (2026-11-25) and which reached this branch when main's
+2050ce844 was merged (954c1811e), after the evidence above was read; it had no
+`id`, and so no budget row. That is the case the test is written for, not a
+difference of awk: the two earlier runs of the test on Linux (`ubuntu-24.04`,
+gawk 5.2.1) read a tree that did not have the step. The test stops at its first
+failing line, so the checks after it had not run on mawk. With the step's id
+and a row added (commit ca4e9df9d), `static` passed on the self-hosted runner
+(run 45797758879, 64 s), which runs every awk script of the test under mawk.
+Before that run the comment pattern `/^[ \t]*(#|$)/` of the test's two table
+scripts, an anchor inside an alternation, was rewritten as
+`/^[ \t]*#/ || /^[ \t]*$/`; no run shows that mawk reads the first form
+differently, and only the second form has been run on mawk.
+
+**The new step in eight runs (2026-11-26).** A temporary workflow ran the
+`completion-windows` job of `io-hosts.yml` as a matrix of eight (run
+45797757284, commit ca4e9df9d): the job's text unchanged but for its `needs` and
+`if` lines, with the new step's row provisionally at 600 s. All eight jobs
+passed, the final verdict step included. The wrapper's `== END <label>` lines
+were read from each job's log. The matrix entries ran on four processors, by
+entry: 1 EPYC 7763, 2 EPYC 9V74, 3 Xeon Platinum 8370C, 4 EPYC 7763, 5 EPYC
+7763, 6 Xeon Platinum 8370C, 7 EPYC 9V74, 8 Xeon Platinum 8573C. The wall times
+of the new step were 45.47, 44.84, 48.64, 45.35, 45.36, 47.70, 45.01 and 49.55 s
+in that order: 44.84 to 49.55 s on every processor, 11 to 13% of the job's
+timed stages (355 to 424 s in sum), with a slowest-to-fastest ratio of 1.10
+where the program-case build's is 1.22. The budget rule of the Windows column,
+1.25 times the slowest run, is 61.94 s, which rounds up to 65 s: the row
+`windows-bounded-connect` is 65. The fastest and slowest `END` time of each
+stage in the eight runs against its row:
+
+| Stage | Fastest | Slowest | Budget |
+|---|---:|---:|---:|
+| `windows-llvm-mingw` | 8.82 | 11.19 | 25 |
+| `windows-clang-identity` | 0.42 | 1.30 | 10 |
+| `windows-host` | 8.88 | 15.85 | 40 |
+| `windows-test-images` | 8.94 | 11.95 | 15 |
+| `windows-image-imports` | 1.06 | 1.59 | 10 |
+| `windows-sched-deque` | 0.11 | 0.22 | 10 |
+| `windows-sched-cpu-policy` | 1.07 | 1.39 | 10 |
+| `windows-sched-startup` | 0.32 | 0.34 | 10 |
+| `windows-default-route` | 0.21 | 0.41 | 10 |
+| `windows-adapter-probe` | 0.11 | 0.21 | 10 |
+| `windows-bounded-send` | 2.81 | 2.91 | 10 |
+| `windows-bounded-connect` | 44.84 | 49.55 | 65 |
+| `windows-ordinary-values` | 0.31 | 0.33 | 10 |
+| `windows-bridge-init` | 0.21 | 0.22 | 10 |
+| `windows-corpus-build` | 216.63 | 264.11 | 400 |
+| `windows-corpus` | 36.39 | 52.31 | 65 |
+| `windows-driver-links` | 15.57 | 21.28 | 35 |
+
+No stage of any run was over its budget, so none of the 16 rows set on 25
+November needed a raise; `windows-corpus` at 52.31 s would round to 70 s if the
+rule were applied to these eight runs alone, and keeps the 65 s of the seven
+runs it was set on, as a Windows value is raised only by the owner. The new
+image the Makefile builds for the step did not push `windows-test-images` past
+its row: 8.94 to 11.95 s against 15 s.
+
+**The branch's own workflow (2026-11-26).** The engine's full check starts
+`io-hosts.yml` by hand on main's copy of the file with the branch's commit, so
+its Windows job is main's job, which has no wrapper, no step ids and no verdict
+step, and it cannot show the new wiring. The copies of the job above are not
+the workflow itself either. Three manual runs, `gh workflow run io-hosts.yml
+--ref <branch>` on branches that `run_tests` published, so that GitHub ran each
+commit's own copy of the workflow, were read once they had ended. Their
+`event` is `workflow_dispatch` and their `headSha` the commit named, as
+`gh run view` gives them; the Windows logs were read with
+`gh run view <run> --log --job <job>`.
+
+| Run | Commit | Differs from the head a75b4997f by | Conclusion | Failed steps |
+|---|---|---|---|---|
+| 45809134331 | a75b4997f | nothing (the head) | success | none |
+| 45809139326 | b2313b365 | `windows-test-images` at 1 s in the Windows column | failure | `completion-windows`: "Hold every stage to its time budget" |
+| 45809143681 | db31cc2f3 | the job's default shell plain `bash` | failure | `completion-windows`: "Hold every stage to its time budget" |
+
+- **The head.** Every job that ran passed (`completion-linux` and
+  `completion-windows`; "Test results" is skipped in a manual run without the
+  engine's request). On an AMD EPYC 7763, the Windows log has one `START` line
+  and one `END` line, `== END <label>: <s> s, exit 0 ==`, for each of 17
+  labels, and the 17 labels sorted equal the 17 `windows-*` rows of the table
+  (`cmp`). The `END` times in seconds, in step order of the table: 11.98, 0.44,
+  12.65, 11.65, 1.49, 0.11, 1.41, 0.32, 0.43, 0.11, 2.88, 45.40 for the
+  bounded connect, 0.32, 0.22, 303.17 for the program-case build, 43.86 for the
+  program cases and 20.47, each within its row. The log has no `real`, `user` or
+  `sys` line and no `OVER BUDGET` line, and the verdict step printed
+  `time budgets: every recorded stage finished within its budget`.
+- **The 1 s row.** On an AMD EPYC 9V74 the only failed step of the run was the
+  verdict step. The log has the 17 `START` and 17 `END` lines with the labels of
+  the table, and one `== OVER BUDGET: enforced: windows-test-images took 9.6 s,
+  over its 1 s windows budget ==` line after that stage's `END` line (9.59 s,
+  exit 0). The verdict step's output is `== TIME BUDGETS EXCEEDED ==` with a
+  single entry, `ENFORCED: windows-test-images took 9.6 s, over its 1 s windows
+  budget`, and exit code 1; the stage itself kept its status 0, as the decision
+  that overruns fail only the final verdict says.
+- **The plain shell.** On an AMD EPYC 9V74 the only failed step of the run was
+  the verdict step, which printed `no stage ran under run-check.pl: the time
+  budget record '/d/a/_temp/time-budget-overruns.txt' does not exist` and exited
+  1. The log has no `== START` and no `== END` line, and every other step
+  passed: a job whose default shell does not reach the wrapper does not stay
+  green.
+
+These runs hold for a head whose `.github/run-check.pl`,
+`.github/workflows/io-hosts.yml` and Windows rows are those of a75b4997f
+(`git diff 1b58e6b97 a75b4997f` is empty for the first two, which the merge of
+main did not touch, and the rows are the same); a later change to any of them
+needs the three runs again on a new head, each probe made as a child of it.
+The probe commits are not on the branch.
+
+**After the merge of main at 196152d23.** That merge changed two of the three:
+`.github/run-check.pl` gained the `WHITEFOOT_CHECK_KILL_AFTER` setting, and the
+corpus step's filter in `.github/workflows/io-hosts.yml` gained
+`programs::open_read_paths::` (`git diff a75b4997f 6d5b0da5c --
+.github/run-check.pl .github/workflows/io-hosts.yml` is those two changes and a
+comment). The Windows values are the same and the table gained a seventh
+column, `xeon-6975p`. The three runs above therefore hold for a75b4997f only,
+and the three were made again on the merged head 6d5b0da5c and on one child of
+it for each probe, at 15:40 UTC, as before (`gh workflow run io-hosts.yml --ref
+<branch>` on the branches `run_tests` published; `workflow_dispatch` events
+whose `headSha` is the commit named).
+
+| Run | Commit | Differs from the head 6d5b0da5c by | Conclusion | Failed steps |
+|---|---|---|---|---|
+| 45851373148 | 6d5b0da5c | nothing (the head) | success | none |
+| 45851378104 | 487a5556b | `windows-test-images` at 1 s in the Windows column | failure | `completion-windows`: "Hold every stage to its time budget" |
+| 45851383306 | fa9879a58 | the job's default shell plain `bash` | failure | `completion-windows`: "Hold every stage to its time budget" |
+
+- **The head.** Every job that ran passed (`completion-linux` and
+  `completion-windows`; "Test results" is skipped in a manual run without the
+  engine's request). On an AMD EPYC 7763, the Windows log has one `START` line
+  and one `END` line for each of 17 labels, and the 17 labels sorted equal the
+  17 `windows-*` rows of the table (`cmp`). The `END` times in seconds, in step
+  order of the table: 10.71, 0.44, 11.25, 12.28, 1.49, 0.11, 1.41, 0.42, 0.34,
+  0.11, 2.82, 45.72 for the bounded connect, 0.33, 0.22, 272.97 for the
+  program-case build, 45.21 for the program cases, which now also run
+  `programs::open_read_paths::`, and 21.03 s, each within its row (the cases at
+  45.21 s of 65 s). The log has no `real`, `user` or `sys` line and no `OVER
+  BUDGET` line, and the verdict step printed `time budgets: every recorded
+  stage finished within its budget`.
+- **The 1 s row.** On an AMD EPYC 9V45 the only failed step of the run was the
+  verdict step. The log has the 17 `START` and 17 `END` lines with the labels
+  of the table (sorted, they equal the 17 `windows-*` rows), and one `== OVER
+  BUDGET: enforced: windows-test-images took 7.0 s, over its 1 s windows budget
+  ==` line after that stage's `END` line (6.97 s, exit 0). The verdict step's
+  output is `== TIME BUDGETS EXCEEDED ==` with a single entry (`grep -c
+  'ENFORCED:'` over the whole log gives 1), `ENFORCED: windows-test-images took
+  7.0 s, over its 1 s windows budget`, and exit code 1. The other 16 stages
+  ended within their rows: 6.80, 0.74, 10.94, 0.94, 0.10, 0.96, 0.31, 0.22,
+  0.11, 2.80, 50.11 for the bounded connect, 0.22, 0.21, 170.05 for the
+  program-case build, 31.49 for the program cases and 12.14 s.
+- **The plain shell.** On an AMD EPYC 9V74 the only failed step of the run was
+  the verdict step, which printed `no stage ran under run-check.pl: the time
+  budget record '/d/a/_temp/time-budget-overruns.txt' does not exist` and exited
+  1. The log has no `== START` and no `== END` line.
+
+These three runs hold for a head whose `.github/run-check.pl`,
+`.github/workflows/io-hosts.yml` and Windows rows are those of 6d5b0da5c; a
+later change to any of them needs the three again. The probe commits are not on the
+branch.
+
+**After the merge of main at 460f31abb.** That merge (main's change to when
+`io-hosts.yml` checks a revision) changed `.github/workflows/io-hosts.yml`
+outside the Windows job's steps: the nightly `schedule` trigger, the `scope`
+job, the new `reason` job, `needs.scope.outputs.needed == 'true'` in the `if:`
+of `completion-linux` and `completion-windows`, `reason` in the `needs` of
+`results`, and header comments. `.github/run-check.pl` and the 17 `windows-*`
+rows are the same as at 6d5b0da5c (`git diff 6d5b0da5c 094cf1617 --
+.github/run-check.pl` is empty and the rows compare equal), so the runs on
+6d5b0da5c hold for the unchanged steps only; the three were made again on the
+merged head 094cf1617 and on one child of it for each probe, dispatched at
+04:24 UTC on 2026-11-27 (`gh workflow run io-hosts.yml --ref <branch>` on the
+branches `run_tests` published; `workflow_dispatch` events whose `headSha` is
+the commit named). In each run the `scope` job decided to check ("io-hosts.yml
+checks the change from 460f31abb3b6: it touches .github/run-check.pl and 2
+more paths its jobs read").
+
+| Run | Commit | Differs from the head 094cf1617 by | Conclusion | Failed steps |
+|---|---|---|---|---|
+| 45939776880 | 094cf1617 | nothing (the head) | success | none |
+| 45939779676 | 92b5e14ec | `windows-test-images` at 1 s in the Windows column | failure | `completion-windows`: "Hold every stage to its time budget" |
+| 45939782821 | 86d4c41d3 | the job's default shell plain `bash` | failure | `completion-windows`: "Hold every stage to its time budget" |
+
+- **The head.** Every job that ran passed (`completion-linux`,
+  `completion-windows`; "Test results" is skipped in a manual run without the
+  engine's request). On an AMD EPYC 7763, the Windows log has one `START` line
+  and one `END` line for each of 17 labels, and the 17 labels sorted equal the
+  17 `windows-*` rows of the table (`cmp`). The `END` times in seconds, in step
+  order of the table: 13.33, 0.44, 9.25, 11.94 for the test images, 1.47,
+  0.11, 1.35, 0.33, 0.43, 0.11, 2.87, 45.33 for the bounded connect, 0.32,
+  0.21, 254.07 for the program-case build, 46.45 for the program cases and
+  21.60, each within its row (the test images at 11.94 s of 15 s, the cases at
+  46.45 s of 65 s). The log has no `real`, `user` or `sys` line and no `OVER
+  BUDGET` line, and the verdict step printed `time budgets: every recorded
+  stage finished within its budget`.
+- **The 1 s row.** On an AMD EPYC 9V74 the only failed step of the run was the
+  verdict step. The log has the 17 `START` and 17 `END` lines with the labels
+  of the table (sorted, they equal the 17 `windows-*` rows), and one `== OVER
+  BUDGET: enforced: windows-test-images took 9.7 s, over its 1 s windows budget
+  ==` line after that stage's `END` line (9.66 s, exit 0). The verdict step's
+  output is `== TIME BUDGETS EXCEEDED ==` with a single entry (`grep -c
+  'ENFORCED:'` over the whole log gives 1), `ENFORCED: windows-test-images took
+  9.7 s, over its 1 s windows budget`, and exit code 1. The other 16 stages
+  ended within their rows: 9.37, 0.97, 9.57, 1.20, 0.11, 1.08, 0.33, 0.34,
+  0.11, 2.80, 50.11 for the bounded connect, 0.32, 0.22, 204.96 for the
+  program-case build, 38.27 for the program cases and 15.91 s.
+- **The plain shell.** On an AMD EPYC 9V74 the only failed step of the run was
+  the verdict step, which printed `no stage ran under run-check.pl: the time
+  budget record '/d/a/_temp/time-budget-overruns.txt' does not exist` and exited
+  1. The log has no `== START` and no `== END` line, and every other step
+  passed.
+
+On the same two probe commits, `static` through `run_tests` read the checks of
+the wrapper's test: on the plain-shell commit it failed in the group
+`windows_shell` at `grep -q run-check.pl "\$GITHUB_ACTION"` (run 45940179125),
+and on the 1 s commit it failed in the group `windows_form`, whose table awk
+requires a Windows value of at least the 10 s floor (run 45940286107). So the
+1 s probe cannot reach the branch through `static` as it is; it exists only for
+the run above. The head's `static` passed (run 45939646815), and so did the
+conformance adapter test on it (run 45940284980, 160 s).
+
+These three runs hold for a head whose `.github/run-check.pl`,
+`.github/workflows/io-hosts.yml` and Windows rows are those of 094cf1617; a
+later change to any of them needs the three again. The probe commits are not on
+the branch.
+
+**After the merge of main at 31212ee4a.** That merge (main's change that lets
+any context end the execution with a status) added `programs::process_exit::`
+to the corpus filter of the step "Run the shared Windows program cases", the
+only line of `.github/workflows/io-hosts.yml` that differs from 094cf1617
+(`git diff 094cf1617 8781c1fe6 -- .github/workflows/io-hosts.yml`);
+`.github/run-check.pl` and the 17 `windows-*` rows are the same (main added
+rows for the gate's parts only). The runs on 094cf1617 therefore hold for the
+steps only, and the three were made again on the merged head 8781c1fe6 and on
+one child of it for each probe, dispatched at 05:12 UTC on 2026-11-27 as before
+(`gh workflow run io-hosts.yml --ref <branch>` on the branches `run_tests`
+published; `workflow_dispatch` events whose `headSha` is the commit named).
+
+| Run | Commit | Differs from the head 8781c1fe6 by | Windows job | Linux job |
+|---|---|---|---|---|
+| 45944406913 | 8781c1fe6 | nothing (the head) | success | failed at its budget verdict (attempt 1), success after one re-run (attempt 2) |
+| 45944409355 | b707bdb79 | `windows-test-images` at 1 s in the Windows column | failure: "Hold every stage to its time budget" | the same as the head's |
+| 45944412138 | 5c98a9ce3 | the job's default shell plain `bash` | failure: "Hold every stage to its time budget" | success |
+
+- **The head.** On an AMD EPYC 7763 the Windows log has one `START` line and
+  one `END` line for each of 17 labels, and the sorted labels equal the 17
+  `windows-*` rows of the table (`cmp`). The `END` times in seconds, in step
+  order of the table: 10.68, 0.53, 14.12, 11.83, 1.51, 0.11, 1.48, 0.33, 0.44,
+  0.11, 2.91, 45.53 for the bounded connect, 0.33, 0.21, 256.85 for the
+  program-case build, 48.14 for the program cases, which now also run
+  `programs::process_exit::`, and 20.95 s, each within its row (the cases at
+  48.14 s of 65 s, so no raise goes to the owner). The log has no `real`,
+  `user` or `sys` line and no `OVER BUDGET` line, and the verdict step printed
+  `time budgets: every recorded stage finished within its budget`.
+- **The 1 s row.** On an AMD EPYC 9V74 the only failed step of the Windows job
+  was the verdict step. The log has the 17 `START` and 17 `END` lines with the
+  labels of the table, and one `== OVER BUDGET: enforced: windows-test-images
+  took 8.9 s, over its 1 s windows budget ==` line after that stage's `END`
+  line (8.88 s, exit 0). The verdict step's output is `== TIME BUDGETS EXCEEDED
+  ==` with a single entry (`grep -c 'ENFORCED:'` over the log gives 1),
+  `ENFORCED: windows-test-images took 8.9 s, over its 1 s windows budget`, and
+  exit code 1. The other 16 stages ended within their rows: 10.43, 0.87,
+  12.50, 1.14, 0.12, 1.06, 0.31, 0.23, 0.11, 2.81, 44.31 for the bounded
+  connect, 0.22, 0.21, 205.91 for the program-case build, 40.58 for the program
+  cases and 15.68 s.
+- **The plain shell.** On an AMD EPYC 9V74 the only failed step of the Windows
+  job was the verdict step, which printed `no stage ran under run-check.pl: the
+  time budget record '/d/a/_temp/time-budget-overruns.txt' does not exist` and
+  exited 1. The log has no `== START` and no `== END` line, and every other
+  step passed.
+- **The Linux job.** In the first attempt of the head's run and of the 1 s
+  run, the job `completion-linux`, which this work does not change, failed at
+  its own budget verdict: `linux-runtime-tsan` took 10.52 s and 10.41 s
+  against its row of 10 s, the floor on every class. The job's other stages
+  were slow in the same two runs (`linux-default-tsan` 5.31 s and 5.51 s
+  against 4.10 to 4.41 s in every other run of the job in this section and the
+  last), and the same stage took 7.81, 8.81 and 8.71 s in the three runs on
+  094cf1617 and 8.71 s in the plain-shell run of this section, so the overrun
+  is a slow runner and not the change: the stage's command and the wrapper's
+  measured interval are the same. As the rule for an overrun the change cannot explain,
+  the failed Linux job of each of the two runs was re-run once (`gh run rerun
+  <run> --job <job>`; the Windows jobs of attempt 1 were not re-run and their
+  results stand): `linux-runtime-tsan` took 8.71 s in the head's run and 8.51 s
+  in the 1 s run, and both verdicts printed `time budgets: every recorded stage
+  finished within its budget`. The head's run then concluded `success`, and in
+  the 1 s run the only failed job was `completion-windows`. The stage's row is
+  not raised; it sits at the floor with 7.81 to 10.52 s over eight runs.
+
+On the same probe commits `static` through `run_tests` read the checks of the
+wrapper's test again: on the plain-shell commit it failed in the group
+`windows_shell` at `grep -q run-check.pl "\$GITHUB_ACTION"` (run 45944435742),
+and on the 1 s commit in the group `windows_form`, whose table awk requires a
+Windows value of at least the 10 s floor (run 45945450647). `static` passed on
+the head seven times (runs 45944289637, 45944812340, 45945071142, 45945072839,
+45945074187, 45945292379 and 45945551227, on the 14900K with the 20 groups side
+by side), `runtime` passed (45944812340, 45945292379) and so did the
+conformance adapter test (45944433771, 180 s).
+
+These three runs hold for a head whose `.github/run-check.pl`,
+`.github/workflows/io-hosts.yml` and Windows rows are those of 8781c1fe6; a
+later change to any of them needs the three again. The probe commits are not on
+the branch.
+
+**The `repository-invariants` stage with the wrapper test grown (2026-11-26).**
+The full check of the merge of main at 3e59fcdde (the gate, run 45883143138, on
+bec09021f) had one failure: in `static`, on an AMD EPYC 9V45, `repository-
+invariants` took 28.13 s against its 25 s. The stage runs
+`.github/test-run-check.sh`, to which this work added the CPU case (a child that
+computes for one second), the two cygwin host cases, the case of a command that
+cannot be executed and the form checks of the Windows job. Two measurements of
+that addition, on the same script with and without it: 24.86 s against 27.06 s
+on one host (`/usr/bin/time -p sh .github/test-run-check.sh`, main's
+`.github/` taken with `git archive 3e59fcdde`), which is 2.2 s (user time 1.25 s
+against 2.50 s, so about one second of it is the CPU case), and 25.73 s on main's
+own push run 45862894314 against this branch's 28.13 s on the same class, 2.4 s.
+The rest is the seven other wrapper starts of the added cases, about 0.15 s each.
+
+The stage was already at its budgets in main's runs, which the full check does
+not show: three of them went over the table before this work (25.7 s of 25 s on
+the 9V45, 30.7 s and 30.3 s of 30 s on the 7763; runs 45862894314, 45863013206
+and 45876571777). The stage times of 2026-11-26 after `test-fast-state` left
+it, from the logs of the `static` jobs of the gate runs of that day, of main's
+pushes and of the full checks of works whose commits do not touch the files
+the stage reads (the compare of each commit with the main it was merged with
+lists none of them; two more runs, 45854669251 and 45866495281, whose commits
+change `.github/test-gate-both-platforms.sh` or
+`.github/test-completion-scratch.sh` and `Makefile`, are left out):
+
+| Class | Runs | Seconds | Rule on them | Rule with +2.4 s | Table before |
+|---|---:|---|---:|---:|---:|
+| `epyc-7763` | 4 | 29.73 29.84 30.34 30.74 | 35 | 40 | 30 |
+| `epyc-9v74` | 3 | 27.63 28.64 29.84 | 35 | 40 | 30 |
+| `epyc-9v45` | 1 | 25.73 | 30 | 35 | 25 |
+| `xeon-6975p` | 5 | 25.23 25.33 25.43 25.43 25.53 | 30 | 35 | 30 |
+
+The rule values are `budget_for` of `.github/recompute-time-budgets.py`; they
+were a proposal for the owner and are not in the table. The owner did not raise
+the row: Whitefoot #599, merged as 10c976ebb, made `.github/test-run-check.sh`
+run its cases in 14 groups side by side, each with a lock of its own, so that
+the test takes about as long as its slowest group and the stage takes 8 to 14 s
+on every class against the 25 to 30 s above (the owner's figure; it was not
+re-measured here). The cases this work added are in groups of their own in that
+structure: `cpu` (the one-second computing child), `cygwin` (the two Windows
+host cases), `missing_command`, and three for the Windows job's form,
+`windows_form` (the steps against the table rows and the `compiler/build` row),
+`windows_shell` (the default shell, run as the runner runs it) and
+`windows_verdict` (the job's last step). The `repository-invariants` row is main's
+(30 30 25 30 30 30), and the question `repository-invariants-budget` was
+withdrawn.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
@@ -1656,9 +2757,6 @@ full local gate, warm, in about three.
 - The corpus stage cannot drop below its longest case, one conformance walk
   (78 s on the local container); splitting that walk across threads is
   recorded in `docs/todo.md`.
-- The Windows io-hosts steps have no budget, only step timeouts, and the
-  Windows job is now the longest CI job at 251–285 s; recorded in
-  `docs/todo.md`.
 - The unit job's two builds of one 243,000-line crate remain the largest
   cost and grow with the compiler; the budget makes that growth visible and
   forces the decision when it arrives.
