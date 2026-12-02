@@ -66,9 +66,11 @@
 # why. A build takes at most CARGO_BUILD_JOBS jobs where the runner's service
 # sets it. The jobs `static` and `runtime` keep the runner's own checkout and
 # its `compiler/target` and `compiler/.scratch` (the runtime's test programs)
-# between runs, with no cache (`static`'s clippy runs as the gate runs it). A
-# checkout leaves these in place (`clean: false`), and the step after it
-# clears everything else the last run left.
+# between runs. `static`'s clippy keeps rustc's incremental cache in
+# `compiler/target` (CARGO_INCREMENTAL=1 on that job alone), which needs no box,
+# as the checkout's path does not change. A checkout leaves these in place
+# (`clean: false`), and the step after it clears everything else the last run
+# left.
 #
 # Every job runs .github/fast-state.sh as this workflow's own commit holds it
 # (main's), not as the commit to test holds it, so that a work whose branch is
@@ -387,11 +389,17 @@ jobs:
 
   # The gate's static group, by name: the repository's checks, the
   # conformance structure, the performance instrument and the compiler's lint,
-  # as `make check-group GROUP=static` runs them.
+  # as `make check-group GROUP=static` runs them. Its clippy keeps rustc's
+  # incremental cache in the runner's `compiler/target`, which GitHub's CI=true
+  # would turn off: a one-line change of the compiler then costs clippy 8.7 s
+  # instead of 25 s, and the job writes about 426 MB a run instead of 19 MB. The
+  # setting is this job's alone; the gate's static group builds as before.
   static:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
     runs-on: [self-hosted, 14900k]
     timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 1
     steps:
       - uses: actions/checkout@v4
         with:
