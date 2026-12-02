@@ -15,10 +15,13 @@
 # tests/conformance/manifest.jsonl: the corpus test then walks only the cases
 # named (WHITEFOOT_CONFORMANCE_CASES), after the other tests named, and each
 # is one test of the results.
-# The job `tests` builds the compiler's test binaries as the gate does (the
-# `gate` profile; the library's tests, the CLI's and the corpus harness) and
-# runs in each exactly the tests that have one of the names
-# (`--exact`), ignored ones too, since a test named is a test asked for.
+# The job `tests` builds only the compiler's test programs that hold a named
+# test: the library's tests, the CLI's or the corpus harness, each chosen by
+# the module its tests' names begin with, and the corpus harness for named
+# cases (`fast-state.sh select`). It builds them with the `gate` profile's
+# optimisation and checks, and runs in each exactly the tests that have one of
+# the names (`--exact`), ignored ones too, since a test named is a test asked
+# for.
 # Every binary runs to its end (`--no-fail-fast`). A name that no test has
 # runs nothing, and the engine says so, as it reads the results. The tests run
 # under libtest, as the gate runs them, not under a runner of one process per
@@ -51,16 +54,25 @@
 # changed. The machine runs several runners at once, all as one user with one
 # home, so the crates cargo fetched stay there. The job `tests` keeps its build
 # for each work of the engine (`work`), not for each runner: in
-# $HOME/fast-state/Whitefoot/<work>/, the commit's sources and the target
-# directory the `gate` profile builds incrementally (compiler/Cargo.toml), so
-# no step sets CARGO_INCREMENTAL. A work's first run starts from a copy of
-# main's build, which fast-state.yml keeps after each push to main, and a
-# directory no run has used for a day is removed (.github/fast-state.sh). A
-# build takes at most CARGO_BUILD_JOBS jobs where the runner's service sets
-# it. The jobs `static` and `runtime` keep the runner's own checkout and its
-# `compiler/target` between runs. A checkout leaves these in place
-# (`clean: false`), and the step after it clears everything else the last run
-# left.
+# $HOME/fast-state/Whitefoot/<work>/, the commit's sources and cargo's target
+# directory. A work's first run starts from a copy of main's build, which
+# fast-state.yml keeps after each push to main, and a directory no run has used
+# for a day is removed (.github/fast-state.sh). The job builds and runs the
+# tests in a box (bubblewrap) in which every work's directory, and main's, is
+# seen at one path, with rustc's incremental cache on (GitHub sets CI=true,
+# which turns it off unless CARGO_INCREMENTAL=1 is set) and without the crate's
+# own ThinLTO; the gate and the other checks build the `gate` profile as
+# before. A machine where bubblewrap cannot make the box fails the job and says
+# why. A build takes at most CARGO_BUILD_JOBS jobs where the runner's service
+# sets it. The jobs `static` and `runtime` keep the runner's own checkout and
+# its `compiler/target` and `compiler/.scratch` (the runtime's test programs)
+# between runs, with no cache (`static`'s clippy runs as the gate runs it). A
+# checkout leaves these in place (`clean: false`), and the step after it
+# clears everything else the last run left.
+#
+# Every job runs .github/fast-state.sh as this workflow's own commit holds it
+# (main's), not as the commit to test holds it, so that a work whose branch is
+# older than the script still runs the steps this file names.
 #
 # The machine has its own tools, and a job sets up nothing: it puts cargo's
 # directory on the path, since a runner service starts without the login
@@ -168,9 +180,17 @@ jobs:
           clean: false
           persist-credentials: false
 
-      # `compiler/target` is the job `static`'s, which shares the checkout.
+      # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
+      - name: Take the workflow's own script
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+
+      # `compiler/target` and `compiler/.scratch` are the jobs `static`'s and
+      # `runtime`'s, which share the checkout.
       - name: Clear what the last run left
-        run: git clean -ffdxq -e /compiler/target/
+        run: bash "$FAST_SCRIPT" clear
 
       - name: Set up the machine's tools
         run: |
@@ -179,7 +199,7 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_CHECK_LOCK_DIR=$RUNNER_TEMP/check-lock" >> "$GITHUB_ENV"
           missing=
-          for tool in /usr/bin/clang ld.lld cargo rustc perl python3 flock; do
+          for tool in /usr/bin/clang ld.lld cargo rustc perl python3 flock bwrap; do
             command -v "$tool" >/dev/null || missing="$missing $tool"
           done
           if [ -n "$missing" ]; then
@@ -246,23 +266,29 @@ jobs:
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
       # The work's own directory, at the commit to test, held until the job
-      # ends; FAST_STATE and CARGO_TARGET_DIR name it for the steps after.
+      # ends; FAST_STATE and CARGO_TARGET_DIR name it for the steps after. It
+      # stops, saying why, where bubblewrap cannot make the box.
       - name: Take the work's build
         if: ${{ steps.names.outputs.any == 'true' }}
         env:
           WORK: ${{ inputs.work }}
-        run: bash .github/fast-state.sh take "$WORK" "$GITHUB_WORKSPACE"
+        run: bash "$FAST_SCRIPT" take "$WORK" "$GITHUB_WORKSPACE"
 
-      # Built apart from the run, so that a test binary that does not compile is
-      # told from a test that fails; cargo lists each binary it built
-      # (`Executable`), which .github/junit.py holds the run to.
+      # Only the test programs that hold a named test, read from the commit's
+      # sources, one cargo argument a line in `selection`. Built apart from the
+      # run, so that a test binary that does not compile is told from a test
+      # that fails; cargo lists each binary it built (`Executable`), which
+      # .github/junit.py holds the run to.
       - name: Build the tests
         id: build
         if: ${{ steps.names.outputs.any == 'true' }}
         working-directory: ${{ env.FAST_STATE }}/src
         run: |
           set -o pipefail
-          perl .github/run-check.pl fast/test-build bash .github/fast-state.sh build \
+          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" > "$RUNNER_TEMP/selection"
+          echo "Built for the names: $(tr '\n' ' ' < "$RUNNER_TEMP/selection")"
+          mapfile -t selection < "$RUNNER_TEMP/selection"
+          perl .github/run-check.pl fast/test-build bash "$FAST_SCRIPT" build "${selection[@]}" \
             2>&1 | tee "$RUNNER_TEMP/tests.log"
 
       # libtest lists the binary that holds each name first, out of the tests'
@@ -281,10 +307,14 @@ jobs:
           set -o pipefail
           mapfile -t names < "$RUNNER_TEMP/names"
           mapfile -t cases < "$RUNNER_TEMP/cases"
+          mapfile -t selection < "$RUNNER_TEMP/selection"
+          # A name in no program built runs nothing; the engine says so.
+          if [ ${#selection[@]} -eq 0 ]; then names=(); fi
           ulimit -c 0
-          tests=(cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline)
+          tests=(bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline)
+          : > "$RUNNER_TEMP/list.log"
           if [ ${#names[@]} -gt 0 ]; then
-            perl .github/run-check.pl fast/list "${tests[@]}" --lib --bins --test '*' \
+            perl .github/run-check.pl fast/list "${tests[@]}" "${selection[@]}" \
               -- --list --exact --include-ignored "${names[@]}" > "$RUNNER_TEMP/list.log" 2>&1 \
               || echo "::warning::The tests could not be listed, so a stop for time cannot say which it stopped"
           fi
@@ -313,7 +343,7 @@ jobs:
             [ "$status" -eq 0 ] || failed=1
           }
           if [ ${#names[@]} -gt 0 ]; then
-            timed "$RUNNER_TEMP/tests.log" fast/tests "${tests[@]}" --lib --bins --test '*' \
+            timed "$RUNNER_TEMP/tests.log" fast/tests "${tests[@]}" "${selection[@]}" \
               --no-fail-fast -- --exact --include-ignored "${names[@]}"
           fi
           if [ ${#cases[@]} -gt 0 ]; then
@@ -326,7 +356,7 @@ jobs:
 
       - name: Give back the work's build
         if: ${{ always() }}
-        run: bash .github/fast-state.sh release
+        run: bash "$FAST_SCRIPT" release
 
       # Where no name was the form of a test's, nothing ran and the file holds
       # an empty suite: the engine says of each name that no test has it.
@@ -372,8 +402,17 @@ jobs:
           # The design-tree skill's lint, design/skill.
           submodules: true
 
+      # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
+      - name: Take the workflow's own script
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+
+      # `compiler/target` is this job's, and `compiler/.scratch` the job
+      # `runtime`'s, which shares the checkout.
       - name: Clear what the last run left
-        run: git clean -ffdxq -e /compiler/target/
+        run: bash "$FAST_SCRIPT" clear
 
       - name: Set up the machine's tools
         run: |
@@ -425,8 +464,10 @@ jobs:
           if-no-files-found: ignore
 
   # The gate's runtime group, by name: the C runtime's own tests, as
-  # `make check-group GROUP=runtime` runs them. Its test programs are built
-  # under the job's temporary directory, so each run builds them again.
+  # `make check-group GROUP=runtime` runs them. Its test programs are built in
+  # the runner's own checkout (compiler/.scratch), which the job keeps, so a
+  # run builds again only the programs whose sources changed; they belong to
+  # that checkout alone, so no program another checkout built counts here.
   runtime:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'runtime') }}
     runs-on: [self-hosted, 14900k]
@@ -439,8 +480,17 @@ jobs:
           clean: false
           persist-credentials: false
 
+      # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
+      - name: Take the workflow's own script
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+
+      # `compiler/.scratch` is this job's, and `compiler/target` the job
+      # `static`'s, which shares the checkout.
       - name: Clear what the last run left
-        run: git clean -ffdxq -e /compiler/target/
+        run: bash "$FAST_SCRIPT" clear
 
       - name: Set up the machine's tools
         run: |
