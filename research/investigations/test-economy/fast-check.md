@@ -63,7 +63,9 @@ Building only the library's test program, which holds both tests, took 14.6 s in
 - The three jobs of `fast.yml` clear the runner's checkout with `fast-state.sh clear`, which keeps
   `compiler/.scratch`, where the job `runtime` builds the runtime's test programs. Those programs belong to that
   checkout alone, and make builds again each one older than its sources.
-- The job `static` is unchanged: clippy runs without the cache, as the gate runs it.
+- The job `static` of `fast.yml` sets `CARGO_INCREMENTAL=1`, so its clippy keeps rustc's cache in the runner's
+  `compiler/target`. That checkout's path does not change, so the job needs no box. The gate's static group builds
+  as before.
 
 ## After the change
 
@@ -83,9 +85,25 @@ Building only the library's test program, which holds both tests, took 14.6 s in
 In every request the two tests passed, and `junit.py` wrote them as passed. Each build compiled only the
 `whitefoot` package: no third-party crate.
 
-With `static` as it runs (38.0 s), the round-1 request now costs about 56 s for a new work's first request and 55 s
-for a later one, against 410 s. With `static` under the cache it would cost about 40 s. That is 21.6 s for `static`
-(clippy 8.7 s) against 38.0 s, but `static` would write 426 MB a run against 19 MB. That is not taken here.
+`static` was replayed the same way: the job's steps on the runner's checkout, on the disk, so that the bytes written
+count. The expected numbers were written before the run.
+
+| Run of the job `static` with the cache | Expected | Measured processor s | Written |
+|---|---|---|---|
+| first, nothing built | 60 to 75 | **47.76** (clippy 34.11) | 449 MB |
+| the same commit again | ~12.9 | **14.00** (clippy 0.03) | 48 MB |
+| the request's change, committed | ~21.6 | **22.90** (clippy 8.53) | **426 MB** |
+
+Without the cache the same change cost 38.0 s (clippy 25.1) and wrote 19 MB (the disk's count, 39 MB). The owner
+chose the cache for `static`: 17 s less of clippy for about 400 MB more written a run.
+
+The first run missed its expectation (60 to 75 s), which was taken from a run of the same job on eight cores (71.9
+s). A build on many cores costs more processor seconds than on one: 528 against 372 s for the whole build from
+nothing, measured on this machine, about 1.4 times. 71.9 s / 1.4 is about 51 s (worked out), near the 47.76 s
+measured.
+
+With `static` under the cache, the round-1 request now costs about 41 s for a new work's first request (18.44 + 22.90)
+and 40 s for a later one (17.34 + 22.90), against 410 s.
 
 Both `runtime` runs ended with status 2 on one core, after every test passed: the group took 92 s and 61 s of clock,
 over its 40 s budget, because its tests wait. On the runners it runs with every processor.
