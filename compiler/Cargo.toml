@@ -35,7 +35,11 @@ all = "deny"
 # four cores), where measured edits take 10 to 25 s with it. CI builds from a
 # fresh checkout and sets CARGO_INCREMENTAL=0, since there incremental state
 # only slows the build and the tests; the measurements are F9 in
-# research/investigations/compiler-architecture/DESIGN.md.
+# research/investigations/compiler-architecture/DESIGN.md. The fast workflow,
+# which keeps each work's build on the 14900K, is the exception: it builds
+# with CARGO_INCREMENTAL=1 and with CARGO_PROFILE_GATE_LTO=off
+# (.github/fast-state.sh,
+# research/investigations/test-economy/fast-check.md).
 [profile.gate]
 inherits = "release"
 debug-assertions = true

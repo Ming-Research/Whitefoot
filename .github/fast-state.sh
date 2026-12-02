@@ -36,7 +36,8 @@
 # of two units of code generation stays two units, where ThinLTO made rustc
 # optimise and generate 169 of 256 units again. Both settings belong to the
 # fast workflow alone: the gate and every other check build the `gate` profile
-# as its file says. The measurements are in research/investigations/fast-check/.
+# as its file says. The measurements are in
+# research/investigations/test-economy/fast-check.md.
 #
 # `take` holds the lock <dir>.lock until `release` or the end of the job (the
 # runner ends a job's processes when the job ends), so two runs of one work
