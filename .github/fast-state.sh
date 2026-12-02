@@ -97,10 +97,17 @@ build_tests() {
         --no-run --locked --offline)
 }
 
-# The modules declared at the top of the Rust file $1: the first part of the
-# name of every test in the program it is the root of.
-top_modules() {
-    sed -nE 's/^(pub(\([a-z]+\))? )?mod ([A-Za-z_][A-Za-z0-9_]*) *[;{].*$/\3/p' "$1"
+# Whether the root file $1 of a test program can hold the test named $2. A
+# test in a module is named from a module declared at the top of the root
+# file; a test that stands in the root file itself is named by its function
+# alone, which the root file declares at its top.
+holds() {
+    local file=$1 name=$2
+    if [[ $name == *::* ]]; then
+        grep -qxF -- "${name%%::*}" <<< "$(sed -nE 's/^(pub(\([a-z]+\))? )?mod ([A-Za-z_][A-Za-z0-9_]*) *[;{].*$/\3/p' "$file")"
+    else
+        grep -qxF -- "$name" <<< "$(sed -nE 's/^(pub(\([a-z]+\))? )?(async )?fn ([A-Za-z_][A-Za-z0-9_]*) *[(<].*$/\4/p' "$file")"
+    fi
 }
 
 # Moves the clone in $1/src to the commit the checkout $2 holds.
@@ -167,33 +174,33 @@ release)
 select)
     # The test programs that hold the named tests, one cargo argument a line,
     # read from the sources in the current directory, the checkout at the
-    # commit to test. A test's name begins with a module declared at the top
-    # of its program's root: the library (compiler/src/lib.rs), a binary
-    # (compiler/src/bin/<name>.rs) or a test program under compiler/tests/. A
-    # named conformance case is a case of the corpus test. A name that begins
-    # with no program's module is in no program: nothing is built for it, and
-    # the job says that no test has the name.
+    # commit to test. A program's root is the library (compiler/src/lib.rs), a
+    # binary (compiler/src/bin/<name>.rs) or a test program under
+    # compiler/tests/, and a test is in the program whose root declares, at
+    # its top, the module its name begins with, or the test's function where
+    # the test stands in the root itself (holds). A named conformance case is
+    # a case of the corpus test. A name that no root can hold is in no
+    # program: nothing is built for it, and the job says that no test has it.
     [ $# -eq 3 ] || { echo "usage: fast-state.sh select NAMES CASES" >&2; exit 2; }
     names=$2 cases=$3
     want=()
     while IFS= read -r name; do
         [ -n "$name" ] || continue
-        first=${name%%::*}
         found=
-        if grep -qxF -- "$first" <<< "$(top_modules compiler/src/lib.rs)"; then
+        if holds compiler/src/lib.rs "$name"; then
             want+=(--lib)
             found=1
         fi
         for file in compiler/src/bin/*.rs compiler/tests/*.rs; do
             [ -e "$file" ] || continue
-            if grep -qxF -- "$first" <<< "$(top_modules "$file")"; then
+            if holds "$file" "$name"; then
                 stem=${file##*/}
                 stem=${stem%.rs}
                 case $file in compiler/src/bin/*) want+=("--bin=$stem") ;; *) want+=("--test=$stem") ;; esac
                 found=1
             fi
         done
-        [ -n "$found" ] || echo "No test program has a module $first, so none holds $name" >&2
+        [ -n "$found" ] || echo "No test program's root declares the module or the function $name begins with, so none holds it" >&2
     done < "$names"
     if [ -s "$cases" ]; then
         want+=(--test=corpus)
