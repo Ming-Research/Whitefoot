@@ -242,13 +242,16 @@ else
     echo "test-fast-state: bwrap cannot make a box on this machine, so no real box was checked"
 fi
 
-# `select`: the programs whose top modules begin the names, the corpus test
-# for named cases, and nothing for a name that begins with no program's module.
+# `select`: the programs whose top modules begin the names, or whose roots
+# hold a named test of their own at the top, the corpus test for named cases,
+# and nothing for a name no root can hold.
 mkdir -p "$work/select/compiler/src/bin" "$work/select/compiler/tests"
-printf 'mod backend;\npub mod spec_identity {\n}\n#[cfg(test)]\nmod native_test_support;\n' \
+printf 'mod backend;\npub mod spec_identity {\n}\n#[cfg(test)]\nmod native_test_support;\n#[test]\nfn at_the_root() {}\n' \
     > "$work/select/compiler/src/lib.rs"
-printf '#[cfg(test)]\nmod tests {\n    mod inner;\n}\nmod runtime_frames;\n' > "$work/select/compiler/src/bin/whitefootc.rs"
-printf 'mod conformance {\n    mod adapter;\n}\nmod programs {\n}\n' > "$work/select/compiler/tests/corpus.rs"
+printf '#[cfg(test)]\nmod tests {\n    mod inner;\n    #[test]\n    fn nested() {}\n}\nmod runtime_frames;\n' \
+    > "$work/select/compiler/src/bin/whitefootc.rs"
+printf 'mod conformance {\n    mod adapter;\n}\nmod programs {\n}\n#[test]\npub fn corpus_root_test<T>() {}\n' \
+    > "$work/select/compiler/tests/corpus.rs"
 selected() {
     printf '%s\n' "$1" | sed '/^$/d' > "$work/select/names"
     printf '%s' "$2" > "$work/select/cases"
@@ -264,8 +267,13 @@ test "$(selected "" "case-one
 ")" = "--test=corpus "
 test "$(selected "inner::x
 nothing::y" "")" = ""
-grep -q "No test program has a module nothing" "$work/select/said"
+grep -q "nothing::y begins with, so none holds it" "$work/select/said"
 test "$(selected "" "")" = ""
+# A test that stands in a root file is named by its function alone.
+test "$(selected "at_the_root" "")" = "--lib "
+test "$(selected "corpus_root_test" "")" = "--test=corpus "
+test "$(selected "nested
+tests" "")" = ""
 
 # `clear` removes what the last job left in the runner's checkout but for
 # `compiler/target` and `compiler/.scratch`, which the jobs keep.
