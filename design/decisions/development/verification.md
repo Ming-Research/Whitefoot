@@ -89,7 +89,6 @@ Builds of the `gate` profile compile incrementally, except on GitHub's hosted ru
 ### decision fast-builds-reuse-mains-cache
 The fast workflow builds a work's tests at one path shared with main's copy, with rustc's cache and no ThinLTO of the crate, and only the test programs that hold the named tests.
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
-- rejected: an agent proposed seeding a work's build by hard links to main's; the owner rejected it, because rustc wrote into main's files where they stand, and whether main's next build stays right was not measured.
 
 ### decision one-make-inventory-drives-local-and-ci
 Local correctness checks and the hosted correctness jobs use one Makefile group inventory and its recipes; CI derives its matrix from it and keeps only host setup and scheduling.
