@@ -83,6 +83,7 @@ same_program() {
     else
         verdict=$(python3 -I - "$a" "$b" <<'PY'
 import re, struct, sys
+from collections import Counter
 a = open(sys.argv[1], 'rb').read()
 b = open(sys.argv[2], 'rb').read()
 pid = re.compile(rb'/tmp/whitefootc-([0-9]+)-')
@@ -102,6 +103,31 @@ def sections(d):
         found[text] = (kind, offset, d[offset:offset + size] if kind != 8 else b'')
     return found
 
+def symbols(secs):
+    """The symbol names of the file with the numbers that vary between builds
+    (the compiler's process id, ThinLTO's .llvm.<hash> suffix) replaced."""
+    sym, strs = secs.get('.symtab'), secs.get('.strtab')
+    if not sym or not strs:
+        return None
+    table, data, names = strs[2], sym[2], Counter()
+    for off in range(0, len(data) - 23, 24):
+        start = struct.unpack_from('<I', data, off)[0]
+        name = table[start:table.index(b'\0', start)]
+        name = pid.sub(b'/tmp/whitefootc-N-', name)
+        names[re.sub(rb'\.llvm\.[0-9]+', b'.llvm.N', name)] += 1
+    return names
+
+def symbol_note(sa, sb):
+    na, nb = symbols(sa), symbols(sb)
+    if na is None or nb is None:
+        return 'symbols=absent'
+    only_a, only_b = na - nb, nb - na
+    if not only_a and not only_b:
+        return 'symbols=equal-after-normalizing-%d' % sum(na.values())
+    sample = [x.decode('latin-1')[:50].replace(';', '_').replace(' ', '_') for x in list((only_a + only_b).keys())[:3]]
+    return 'symbols=%d-vs-%d,only-in-first=%d,only-in-second=%d,e.g.=%s' % (
+        sum(na.values()), sum(nb.values()), sum(only_a.values()), sum(only_b.values()), '|'.join(sample))
+
 sa, sb = sections(a), sections(b)
 if sa is None or sb is None:
     print("DIFFERENT-not-elf-%d-and-%d-bytes" % (len(a), len(b)))
@@ -117,14 +143,19 @@ if len(a) == len(b):
         print("identical-apart-from-%d-bytes-of-build-id" % len(differing))
         sys.exit(0)
 # The files differ beyond the process ids and the build-id; compare what the
-# machine runs. The same compiler's two builds are the control for this.
-if '.text' not in sa or '.text' not in sb or sa['.text'][2] != sb['.text'][2]:
-    print("DIFFERENT-text-section")
+# machine runs, and say what differs. The same compiler's two builds are the
+# control for this.
+digits = lambda d: sorted({len(m) for m in pid.findall(d)})
+detail = symbol_note(sa, sb) + ';pid-digits=%s-vs-%s' % (digits(a), digits(b))
+ta, tb = sa.get('.text', (0, 0, b''))[2], sb.get('.text', (0, 0, b''))[2]
+if ta != tb:
+    ndiff = sum(1 for x, y in zip(ta, tb) if x != y) if len(ta) == len(tb) else -1
+    print("DIFFERENT-text-section;text=%d-vs-%d;bytes-differ=%d;%s" % (len(ta), len(tb), ndiff, detail))
 else:
     names = sorted(n for n in set(sa) | set(sb)
                    if n not in ('.note.gnu.build-id', '.shstrtab', '.symtab', '.strtab')
                    and (sa.get(n) or (0, 0, None))[2] != (sb.get(n) or (0, 0, None))[2])
-    print("text-identical-file-differs-%d-vs-%d-bytes-in-%s" % (len(a), len(b), ','.join(names) or 'no-section'))
+    print("text-identical-file-differs-%d-vs-%d-bytes-in-%s;%s" % (len(a), len(b), ','.join(names) or 'no-section', detail))
 PY
 )
     fi
@@ -188,16 +219,16 @@ firn)
 
 programs)
     # Every single-file program of tests/programs built on the fragment
-    # lowering by both compilers, the cache at one path emptied before each
-    # arm's builds.
-    mkdir -p "$out/programs/base" "$out/programs/branch"
-    for arm in base branch; do
+    # lowering by the base compiler, by the branch's, and by the base again as
+    # the control, the cache at one path emptied before each build pass.
+    mkdir -p "$out/programs/base" "$out/programs/branch" "$out/programs/base2"
+    for arm in base branch base2; do
         rm -rf "$out/cache-programs"
         for source in tests/programs/*.wf; do
             name=$(basename "$source" .wf)
             status=0
             rm -f "$out/program-frag"
-            "$(compiler "$arm")" --cache "$out/cache-programs" --fragments function -o "$out/program-frag" "$source" \
+            "$(compiler "${arm%2}")" --cache "$out/cache-programs" --fragments function -o "$out/program-frag" "$source" \
                 >"$out/programs/$arm/$name.frag.log" 2>&1 || status=$?
             echo "$status" >"$out/programs/$arm/$name.frag.status"
             if [ -e "$out/program-frag" ]; then mv "$out/program-frag" "$out/programs/$arm/$name.frag"; fi
@@ -207,6 +238,7 @@ programs)
         name=$(basename "$source" .wf)
         same_program "program-$name-frag" "$out/programs/base/$name.frag" "$out/programs/branch/$name.frag"
         same "program-$name-frag-status" "$out/programs/base/$name.frag.status" "$out/programs/branch/$name.frag.status"
+        same_program "control-$name-frag" "$out/programs/base/$name.frag" "$out/programs/base2/$name.frag"
     done
     ;;
 
@@ -214,10 +246,27 @@ summary)
     # The same table as annotations, for a reader who cannot see the summary.
     table=$(sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' "$out/results.tsv" 2>/dev/null || true)
     echo "::notice::results (label seconds collections status)%0A$table"
-    identity=$(awk -F'\t' '{ count[$2]++ } END { for (verdict in count) printf "%s %s%%0A", count[verdict], verdict }' "$out/identity.tsv" 2>/dev/null || true)
-    echo "::notice::identity%0A$identity"
-    other=$(grep -v '	identical$\|	both-absent$' "$out/identity.tsv" | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
-    echo "::notice::identity other than identical%0A$other"
+    # Counts of each kind of verdict, the numbers inside a verdict and its
+    # example names left out; the lines of the non-program builds in full.
+    kinds=$(awk -F'\t' '{ split($1, p, "-"); print p[1] "\t" $2 }' "$out/identity.tsv" \
+        | sed -E 's/e\.g\.=[^;]*//; s/[0-9]+/N/g' | sort | uniq -c | sed 's/%/%25/g' \
+        | awk '{ printf "%s%%0A", $0 }')
+    echo "::notice::verdict kinds (count, label kind, verdict)%0A$kinds"
+    firn=$(grep '^firn-' "$out/identity.tsv" | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::firn verdicts in full%0A$firn"
+    different=$(grep '	DIFFERENT' "$out/identity.tsv" | grep -v '^firn-' | head -12 | cut -c1-420 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::first program verdicts that differ in the machine code%0A$different"
+    program=$(grep '^program-.*-frag	' "$out/identity.tsv" | grep -v 'DIFFERENT' | sed 's/;.*//' | sed -E 's/^[^	]*	//; s/[0-9]+/N/g' | sort | uniq -c | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::program verdicts without a machine-code difference%0A$program"
+    symbols=$(grep '^program-.*-frag	\|^control-.*-frag	' "$out/identity.tsv" | awk -F'\t' '{
+            split($1, p, "-"); kind = p[1]; note = "no-symbol-note"
+            if (match($2, /symbols=equal/)) note = "symbols-equal-after-normalizing"
+            else if (match($2, /symbols=[0-9]/)) note = "symbols-differ"
+            else if (match($2, /symbols=absent/)) note = "symbols-absent"
+            else if ($2 == "identical") note = "file-identical"
+            else if ($2 ~ /^identical-apart/) note = "identical-apart-from-build-id"
+            print kind " " note }' | sort | uniq -c | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::symbol tables, base against branch (program) and base against base (control)%0A$symbols"
     absent=$(grep '	both-absent$' "$out/identity.tsv" | cut -f1 | while read -r label; do
         if [[ $label == program-* ]]; then
             rest=${label#program-}
