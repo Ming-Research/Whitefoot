@@ -675,6 +675,8 @@ impl<'unit> Checker<'_, 'unit> {
             else {
                 continue;
             };
+            #[cfg(test)]
+            judged::record(self.types.checked_type_name(CheckedType::Nominal(*id))?);
             // [PROV-6] a type parameter written with no bound is linear at
             // the symbolic instance its function is checked at.
             if self.types.linearity_class(check_context, state)? != LinearityClass::Linear {
@@ -719,6 +721,8 @@ impl<'unit> Checker<'_, 'unit> {
                 ..
             } = self.types.nominal(*id)?.kind
             {
+                #[cfg(test)]
+                judged::record(self.types.checked_type_name(CheckedType::Nominal(*id))?);
                 let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
                     .as_ref()
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -2067,5 +2071,27 @@ impl<'unit> TypeContext<'unit> {
         Ok(super::repairs::OpaqueStruct::HostHandle {
             linear: self.declarations.declaration_is_linear(template.node)?,
         })
+    }
+}
+
+/// The [SHARE-1] object judgments made on this thread, each by the name of
+/// the instance judged, for the tests that count them. A check runs the
+/// judgments on the thread that called it: the work it spreads over other
+/// threads borrows the inventory immutably and so cannot intern or judge.
+#[cfg(test)]
+pub(in crate::semantic) mod judged {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static JUDGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(in crate::semantic) fn record(instance: String) {
+        JUDGED.with(|judged| judged.borrow_mut().push(instance));
+    }
+
+    /// Every judgment recorded on this thread since the last call.
+    pub(in crate::semantic) fn take() -> Vec<String> {
+        JUDGED.with(|judged| std::mem::take(&mut *judged.borrow_mut()))
     }
 }
