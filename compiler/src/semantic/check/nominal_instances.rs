@@ -647,11 +647,14 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// [SHARE-1] the judgments of a frozen object's value and of a linear
-    /// state, over every instance interned so far. Each pass that may intern
-    /// an instance, the function pre-scans included, runs them, so a symbolic
-    /// instance is judged at its function and again at each concrete one.
+    /// state, over every instance of the selected view interned so far. Each
+    /// pass that may intern an instance runs them: the function pre-scans,
+    /// and a `Box` field's referent while the struct that holds the field is
+    /// still being completed. An instance accepted once every nominal it
+    /// reaches is complete is kept and not judged again, since nothing either
+    /// judgment reads of it can change; any other is judged at each pass.
     fn validate_object_instances(
-        &self,
+        &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
         self.validate_frozen_instances()?;
@@ -663,10 +666,16 @@ impl<'unit> Checker<'_, 'unit> {
     /// it holds, has no part that is its own handle type, since a handle the
     /// object held would keep its count from reaching the last
     /// `shared_close`.
+    ///
+    /// Inside a postcondition's context a type parameter's bound is looked up
+    /// through that postcondition's own record, so the judgment there neither
+    /// takes a kept acceptance nor keeps one.
     fn validate_shared_instances(
-        &self,
+        &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
+        let keeps = check_context.active_postcondition.is_none();
+        let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
             let CheckedNominalKind::Shared {
                 state,
@@ -675,12 +684,23 @@ impl<'unit> Checker<'_, 'unit> {
             else {
                 continue;
             };
-            // [PROV-6] a type parameter written with no bound is linear at
-            // the symbolic instance its function is checked at.
-            if self.types.linearity_class(check_context, state)? != LinearityClass::Linear {
+            if keeps && self.types.accepted_object_instances.contains(id) {
                 continue;
             }
-            let Some(part) = self.types.first_own_handle_part(state, *id)? else {
+            #[cfg(test)]
+            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            // [PROV-6] a type parameter written with no bound is linear at
+            // the symbolic instance its function is checked at.
+            let part =
+                if self.types.linearity_class(check_context, state)? == LinearityClass::Linear {
+                    self.types.first_own_handle_part(state, *id)?
+                } else {
+                    None
+                };
+            let Some(part) = part else {
+                if keeps && self.types.reaches_only_complete_nominals(state)? {
+                    accepted.push(*id);
+                }
                 continue;
             };
             let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
@@ -708,32 +728,46 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
+        self.types.accepted_object_instances.extend(accepted);
         Ok(())
     }
 
-    fn validate_frozen_instances(&self) -> Result<(), CheckStop> {
+    /// [SHARE-1] a frozen object's content has no part that changes; the
+    /// judgment reads no context.
+    fn validate_frozen_instances(&mut self) -> Result<(), CheckStop> {
+        let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
-            if let CheckedNominalKind::Box {
+            let CheckedNominalKind::Box {
                 referent,
                 release: super::super::model::CheckedReleaseClass::Frozen,
                 ..
             } = self.types.nominal(*id)?.kind
-            {
-                let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
-                    .as_ref()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                let template = &self.types.nominal_templates[*template];
-                let key = template
-                    .generic_parameters
-                    .first()
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
-                    .key();
-                let site = self
-                    .types
-                    .behavior_binding_site(template.node, key, substitution)?;
-                self.types.reject_frozen_part(site, referent)?;
+            else {
+                continue;
+            };
+            if self.types.accepted_object_instances.contains(id) {
+                continue;
+            }
+            #[cfg(test)]
+            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
+                .as_ref()
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let template = &self.types.nominal_templates[*template];
+            let key = template
+                .generic_parameters
+                .first()
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                .key();
+            let site = self
+                .types
+                .behavior_binding_site(template.node, key, substitution)?;
+            self.types.reject_frozen_part(site, referent)?;
+            if self.types.reaches_only_complete_nominals(referent)? {
+                accepted.push(*id);
             }
         }
+        self.types.accepted_object_instances.extend(accepted);
         Ok(())
     }
 
@@ -1902,6 +1936,69 @@ impl<'unit> TypeContext<'unit> {
         self.nominal_templates.push(template);
         Ok(())
     }
+    /// Whether every nominal `ty` reaches is complete: through fields,
+    /// variant payloads, a `box` referent, a shared object's state, a shared
+    /// map's state and entry, and the element of every storage type. A
+    /// complete nominal's kind is never written again and elements and
+    /// bounds never change, so a judgment over these parts alone that holds
+    /// now holds for good. A struct whose fields are still being formed is
+    /// incomplete, and so is one declared and not yet formed.
+    pub(super) fn reaches_only_complete_nominals(
+        &self,
+        ty: CheckedType,
+    ) -> Result<bool, CheckStop> {
+        let mut seen = HashSet::new();
+        let mut pending = vec![ty];
+        while let Some(current) = pending.pop() {
+            match current {
+                CheckedType::Unit
+                | CheckedType::Bool
+                | CheckedType::Integer(_)
+                | CheckedType::Float(_)
+                | CheckedType::Generic(_)
+                | CheckedType::GenericInt(_)
+                | CheckedType::GenericFloat(_)
+                | CheckedType::KeySet => {}
+                CheckedType::Array { element, .. }
+                | CheckedType::Buffer { element }
+                | CheckedType::Window { element, .. }
+                | CheckedType::Segments { element }
+                | CheckedType::Entries { element } => pending.push(self.element_type(element)?),
+                CheckedType::Nominal(id) => {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                    if self.nominal_states.get(id.0 as usize).copied() != Some(2) {
+                        return Ok(false);
+                    }
+                    match &self.nominal(id)?.kind {
+                        CheckedNominalKind::Struct { fields } => {
+                            pending.extend(fields.iter().map(|field| field.ty));
+                        }
+                        CheckedNominalKind::Enum { variants } => pending.extend(
+                            variants
+                                .iter()
+                                .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
+                        ),
+                        CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
+                        CheckedNominalKind::Shared {
+                            state,
+                            shape: CheckedShared::Object,
+                        } => pending.push(*state),
+                        CheckedNominalKind::Shared {
+                            state,
+                            shape: CheckedShared::Map { entry },
+                        } => {
+                            pending.push(*state);
+                            pending.push(*entry);
+                        }
+                        CheckedNominalKind::Opaque => {}
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
     fn declare_source_nominal_instance(
         &mut self,
         template_index: usize,
@@ -2067,5 +2164,30 @@ impl<'unit> TypeContext<'unit> {
         Ok(super::repairs::OpaqueStruct::HostHandle {
             linear: self.declarations.declaration_is_linear(template.node)?,
         })
+    }
+}
+
+/// The [SHARE-1] object judgments made on this thread, each by the instance
+/// judged and its name, for the tests that count them. Two instances can
+/// share a name, as the symbolic instances of two functions' own `T` do. A
+/// check runs the judgments on the thread that called it: the work it spreads
+/// over other threads borrows the inventory immutably and so cannot intern or
+/// judge.
+#[cfg(test)]
+pub(in crate::semantic) mod judged {
+    use super::NominalId;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static JUDGED: RefCell<Vec<(NominalId, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(in crate::semantic) fn record(instance: NominalId, name: String) {
+        JUDGED.with(|judged| judged.borrow_mut().push((instance, name)));
+    }
+
+    /// Every judgment recorded on this thread since the last call.
+    pub(in crate::semantic) fn take() -> Vec<(NominalId, String)> {
+        JUDGED.with(|judged| std::mem::take(&mut *judged.borrow_mut()))
     }
 }
