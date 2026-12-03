@@ -18,7 +18,7 @@ A release also holds `whitefoot-language.tar.gz`, with its commit's specificatio
 - rejected: an agent proposed a copy of the newest specification kept in Whitefoot-kit; the owner rejected it, because each downstream pins a different release, so the newest specification differs from the one its compiler takes.
 
 ### decision releases-are-made-by-hand-and-expire
-A release is made only by hand, and a weekly run removes releases more than 30 days old, except the newest lightweight release of a main commit and bundled releases of main commits.
+A release is made only by hand, and a weekly run removes releases over 30 days old, except the newest lightweight release of a main commit, bundled ones of main commits and those the keep file names.
 - rejected: an agent proposed a release of every main commit, or a daily one; the owner rejected it, because a release is made when a downstream needs a commit, so each release already has a user.
 - rejected: an agent proposed keeping every release; the owner rejected it, because the owner moves every downstream to the newest release from time to time, so older releases lose their users.
 
@@ -76,3 +76,9 @@ The Linux and macOS archives are installed by the commands of their getting star
 The weekly removal never removes a bundled release of a main commit by age, and that release never takes the newest release's place, which stays with the newest lightweight release.
 - rejected: an agent proposed the 30-day rule unchanged for bundled releases; the owner rejected it, because an external user's pinned release would vanish after a month, and a bundled release in the newest place would let downstreams' pinned release expire.
 - rejected: an agent proposed a separate, longer retention window for bundled releases; the owner rejected it, because it adds a number to choose and still ends in an expiry the external user meets.
+
+### decision pinned-releases-are-kept-by-name
+A release named in the keep file, one a downstream still pins, is never removed by age and never takes the newest lightweight release's place; its line goes when the downstream upgrades.
+- rejected: an agent proposed the cleanup reading each downstream's `whitefoot.pin` at run time; the owner rejected it, because the cleanup would depend on three other repositories' layout and network, and would need a change to a protected workflow.
+- rejected: an agent proposed deleting and making again the pinned releases before their cutoff; the owner rejected it, because it repeats by hand, each new release needs a macOS gate on an old commit, and a missed date loses a pin.
+- rejected: an agent proposed no change, with the downstreams upgrading before the cutoff; the owner rejected it, because a downstream pinned to a removed release fails its CI download at once.

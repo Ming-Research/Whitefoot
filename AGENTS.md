@@ -298,10 +298,12 @@ program execution.
   `wf-<12 hex digits>-bundled`, which carries clang and lld, or an unmerged
   commit's as experiment release `wf-exp-<12 hex digits>`, and
   `compiler-release-cleanup.yml` removes releases older than 30 days each
-  week, keeping the newest lightweight release of main and every bundled
-  release of main; each file's header gives the commands and contents
+  week, keeping the newest lightweight release of main, every bundled
+  release of main and each release `.github/compiler-release-keep.txt` names;
+  each file's header gives the commands and contents
   ([downstream releases](design/decisions/development/releases.md), decisions
-  `releases-are-made-by-hand-and-expire` and `bundled-main-releases-never-expire`).
+  `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
+  and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
 contributor's workstation. A focused result the existing workflows do not
 give, such as one test filter or a compiler probe over a set of cases, comes
