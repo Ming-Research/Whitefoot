@@ -1,14 +1,14 @@
 # Temporary, removed before the full check: measures keeping accepted SHARE-1
 # object judgments on Firn's rebuild after a one-line change, as
 # research/investigations/object-judgment-repeats/README.md describes. It
-# runs when a push changes this file, on the self-hosted 14900K runner, and
-# reports its numbers as notices and in the run's summary.
+# runs on the self-hosted 14900K runner for a push of the work's commits whose
+# head commit's message holds `[measure]`, and reports its numbers as notices
+# and in the run's summary.
 name: tmp-share1-kept
 
 on:
   push:
-    branches: [work-648-26e0fade]
-    paths: ['.github/workflows/tmp-share1-kept.yml']
+    branches: ['wf-try/work-648-26e0fade/**']
 
 permissions:
   contents: read
@@ -31,6 +31,7 @@ env:
 
 jobs:
   measure:
+    if: contains(github.event.head_commit.message, '[measure]')
     runs-on: [self-hosted, 14900k]
     timeout-minutes: 240
     steps:
