@@ -29,6 +29,10 @@ mod conformance {
 mod programs {
     #[cfg(unix)]
     mod binary;
+    #[cfg(unix)]
+    mod cache_slot_corners;
+    #[cfg(unix)]
+    mod cache_slots;
     mod containers;
     mod driver_count;
     #[cfg(unix)]
