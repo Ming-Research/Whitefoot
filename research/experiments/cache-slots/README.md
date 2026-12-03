@@ -60,7 +60,7 @@ again before it is believed.
 
 Not run. The script was written and its question and criterion fixed above, but
 the work that made the change could reach only the engine's `fast` workflow, so
-a temporary workflow that a push to the branch starts never ran, and no
+a temporary workflow that a push to the branch starts has no run on record, and no
 comparison of the two compilers was made. What was observed of the change is
 in the cases of `compiler/tests/programs/cache_slots.rs`: after five builds of
 one entry over four different sources, `entry-modules` and `program-objects`
