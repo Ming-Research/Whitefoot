@@ -170,7 +170,7 @@ fn fragment_builds_keep_one_object_per_fragment_across_edits() {
     // The whole-program build is still reusable after all those edits of the
     // fragment build, once its own source is current.
     write_program(&program, 1);
-    let (_, report) = build(&program, &cache, &executable, &[]);
+    build(&program, &cache, &executable, &[]);
     assert_eq!(exit_code(&executable), Some(1));
     let (_, report) = build(&program, &cache, &executable, &[]);
     assert!(report.contains("\"module_reused\":true"), "{report}");
