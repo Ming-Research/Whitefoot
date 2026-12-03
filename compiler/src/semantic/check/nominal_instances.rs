@@ -698,7 +698,7 @@ impl<'unit> Checker<'_, 'unit> {
                     None
                 };
             let Some(part) = part else {
-                if keeps && self.types.reaches_only_complete_nominals(state)? {
+                if keeps {
                     accepted.push(*id);
                 }
                 continue;
