@@ -2,16 +2,14 @@
 # long Halo's end-to-end program and Firn take to build, and whether the two
 # compilers' outputs are byte-identical, for the merge base and the tip of the
 # work branch. Protocol and criterion: research/experiments/type-collections-once/README.md.
-# Removed before the full check; it is started by a push that changes this file
-# or its script.
+# Removed before the full check. The engine pushes each run_tests commit to a
+# branch wf-try/<work branch>/call/<n>; the job runs only for a head commit
+# whose message holds the word tc-measure.
 name: tmp-type-collections
 
 on:
   push:
-    branches: ['work-649-*']
-    paths:
-      - .github/workflows/tmp-type-collections.yml
-      - .github/tmp-type-collections.sh
+    branches: ['wf-try/work-649-*/**']
 
 permissions:
   contents: read
@@ -31,6 +29,7 @@ env:
 
 jobs:
   measure:
+    if: contains(github.event.head_commit.message, 'tc-measure')
     runs-on: [self-hosted, 14900k]
     timeout-minutes: 360
     env:
