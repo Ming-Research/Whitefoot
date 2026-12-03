@@ -65,6 +65,41 @@ less than 10 processor seconds against the base arm; if either judgment's
 count in the changed arm is more than 10 times its instance count; or if the
 programs or LLVM texts differ in any byte.
 
+## What guards the kept set
+
+Each condition under which an instance is kept was dropped in a commit of
+its own, then reverted at once, and the three tests of
+`compiler/src/semantic/tests/object_judgments.rs` and the SHARE-1
+conformance cases were run on it through the fast workflow on 2026-12-03.
+
+| Commit | What it does | Run | What turned red |
+|---|---|---|---|
+| 147172d59 | the code before the change, with the tests | 47028044893 | the count test: `Shared<State>` judged 215 times for 1 |
+| 32fdae493 | judges no object instance | 47026795196 | the three `share1-neg-*-own-handle` cases (accepted), both mid-completion tests, the count test; the other 110 SHARE-1 cases stay green |
+| 90b35394f | keeps a shared instance whose state reaches an incomplete nominal | 47026807561 | the `Node` mid-completion test (accepted); the four own-handle cases stay green |
+| 43bcffc63 | keeps a frozen instance whose content reaches an incomplete nominal | 47026801302 | the `Data` mid-completion test (accepted); six frozen reject cases stay green |
+| 7aac17322 | keeps a shared instance inside a postcondition's context | 47026822615 | nothing: every conformance case and both mid-completion tests pass |
+
+The completeness condition is needed today. A struct's fields are formed one
+after another, and a `Box` field's referent runs both judgments while the
+struct still has no fields, so an instance reached through it is first
+judged and accepted against an empty struct. Without the condition that
+early acceptance is kept and the program is accepted.
+
+With no object instance judged, every frozen-content reject case of the
+conformance corpus is still rejected. Read from the code, not run apart: the
+same judgment is also made where a type argument of a frozen-content
+parameter is formed (`check/generics.rs`), which `frozen_new::<T>` and a
+written `Frozen<T>` both reach. The judgment over instances is the one that
+rejects only when the content's type was still incomplete at that point, as
+in the frozen mid-completion test, and no conformance case has that shape.
+
+No input observes the postcondition condition. The bound of a type parameter
+is found at a group application, which lies outside any postcondition, so
+the postcondition's own records give the same answer; the condition is kept
+because the judgment reads its context, and costs one more judgment per
+instance in a postcondition's context.
+
 ## Results
 
 Not measured yet.
