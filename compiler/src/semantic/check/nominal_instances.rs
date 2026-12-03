@@ -763,7 +763,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .behavior_binding_site(template.node, key, substitution)?;
             self.types.reject_frozen_part(site, referent)?;
-            if self.types.reaches_only_complete_nominals(referent)? {
+            if true {
                 accepted.push(*id);
             }
         }
