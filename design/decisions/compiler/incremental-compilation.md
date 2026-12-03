@@ -90,3 +90,12 @@ Emitted modules keep source positions as templates with fixed module name, logic
 Program-wide frontend admission keeps each module's successful parse for later rendering and checking, and only an acceptance covering the exact source records skips those passes.
 - rejected: an agent proposed finishing one module before reading the next; the owner rejected it, because every selected record must give its independent syntax faults before later judgments.
 - rejected: an agent proposed reparsing every successful module after a diagnostic preflight; the owner rejected it, because successful records need no repeated derivation.
+
+### decision whole-program-records-have-one-slot-per-program
+A program's emitted module and its native objects are cache records kept one to a slot of the compiler, the program and its build options, and each build overwrites its slot.
+- rejected: an agent proposed a manifest of the records each program's last build used, deleting those the next build leaves out; the owner rejected it, because it needs the cache's first deletion code, orphan handling after failed builds and bookkeeping across manifests.
+- rejected: an agent proposed a size cap on the cache with least-recently-used eviction; the owner rejected it, because no cap value has a ground: a small one recompiles large programs and a large one still grows up to it.
+- rejected: an agent proposed expiring records not read for some days; the owner rejected it, because ten requests within an hour still grew Firn's cache by 540 MB (data: `research/experiments/cache-slots/README.md`).
+- rejected: an agent proposed deleting every record the current build did not use; the owner rejected it, because programs sharing one cache directory would delete each other's records.
+- rejected: an agent proposed keeping the two latest builds of each program; the owner rejected it, because one build costs the same seconds in the measured case at half the space (data: `research/experiments/cache-slots/README.md`).
+- rejected: a reviewer agent proposed adding the closure's module names and logical paths to the slot, to tell apart graphs with one entry name; the owner rejected it, because adding or removing a module would move the slot and leave the old record behind.
