@@ -185,24 +185,34 @@ halo)
     same halo-edit-llvm "$out/halo-pinbase-edit.ll" "$out/halo-pinbranch-edit.ll"
     same_program halo-edit-program "$out/halo-pinbase-edit1" "$out/halo-pinbranch-edit1"
     git -C "$halo" checkout --quiet -- .
-    # The other two output paths of one build: the overlapped lowering and the
-    # fragment lowering, cold.
-    for mode in par frag; do
-        case "$mode" in
-        par) options=(--par) ;;
-        frag) options=(--fragments function) ;;
-        esac
-        for arm in pinbase pinbranch; do
-            timed "halo-$arm-$mode" build "$arm" "$out/cache-halo-$mode-$arm" "$out/halo-$arm-$mode" "${options[@]}" || true
-        done
-        same_program "halo-$mode-program" "$out/halo-pinbase-$mode" "$out/halo-pinbranch-$mode"
+    # The other two output paths of one build, cold. The overlapped lowering is
+    # built at each arm's own paths. The fragment lowering names its cache
+    # path in what it links, so each arm builds at one cache path and one
+    # output path, and the base builds a second time as the control.
+    for arm in pinbase pinbranch; do
+        timed "halo-$arm-par" build "$arm" "$out/cache-halo-par-$arm" "$out/halo-$arm-par" --par || true
     done
+    same_program "halo-par-program" "$out/halo-pinbase-par" "$out/halo-pinbranch-par"
+    for run in pinbase:frag pinbranch:frag pinbase:fragcontrol; do
+        arm=${run%%:*}
+        name=${run##*:}
+        rm -rf "$out/cache-halo-frag" "$out/halo-frag"
+        timed "halo-$arm-$name" build "$arm" "$out/cache-halo-frag" "$out/halo-frag" --fragments function || true
+        mv "$out/halo-frag" "$out/halo-$arm-$name" 2>/dev/null || true
+    done
+    same_program "halo-frag-program" "$out/halo-pinbase-frag" "$out/halo-pinbranch-frag"
+    same_program "halo-frag-control-program" "$out/halo-pinbase-frag" "$out/halo-pinbase-fragcontrol"
     ;;
 
 firn)
+    for round in 1 2 3; do
+        for arm in base branch; do
+            rm -rf "$out/cache-firn-$arm"
+            must "firn-$arm-cold$round" "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
+                --cache "$out/cache-firn-$arm" -o "$out/firn-$arm" --report
+        done
+    done
     for arm in base branch; do
-        must "firn-$arm-cold" "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
-            --cache "$out/cache-firn-$arm" -o "$out/firn-$arm" --report
         "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
             --cache "$out/cache-firn-$arm" --emit-llvm -o "$out/firn-$arm.ll" >/dev/null 2>&1 || true
     done
