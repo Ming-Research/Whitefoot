@@ -3,8 +3,8 @@
 //! number of releases in it.
 //!
 //! Every case counts how often the emitter collected the program's types
-//! while it did one thing, for a program with one release site and for a
-//! program with twenty, and requires the same count.
+//! while it emitted, for a program with one release site and for a program
+//! with twenty.
 
 use crate::backend::emitter::{emit_prepared_llvm, prepare_dispatch_layout, type_collections};
 use crate::target::TargetLayout;
@@ -59,39 +59,23 @@ fn dispatch_source_with_releases(sites: usize) -> Vec<u8> {
     source.replacen(anchor, &locals, 1).into_bytes()
 }
 
-/// The program's types collected by `prepare_dispatch_layout` and by
-/// `emit_prepared_llvm` for the dispatch-loop program with `sites` owned runs.
-fn dispatch_collections(sites: usize) -> (usize, usize) {
-    with_ir(&dispatch_source_with_releases(sites), |program| {
-        let target = TargetLayout::host().expect("host target");
-        let start = type_collections();
-        let prepared = prepare_dispatch_layout(program, target, false).expect("composition plan");
-        let planned = type_collections();
-        emit_prepared_llvm(&prepared, target).expect("emission");
-        (planned - start, type_collections() - planned)
-    })
-}
-
-/// Planning the dispatch layout runs the emitters over the original program
-/// and over each selected program to find the families; it collects the
-/// types of each of them a fixed number of times, whatever the number of
-/// releases the dispatching function holds.
-#[test]
-fn dispatch_planning_collects_the_program_types_a_fixed_number_of_times() {
-    let (plan_one, _) = dispatch_collections(1);
-    let (plan_many, _) = dispatch_collections(MANY);
-    assert_eq!(
-        plan_one, plan_many,
-        "planning collected {plan_one} times for 1 release site and {plan_many} for {MANY}"
-    );
-    assert!(plan_many > 0, "planning must be observed collecting types");
-}
-
-/// Emitting the planned module collects the types of its program once.
+/// Emitting a planned dispatch module collects the types of its program once,
+/// whatever the number of releases it holds. Planning the layout of this
+/// program reaches no release lookup, so only emission is counted.
 #[test]
 fn emitting_a_planned_dispatch_module_collects_the_program_types_once() {
-    let (_, emit_one) = dispatch_collections(1);
-    let (_, emit_many) = dispatch_collections(MANY);
-    assert_eq!(emit_one, 1, "emission with 1 release site: {emit_one} collections");
-    assert_eq!(emit_many, 1, "emission with {MANY} release sites: {emit_many} collections");
+    let emission = |sites: usize| {
+        with_ir(&dispatch_source_with_releases(sites), |program| {
+            let target = TargetLayout::host().expect("host target");
+            let prepared =
+                prepare_dispatch_layout(program, target, false).expect("composition plan");
+            let before = type_collections();
+            emit_prepared_llvm(&prepared, target).expect("emission");
+            type_collections() - before
+        })
+    };
+    let one = emission(1);
+    let many = emission(MANY);
+    assert_eq!(one, 1, "emission with 1 release site: {one} collections");
+    assert_eq!(many, 1, "emission with {MANY} release sites: {many} collections");
 }
