@@ -684,7 +684,7 @@ impl<'unit> Checker<'_, 'unit> {
             else {
                 continue;
             };
-            if true {
+            if keeps && self.types.accepted_object_instances.contains(id) {
                 continue;
             }
             #[cfg(test)]
@@ -745,7 +745,7 @@ impl<'unit> Checker<'_, 'unit> {
             else {
                 continue;
             };
-            if true {
+            if self.types.accepted_object_instances.contains(id) {
                 continue;
             }
             #[cfg(test)]
