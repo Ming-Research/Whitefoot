@@ -2725,6 +2725,56 @@ host cases), `missing_command`, and three for the Windows job's form,
 (30 30 25 30 30 30), and the question `repository-invariants-budget` was
 withdrawn.
 
+### linux-runtime-tsan raised to 15 s
+
+`linux-runtime-tsan`, the TSan stage of `completion-linux` in `io-hosts.yml`,
+failed its 10 s budget on identical source: on Whitefoot #605 two manual runs
+of one branch, whose commits differ only in a workflow variable, a comment and
+documents, took 8.81 s (passed) and 10.71 s (over), and a re-run took 8.70 s;
+earlier, two runs of another work took 10.52 s and 10.41 s and passed on re-run
+(8.71 s and 8.51 s). Every test passed in all of them.
+
+**What the stage is.** `completion-tsan` builds the harness with
+`-fsanitize=thread -O1` (its object directory is not shared with the two TSan
+stages before it, so the whole runtime is compiled and linked, two jobs at a
+time) and then runs the harness three times on real threads. It is compile and
+thread-scheduled run, all processor time on a four-processor runner.
+
+**The times.** From the logs of the runs above, ten stage times, in seconds:
+7.81, 8.51, 8.70, 8.71, 8.71, 8.71, 8.81, 10.41, 10.52, 10.71 (median 8.71,
+maximum 10.71; the 8.81 s of #605 and the 8.81 s of the earlier work are
+counted once, which the rule's result does not depend on). From GitHub's public job listing, the step
+`Thread sanitizer over the bridge and the ring` of the 16 `completion-linux`
+jobs that ran it in io-hosts runs from 2026-11-27 to 2026-12-03 lasted 7 to 10 s
+(median 9, maximum 10; one-second resolution, with the step's own start and
+end included). The step's job logs need a login and were not read, so the
+figures of the step are not the wrapper's `== END` times.
+
+**Why it varies.** The two slow runs recorded earlier were slow in the whole
+job: `linux-default-tsan` took 5.31 s and 5.51 s against 4.10 to 4.41 s in
+every other run (about 25% longer, as this stage's 10.5 s against 8.7 s). The
+code and the commands were the same, so the runner was slower. That the extra
+time lies in the compile and not in the thread run, and which CPU model the
+slow runners had, are not shown: the io-hosts logs name no CPU model, and no
+probe splitting the stage was run.
+
+**The rule.** `.github/recompute-time-budgets.py`'s `budget_for` over the
+ten times (hundredths of a second) gives 15: 1.1 \* 10.71 s = 11.78 s, plus
+the maximum's distance above the median, 10.71 s - 8.71 s = 2.0 s, is 13.78 s,
+rounded up to 5 s. The 10 s in the table was the floor, the value the row had
+before the rule's margin existed; it left a typical run 15% of headroom, against
+the 26% to 74% the other stages have, so a runner 25% slower than usual turned
+the job red. All five Linux cells go to 15 s with the owner's decision, since
+the rule cannot class the runs. With 15 s the largest run seen has 40% of
+headroom and a stage 70% slower than its median is still caught. Re-running an
+overrun once, as `overruns-are-judged-from-the-change` says, stays the answer
+to a slower runner beyond that.
+
+**Limits.** Ten runs, most of them in one week; the 15 s is set from the
+rule's inputs, not from 20 runs of a class. A class column for these rows needs
+the CPU model in the log and 20 runs of it, and `io-hosts.yml` checks few
+revisions (16 runs that ran the job in a week).
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
