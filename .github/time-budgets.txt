@@ -133,12 +133,19 @@ compiler/test-corpus-rest       315        360        215        305         360
 # 2026-11-25 one gives 30 s.
 check/runtime                   35         40         30         35          40          30     -
 
-# io-hosts.yml, completion-linux
+# io-hosts.yml, completion-linux. linux-runtime-tsan was raised from the 10 s
+# floor to 15 s in every Linux column by the owner's decision of 2026-12-02: the
+# stage compiles the TSan runtime and runs three threaded harness passes, and
+# took 7.81 to 10.71 s (median 8.71) on identical source, so the floor left it
+# 15% of headroom; the rule gives 15 s on those 10 runs. The io-hosts logs name no
+# CPU model, so the row's classes cannot be told apart and the five cells are
+# kept equal (research/investigations/test-economy/time-budgets.md,
+# "linux-runtime-tsan raised to 15 s").
 linux-runtime                   60         60         60         60          60          -      -
 linux-asan-ubsan                25         25         25         25          25          -      -
 linux-default-tsan              10         10         10         10          10          -      -
 linux-deque-tsan                10         10         10         10          10          -      -
-linux-runtime-tsan              10         10         10         10          10          -      -
+linux-runtime-tsan              15         15         15         15          15          -      -
 
 # io-hosts.yml, completion-windows: every run step of the job but two runs under
 # run-check.pl and is held to the row its step id names. The Windows column
