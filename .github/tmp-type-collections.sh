@@ -66,6 +66,44 @@ same() {
     printf '%s\t%s\n' "$label" "$verdict" | tee -a "$out/identity.tsv"
 }
 
+# same_program LABEL A B: two linked programs of the two compilers. Two builds
+# of one compiler already differ where the runtime's C source is written to a
+# directory named by the compiler's process id, whose path is compiled in, and
+# in the 20-byte build-id the linker computes over the result. The programs
+# are the same when they differ in nothing else: the same length, and after
+# the process ids are masked, at most 20 bytes in one run.
+same_program() {
+    local label=$1 a=$2 b=$3 verdict
+    if [ ! -e "$a" ] && [ ! -e "$b" ]; then
+        verdict=both-absent
+    elif [ ! -e "$a" ] || [ ! -e "$b" ]; then
+        verdict=DIFFERENT-one-absent
+    else
+        verdict=$(python3 -I - "$a" "$b" <<'PY'
+import re, sys
+a = open(sys.argv[1], 'rb').read()
+b = open(sys.argv[2], 'rb').read()
+if len(a) != len(b):
+    print("DIFFERENT-length")
+    sys.exit(0)
+pid = re.compile(rb'/tmp/whitefootc-([0-9]+)-')
+mask = lambda x: pid.sub(lambda m: b'/tmp/whitefootc-' + b'X' * len(m.group(1)) + b'-', x)
+a, b = mask(a), mask(b)
+if a == b:
+    print("identical")
+    sys.exit(0)
+differing = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+span = differing[-1] - differing[0] + 1
+if len(differing) <= 20 and span <= 20:
+    print("identical-apart-from-%d-bytes-of-build-id" % len(differing))
+else:
+    print("DIFFERENT-%d-bytes-over-%d" % (len(differing), span))
+PY
+)
+    fi
+    printf '%s\t%s\n' "$label" "$verdict" | tee -a "$out/identity.tsv"
+}
+
 case "$stage" in
 arms)
     git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
@@ -130,7 +168,7 @@ halo)
         emit "$arm" "$out/cache-halo-$arm" "$out/halo-$arm-cold.ll"
     done
     same halo-cold-llvm "$out/halo-pinbase-cold.ll" "$out/halo-pinbranch-cold.ll"
-    same halo-cold-program "$out/halo-pinbase-cold" "$out/halo-pinbranch-cold"
+    same_program halo-cold-program "$out/halo-pinbase-cold" "$out/halo-pinbranch-cold"
     sed -i '/^fn later_scripts_probe/,/^}/ s/return 1\([0-9][0-9]\)_u8/return 2\1_u8/' "$e2e/test/later-scripts-probe.wf"
     git -C "$halo" diff --stat | tee "$out/halo-edit.txt"
     test "$(git -C "$halo" diff --numstat | awk '{ added += $1 } END { print added }')" = 6
@@ -145,7 +183,7 @@ halo)
         emit "$arm" "$out/cache-halo-$arm-edit1" "$out/halo-$arm-edit.ll"
     done
     same halo-edit-llvm "$out/halo-pinbase-edit.ll" "$out/halo-pinbranch-edit.ll"
-    same halo-edit-program "$out/halo-pinbase-edit1" "$out/halo-pinbranch-edit1"
+    same_program halo-edit-program "$out/halo-pinbase-edit1" "$out/halo-pinbranch-edit1"
     git -C "$halo" checkout --quiet -- .
     # The other two output paths of one build: the overlapped lowering and the
     # fragment lowering, cold.
@@ -157,7 +195,7 @@ halo)
         for arm in pinbase pinbranch; do
             timed "halo-$arm-$mode" build "$arm" "$out/cache-halo-$mode-$arm" "$out/halo-$arm-$mode" "${options[@]}" || true
         done
-        same "halo-$mode-program" "$out/halo-pinbase-$mode" "$out/halo-pinbranch-$mode"
+        same_program "halo-$mode-program" "$out/halo-pinbase-$mode" "$out/halo-pinbranch-$mode"
     done
     ;;
 
@@ -169,7 +207,7 @@ firn)
             --cache "$out/cache-firn-$arm" --emit-llvm -o "$out/firn-$arm.ll" >/dev/null 2>&1 || true
     done
     same firn-llvm "$out/firn-base.ll" "$out/firn-branch.ll"
-    same firn-program "$out/firn-base" "$out/firn-branch"
+    same_program firn-program "$out/firn-base" "$out/firn-branch"
     ;;
 
 programs)
@@ -199,6 +237,14 @@ summary)
     echo "::notice::results (label seconds collections status)%0A$table"
     identity=$(awk -F'\t' '{ count[$2]++ } END { for (verdict in count) printf "%s %s%%0A", count[verdict], verdict }' "$out/identity.tsv" 2>/dev/null || true)
     echo "::notice::identity%0A$identity"
+    other=$(grep -v '	identical$\|	both-absent$' "$out/identity.tsv" | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::identity other than identical%0A$other"
+    milliseconds=$(for report in "$out"/logs/*.out; do
+        if grep -q front_end_ms "$report"; then
+            printf '%s %s%%0A' "$(basename "$report" .out)" "$(grep -o '"front_end_ms":[0-9.]*\|"compile_ms":[0-9.]*' "$report" | tr '\n' ' ')"
+        fi
+    done)
+    echo "::notice::report milliseconds%0A$milliseconds"
     {
         echo "### Manifest"
         echo '```'
@@ -220,7 +266,7 @@ summary)
         echo "### Byte identity"
         echo '```'
         awk -F'\t' '{ count[$2]++ } END { for (verdict in count) print count[verdict], verdict }' "$out/identity.tsv"
-        grep -v 'identical$\|both-absent$' "$out/identity.tsv" || true
+        grep -v '	identical$\|	both-absent$' "$out/identity.tsv" || true
         echo '```'
     } >>"${GITHUB_STEP_SUMMARY:-/dev/stdout}"
     if grep -q 'DIFFERENT' "$out/identity.tsv"; then
