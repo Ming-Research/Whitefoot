@@ -1,0 +1,231 @@
+# Temporary, removed before the full check: measures keeping accepted SHARE-1
+# object judgments on Firn's rebuild after a one-line change, as
+# research/investigations/object-judgment-repeats/README.md describes. It
+# runs when a push changes this file, on the self-hosted 14900K runner, and
+# reports its numbers as notices and in the run's summary.
+name: tmp-share1-kept
+
+on:
+  push:
+    branches: [work-648-26e0fade]
+    paths: ['.github/workflows/tmp-share1-kept.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-share1-kept
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  FIRN_COMMIT: a4963ed8c539ebf3c6e346a86bb3347dc2e9c106
+  ROUNDS: "3"
+  # A P core, never CPU 0, as firn-check-time.yml takes.
+  CPU: "2"
+
+jobs:
+  measure:
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Write the helpers
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/share1-$GITHUB_RUN_ID"
+          rm -rf "$W"
+          mkdir -p "$W/out" "$W/logs"
+          echo "W=$W" >> "$GITHUB_ENV"
+          # The processor seconds of one command and every process it waited
+          # for, the compiler's clang and linker included.
+          cat > "$W/timed.py" <<'PY'
+          import resource, subprocess, sys, time
+          label, log, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+          start = time.monotonic()
+          with open(log, "ab") as output:
+              result = subprocess.run(command, stdout=output, stderr=output)
+          wall = time.monotonic() - start
+          usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+          cpu = usage.ru_utime + usage.ru_stime
+          print(f"{label} status={result.returncode} cpu={cpu:.2f} user={usage.ru_utime:.2f} sys={usage.ru_stime:.2f} wall={wall:.2f}", flush=True)
+          sys.exit(result.returncode)
+          PY
+          # req-a: the owner's one-line change of Firn's promoted_input.
+          cat > "$W/reqa.py" <<'PY'
+          import pathlib, sys
+          path, state = pathlib.Path(sys.argv[1]), sys.argv[2]
+          before, after = "if held_bytes > 1073741824_u64 {", "if 1073741824_u64 < held_bytes {"
+          old, new = (before, after) if state == "on" else (after, before)
+          text = path.read_text()
+          if text.count(new) == 1 and text.count(old) == 0:
+              sys.exit(0)
+          assert text.count(old) == 1, (path, old)
+          path.write_text(text.replace(old, new))
+          PY
+          # Measurement only, never merged: one stderr line per judgment,
+          # naming the judgment, the check (one TypeContext) and the instance.
+          cat > "$W/countpatch.py" <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path(sys.argv[1]) / "compiler/src/semantic"
+          def once(path, old, new):
+              text = path.read_text()
+              assert text.count(old) == 1, (path, old)
+              path.write_text(text.replace(old, new))
+          check = root / "check.rs"
+          once(check, "    nominal_states: Vec<u8>,\n", "    nominal_states: Vec<u8>,\n    wfj_check: u64,\n")
+          once(check, "            nominal_states: Default::default(),\n",
+               "            nominal_states: Default::default(),\n"
+               "            wfj_check: WFJ_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),\n")
+          check.write_text(check.read_text()
+              + "\nstatic WFJ_CHECKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);\n")
+          instances = root / "check/nominal_instances.rs"
+          text = instances.read_text()
+          for anchor, kind in (
+              ("// [PROV-6] a type parameter written with no bound is linear at\n", "shared"),
+              ("self.types.reject_frozen_part(site, referent)?;\n", "frozen"),
+          ):
+              assert text.count(anchor) == 1, anchor
+              match = re.search(r"^( *)" + re.escape(anchor), text, re.M)
+              text = (text[:match.start()]
+                      + f'{match.group(1)}wfj("{kind}", self.types.wfj_check, id.0);\n'
+                      + text[match.start():])
+          text += (
+              "\nfn wfj(kind: &str, check: u64, id: u32) {\n"
+              "    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();\n"
+              "    if *ON.get_or_init(|| std::env::var_os(\"WFJ\").is_some()) {\n"
+              "        eprintln!(\"WFJ {kind} {check} {id}\");\n"
+              "    }\n"
+              "}\n")
+          instances.write_text(text)
+          PY
+
+      - name: Build the compilers
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          git fetch -q origin main
+          base=$(git merge-base origin/main HEAD)
+          head=$(git rev-parse HEAD)
+          echo "base=$base head=$head firn=$FIRN_COMMIT host=$(uname -n)$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)" | tee "$W/revisions.txt"
+          for arm in base head; do
+            rev=$base
+            [ "$arm" = head ] && rev=$head
+            git worktree add -f --detach "$W/src-$arm" "$rev"
+            perl .github/run-check.pl "tmp-share1/build-$arm" cargo build --manifest-path "$W/src-$arm/compiler/Cargo.toml" --locked --profile gate --bin whitefootc --target-dir "$W/target-$arm"
+            cp "$W/target-$arm/gate/whitefootc" "$W/whitefootc-$arm"
+            python3 -I "$W/countpatch.py" "$W/src-$arm"
+            perl .github/run-check.pl "tmp-share1/build-$arm-count" cargo build --manifest-path "$W/src-$arm/compiler/Cargo.toml" --locked --profile gate --bin whitefootc --target-dir "$W/target-$arm"
+            cp "$W/target-$arm/gate/whitefootc" "$W/whitefootc-$arm-count"
+          done
+          sha256sum "$W"/whitefootc-* | tee -a "$W/revisions.txt"
+
+      - name: Fetch Firn
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/Ming-Research/Firn-wf "$W/firn"
+          git -C "$W/firn" checkout -q "$FIRN_COMMIT"
+          git -C "$W/firn" submodule update -q --init deps/halo-wf
+          grep -c "if held_bytes > 1073741824_u64 {" "$W/firn/firn/server/promoted.wf"
+
+      - name: Time the rebuild after req-a
+        run: |
+          set -euo pipefail
+          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          reqa() { python3 -I "$W/reqa.py" "$W/firn/firn/server/promoted.wf" "$1"; }
+          firn() {
+            local label=$1 bin=$2 cache=$3 out=$4
+            echo "$label $(uptime)" >> "$W/load.txt"
+            (cd "$W/firn" && taskset -c "$CPU" python3 -I "$W/timed.py" "$label" "$W/logs/$label.log" \
+              "$bin" --par --par-call-grain off --graph firn/modules.wfg --entry firn --cache "$cache" -o "$out") \
+              | tee -a "$W/times.txt"
+          }
+          reqa off
+          for arm in base head; do
+            firn "cold-$arm" "$W/whitefootc-$arm" "$W/cache-$arm" "$W/out/cold-$arm" || {
+              echo "::error title=cold::the $arm compiler did not build Firn: $(tail -c 800 "$W/logs/cold-$arm.log" | tr '\n\r%' '   ')"
+              exit 1
+            }
+          done
+          for round in $(seq 1 "$ROUNDS"); do
+            order="base head"
+            [ $((round % 2)) -eq 0 ] && order="head base"
+            for arm in $order; do
+              rm -rf "$W/c-$arm"
+              cp -a "$W/cache-$arm" "$W/c-$arm"
+              reqa on
+              firn "round$round-$arm" "$W/whitefootc-$arm" "$W/c-$arm" "$W/out/round$round-$arm"
+              reqa off
+            done
+          done
+          reqa on
+          for arm in base head; do
+            (cd "$W/firn" && "$W/whitefootc-$arm" --par --par-call-grain off --graph firn/modules.wfg --entry firn \
+              --cache "$W/c-$arm" --emit-llvm -o "$W/out/$arm.ll") > "$W/logs/llvm-$arm.log" 2>&1
+          done
+          reqa off
+          {
+            for round in $(seq 1 "$ROUNDS"); do
+              if cmp -s "$W/out/round$round-base" "$W/out/round$round-head"; then echo "round$round programs equal"; else echo "round$round programs DIFFER"; fi
+            done
+            if cmp -s "$W/out/base.ll" "$W/out/head.ll"; then echo "llvm equal ($(wc -c < "$W/out/base.ll") bytes)"; else echo "llvm DIFFERS"; fi
+          } | tee "$W/cmp.txt"
+
+      - name: Count the judgments in the rebuild after req-a
+        run: |
+          set -euo pipefail
+          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          reqa() { python3 -I "$W/reqa.py" "$W/firn/firn/server/promoted.wf" "$1"; }
+          for arm in base head; do
+            reqa off
+            (cd "$W/firn" && "$W/whitefootc-$arm-count" --par --par-call-grain off --graph firn/modules.wfg --entry firn \
+              --cache "$W/cache-count-$arm" -o "$W/out/count-cold-$arm") > "$W/logs/count-cold-$arm.log" 2>&1
+            reqa on
+            (cd "$W/firn" && WFJ=1 taskset -c "$CPU" "$W/whitefootc-$arm-count" --par --par-call-grain off --graph firn/modules.wfg --entry firn \
+              --cache "$W/cache-count-$arm" -o "$W/out/count-$arm") > "$W/logs/count-$arm.log" 2>&1
+            reqa off
+            awk -v arm="$arm" '$1 == "WFJ" {
+                judged[$2]++
+                if (!(($2, $3, $4) in seen)) { seen[$2, $3, $4] = 1; instances[$2]++ }
+                checks[$3] = 1
+              }
+              END {
+                n = 0; for (c in checks) n++
+                printf "%s checks=%d shared judged=%d instances=%d frozen judged=%d instances=%d\n", arm, n, judged["shared"], instances["shared"], judged["frozen"], instances["frozen"]
+              }' "$W/logs/count-$arm.log" | tee -a "$W/counts.txt"
+          done
+
+      - name: Report
+        if: always()
+        run: |
+          set -uo pipefail
+          for file in revisions times load cmp counts; do
+            [ -f "$W/$file.txt" ] || continue
+            {
+              echo "### $file"
+              echo '```'
+              cat "$W/$file.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=$file::$(tr '\n\r%' '|  ' < "$W/$file.txt")"
+          done
+
+      - name: Remove this run's directories
+        if: always()
+        run: |
+          git worktree remove --force "$W/src-base" 2>/dev/null || true
+          git worktree remove --force "$W/src-head" 2>/dev/null || true
+          git worktree prune
+          rm -rf "$W"
