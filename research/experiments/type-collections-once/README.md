@@ -2,11 +2,17 @@
 
 The emitter decided whether a run type has a release helper by collecting the
 types of the whole program again each time a cleanup named a run type. This
-experiment measures what collecting them once for each emission (`CleanupPlan`
-in `compiler/src/backend/emitter/cleanup.rs`) changes. Its instrument is a
-temporary workflow, `tmp-type-collections.yml`, and its script
-`.github/tmp-type-collections.sh`, both removed once `RESULTS.md` holds the
-numbers; a run is the workflow's push-triggered run on the work branch.
+experiment measures what collecting them once for each emission
+(`CleanupPlan` in `compiler/src/backend/emitter/cleanup.rs`) changes. The
+numbers are in [RESULTS.md](RESULTS.md).
+
+The instrument was a temporary workflow, `.github/workflows/tmp-type-collections.yml`,
+with its script `.github/tmp-type-collections.sh` and a patch of the change
+for Halo's older compiler, `.github/tmp-type-collections-pin.patch`. All three
+are removed from the branch; they are in git at commit `eb1e0725a` (the
+`tc-measure` commits `1c89652a6`..`eb1e0725a` of the work branch), and a run is
+the workflow's push-triggered run on a `wf-try/` branch whose head commit
+message holds `tc-measure`.
 
 ## Question
 
@@ -31,10 +37,10 @@ copies of the cold build's cache, three rebuilds of each compiler interleaved.
 Expected, from the owner's report of 2026-12-02 on a similar machine and a
 patched copy of the merge base: the merge base's compiler runs `program_types`
 about 3,800 times in Halo's rebuild (the report: 3,782) and about 340 times in
-Firn's build (the report: 339), and the branch's compiler a handful of times,
-one for each emission of a program (the report's copy: 4 calls of which 1
-computed); Halo's rebuild takes about 66 s with the merge base's compiler and
-about 23 s with the branch's.
+Firn's test program's build (the report: 339), and the branch's compiler a
+handful of times, one for each emission of a program (the report's copy: 4
+calls of which 1 computed); Halo's rebuild takes about 66 s with the merge
+base's compiler and about 23 s with the branch's.
 
 The change is rejected if any output of the two compilers differs by a byte, or
 if the branch's compiler's collections in Halo's rebuild are not a small
@@ -49,5 +55,22 @@ Both compilers get the same line, which prints `WF-TYPE-COLLECTION` to standard
 error at the start of `program_types`, before they are built; the count of such
 lines in a build's standard error is its collections. The builds' wall time is
 the span of the command, and `--report`'s `front_end_ms` and `compile_ms` are
-kept beside it. The product's report has no span for the lowering alone, so
-the lowering's own seconds are not measured here.
+kept beside it. The product's report has no span for the lowering alone; its
+`front_end_ms` includes the lowering of the emitted module in these builds, so
+the lowering's own seconds are not measured separately.
+
+Halo-wf pins an older compiler (its `whitefoot.pin`), and the merge base's
+compiler refuses Halo's current sources (a `RedundantCondition` under OP-5 at
+`lib/halo/embed/engine.wf:105:12`, the first run's failure). Halo is therefore
+built by two arms of the pinned compiler, one with the change applied as a
+patch and one without. Firn (`apps/firn`) and `tests/programs` are built by
+the merge base's compiler and the branch tip's.
+
+The two programs of a pair differ in 19 or 20 bytes at least: the 20-byte
+build-id the linker computes, which covers the runtime source's path
+`/tmp/whitefootc-<process id>-.../concurrent_map.c` that is compiled in. The
+program comparison therefore masks the process id of that path and accepts a
+difference only inside the build-id note; where the files differ more (the
+`--fragments` build), it compares every section but the symbol and string
+tables and names the sections that differ. The same compiler built twice is
+the control (`halo-frag-control-program`).
