@@ -59,35 +59,39 @@ fn dispatch_source_with_releases(sites: usize) -> Vec<u8> {
     source.replacen(anchor, &locals, 1).into_bytes()
 }
 
-/// Planning the dispatch layout and emitting the planned module each collect
-/// the types of the program they run on a fixed number of times, whatever its
-/// number of releases; emitting collects them once.
+/// The program's types collected by `prepare_dispatch_layout` and by
+/// `emit_prepared_llvm` for the dispatch-loop program with `sites` owned runs.
+fn dispatch_collections(sites: usize) -> (usize, usize) {
+    with_ir(&dispatch_source_with_releases(sites), |program| {
+        let target = TargetLayout::host().expect("host target");
+        let start = type_collections();
+        let prepared = prepare_dispatch_layout(program, target, false).expect("composition plan");
+        let planned = type_collections();
+        emit_prepared_llvm(&prepared, target).expect("emission");
+        (planned - start, type_collections() - planned)
+    })
+}
+
+/// Planning the dispatch layout runs the emitters over the original program
+/// and over each selected program to find the families; it collects the
+/// types of each of them a fixed number of times, whatever the number of
+/// releases the dispatching function holds.
 #[test]
-fn dispatch_planning_and_emission_collect_the_program_types_a_fixed_number_of_times() {
-    let measure = |sites: usize| {
-        with_ir(&dispatch_source_with_releases(sites), |program| {
-            let target = TargetLayout::host().expect("host target");
-            let start = type_collections();
-            let prepared =
-                prepare_dispatch_layout(program, target, false).expect("composition plan");
-            let planned = type_collections();
-            emit_prepared_llvm(&prepared, target).expect("emission");
-            (planned - start, type_collections() - planned)
-        })
-    };
-    let (plan_one, emit_one) = measure(1);
-    let (plan_many, emit_many) = measure(MANY);
-    assert_eq!(
-        emit_one, 1,
-        "emission collects the program's types once, not {emit_one} times"
-    );
-    assert_eq!(
-        emit_many, 1,
-        "emission of {MANY} release sites collects {emit_many} times"
-    );
-    assert!(plan_one > 0, "planning must be observed collecting types");
+fn dispatch_planning_collects_the_program_types_a_fixed_number_of_times() {
+    let (plan_one, _) = dispatch_collections(1);
+    let (plan_many, _) = dispatch_collections(MANY);
     assert_eq!(
         plan_one, plan_many,
         "planning collected {plan_one} times for 1 release site and {plan_many} for {MANY}"
     );
+    assert!(plan_many > 0, "planning must be observed collecting types");
+}
+
+/// Emitting the planned module collects the types of its program once.
+#[test]
+fn emitting_a_planned_dispatch_module_collects_the_program_types_once() {
+    let (_, emit_one) = dispatch_collections(1);
+    let (_, emit_many) = dispatch_collections(MANY);
+    assert_eq!(emit_one, 1, "emission with 1 release site: {emit_one} collections");
+    assert_eq!(emit_many, 1, "emission with {MANY} release sites: {emit_many} collections");
 }
