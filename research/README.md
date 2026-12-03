@@ -171,6 +171,10 @@ the work-branch and merge boundary.
   attribution, Q155 comparison of join reduction, affine-index reuse and
   backward proof queries, the lazy-index differentials, historical M5 reuse results, and the
   manual base/twin/head timing panel on the CI 14900K runner.
+- [SHARE-1 object judgments judged again](investigations/object-judgment-repeats/README.md):
+  how often the shared-state and frozen-content judgments ran in Firn's
+  rebuild after a one-line change, and the processor seconds and output of
+  keeping each accepted instance once its types are complete.
 - [Machine-checked soundness of the specification](investigations/spec-proof/DESIGN.md):
   the rule-level defects that motivate a proof, which rules carry each safety
   claim, three proof assistants and five modeling approaches compared, the

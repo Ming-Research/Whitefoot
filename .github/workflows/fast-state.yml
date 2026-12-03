@@ -4,8 +4,11 @@
 # fast.yml keeps each work's build of the tests in
 # $HOME/fast-state/Whitefoot/<work>/, and a work's first run copies
 # .../main/. After each push to main, this workflow moves .../main/ to the
-# commit pushed and builds the tests there as fast.yml builds them, so that a
-# new work builds again only what its branch changed. Then, and once a day
+# commit pushed and builds every test program there as fast.yml builds them:
+# in the box, at the one path every work's build is seen at, with rustc's
+# incremental cache and without the crate's own ThinLTO. So a new work builds
+# again only what its branch changed. A machine where bubblewrap cannot make
+# the box fails the job and says why. Then, and once a day
 # where nothing is pushed, it removes each work's directory that no run has
 # used for 24 hours.
 #
@@ -52,7 +55,7 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.cargo/bin:$PATH"
           missing=
-          for tool in /usr/bin/clang ld.lld cargo rustc flock git; do
+          for tool in /usr/bin/clang ld.lld cargo rustc flock git bwrap; do
             command -v "$tool" >/dev/null || missing="$missing $tool"
           done
           if [ -n "$missing" ]; then

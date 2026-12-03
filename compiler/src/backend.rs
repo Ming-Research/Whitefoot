@@ -31,7 +31,7 @@ pub use emitter::{
     SNAPSHOT_EXPORT_SOURCE, WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE,
     module_requires_heap_runtime, module_requires_parallel_runtime,
 };
-pub use fragments::{FragmentGranularity, SplitFailure, split_module};
+pub use fragments::{FragmentGranularity, SplitFailure, split_module, split_module_named};
 pub use sanitizer::Sanitizer;
 pub use stack_ledger::{Architecture, stack_ledger};
 

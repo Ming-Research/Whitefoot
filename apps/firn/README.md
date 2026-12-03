@@ -133,7 +133,10 @@ redis-cli -p 6379 PING
 ```
 
 The cache keeps each module's checked and compiled parts, so a rebuild
-after an edit compiles only what the edit changed. A cached build does not
+after an edit compiles only what the edit changed. It keeps one whole-program
+output and one object for each entry and set of options, so rebuilding after
+edits does not make it grow; another entry, option or toolchain takes a slot
+of its own. A cached build does not
 link the runtime under link-time optimization; build with `--full-lto`
 instead of `--cache` to measure firn's speed, as the benchmarks do.
 
