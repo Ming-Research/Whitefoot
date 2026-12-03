@@ -14,6 +14,7 @@ mod arithmetic_obligations;
 mod arrays;
 mod base64;
 mod checked_division;
+mod cleanup_inventory;
 mod completion;
 mod containers;
 /// The §9.1 cost census, every case of which compiles `wfgrep`.
