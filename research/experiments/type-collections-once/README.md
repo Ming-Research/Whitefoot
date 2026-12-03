@@ -9,10 +9,10 @@ numbers are in [RESULTS.md](RESULTS.md).
 The instrument was a temporary workflow, `.github/workflows/tmp-type-collections.yml`,
 with its script `.github/tmp-type-collections.sh` and a patch of the change
 for Halo's older compiler, `.github/tmp-type-collections-pin.patch`. All three
-are removed from the branch; they are in git at commit `eb1e0725a` (the
-`tc-measure` commits `1c89652a6`..`eb1e0725a` of the work branch), and a run is
-the workflow's push-triggered run on a `wf-try/` branch whose head commit
-message holds `tc-measure`.
+are removed from the branch. The workflow and the script are in git at commit
+`cdcf267d5` (the `tc-measure` commits `1c89652a6`..`cdcf267d5` of the work
+branch), the patch at `eb1e0725a`, and a run is the workflow's push-triggered
+run on a `wf-try/` branch whose head commit message holds `tc-measure`.
 
 ## Question
 
@@ -25,8 +25,10 @@ one-line counter:
    `firn`) build, and how long does the build take?
 2. Is every output of the two compilers byte-identical: the LLVM text and the
    built program of those builds, the program built with `--par` and with
-   `--fragments function`, and the LLVM text of each single-file program of
-   `tests/programs`, ordinary and `--par`?
+   `--fragments function`, the LLVM text of each single-file program of
+   `tests/programs`, ordinary and `--par`, and the LLVM text of every fragment
+   that `--fragments function` hands to the host compiler, for `apps/firn` and
+   for each single-file program?
 
 Halo's rebuild is measured after a change of six lines in
 `later_scripts_probe` (its return codes `105`..`118` become `205`..`218`), from
@@ -66,6 +68,14 @@ built by two arms of the pinned compiler, one with the change applied as a
 patch and one without. Firn (`apps/firn`) and `tests/programs` are built by
 the merge base's compiler and the branch tip's.
 
+The fragment texts are read by a second instrument, the same in both
+compilers: where the build writes a fragment's LLVM text for the host compiler,
+it first appends the text, under a line naming the fragment, to the file that
+the environment variable `TC_FRAGMENT_DUMP` names. It changes no emitted byte.
+Each build writes its own file, from an empty cache, and the files of the two
+compilers are compared with `cmp`; the merge base's compiler built a second
+time is the control for every program.
+
 The two programs of a pair differ in 19 or 20 bytes at least: the 20-byte
 build-id the linker computes, which covers the runtime source's path
 `/tmp/whitefootc-<process id>-.../concurrent_map.c` that is compiled in. The
@@ -73,4 +83,8 @@ program comparison therefore masks the process id of that path and accepts a
 difference only inside the build-id note; where the files differ more (the
 `--fragments` build), it compares every section but the symbol and string
 tables and names the sections that differ. The same compiler built twice is
-the control (`halo-frag-control-program`).
+the control (`halo-frag-control-program`). The control shows that the linked
+program of a `--fragments function` build is not a fixed function of the
+fragments' texts (two builds of the merge base's compiler differ in the machine
+code of `apps/firn` and of 13 of the 99 programs), so for those builds the
+fragment texts are the comparison that decides.
