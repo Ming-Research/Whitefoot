@@ -159,5 +159,45 @@ fell from 194,160 judgments to 6.
 The `--emit-llvm` texts of the two arms are byte-identical in both pairs
 (39,572,725 bytes for Firn, 6,236,481 for `apps/firn`). The linked programs
 differed in every round of both pairs. Each arm had built in its own cache
-directory and written its own output path, so the programs are compared
-again below with both arms built at the same paths.
+directory and written its own output path, so run 47032177231 (the temporary
+workflow at `a32998d94`, after main's `24c550ff1` was merged) built each
+arm's program again from nothing and then after the change, both arms at the
+same cache and output paths, with one control: the base compiler again at
+another cache path.
+
+| Comparison | Bytes that differ | Strings that differ |
+|---|---|---|
+| pin, base against changed, same paths | 24 | `/tmp/whitefootc-3684456-0/concurrent_map.c` against `-3698059-` |
+| pin, base against base at another cache path | 25 | the same path, `-3684456-` against `-3709955-`, and the build-id beside the interpreter path |
+| main, base against changed, same paths | 24 | `/tmp/whitefootc-3739211-0/concurrent_map.c` against `-3741816-` |
+| main, base against base at another cache path | 24 | the same path, `-3739211-` against `-3744417-` |
+
+Each count is the number of digits in which the two process ids differ (4,
+5, 4 and 4) plus 20, the length of a SHA-1 build-id. The runtime's
+`concurrent_map.c` is written to a directory named by the id of the
+compiler process that builds it and its path is compiled into the program;
+the other 20 bytes, by their number and by their place beside the
+interpreter's path, are the build-id the linker computes over the result. So two programs built by the same
+compiler differ in the same bytes, and the programs of the two arms differ in
+nothing else.
+
+Against the criterion written above, which asked for byte-identical
+programs, this result fails, and so would any two builds of any compiler:
+the comparison of linked programs cannot tell a change that alters code from
+one that does not. What it does show is that the two arms' programs differ
+only where the control's do. The owner's earlier comparison found equal
+programs, most likely because both of its arms were one compiler binary with
+a switch and rebuilt from copies of one cache, so they shared one compiled
+runtime; that was not checked here. The
+criterion itself is put back to the owner rather than read differently here.
+
+## The temporary workflow
+
+`.github/workflows/tmp-share1-kept.yml` ran on the 14900K for a pushed head
+whose commit message held `[measure]`, and was removed in `252194877`:
+
+- `f0aea0d3c`, run 47028357919: main against branch on Firn-wf, stopped at
+  MOD-4;
+- `ccb777fc9`, run 47029143688: the times and counts above, with the count
+  patch the file holds;
+- `a32998d94`, run 47032177231: the programs built at the same paths.
