@@ -87,3 +87,78 @@ fn frozen_content_judged_while_its_struct_completes_is_judged_again() {
         );
     });
 }
+
+/// Checks that `source` rejects with [SHARE-1], an own-handle issue when
+/// `own_handle` and a frozen part otherwise, and counts the judgments of
+/// the one handle instance whose name starts with `handle` and names `reaches`,
+/// asserting it was judged at least twice.
+fn rejected_and_judged(source: &str, handle: &str, reaches: &str, own_handle: bool) {
+    judged(source, |outcome, judged| {
+        let SemanticOutcome::SourceIssue { issue } = outcome else {
+            panic!("the source breaks SHARE-1 and must reject:\n{source}\n{outcome:?}");
+        };
+        assert_eq!(issue.rule_id(), "SHARE-1", "{source}\n{issue:?}");
+        if own_handle {
+            assert!(
+                matches!(issue.kind(), SemanticIssueKind::SharedStateHoldsOwnHandle { .. }),
+                "{source}\n{issue:?}"
+            );
+        } else {
+            assert!(
+                matches!(issue.kind(), SemanticIssueKind::FrozenForbiddenPart { .. }),
+                "{source}\n{issue:?}"
+            );
+        }
+        let instances = judged
+            .iter()
+            .filter(|(_, name)| name.starts_with(handle) && name.contains(reaches))
+            .map(|(id, _)| id.0)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(instances.len(), 1, "{source}\njudged: {judged:?}");
+        let count = judged
+            .iter()
+            .filter(|(_, name)| name.starts_with(handle) && name.contains(reaches))
+            .count();
+        assert!(
+            count >= 2,
+            "the instance is judged before and after the struct completes:\n{source}\njudged: {judged:?}"
+        );
+    });
+}
+
+#[test]
+fn a_shared_state_that_reaches_a_struct_still_being_completed_is_judged_again() {
+    // [SHARE-1]: a linear type argument for `T` has no part, at any depth of
+    // field, payload field, element, `Box` content or the state of a `Shared`
+    // handle, that is that `Shared<T>`; [PROV-6]: a type owning a linear part
+    // is linear. Each state is itself complete when the `Box` field runs the
+    // judgment, and reaches `Node`, which has no fields yet, through one kind
+    // of part: a payload, `Box` content, a generic struct's field and an
+    // array's element.
+    for (state, extra) in [
+        ("Option<Node>", ""),
+        ("Box<Node>", ""),
+        ("Pair<Node>", "\nstruct Pair<A> {\n  a: A;\n}\n"),
+        ("Array<Node, 1>", ""),
+    ] {
+        let source = format!(
+            "nodrop struct Node {{\n  next: Option<Shared<{state}>>;\n  pad: Box<u64>;\n}}\n{extra}"
+        );
+        rejected_and_judged(&source, "Shared<", "Node", true);
+    }
+}
+
+#[test]
+fn frozen_content_that_reaches_a_struct_still_being_completed_is_judged_again() {
+    // [SHARE-1]: a type argument for `Frozen<T>` has no part, at any depth of
+    // field, payload field, element or `Box` content, that is a `Shared<U>`.
+    // Each content is complete when the `Box` field runs the judgment, and
+    // reaches `Data`, which has no fields yet, through a payload or `Box`
+    // content.
+    for content in ["Option<Data>", "Box<Data>"] {
+        let source = format!(
+            "struct Data {{\n  me: Option<Frozen<{content}>>;\n  bad: Option<Shared<u64>>;\n  pad: Box<u64>;\n}}\n"
+        );
+        rejected_and_judged(&source, "Frozen<", "Data", false);
+    }
+}
