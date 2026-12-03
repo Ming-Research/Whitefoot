@@ -102,4 +102,62 @@ instance in a postcondition's context.
 
 ## Results
 
-Not measured yet.
+### Main's compiler and Firn-wf a4963ed
+
+The first run (47028357919, the temporary workflow at f0aea0d3c) stopped at
+the base arm's first build: main's compiler refuses Firn-wf `a4963ed` with
+MOD-4, because Firn's alias `OrderedNode` names
+`std::collections::ordered_map::OrderedNode`, which main's library no longer
+lets other modules reach. The comparison therefore ran as planned for that
+case, on two pairs:
+
+- pin: `63b7cbb03820` against the same with this change applied (the diff of
+  `check.rs` and `nominal_instances.rs` from the merge base, which applies
+  cleanly), on Firn-wf `a4963ed` with req-a: the owner's build;
+- main: the merge base `872162440` against the branch head `ccb777fc9`, on
+  the repository's `apps/firn`, with `if idle != 0_u64 {` in
+  `apps/firn/server/server.wf` written `if 0_u64 != idle {`.
+
+### Times and counts
+
+Run 47029143688, the temporary workflow at `ccb777fc9`, 2026-12-03, host
+MBSDESKTOP (i9-14900K), every compiler process on CPU 2. Processor seconds of
+the rebuild after the one-line change, the clang and link it waits for
+included. The one-minute load average was 1.18 to 2.29 at the start of
+each rebuild and 6.18 at the start of the first build from nothing.
+
+| Pair | Round | Base | Changed | Saved |
+|---|---|---|---|---|
+| pin | 1 (base first) | 77.67 | 57.82 | 19.85 |
+| pin | 2 (changed first) | 82.07 | 58.57 | 23.50 |
+| pin | 3 (base first) | 79.76 | 58.20 | 21.56 |
+| main | 1 | 10.30 | 10.19 | 0.11 |
+| main | 2 | 10.27 | 10.19 | 0.08 |
+| main | 3 | 10.25 | 10.12 | 0.13 |
+
+Builds from nothing: pin 99.80 against 76.94 s, main 15.44 against 15.18 s.
+
+Judgments in the same rebuild, from the count builds; an instance is one
+check's instance, summed over the build's two checks:
+
+| Pair and arm | Shared-state judged | Instances | Frozen-content judged | Instances |
+|---|---|---|---|---|
+| pin, base | 1,403,432 | 40 | 194,160 | 6 |
+| pin, changed | 40 | 40 | 6 | 6 |
+| main, base | 56,109 | 28 | 3,266 | 4 |
+| main, changed | 28 | 28 | 4 | 4 |
+
+The base arm reproduces the owner's count exactly (1,403,432) and the time
+within 2.6 s of the owner's 79.48. The changed arm judges every instance once
+and saves 19.85 to 23.50 s in every round, against the 10 s criterion and the
+owner's 19.80. `apps/firn` holds too few instances for its time to show the
+change. The frozen-content judgment, which the owner's copy left as it was,
+fell from 194,160 judgments to 6.
+
+### Output
+
+The `--emit-llvm` texts of the two arms are byte-identical in both pairs
+(39,572,725 bytes for Firn, 6,236,481 for `apps/firn`). The linked programs
+differed in every round of both pairs. Each arm had built in its own cache
+directory and written its own output path, so the programs are compared
+again below with both arms built at the same paths.
