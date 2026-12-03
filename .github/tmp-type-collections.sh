@@ -177,6 +177,23 @@ arms)
         test "$(grep -cF "$pattern" "$file")" = 1
         sed -i "/fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {/a\\    eprintln!(\"WF-TYPE-COLLECTION\");" "$file"
         test "$(grep -c 'WF-TYPE-COLLECTION' "$file")" = 1
+        # The same second instrument in both: when TC_FRAGMENT_DUMP names a file,
+        # each fragment's LLVM text is appended to it before it is compiled.
+        main=$out/arms/$arm/compiler/src/bin/whitefootc.rs
+        test "$(grep -cF 'std::fs::write(&part, text)' "$main")" = 1
+        sed -i 's/std::fs::write(&part, text)/tc_write_fragment(\&part, index, name, text)/' "$main"
+        test "$(grep -cF 'tc_write_fragment(&part, index, name, text)' "$main")" = 1
+        cat >>"$main" <<'RUST'
+
+fn tc_write_fragment(part: &Path, index: usize, name: &str, text: &str) -> std::io::Result<()> {
+    if let Some(dump) = std::env::var_os("TC_FRAGMENT_DUMP") {
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(dump)?;
+        writeln!(file, ";;; fragment {index} {name}")?;
+        file.write_all(text.as_bytes())?;
+    }
+    std::fs::write(part, text)
+}
+RUST
         cargo fetch --locked --manifest-path "$out/arms/$arm/compiler/Cargo.toml"
         make -C "$out/arms/$arm/compiler" build
     done
@@ -195,12 +212,14 @@ firn)
     # the base built a second time as the control. Each build starts from an
     # empty cache at one path and writes one output path, so what is compared
     # is not a path.
+    mkdir -p "$out/dumps"
     fresh() { rm -rf "$out/cache-firn-modes" "$out/firn-modes"; }
     mode_build() { # LABEL ARM OPTIONS...
         local label=$1 arm=$2
         shift 2
         fresh
-        timed "$label" "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
+        rm -f "$out/dumps/$label.ll"
+        timed "$label" env TC_FRAGMENT_DUMP="$out/dumps/$label.ll" "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
             --cache "$out/cache-firn-modes" -o "$out/firn-modes" --report "$@"
         mv "$out/firn-modes" "$out/$label"
     }
@@ -208,6 +227,7 @@ firn)
         mode_build "firn-$arm-par" "$arm" --par
     done
     same_program firn-par-program "$out/firn-base-par" "$out/firn-branch-par"
+    same fragtext-firn-par "$out/dumps/firn-base-par.ll" "$out/dumps/firn-branch-par.ll"
     for run in base:frag branch:frag base:fragcontrol; do
         arm=${run%%:*}
         name=${run##*:}
@@ -215,6 +235,8 @@ firn)
     done
     same_program firn-frag-program "$out/firn-base-frag" "$out/firn-branch-frag"
     same_program firn-frag-control-program "$out/firn-base-frag" "$out/firn-base-fragcontrol"
+    same fragtext-firn-frag "$out/dumps/firn-base-frag.ll" "$out/dumps/firn-branch-frag.ll"
+    same ftcontrol-firn-frag "$out/dumps/firn-base-frag.ll" "$out/dumps/firn-base-fragcontrol.ll"
     ;;
 
 programs)
@@ -222,13 +244,14 @@ programs)
     # lowering by the base compiler, by the branch's, and by the base again as
     # the control, the cache at one path emptied before each build pass.
     mkdir -p "$out/programs/base" "$out/programs/branch" "$out/programs/base2"
+    mkdir -p "$out/dumps/programs/base" "$out/dumps/programs/branch" "$out/dumps/programs/base2"
     for arm in base branch base2; do
         rm -rf "$out/cache-programs"
         for source in tests/programs/*.wf; do
             name=$(basename "$source" .wf)
             status=0
-            rm -f "$out/program-frag"
-            "$(compiler "${arm%2}")" --cache "$out/cache-programs" --fragments function -o "$out/program-frag" "$source" \
+            rm -f "$out/program-frag" "$out/dumps/programs/$arm/$name.ll"
+            TC_FRAGMENT_DUMP="$out/dumps/programs/$arm/$name.ll" "$(compiler "${arm%2}")" --cache "$out/cache-programs" --fragments function -o "$out/program-frag" "$source" \
                 >"$out/programs/$arm/$name.frag.log" 2>&1 || status=$?
             echo "$status" >"$out/programs/$arm/$name.frag.status"
             if [ -e "$out/program-frag" ]; then mv "$out/program-frag" "$out/programs/$arm/$name.frag"; fi
@@ -239,6 +262,8 @@ programs)
         same_program "program-$name-frag" "$out/programs/base/$name.frag" "$out/programs/branch/$name.frag"
         same "program-$name-frag-status" "$out/programs/base/$name.frag.status" "$out/programs/branch/$name.frag.status"
         same_program "control-$name-frag" "$out/programs/base/$name.frag" "$out/programs/base2/$name.frag"
+        same "fragtext-$name" "$out/dumps/programs/base/$name.ll" "$out/dumps/programs/branch/$name.ll"
+        same "ftcontrol-$name" "$out/dumps/programs/base/$name.ll" "$out/dumps/programs/base2/$name.ll"
     done
     ;;
 
@@ -254,7 +279,18 @@ summary)
     echo "::notice::verdict kinds (count, label kind, verdict)%0A$kinds"
     firn=$(grep '^firn-' "$out/identity.tsv" | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
     echo "::notice::firn verdicts in full%0A$firn"
-    different=$(grep '	DIFFERENT' "$out/identity.tsv" | grep -v '^firn-' | head -12 | cut -c1-420 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
+    fragtext=$(grep '^fragtext-\|^ftcontrol-' "$out/identity.tsv" | awk -F'\t' '{ split($1, p, "-"); print p[1] "\t" $2 }' | sort | uniq -c | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::fragment LLVM texts, base against branch (fragtext) and base against base (ftcontrol)%0A$fragtext"
+    fragtext_different=$(grep '^fragtext-.*	DIFFERENT\|^ftcontrol-.*	DIFFERENT' "$out/identity.tsv" | head -12 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
+    echo "::notice::fragment texts that differ%0A$fragtext_different"
+    sizes=$(for dump in "$out"/dumps/*.ll; do
+        printf '%s %s bytes %s fragments%%0A' "$(basename "$dump" .ll)" "$(wc -c <"$dump")" "$(grep -c '^;;; fragment ' "$dump" || true)"
+    done)
+    programs_dumped=$(for arm in base branch base2; do
+        printf '%s %s dumps %s bytes;%%0A' "$arm" "$(find "$out/dumps/programs/$arm" -type f -size +0 | wc -l)" "$(cat "$out"/dumps/programs/$arm/*.ll 2>/dev/null | wc -c)"
+    done)
+    echo "::notice::fragment text sizes%0A$sizes$programs_dumped"
+    different=$(grep '	DIFFERENT' "$out/identity.tsv" | grep -v '^firn-\|^fragtext-\|^ftcontrol-' | head -12 | cut -c1-420 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
     echo "::notice::first program verdicts that differ in the machine code%0A$different"
     program=$(grep '^program-.*-frag	' "$out/identity.tsv" | grep -v 'DIFFERENT' | sed 's/;.*//' | sed -E 's/^[^	]*	//; s/[0-9]+/N/g' | sort | uniq -c | awk '{ printf "%s%%0A", $0 }' || true)
     echo "::notice::program verdicts without a machine-code difference%0A$program"
