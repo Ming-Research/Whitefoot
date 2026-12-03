@@ -177,7 +177,7 @@ fn edits_of_a_source_bundle_replace_its_object_in_the_cache() {
     let cache = root.join("cache");
     let executable = root.join("program");
     let mut original = None;
-    let mut build_bundle = |code: u8| {
+    let build_bundle = |code: u8| {
         std::fs::write(
             root.join("program.wf"),
             format!(
