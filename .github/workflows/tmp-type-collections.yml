@@ -1,0 +1,89 @@
+# Temporary (item 649): how often the emitter collects a program's types, how
+# long Halo's end-to-end program and Firn take to build, and whether the two
+# compilers' outputs are byte-identical, for the merge base and the tip of the
+# work branch. Protocol and criterion: research/experiments/type-collections-once/README.md.
+# Removed before the full check; it is started by a push that changes this file
+# or its script.
+name: tmp-type-collections
+
+on:
+  push:
+    branches: ['work-649-*']
+    paths:
+      - .github/workflows/tmp-type-collections.yml
+      - .github/tmp-type-collections.sh
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# One heavy job at a time on the 14900K, with the compiler comparisons.
+concurrency:
+  group: compare-14900k
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  TC_OUT: ${{ runner.temp }}/tc
+
+jobs:
+  measure:
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 360
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: "7200"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build the base and tip compilers, each with the collection counter
+        run: |
+          rm -rf "$TC_OUT"; mkdir -p "$TC_OUT"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-type-collections/arms bash .github/tmp-type-collections.sh arms
+
+      - name: Halo end-to-end program
+        run: |
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-type-collections/halo bash .github/tmp-type-collections.sh halo
+
+      - name: Firn
+        run: |
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-type-collections/firn bash .github/tmp-type-collections.sh firn
+
+      - name: tests/programs
+        run: |
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-type-collections/programs bash .github/tmp-type-collections.sh programs
+
+      - name: Summary
+        if: always()
+        run: bash .github/tmp-type-collections.sh summary
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-type-collections-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/tc/manifest.txt
+            ${{ runner.temp }}/tc/results.tsv
+            ${{ runner.temp }}/tc/identity.tsv
+            ${{ runner.temp }}/tc/halo-edit.txt
+            ${{ runner.temp }}/tc/logs/*.out
+
+      - name: Remove this run's worktrees and scratch
+        if: always()
+        run: |
+          for arm in base branch; do
+            git worktree remove --force "$TC_OUT/arms/$arm" || true
+          done
+          git worktree prune
+          rm -rf "$TC_OUT"
