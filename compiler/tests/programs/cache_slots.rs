@@ -17,7 +17,7 @@ fn write_program(root: &Path, first: u8, second: u8) {
     std::fs::create_dir_all(root).expect("create the program directory");
     std::fs::write(
         root.join("modules.wfg"),
-        "pkg: [std::process];\n\nentry first = pkg::main;\nentry second = pkg::second;\n",
+        "pkg: [std::process];\n\nentry first = pkg::main;\n\nentry second = pkg::second;\n",
     )
     .expect("write the graph");
     std::fs::write(
