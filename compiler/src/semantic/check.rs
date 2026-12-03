@@ -605,6 +605,11 @@ struct TypeContext<'unit> {
     element_ids: HashMap<CheckedType, CheckedElement>,
     nominal_nodes: Vec<Option<NodeId>>,
     nominal_states: Vec<u8>,
+    /// The shared-object and frozen instances whose [SHARE-1] judgment
+    /// accepted them while every nominal their state or content reaches was
+    /// complete and no postcondition context was active. Nothing that
+    /// judgment reads of them can change after that, so it is not made again.
+    accepted_object_instances: HashSet<NominalId>,
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
     /// The compiler-owned result-list nominal of a `fn_decl` that declares an
@@ -3604,6 +3609,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates_by_declaration: Default::default(),
             instance_requests: Default::default(),
             nominal_states: Default::default(),
+            accepted_object_instances: Default::default(),
             prelude_types: Default::default(),
             result_list_nominals: Default::default(),
             nominal_generation: Default::default(),
