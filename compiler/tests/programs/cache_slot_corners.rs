@@ -1,0 +1,286 @@
+//! Corner cases of the one-slot-per-program build cache that a plain edit
+//! sequence does not reach: fragment builds, a failed build, a damaged record,
+//! a program read from another directory, and builds that publish at the same
+//! time. The oracle of each case is the executable a cold build into an empty
+//! cache produces, and the number of files each cache family holds.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use super::support::output_within;
+use crate::support::run_command;
+
+fn write_program(root: &Path, code: u8) {
+    std::fs::create_dir_all(root).expect("create the program directory");
+    std::fs::write(
+        root.join("modules.wfg"),
+        "pkg: [std::process];\n\nentry first = pkg::main;\n",
+    )
+    .expect("write the graph");
+    std::fs::write(
+        root.join("module.wfm"),
+        "public fn main() -> status: std::process::ExitStatus pure doc \"Runs the entry.\";\n\npublic fn helper() -> status: std::process::ExitStatus pure doc \"Another function.\";\n",
+    )
+    .expect("write the interface");
+    std::fs::write(
+        root.join("main.wf"),
+        format!(
+            "fn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: {code}_u8);\n}}\n\nfn helper() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 77_u8);\n}}\n"
+        ),
+    )
+    .expect("write the source");
+}
+
+/// Runs a build of the program's first entry; the result is the process
+/// output so a caller may expect a failure.
+fn run_build(
+    root: &Path,
+    cache: &Path,
+    executable: &Path,
+    extra: &[&str],
+) -> std::process::Output {
+    let _ = std::fs::remove_file(executable);
+    output_within(
+        Command::new(crate::compiler_under_test())
+            .arg("--graph")
+            .arg(root.join("modules.wfg"))
+            .arg("--entry")
+            .arg("first")
+            .arg("--cache")
+            .arg(cache)
+            .args(extra)
+            .arg("--report")
+            .arg("-o")
+            .arg(executable),
+        Duration::from_secs(600),
+    )
+    .expect("run the build")
+}
+
+/// A successful build's report line and executable bytes.
+fn build(root: &Path, cache: &Path, executable: &Path, extra: &[&str]) -> (Vec<u8>, String) {
+    let built = run_build(root, cache, executable, extra);
+    assert!(built.status.success(), "{built:?}");
+    let stdout = String::from_utf8_lossy(&built.stdout);
+    let report = stdout
+        .lines()
+        .find(|line| line.starts_with("{\"build\":"))
+        .unwrap_or_else(|| panic!("no report line: {stdout}"))
+        .to_owned();
+    (
+        std::fs::read(executable).expect("read the executable"),
+        report,
+    )
+}
+
+fn exit_code(executable: &Path) -> Option<i32> {
+    run_command(&mut Command::new(executable)).status.code()
+}
+
+/// The records of a cache family, publication files excluded.
+fn records(cache: &Path, family: &str) -> Vec<PathBuf> {
+    std::fs::read_dir(cache.join(family)).map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .map(|entry| entry.expect("read the family").path())
+                .filter(|path| {
+                    !path
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+                })
+                .collect()
+        },
+    )
+}
+
+/// Publication files left in a family: a finished build leaves none.
+fn leftovers(cache: &Path, family: &str) -> usize {
+    std::fs::read_dir(cache.join(family)).map_or(0, |entries| {
+        entries
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .expect("read the family")
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with('.')
+            })
+            .count()
+    })
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "whitefoot-cache-slot-corners-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("create the scratch directory");
+    root
+}
+
+/// The `"fragments":N` of a build report.
+fn fragment_count(report: &str) -> usize {
+    let tail = report
+        .split("\"fragments\":")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no fragments in {report}"));
+    tail.split(',')
+        .next()
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("no fragment count in {report}"))
+}
+
+/// A `--fragments` build keeps one object for each fragment, not one for each
+/// edit, and the cache of the whole-program build beside it stays reusable:
+/// the options are part of the slot, so alternating them thrashes nothing.
+#[test]
+fn fragment_builds_keep_one_object_per_fragment_across_edits() {
+    let root = scratch("fragments");
+    let program = root.join("program");
+    let cache = root.join("cache");
+    let executable = root.join("out");
+    write_program(&program, 1);
+    let (_, whole) = build(&program, &cache, &executable, &[]);
+    assert_eq!(fragment_count(&whole), 1);
+    assert_eq!(records(&cache, "program-objects").len(), 1);
+
+    let mut fragments = None;
+    for code in [1_u8, 2, 3, 4, 1] {
+        write_program(&program, code);
+        let (_, report) = build(&program, &cache, &executable, &["--fragments", "function"]);
+        assert_eq!(exit_code(&executable), Some(i32::from(code)));
+        let count = fragment_count(&report);
+        assert!(count >= 2, "a function split of two functions: {report}");
+        // The whole-program object keeps its own slot beside the fragments'.
+        let expected = *fragments.get_or_insert(count) + 1;
+        assert_eq!(
+            records(&cache, "program-objects").len(),
+            expected,
+            "after code {code}: {report}"
+        );
+        assert_eq!(leftovers(&cache, "program-objects"), 0);
+    }
+    // An edit of one function leaves the others' objects in use.
+    write_program(&program, 5);
+    let (_, report) = build(&program, &cache, &executable, &["--fragments", "function"]);
+    assert!(!report.contains("\"objects_reused\":0,"), "{report}");
+    // The whole-program build is still reusable after all those edits of the
+    // fragment build, once its own source is current.
+    write_program(&program, 1);
+    build(&program, &cache, &executable, &[]);
+    assert_eq!(exit_code(&executable), Some(1));
+    let (_, report) = build(&program, &cache, &executable, &[]);
+    assert!(report.contains("\"module_reused\":true"), "{report}");
+    assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A failed build, a damaged record and a program read from another directory
+/// each leave the slot usable: no build reads a wrong record, and the next
+/// build of the original sources gives the cold build's executable.
+#[test]
+fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
+    let root = scratch("survives");
+    let program = root.join("program");
+    let cache = root.join("cache");
+    let executable = root.join("out");
+    write_program(&program, 3);
+    let (cold, _) = build(&program, &cache, &executable, &[]);
+    assert_eq!(exit_code(&executable), Some(3));
+
+    // A source the compiler rejects publishes nothing and replaces nothing.
+    std::fs::write(
+        program.join("main.wf"),
+        "fn main() -> status: std::process::ExitStatus pure {\n  return 5_u8;\n}\n\nfn helper() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 77_u8);\n}\n",
+    )
+    .expect("write the rejected source");
+    let rejected = run_build(&program, &cache, &executable, &[]);
+    assert!(!rejected.status.success(), "{rejected:?}");
+    write_program(&program, 3);
+    let (_, report) = build(&program, &cache, &executable, &[]);
+    assert!(report.contains("\"module_reused\":true"), "{report}");
+    assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+
+    // Damaged slot files are misses; the build replaces them in place.
+    for family in ["entry-modules", "program-objects"] {
+        let record = records(&cache, family).pop().expect("one record");
+        let mut bytes = std::fs::read(&record).expect("read the record");
+        let middle = bytes.len() / 2;
+        bytes[middle] ^= 0xff;
+        std::fs::write(&record, &bytes).expect("damage the record");
+    }
+    let (rebuilt, report) = build(&program, &cache, &executable, &[]);
+    assert!(report.contains("\"module_reused\":false"), "{report}");
+    assert!(!report.contains("\"objects_compiled\":0,"), "{report}");
+    assert!(rebuilt == cold, "a damaged record changed the executable");
+    for family in ["entry-modules", "program-objects"] {
+        let record = records(&cache, family).pop().expect("one record");
+        let length = std::fs::metadata(&record).expect("stat").len();
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&record)
+            .expect("open the record");
+        file.set_len(length / 3).expect("truncate the record");
+    }
+    let (rebuilt, _) = build(&program, &cache, &executable, &[]);
+    assert!(rebuilt == cold, "a truncated record changed the executable");
+    let (_, report) = build(&program, &cache, &executable, &[]);
+    assert!(report.contains("\"module_reused\":true"), "{report}");
+    assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+
+    // The same program read from another directory is the same program.
+    let moved = root.join("elsewhere").join("moved");
+    write_program(&moved, 3);
+    let (_, report) = build(&moved, &cache, &executable, &[]);
+    assert_eq!(exit_code(&executable), Some(3));
+    assert!(report.contains("\"module_reused\":true"), "{report}");
+    assert_eq!(records(&cache, "entry-modules").len(), 1);
+    assert_eq!(records(&cache, "program-objects").len(), 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Builds of one program from different sources that publish into one cache
+/// at the same time each give their own executable, and leave one record and
+/// no publication file in each family.
+#[test]
+fn concurrent_builds_of_one_program_leave_one_record_each_and_the_right_executables() {
+    let root = scratch("concurrent");
+    let cache = root.join("cache");
+    let sides: Vec<(PathBuf, PathBuf, u8)> = [(10_u8, "left"), (20, "right")]
+        .into_iter()
+        .map(|(code, name)| {
+            let program = root.join(name);
+            write_program(&program, code);
+            (program, root.join(format!("{name}-out")), code)
+        })
+        .collect();
+    // The first build fills the runtime units, so the rounds below race on
+    // the slot alone.
+    build(&sides[0].0, &cache, &sides[0].1, &[]);
+    for round in 0..4 {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = sides
+                .iter()
+                .map(|(program, executable, code)| {
+                    let cache = &cache;
+                    scope.spawn(move || {
+                        let built = run_build(program, cache, executable, &[]);
+                        assert!(built.status.success(), "round {round}: {built:?}");
+                        assert_eq!(exit_code(executable), Some(i32::from(*code)));
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle.join().expect("a build panicked");
+            }
+        });
+        for family in ["entry-modules", "program-objects"] {
+            assert_eq!(records(&cache, family).len(), 1, "round {round}: {family}");
+            assert_eq!(leftovers(&cache, family), 0, "round {round}: {family}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
