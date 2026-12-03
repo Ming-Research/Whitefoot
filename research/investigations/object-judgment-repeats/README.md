@@ -188,8 +188,13 @@ one that does not. What it does show is that the two arms' programs differ
 only where the control's do. The owner's earlier comparison found equal
 programs, most likely because both of its arms were one compiler binary with
 a switch and rebuilt from copies of one cache, so they shared one compiled
-runtime; that was not checked here. The
-criterion itself is put back to the owner rather than read differently here.
+runtime; that was not checked here.
+
+The criterion above stays as it was written. The work's acceptance replaced
+its program half afterwards with a comparison against the control: the LLVM
+texts byte-identical, and the two arms' programs, built at the same paths,
+differing in no more bytes than the control's two builds and only in the
+embedded runtime source path and the build-id. This result meets that.
 
 ## The temporary workflow
 
