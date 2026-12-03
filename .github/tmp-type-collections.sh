@@ -42,8 +42,10 @@ timed() {
 must() {
     local label=$1
     if ! timed "$@"; then
-        echo "::error::$label failed"
-        tail -40 "$out/logs/$label.err" || true
+        # The page of a run shows annotations to a reader who is not signed
+        # in, so the failure's last lines go into one.
+        detail=$(grep -v '^WF-TYPE-COLLECTION' "$out/logs/$label.err" | tail -c 2500 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+        echo "::error::$label failed: $detail"
         exit 1
     fi
 }
@@ -182,6 +184,11 @@ programs)
     ;;
 
 summary)
+    # The same table as annotations, for a reader who cannot see the summary.
+    table=$(sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' "$out/results.tsv" 2>/dev/null || true)
+    echo "::notice::results (label seconds collections status)%0A$table"
+    identity=$(awk -F'\t' '{ count[$2]++ } END { for (verdict in count) printf "%s %s%%0A", count[verdict], verdict }' "$out/identity.tsv" 2>/dev/null || true)
+    echo "::notice::identity%0A$identity"
     {
         echo "### Manifest"
         echo '```'
