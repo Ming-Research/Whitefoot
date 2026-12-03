@@ -674,7 +674,7 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
-        let keeps = check_context.active_postcondition.is_none();
+        let keeps = true;
         let mut accepted = Vec::new();
         for id in &self.types.view.nominals {
             let CheckedNominalKind::Shared {
