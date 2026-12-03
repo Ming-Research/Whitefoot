@@ -12,6 +12,9 @@
 # same one-line instrument that prints WF-TYPE-COLLECTION to standard error
 # each time `program_types` runs; it changes no emitted byte.
 set -euo pipefail
+if [ -d "$HOME/.cargo/bin" ]; then
+    export PATH="$HOME/.cargo/bin:$PATH"
+fi
 
 out=${TC_OUT:?TC_OUT names the scratch directory}
 repo=$(pwd)
