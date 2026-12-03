@@ -605,10 +605,13 @@ struct TypeContext<'unit> {
     element_ids: HashMap<CheckedType, CheckedElement>,
     nominal_nodes: Vec<Option<NodeId>>,
     nominal_states: Vec<u8>,
-    /// The shared-object and frozen instances whose [SHARE-1] judgment
-    /// accepted them while every nominal their state or content reaches was
-    /// complete and no postcondition context was active. Nothing that
-    /// judgment reads of them can change after that, so it is not made again.
+    /// The object instances whose [SHARE-1] judgment accepted them once
+    /// nothing it reads of them could change, so it is not made again: a
+    /// shared object's, judged while every nominal its state reaches was
+    /// complete and no postcondition context was active, since the judgment
+    /// reads a type parameter's bound through the context; and a frozen
+    /// object's, judged while every nominal its content reaches was complete,
+    /// since that judgment reads no context.
     accepted_object_instances: HashSet<NominalId>,
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
