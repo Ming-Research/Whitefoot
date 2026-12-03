@@ -20,10 +20,10 @@ use whitefoot::{
     SNAPSHOT_EXPORT_SOURCE, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
     build_module_entry_for_emission, canonical_format, check, check_module_program,
     check_with_cache, compile_for_emission, content_digest, discover_module_sources, entry_verdict,
-    form_module_program_graph, format_module_program, module_verdict, prepare_toolchain,
-    render_driver_failure, render_driver_note, render_module_interface, resolved_toolchain,
-    running_compiler_identity, split_module, stack_ledger, toolchain_facts_report,
-    toolchain_probe_note,
+    form_module_program_graph, format_module_program, module_program_identity, module_verdict,
+    prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
+    resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
+    stack_ledger, toolchain_facts_report, toolchain_probe_note,
 };
 
 // `HOST_LINK_LIBRARIES` is here rather than above because its one reader is
@@ -354,10 +354,12 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
                 })?;
             return rewrite_formatted_files(&files);
         }
-        let Some(module) = run_module_program(&options, graph, cache.as_ref(), &mut report)? else {
+        let Some((module, program)) =
+            run_module_program(&options, graph, cache.as_ref(), &mut report)?
+        else {
             return Ok(());
         };
-        return finish(&options, &module, cache.as_ref(), &mut report);
+        return finish(&options, &module, program, cache.as_ref(), &mut report);
     }
     let destinations = if options.format {
         Some(resolve_format_destinations(
@@ -437,7 +439,9 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         report.front_end = front_end.elapsed();
         module
     };
-    finish(&options, &module, cache.as_ref(), &mut report)
+    let logical: Vec<&str> = paths.iter().map(|(logical, _)| logical.as_str()).collect();
+    let program = source_bundle_identity(&logical, overlap, options.fragments.is_some());
+    finish(&options, &module, program, cache.as_ref(), &mut report)
 }
 
 /// A sibling temporary file owned until it is renamed over its source.
@@ -617,7 +621,7 @@ fn run_module_program(
     graph_path: &Path,
     cache: Option<&BuildCache>,
     report: &mut BuildReport,
-) -> Result<Option<whitefoot::LlvmModule>, Stop> {
+) -> Result<Option<(whitefoot::LlvmModule, [u8; 32])>, Stop> {
     let (graph, sources) = read_module_program(graph_path)?;
     let inputs = module_inputs(&sources);
     let limits = CompilerLimits::default();
@@ -740,6 +744,13 @@ fn run_module_program(
             "a --graph build selects --entry NAME or --function pkg::module::name".to_owned(),
         )
     })?;
+    let program = module_program_identity(
+        &graph,
+        entry,
+        options.overlap(),
+        options.fragments.is_some(),
+    )
+    .map_err(Stop::Compilation)?;
     if options.par_ledger {
         // As for a source bundle, the ledger goes to stdout and the build
         // reads no cache, so every line describes this compilation.
@@ -757,7 +768,7 @@ fn run_module_program(
         for line in &ledger {
             println!("{line}");
         }
-        return Ok(Some(module));
+        return Ok(Some((module, program)));
     }
     let front_end = std::time::Instant::now();
     prepare_toolchain().map_err(Stop::toolchain)?;
@@ -773,7 +784,7 @@ fn run_module_program(
     .map_err(Stop::Compilation)?;
     report.front_end = front_end.elapsed();
     report.module_reused = Some(reused);
-    Ok(Some(module))
+    Ok(Some((module, program)))
 }
 
 /// A module program's graph and every registered module's records, read
@@ -1029,6 +1040,7 @@ fn json_string(text: &str) -> String {
 fn finish(
     options: &Options,
     module: &whitefoot::LlvmModule,
+    program: [u8; 32],
     cache: Option<&BuildCache>,
     report: &mut BuildReport,
 ) -> Result<(), Stop> {
@@ -1075,14 +1087,14 @@ fn finish(
     let splitting = std::time::Instant::now();
     let fragments = options
         .fragments
-        .map(|granularity| split_module(module, granularity))
+        .map(|granularity| split_module_named(module, granularity))
         .transpose()
         .map_err(|failure| Stop::toolchain(failure.to_string()))?;
     report.split = splitting.elapsed();
     compile_executable(
         module,
         options.output.as_deref().unwrap_or(Path::new("a.out")),
-        cache,
+        cache.map(|cache| ProgramCache { cache, program }),
         fragments.as_deref(),
         options.full_lto,
         options.sanitize,
@@ -1193,6 +1205,16 @@ fn runtime_units(llvm: &str) -> (Vec<RuntimeUnit>, Vec<&'static str>) {
     (staged, compiled)
 }
 
+/// The build cache of one program: its whole-program objects are kept one to
+/// a slot of the program's identity, so a new build replaces the objects of
+/// the build before it.
+#[derive(Clone, Copy)]
+struct ProgramCache<'cache> {
+    cache: &'cache BuildCache,
+    /// The program's identity, apart from its sources.
+    program: [u8; 32],
+}
+
 /// Stages the compiler-owned runtime beside the emitted module and links them
 /// into one executable.
 ///
@@ -1208,8 +1230,8 @@ fn runtime_units(llvm: &str) -> (Vec<RuntimeUnit>, Vec<&'static str>) {
 fn compile_executable(
     llvm: &str,
     output: &Path,
-    cache: Option<&BuildCache>,
-    fragments: Option<&[String]>,
+    cache: Option<ProgramCache<'_>>,
+    fragments: Option<&[(String, String)]>,
     full_lto: bool,
     sanitizer: Option<Sanitizer>,
     report: &mut BuildReport,
@@ -1353,22 +1375,24 @@ fn unit_language(relative_path: &str) -> &'static str {
 /// ordinary link joins them. With `fragments`, the emitted module is split
 /// into link fragments and every object is ThinLTO bitcode, so the link
 /// plans cross-fragment imports over their summaries and LLVM's own cache
-/// keeps the optimized objects it produces. The executable is written beside
-/// `output` and renamed over it only after the link succeeds, so a failed
-/// build leaves the previous executable in place.
+/// keeps the optimized objects it produces. The emitted module's objects are
+/// kept in a slot of the program and fragment, one to each. The executable is
+/// written beside `output` and renamed over it only after the link succeeds,
+/// so a failed build leaves the previous executable in place.
 #[allow(clippy::too_many_arguments)]
 fn link_cached_objects(
-    cache: &BuildCache,
+    program: ProgramCache<'_>,
     directory: &Path,
     staged: &[RuntimeUnit],
     compiled: &[&str],
     llvm: &str,
     output: &Path,
-    fragments: Option<&[String]>,
+    fragments: Option<&[(String, String)]>,
     sanitizer: Option<Sanitizer>,
     probe: &[&str],
     report: &mut BuildReport,
 ) -> Result<(), String> {
+    let ProgramCache { cache, program } = program;
     let host = host_compiler_identity()?;
     let sanitizing = sanitizer_arguments(sanitizer);
     let thin: &[&str] = if fragments.is_some() {
@@ -1397,56 +1421,81 @@ fn link_cached_objects(
             .as_bytes(),
         );
         let object = directory.join(format!("unit-{index}.o"));
-        let reused = cached_object(cache, "runtime-objects", &material, &object, |command| {
-            if unit_language(relative_path) == "ir" {
+        let reused = cached_object(
+            cache,
+            "runtime-objects",
+            (None, material.as_slice()),
+            &object,
+            |command| {
+                if unit_language(relative_path) == "ir" {
+                    command
+                        .args(TARGET_COMPILE_ARGUMENTS)
+                        .args(sanitizing)
+                        .arg("-Wno-override-module");
+                } else {
+                    unit_arguments(command, directory, sanitizer, probe);
+                }
                 command
-                    .args(TARGET_COMPILE_ARGUMENTS)
-                    .args(sanitizing)
-                    .arg("-Wno-override-module");
-            } else {
-                unit_arguments(command, directory, sanitizer, probe);
-            }
-            command
-                .args(thin)
-                .args(restricted_child_arguments(relative_path))
-                .arg("-x")
-                .arg(unit_language(relative_path))
-                .arg(directory.join(relative_path));
-            None
-        })?;
+                    .args(thin)
+                    .args(restricted_child_arguments(relative_path))
+                    .arg("-x")
+                    .arg(unit_language(relative_path))
+                    .arg(directory.join(relative_path));
+                None
+            },
+        )?;
         report.count_object(reused);
         objects.push(object);
     }
-    let parts = fragments.map_or_else(|| vec![llvm.to_owned()], <[String]>::to_vec);
+    let parts: Vec<(&str, &str)> = fragments.map_or_else(
+        || vec![("program", llvm)],
+        |fragments| {
+            fragments
+                .iter()
+                .map(|(name, text)| (name.as_str(), text.as_str()))
+                .collect()
+        },
+    );
     report.fragments = parts.len();
-    for (index, text) in parts.iter().enumerate() {
+    for (index, (name, text)) in parts.iter().enumerate() {
         // Relative names keep the staging directory, which differs per
         // invocation, out of the compiler's inputs.
         let part = directory.join(format!("fragment-{index}.ll"));
         std::fs::write(&part, text)
             .map_err(|error| format!("cannot write {}: {error}", part.display()))?;
+        let arguments = format!(
+            "\n{TARGET_COMPILE_ARGUMENTS:?} {HOST_OPTIMIZATION_ARGUMENTS:?} {thin:?} {sanitizing:?}\n"
+        );
         let mut material = b"program-object 1\n".to_vec();
         material.extend_from_slice(&host);
         material.extend_from_slice(&content_digest(text.as_bytes()));
-        material.extend_from_slice(
-            format!(
-                "\n{TARGET_COMPILE_ARGUMENTS:?} {HOST_OPTIMIZATION_ARGUMENTS:?} {thin:?} {sanitizing:?}\n"
-            )
-            .as_bytes(),
-        );
+        material.extend_from_slice(arguments.as_bytes());
+        // The slot is the material without the text: the program, the
+        // fragment and the host and arguments it compiles with.
+        let mut slot = b"program-object-slot 1\n".to_vec();
+        slot.extend_from_slice(&host);
+        slot.extend_from_slice(&program);
+        slot.extend_from_slice(format!("\n{name}").as_bytes());
+        slot.extend_from_slice(arguments.as_bytes());
         let object = directory.join(format!("program-{index}.o"));
-        let reused = cached_object(cache, "program-objects", &material, &object, |command| {
-            command
-                .current_dir(directory)
-                .args(TARGET_COMPILE_ARGUMENTS)
-                .args(sanitizing)
-                .args(thin)
-                .arg("-Wno-override-module")
-                .arg("-x")
-                .arg("ir")
-                .arg(part.file_name().unwrap_or(part.as_os_str()));
-            None
-        })?;
+        let reused = cached_object(
+            cache,
+            "program-objects",
+            (Some(slot.as_slice()), material.as_slice()),
+            &object,
+            |command| {
+                command
+                    .current_dir(directory)
+                    .args(TARGET_COMPILE_ARGUMENTS)
+                    .args(sanitizing)
+                    .args(thin)
+                    .arg("-Wno-override-module")
+                    .arg("-x")
+                    .arg("ir")
+                    .arg(part.file_name().unwrap_or(part.as_os_str()));
+                None
+            },
+        )?;
         report.count_object(reused);
         objects.push(object);
     }
@@ -1570,15 +1619,20 @@ fn toolchain_facts_json() -> String {
 
 /// Writes the object a cache records for `material` to `object`, or compiles
 /// it with the arguments `configure` adds, feeding the returned text on
-/// stdin, and records it.
+/// stdin, and records it. With a `slot` the record is the one the slot holds
+/// and replaces it; without, it is named by its whole material.
 fn cached_object<'text>(
     cache: &BuildCache,
     family: &str,
-    material: &[u8],
+    (slot, material): (Option<&[u8]>, &[u8]),
     object: &Path,
     configure: impl FnOnce(&mut Command) -> Option<&'text str>,
 ) -> Result<bool, String> {
-    if let Some(bytes) = cache.load(family, material) {
+    let recorded = match slot {
+        Some(slot) => cache.load_slot(family, slot, material),
+        None => cache.load(family, material),
+    };
+    if let Some(bytes) = recorded {
         return std::fs::write(object, bytes)
             .map(|()| true)
             .map_err(|error| format!("cannot write {}: {error}", object.display()));
@@ -1619,7 +1673,10 @@ fn cached_object<'text>(
     let bytes = std::fs::read(object)
         .map_err(|error| format!("cannot read {}: {error}", object.display()))?;
     // A failed publication costs only a later recompilation.
-    let _ = cache.store(family, material, &bytes);
+    let _ = match slot {
+        Some(slot) => cache.store_slot(family, slot, material, &bytes),
+        None => cache.store(family, material, &bytes),
+    };
     Ok(false)
 }
 
@@ -3742,11 +3799,15 @@ mod tests {
                 super::open_cache(&root.join(format!("{granularity:?}"))).expect("open the cache");
             let build = |llvm: &whitefoot::LlvmModule| {
                 let mut report = super::BuildReport::default();
-                let fragments = super::split_module(llvm, granularity).expect("the model splits");
+                let fragments =
+                    super::split_module_named(llvm, granularity).expect("the model splits");
                 super::compile_executable(
                     llvm,
                     &executable,
-                    Some(&cache),
+                    Some(super::ProgramCache {
+                        cache: &cache,
+                        program: [7; 32],
+                    }),
                     Some(&fragments),
                     false,
                     None,
