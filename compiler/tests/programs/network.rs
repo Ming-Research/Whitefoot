@@ -792,8 +792,7 @@ fn a_passed_deadline_ends_a_wait_and_loses_nothing_on_both_routes() {
     };
     for &native_ring in routes {
         let started = Instant::now();
-        let child = program.spawn_on_route(native_ring, &[b"0"]);
-        let port = reported_port(&child);
+        let child = program.spawn_on_route(native_ring, &[]);
         let (status, _) = finished(child);
         assert_eq!(status, 0, "native ring: {native_ring}");
         // Three deadlines of 50, 50 and 60 milliseconds passed in turn.
@@ -815,9 +814,7 @@ fn a_passed_deadline_ends_a_wait_and_loses_nothing_on_both_routes() {
 fn cancellation_ends_waits_without_losing_bytes_on_both_routes() {
     let program = build_program(&compile_program("cancellation.wf"));
     for native_ring in [true, false] {
-        let child =
-            program.spawn_on_route_with(native_ring, &[("WF_DRIVERS", "1")], &[b"0"]);
-        let port = reported_port(&child);
+        let child = program.spawn_on_route_with(native_ring, &[("WF_DRIVERS", "1")], &[]);
         let (status, _) = finished(child);
         assert_eq!(status, 0, "native ring: {native_ring}");
     }
@@ -1829,7 +1826,6 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes() {
         let name = format!("replay-{native_ring}.aof");
         let child = program.spawn_on_route(native_ring, &[b"0", b"1", name.as_bytes()]);
         let port = reported_port(&child);
-        let text = port.to_string();
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2062,7 +2058,6 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes_with_lists_a
         let name = format!("replay-lists-sets-{native_ring}.aof");
         let child = program.spawn_on_route(native_ring, &[b"0", b"1", name.as_bytes()]);
         let port = reported_port(&child);
-        let text = port.to_string();
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3812,7 +3807,6 @@ fn firn_replays_the_value_types_from_its_append_only_file() {
     let name = "replay-types.aof";
     let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
     let port = reported_port(&child);
-    let text = port.to_string();
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3939,7 +3933,6 @@ fn firn_replays_the_value_types_from_its_append_only_file_with_lists_and_sets() 
     let name = "replay-list-set-types.aof";
     let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
     let port = reported_port(&child);
-    let text = port.to_string();
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -5341,7 +5334,6 @@ fn firn_replays_the_value_types_from_its_append_only_file_with_hashes_and_sorted
     let name = "replay-hash-zset-types.aof";
     let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
     let port = reported_port(&child);
-    let text = port.to_string();
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
