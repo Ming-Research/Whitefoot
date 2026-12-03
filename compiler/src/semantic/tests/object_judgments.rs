@@ -3,11 +3,12 @@
 //! instance they accept once every type it reaches is complete is not judged
 //! again; one judged while a type it reaches is still being completed is.
 use super::super::check::object_judgments;
+use super::super::model::NominalId;
 use super::with_semantics;
 use crate::{SemanticIssueKind, SemanticOutcome};
 
 /// The judgments recorded while `source` is checked, with the outcome.
-fn judged(source: &str, run: impl FnOnce(SemanticOutcome, &[String])) {
+fn judged(source: &str, run: impl FnOnce(SemanticOutcome, &[(NominalId, String)])) {
     object_judgments::take();
     with_semantics(source.as_bytes(), |outcome| {
         let judged = object_judgments::take();
@@ -15,8 +16,8 @@ fn judged(source: &str, run: impl FnOnce(SemanticOutcome, &[String])) {
     });
 }
 
-fn times(judged: &[String], instance: &str) -> usize {
-    judged.iter().filter(|name| *name == instance).count()
+fn times(judged: &[(NominalId, String)], instance: &str) -> usize {
+    judged.iter().filter(|(_, name)| name == instance).count()
 }
 
 #[test]
@@ -36,8 +37,8 @@ fn an_accepted_object_instance_is_judged_once_whatever_the_passes() {
         );
         assert_eq!(times(judged, "Shared<State>"), 1, "judged: {judged:?}");
         assert_eq!(times(judged, "Frozen<Data>"), 1, "judged: {judged:?}");
-        let mut distinct = judged.to_vec();
-        distinct.sort();
+        let mut distinct = judged.iter().map(|(id, _)| id.0).collect::<Vec<_>>();
+        distinct.sort_unstable();
         distinct.dedup();
         assert_eq!(distinct.len(), judged.len(), "judged: {judged:?}");
     });

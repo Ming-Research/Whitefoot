@@ -688,7 +688,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
             // [PROV-6] a type parameter written with no bound is linear at
             // the symbolic instance its function is checked at.
             let part =
@@ -749,7 +749,7 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             #[cfg(test)]
-            judged::record(self.types.checked_type_name(CheckedType::Nominal(*id))?);
+            judged::record(*id, self.types.checked_type_name(CheckedType::Nominal(*id))?);
             let (template, substitution) = self.types.source_nominal_instances[id.0 as usize]
                 .as_ref()
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -2167,24 +2167,27 @@ impl<'unit> TypeContext<'unit> {
     }
 }
 
-/// The [SHARE-1] object judgments made on this thread, each by the name of
-/// the instance judged, for the tests that count them. A check runs the
-/// judgments on the thread that called it: the work it spreads over other
-/// threads borrows the inventory immutably and so cannot intern or judge.
+/// The [SHARE-1] object judgments made on this thread, each by the instance
+/// judged and its name, for the tests that count them. Two instances can
+/// share a name, as the symbolic instances of two functions' own `T` do. A
+/// check runs the judgments on the thread that called it: the work it spreads
+/// over other threads borrows the inventory immutably and so cannot intern or
+/// judge.
 #[cfg(test)]
 pub(in crate::semantic) mod judged {
+    use super::NominalId;
     use std::cell::RefCell;
 
     thread_local! {
-        static JUDGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        static JUDGED: RefCell<Vec<(NominalId, String)>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(in crate::semantic) fn record(instance: String) {
-        JUDGED.with(|judged| judged.borrow_mut().push(instance));
+    pub(in crate::semantic) fn record(instance: NominalId, name: String) {
+        JUDGED.with(|judged| judged.borrow_mut().push((instance, name)));
     }
 
     /// Every judgment recorded on this thread since the last call.
-    pub(in crate::semantic) fn take() -> Vec<String> {
+    pub(in crate::semantic) fn take() -> Vec<(NominalId, String)> {
         JUDGED.with(|judged| std::mem::take(&mut *judged.borrow_mut()))
     }
 }
