@@ -24,13 +24,13 @@ use whitefoot::{CompilerLimits, OverlapLowering, SourceInput};
 use super::support::{
     CompiledProgram, ProgramChild, build_program, compile_program, compile_program_with_overlap,
 };
-use crate::support::Seen;
 #[cfg(target_os = "linux")]
 use super::support::{build_app, fixture_directory};
 #[cfg(unix)]
 use super::support::{
     compile_and_run, compile_program_without_overlap, emitted_function, program_permission_ledger,
 };
+use crate::support::Seen;
 
 /// The port a program reports on its standard output once it listens.
 ///
@@ -42,7 +42,9 @@ use super::support::{
 fn reported_port(child: &ProgramChild) -> u16 {
     let line = child
         .first_stdout_line(Duration::from_secs(30))
-        .unwrap_or_else(|seen| panic!("the program reported no port line; its output so far: {seen:?}"));
+        .unwrap_or_else(|seen| {
+            panic!("the program reported no port line; its output so far: {seen:?}")
+        });
     parse_port_line(&line)
 }
 
@@ -4913,7 +4915,6 @@ fn firn_answers_the_value_types_as_redis_does_with_hashes_and_sorted_sets() {
     let program = firn();
     let child = program.spawn_on_route(true, &[b"0", b"1"]);
     let port = reported_port(&child);
-    let text = port.to_string();
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
