@@ -80,24 +80,49 @@ same_program() {
         verdict=DIFFERENT-one-absent
     else
         verdict=$(python3 -I - "$a" "$b" <<'PY'
-import re, sys
+import re, struct, sys
 a = open(sys.argv[1], 'rb').read()
 b = open(sys.argv[2], 'rb').read()
-if len(a) != len(b):
-    print("DIFFERENT-length")
-    sys.exit(0)
 pid = re.compile(rb'/tmp/whitefootc-([0-9]+)-')
 mask = lambda x: pid.sub(lambda m: b'/tmp/whitefootc-' + b'X' * len(m.group(1)) + b'-', x)
-a, b = mask(a), mask(b)
-if a == b:
-    print("identical")
+
+def sections(d):
+    """Name -> (type, offset, bytes) of each section of an ELF64 little-endian file."""
+    if d[:4] != b'\x7fELF' or d[4] != 2:
+        return None
+    shoff = struct.unpack_from('<Q', d, 0x28)[0]
+    entsize, number, names = struct.unpack_from('<HHH', d, 0x3A)
+    headers = [struct.unpack_from('<IIQQQQIIQQ', d, shoff + i * entsize) for i in range(number)]
+    table = headers[names][4]
+    found = {}
+    for name, kind, _, _, offset, size, *_ in headers:
+        text = d[table + name:d.index(b'\0', table + name)].decode()
+        found[text] = (kind, offset, d[offset:offset + size] if kind != 8 else b'')
+    return found
+
+sa, sb = sections(a), sections(b)
+if sa is None or sb is None:
+    print("DIFFERENT-not-elf-%d-and-%d-bytes" % (len(a), len(b)))
     sys.exit(0)
-differing = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
-span = differing[-1] - differing[0] + 1
-if len(differing) <= 20 and span <= 20:
-    print("identical-apart-from-%d-bytes-of-build-id" % len(differing))
+if len(a) == len(b):
+    ma, mb = mask(a), mask(b)
+    if ma == mb:
+        print("identical")
+        sys.exit(0)
+    differing = [i for i, (x, y) in enumerate(zip(ma, mb)) if x != y]
+    note = sa.get('.note.gnu.build-id')
+    if note and all(note[1] <= i < note[1] + len(note[2]) for i in differing):
+        print("identical-apart-from-%d-bytes-of-build-id" % len(differing))
+        sys.exit(0)
+# The files differ beyond the process ids and the build-id; compare what the
+# machine runs. The same compiler's two builds are the control for this.
+if '.text' not in sa or '.text' not in sb or sa['.text'][2] != sb['.text'][2]:
+    print("DIFFERENT-text-section")
 else:
-    print("DIFFERENT-%d-bytes-over-%d" % (len(differing), span))
+    names = sorted(n for n in set(sa) | set(sb)
+                   if n not in ('.note.gnu.build-id', '.shstrtab', '.symtab', '.strtab')
+                   and (sa.get(n) or (0, 0, None))[2] != (sb.get(n) or (0, 0, None))[2])
+    print("text-identical-file-differs-%d-vs-%d-bytes-in-%s" % (len(a), len(b), ','.join(names) or 'no-section'))
 PY
 )
     fi
@@ -249,6 +274,21 @@ summary)
     echo "::notice::identity%0A$identity"
     other=$(grep -v '	identical$\|	both-absent$' "$out/identity.tsv" | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }' || true)
     echo "::notice::identity other than identical%0A$other"
+    absent=$(grep '	both-absent$' "$out/identity.tsv" | cut -f1 | while read -r label; do
+        if [[ $label == program-* ]]; then
+            rest=${label#program-}
+            mode=${rest##*-}
+            name=${rest%-*}
+            printf '%s status %s;%%0A' "$label" "$(cat "$out/programs/base/$name.$mode.status" 2>/dev/null)"
+        else
+            printf '%s;%%0A' "$label"
+        fi
+    done)
+    echo "::notice::both outputs absent%0A$absent"
+    sizes=$(for file in "$out"/halo-pinbase-cold.ll "$out"/halo-pinbranch-cold.ll "$out"/halo-pinbase-edit.ll "$out"/halo-pinbranch-edit.ll "$out"/firn-base.ll "$out"/firn-branch.ll; do
+        printf '%s %s bytes;%%0A' "$(basename "$file")" "$(stat -c %s "$file" 2>/dev/null || echo absent)"
+    done)
+    echo "::notice::LLVM text sizes%0A$sizes"
     milliseconds=$(for report in "$out"/logs/*.out; do
         if grep -q front_end_ms "$report"; then
             printf '%s %s%%0A' "$(basename "$report" .out)" "$(grep -o '"front_end_ms":[0-9.]*\|"compile_ms":[0-9.]*' "$report" | tr '\n' ' ')"
