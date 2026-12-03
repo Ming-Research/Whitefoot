@@ -2093,7 +2093,15 @@ fn composition_material(
     order: RecordOrder,
 ) -> Vec<u8> {
     let mut material = format!("{family} 2\n").into_bytes();
-    push_module_line(&mut material, "entry-module", graph, selection.module);
+    push_selection(&mut material, graph, selection);
+    push_graph_facts(&mut material, graph, modules);
+    push_records(&mut material, graph, selected, order);
+    material
+}
+
+/// The lines that name which entry a composition builds.
+fn push_selection(material: &mut Vec<u8>, graph: &crate::ModuleGraph, selection: &Selection<'_>) {
+    push_module_line(material, "entry-module", graph, selection.module);
     material.extend_from_slice(
         format!(
             "function {}\nno_heap {}\nnamed {}\n",
@@ -2101,15 +2109,90 @@ fn composition_material(
         )
         .as_bytes(),
     );
-    push_graph_facts(&mut material, graph, modules);
-    push_records(&mut material, graph, selected, order);
+}
+
+/// The lowering options a module is emitted under.
+fn push_emission_options(
+    material: &mut Vec<u8>,
+    overlap: crate::OverlapLowering,
+    selection: &Selection<'_>,
+) {
+    material.extend_from_slice(
+        format!("overlap {overlap:?}\nfragments {}\n", selection.fragments).as_bytes(),
+    );
+}
+
+/// The host toolchain's forms the emitted text depends on.
+fn push_toolchain_forms(material: &mut Vec<u8>, toolchain: &crate::toolchain::ToolchainFacts) {
+    material.extend_from_slice(
+        format!(
+            "preserve-none {}\nno-capture {}\ncoro-end {}\ndarwin-stack-probe-helper {}\n",
+            toolchain.preserve_none,
+            toolchain.no_capture_attribute,
+            toolchain.coro_end_result,
+            toolchain.darwin_stack_probe_helper,
+        )
+        .as_bytes(),
+    );
+}
+
+/// Which program a build of one entry produces, apart from its sources and
+/// its host: the entry and the lowering options. The graph's path is no part
+/// of it, so one program is the same wherever its graph is read from.
+fn entry_program_material(
+    graph: &crate::ModuleGraph,
+    selection: &Selection<'_>,
+    overlap: crate::OverlapLowering,
+) -> Vec<u8> {
+    let mut material = b"entry-program 1\n".to_vec();
+    push_selection(&mut material, graph, selection);
+    push_emission_options(&mut material, overlap, selection);
     material
+}
+
+/// The identity of the program a module build produces, for the cache slots
+/// of its whole-program output and objects: the same for every edit of its
+/// sources, and different for another entry or other lowering options.
+///
+/// # Errors
+///
+/// Returns the failure [`build_module_entry`] gives for an entry the graph
+/// does not have.
+pub fn module_program_identity(
+    graph: &crate::ModuleGraph,
+    entry: ModuleEntry<'_>,
+    overlap: crate::OverlapLowering,
+    fragments: bool,
+) -> Result<[u8; 32], CompilationFailure> {
+    let mut selection = entry_selection(graph, entry)?;
+    selection.fragments = fragments;
+    Ok(content_digest(&entry_program_material(
+        graph, &selection, overlap,
+    )))
+}
+
+/// The identity of the program a source bundle build produces, as
+/// [`module_program_identity`] gives it for a module program: the bundle's
+/// logical source names and the lowering options.
+#[must_use]
+pub fn source_bundle_identity(
+    logical_paths: &[&str],
+    overlap: crate::OverlapLowering,
+    fragments: bool,
+) -> [u8; 32] {
+    let mut material = b"bundle-program 1\n".to_vec();
+    for path in logical_paths {
+        material.extend_from_slice(path.as_bytes());
+        material.push(b'\n');
+    }
+    material.extend_from_slice(format!("overlap {overlap:?}\nfragments {fragments}\n").as_bytes());
+    content_digest(&material)
 }
 
 /// The cache family of entry composition verdicts.
 const COMPOSITION_VERDICTS: &str = "composition-verdicts";
 
-/// The cache family of entry builds' emitted modules.
+/// The cache family of entry builds' emitted modules, one record to a slot.
 const ENTRY_MODULES: &str = "entry-modules";
 
 /// [MOD-8, MOD-9] checks one entry's composition, stopping before lowering,
@@ -2808,10 +2891,11 @@ pub fn build_module_entry_for_emission(
         overlap,
         crate::toolchain::facts(),
     );
+    let slot = entry_module_slot(graph, &selection, overlap, crate::toolchain::facts());
     // Only a build that composed is recorded, so a recorded module implies
     // that every module verdict of its closure held for these inputs.
     if let Some(mut module) = cache
-        .and_then(|cache| cache.load(ENTRY_MODULES, &material))
+        .and_then(|cache| cache.load_slot(ENTRY_MODULES, &slot, &material))
         .and_then(|payload| LlvmModule::decode(&payload))
         && module.rebind_sources(&selected, Some(graph.modules())).is_some()
     {
@@ -2828,7 +2912,7 @@ pub fn build_module_entry_for_emission(
     )?;
     if let Some(cache) = cache {
         // A failed publication costs only a later rebuild.
-        let _ = cache.store(ENTRY_MODULES, &material, &reported.module.encode());
+        let _ = cache.store_slot(ENTRY_MODULES, &slot, &material, &reported.module.encode());
     }
     Ok((reported.module, reported.ledger, false))
 }
@@ -2850,18 +2934,23 @@ fn entry_module_material(
 ) -> Vec<u8> {
     let mut material =
         composition_material(ENTRY_MODULES, graph, selection, inputs, RecordOrder::Read);
-    material.extend_from_slice(
-        format!(
-            "overlap {overlap:?}\nfragments {}\npreserve-none {}\nno-capture {}\ncoro-end {}\ndarwin-stack-probe-helper {}\n",
-            selection.fragments,
-            toolchain.preserve_none,
-            toolchain.no_capture_attribute,
-            toolchain.coro_end_result,
-            toolchain.darwin_stack_probe_helper,
-        )
-        .as_bytes(),
-    );
+    push_emission_options(&mut material, overlap, selection);
+    push_toolchain_forms(&mut material, toolchain);
     material
+}
+
+/// The cache slot of an entry's emitted module: everything its key material
+/// holds except the sources and graph facts the composition read, so every
+/// edit of one program, built the same way, addresses the same slot.
+fn entry_module_slot(
+    graph: &crate::ModuleGraph,
+    selection: &Selection<'_>,
+    overlap: crate::OverlapLowering,
+    toolchain: &crate::toolchain::ToolchainFacts,
+) -> Vec<u8> {
+    let mut slot = entry_program_material(graph, selection, overlap);
+    push_toolchain_forms(&mut slot, toolchain);
+    slot
 }
 
 /// One compilation's module and the developer-channel text it produced.

@@ -1127,8 +1127,14 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                     OverlapLowering::Off,
                     &foreign,
                 );
+                let slot = super::entry_module_slot(
+                    &graph,
+                    &selection,
+                    OverlapLowering::Off,
+                    &foreign,
+                );
                 cache
-                    .store(super::ENTRY_MODULES, &material, &cold.encode())
+                    .store_slot(super::ENTRY_MODULES, &slot, &material, &cold.encode())
                     .expect("seed an entry module under foreign toolchain forms");
             }
             // The fragment layout plan is empty. If its mode is omitted
@@ -1141,8 +1147,9 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                 OverlapLowering::Off,
                 &facts,
             );
+            let slot = super::entry_module_slot(&graph, &selection, OverlapLowering::Off, &facts);
             cache
-                .store(super::ENTRY_MODULES, &material, &cold.encode())
+                .store_slot(super::ENTRY_MODULES, &slot, &material, &cold.encode())
                 .expect("seed an entry module under fragment layout selection");
         }
         let cached = super::build_module_entry(
