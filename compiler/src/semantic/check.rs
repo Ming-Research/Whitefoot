@@ -40,6 +40,8 @@ mod wait_report_sources;
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
+#[cfg(test)]
+pub(super) use nominal_instances::judged as object_judgments;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
