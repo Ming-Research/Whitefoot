@@ -58,4 +58,17 @@ again before it is believed.
 
 ## Result
 
-Not run yet.
+Not run. The script was written and its question and criterion fixed above, but
+the work that made the change could reach only the engine's `fast` workflow, so
+a temporary workflow that a push to the branch starts never ran, and no
+comparison of the two compilers was made. What was observed of the change is
+in the cases of `compiler/tests/programs/cache_slots.rs`: after five builds of
+one entry over four different sources, `entry-modules` and `program-objects`
+held one record each (the compiler before the change held one for each source),
+every executable ran with its own exit code, and going back to the first source
+built the first executable byte for byte.
+
+The seconds of a build are not measured. A build that finds a slot holding a
+record for other sources now reads that record and checks its checksum, where
+it used to find no file: for a 49 MB record that is one read and one SHA-256 of
+49 MB, against builds of 60 to 80 processor seconds.
