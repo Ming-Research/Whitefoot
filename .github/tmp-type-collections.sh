@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Temporary measurement of one change (item 649): the emitter collects a
+# program's types once for each emission instead of once for each release
+# helper it names. Removed with .github/workflows/tmp-type-collections.yml
+# before the full check; the protocol and the criterion are in
+# research/experiments/type-collections-once/README.md.
+#
+#   tmp-type-collections.sh arms|halo|firn|programs|summary
+#
+# Two compilers are built from the same sources apart from the change: `base`
+# is the branch's merge base with main, `branch` is the tip. Both carry the
+# same one-line instrument that prints WF-TYPE-COLLECTION to standard error
+# each time `program_types` runs; it changes no emitted byte.
+set -euo pipefail
+
+out=${TC_OUT:?TC_OUT names the scratch directory}
+repo=$(pwd)
+stage=${1:?stage}
+mkdir -p "$out/logs"
+
+compiler() { echo "$out/arms/$1/compiler/target/gate/whitefootc"; }
+
+# timed LABEL COMMAND...: one run, with its seconds, collections and status
+# appended to results.tsv. A nonzero status is returned, not fatal.
+timed() {
+    local label=$1
+    shift
+    local start end status=0 seconds collections
+    start=$(date +%s.%N)
+    "$@" >"$out/logs/$label.out" 2>"$out/logs/$label.err" || status=$?
+    end=$(date +%s.%N)
+    seconds=$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b - a }')
+    collections=$(grep -c '^WF-TYPE-COLLECTION' "$out/logs/$label.err" || true)
+    printf '%s\t%s\t%s\t%s\n' "$label" "$seconds" "$collections" "$status" | tee -a "$out/results.tsv"
+    return "$status"
+}
+
+# must LABEL COMMAND...: timed, and the step fails on a nonzero status.
+must() {
+    local label=$1
+    if ! timed "$@"; then
+        echo "::error::$label failed"
+        tail -40 "$out/logs/$label.err" || true
+        exit 1
+    fi
+}
+
+# same LABEL A B: whether two files are byte-identical; both absent counts as
+# the same outcome and is said so.
+same() {
+    local label=$1 a=$2 b=$3 verdict
+    if [ ! -e "$a" ] && [ ! -e "$b" ]; then
+        verdict=both-absent
+    elif [ ! -e "$a" ] || [ ! -e "$b" ]; then
+        verdict=DIFFERENT-one-absent
+    elif cmp -s "$a" "$b"; then
+        verdict=identical
+    else
+        verdict=DIFFERENT
+    fi
+    printf '%s\t%s\n' "$label" "$verdict" | tee -a "$out/identity.tsv"
+}
+
+case "$stage" in
+arms)
+    git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+    base=$(git merge-base origin/main HEAD)
+    branch=$(git rev-parse HEAD)
+    rm -rf "$out/arms"
+    git worktree prune
+    git worktree add --detach "$out/arms/base" "$base"
+    git worktree add --detach "$out/arms/branch" "$branch"
+    for arm in base branch; do
+        file=$out/arms/$arm/compiler/src/backend/emitter/cleanup.rs
+        pattern='fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {'
+        test "$(grep -cF "$pattern" "$file")" = 1
+        sed -i "/fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {/a\\    eprintln!(\"WF-TYPE-COLLECTION\");" "$file"
+        test "$(grep -c 'WF-TYPE-COLLECTION' "$file")" = 1
+        cargo fetch --locked --manifest-path "$out/arms/$arm/compiler/Cargo.toml"
+        make -C "$out/arms/$arm/compiler" build
+    done
+    {
+        echo "base $base"
+        echo "branch $branch"
+        echo "cpu $(lscpu | sed -n 's/^Model name: *//p')"
+        echo "clang $(/usr/bin/clang --version | head -1)"
+    } >"$out/manifest.txt"
+    : >"$out/results.tsv"
+    : >"$out/identity.tsv"
+    ;;
+
+halo)
+    # Halo's end-to-end program as tests/build-program.py builds it, cold and
+    # then after a change of six lines in one function, three rebuilds from
+    # copies of the cold build's cache, the two compilers interleaved.
+    halo=$out/halo
+    e2e=$halo/tests/halo-e2e
+    rm -rf "$halo"
+    git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$halo"
+    echo "halo $(git -C "$halo" rev-parse HEAD)" >>"$out/manifest.txt"
+    build() { # ARM CACHE OUTPUT [extra options]
+        local arm=$1 cache=$2 output=$3
+        shift 3
+        (cd "$e2e" && "$(compiler "$arm")" --graph modules.wfg --entry test \
+            --cache "$cache" -o "$output" --report "$@")
+    }
+    emit() { # ARM CACHE OUTPUT [extra options]
+        local arm=$1 cache=$2 output=$3
+        shift 3
+        (cd "$e2e" && "$(compiler "$arm")" --graph modules.wfg --entry test \
+            --cache "$cache" --emit-llvm -o "$output" "$@") >/dev/null 2>&1 || true
+    }
+    for arm in base branch; do
+        must "halo-$arm-cold" build "$arm" "$out/cache-halo-$arm" "$out/halo-$arm-cold"
+        emit "$arm" "$out/cache-halo-$arm" "$out/halo-$arm-cold.ll"
+    done
+    same halo-cold-llvm "$out/halo-base-cold.ll" "$out/halo-branch-cold.ll"
+    same halo-cold-program "$out/halo-base-cold" "$out/halo-branch-cold"
+    sed -i '/^fn later_scripts_probe/,/^}/ s/return 1\([0-9][0-9]\)_u8/return 2\1_u8/' "$e2e/test/later-scripts-probe.wf"
+    git -C "$halo" diff --stat | tee "$out/halo-edit.txt"
+    test "$(git -C "$halo" diff --numstat | awk '{ added += $1 } END { print added }')" = 6
+    for i in 1 2 3; do
+        for arm in base branch; do
+            rm -rf "$out/cache-halo-$arm-edit$i"
+            cp -a "$out/cache-halo-$arm" "$out/cache-halo-$arm-edit$i"
+            must "halo-$arm-edit$i" build "$arm" "$out/cache-halo-$arm-edit$i" "$out/halo-$arm-edit$i"
+        done
+    done
+    for arm in base branch; do
+        emit "$arm" "$out/cache-halo-$arm-edit1" "$out/halo-$arm-edit.ll"
+    done
+    same halo-edit-llvm "$out/halo-base-edit.ll" "$out/halo-branch-edit.ll"
+    same halo-edit-program "$out/halo-base-edit1" "$out/halo-branch-edit1"
+    git -C "$halo" checkout --quiet -- .
+    # The other two output paths of one build: the overlapped lowering and the
+    # fragment lowering, cold.
+    for mode in par frag; do
+        case "$mode" in
+        par) options=(--par) ;;
+        frag) options=(--fragments function) ;;
+        esac
+        for arm in base branch; do
+            timed "halo-$arm-$mode" build "$arm" "$out/cache-halo-$mode-$arm" "$out/halo-$arm-$mode" "${options[@]}" || true
+        done
+        same "halo-$mode-program" "$out/halo-base-$mode" "$out/halo-branch-$mode"
+    done
+    ;;
+
+firn)
+    for arm in base branch; do
+        must "firn-$arm-cold" "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
+            --cache "$out/cache-firn-$arm" -o "$out/firn-$arm" --report
+        "$(compiler "$arm")" --graph apps/firn/modules.wfg --entry firn \
+            --cache "$out/cache-firn-$arm" --emit-llvm -o "$out/firn-$arm.ll" >/dev/null 2>&1 || true
+    done
+    same firn-llvm "$out/firn-base.ll" "$out/firn-branch.ll"
+    same firn-program "$out/firn-base" "$out/firn-branch"
+    ;;
+
+programs)
+    # Every single-file program of tests/programs, lowered to LLVM text by
+    # both compilers, ordinary and overlapped.
+    mkdir -p "$out/programs/base" "$out/programs/branch"
+    for source in tests/programs/*.wf; do
+        name=$(basename "$source" .wf)
+        for mode in plain par; do
+            options=()
+            if [ "$mode" = par ]; then options=(--par); fi
+            for arm in base branch; do
+                status=0
+                "$(compiler "$arm")" "${options[@]}" --emit-llvm -o "$out/programs/$arm/$name.$mode.ll" "$source" \
+                    >"$out/programs/$arm/$name.$mode.log" 2>&1 || status=$?
+                echo "$status" >"$out/programs/$arm/$name.$mode.status"
+            done
+            same "program-$name-$mode" "$out/programs/base/$name.$mode.ll" "$out/programs/branch/$name.$mode.ll"
+            same "program-$name-$mode-status" "$out/programs/base/$name.$mode.status" "$out/programs/branch/$name.$mode.status"
+        done
+    done
+    ;;
+
+summary)
+    {
+        echo "### Manifest"
+        echo '```'
+        cat "$out/manifest.txt"
+        echo '```'
+        echo "### Builds (label, seconds, type collections, status)"
+        echo '```'
+        cat "$out/results.tsv"
+        echo '```'
+        echo "### Front end and compile milliseconds from each build's --report"
+        echo '```'
+        for report in "$out"/logs/*.out; do
+            if grep -q front_end_ms "$report"; then
+                printf '%s\t%s\n' "$(basename "$report" .out)" \
+                    "$(grep -o '"front_end_ms":[0-9.]*\|"compile_ms":[0-9.]*' "$report" | tr '\n' ' ')"
+            fi
+        done
+        echo '```'
+        echo "### Byte identity"
+        echo '```'
+        awk -F'\t' '{ count[$2]++ } END { for (verdict in count) print count[verdict], verdict }' "$out/identity.tsv"
+        grep -v 'identical$\|both-absent$' "$out/identity.tsv" || true
+        echo '```'
+    } >>"${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+    if grep -q 'DIFFERENT' "$out/identity.tsv"; then
+        echo "::error::the two compilers' outputs differ"
+        exit 1
+    fi
+    ;;
+
+*)
+    echo "unknown stage $stage" >&2
+    exit 2
+    ;;
+esac
