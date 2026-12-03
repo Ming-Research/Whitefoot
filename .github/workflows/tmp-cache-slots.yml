@@ -27,7 +27,8 @@ jobs:
           rustc -vV
           test -x /usr/bin/clang
           /usr/bin/clang --version
-          which ld.lld
+          command -v ld.lld || { sudo apt-get update -qq; sudo apt-get install -y -qq lld > /dev/null; }
+          ld.lld --version
           nproc
           lscpu | grep -E '^(Model name|CPU\(s\)):'
       - name: Check out the merge base
