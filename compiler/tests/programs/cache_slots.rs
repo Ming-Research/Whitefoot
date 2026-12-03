@@ -166,3 +166,60 @@ fn programs_sharing_an_entry_name_and_a_cache_each_build_their_own_executable() 
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A source bundle named on the command line keeps one object in the cache
+/// however many edits are built, as a module program does: the program
+/// identity of a bundle is its relative file names and options, not its text
+/// or its place on the host.
+#[test]
+fn edits_of_a_source_bundle_replace_its_object_in_the_cache() {
+    let root = scratch("bundle");
+    let cache = root.join("cache");
+    let executable = root.join("program");
+    let mut original = None;
+    let mut build_bundle = |code: u8| {
+        std::fs::write(
+            root.join("program.wf"),
+            format!(
+                "fn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: {code}_u8);\n}}\n"
+            ),
+        )
+        .expect("write the source");
+        let _ = std::fs::remove_file(&executable);
+        // A relative name, so the logical path is the one typed.
+        let built = output_within(
+            Command::new(crate::compiler_under_test())
+                .current_dir(&root)
+                .arg("program.wf")
+                .arg("--cache")
+                .arg("cache")
+                .arg("--report")
+                .arg("-o")
+                .arg("program"),
+            Duration::from_secs(600),
+        )
+        .expect("run the build");
+        assert!(built.status.success(), "{built:?}");
+        let stdout = String::from_utf8_lossy(&built.stdout).into_owned();
+        assert_eq!(exit_code(&executable), Some(i32::from(code)));
+        (
+            std::fs::read(&executable).expect("read the executable"),
+            stdout,
+        )
+    };
+    for code in [1_u8, 2, 3, 4, 1] {
+        let (bytes, _) = build_bundle(code);
+        assert_eq!(records(&cache, "program-objects"), 1, "after code {code}");
+        match &original {
+            None => original = Some(bytes),
+            Some(first) if code == 1 => {
+                assert!(&bytes == first, "the executable differs from the cold build's");
+            }
+            Some(_) => {}
+        }
+    }
+    let (_, rebuilt) = build_bundle(1);
+    assert!(rebuilt.contains("\"objects_compiled\":0,"), "{rebuilt}");
+    assert!(!rebuilt.contains("\"objects_reused\":0,"), "{rebuilt}");
+    let _ = std::fs::remove_dir_all(&root);
+}
