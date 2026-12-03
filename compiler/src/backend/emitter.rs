@@ -61,7 +61,9 @@ use crate::{
     IrOperation, IrOverlap, IrProgram, IrShared, IrTargetDomainObligation, IrTerminator, IrType,
     IrValueId, IrWindowShape,
 };
-use cleanup::{CleanupOperand, emit_cleanup, emit_resource_drop_helpers, type_requires_cleanup};
+use cleanup::{
+    CleanupOperand, CleanupPlan, emit_cleanup, emit_resource_drop_helpers, type_requires_cleanup,
+};
 #[cfg(test)]
 pub(super) use cleanup::type_collections;
 pub use floor::FLOOR_STACK_BYTES;
@@ -310,6 +312,9 @@ fn emit_module(
     validate_program(target, program).map_err(BackendFailure::TargetLayout)?;
     let mut intrinsics = BTreeSet::new();
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
+    // The one inventory of this program's types that every release helper
+    // and cleanup of this emission reads.
+    let cleanup = CleanupPlan::new(program)?;
     let mut thunks = ParallelThunks::default();
     let refusal_clones = if program.sequential_compute_refusal() {
         sequential_clone_set(program)
@@ -350,6 +355,7 @@ fn emit_module(
             ModuleState {
                 intrinsics: &mut intrinsics,
                 owner_scopes: &owner_scopes,
+                cleanup: &cleanup,
                 parallel: &mut thunks,
                 sequential_clones: None,
                 refusal_clones: &refusal_clones,
@@ -391,6 +397,7 @@ fn emit_module(
                 ModuleState {
                     intrinsics: &mut intrinsics,
                     owner_scopes: &owner_scopes,
+                    cleanup: &cleanup,
                     parallel: &mut thunks,
                     sequential_clones: None,
                     refusal_clones: &refusal_clones,
@@ -428,6 +435,7 @@ fn emit_module(
                     ModuleState {
                         intrinsics: &mut intrinsics,
                         owner_scopes: &owner_scopes,
+                        cleanup: &cleanup,
                         parallel: &mut thunks,
                         sequential_clones: Some(&clones),
                         refusal_clones: &refusal_clones,
@@ -449,10 +457,10 @@ fn emit_module(
             .iter()
             .any(|block| matches!(block.terminator(), IrTerminator::Match { .. }))
     });
-    let drop_helpers = emit_resource_drop_helpers(program, target)?;
+    let drop_helpers = emit_resource_drop_helpers(program, &cleanup, target)?;
     let has_heap_storage = !drop_helpers.is_empty()
         || program.functions().iter().any(IrFunction::contains_buffer)
-        || cleanup::program_types(program)?.into_iter().any(|ty| {
+        || cleanup.types().iter().any(|&ty| {
             matches!(ty, IrType::Nominal(id) if program
                 .nominal(id)
                 .is_some_and(|nominal| matches!(nominal.kind(), IrNominalKind::Box { .. })))
@@ -615,7 +623,7 @@ fn emit_module(
     }
     // [SHARE-1] a module whose program holds no shared object names none of
     // its entries.
-    if cleanup::program_uses_shared(program)? {
+    if cleanup::program_uses_shared(program, &cleanup) {
         text.text("\n");
         text.append(cleanup::shared_runtime_declarations());
     }
@@ -1558,6 +1566,8 @@ struct FunctionEmitter<'program, 'state> {
     owner_alias: storage_alias::OwnerAliases,
     intrinsics: &'state mut BTreeSet<IntrinsicDeclaration>,
     owner_scopes: &'state storage_alias::OwnerScopePlan,
+    /// The inventory of the types of the program this emitter emits.
+    cleanup: &'state CleanupPlan,
     incoming: Vec<Vec<Incoming>>,
     output: FunctionBody,
     /// Stack slot declarations hoisted to the top of the function's entry block.
@@ -1659,6 +1669,8 @@ struct FunctionEmitter<'program, 'state> {
 struct ModuleState<'state> {
     intrinsics: &'state mut BTreeSet<IntrinsicDeclaration>,
     owner_scopes: &'state storage_alias::OwnerScopePlan,
+    /// The inventory of the types of the program being emitted.
+    cleanup: &'state CleanupPlan,
     parallel: &'state mut ParallelThunks,
     /// `None` emits the ordinary lowering; `Some` emits the sequential clone.
     sequential_clones: Option<&'state HashSet<u32>>,
@@ -1682,6 +1694,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         let ModuleState {
             intrinsics,
             owner_scopes,
+            cleanup,
             parallel,
             sequential_clones,
             refusal_clones,
@@ -1752,6 +1765,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             window_address_facts,
             intrinsics,
             owner_scopes,
+            cleanup,
             owner_alias: storage_alias::OwnerAliases::default(),
             incoming: Vec::new(),
             output: FunctionBody::default(),
@@ -3466,6 +3480,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             if let Some(operand) = snapshot {
                 emit_cleanup(
                     self.program,
+                    self.cleanup,
                     &mut self.output,
                     &mut self.temporary,
                     drop.ty(),
