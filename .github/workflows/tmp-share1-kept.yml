@@ -5,11 +5,13 @@
 # head commit's message holds `[measure]`, and reports its numbers as notices
 # and in the run's summary.
 #
-# Main's compiler refuses Firn-wf a4963ed (MOD-4, an alias of a type the
-# ordered map no longer exports), so two pairs are measured: the compiler
-# Firn pins against the same with this change applied, on Firn's firn-test
-# after req-a (the owner's build), and main's merge base against the branch
-# head on apps/firn after one comparison is written the other way round.
+# Two pairs: the compiler Firn pins against the same with this change
+# applied, on Firn's firn-test after req-a, and main's merge base against the
+# branch head on apps/firn after one comparison is written the other way
+# round. The timings and counts were taken by this file at ccb777fc9; this
+# version builds each arm's program at the same cache and output paths, from
+# nothing and then after the change, and compares the programs, with one
+# control: the base compiler again at other paths.
 name: tmp-share1-kept
 
 on:
@@ -136,9 +138,6 @@ jobs:
             fi
             perl .github/run-check.pl "tmp-share1/build-$arm" cargo build --manifest-path "$W/src-$arm/compiler/Cargo.toml" --locked --profile gate --bin whitefootc --target-dir "$W/target-$arm"
             cp "$W/target-$arm/gate/whitefootc" "$W/whitefootc-$arm"
-            python3 -I "$W/countpatch.py" "$W/src-$arm"
-            perl .github/run-check.pl "tmp-share1/build-$arm-count" cargo build --manifest-path "$W/src-$arm/compiler/Cargo.toml" --locked --profile gate --bin whitefootc --target-dir "$W/target-$arm"
-            cp "$W/target-$arm/gate/whitefootc" "$W/whitefootc-$arm-count"
           }
           build pin-base "$PIN"
           build pin-head "$PIN" "$W/change.patch"
@@ -155,97 +154,56 @@ jobs:
           git -C "$W/firn" checkout -q "$FIRN_COMMIT"
           git -C "$W/firn" submodule update -q --init deps/halo-wf
 
-      - name: Time the rebuilds after the one-line change
+      - name: Build each arm's program at the same paths and compare
         run: |
           set -euo pipefail
           export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
           unset WHITEFOOT_TIME_BUDGET_RECORD
-          # pair <name> <root> <graph> <file> <before> <after>: base and head
-          # arms of compilers $W/whitefootc-<name>-base and -head.
+          # same <name> <root> <graph> <file> <before> <after> <label> <bin> <cache> <program>:
+          # a build from nothing into <cache>, then the one-line change and a
+          # rebuild from that cache, whose program is kept as <program>.
+          same() {
+            local name=$1 root=$2 graph=$3 file=$4 before=$5 after=$6 label=$7 bin=$8 cache=$9 program=${10}
+            edit() { python3 -I "$W/edit.py" "$root/$file" "$before" "$after" "$1"; }
+            rm -rf "$cache" "$W/prog"
+            edit off
+            (cd "$root" && "$bin" --par --par-call-grain off --graph "$graph" --entry firn --cache "$cache" -o "$W/prog") \
+              > "$W/logs/$label-cold.log" 2>&1
+            edit on
+            rm -f "$W/prog"
+            (cd "$root" && "$bin" --par --par-call-grain off --graph "$graph" --entry firn --cache "$cache" -o "$W/prog") \
+              > "$W/logs/$label.log" 2>&1
+            edit off
+            mv "$W/prog" "$program"
+            rm -rf "$cache"
+          }
+          compare() {
+            local what=$1 left=$2 right=$3
+            if cmp -s "$left" "$right"; then
+              echo "$what equal ($(wc -c < "$left") bytes)"
+            else
+              echo "$what DIFFER in $(cmp -l "$left" "$right" | wc -l) bytes"
+              diff <(strings -n 8 "$left") <(strings -n 8 "$right") | head -n 12 | tr '\n' ' ' || true
+              echo
+            fi
+          }
           pair() {
             local name=$1 root=$2 graph=$3 file=$4 before=$5 after=$6
-            edit() { python3 -I "$W/edit.py" "$root/$file" "$before" "$after" "$1"; }
-            build() {
-              local label=$1 bin=$2 cache=$3 out=$4
-              echo "$label $(uptime)" >> "$W/load.txt"
-              (cd "$root" && taskset -c "$CPU" python3 -I "$W/timed.py" "$label" "$W/logs/$label.log" \
-                "$bin" --par --par-call-grain off --graph "$graph" --entry firn --cache "$cache" -o "$out") \
-                | tee -a "$W/times.txt"
-            }
-            edit off
             for arm in base head; do
-              build "$name-cold-$arm" "$W/whitefootc-$name-$arm" "$W/cache-$name-$arm" "$W/out/$name-cold-$arm" || {
-                echo "::error title=cold::$name $arm did not build: $(tail -c 800 "$W/logs/$name-cold-$arm.log" | tr '\n\r%' '   ')"
-                exit 1
-              }
+              same "$name" "$root" "$graph" "$file" "$before" "$after" "$name-$arm" \
+                "$W/whitefootc-$name-$arm" "$W/c" "$W/out/$name-$arm"
             done
-            for round in $(seq 1 "$ROUNDS"); do
-              order="base head"
-              [ $((round % 2)) -eq 0 ] && order="head base"
-              for arm in $order; do
-                rm -rf "$W/c-$name-$arm"
-                cp -a "$W/cache-$name-$arm" "$W/c-$name-$arm"
-                edit on
-                build "$name-round$round-$arm" "$W/whitefootc-$name-$arm" "$W/c-$name-$arm" "$W/out/$name-round$round-$arm"
-                edit off
-              done
-            done
-            edit on
-            for arm in base head; do
-              (cd "$root" && "$W/whitefootc-$name-$arm" --par --par-call-grain off --graph "$graph" --entry firn \
-                --cache "$W/c-$name-$arm" --emit-llvm -o "$W/out/$name-$arm.ll") > "$W/logs/$name-llvm-$arm.log" 2>&1
-            done
-            edit off
-            for round in $(seq 1 "$ROUNDS"); do
-              if cmp -s "$W/out/$name-round$round-base" "$W/out/$name-round$round-head"; then
-                echo "$name round$round programs equal ($(wc -c < "$W/out/$name-round$round-base") bytes)"
-              else
-                echo "$name round$round programs DIFFER"
-              fi
-            done | tee -a "$W/cmp.txt"
-            if cmp -s "$W/out/$name-base.ll" "$W/out/$name-head.ll"; then
-              echo "$name llvm equal ($(wc -c < "$W/out/$name-base.ll") bytes)"
-            else
-              echo "$name llvm DIFFERS"
-            fi | tee -a "$W/cmp.txt"
-            rm -rf "$W/c-$name-base" "$W/c-$name-head"
+            same "$name" "$root" "$graph" "$file" "$before" "$after" "$name-control" \
+              "$W/whitefootc-$name-base" "$W/elsewhere/c" "$W/out/$name-control"
+            {
+              compare "$name base and head at the same paths:" "$W/out/$name-base" "$W/out/$name-head"
+              compare "$name base at two cache paths (control):" "$W/out/$name-base" "$W/out/$name-control"
+            } | tee -a "$W/cmp.txt"
           }
+          mkdir -p "$W/elsewhere"
           pair pin "$W/firn" firn/modules.wfg firn/server/promoted.wf \
             "if held_bytes > 1073741824_u64 {" "if 1073741824_u64 < held_bytes {"
           pair main "$W/apps" apps/firn/modules.wfg apps/firn/server/server.wf \
-            "if idle != 0_u64 {" "if 0_u64 != idle {"
-
-      - name: Count the judgments in the rebuild after the one-line change
-        run: |
-          set -euo pipefail
-          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
-          unset WHITEFOOT_TIME_BUDGET_RECORD
-          count() {
-            local name=$1 root=$2 graph=$3 file=$4 before=$5 after=$6
-            edit() { python3 -I "$W/edit.py" "$root/$file" "$before" "$after" "$1"; }
-            for arm in base head; do
-              local bin="$W/whitefootc-$name-$arm-count"
-              edit off
-              (cd "$root" && "$bin" --par --par-call-grain off --graph "$graph" --entry firn \
-                --cache "$W/cache-count-$name-$arm" -o "$W/out/count-cold-$name-$arm") > "$W/logs/count-cold-$name-$arm.log" 2>&1
-              edit on
-              (cd "$root" && WFJ=1 taskset -c "$CPU" "$bin" --par --par-call-grain off --graph "$graph" --entry firn \
-                --cache "$W/cache-count-$name-$arm" -o "$W/out/count-$name-$arm") > "$W/logs/count-$name-$arm.log" 2>&1
-              edit off
-              awk -v arm="$name-$arm" '$1 == "WFJ" {
-                  judged[$2]++
-                  if (!(($2, $3, $4) in seen)) { seen[$2, $3, $4] = 1; instances[$2]++ }
-                  checks[$3] = 1
-                }
-                END {
-                  n = 0; for (c in checks) n++
-                  printf "%s checks=%d shared judged=%d instances=%d frozen judged=%d instances=%d\n", arm, n, judged["shared"], instances["shared"], judged["frozen"], instances["frozen"]
-                }' "$W/logs/count-$name-$arm.log" | tee -a "$W/counts.txt"
-            done
-          }
-          count pin "$W/firn" firn/modules.wfg firn/server/promoted.wf \
-            "if held_bytes > 1073741824_u64 {" "if 1073741824_u64 < held_bytes {"
-          count main "$W/apps" apps/firn/modules.wfg apps/firn/server/server.wf \
             "if idle != 0_u64 {" "if 0_u64 != idle {"
 
       - name: Report
