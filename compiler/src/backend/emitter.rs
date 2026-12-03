@@ -62,6 +62,8 @@ use crate::{
     IrValueId, IrWindowShape,
 };
 use cleanup::{CleanupOperand, emit_cleanup, emit_resource_drop_helpers, type_requires_cleanup};
+#[cfg(test)]
+pub(super) use cleanup::type_collections;
 pub use floor::FLOOR_STACK_BYTES;
 pub(crate) use floor::floor_runtime_fallback;
 pub use floor::{FLOOR_RUNTIME_SOURCE, FLOOR_WINDOWS_RUNTIME_SOURCE};

@@ -595,6 +595,18 @@ pub(super) fn run_drop_helper(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static TYPE_COLLECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has collected a program's types; a test reads
+/// the difference across one emission.
+#[cfg(test)]
+pub(in crate::backend) fn type_collections() -> usize {
+    TYPE_COLLECTIONS.with(std::cell::Cell::get)
+}
+
 /// Every type reachable from the program's functions and constants,
 /// including arbitrary run nesting, in deterministic discovery order: nominal
 /// types first in declaration order, then the rest. Ownership cycles through
@@ -602,6 +614,8 @@ pub(super) fn run_drop_helper(
 /// emitted function or constant reaches gets no helper, so a module program
 /// entry's build names nothing its execution closure does not use [MOD-9].
 pub(super) fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {
+    #[cfg(test)]
+    TYPE_COLLECTIONS.with(|count| count.set(count.get() + 1));
     let reached = reachable_types(program, Vec::new())?
         .into_iter()
         .collect::<HashSet<_>>();

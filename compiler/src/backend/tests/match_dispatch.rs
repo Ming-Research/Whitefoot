@@ -2205,7 +2205,7 @@ fn continue_edges_to_a_header_match_split_into_handlers() {
 /// An 8-byte union inside an unchanged 28-byte product ceiling: one word
 /// makes 16, two words make 24, three cannot fit. Tags deliberately differ from arm
 /// order. Copying Add, then replacing that copy with Sub must compute 18.
-const HANDLER_CELLS: &[u8] = br#"alias ExitStatus = std::process::ExitStatus;
+pub(super) const HANDLER_CELLS: &[u8] = br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 enum Cell {
