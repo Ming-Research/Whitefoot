@@ -75,7 +75,18 @@ arms)
     git worktree prune
     git worktree add --detach "$out/arms/base" "$base"
     git worktree add --detach "$out/arms/branch" "$branch"
-    for arm in base branch; do
+    # Halo is built by the compiler its whitefoot.pin names, which is older than
+    # the merge base and refuses Halo's sources under a later rule; its two
+    # arms are that compiler with and without the change, which applies to it
+    # as the patch beside this script.
+    rm -rf "$out/halo"
+    git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$out/halo"
+    pin=$(sed -n 's/^release = wf-\([0-9a-f]*\)$/\1/p' "$out/halo/whitefoot.pin")
+    pin=$(git rev-parse --verify "$pin^{commit}")
+    git worktree add --detach "$out/arms/pinbase" "$pin"
+    git worktree add --detach "$out/arms/pinbranch" "$pin"
+    git -C "$out/arms/pinbranch" apply "$repo/.github/tmp-type-collections-pin.patch"
+    for arm in base branch pinbase pinbranch; do
         file=$out/arms/$arm/compiler/src/backend/emitter/cleanup.rs
         pattern='fn program_types(program: &IrProgram) -> Result<Vec<IrType>, BackendFailure> {'
         test "$(grep -cF "$pattern" "$file")" = 1
@@ -87,6 +98,8 @@ arms)
     {
         echo "base $base"
         echo "branch $branch"
+        echo "halo $(git -C "$out/halo" rev-parse HEAD)"
+        echo "halo pin $pin"
         echo "cpu $(lscpu | sed -n 's/^Model name: *//p')"
         echo "clang $(/usr/bin/clang --version | head -1)"
     } >"$out/manifest.txt"
@@ -100,9 +113,6 @@ halo)
     # copies of the cold build's cache, the two compilers interleaved.
     halo=$out/halo
     e2e=$halo/tests/halo-e2e
-    rm -rf "$halo"
-    git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$halo"
-    echo "halo $(git -C "$halo" rev-parse HEAD)" >>"$out/manifest.txt"
     build() { # ARM CACHE OUTPUT [extra options]
         local arm=$1 cache=$2 output=$3
         shift 3
@@ -115,27 +125,27 @@ halo)
         (cd "$e2e" && "$(compiler "$arm")" --graph modules.wfg --entry test \
             --cache "$cache" --emit-llvm -o "$output" "$@") >/dev/null 2>&1 || true
     }
-    for arm in base branch; do
+    for arm in pinbase pinbranch; do
         must "halo-$arm-cold" build "$arm" "$out/cache-halo-$arm" "$out/halo-$arm-cold"
         emit "$arm" "$out/cache-halo-$arm" "$out/halo-$arm-cold.ll"
     done
-    same halo-cold-llvm "$out/halo-base-cold.ll" "$out/halo-branch-cold.ll"
-    same halo-cold-program "$out/halo-base-cold" "$out/halo-branch-cold"
+    same halo-cold-llvm "$out/halo-pinbase-cold.ll" "$out/halo-pinbranch-cold.ll"
+    same halo-cold-program "$out/halo-pinbase-cold" "$out/halo-pinbranch-cold"
     sed -i '/^fn later_scripts_probe/,/^}/ s/return 1\([0-9][0-9]\)_u8/return 2\1_u8/' "$e2e/test/later-scripts-probe.wf"
     git -C "$halo" diff --stat | tee "$out/halo-edit.txt"
     test "$(git -C "$halo" diff --numstat | awk '{ added += $1 } END { print added }')" = 6
     for i in 1 2 3; do
-        for arm in base branch; do
+        for arm in pinbase pinbranch; do
             rm -rf "$out/cache-halo-$arm-edit$i"
             cp -a "$out/cache-halo-$arm" "$out/cache-halo-$arm-edit$i"
             must "halo-$arm-edit$i" build "$arm" "$out/cache-halo-$arm-edit$i" "$out/halo-$arm-edit$i"
         done
     done
-    for arm in base branch; do
+    for arm in pinbase pinbranch; do
         emit "$arm" "$out/cache-halo-$arm-edit1" "$out/halo-$arm-edit.ll"
     done
-    same halo-edit-llvm "$out/halo-base-edit.ll" "$out/halo-branch-edit.ll"
-    same halo-edit-program "$out/halo-base-edit1" "$out/halo-branch-edit1"
+    same halo-edit-llvm "$out/halo-pinbase-edit.ll" "$out/halo-pinbranch-edit.ll"
+    same halo-edit-program "$out/halo-pinbase-edit1" "$out/halo-pinbranch-edit1"
     git -C "$halo" checkout --quiet -- .
     # The other two output paths of one build: the overlapped lowering and the
     # fragment lowering, cold.
@@ -144,10 +154,10 @@ halo)
         par) options=(--par) ;;
         frag) options=(--fragments function) ;;
         esac
-        for arm in base branch; do
+        for arm in pinbase pinbranch; do
             timed "halo-$arm-$mode" build "$arm" "$out/cache-halo-$mode-$arm" "$out/halo-$arm-$mode" "${options[@]}" || true
         done
-        same "halo-$mode-program" "$out/halo-base-$mode" "$out/halo-branch-$mode"
+        same "halo-$mode-program" "$out/halo-pinbase-$mode" "$out/halo-pinbranch-$mode"
     done
     ;;
 
