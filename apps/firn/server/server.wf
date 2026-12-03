@@ -833,9 +833,81 @@ fn read_options(args: &std::text::Args) -> options: Options reads(args) {
   return move options;
 }
 
+const port_digit_glyphs: Array<u8, 10> =[48_u8, 49_u8, 50_u8, 51_u8, 52_u8, 53_u8, 54_u8, 55_u8, 56_u8, 57_u8];
+
+fn put_decimal(destination: &[u8], at: u64, value: u64) -> result: u64 writes(destination) {
+  doc "Writes the decimal spelling of one unsigned value at one offset and returns the offset just past it, counting its digits first so it needs no scratch storage.";
+  let digits = 1_u64;
+  let probe = value;
+  loop @measure {
+    let single = probe < 10_u64;
+    if single {
+      break @measure;
+    }
+    set probe = probe / 10_u64;
+    set digits = digits +wrap 1_u64;
+  }
+  let spare = destination^.len;
+  let end = at +wrap digits;
+  let cursor = end;
+  let rest = value;
+  loop @emit {
+    let started = cursor <= at;
+    if started {
+      break @emit;
+    }
+    set cursor = cursor -wrap 1_u64;
+    let digit = rest % 10_u64;
+    let writable = cursor < spare;
+    if writable {
+      let glyph = port_digit_glyphs[digit];
+      set destination^[cursor] = glyph;
+    }
+    set rest = rest / 10_u64;
+  }
+  return end;
+}
+
+fn report_port(factory: &HandleFactory, output: &std::io::OutputStream, port: u16) -> result: unit writes(factory), writes(output) waits {
+  doc "Writes port=, the decimal port and a line feed to the output in one host write: the line a caller reads to learn the port firn listens on.";
+  let line = array_filled::<u8, 16>(value: 10_u8);
+  set line[0_u64] = 112_u8;
+  set line[1_u64] = 111_u8;
+  set line[2_u64] = 114_u8;
+  set line[3_u64] = 116_u8;
+  set line[4_u64] = 61_u8;
+  let window = &line[0_u64..16_u64];
+  let wide = cvt::<u16, u64>(port);
+  let digits_end = put_decimal(destination: window, at: 5_u64, value: wide);
+  let end = digits_end +wrap 1_u64;
+  let kept = 16_u64;
+  let fits = end <= kept;
+  if fits {
+    let unlimited = None<Instant>();
+    let never = std::time::cancel_never();
+    std::io::write_once(factory: factory, output: output, source: window, start: 0_u64, end: end, deadline: unlimited, cancel: &never);
+    std::time::close_cancel_watch(watch: move never);
+  }
+  return unit;
+}
+
+fn announce_port(factory: &HandleFactory, output: &std::io::OutputStream, listener: &std::net::TcpListener) -> result: u16 reads(listener), writes(factory), writes(output) waits {
+  doc "Reads the address the host bound the listener to, reports its port on the output and returns it; returns 0 and reports nothing when the host refuses the address.";
+  match std::net::listener_address(listener: listener) {
+    Ok(value: own_address) => {
+      let chosen = std::net::socket_address_port(address: &own_address);
+      report_port(factory: factory, output: output, port: chosen);
+      return chosen;
+    }
+    Err(error: problem) => {
+      return 0_u16;
+    }
+  }
+}
+
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "firn, a server of Redis's protocol for the commands apps/firn/README.md lists, over TCP in RESP2 or as inline commands, with pipelining. It serves each accepted client in a context of its own over one keyspace with separate shared map, metadata and server objects. Atomic statements hold the entries of the keys a command names together with any metadata they use, or the map whole for DBSIZE, FLUSHALL, FLUSHDB and INFO. Its invocation, which read_options reads, names up to four arguments by position, the port, how many clients to accept, zero for no limit, the append-only file's name or - for none, and the idle limit, then options by name, --port, --bind, --timeout, --appendonly, --appendfilename, --requirepass and --clients; an invocation that does not read stops firn with status 1. firn listens on the address --bind names, the loopback address by default. An append-only file is replayed before firn listens and every change is appended to it, the file synced once a second. A client silent for the idle limit, when it is not zero, is closed, and while a password is required a client that has not authenticated, by giving it or by being accepted while none was required, must give it before other commands; CONFIG SET changes both while firn runs, in the server's state beside the keyspace. Expired keys are removed when a command finds them and by a context that wakes ten times a second.";
-  let Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  doc "firn, a server of Redis's protocol for the commands apps/firn/README.md lists, over TCP in RESP2 or as inline commands, with pipelining. It serves each accepted client in a context of its own over one keyspace with separate shared map, metadata and server objects. Atomic statements hold the entries of the keys a command names together with any metadata they use, or the map whole for DBSIZE, FLUSHALL, FLUSHDB and INFO. Its invocation, which read_options reads, names up to four arguments by position, the port, how many clients to accept, zero for no limit, the append-only file's name or - for none, and the idle limit, then options by name, --port, --bind, --timeout, --appendonly, --appendfilename, --requirepass and --clients; an invocation that does not read stops firn with status 1. firn listens on the address --bind names, the loopback address by default. Once listening it writes port= and the port the host bound, in decimal, and a line feed to its standard output; a port of 0 leaves the choice to the host, and CONFIG GET port, CONFIG SET port and INFO tcp_port report the port bound. An append-only file is replayed before firn listens and every change is appended to it, the file synced once a second. A client silent for the idle limit, when it is not zero, is closed, and while a password is required a client that has not authenticated, by giving it or by being accepted while none was required, must give it before other commands; CONFIG SET changes both while firn runs, in the server's state beside the keyspace. Expired keys are removed when a command finds them and by a context that wakes ten times a second.";
+  let Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: output, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   let options = read_options(args: &args);
   if options.valid {
@@ -898,8 +970,15 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let listened = True();
   match tcp_listen(factory: &handles, address: &address) {
     Ok(value: listener) => {
+      let chosen = announce_port(factory: &handles, output: &output, listener: &listener);
+      let announced = chosen != 0_u16;
+      set settings.port = cvt::<u16, u64>(chosen);
       let accepted = 0_u64;
       loop @accepting {
+        if announced {
+        } else {
+          break @accepting;
+        }
         if count != 0_u64 {
           if accepted >= count {
             break @accepting;
@@ -936,6 +1015,10 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
         set accepted = accepted +wrap 1_u64;
       }
       close_listener(factory: &handles, listener: move listener);
+      if announced {
+      } else {
+        set listened = False();
+      }
     }
     Err(error: problem) => {
       set listened = False();
