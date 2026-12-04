@@ -35,9 +35,13 @@ jobs:
     env:
       WHITEFOOT_CHECK_TIMEOUT: "7200"
     steps:
+      # The runner's checkout is shared with the fast workflow's jobs, which keep
+      # their builds in it, so it is not cleaned.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          clean: false
+          persist-credentials: false
 
       - name: Build the base and tip compilers, the tip with the digest timer
         run: |
