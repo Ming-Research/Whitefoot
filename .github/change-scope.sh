@@ -9,7 +9,7 @@
 # with origin/main and itself. The workflow checks a change only where the
 # change touches a path that the workflow's jobs read, and says so where it
 # does not (AGENTS.md, "Branch and main boundary", item 4). What a change left
-# unchecked, the push of its merge to main checks whole.
+# unchecked, the push that merges it to main checks.
 #
 # The table below names what each workflow's jobs read. An entry names a file
 # or a directory and everything under it. A changed path takes the row of the

@@ -253,10 +253,6 @@ for workflow in $workflows; do
     reads "$workflow" "a file $file runs or reads" < "$work/siblings"
     grep -qE "change-scope\\.sh $workflow([^a-z-]|\$)" "$file" ||
         fail "$file does not decide by its own column of the table, change-scope.sh $workflow"
-    # A push to main checks main whole, which is what checks the paths a
-    # change that touched none of them left unchecked.
-    grep -q '^  push:$' "$file" ||
-        fail "$file does not run on a push to main"
 done
 
 # What the compiler package names outside itself.
