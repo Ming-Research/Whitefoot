@@ -120,6 +120,8 @@ fn edits_of_one_program_replace_its_output_and_object_in_the_cache() {
     assert!(rebuilt.contains("\"module_reused\":true"), "{rebuilt}");
     assert!(rebuilt.contains("\"objects_compiled\":0,"), "{rebuilt}");
     assert!(!rebuilt.contains("\"objects_reused\":0,"), "{rebuilt}");
+    // Nothing was compiled, so no module text was staged for a compile.
+    assert!(rebuilt.contains("\"fragment_text_bytes\":0,"), "{rebuilt}");
     let second = root.join("second");
     build(&program, "second", &cache, &second);
     assert_eq!(exit_code(&second), Some(9));
