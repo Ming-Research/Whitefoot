@@ -36,7 +36,10 @@ env:
   # the same firn/ tree (03abcd8963ed) and the same Halo lib/ tree
   # (f5a8a1e964ce).
   FIRN_COMMIT: 456618ab52661d957ea4630035e097822f0575bf
-  ROUNDS: "3"
+  # A head whose message also holds `[output]` builds each arm and the
+  # control from nothing and once after the change, and compares programs.
+  OUTPUT_ONLY: ${{ contains(github.event.head_commit.message, '[output]') }}
+  ROUNDS: ${{ contains(github.event.head_commit.message, '[output]') && '1' || '3' }}
   # A P core, never CPU 0, as firn-check-time.yml takes.
   CPU: "2"
 
@@ -308,8 +311,17 @@ jobs:
           print(f"{label} sizes base={len(base)} head={len(head)} control={len(control)}; "
                 f"base/head differ in {len(by_head)} bytes, base/control in {len(by_control)}, "
                 f"base/head outside base/control's offsets in {len(beyond)}")
-          for at in beyond[:5]:
-              print(f"  {at}: base {base[max(0, at - 32):at + 32]!r} head {head[max(0, at - 32):at + 32]!r}")
+          # Each run of nearby differing bytes, with the bytes around it.
+          for name, other, found in (("head", head, by_head), ("control", control, by_control)):
+              runs = []
+              for at in sorted(found):
+                  if runs and at - runs[-1][1] <= 8:
+                      runs[-1][1] = at
+                  else:
+                      runs.append([at, at])
+              for first, last in runs[:6]:
+                  print(f"  base/{name} {first}..{last}: base {base[max(0, first - 24):last + 24]!r} "
+                        f"{name} {other[max(0, first - 24):last + 24]!r}")
           PY
 
       - name: Build the compilers
@@ -400,8 +412,16 @@ jobs:
                 return "$status"
               }
               edit off
-              for arm in $ARMS; do
-                build "$tag-cold-$arm" "$W/whitefootc-$name-$arm" "$W/cache-$tag-$arm" "$W/out/$tag-cold-$arm" || {
+              # The control is the base compiler again, built from nothing
+              # into its own cache at a path of the same length as the
+              # other arms': a program embeds the path of the runtime source
+              # its cache's first build wrote, named by that process's id.
+              controls=""
+              [ "$ARMS" != base ] && controls=ctrl
+              for arm in $ARMS $controls; do
+                bin="$W/whitefootc-$name-$arm"
+                [ "$arm" = ctrl ] && bin="$W/whitefootc-$name-base"
+                build "$tag-cold-$arm" "$bin" "$W/cache-$tag-$arm" "$W/out/$tag-cold-$arm" || {
                   echo "::error title=cold::$tag $arm did not build: $(tail -c 800 "$W/logs/$tag-cold-$arm.log" | tr '\n\r%' '   ')"
                   exit 1
                 }
@@ -409,27 +429,21 @@ jobs:
               for round in $(seq 1 "$ROUNDS"); do
                 order="$ARMS"
                 [ $((round % 2)) -eq 0 ] && order=$(echo "$ARMS" | awk '{for (i = NF; i > 0; i--) printf "%s ", $i}')
-                for arm in $order; do
+                for arm in $order $controls; do
+                  bin="$W/whitefootc-$name-$arm"
+                  [ "$arm" = ctrl ] && bin="$W/whitefootc-$name-base"
                   rm -rf "$W/c-$tag-$arm"
                   cp -a "$W/cache-$tag-$arm" "$W/c-$tag-$arm"
                   edit on
-                  build "$tag-round$round-$arm" "$W/whitefootc-$name-$arm" "$W/c-$tag-$arm" "$W/out/$tag-round$round-$arm"
+                  build "$tag-round$round-$arm" "$bin" "$W/c-$tag-$arm" "$W/out/$tag-round$round-$arm"
                   edit off
+                  rm -rf "$W/c-$tag-$arm"
                 done
-                # The control: the base compiler again, its cache at a path
-                # of the same length as the head arm's.
-                if [ "$ARMS" != base ]; then
-                  rm -rf "$W/c-$tag-ctrl"
-                  cp -a "$W/cache-$tag-base" "$W/c-$tag-ctrl"
-                  edit on
-                  build "$tag-round$round-ctrl" "$W/whitefootc-$name-base" "$W/c-$tag-ctrl" "$W/out/$tag-round$round-ctrl"
-                  edit off
-                  rm -rf "$W/c-$tag-ctrl"
-                fi
               done
               # The counted rebuild writes the LLVM text it builds and the
-              # text of every key it builds.
-              for arm in $ARMS; do
+              # text of every key it builds; a run for the output alone
+              # leaves it out.
+              [ "$OUTPUT_ONLY" = true ] || for arm in $ARMS; do
                 rm -rf "$W/c-$tag-$arm"
                 cp -a "$W/cache-$tag-$arm" "$W/c-$tag-$arm"
                 mkdir -p "$W/keys/$tag-$arm-rel"
@@ -441,7 +455,9 @@ jobs:
                 rm -rf "$W/c-$tag-$arm"
               done
               if [ "$ARMS" != base ]; then
-                if cmp -s "$W/out/$tag-base.ll" "$W/out/$tag-head.ll"; then
+                if [ "$OUTPUT_ONLY" = true ]; then
+                  :
+                elif cmp -s "$W/out/$tag-base.ll" "$W/out/$tag-head.ll"; then
                   echo "$tag llvm equal ($(wc -c < "$W/out/$tag-base.ll") bytes)"
                 else
                   echo "$tag llvm DIFFERS"
@@ -468,6 +484,7 @@ jobs:
       # relative path, wrote the keys these are compared with. The base arm's
       # `--par` build reads no receipt, so it is left out.
       - name: Keys across graph path spellings after the one-line change
+        if: env.OUTPUT_ONLY != 'true'
         run: |
           set -euo pipefail
           export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
