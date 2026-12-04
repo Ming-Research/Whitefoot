@@ -264,3 +264,137 @@ fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
         assert_eq!(warm, fresh, "{name}: the warm compile");
     }
 }
+
+/// The inputs of a module program whose records `sources` read, each with
+/// the bytes `bytes` holds in its place.
+fn module_program_inputs<'a>(
+    sources: &'a [crate::ModuleSourceFile],
+    bytes: &'a [Vec<u8>],
+) -> Vec<SourceInput<'a>> {
+    sources
+        .iter()
+        .zip(bytes)
+        .map(|(source, bytes)| {
+            SourceInput::from_host_path(&source.logical_path, &source.display_path, bytes)
+                .in_module(source.module, source.role)
+        })
+        .collect()
+}
+
+/// [MOD-8, PAR-1] the repository's `apps/firn`, built with the overlap
+/// lowering through one cache, analyzes afresh only what an edit changed:
+/// every analysis of the build from nothing builds a key, a one-line edit of
+/// one function's body runs that one analysis afresh and takes the rest from
+/// receipts, undoing the edit runs none afresh, and a build with nothing
+/// changed reuses the recorded module and analyzes nothing. A cached build
+/// takes its composition's analyses from the receipts its own module
+/// verdicts recorded, so the output is compared with a build through no
+/// cache, which reads no receipt.
+#[test]
+fn a_one_line_edit_of_firn_reanalyzes_one_function() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("apps")
+        .join("firn");
+    let limits = CompilerLimits::default();
+    let graph = crate::form_module_program_graph(&root.join("modules.wfg"), limits)
+        .unwrap_or_else(|failure| panic!("firn's graph forms: {failure:?}"));
+    let sources = crate::discover_module_sources(&root, &graph)
+        .unwrap_or_else(|failure| panic!("firn's records read: {failure}"));
+    let original = sources
+        .iter()
+        .map(|source| source.bytes.clone())
+        .collect::<Vec<_>>();
+    // One comparison in one function of `pkg::server`, its operands swapped.
+    let (line, swapped) = ("if idle != 0_u64 {", "if 0_u64 != idle {");
+    let edited = sources
+        .iter()
+        .map(|source| {
+            if source.logical_path != "server/server.wf" {
+                return source.bytes.clone();
+            }
+            let text = std::str::from_utf8(&source.bytes).expect("a record is UTF-8");
+            assert_eq!(
+                text.matches(line).count(),
+                1,
+                "`{line}` stands once in server/server.wf"
+            );
+            text.replacen(line, swapped, 1).into_bytes()
+        })
+        .collect::<Vec<_>>();
+    assert_ne!(edited, original, "the edit changes server/server.wf");
+    let unedited = module_program_inputs(&sources, &original);
+    let edited = module_program_inputs(&sources, &edited);
+    let entry = crate::ModuleEntry::Named("firn");
+    let oracle = crate::compile_module_program(
+        &graph,
+        &unedited,
+        entry,
+        limits,
+        OverlapLowering::On,
+    )
+    .unwrap_or_else(|failure| panic!("firn compiles: {failure}"))
+    .into_string();
+    let directory = CacheDirectory::new("firn-receipts");
+    let cache = directory.open();
+    // One build through the cache: its text, whether it reused the recorded
+    // module, and how many analyses it took from receipts, ran afresh with
+    // a key, and ran with none.
+    let build = |inputs: &[SourceInput<'_>]| {
+        let (reused, _) = cache.receipt_counts();
+        let (missed, keyless) = cache.receipt_misses();
+        let (module, recorded_module) = driver::build_module_entry(
+            &graph,
+            inputs,
+            entry,
+            limits,
+            OverlapLowering::On,
+            Some(&cache),
+        )
+        .unwrap_or_else(|failure| panic!("firn builds: {failure}"));
+        let (now_reused, _) = cache.receipt_counts();
+        let (now_missed, now_keyless) = cache.receipt_misses();
+        (
+            module.into_string(),
+            recorded_module,
+            now_reused - reused,
+            (now_missed - missed, now_keyless - keyless),
+        )
+    };
+    let (cold, recorded_module, _, (missed, keyless)) = build(&unedited);
+    assert!(!recorded_module, "the cache starts empty");
+    assert!(missed > 0, "the build from nothing analyzes afresh");
+    assert_eq!(keyless, 0, "every analysis builds a key");
+    assert!(
+        cold == oracle,
+        "the build from nothing emits what a build through no cache emits"
+    );
+    let (_, recorded_module, from_receipts, misses) = build(&edited);
+    assert!(!recorded_module, "the edit changes the composition");
+    assert_eq!(
+        misses,
+        (1, 0),
+        "only the edited function is analyzed afresh"
+    );
+    assert!(from_receipts > 0, "the other analyses come from receipts");
+    let (undone, recorded_module, from_receipts, misses) = build(&unedited);
+    assert!(
+        !recorded_module,
+        "the program's one module slot holds the edited build"
+    );
+    assert_eq!(misses, (0, 0), "undoing the edit analyzes nothing afresh");
+    assert!(from_receipts > 0, "every analysis comes from a receipt");
+    assert!(
+        undone == oracle,
+        "a build whose analyses come from receipts emits what a build through no cache emits"
+    );
+    let counts = cache.receipt_counts();
+    let (_, recorded_module, _, misses) = build(&unedited);
+    assert!(recorded_module, "nothing changed, so the module is reused");
+    assert_eq!(
+        (cache.receipt_counts(), misses),
+        (counts, (0, 0)),
+        "a reused module analyzes nothing"
+    );
+}
