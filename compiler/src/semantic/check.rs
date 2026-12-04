@@ -806,10 +806,11 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
 /// analysis would read exactly what a recorded accepted analysis read takes
 /// that analysis's conclusions instead of running it again, and every
 /// function analyzed afresh and accepted is recorded. The judgments are the
-/// same; only the work differs. The checked program keeps no entailment
-/// detail for a reused function, so a caller that reads more than acceptance,
-/// publication, body dispositions and allocation ceilings, such as the
-/// permission table, checks without receipts.
+/// same; only the work differs. A reused function keeps what later stages
+/// read of its analysis: acceptance, publication, body dispositions,
+/// allocation ceilings, the operand intervals the range judgment reads and
+/// the permission evidence the permission table is judged from. So a check
+/// takes receipts whether the overlap lowering is on or off.
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
