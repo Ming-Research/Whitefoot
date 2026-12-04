@@ -5,7 +5,7 @@
 # commit's message holds `[measure]`, and reports its numbers as notices.
 #
 # Arms: the compiler Firn pins, and the same with this work's compiler change
-# applied (when the work has one yet), on Firn-wf a4963ed; main's merge base
+# applied (when the work has one yet), on Firn-wf 456618ab5266; main's merge base
 # and the work's head on the repository's apps/firn. Every compiler carries a
 # measurement-only patch, never merged, that prints receipt lookups and
 # analysis-inventory seconds when WFR is set and writes key texts when
@@ -31,7 +31,11 @@ env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
   PIN: 63b7cbb038207cc072fad3bf9ffcff129181cff1
-  FIRN_COMMIT: a4963ed8c539ebf3c6e346a86bb3347dc2e9c106
+  # Firn-wf a4963ed, which #651 and #648 measured, left Firn's history when it
+  # was rewritten on 2026-12-04; 456618ab5266 is its rewritten counterpart, with
+  # the same firn/ tree (03abcd8963ed) and the same Halo lib/ tree
+  # (f5a8a1e964ce).
+  FIRN_COMMIT: 456618ab52661d957ea4630035e097822f0575bf
   ROUNDS: "3"
   # A P core, never CPU 0, as firn-check-time.yml takes.
   CPU: "2"
