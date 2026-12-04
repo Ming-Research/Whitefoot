@@ -49,17 +49,17 @@ jobs:
           echo "DE_OUT=$DE_OUT" >> "$GITHUB_ENV"
           rm -rf "$DE_OUT"; mkdir -p "$DE_OUT"
           unset WHITEFOOT_TIME_BUDGET_RECORD
-          perl .github/run-check.pl tmp-doc-edit-rebuild/arms bash .github/tmp-doc-edit-rebuild.sh arms
+          bash .github/tmp-doc-edit-rebuild.sh heavy tmp-doc-edit-rebuild/arms bash .github/tmp-doc-edit-rebuild.sh arms
 
       - name: Cold builds and cold checks of apps/firn
         run: |
           unset WHITEFOOT_TIME_BUDGET_RECORD
-          perl .github/run-check.pl tmp-doc-edit-rebuild/cold bash .github/tmp-doc-edit-rebuild.sh cold
+          bash .github/tmp-doc-edit-rebuild.sh heavy tmp-doc-edit-rebuild/cold bash .github/tmp-doc-edit-rebuild.sh cold
 
       - name: Builds after each edit, from copies of the warm cache
         run: |
           unset WHITEFOOT_TIME_BUDGET_RECORD
-          perl .github/run-check.pl tmp-doc-edit-rebuild/edits bash .github/tmp-doc-edit-rebuild.sh edits
+          bash .github/tmp-doc-edit-rebuild.sh heavy tmp-doc-edit-rebuild/edits bash .github/tmp-doc-edit-rebuild.sh edits
 
       - name: Summary
         if: always()

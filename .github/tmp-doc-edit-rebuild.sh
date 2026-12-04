@@ -181,6 +181,23 @@ PY
 }
 
 case "$stage" in
+heavy)
+    # heavy LABEL COMMAND...: the command under run-check.pl, which refuses
+    # while another heavy command of the machine holds its lock (status 75);
+    # then this waits and asks again, for up to two hours.
+    label=${2:?label}
+    shift 2
+    for attempt in $(seq 1 240); do
+        status=0
+        perl .github/run-check.pl "$label" "$@" || status=$?
+        [ "$status" = 75 ] || exit "$status"
+        echo "attempt $attempt: another heavy command holds the machine's lock"
+        sleep 30
+    done
+    echo "::error::the machine's lock stayed held for two hours"
+    exit 75
+    ;;
+
 arms)
     git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
     base=$(sh .github/merge-base.sh)
