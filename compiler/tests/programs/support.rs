@@ -781,9 +781,21 @@ impl CompiledProgram {
         settings: &[(&str, &str)],
         arguments: &[&[u8]],
     ) -> ProgramChild {
+        self.spawn_in(&self.directory, native_ring, settings, arguments)
+    }
+
+    /// Starts the program as [`Self::spawn_on_route_with`] does, in the working
+    /// directory named, for a case whose program reads or writes files there.
+    pub fn spawn_in(
+        &self,
+        working_directory: &Path,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+        arguments: &[&[u8]],
+    ) -> ProgramChild {
         let mut command = Command::new(&self.executable);
         command
-            .current_dir(&self.directory)
+            .current_dir(working_directory)
             .args(arguments.iter().map(|bytes| invocation_argument(bytes)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

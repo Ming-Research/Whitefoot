@@ -142,7 +142,8 @@ instead of `--cache` to measure firn's speed, as the benchmarks do.
 
 Up to four arguments may come first by position, in this order:
 
-1. the port to listen on, 6379 when absent;
+1. the port to listen on, 6379 when absent; 0 leaves the choice to the
+   host;
 2. how many clients to accept before stopping, 0, the default, for no
    limit;
 3. the name of an append-only file in the working directory, or `-` for
@@ -171,6 +172,11 @@ value; a later value replaces an earlier one:
 
 An unknown option, a value that does not read or an argument by position after
 an option stops firn with status 1.
+
+Once firn listens it writes one line, `port=` and the port the host bound in
+decimal, to its standard output, so a caller that gave port 0 learns the port.
+`CONFIG GET port` and `INFO` report that port. A firn whose listen fails
+stops with status 3 and writes no such line.
 
 `WF_DRIVERS` sets how many threads serve the connections, one per CPU by
 default.
