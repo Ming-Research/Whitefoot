@@ -103,10 +103,18 @@ jobs:
       - name: Publish the numbers
         if: always()
         run: |
+          # A notice holds about 4,000 characters, so a file goes out in parts.
           note() {
-            printf '::notice title=%s::%s\n' "$1" "$(tr '<>' '()' < "$2" | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')"
+            [ -f "$2" ] || return 0
+            tr '<>' '()' < "$2" | cut -c1-600 | awk -v limit=3000 -v dir="$RUNNER_TEMP" -v title="$1" '
+              function flush() { if (size > 0) { close(file); part++; size = 0 } }
+              { if (size + length($0) + 1 > limit) flush(); file = dir "/part-" title "-" (part + 1); print $0 >> file; size += length($0) + 1 }
+              END { flush() }'
+            for file in "$RUNNER_TEMP"/part-"$1"-*; do
+              printf '::notice title=%s::%s\n' "${file##*/part-}" "$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$file")"
+            done
           }
           dir="$RUNNER_TEMP/measure"
-          note pins "$RUNNER_TEMP/pins.txt" || true
-          note summary "$dir/summary.txt" || true
-          note rows "$dir/rows.tsv" || true
+          note pins "$RUNNER_TEMP/pins.txt"
+          note summary "$dir/summary.txt"
+          note rows "$dir/rows.tsv"
