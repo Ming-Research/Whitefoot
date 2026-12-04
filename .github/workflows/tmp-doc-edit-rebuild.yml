@@ -1,0 +1,83 @@
+# Temporary (item 680): how long apps/firn takes to build after one reworded
+# `doc` string, an edited constant and no edit, and on a cold build and a cold
+# check, with the merge base's compiler and with the branch tip's. Protocol and
+# criterion: research/experiments/doc-edit-rebuild/README.md.
+# Removed before the full check. The engine pushes each run_tests commit to a
+# branch wf-try/<work branch>/call/<n>; the job runs only for a head commit
+# whose message holds the word doc-measure.
+name: tmp-doc-edit-rebuild
+
+on:
+  push:
+    branches: ['wf-try/work-680-*/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# One heavy job at a time on the 14900K, with the compiler comparisons.
+concurrency:
+  group: compare-14900k
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  measure:
+    if: contains(github.event.head_commit.message, 'doc-measure')
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 240
+    env:
+      WHITEFOOT_CHECK_TIMEOUT: "7200"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build the base and tip compilers, the tip with the digest timer
+        run: |
+          export DE_OUT="$RUNNER_TEMP/de"
+          echo "DE_OUT=$DE_OUT" >> "$GITHUB_ENV"
+          rm -rf "$DE_OUT"; mkdir -p "$DE_OUT"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-doc-edit-rebuild/arms bash .github/tmp-doc-edit-rebuild.sh arms
+
+      - name: Cold builds and cold checks of apps/firn
+        run: |
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-doc-edit-rebuild/cold bash .github/tmp-doc-edit-rebuild.sh cold
+
+      - name: Builds after each edit, from copies of the warm cache
+        run: |
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          perl .github/run-check.pl tmp-doc-edit-rebuild/edits bash .github/tmp-doc-edit-rebuild.sh edits
+
+      - name: Summary
+        if: always()
+        run: bash .github/tmp-doc-edit-rebuild.sh summary
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-doc-edit-rebuild-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/de/manifest.txt
+            ${{ runner.temp }}/de/results.tsv
+            ${{ runner.temp }}/de/identity.tsv
+            ${{ runner.temp }}/de/logs/*.out
+
+      - name: Remove this run's worktrees and scratch
+        if: always()
+        run: |
+          for arm in base branch; do
+            git worktree remove --force "$DE_OUT/arms/$arm" || true
+          done
+          git worktree prune
+          rm -rf "$DE_OUT"
