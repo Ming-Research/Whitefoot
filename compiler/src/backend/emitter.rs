@@ -129,6 +129,15 @@ impl LlvmModule {
         self.text
     }
 
+    /// The textual LLVM the host compiler reads: the complete text without
+    /// the developer-ledger comments (`; lock:`, `; dispatch:`), which carry
+    /// display paths and are read only from the complete text. A cached object
+    /// is keyed by this text.
+    #[must_use]
+    pub fn host_text(&self) -> String {
+        self.model.render_for_host()
+    }
+
     pub(crate) fn take_actualization_ledger(&mut self) -> Vec<String> {
         std::mem::take(&mut self.ledger)
     }
@@ -736,7 +745,7 @@ fn emit_module(
     // survive the module path used by both bundle and graph builds.
     for function in program.functions() {
         for line in &function.lock_ledger {
-            text.source_comment(LOCK_LEDGER_PREFIX, line.clone());
+            text.ledger_source(LOCK_LEDGER_PREFIX, line.clone());
         }
     }
     if text.has_conflict() {
@@ -2273,7 +2282,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             module.append(environment_entry);
         }
         for line in std::mem::take(&mut self.dispatch_ledger) {
-            module.text(format!("{DISPATCH_LEDGER_PREFIX}{line}\n"));
+            module.ledger_text(DISPATCH_LEDGER_PREFIX, line);
         }
         Ok(module)
     }

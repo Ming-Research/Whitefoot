@@ -458,12 +458,24 @@ pub(crate) struct Entity {
     pub(crate) references: References,
 }
 
+/// What one developer-ledger comment says: a source description, whose
+/// display path is bound again when cached code is reused, or fixed text.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum LedgerLine {
+    Source(SourceDescription),
+    Plain(String),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum ModulePart {
     Text(String),
-    SourceComment {
+    /// A comment line of a developer ledger (`--lock-ledger`,
+    /// `--dispatch-ledger`). The model keeps it so that the ledgers and
+    /// `--emit-llvm` can print it, and [`Module::render_for_host`] leaves it
+    /// out of the text the host compiler reads.
+    Ledger {
         prefix: String,
-        description: SourceDescription,
+        line: LedgerLine,
     },
     Type(String),
     Declaration(String),
@@ -528,10 +540,19 @@ impl Module {
     pub(crate) fn text(&mut self, text: impl Into<String>) {
         self.parts.push(ModulePart::Text(text.into()));
     }
-    pub(crate) fn source_comment(&mut self, prefix: &str, description: SourceDescription) {
-        self.parts.push(ModulePart::SourceComment {
+    /// A ledger comment that describes a source position; its display path is
+    /// rebound when the module is reused.
+    pub(crate) fn ledger_source(&mut self, prefix: &str, description: SourceDescription) {
+        self.parts.push(ModulePart::Ledger {
             prefix: prefix.to_owned(),
-            description,
+            line: LedgerLine::Source(description),
+        });
+    }
+    /// A ledger comment of fixed text.
+    pub(crate) fn ledger_text(&mut self, prefix: &str, text: String) {
+        self.parts.push(ModulePart::Ledger {
+            prefix: prefix.to_owned(),
+            line: LedgerLine::Plain(text),
         });
     }
     pub(crate) fn header(&mut self, text: String) {
@@ -675,7 +696,11 @@ impl Module {
             entity.declaration = format!("@{name} = external hidden constant {ty}, align 1");
         }
         for part in &mut self.parts {
-            if let ModulePart::SourceComment { description, .. } = part {
+            if let ModulePart::Ledger {
+                line: LedgerLine::Source(description),
+                ..
+            } = part
+            {
                 description.rebind(inputs, modules)?;
             }
         }
@@ -800,19 +825,38 @@ impl Module {
     pub(crate) fn is_empty(&self) -> bool {
         self.parts.is_empty()
     }
+    /// The whole module, ledger comments included.
     pub(crate) fn render(&self) -> String {
+        self.render_parts(true)
+    }
+
+    /// The module as the host compiler reads it: the same text without the
+    /// developer-ledger comments, so that a ledger's source paths, which
+    /// change with the directory a program is built from, are never part of
+    /// the input a cached object is keyed by.
+    pub(crate) fn render_for_host(&self) -> String {
+        self.render_parts(false)
+    }
+
+    fn render_parts(&self, ledgers: bool) -> String {
         let mut text = String::new();
         for part in &self.parts {
             match part {
                 ModulePart::Text(part) => text.push_str(part),
-                ModulePart::SourceComment { prefix, description } => {
+                ModulePart::Ledger { .. } if !ledgers => {}
+                ModulePart::Ledger { prefix, line } => {
                     text.push_str(prefix);
-                    for character in description.to_string().chars() {
-                        if character == '\\' || character.is_control() {
-                            text.extend(character.escape_default());
-                        } else {
-                            text.push(character);
+                    match line {
+                        LedgerLine::Source(description) => {
+                            for character in description.to_string().chars() {
+                                if character == '\\' || character.is_control() {
+                                    text.extend(character.escape_default());
+                                } else {
+                                    text.push(character);
+                                }
+                            }
                         }
+                        LedgerLine::Plain(line) => text.push_str(line),
                     }
                     text.push('\n');
                 }
@@ -855,7 +899,7 @@ impl Write for FunctionBody {
 impl Module {
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = ModelWriter(Vec::new());
-        out.text("whitefoot emission 4");
+        out.text("whitefoot emission 5");
         out.number(self.parts.len());
         for part in &self.parts {
             match part {
@@ -863,10 +907,21 @@ impl Module {
                     out.number(0);
                     out.text(text);
                 }
-                ModulePart::SourceComment { prefix, description } => {
+                ModulePart::Ledger {
+                    prefix,
+                    line: LedgerLine::Source(description),
+                } => {
                     out.number(5);
                     out.text(prefix);
                     out.description(description);
+                }
+                ModulePart::Ledger {
+                    prefix,
+                    line: LedgerLine::Plain(line),
+                } => {
+                    out.number(6);
+                    out.text(prefix);
+                    out.text(line);
                 }
                 ModulePart::Type(name) => {
                     out.number(1);
@@ -938,7 +993,7 @@ impl Module {
 
     pub(crate) fn decode(bytes: &[u8]) -> Option<Self> {
         let mut input = ModelReader(bytes);
-        if input.text()? != "whitefoot emission 4" {
+        if input.text()? != "whitefoot emission 5" {
             return None;
         }
         let mut module = Self::default();
@@ -949,9 +1004,13 @@ impl Module {
                 2 => ModulePart::Declaration(input.text()?),
                 3 => ModulePart::Entity(input.count()?),
                 4 => ModulePart::Attributes(input.integer()?),
-                5 => ModulePart::SourceComment {
+                5 => ModulePart::Ledger {
                     prefix: input.text()?,
-                    description: input.description()?,
+                    line: LedgerLine::Source(input.description()?),
+                },
+                6 => ModulePart::Ledger {
+                    prefix: input.text()?,
+                    line: LedgerLine::Plain(input.text()?),
                 },
                 _ => return None,
             });
@@ -1039,7 +1098,7 @@ impl Module {
         }
         if !input.0.is_empty()
             || !module.parts.iter().all(|part| match part {
-                ModulePart::Text(_) | ModulePart::SourceComment { .. } => true,
+                ModulePart::Text(_) | ModulePart::Ledger { .. } => true,
                 ModulePart::Type(name) => module.types.contains_key(name),
                 ModulePart::Declaration(name) => module.declarations.contains_key(name),
                 ModulePart::Entity(index) => *index < module.entities.len(),
@@ -1238,6 +1297,31 @@ mod declaration_tests {
         assert_eq!(module.repeated_declaration(), Some("callee"));
         assert_eq!(module.repeated_attribute_group(), Some(1));
         assert_eq!(module.attributes[&1], "attributes #1 = { noreturn }");
+    }
+
+    /// The host text leaves out exactly the ledger comments of both kinds, and
+    /// a cached module keeps them: a ledger part the encoding dropped would
+    /// make `--lock-ledger` print less on a build that reuses the module.
+    #[test]
+    fn ledger_comments_are_in_the_complete_text_and_not_in_the_host_text() {
+        let mut module = Module::default();
+        module.header("source_filename = \"whitefoot\"".to_owned());
+        module.ledger_source("; lock: ", SourceDescription::literal("LOCK one"));
+        module.text("declare void @f()\n");
+        module.ledger_text("; dispatch: ", "wf_f: split: 2 arms".to_owned());
+        module.ledger_source("; lock: ", SourceDescription::literal("LOCK two"));
+        assert_eq!(
+            module.render(),
+            "source_filename = \"whitefoot\"\n; lock: LOCK one\ndeclare void @f()\n; dispatch: wf_f: split: 2 arms\n; lock: LOCK two\n"
+        );
+        assert_eq!(
+            module.render_for_host(),
+            "source_filename = \"whitefoot\"\ndeclare void @f()\n"
+        );
+        let decoded = Module::decode(&module.encode()).expect("both ledger kinds round-trip");
+        assert_eq!(decoded, module);
+        assert_eq!(decoded.render(), module.render());
+        assert_eq!(decoded.render_for_host(), module.render_for_host());
     }
 
     #[test]
