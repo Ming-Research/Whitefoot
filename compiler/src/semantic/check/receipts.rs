@@ -385,10 +385,10 @@ pub(crate) trait ProofReceipts {
     fn missed(&self, keyed: bool);
 }
 
-/// An item's key as a receipt spells it: a function's interface
-/// declaration and its definition are two items of one function, and a
-/// receipt spells them alike, since one of them stands for the function in
-/// any one check and a receipt recorded by one check is read by another.
+/// An item's key as a receipt key spells it: a function's interface
+/// declaration and its definition are two items of one function, and a key
+/// spells them alike, since a check resolves a use of the function to either
+/// one and an analysis recorded by one check is read by another.
 fn receipt_item(key: &crate::ItemKey) -> crate::ItemKey {
     match key {
         crate::ItemKey::Declared {
@@ -409,13 +409,23 @@ fn receipt_item(key: &crate::ItemKey) -> crate::ItemKey {
 }
 
 /// Stable identities of a checked unit's top-level items, by root-child
-/// ordinal, as [`receipt_item`] spells them.
+/// ordinal: as a key spells them ([`receipt_item`]), and as a receipt names
+/// the item a node lies in, by the item's own key. The check of a module
+/// holds both the interface declaration and the definition of each of its
+/// public functions, and a node of one is not a node of the other.
 pub(super) struct ItemSpellings {
+    key: SpellingTable,
+    node: SpellingTable,
+}
+
+/// One spelling of each top-level item, by root-child ordinal, and the item
+/// each spelling selects.
+struct SpellingTable {
     by_ordinal: Vec<Option<String>>,
     by_spelling: HashMap<String, Option<u32>>,
 }
 
-impl ItemSpellings {
+impl SpellingTable {
     fn new(by_ordinal: Vec<Option<String>>) -> Self {
         let mut by_spelling = HashMap::new();
         for (ordinal, spelling) in by_ordinal.iter().enumerate() {
@@ -665,7 +675,7 @@ impl Checker<'_, '_> {
         let checked = functions.get(index)?;
         let mut text = StableText::default();
         let mut spell = |kind, value| self.receipt_spelling(kind, value);
-        let mut item = |ordinal| items.spelling(ordinal);
+        let mut item = |ordinal| items.key.spelling(ordinal);
         text.label("function");
         text.push(
             &analyzed_rendering(&checked.function),
@@ -875,16 +885,26 @@ impl<'unit> DeclarationInventory<'unit> {
     /// one, so an alias item has no spelling here.
     pub(super) fn receipt_items(&self) -> Result<ItemSpellings, CheckStop> {
         let count = self.tree.children(self.tree.root())?.len();
-        let by_ordinal = (0..count)
+        let keys = (0..count)
             .map(|ordinal| {
                 u32::try_from(ordinal)
                     .ok()
                     .and_then(|ordinal| self.resolved.item_key(ordinal))
                     .filter(|key| !matches!(key, crate::ItemKey::Alias { .. }))
-                    .map(|key| receipt_item(key).to_string())
             })
-            .collect();
-        Ok(ItemSpellings::new(by_ordinal))
+            .collect::<Vec<_>>();
+        Ok(ItemSpellings {
+            key: SpellingTable::new(
+                keys.iter()
+                    .map(|key| key.map(|key| receipt_item(key).to_string()))
+                    .collect(),
+            ),
+            node: SpellingTable::new(
+                keys.iter()
+                    .map(|key| key.map(ToString::to_string))
+                    .collect(),
+            ),
+        })
     }
     /// The receipt of an accepted analysis of `function`: every node it
     /// names is spelled by its item and its path below the item, so another
@@ -1107,12 +1127,12 @@ impl<'unit> DeclarationInventory<'unit> {
     }
 }
 
-/// A node path as a receipt names it: by its item's stable spelling, which
-/// must name that item alone, and its path below the item.
+/// A node path as a receipt names it: by its item's own key, which must name
+/// that item alone, and its path below the item.
 fn receipt_path(path: &NodePath, items: &ItemSpellings) -> Option<ReceiptNodePath> {
     let (item, components) = path.components.split_first()?;
-    let spelling = items.spelling(*item)?;
-    (items.ordinal(&spelling)? == *item).then(|| ReceiptNodePath {
+    let spelling = items.node.spelling(*item)?;
+    (items.node.ordinal(&spelling)? == *item).then(|| ReceiptNodePath {
         item: spelling,
         components: components.to_vec(),
     })
@@ -1120,7 +1140,7 @@ fn receipt_path(path: &NodePath, items: &ItemSpellings) -> Option<ReceiptNodePat
 
 /// The node path a receipt names, in this unit's item order.
 fn unit_path(path: &ReceiptNodePath, items: &ItemSpellings) -> Option<NodePath> {
-    let mut components = vec![items.ordinal(&path.item)?];
+    let mut components = vec![items.node.ordinal(&path.item)?];
     components.extend_from_slice(&path.components);
     Some(NodePath { components })
 }
@@ -1153,7 +1173,7 @@ impl AnalysisState {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdKind, ItemSpellings, Spelling, StableText};
+    use super::{IdKind, Spelling, SpellingTable, StableText};
     use crate::semantic::places::CaptureId;
     use crate::syntax::NodeId;
 
@@ -1161,8 +1181,8 @@ mod tests {
     /// a missing or ambiguous stable spelling cannot select an operation.
     #[test]
     fn retained_operation_items_rebind_after_reordering() {
-        let old = ItemSpellings::new(vec![Some("target".to_owned())]);
-        let moved = ItemSpellings::new(vec![
+        let old = SpellingTable::new(vec![Some("target".to_owned())]);
+        let moved = SpellingTable::new(vec![
             Some("unrelated".to_owned()),
             Some("target".to_owned()),
         ]);
@@ -1170,7 +1190,7 @@ mod tests {
         assert_eq!(moved.ordinal(&spelling), Some(1));
         assert_eq!(moved.ordinal("missing"), None);
         let ambiguous =
-            ItemSpellings::new(vec![Some("target".to_owned()), Some("target".to_owned())]);
+            SpellingTable::new(vec![Some("target".to_owned()), Some("target".to_owned())]);
         assert_eq!(ambiguous.ordinal(&spelling), None);
     }
 

@@ -63,7 +63,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 /// The interface of a one-module program: `pick` is public.
-const PICK_INTERFACE: &[u8] = b"public fn pick(values: &[u64], i: u64) -> picked: u64 reads(values) contract {
+const PICK_INTERFACE: &[u8] =
+    b"public fn pick(values: &[u64], i: u64) -> picked: u64 reads(values) contract {
   requires i < values^.len;
 } doc \"Reads one value at a proved index.\";
 ";
