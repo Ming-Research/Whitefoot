@@ -3441,9 +3441,10 @@ where
 }
 
 /// [`with_checked_program`] whose checker takes and keeps proof receipts in
-/// `receipts` [MOD-8]. The checked program is the same one, apart from the
-/// entailment detail a reused analysis does not retain, which only the
-/// permission table reads.
+/// `receipts` [MOD-8]. A reused analysis keeps what later stages read of it,
+/// the permission evidence the permission table is judged from included
+/// (`check_semantics_with_receipts`), so the checked program is the same one
+/// whether the overlap lowering is on or off.
 fn with_checked_program_using<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
