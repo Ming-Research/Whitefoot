@@ -24,6 +24,9 @@ say() { echo "$@" | tee -a "$work/summary.txt"; }
 rows="$work/rows.tsv"
 printf 'program\tarm\tround\tphase\tseconds\tcompiled\treused\tmodule_reused\tstatus\n' | tee "$rows"
 
+# Compiler arguments of the build in hand besides its program's own.
+EXTRA=()
+
 # The program under measurement: P is its name, SRC the checkout it is copied
 # from, GRAPH its graph relative to SRC, ENTRY its entry and FLAGS the
 # compiler arguments its own build uses.
@@ -59,7 +62,7 @@ build() {
     local log="$root/log-$arm-$round-$phase.txt"
     local began finished status
     began=$(date +%s.%N)
-    (cd "$root/$dir" && "$compiler" "${FLAGS[@]}" --graph "$graph" --entry "$ENTRY" \
+    (cd "$root/$dir" && "$compiler" "${FLAGS[@]}" "${EXTRA[@]}" --graph "$graph" --entry "$ENTRY" \
         --cache "$cache" --report -o "$root/out-$arm-$round-$phase") > "$log" 2>&1
     status=$?
     finished=$(date +%s.%N)
@@ -91,6 +94,11 @@ rounds() {
             build "$arm" "$round" fill-rel "$compiler" a rel "$cache/rel" || continue
             build "$arm" "$round" edit-abs "$compiler" b abs "$cache/abs"
             build "$arm" "$round" edit-rel "$compiler" b rel "$cache/rel"
+            # A function-fragmented build never compiles the whole text, but the
+            # driver renders the host text for it too: its cold build is timed.
+            EXTRA=(--fragments function)
+            build "$arm" "$round" frag-cold "$compiler" a rel "$cache/frag"
+            EXTRA=()
         done
     done
 }
@@ -153,7 +161,7 @@ bytes() {
 summary() {
     local arm phase
     for arm in A C; do
-        for phase in fill-abs fill-rel edit-abs edit-rel; do
+        for phase in fill-abs fill-rel edit-abs edit-rel frag-cold; do
             say "$(awk -F'\t' -v p="$P" -v a="$arm" -v ph="$phase" '
                 $1 == p && $2 == a && $4 == ph && $9 == 0 { s[++n] = $5; c = c " " $6 }
                 END {

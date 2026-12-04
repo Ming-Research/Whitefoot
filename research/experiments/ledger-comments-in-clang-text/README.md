@@ -36,6 +36,10 @@ the full check (a checked-in workflow may not read `research/`).
   two ways, each into its own cache. The builds of `b` are what is compared:
   `abs` is the second directory read through a different absolute path, `rel`
   reads the same relative spelling as the first build.
+- The cold build with `--fragments function` (cache `frag`, relative spelling,
+  directory `a`), once per round and compiler: the change renders the host
+  text for such a build too, although no fragment is compiled from it, and
+  that cost is what this build shows.
 - Rounds: three; in each the compilers take turns going first and every cache
   starts empty. Each build reports `objects_compiled`, `objects_reused`,
   `module_reused` (`--report`) and its wall seconds.
@@ -67,7 +71,9 @@ the full check (a checked-in workflow may not read `research/`).
 3. Nothing else moves: C's cold build of `a` (median of the three rounds) is not
    slower than A's by more than the larger of A's range and 1 second, the bytes
    it writes are not more than A's, and the executables of A and C are
-   `cmp`-identical. If they differ the program is slower or faster only if its
+   `cmp`-identical; and C's cold `--fragments function` build (phase
+   `frag-cold`) is not slower than A's by more than the larger of A's range and
+   1 second. If the executables differ the program is slower or faster only if its
    code differs, so the differing bytes are reported and the claim of
    unchanged program speed is withdrawn until it is measured.
 4. The count of path-carrying wait-site constants is only reported.
