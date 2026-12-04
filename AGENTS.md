@@ -90,8 +90,8 @@ Whitefoot's extra merge preconditions:
    and a run whose change touches none passes saying so. The sanitizers
    report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
-   `sanitizers-run-in-their-own-workflow`). Both run whole on `main` every
-   night, and a red nightly run is a red `main`. The owner decided this on
+   `sanitizers-run-in-their-own-workflow`). Both run whole on each push to
+   `main`. The owner decided this on
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
@@ -269,7 +269,7 @@ program execution.
   cases, the cases also with `--par`, under AddressSanitizer with
   UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
   each on the same revisions as the gate where the change touches a path its
-  jobs read (`.github/change-scope.sh`), and whole on `main` every night,
+  jobs read (`.github/change-scope.sh`), and whole on each push to `main`,
   `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
