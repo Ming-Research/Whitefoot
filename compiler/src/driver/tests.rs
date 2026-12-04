@@ -6,6 +6,8 @@ use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod call_result_repairs;
 mod call_spellings;
+mod doc_edit_differential;
+mod doc_edits;
 mod recursive_postconditions;
 mod split_advice;
 mod split_advice_corners;
@@ -1091,6 +1093,13 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
             let (modules, selected) =
                 super::composition_inputs(&graph, &all_inputs, selection.module);
             let facts = *crate::toolchain::facts();
+            // The table matches the sources, so a lookup that reached this
+            // record would reuse it.
+            let current = super::entry_records::read(&graph, &selected);
+            let table = super::entry_records::RecordTable::build(
+                &current, &selected, None, None, false,
+            );
+            let seeded = super::entry_records::Recorded::encode(&table, &cold.encode());
             // Seed all four alternatives before the first ordinary lookup.
             // Omitting any fact from the production key makes that alternative
             // collide and incorrectly reports a cache hit on the first build.
@@ -1123,7 +1132,7 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                 let material = super::entry_module_material(
                     &graph,
                     &selection,
-                    (&modules, &selected),
+                    &modules,
                     OverlapLowering::Off,
                     &foreign,
                 );
@@ -1134,7 +1143,7 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
                     &foreign,
                 );
                 cache
-                    .store_slot(super::ENTRY_MODULES, &slot, &material, &cold.encode())
+                    .store_slot(super::ENTRY_MODULES, &slot, &material, &seeded)
                     .expect("seed an entry module under foreign toolchain forms");
             }
             // The fragment layout plan is empty. If its mode is omitted
@@ -1143,13 +1152,13 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
             let material = super::entry_module_material(
                 &graph,
                 &selection,
-                (&modules, &selected),
+                &modules,
                 OverlapLowering::Off,
                 &facts,
             );
             let slot = super::entry_module_slot(&graph, &selection, OverlapLowering::Off, &facts);
             cache
-                .store_slot(super::ENTRY_MODULES, &slot, &material, &cold.encode())
+                .store_slot(super::ENTRY_MODULES, &slot, &material, &seeded)
                 .expect("seed an entry module under fragment layout selection");
         }
         let cached = super::build_module_entry(
