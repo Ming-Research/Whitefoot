@@ -198,6 +198,21 @@ jobs:
           }
           '''.replace("\n          ", "\n"))
           PY
+          # The port of the change to the pin: the pin predates the page-extent
+          # capture, so the two arms that name it are dropped there.
+          cat > "$W/port.py" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "compiler/src/semantic"
+          if "PageExtent(" not in (root / "places.rs").read_text():
+              receipts = root / "check/receipts.rs"
+              text = receipts.read_text()
+              to_receipt = "            CaptureId::PageExtent(index) => ReceiptCapture::PageExtent(occurrence(index)?),\n"
+              to_unit = "            ReceiptCapture::PageExtent(path) => CaptureId::PageExtent(occurrence(path)?),\n"
+              assert text.count(to_receipt) == 1 and text.count(to_unit) == 1, receipts
+              receipts.write_text(text.replace(to_receipt, "").replace(
+                  to_unit, "            ReceiptCapture::PageExtent(_) => return None,\n"))
+              print("ported: the tree has no page-extent capture")
+          PY
           # One line per counted log: key-less analyses and their first
           # unspelled word, hits, misses, and phase B seconds.
           cat > "$W/summary.py" <<'PY'
@@ -288,6 +303,7 @@ jobs:
             git worktree add -f --detach "$W/src-$arm" "$rev"
             if [ -n "$patch" ]; then
               git -C "$W/src-$arm" apply -3 "$patch"
+              python3 -I "$W/port.py" "$W/src-$arm" | tee -a "$W/revisions.txt"
               git -C "$W/src-$arm" diff HEAD --stat | tail -1 | tee -a "$W/revisions.txt"
             fi
             python3 -I "$W/wfrpatch.py" "$W/src-$arm"
