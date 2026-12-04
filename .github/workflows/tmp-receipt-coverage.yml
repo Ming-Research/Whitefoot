@@ -99,24 +99,40 @@ jobs:
           once(receipts,
                '                        self.text.push_str(&item(*first)?);\n',
                '                        self.text.push_str(&{ let spelled = item(*first); if spelled.is_none() { wfr_note("unspelled-item", "NodePath"); } spelled }?);\n')
-          once(receipts,
-               '        let key = self.proof_receipt_key(\n'
-               '            functions,\n'
-               '            index,\n'
-               '            callees,\n'
-               '            published,\n'
-               '            const_parameter_types,\n'
-               '            items,\n'
-               '        )?;\n',
-               '        let key = match self.proof_receipt_key(functions, index, callees, published, const_parameter_types, items) {\n'
-               '            Some(key) => key,\n'
-               '            None => {\n'
-               '                wfr_note("keyless", &functions.get(index)?.function.symbol);\n'
-               '                return None;\n'
-               '            }\n'
-               '        };\n'
-               '        let wfr_symbol = functions.get(index).map(|checked| checked.function.symbol.clone()).unwrap_or_default();\n'
-               '        let wfr_hash = wfr_key(&wfr_symbol, &key);\n')
+          # The key's call: before this work it returns at `?`; after it, it
+          # counts the key-less analysis first.
+          key_call = ('        let key = self.proof_receipt_key(\n'
+                      '            functions,\n'
+                      '            index,\n'
+                      '            callees,\n'
+                      '            published,\n'
+                      '            const_parameter_types,\n'
+                      '            items,\n'
+                      '        )?;\n')
+          key_else = ('        let Some(key) = self.proof_receipt_key(\n'
+                      '            functions,\n'
+                      '            index,\n'
+                      '            callees,\n'
+                      '            published,\n'
+                      '            const_parameter_types,\n'
+                      '            items,\n'
+                      '        ) else {\n'
+                      '            store.missed(false);\n'
+                      '            return None;\n'
+                      '        };\n')
+          key_noted = ('        let Some(key) = self.proof_receipt_key(functions, index, callees, published, const_parameter_types, items) else {\n'
+                       '            wfr_note("keyless", &functions.get(index)?.function.symbol);\n'
+                       '            MISSED_KEYLESS\n'
+                       '            return None;\n'
+                       '        };\n'
+                       '        let wfr_symbol = functions.get(index).map(|checked| checked.function.symbol.clone()).unwrap_or_default();\n'
+                       '        let wfr_hash = wfr_key(&wfr_symbol, &key);\n')
+          text = receipts.read_text()
+          if text.count(key_call) == 1:
+              receipts.write_text(text.replace(key_call, key_noted.replace('            MISSED_KEYLESS\n', '')))
+          else:
+              assert text.count(key_else) == 1, (receipts, key_else)
+              receipts.write_text(text.replace(key_else, key_noted.replace('MISSED_KEYLESS', 'store.missed(false);')))
           once(receipts,
                '        if recorded.is_some() {\n',
                '        wfr_note(if recorded.is_some() { "hit" } else { "miss" }, &format!("{wfr_symbol} {wfr_hash}"));\n'
@@ -303,10 +319,13 @@ jobs:
 
       - name: Main's compiler on Firn
         run: |
-          set -uo pipefail
+          # A refusal is a result here, not a failure of the step.
+          set +e
           (cd "$W/firn" && "$W/whitefootc-main-base" --graph firn/modules.wfg --entry firn \
             --cache "$W/cache-main-on-firn" -o "$W/out/main-on-firn") > "$W/logs/main-on-firn.log" 2>&1
-          echo "main-on-firn status=$? $(tail -c 300 "$W/logs/main-on-firn.log" | tr '\n\r%' '   ')" | tee "$W/main-on-firn.txt"
+          status=$?
+          set -e
+          echo "main-on-firn status=$status $(tail -c 300 "$W/logs/main-on-firn.log" | tr '\n\r%' '   ')" | tee "$W/main-on-firn.txt"
 
       - name: Rebuilds after the one-line change
         run: |
