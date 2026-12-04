@@ -262,12 +262,41 @@ pub(super) struct Recorded {
 }
 
 impl Recorded {
-    /// The payload that records `module` as built from the records of `table`.
-    pub(super) fn encode(table: &RecordTable, module: &[u8]) -> Vec<u8> {
+    /// The bytes of a payload that come before the module: the table's length
+    /// and the table.
+    fn head(table: &RecordTable) -> Vec<u8> {
         let table = table.encode();
-        let mut payload = Vec::with_capacity(8 + table.len() + module.len());
-        payload.extend_from_slice(&(table.len() as u64).to_le_bytes());
-        payload.extend_from_slice(&table);
+        let mut head = Vec::with_capacity(8 + table.len());
+        head.extend_from_slice(&(table.len() as u64).to_le_bytes());
+        head.extend_from_slice(&table);
+        head
+    }
+
+    /// Publishes `module`, the module's encoding, in `slot` of the cache as
+    /// built from the records of `table`. The module is written from where it
+    /// lies, since it is the largest part of the record.
+    ///
+    /// # Errors
+    /// Returns the I/O error that prevented the publication.
+    pub(super) fn store(
+        cache: &BuildCache,
+        slot: &[u8],
+        material: &[u8],
+        table: &RecordTable,
+        module: &[u8],
+    ) -> std::io::Result<()> {
+        cache.store_slot_parts(
+            super::ENTRY_MODULES,
+            slot,
+            material,
+            &[&Self::head(table), module],
+        )
+    }
+
+    /// The payload that records `module` as built from the records of `table`.
+    #[cfg(test)]
+    pub(super) fn encode(table: &RecordTable, module: &[u8]) -> Vec<u8> {
+        let mut payload = Self::head(table);
         payload.extend_from_slice(module);
         payload
     }

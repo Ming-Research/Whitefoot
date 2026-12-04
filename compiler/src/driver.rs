@@ -2912,11 +2912,12 @@ pub fn build_module_entry_for_emission(
                         Some(cache),
                         false,
                     );
-                    let _ = cache.store_slot(
-                        ENTRY_MODULES,
+                    let _ = entry_records::Recorded::store(
+                        cache,
                         &slot,
                         &material,
-                        &entry_records::Recorded::encode(&table, recorded.module_bytes()),
+                        &table,
+                        recorded.module_bytes(),
                     );
                     return Ok((module, Vec::new(), true));
                 }
@@ -2944,11 +2945,12 @@ pub fn build_module_entry_for_emission(
             reported.commented,
         );
         // A failed publication costs only a later rebuild.
-        let _ = cache.store_slot(
-            ENTRY_MODULES,
+        let _ = entry_records::Recorded::store(
+            cache,
             &slot,
             &material,
-            &entry_records::Recorded::encode(&table, &reported.module.encode()),
+            &table,
+            &reported.module.encode(),
         );
     }
     Ok((reported.module, reported.ledger, false))
