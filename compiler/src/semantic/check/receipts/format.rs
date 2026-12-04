@@ -392,7 +392,8 @@ impl<'a> ReceiptReader<'a> {
     }
 
     fn path(&mut self) -> Option<ReceiptNodePath> {
-        let item = self.items.get(usize::try_from(self.u32()?).ok()?)?.clone();
+        let index = usize::try_from(self.u32()?).ok()?;
+        let item = self.items.get(index)?.clone();
         let mut components = Vec::new();
         for _ in 0..self.u32()? {
             components.push(self.u32()?);
