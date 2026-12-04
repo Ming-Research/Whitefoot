@@ -5,10 +5,14 @@
 # README names the question and the criteria that were fixed before it ran.
 #
 #   measure.sh BASE_COMPILER NEW_COMPILER SCRATCH_DIRECTORY REPOSITORY_ROOT \
-#              FIRN_CHECKOUT HALO_CHECKOUT SNOWGHOST_CHECKOUT
+#              FIRN_CHECKOUT HALO_CHECKOUT SNOWGHOST_CHECKOUT \
+#              FIRN_PINNED_COMPILER HALO_COMPARE_CHECKOUT SNOWGHOST_OLDER_CHECKOUT
 #
-# The three checkouts are Ming-Research/Firn-wf, Halo-wf and Snowghost-wf with
-# their submodules; a missing one is said and skipped. Linux only (strace).
+# The checkouts are Ming-Research/Firn-wf, Halo-wf and Snowghost-wf with their
+# submodules (the last two also at the commits the README names); a missing one
+# is said and skipped. FIRN_PINNED_COMPILER is the compiler release Firn-wf's
+# own whitefoot.pin names, which does not generate wait-site constants and is
+# used only to repeat the question's scenario. Linux only (strace).
 set -uo pipefail
 
 base=$1
@@ -18,14 +22,28 @@ repository=$4
 firn=${5:-}
 halo=${6:-}
 snowghost=${7:-}
+pinned=${8:-}
+halo_compare=${9:-}
+snowghost_older=${10:-}
 
 mkdir -p "$work"
 say() { echo "$@" | tee -a "$work/summary.txt"; }
 rows="$work/rows.tsv"
 printf 'program\tarm\tround\tphase\tseconds\tcompiled\treused\tmodule_reused\tstatus\n' | tee "$rows"
 
-# Compiler arguments of the build in hand besides its program's own.
+# Compiler arguments of the build in hand besides its program's own, the arms
+# a program is built with (A the merge base, C the change, P the compiler
+# Firn-wf pins) and the compiler that prints the emitted modules.
 EXTRA=()
+ARMS="A C"
+EMIT=$base
+compiler_of() {
+    case $1 in
+        A) echo "$base" ;;
+        C) echo "$new" ;;
+        P) echo "$pinned" ;;
+    esac
+}
 
 # The program under measurement: P is its name, SRC the checkout it is copied
 # from, GRAPH its graph relative to SRC, ENTRY its entry and FLAGS the
@@ -84,10 +102,10 @@ build() {
 rounds() {
     local round order arm compiler cache
     for round in 1 2 3; do
-        if [ $((round % 2)) = 1 ]; then order="A C"; else order="C A"; fi
+        order=$ARMS
+        if [ "$ARMS" = "A C" ] && [ $((round % 2)) = 0 ]; then order="C A"; fi
         for arm in $order; do
-            compiler=$base
-            [ "$arm" = C ] && compiler=$new
+            compiler=$(compiler_of "$arm")
             cache="$work/$P/cache-$arm-$round"
             rm -rf "$cache"
             build "$arm" "$round" fill-abs "$compiler" a abs "$cache/abs" || continue
@@ -108,7 +126,7 @@ rounds() {
 emission() {
     local root="$work/$P" dir
     for dir in a b; do
-        (cd "$root/$dir" && "$base" "${FLAGS[@]}" --graph "$root/$dir/$GRAPH" --entry "$ENTRY" \
+        (cd "$root/$dir" && "$EMIT" "${FLAGS[@]}" --graph "$root/$dir/$GRAPH" --entry "$ENTRY" \
             --emit-llvm -o "$root/emit-$dir.ll") > "$root/emit-$dir.log" 2>&1 \
             || { say "$P: --emit-llvm of $dir failed: $(tail -c 600 "$root/emit-$dir.log" | tr '\n' ' ')"; return; }
     done
@@ -170,7 +188,7 @@ bytes() {
 # median, range and counts of the seconds of one (program, arm, phase).
 summary() {
     local arm phase
-    for arm in A C; do
+    for arm in $ARMS; do
         for phase in fill-abs fill-rel edit-abs edit-rel frag-cold; do
             say "$(awk -F'\t' -v p="$P" -v a="$arm" -v ph="$phase" '
                 $1 == p && $2 == a && $4 == ph && $9 == 0 { s[++n] = $5; c = c " " $6 }
@@ -188,7 +206,7 @@ measure() {
     setup || return
     rounds
     emission
-    bytes
+    [ "$ARMS" = "A C" ] && bytes
     summary
 }
 
@@ -200,6 +218,22 @@ else
 fi
 program_apps
 measure
+
+# The scenario of the question with the compiler release Firn-wf pins. That
+# release does not generate wait-site constants, so its count of them is not a
+# count of the program's wait sites.
+if [ -n "$firn" ] && [ -d "$firn" ] && [ -n "$pinned" ] && [ -x "$pinned" ]; then
+    program_firn
+    P=firn-wf-pinned
+    ARMS=P
+    EMIT=$pinned
+    say "firn-wf pinned compiler: $(sed -n 's/^release = //p' "$firn/whitefoot.pin")"
+    measure
+    ARMS="A C"
+    EMIT=$base
+else
+    say "no pinned compiler for Firn-wf: the scenario of the question is not repeated"
+fi
 
 # Wait-site constants of the other downstream programs, from the merge-base
 # compiler's emitted module (the change leaves them as they are).
@@ -220,4 +254,7 @@ count_waits() {
 }
 count_waits halo-vm-suite "$halo" tests/halo-vm/modules.wfg suite
 count_waits halo-bench "$halo" tests/halo-bench/modules.wfg bench
+count_waits halo-compare-commit-vm-suite "$halo_compare" tests/halo-vm/modules.wfg suite
+count_waits halo-compare-commit-bench "$halo_compare" tests/halo-bench/modules.wfg bench
 count_waits snowghost-layout-oracle "$snowghost" renderer/modules.wfg layout_oracle
+count_waits snowghost-older-layout-oracle "$snowghost_older" renderer/modules.wfg layout_oracle

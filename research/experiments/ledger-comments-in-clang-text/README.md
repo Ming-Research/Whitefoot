@@ -78,6 +78,31 @@ the full check (a checked-in workflow may not read `research/`).
    unchanged program speed is withdrawn until it is measured.
 4. The count of path-carrying wait-site constants is only reported.
 
+## Added after the first run
+
+The first run (workflow run 47295970368, `apps/firn`) showed two things the
+criteria above did not foresee, and the measurement was extended before the
+final run; the criteria above are unchanged and are judged as written.
+
+- Both compilers refuse Firn-wf's tip (`InvalidAliasTarget` for
+  `std::collections::ordered_map::OrderedNode`), so the downstream scenario
+  cannot be run with the merge-base compiler or the change. Firn-wf pins an
+  older compiler release in its `whitefoot.pin`; the question's scenario is
+  therefore repeated once with that release alone (arm P, no change to compare
+  against) to check the question's own numbers (79.71 s, 50.51 s, 328 lock
+  lines, 29.2 s). That release predates the generation of wait-site constants
+  (`backend/emitter/wait_sites.rs`, added by `cfbe76a07`, which is in none of
+  the three pinned releases), so any count of them it gives is 0 by
+  construction and is not a count of Firn-wf's wait sites.
+- apps/firn has path-bearing wait-site constants, which keep the second
+  directory's program text different. They are therefore counted with the
+  merge-base compiler, the compiler that generates them, for Halo-wf at
+  the commit `compiler-compare.yml` builds and at its tip, and for Snowghost-wf
+  at its tip and at the older commit `3ec4bb491`; a program whose commit the
+  compiler refuses is reported with the error. The phase `frag-cold` times the
+  cold `--fragments function` build, since the change renders the host text
+  for fragmented builds too.
+
 ## Results
 
 Not run yet. The run, its commit and its numbers are written here when it has

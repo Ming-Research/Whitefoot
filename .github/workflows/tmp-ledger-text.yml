@@ -54,6 +54,41 @@ jobs:
               rm -rf "$dir"
             fi
           done
+          # Halo-wf at the commit compiler-compare.yml builds, and Snowghost-wf
+          # at the older commit research/investigations/edit-parallelism names.
+          dir="$RUNNER_TEMP/Halo-wf-compare"
+          if git init -q "$dir" \
+            && git -C "$dir" fetch -q --depth 1 https://github.com/Ming-Research/Halo-wf df3eb9ec00f4d7db992e82b6d8ab35f8a643a317 \
+            && git -C "$dir" checkout -q FETCH_HEAD \
+            && git -C "$dir" submodule update -q --init --recursive --depth 1; then
+            echo "Halo-wf-compare $(git -C "$dir" rev-parse HEAD)" >> "$RUNNER_TEMP/pins.txt"
+          else
+            echo "::warning title=Halo-wf-compare::the fetch failed"
+            rm -rf "$dir"
+          fi
+          dir="$RUNNER_TEMP/Snowghost-wf-older"
+          if git clone -q --no-checkout https://github.com/Ming-Research/Snowghost-wf "$dir" \
+            && git -C "$dir" checkout -q 3ec4bb491 \
+            && git -C "$dir" submodule update -q --init --recursive --depth 1; then
+            echo "Snowghost-wf-older $(git -C "$dir" rev-parse HEAD)" >> "$RUNNER_TEMP/pins.txt"
+          else
+            echo "::warning title=Snowghost-wf-older::the fetch failed"
+            rm -rf "$dir"
+          fi
+          # The compiler release Firn-wf's own whitefoot.pin names.
+          : > "$RUNNER_TEMP/pinned-path"
+          tag=$(sed -n 's/^release = //p' "$RUNNER_TEMP/Firn-wf/whitefoot.pin" 2>/dev/null || true)
+          if [ -n "$tag" ]; then
+            mkdir -p "$RUNNER_TEMP/pinned"
+            if curl -fsSL -o "$RUNNER_TEMP/pinned.tar.gz" \
+              "https://github.com/Ming-Research/Whitefoot/releases/download/$tag/whitefootc-linux-x86_64.tar.gz" \
+              && tar -xzf "$RUNNER_TEMP/pinned.tar.gz" -C "$RUNNER_TEMP/pinned"; then
+              find "$RUNNER_TEMP/pinned" -name whitefootc -type f | head -1 > "$RUNNER_TEMP/pinned-path"
+              echo "pinned-compiler $tag $(cat "$RUNNER_TEMP/pinned-path")" >> "$RUNNER_TEMP/pins.txt"
+            else
+              echo "::warning title=pinned compiler::the release $tag could not be fetched"
+            fi
+          fi
           cat "$RUNNER_TEMP/pins.txt"
       - name: Wait for the host toolchain
         run: sh .github/host-toolchain.sh wait
@@ -63,7 +98,8 @@ jobs:
             bash .github/tmp-ledger-text.sh \
             "$RUNNER_TEMP/whitefootc-base" "$RUNNER_TEMP/whitefootc-new" \
             "$RUNNER_TEMP/measure" "$PWD" \
-            "$RUNNER_TEMP/Firn-wf" "$RUNNER_TEMP/Halo-wf" "$RUNNER_TEMP/Snowghost-wf"
+            "$RUNNER_TEMP/Firn-wf" "$RUNNER_TEMP/Halo-wf" "$RUNNER_TEMP/Snowghost-wf" \
+            "$(cat "$RUNNER_TEMP/pinned-path")" "$RUNNER_TEMP/Halo-wf-compare" "$RUNNER_TEMP/Snowghost-wf-older"
       - name: Publish the numbers
         if: always()
         run: |
