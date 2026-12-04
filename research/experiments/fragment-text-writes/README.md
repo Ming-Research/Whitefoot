@@ -82,9 +82,9 @@ fragment texts.
 
 The base compiler writes the whole fragment text (19.1 MB) again on the edit
 as on the cold build; the change writes one fragment's text (18,250 bytes).
-The base unsplit build writes 3.8 MB of module text on its edit although the
-module's object is rebuilt, and writes it on a warm build too, which is the same
-fault as the fragmented build's.
+B's edit writes the whole module text (3.8 MB) because its one object is
+recompiled; B's text write on a warm build is the fault the cache-slot test
+checks for, which this measurement does not run.
 
 ### First run: seconds
 
