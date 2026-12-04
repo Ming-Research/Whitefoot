@@ -15,11 +15,14 @@
 //! A record that holds a whole program's output, or one object of it, is
 //! addressed by its slot instead: the identity of the program, of the
 //! compiler and of the build options, without the source content. A new
-//! record for a slot is published over the old one, whose key material no
-//! longer matches any read. The cache therefore holds one such record for
-//! each program, option set, toolchain and fragment name that has been built,
-//! and never one for each edit; a program whose structure or options change
-//! leaves the slots of the old ones behind. No record is ever deleted.
+//! record for a slot is published over the old one. An object's key material
+//! holds what it was built from, which no longer matches any read of the old
+//! record; a program's output holds the table of the source records it was
+//! built from, which a read compares with its own records. The cache
+//! therefore holds one such record for each program, option set, toolchain and
+//! fragment name that has been built, and never one for each edit; a program
+//! whose structure or options change leaves the slots of the old ones behind.
+//! No record is ever deleted.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -138,12 +141,13 @@ impl BuildCache {
     pub fn store(&self, family: &str, material: &[u8], payload: &[u8]) -> std::io::Result<()> {
         let scoped = self.scoped(material);
         let path = self.record_path(family, &scoped);
-        self.publish(family, &path, &scoped, payload)
+        self.publish(family, &path, &scoped, &[payload])
     }
 
     /// The payload of the record held in `slot` of `family` when its key
     /// material is exactly `material`. A slot holding a record for other
-    /// material, such as the program's previous sources, is a miss.
+    /// material, such as an object built from the program's previous sources,
+    /// is a miss.
     #[must_use]
     pub fn load_slot(&self, family: &str, slot: &[u8], material: &[u8]) -> Option<Vec<u8>> {
         let scoped = self.scoped(material);
@@ -165,8 +169,26 @@ impl BuildCache {
         material: &[u8],
         payload: &[u8],
     ) -> std::io::Result<()> {
+        self.store_slot_parts(family, slot, material, &[payload])
+    }
+
+    /// Publishes the record for `material` in `slot` of `family` whose payload
+    /// is `parts` one after the other, without first joining them into a
+    /// buffer of their own.
+    ///
+    /// # Errors
+    ///
+    /// Returns the I/O error that prevented the publication; no partial
+    /// record is left under the slot's name.
+    pub fn store_slot_parts(
+        &self,
+        family: &str,
+        slot: &[u8],
+        material: &[u8],
+        parts: &[&[u8]],
+    ) -> std::io::Result<()> {
         let scoped = self.scoped(material);
-        self.publish(family, &self.slot_path(family, slot), &scoped, payload)
+        self.publish(family, &self.slot_path(family, slot), &scoped, parts)
     }
 
     /// Writes a record to a temporary file and renames it over `path`.
@@ -175,7 +197,7 @@ impl BuildCache {
         family: &str,
         path: &Path,
         scoped: &[u8],
-        payload: &[u8],
+        payload: &[&[u8]],
     ) -> std::io::Result<()> {
         let directory = self.root.join(family);
         std::fs::create_dir_all(&directory)?;
@@ -280,13 +302,16 @@ fn hex(bytes: &[u8]) -> String {
     text
 }
 
-fn encode(material: &[u8], payload: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(MAGIC.len() + 16 + material.len() + payload.len() + 32);
+fn encode(material: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    let length = parts.iter().map(|part| part.len()).sum::<usize>();
+    let mut bytes = Vec::with_capacity(MAGIC.len() + 16 + material.len() + length + 32);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&(material.len() as u64).to_le_bytes());
     bytes.extend_from_slice(material);
-    bytes.extend_from_slice(&(payload.len() as u64).to_le_bytes());
-    bytes.extend_from_slice(payload);
+    bytes.extend_from_slice(&(length as u64).to_le_bytes());
+    for part in parts {
+        bytes.extend_from_slice(part);
+    }
     let checksum = digest(&bytes);
     bytes.extend_from_slice(&checksum);
     bytes
@@ -459,6 +484,39 @@ mod tests {
         assert_eq!(
             cache.load_slot("family", b"program", b"sources 2").as_deref(),
             Some(&b"second"[..])
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A record published from parts reads back as the one payload their
+    /// bytes make, empty parts and a slot's replaced record included, and
+    /// bytes that join to the same payload are the same record.
+    #[test]
+    fn a_record_published_from_parts_reads_back_as_their_bytes_joined() {
+        let root = directory("slot-parts");
+        let cache = BuildCache::open(&root, [8; 32]).expect("open");
+        cache
+            .store_slot_parts("family", b"program", b"material", &[b"head ", b"", b"body"])
+            .expect("store");
+        assert_eq!(
+            cache.load_slot("family", b"program", b"material").as_deref(),
+            Some(&b"head body"[..])
+        );
+        let first = std::fs::read(records(&root, "family").remove(0)).expect("read");
+        cache
+            .store_slot("family", b"program", b"material", b"head body")
+            .expect("store");
+        assert_eq!(
+            std::fs::read(records(&root, "family").remove(0)).expect("read"),
+            first,
+            "one payload, however it was split"
+        );
+        cache
+            .store_slot_parts("family", b"program", b"material", &[])
+            .expect("store");
+        assert_eq!(
+            cache.load_slot("family", b"program", b"material").as_deref(),
+            Some(&b""[..])
         );
         let _ = std::fs::remove_dir_all(&root);
     }

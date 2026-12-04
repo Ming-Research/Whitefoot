@@ -176,7 +176,7 @@ The gate and the I/O host checks run for a push to main, a push to a branch with
 
 ### decision io-hosts-and-sanitizers-check-what-a-change-touches
 The I/O host checks and the sanitizers check a revision on main whole and any other revision only where its change from main touches a path their jobs read.
-- replaced: Running both again each night, whole on main's head, was on main; the owner removed it, because what runs each night beside the work is to be kept small, and each push to main already checks main whole.
+- replaced: Running both again each night, whole on main's head, was on main; the owner changed it, because what runs each night beside the work is to be kept small, and each push to main already checks main whole.
 - replaced: Checking every revision the gate checks, whatever its change touched, was on main; the owner changed it, because in 38 merge checks the sanitizers never failed, each check spent 6 to 7 minutes on each of the two workflows, and two of three merges changed no compiler code.
 
 ### decision pull-request-openings-run-in-their-own-group
