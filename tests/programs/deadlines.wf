@@ -9,15 +9,12 @@ alias ReadStop = std::io::ReadStop;
 alias SocketAddress = std::net::SocketAddress;
 alias TcpConnection = std::net::TcpConnection;
 alias TcpListener = std::net::TcpListener;
-alias arg_get = std::text::arg_get;
-alias args_count = std::text::args_count;
 alias close_directory = std::fs::close_directory;
 alias close_directory_write = std::fs::close_directory_write;
 alias close_listener = std::net::close_listener;
 alias close_receive = std::net::close_receive;
 alias close_send = std::net::close_send;
 alias exit_status = std::process::exit_status;
-alias host_copy_utf8 = std::text::host_copy_utf8;
 alias instant_after = std::time::instant_after;
 alias instant_reached = std::time::instant_reached;
 alias now = std::time::now;
@@ -136,49 +133,6 @@ fn read_stop_deadline(stop: &ReadStop) -> result: Bool reads(stop) {
       return passed;
     }
   }
-}
-
-fn byte_at(store: &[u8], index: u64) -> result: u8 reads(store) {
-  doc "Reads one stored byte, delivering zero for a position the range reference does not hold.";
-  let room = store^.len;
-  let inside = index < room;
-  if inside {
-    let value = store^[index];
-    return value;
-  }
-  return 0_u8;
-}
-
-fn parse_port(digits: &[u8], length: u64) -> result: u16 reads(digits) {
-  doc "Reads one decimal port out of the argument bytes the invocation supplied; a byte that is not a digit ends the number.";
-  let port = 0_u16;
-  let ended = 0_u8;
-  let index = 0_u64;
-  loop @scan {
-    let more = index < length;
-    if more {
-    } else {
-      break @scan;
-    }
-    let byte = byte_at(store: digits, index: index);
-    let low = byte >= 48_u8;
-    let high = byte <= 57_u8;
-    let digit = band(low, high);
-    if digit {
-      let value = byte -wrap 48_u8;
-      let widened = cvt::<u8, u16>(value);
-      let scaled = port *wrap 10_u16;
-      set port = scaled +wrap widened;
-    } else {
-      set ended = 1_u8;
-    }
-    if ended == 0_u8 {
-      set index = index +wrap 1_u64;
-    } else {
-      break @scan;
-    }
-  }
-  return port;
 }
 
 fn nap(until: Instant) -> result: unit pure waits {
@@ -352,45 +306,25 @@ fn exercise(factory: &HandleFactory, listener: &TcpListener, address: &SocketAdd
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Listens on the loopback port the first argument names and shows that a passed deadline ends an accept and a receive with nothing transferred, while the connection keeps every byte sent afterwards [PRE-2].";
-  let Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  doc "Listens on a loopback port the host chooses, reads it with listener_address, and shows that a passed deadline ends an accept and a receive with nothing transferred, while the connection keeps every byte sent afterwards [PRE-2].";
+  let Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   close_directory_write(factory: &handles, directory: move cwd_write);
   close_directory(factory: &handles, directory: move cwd);
-  let digits = slots_new::<u8, 16>();
-  for @fill_digits (
-    at in 0_u64..16_u64,
-    invariant grown_digits: digits.len == at
-  ) {
-    place_back(window: &digits, value: 0_u8);
-  }
-  let window = &digits[0_u64..16_u64];
-  let carried = 0_u64;
-  match arg_get(args: &args, position: 1_u64) {
-    Ok(value: text) => {
-      match host_copy_utf8(value: &text, destination: window, start: 0_u64, end: 16_u64) {
-        Ok(value: written) => {
-          set carried = written;
-        }
-        Err(error: problem) => {
-          set carried = 0_u64;
-        }
-      }
-    }
-    Err(error: problem) => {
-      set carried = 0_u64;
-    }
-  }
-  if carried == 0_u64 {
-    return exit_status(code: 2_u8);
-  }
-  let port = parse_port(digits: window, length: carried);
-  let address = socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: port);
+  let address = socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: 0_u16);
   match tcp_listen(factory: &handles, address: &address) {
     Ok(value: listener) => {
-      let status = exercise(factory: &handles, listener: &listener, address: &address, clock: &clock);
-      close_listener(factory: &handles, listener: move listener);
-      return exit_status(code: status);
+      match std::net::listener_address(listener: &listener) {
+        Ok(value: bound_address) => {
+          let status = exercise(factory: &handles, listener: &listener, address: &bound_address, clock: &clock);
+          close_listener(factory: &handles, listener: move listener);
+          return exit_status(code: status);
+        }
+        Err(error: address_problem) => {
+          close_listener(factory: &handles, listener: move listener);
+          return exit_status(code: 4_u8);
+        }
+      }
     }
     Err(error: problem) => {
       return exit_status(code: 3_u8);
