@@ -62,6 +62,63 @@ fn main() -> status: std::process::ExitStatus pure {
     );
 }
 
+/// The interface of a one-module program: `pick` is public.
+const PICK_INTERFACE: &[u8] = b"public fn pick(values: &[u64], i: u64) -> picked: u64 reads(values) contract {
+  requires i < values^.len;
+} doc \"Reads one value at a proved index.\";
+";
+
+/// `pick`'s definition, whose subscript the [OP-4] bound proves.
+const PICK_BODY: &[u8] = b"fn pick(values: &[u64], i: u64) -> picked: u64 reads(values) contract {
+  requires i < values^.len;
+} {
+  let picked = values^[i];
+  return picked;
+}
+";
+
+/// [MOD-8] the check of the module that declares a public function holds
+/// both its interface declaration and its definition, two items a key spells
+/// alike; a receipt still names the nodes of the definition, so the
+/// function's analysis is recorded, and an edit elsewhere in the module
+/// leaves it taken from its receipt.
+#[test]
+fn a_public_function_is_recorded_beside_its_interface_declaration() {
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", b"pkg: [];\n"),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let directory = CacheDirectory::new("public-function-receipts");
+    let cache = directory.open();
+    // How many analyses each check ran afresh: with a key, and with none.
+    let analyzed = |records: &[(&str, &[u8])]| {
+        let inputs = super::module_inputs(&graph, records);
+        let before = cache.receipt_misses();
+        crate::check_module_program_with_cache(&graph, &inputs, CompilerLimits::default(), &cache)
+            .unwrap_or_else(|failure| panic!("the module is accepted: {failure}"));
+        let after = cache.receipt_misses();
+        (after.0 - before.0, after.1 - before.1)
+    };
+    assert_eq!(
+        analyzed(&[("module.wfm", PICK_INTERFACE), ("a.wf", PICK_BODY)]),
+        (1, 0),
+        "the cold check analyzes `pick` with a key"
+    );
+    // A new private function changes the module's verdict, so the check
+    // analyzes again, and only the new function afresh.
+    let other: &[u8] = b"fn other() -> result: u64 pure {\n  return 1_u64;\n}\n";
+    assert_eq!(
+        analyzed(&[
+            ("module.wfm", PICK_INTERFACE),
+            ("a.wf", PICK_BODY),
+            ("b.wf", other),
+        ]),
+        (1, 0),
+        "`pick` is taken from the receipt its first check recorded"
+    );
+}
+
 /// Recursive calls over proved-disjoint ranges of one owning-element run:
 /// the pair's [PAR-1] range separation is proved by the flow.
 const SEPARATED_CALLS: &str = r#"enum Frontier {
