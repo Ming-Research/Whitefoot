@@ -53,8 +53,8 @@ and the compiler of the change, both built with `cargo build --release`.
 Two runs of this script on `ubuntu-24.04` runners, each as a temporary
 workflow that has since been removed (checked-in workflows may not read
 `research/`): run 47281038729 on commit 44bcd2595 and the run named in
-"Second run" below. The compiler of the change is 707f8142f's code; the
-merge base 88eb0a18a is compiler A and B. Both compilers are built with
+"Second run" below (47282451511 on commit a54472d94). The compiler of the
+change is 707f8142f's code; the merge base 88eb0a18a is compiler A and B. Both compilers are built with
 `cargo build --release`.
 
 The program is `apps/firn` of this repository, not the downstream Firn test
@@ -109,5 +109,62 @@ All 24 timings are in the run's notices; each is between 2.86 s and 3.01 s.
 2. The change removes it: met. C's edit writes 11.4 MB, less than B's 14.0 MB
    (limit 1.2 x 14.0 = 16.8 MB), and 18,250 bytes to `fragment-N.ll`, 0.1% of
    A's 19,107,905 (limit 2%).
-3. Executables identical by `cmp`: see below.
+3. Executables identical by `cmp`: not decidable in this run. A against A2, and
+   C against C2, two builds of one compiler, differ in 11,676 and 13,539 bytes,
+   as much as A against C (11,711): the builds are not byte-reproducible across
+   processes. Guess (not tested in this run): the process id in the staging
+   directory's name, which the runtime objects of a cold build may carry. The
+   second run tests it.
 4. Not slower: met. The median of C, 2.95 s, is below A's, 2.98 s.
+
+### Second run
+
+Run 47282451511 on commit a54472d94 (the script of this directory, with
+builds counted by fragment and an equality phase). It repeats the first run's
+measures and adds the equality phase, in which every build runs as process 1 of
+a PID namespace (`sudo unshare --pid --fork`), so the staging directory has the
+same name in every build.
+
+Bytes of one edit-and-rebuild (`fragments:compiled:reused` is the report's
+count of fragments and of objects compiled and reused over them and the
+runtime):
+
+| Build | Phase | Written to files | to `fragment-N.ll` | Executable | Total | fragments:compiled:reused |
+|---|---|---|---|---|---|---|
+| A | cold | 51,789,615 | 19,107,905 | 821,704 | 52,611,319 | 988:1005:0 |
+| A | edit | 29,717,161 | 19,107,905 | 821,704 | 30,538,865 | 988:1:1004 |
+| B | cold | 29,524,925 | 3,838,027 | 784,864 | 30,309,789 | 1:18:0 |
+| B | edit | 13,219,182 | 3,838,027 | 784,864 | 14,004,046 | 1:1:17 |
+| C | cold | 51,789,637 | 19,107,905 | 821,712 | 52,611,349 | 988:1005:0 |
+| C | edit | 10,627,526 | 18,250 | 821,712 | 11,449,238 | 988:1:1004 |
+| A2 | edit | 29,717,149 | 19,107,905 | 821,512 | 30,538,661 | 988:1:1004 |
+| C2 | edit | 10,627,524 | 18,250 | 821,696 | 11,449,220 | 988:1:1004 |
+
+The edit recompiles one of 988 fragments for the base compiler and for the
+change, and the base compiler writes all 988 texts (19.1 MB), the change one
+(18,250 bytes). The figures agree with the first run's to a few bytes.
+
+Equality with equal process ids: A, A2, C and C2 are byte-identical to each
+other, for the cold build of the original source and for the edit (six
+comparisons, all identical). Without it, in the same run, two builds of one
+compiler differ by 14,549 bytes (A, A2) and 17,021 (C, C2), and A against C by
+10,767. So the raw `cmp` differences come from the build's process id, not from
+the compiler: criterion 3 is met when the id is the same.
+
+Seconds, rounds 2 to 6, ten builds each: A min 2.73, median 2.76, max 2.86,
+range 0.13; C min 2.71, median 2.76, max 2.81, range 0.10. Criterion 4 is met
+(2.76 is not above 2.76 plus the larger of 0.13 and 1 s). Both medians differ
+from the first run's (2.98, 2.95) by runner variance, which the 0.2 s spread
+within a run shows to be of the size of the effect sought; the script's three
+builds of the same source on one compiler took 2.7 to 3.0 s throughout. The
+seconds are those of a program whose rebuild is dominated by the link; they do
+not measure the large Firn test program.
+
+### Summary against the criteria
+
+1. Not met on this program (2.2x, 64%); the relative thresholds of 2 apply.
+2. Met: C's edit is 11.4 MB against B's 14.0 MB, and C's `fragment-N.ll` bytes
+   are 0.1% of A's.
+3. Met with equal process ids; undecidable by a plain `cmp` for the reason
+   above.
+4. Met.
