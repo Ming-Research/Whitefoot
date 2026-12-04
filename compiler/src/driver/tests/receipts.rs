@@ -327,15 +327,10 @@ fn a_one_line_edit_of_firn_reanalyzes_one_function() {
     let unedited = module_program_inputs(&sources, &original);
     let edited = module_program_inputs(&sources, &edited);
     let entry = crate::ModuleEntry::Named("firn");
-    let oracle = crate::compile_module_program(
-        &graph,
-        &unedited,
-        entry,
-        limits,
-        OverlapLowering::On,
-    )
-    .unwrap_or_else(|failure| panic!("firn compiles: {failure}"))
-    .into_string();
+    let oracle =
+        crate::compile_module_program(&graph, &unedited, entry, limits, OverlapLowering::On)
+            .unwrap_or_else(|failure| panic!("firn compiles: {failure}"))
+            .into_string();
     let directory = CacheDirectory::new("firn-receipts");
     let cache = directory.open();
     // One build through the cache: its text, whether it reused the recorded
@@ -396,5 +391,217 @@ fn a_one_line_edit_of_firn_reanalyzes_one_function() {
         (cache.receipt_counts(), misses),
         (counts, (0, 0)),
         "a reused module analyzes nothing"
+    );
+}
+
+/// The module text and permission ledger one single-file compile emits,
+/// through `cache` when one is given.
+fn emitted_program(
+    name: &str,
+    path: &str,
+    source: &str,
+    overlap: OverlapLowering,
+    cache: Option<&driver::BuildCache>,
+) -> (String, Vec<String>) {
+    let inputs = [SourceInput::new(path, source.as_bytes())];
+    let (module, ledger) =
+        driver::compile_for_emission(&inputs, CompilerLimits::default(), overlap, cache, false)
+            .unwrap_or_else(|failure| panic!("{name} compiles: {failure}"));
+    (module.into_string(), ledger)
+}
+
+/// [MOD-8, PAR-1, PAR-2] an analysis and its key do not depend on the
+/// overlap lowering, so receipts a compile without overlap recorded serve a
+/// compile with it: the overlap compile analyzes nothing afresh and emits
+/// the module and permission ledger a compile through no cache emits. The
+/// reference is the cacheless compile: cache state may change which
+/// computation is reused, never what a build concludes (decision
+/// one-safe-rust-crate-with-persistent-results), and permission is a
+/// property of the program, not of a build option (decision
+/// permission-is-apart-from-scheduling).
+#[test]
+fn receipts_recorded_without_overlap_serve_an_overlap_lowering() {
+    for (name, source) in [
+        ("separated-calls", SEPARATED_CALLS),
+        ("affine-index-map", AFFINE_INDEX_MAP),
+        ("range-partition", RANGE_PARTITION),
+    ] {
+        let fresh = emitted_program(name, "program.wf", source, OverlapLowering::On, None);
+        let directory = CacheDirectory::new(&format!("receipts-across-overlap-{name}"));
+        let cache = directory.open();
+        emitted_program(
+            name,
+            "program.wf",
+            source,
+            OverlapLowering::Off,
+            Some(&cache),
+        );
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "{name}: the compile without overlap analyzes");
+        assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        let overlapped = emitted_program(
+            name,
+            "program.wf",
+            source,
+            OverlapLowering::On,
+            Some(&cache),
+        );
+        assert_eq!(
+            cache.receipt_misses(),
+            (missed, 0),
+            "{name}: the overlap compile takes every analysis from a receipt"
+        );
+        assert_eq!(
+            overlapped, fresh,
+            "{name}: the overlap compile from receipts"
+        );
+    }
+}
+
+/// A function no other function names, put before every other item.
+const UNRELATED_FIRST: &str =
+    "fn unrelated(value: u64) -> result: u64 pure {\n  return value;\n}\n\n";
+
+/// [MOD-8, PAR-1, PAR-2] a receipt names the nodes its permission evidence
+/// stands at by their item and their path below it, so a compile in which
+/// an unrelated function comes first, from a file of another name, moves
+/// every item ordinal and node index the evidence held, yet takes every old
+/// analysis from its receipt and emits what a compile of the same source
+/// through no cache emits. The references are the cacheless compile, as in
+/// `receipts_recorded_without_overlap_serve_an_overlap_lowering`, and the
+/// decisions verdicts-and-analyses-are-recording-queries (row positions do
+/// not decide reuse) and cache-keys-carry-no-host-path.
+#[test]
+fn receipt_evidence_is_rebound_after_an_earlier_item_is_inserted() {
+    for (name, source) in [
+        ("separated-calls", SEPARATED_CALLS),
+        ("affine-index-map", AFFINE_INDEX_MAP),
+        ("range-partition", RANGE_PARTITION),
+    ] {
+        let moved = format!("{UNRELATED_FIRST}{source}");
+        let path = "elsewhere/moved-program.wf";
+        let fresh = emitted_program(name, path, &moved, OverlapLowering::On, None);
+        assert_ne!(
+            fresh.0,
+            emitted_program(name, path, &moved, OverlapLowering::Off, None).0,
+            "{name}: the moved program's overlap lowering rests on its evidence"
+        );
+        let directory = CacheDirectory::new(&format!("receipts-rebound-{name}"));
+        let cache = directory.open();
+        emitted_program(
+            name,
+            "program.wf",
+            source,
+            OverlapLowering::On,
+            Some(&cache),
+        );
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "{name}: the first compile analyzes");
+        assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        let rebound = emitted_program(name, path, &moved, OverlapLowering::On, Some(&cache));
+        assert_eq!(
+            cache.receipt_misses(),
+            (missed + 1, 0),
+            "{name}: only the inserted function is analyzed afresh"
+        );
+        assert_eq!(rebound, fresh, "{name}: the compile from rebound receipts");
+    }
+}
+
+/// A library module whose public function fills its array in a counted
+/// loop, which [PAR-2] may overlap on the [OP-4] bound's affine map.
+const GRID_GRAPH: &[u8] =
+    b"pkg::grid: [];\npkg: [pkg::grid, std::process];\n\nentry app = pkg::main;\n";
+const GRID_INTERFACE: &[u8] = b"public fn fill(cells: &Box<Array<u64>>) -> result: u64 writes(cells) doc \"Numbers every cell.\";\n";
+const GRID_BODY: &[u8] = b"fn fill(cells: &Box<Array<u64>>) -> result: u64 writes(cells) {
+  let count = cells^.inner.len;
+  for (x in 0_u64..count) {
+    set cells^.inner[x] = x;
+  }
+  return count;
+}
+";
+const GRID_ROOT_INTERFACE: &[u8] =
+    b"public fn main() -> status: std::process::ExitStatus pure doc \"Fills a grid.\";\n";
+const GRID_ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  let filled = pkg::grid::fill(cells: &cells);
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// [MOD-8, PAR-2] a library function's permission evidence travels in the
+/// receipt its module's check records beside the function's interface
+/// declaration, and an entry build whose composition takes that analysis
+/// from the receipt, after an edit elsewhere, emits what a build of the same
+/// inputs through no cache emits. The reference is the cacheless build, as
+/// in `receipts_recorded_without_overlap_serve_an_overlap_lowering`.
+#[test]
+fn a_library_functions_permission_evidence_reaches_an_entry_build_from_its_receipt() {
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", GRID_GRAPH),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let extra: &[u8] = b"fn extra() -> result: u64 pure {\n  return 1_u64;\n}\n";
+    let unedited: Vec<(&str, &[u8])> = vec![
+        ("grid/module.wfm", GRID_INTERFACE),
+        ("grid/fill.wf", GRID_BODY),
+        ("module.wfm", GRID_ROOT_INTERFACE),
+        ("main.wf", GRID_ROOT_BODY),
+    ];
+    let mut edited = unedited.clone();
+    edited.push(("extra.wf", extra));
+    let entry = crate::ModuleEntry::Named("app");
+    let uncached = |records: &[(&str, &[u8])], overlap| {
+        crate::compile_module_program(
+            &graph,
+            &super::module_inputs(&graph, records),
+            entry,
+            CompilerLimits::default(),
+            overlap,
+        )
+        .unwrap_or_else(|failure| panic!("the grid compiles: {failure}"))
+        .into_string()
+    };
+    let oracle = uncached(&edited, OverlapLowering::On);
+    assert_ne!(
+        oracle,
+        uncached(&edited, OverlapLowering::Off),
+        "the overlap lowering of `fill`'s loop rests on its evidence"
+    );
+    let directory = CacheDirectory::new("library-permission-evidence");
+    let cache = directory.open();
+    let built = |records: &[(&str, &[u8])]| {
+        driver::build_module_entry(
+            &graph,
+            &super::module_inputs(&graph, records),
+            entry,
+            CompilerLimits::default(),
+            OverlapLowering::On,
+            Some(&cache),
+        )
+        .unwrap_or_else(|failure| panic!("the grid builds: {failure}"))
+        .0
+        .into_string()
+    };
+    built(&unedited);
+    let (missed, keyless) = cache.receipt_misses();
+    assert!(missed > 0, "the first build analyzes");
+    assert_eq!(keyless, 0, "every analysis builds a key");
+    let (reused, _) = cache.receipt_counts();
+    let rebuilt = built(&edited);
+    assert_eq!(
+        cache.receipt_misses(),
+        (missed + 1, 0),
+        "only the new function is analyzed afresh"
+    );
+    assert!(
+        cache.receipt_counts().0 > reused,
+        "the edited build takes `fill`'s analysis from its receipt"
+    );
+    assert!(
+        rebuilt == oracle,
+        "the build from receipts emits what a build through no cache emits"
     );
 }
