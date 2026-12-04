@@ -1,0 +1,25 @@
+old	disposition	new	item	note
+TYPE-1	keep	TYPE-1	S3	
+TYPE-2	keep	TYPE-2	S3	
+TYPE-3	keep	TYPE-3	S3	
+TYPE-4	keep	TYPE-4	S3	
+TYPE-5	keep	TYPE-5	S3	
+TYPE-6	keep	TYPE-6	S3	
+TYPE-7	keep	TYPE-7	S3	
+TYPE-8	keep	TYPE-8	S3	
+TYPE-10	keep	TYPE-10	S3	
+TYPE-9	merge	TYPE-12	S3	placement becomes a column of the type property table
+STOR-1	merge	TYPE-12	S3	storage class becomes a column of the type property table
+MSR-1	merge	TYPE-12	S3	the measures become a column of the type property table
+MSR-6	keep	MSR-6	S3	
+SET-1	keep	SET-1	S3	
+CONST-1	keep	CONST-1	S3	
+CONST-2	keep	CONST-2	S3	
+FN-2	keep	FN-2	S3	generics
+FN-3	keep	FN-3	S3	generics
+FN-4	keep	FN-4	S3	generics
+FN-5	keep	FN-5	S3	
+FN-6	keep	FN-6	S3	
+OP-9	keep	OP-9	S3	the layout ceilings become a column of the type property table
+OP-16	keep	OP-16	S3	its list of types with `==` becomes a column of the type property table
+-	new	TYPE-12	S3	the type property table

@@ -48,3 +48,7 @@ The specification fixes a rejection's rule, place and payload, which rejections 
 - rejected: an agent proposed prescribing each repair's content while leaving its words free; the owner rejected it, because content varies by position and case: the bare-affine repair has six printed forms where the specification has two (data: `research/investigations/repair-wording/DESIGN.md`).
 - rejected: an agent proposed requiring only that a repaired construct is not rejected again by the same rule; the owner rejected it, because that catches one of the seventeen failed literal applications in the probes (data: `research/investigations/repair-wording/DESIGN.md`).
 - rejected: an agent proposed requiring every repair alternative to succeed unconditionally; the owner rejected it, because no proof route for a goal over computed values can promise that, and without those routes only a guard is left, which changes what the program does.
+### decision the-redesign-is-drafted-beside-the-active-specification
+The redesigned specification is drafted in `spec/next/` beside the active one, with no authority until one merge makes it the active specification.
+- rejected: an agent proposed drafting it on a long-lived integration branch; the owner rejected it, because main is tagged first and downstreams pin a release, so main can change in place.
+- rejected: an agent proposed drafting it in a separate repository; the owner rejected it, because main is tagged first and downstreams pin a release, so main can change in place.

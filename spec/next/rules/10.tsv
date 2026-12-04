@@ -1,0 +1,10 @@
+old	disposition	new	item	note
+FN-8	merge	REL-1	S7	contract formation becomes the one relation language
+FN-9	merge	REL-1	S7	the admitted side shapes become the one relation language
+TYPE-11	merge	REL-1	S7	the relation term becomes the one relation language; what an invariant means goes to chapter 11
+INV-1	merge	REL-1	S7	the atom list becomes the one relation language; what an invariant means goes to chapter 11
+RANGE-1	merge	REL-1	S7	a range clause is the bounded forall of the one relation language
+MSR-5	merge	REL-1	S7	
+CALL-4	merge	REL-1	S7	the contract vocabulary becomes the one relation language
+MSR-3	keep	MSR-3	S7	what `entry(...)` means stays; the placement table and the three datum kinds follow from the state
+-	new	REL-1	S7	the relation definition

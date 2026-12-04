@@ -1,0 +1,17 @@
+old	disposition	new	item	note
+OP-1	merge	OP-17	S5	the signatures become rows of the operation table
+OP-2	merge	OP-17	S5	integer domains and values become rows of the operation table
+OP-6	merge	OP-17	S5	conversion domains and values become rows of the operation table
+OP-8	merge	OP-17	S5	edge semantics become rows of the operation table
+ENT-3	merge	OP-17	S5	the fact rows of ENT-3.S7 become rows of the operation table; the difference-closure parts leave the specification as a shortcut, and hold and origin follow from the state (#352 section 6)
+OP-3	keep	OP-3	S5	
+OP-4	keep	OP-4	S5	its list of subscriptable bases becomes a column of the type property table
+OP-5	keep	OP-5	S5	one of the three redundancy rules that chapter 11 judges by the one derivation
+OP-7	keep	OP-7	S5	the parts that restate other rules are dropped (#352 section 6)
+OP-10	keep	OP-10	S5	
+OP-11	keep	OP-11	S5	
+OP-12	keep	OP-12	S5	
+OP-13	keep	OP-13	S5	
+OP-14	keep	OP-14	S5	
+OP-15	keep	OP-15	S5	
+-	new	OP-17	S5	the operation table

@@ -1,0 +1,9 @@
+old	disposition	new	item	note
+PAR-1	keep	PAR-1	S9	
+PAR-2	keep	PAR-2	S9	permission by accesses and by values replaces its list of written forms
+HOST-1	keep	HOST-1	S9	the ordering of host effects; the host module text that cites it moves to appendix B and keeps citing it
+WAIT-3	keep	WAIT-3	S9	
+SHARE-1	keep	SHARE-1	S9	
+SHARE-2	keep	SHARE-2	S9	an atomic statement touches one shared object
+SHARE-3	keep	SHARE-3	S9	
+RANGE-5	renumber	PAR-3	S9	the `apart` certificate

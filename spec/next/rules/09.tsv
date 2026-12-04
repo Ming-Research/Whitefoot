@@ -1,0 +1,13 @@
+old	disposition	new	item	note
+FN-1	keep	FN-1	S6	
+FN-7	keep	FN-7	S6	
+FN-10	keep	FN-10	S6	
+WAIT-1	keep	WAIT-1	S6	
+EFF-1	keep	EFF-1	S6	
+EFF-2	keep	EFF-2	S6	one of the three redundancy rules that chapter 11 judges by the one derivation
+EFF-3	keep	EFF-3	S6	
+EFF-5	keep	EFF-5	S6	
+ERR-1	keep	ERR-1	S6	
+ERR-2	keep	ERR-2	S6	
+ERR-3	keep	ERR-3	S6	
+-	new	HOST-2	S6	the host call model; its four sentences are not HOST-1's ordering fact, which stays in chapter 12

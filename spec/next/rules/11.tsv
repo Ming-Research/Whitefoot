@@ -1,0 +1,10 @@
+old	disposition	new	item	note
+ENT-1	merge	DER-1	S8	the one derivation is the closed, deterministic, terminating system
+ENT-2	merge	STATE-1	S8	the ProofContext becomes the state; its parts (d) (e) (f) (h) to (k) and its identity rules follow from it (#352 section 6)
+ENT-4	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
+CALL-6	keep	CALL-6	S8	
+PRF-1	keep	PRF-1	S8	one of the three redundancy rules
+RANGE-3	renumber	DER-1	S8	the one derivation, renamed from the range derivation
+RANGE-4	renumber	PRF-2	S8	range fact instances in a certificate
+-	new	STATE-1	S8	the state definition
+-	new	DER-2	S8	the structural ceiling N, set after experiment E1
