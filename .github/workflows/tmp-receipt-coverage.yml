@@ -1,0 +1,430 @@
+# Temporary, removed before the full check: measures proof-receipt reuse in
+# Firn's rebuild after a one-line change, as
+# research/investigations/proof-receipt-coverage/README.md describes. It runs
+# on the self-hosted 14900K runner for a push of the work's commits whose head
+# commit's message holds `[measure]`, and reports its numbers as notices.
+#
+# Arms: the compiler Firn pins, and the same with this work's compiler change
+# applied (when the work has one yet), on Firn-wf a4963ed; main's merge base
+# and the work's head on the repository's apps/firn. Every compiler carries a
+# measurement-only patch, never merged, that prints receipt lookups and
+# analysis-inventory seconds when WFR is set and writes key texts when
+# WFR_KEYS names a directory.
+name: tmp-receipt-coverage
+
+on:
+  push:
+    branches: ['wf-try/work-678-26e0fade/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-receipt-coverage
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  PIN: 63b7cbb038207cc072fad3bf9ffcff129181cff1
+  FIRN_COMMIT: a4963ed8c539ebf3c6e346a86bb3347dc2e9c106
+  ROUNDS: "3"
+  # A P core, never CPU 0, as firn-check-time.yml takes.
+  CPU: "2"
+
+jobs:
+  measure:
+    if: contains(github.event.head_commit.message, '[measure]')
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Write the helpers
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/receipts-$GITHUB_RUN_ID"
+          rm -rf "$W"
+          mkdir -p "$W/out" "$W/logs" "$W/keys"
+          echo "W=$W" >> "$GITHUB_ENV"
+          # The processor seconds of one command and every process it waited
+          # for, the compiler's clang and linker included.
+          cat > "$W/timed.py" <<'PY'
+          import os, resource, subprocess, sys, time
+          label, log, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+          start = time.monotonic()
+          with open(log, "ab") as output:
+              result = subprocess.run(command, stdout=output, stderr=output)
+          wall = time.monotonic() - start
+          usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+          cpu = usage.ru_utime + usage.ru_stime
+          print(f"{label} status={result.returncode} cpu={cpu:.2f} wall={wall:.2f}", flush=True)
+          sys.exit(result.returncode)
+          PY
+          # The one-line change: on writes `after` for `before`, off undoes it.
+          cat > "$W/edit.py" <<'PY'
+          import pathlib, sys
+          path, before, after, state = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+          old, new = (before, after) if state == "on" else (after, before)
+          text = path.read_text()
+          if text.count(new) == 1 and text.count(old) == 0:
+              sys.exit(0)
+          assert text.count(old) == 1, (path, old)
+          path.write_text(text.replace(old, new))
+          PY
+          # Measurement only, never merged.
+          cat > "$W/wfrpatch.py" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1]) / "compiler/src/semantic/check"
+          def once(path, old, new):
+              text = path.read_text()
+              assert text.count(old) == 1, (path, old)
+              path.write_text(text.replace(old, new))
+          receipts = root / "receipts.rs"
+          once(receipts,
+               '                    if !stable_by_construction(word) && word.ends_with("Id") {\n'
+               '                        return None;\n',
+               '                    if !stable_by_construction(word) && word.ends_with("Id") {\n'
+               '                        wfr_note("unspelled", word);\n'
+               '                        return None;\n')
+          once(receipts,
+               '                        match spell(kind, value)? {\n',
+               '                        match { let spelled = spell(kind, value); if spelled.is_none() { wfr_note("unspelled-kind", word); } spelled }? {\n')
+          once(receipts,
+               '                        self.text.push_str(&item(*first)?);\n',
+               '                        self.text.push_str(&{ let spelled = item(*first); if spelled.is_none() { wfr_note("unspelled-item", "NodePath"); } spelled }?);\n')
+          once(receipts,
+               '        let key = self.proof_receipt_key(\n'
+               '            functions,\n'
+               '            index,\n'
+               '            callees,\n'
+               '            published,\n'
+               '            const_parameter_types,\n'
+               '            items,\n'
+               '        )?;\n',
+               '        let key = match self.proof_receipt_key(functions, index, callees, published, const_parameter_types, items) {\n'
+               '            Some(key) => key,\n'
+               '            None => {\n'
+               '                wfr_note("keyless", &functions.get(index)?.function.symbol);\n'
+               '                return None;\n'
+               '            }\n'
+               '        };\n'
+               '        let wfr_symbol = functions.get(index).map(|checked| checked.function.symbol.clone()).unwrap_or_default();\n'
+               '        let wfr_hash = wfr_key(&wfr_symbol, &key);\n')
+          once(receipts,
+               '        if recorded.is_some() {\n',
+               '        wfr_note(if recorded.is_some() { "hit" } else { "miss" }, &format!("{wfr_symbol} {wfr_hash}"));\n'
+               '        if recorded.is_some() {\n')
+          receipts.write_text(receipts.read_text() + '''
+          fn wfr_on() -> bool {
+              static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+              *ON.get_or_init(|| std::env::var_os("WFR").is_some())
+          }
+
+          pub(super) fn wfr_note(kind: &str, text: &str) {
+              if wfr_on() {
+                  eprintln!("WFR {kind} {text}");
+              }
+          }
+
+          fn wfr_key(symbol: &str, key: &[u8]) -> String {
+              use std::hash::{Hash, Hasher};
+              let mut hasher = std::collections::hash_map::DefaultHasher::new();
+              key.hash(&mut hasher);
+              let hash = format!("{:016x}", hasher.finish());
+              if let Some(directory) = std::env::var_os("WFR_KEYS") {
+                  let name: String = symbol
+                      .chars()
+                      .take(150)
+                      .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                      .collect();
+                  let _ = std::fs::write(std::path::Path::new(&directory).join(format!("{name}-{hash}.key")), key);
+              }
+              hash
+          }
+          '''.replace("\n          ", "\n"))
+          schedule = root / "schedule.rs"
+          once(schedule,
+               '    pub(super) fn analyze_function_inventory(\n',
+               '    pub(super) fn analyze_function_inventory_measured(\n')
+          schedule.write_text(schedule.read_text() + '''
+          impl Checker<'_, '_> {
+              pub(super) fn analyze_function_inventory(
+                  &mut self,
+                  functions: &mut [CheckedFunctionInventory],
+                  callees: &[EntailmentCallee],
+                  optimistic_batch: bool,
+                  analyzed: Option<&[bool]>,
+                  allow_receipts: bool,
+                  judged: Option<&[bool]>,
+              ) -> Result<PostconditionSchedule, CheckStop> {
+                  let start = std::time::Instant::now();
+                  let count = functions.len();
+                  let result = self.analyze_function_inventory_measured(
+                      functions, callees, optimistic_batch, analyzed, allow_receipts, judged,
+                  );
+                  super::receipts::wfr_note(
+                      "inventory",
+                      &format!(
+                          "allow={allow_receipts} receipts={} functions={count} seconds={:.3}",
+                          self.receipts.is_some(),
+                          start.elapsed().as_secs_f64()
+                      ),
+                  );
+                  result
+              }
+          }
+          '''.replace("\n          ", "\n"))
+          PY
+          # One line per counted log: key-less analyses and their first
+          # unspelled word, hits, misses, and phase B seconds.
+          cat > "$W/summary.py" <<'PY'
+          import collections, sys
+          label, path = sys.argv[1], sys.argv[2]
+          counts = collections.Counter()
+          reasons = collections.Counter()
+          phase = collections.Counter()
+          symbolic = 0.0
+          reason = None
+          for line in open(path, errors="replace"):
+              if not line.startswith("WFR "):
+                  continue
+              parts = line.split()
+              kind = parts[1]
+              if kind.startswith("unspelled"):
+                  reason = reason or f"{kind}:{parts[2] if len(parts) > 2 else '?'}"
+              elif kind == "keyless":
+                  counts["keyless"] += 1
+                  reasons[reason or "other"] += 1
+                  reason = None
+              elif kind in ("hit", "miss"):
+                  counts[kind] += 1
+                  reason = None
+              elif kind == "inventory":
+                  fields = dict(part.split("=", 1) for part in parts[2:])
+                  seconds = float(fields["seconds"])
+                  if fields["allow"] == "true":
+                      phase["receipts" if fields["receipts"] == "true" else "noreceipts"] += seconds
+                  else:
+                      symbolic += seconds
+          print(f"{label} keyless={counts['keyless']} hit={counts['hit']} miss={counts['miss']} "
+                f"phaseB={phase['receipts'] + phase['noreceipts']:.2f} (with-store={phase['receipts']:.2f} "
+                f"no-store={phase['noreceipts']:.2f}) symbolic={symbolic:.2f} "
+                f"reasons={dict(reasons.most_common(6))}")
+          PY
+          # For each analysis that missed in a later build, the first place
+          # its key differs from the closest key the earlier build wrote.
+          cat > "$W/keydiff.py" <<'PY'
+          import os, sys
+          label, log, earlier, later = sys.argv[1:5]
+          def name(symbol):
+              return "".join(c if c.isascii() and c.isalnum() else "_" for c in symbol[:150])
+          misses = []
+          for line in open(log, errors="replace"):
+              parts = line.split()
+              if len(parts) == 4 and parts[0] == "WFR" and parts[1] == "miss":
+                  misses.append((parts[2], parts[3]))
+          print(f"{label} misses={len(misses)}: {' '.join(symbol for symbol, _ in misses[:20])}")
+          before = os.listdir(earlier)
+          for symbol, digest in misses[:6]:
+              prefix = name(symbol) + "-"
+              new = open(os.path.join(later, f"{name(symbol)}-{digest}.key"), "rb").read()
+              best = None
+              for candidate in before:
+                  if not candidate.startswith(prefix):
+                      continue
+                  old = open(os.path.join(earlier, candidate), "rb").read()
+                  common = 0
+                  while common < min(len(old), len(new)) and old[common] == new[common]:
+                      common += 1
+                  if best is None or common > best[0]:
+                      best = (common, old)
+              if best is None:
+                  print(f"  {symbol}: no earlier key")
+                  continue
+              common, old = best
+              start = max(0, common - 160)
+              print(f"  {symbol}: differs at byte {common} of {len(old)}/{len(new)}")
+              print(f"    earlier: {old[start:common + 160]!r}")
+              print(f"    later:   {new[start:common + 160]!r}")
+          PY
+
+      - name: Build the compilers
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          git fetch -q origin main
+          base=$(git merge-base origin/main HEAD)
+          head=$(git rev-parse HEAD)
+          echo "main-base=$base head=$head pin=$PIN firn=$FIRN_COMMIT host=$(uname -n)$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)" | tee "$W/revisions.txt"
+          # The work's compiler change, without its tests, applied to the pin too.
+          git diff "$base" "$head" -- compiler/src ':(exclude)compiler/src/**/tests/**' ':(exclude)compiler/src/**/tests.rs' > "$W/change.patch"
+          build() {
+            local arm=$1 rev=$2 patch=${3:-}
+            git worktree add -f --detach "$W/src-$arm" "$rev"
+            if [ -n "$patch" ]; then
+              git -C "$W/src-$arm" apply -3 "$patch"
+              git -C "$W/src-$arm" diff HEAD --stat | tail -1 | tee -a "$W/revisions.txt"
+            fi
+            python3 -I "$W/wfrpatch.py" "$W/src-$arm"
+            if ! perl .github/run-check.pl "tmp-receipts/build-$arm" cargo build --manifest-path "$W/src-$arm/compiler/Cargo.toml" --locked --profile gate --bin whitefootc --target-dir "$W/target-$arm" > "$W/logs/build-$arm.log" 2>&1; then
+              echo "::error title=build $arm::$(grep -A6 -m3 '^error' "$W/logs/build-$arm.log" | head -c 3000 | tr '\n\r%' '|  ')"
+              exit 1
+            fi
+            cp "$W/target-$arm/gate/whitefootc" "$W/whitefootc-$arm"
+          }
+          build pin-base "$PIN"
+          build main-base "$base"
+          if [ -s "$W/change.patch" ]; then
+            build pin-head "$PIN" "$W/change.patch"
+            build main-head "$head"
+            echo "ARMS=base head" >> "$GITHUB_ENV"
+          else
+            echo "no compiler change yet: base arms only" | tee -a "$W/revisions.txt"
+            echo "ARMS=base" >> "$GITHUB_ENV"
+          fi
+          sha256sum "$W"/whitefootc-* | sed "s|$W/||" | tee -a "$W/revisions.txt"
+          git worktree add -f --detach "$W/apps" "$base"
+
+      - name: Fetch Firn
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/Ming-Research/Firn-wf "$W/firn"
+          git -C "$W/firn" checkout -q "$FIRN_COMMIT"
+          git -C "$W/firn" submodule update -q --init deps/halo-wf
+
+      - name: Main's compiler on Firn
+        run: |
+          set -uo pipefail
+          (cd "$W/firn" && "$W/whitefootc-main-base" --graph firn/modules.wfg --entry firn \
+            --cache "$W/cache-main-on-firn" -o "$W/out/main-on-firn") > "$W/logs/main-on-firn.log" 2>&1
+          echo "main-on-firn status=$? $(tail -c 300 "$W/logs/main-on-firn.log" | tr '\n\r%' '   ')" | tee "$W/main-on-firn.txt"
+
+      - name: Rebuilds after the one-line change
+        run: |
+          set -euo pipefail
+          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          unset WHITEFOOT_TIME_BUDGET_RECORD
+          # pair <name> <root> <graph> <file> <before> <after>, for each mode.
+          pair() {
+            local name=$1 root=$2 graph=$3 file=$4 before=$5 after=$6
+            edit() { python3 -I "$W/edit.py" "$root/$file" "$before" "$after" "$1"; }
+            for mode in par seq; do
+              local flags=()
+              [ "$mode" = par ] && flags=(--par --par-call-grain off)
+              local tag="$name-$mode"
+              build() {
+                local label=$1 bin=$2 cache=$3 out=$4
+                (cd "$root" && taskset -c "$CPU" python3 -I "$W/timed.py" "$label" "$W/logs/$label.log" \
+                  "$bin" "${flags[@]}" --graph "$graph" --entry firn --cache "$cache" -o "$out") \
+                  | tee -a "$W/times.txt"
+              }
+              edit off
+              for arm in $ARMS; do
+                build "$tag-cold-$arm" "$W/whitefootc-$name-$arm" "$W/cache-$tag-$arm" "$W/out/$tag-cold-$arm" || {
+                  echo "::error title=cold::$tag $arm did not build: $(tail -c 800 "$W/logs/$tag-cold-$arm.log" | tr '\n\r%' '   ')"
+                  exit 1
+                }
+              done
+              for round in $(seq 1 "$ROUNDS"); do
+                order="$ARMS"
+                [ $((round % 2)) -eq 0 ] && order=$(echo "$ARMS" | awk '{for (i = NF; i > 0; i--) printf "%s ", $i}')
+                for arm in $order; do
+                  rm -rf "$W/c-$tag-$arm"
+                  cp -a "$W/cache-$tag-$arm" "$W/c-$tag-$arm"
+                  edit on
+                  build "$tag-round$round-$arm" "$W/whitefootc-$name-$arm" "$W/c-$tag-$arm" "$W/out/$tag-round$round-$arm"
+                  edit off
+                done
+              done
+              # The counted rebuild also writes the LLVM text it builds.
+              for arm in $ARMS; do
+                rm -rf "$W/c-$tag-$arm"
+                cp -a "$W/cache-$tag-$arm" "$W/c-$tag-$arm"
+                edit on
+                (cd "$root" && WFR=1 taskset -c "$CPU" "$W/whitefootc-$name-$arm" "${flags[@]}" --graph "$graph" --entry firn \
+                  --cache "$W/c-$tag-$arm" --emit-llvm -o "$W/out/$tag-$arm.ll") > "$W/logs/$tag-count-$arm.log" 2>&1
+                edit off
+                python3 -I "$W/summary.py" "$tag-$arm" "$W/logs/$tag-count-$arm.log" | tee -a "$W/counts.txt"
+                rm -rf "$W/c-$tag-$arm"
+              done
+              if [ "$ARMS" != base ]; then
+                if cmp -s "$W/out/$tag-base.ll" "$W/out/$tag-head.ll"; then
+                  echo "$tag llvm equal ($(wc -c < "$W/out/$tag-base.ll") bytes)"
+                else
+                  echo "$tag llvm DIFFERS"
+                fi | tee -a "$W/cmp.txt"
+                for round in $(seq 1 "$ROUNDS"); do
+                  echo "$tag round$round programs base/head differ in $(cmp -l "$W/out/$tag-round$round-base" "$W/out/$tag-round$round-head" | wc -l) bytes"
+                done | tee -a "$W/cmp.txt"
+                echo "$tag control base round1/round2 differ in $(cmp -l "$W/out/$tag-round1-base" "$W/out/$tag-round2-base" | wc -l) bytes" | tee -a "$W/cmp.txt"
+              fi
+              for arm in $ARMS; do
+                echo "$tag-$arm receipts $(find "$W/cache-$tag-$arm" -path '*proof-receipts*' -type f | wc -l) files $(du -sb "$W/cache-$tag-$arm" | cut -f1) cache bytes $(find "$W/cache-$tag-$arm" -path '*proof-receipts*' -type f -printf '%s\n' | awk '{s += $1} END {print s + 0}') receipt bytes" | tee -a "$W/sizes.txt"
+              done
+            done
+          }
+          pair pin "$W/firn" firn/modules.wfg firn/server/promoted.wf \
+            "if held_bytes > 1073741824_u64 {" "if 1073741824_u64 < held_bytes {"
+          pair main "$W/apps" apps/firn/modules.wfg apps/firn/server/server.wf \
+            "if idle != 0_u64 {" "if 0_u64 != idle {"
+
+      - name: Keys across graph path spellings
+        run: |
+          set -euo pipefail
+          export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          for arm in $ARMS; do
+            for mode in par seq; do
+              flags=()
+              [ "$mode" = par ] && flags=(--par --par-call-grain off)
+              tag="path-$mode-$arm"
+              bin="$W/whitefootc-pin-$arm"
+              cache="$W/cache-$tag"
+              rm -rf "$W/firn-copy"
+              mkdir -p "$W/keys/$tag-rel" "$W/keys/$tag-abs" "$W/keys/$tag-copy"
+              (cd "$W/firn" && WFR=1 WFR_KEYS="$W/keys/$tag-rel" "$bin" "${flags[@]}" --graph firn/modules.wfg --entry firn \
+                --cache "$cache" -o "$W/out/$tag-rel") > "$W/logs/$tag-rel.log" 2>&1
+              (cd "$W/firn" && WFR=1 WFR_KEYS="$W/keys/$tag-abs" "$bin" "${flags[@]}" --graph "$W/firn/firn/modules.wfg" --entry firn \
+                --cache "$cache" -o "$W/out/$tag-abs") > "$W/logs/$tag-abs.log" 2>&1
+              cp -a "$W/firn" "$W/firn-copy"
+              (cd "$W/firn-copy" && WFR=1 WFR_KEYS="$W/keys/$tag-copy" "$bin" "${flags[@]}" --graph "$W/firn-copy/firn/modules.wfg" --entry firn \
+                --cache "$cache" -o "$W/out/$tag-copy") > "$W/logs/$tag-copy.log" 2>&1
+              for step in rel abs copy; do
+                python3 -I "$W/summary.py" "$tag-$step" "$W/logs/$tag-$step.log" | tee -a "$W/paths.txt"
+              done
+              python3 -I "$W/keydiff.py" "$tag-abs" "$W/logs/$tag-abs.log" "$W/keys/$tag-rel" "$W/keys/$tag-abs" | tee -a "$W/keydiff.txt"
+              python3 -I "$W/keydiff.py" "$tag-copy" "$W/logs/$tag-copy.log" "$W/keys/$tag-rel" "$W/keys/$tag-copy" | tee -a "$W/keydiff.txt"
+            done
+          done
+
+      - name: Report
+        if: always()
+        run: |
+          set -uo pipefail
+          for file in revisions main-on-firn times counts cmp sizes paths keydiff; do
+            [ -f "$W/$file.txt" ] || continue
+            {
+              echo "### $file"
+              echo '```'
+              cat "$W/$file.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=$file::$(head -c 3800 "$W/$file.txt" | tr '\n\r%' '|  ')"
+          done
+
+      - name: Remove this run's directories
+        if: always()
+        run: |
+          for tree in src-pin-base src-pin-head src-main-base src-main-head apps; do
+            git worktree remove --force "$W/$tree" 2>/dev/null || true
+          done
+          git worktree prune
+          rm -rf "$W"
