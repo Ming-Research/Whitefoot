@@ -1376,7 +1376,9 @@ fn unit_language(relative_path: &str) -> &'static str {
 /// into link fragments and every object is ThinLTO bitcode, so the link
 /// plans cross-fragment imports over their summaries and LLVM's own cache
 /// keeps the optimized objects it produces. The emitted module's objects are
-/// kept in a slot of the program and fragment, one to each. The executable is
+/// kept in a slot of the program and fragment, one to each. A fragment's text
+/// is written to the staging directory only when its object is compiled, so a
+/// reused object costs no write of its text. The executable is
 /// written beside `output` and renamed over it only after the link succeeds,
 /// so a failed build leaves the previous executable in place.
 #[allow(clippy::too_many_arguments)]
@@ -1441,7 +1443,7 @@ fn link_cached_objects(
                     .arg("-x")
                     .arg(unit_language(relative_path))
                     .arg(directory.join(relative_path));
-                None
+                Ok(())
             },
         )?;
         report.count_object(reused);
@@ -1461,8 +1463,6 @@ fn link_cached_objects(
         // Relative names keep the staging directory, which differs per
         // invocation, out of the compiler's inputs.
         let part = directory.join(format!("fragment-{index}.ll"));
-        std::fs::write(&part, text)
-            .map_err(|error| format!("cannot write {}: {error}", part.display()))?;
         let arguments = format!(
             "\n{TARGET_COMPILE_ARGUMENTS:?} {HOST_OPTIMIZATION_ARGUMENTS:?} {thin:?} {sanitizing:?}\n"
         );
@@ -1484,6 +1484,10 @@ fn link_cached_objects(
             (Some(slot.as_slice()), material.as_slice()),
             &object,
             |command| {
+                // Only a build that compiles the fragment needs its text.
+                std::fs::write(&part, text)
+                    .map_err(|error| format!("cannot write {}: {error}", part.display()))?;
+                report.fragment_text_bytes += text.len();
                 command
                     .current_dir(directory)
                     .args(TARGET_COMPILE_ARGUMENTS)
@@ -1493,7 +1497,7 @@ fn link_cached_objects(
                     .arg("-x")
                     .arg("ir")
                     .arg(part.file_name().unwrap_or(part.as_os_str()));
-                None
+                Ok(())
             },
         )?;
         report.count_object(reused);
@@ -1549,6 +1553,8 @@ struct BuildReport {
     module_reused: Option<bool>,
     front_end: std::time::Duration,
     fragments: usize,
+    /// Bytes of fragment text written to the staging directory.
+    fragment_text_bytes: usize,
     split: std::time::Duration,
     objects_compiled: usize,
     objects_reused: usize,
@@ -1571,7 +1577,7 @@ impl BuildReport {
     fn json(&self) -> String {
         let milliseconds = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
         format!(
-            "{{\"build\":{{\"module_reused\":{},\"front_end_ms\":{:.1},\"analyses_reused\":{},\"analyses_recorded\":{},\"fragments\":{},\"split_ms\":{:.1},\"objects_compiled\":{},\"objects_reused\":{},\"compile_ms\":{:.1},\"link_ms\":{:.1}}},\"toolchain_facts\":{}}}",
+            "{{\"build\":{{\"module_reused\":{},\"front_end_ms\":{:.1},\"analyses_reused\":{},\"analyses_recorded\":{},\"fragments\":{},\"fragment_text_bytes\":{},\"split_ms\":{:.1},\"objects_compiled\":{},\"objects_reused\":{},\"compile_ms\":{:.1},\"link_ms\":{:.1}}},\"toolchain_facts\":{}}}",
             self.module_reused
                 .map_or_else(|| "null".to_owned(), |reused| reused.to_string()),
             milliseconds(self.front_end),
@@ -1580,6 +1586,7 @@ impl BuildReport {
             self.analyses
                 .map_or_else(|| "null".to_owned(), |(_, recorded)| recorded.to_string()),
             self.fragments,
+            self.fragment_text_bytes,
             milliseconds(self.split),
             self.objects_compiled,
             self.objects_reused,
@@ -1618,15 +1625,16 @@ fn toolchain_facts_json() -> String {
 }
 
 /// Writes the object a cache records for `material` to `object`, or compiles
-/// it with the arguments `configure` adds, feeding the returned text on
-/// stdin, and records it. With a `slot` the record is the one the slot holds
-/// and replaces it; without, it is named by its whole material.
-fn cached_object<'text>(
+/// it with the arguments `configure` adds, and records it. `configure` runs
+/// only when no record exists, so it is where a compile's inputs are written
+/// to disk. With a `slot` the record is the one the slot holds and replaces
+/// it; without, it is named by its whole material.
+fn cached_object(
     cache: &BuildCache,
     family: &str,
     (slot, material): (Option<&[u8]>, &[u8]),
     object: &Path,
-    configure: impl FnOnce(&mut Command) -> Option<&'text str>,
+    configure: impl FnOnce(&mut Command) -> Result<(), String>,
 ) -> Result<bool, String> {
     let recorded = match slot {
         Some(slot) => cache.load_slot(family, slot, material),
@@ -1638,17 +1646,13 @@ fn cached_object<'text>(
             .map_err(|error| format!("cannot write {}: {error}", object.display()));
     }
     let mut command = resolved_toolchain()?.command();
-    let stdin = configure(&mut command);
+    configure(&mut command)?;
     command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
         .arg("-o")
         .arg(object)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
+        .stdin(Stdio::null());
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let mut child = command.spawn().map_err(|error| {
         format!(
@@ -1656,14 +1660,6 @@ fn cached_object<'text>(
             command.get_program().to_string_lossy()
         )
     })?;
-    if let Some(text) = stdin {
-        child
-            .stdin
-            .take()
-            .ok_or_else(|| "clang stdin was not available".to_owned())?
-            .write_all(text.as_bytes())
-            .map_err(|error| format!("cannot send LLVM to clang: {error}"))?;
-    }
     let status = child
         .wait()
         .map_err(|error| format!("cannot wait for clang: {error}"))?;
@@ -3797,10 +3793,12 @@ mod tests {
         for granularity in [FragmentGranularity::Function, FragmentGranularity::Module] {
             let cache =
                 super::open_cache(&root.join(format!("{granularity:?}"))).expect("open the cache");
+            let split = |llvm: &whitefoot::LlvmModule| {
+                super::split_module_named(llvm, granularity).expect("the model splits")
+            };
             let build = |llvm: &whitefoot::LlvmModule| {
                 let mut report = super::BuildReport::default();
-                let fragments =
-                    super::split_module_named(llvm, granularity).expect("the model splits");
+                let fragments = split(llvm);
                 super::compile_executable(
                     llvm,
                     &executable,
@@ -3814,25 +3812,51 @@ mod tests {
                     &mut report,
                 )
                 .expect("the fragments link");
-                (report.objects_compiled, report.objects_reused)
+                (
+                    report.objects_compiled,
+                    report.objects_reused,
+                    report.fragment_text_bytes,
+                )
             };
             let status = || {
                 super::process::run_command(&mut std::process::Command::new(&executable))
                     .status
                     .code()
             };
-            let (compiled, reused) = build(&emitted(5));
+            let text_of = |fragments: &[(String, String)]| {
+                fragments.iter().map(|(_, text)| text.len()).sum::<usize>()
+            };
+            let first = emitted(5);
+            let (compiled, reused, text) = build(&first);
             assert_eq!(reused, 0, "{granularity:?}");
-            assert_eq!(status(), Some(5), "{granularity:?}");
             assert_eq!(
-                build(&emitted(5)),
-                (0, compiled),
-                "{granularity:?}: a warm build compiles nothing"
+                text,
+                text_of(&split(&first)),
+                "{granularity:?}: a cold build writes every fragment's text"
             );
+            assert_eq!(status(), Some(5), "{granularity:?}");
+            let cold = std::fs::read(&executable).expect("read the cold executable");
             assert_eq!(
-                build(&emitted(6)),
-                (1, compiled - 1),
-                "{granularity:?}: an edit to one body"
+                build(&first),
+                (0, compiled, 0),
+                "{granularity:?}: a warm build compiles nothing and writes no fragment text"
+            );
+            assert!(
+                std::fs::read(&executable).expect("read the warm executable") == cold,
+                "{granularity:?}: a warm build links the executable the cold build did"
+            );
+            let before = split(&first);
+            let edited = emitted(6);
+            let changed: usize = split(&edited)
+                .iter()
+                .filter(|fragment| !before.contains(fragment))
+                .map(|(_, text)| text.len())
+                .sum();
+            assert!(changed > 0, "{granularity:?}: the edit changes a fragment");
+            assert_eq!(
+                build(&edited),
+                (1, compiled - 1, changed),
+                "{granularity:?}: an edit to one body compiles and writes one fragment"
             );
             assert_eq!(status(), Some(6), "{granularity:?}");
         }
