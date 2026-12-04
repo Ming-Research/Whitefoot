@@ -2,7 +2,7 @@
 //! which it runs afresh.
 
 use super::CacheDirectory;
-use crate::{CompilerLimits, SourceInput, driver};
+use crate::{CompilerLimits, OverlapLowering, SourceInput, driver};
 
 /// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
@@ -31,8 +31,8 @@ fn main() -> status: std::process::ExitStatus pure {
     // The verdict, and how many analyses ran afresh: with a key, and with none.
     let analyzed = |source: &str| {
         let inputs = [SourceInput::new("projected-offsets.wf", source.as_bytes())];
-        let fresh =
-            driver::check(&inputs, CompilerLimits::default()).map_err(|failure| failure.to_string());
+        let fresh = driver::check(&inputs, CompilerLimits::default())
+            .map_err(|failure| failure.to_string());
         let before = cache.receipt_misses();
         let cached = driver::check_with_cache(&inputs, CompilerLimits::default(), &cache)
             .map_err(|failure| failure.to_string());
@@ -44,7 +44,10 @@ fn main() -> status: std::process::ExitStatus pure {
     let (cold, (missed, keyless)) = analyzed(&source);
     assert_eq!(cold, Ok(()));
     assert!(missed > 0, "the cold check analyzes afresh");
-    assert_eq!(keyless, 0, "every analysis, `select`'s included, builds a key");
+    assert_eq!(
+        keyless, 0,
+        "every analysis, `select`'s included, builds a key"
+    );
     assert_eq!(
         analyzed(&source),
         (Ok(()), (0, 0)),
@@ -57,4 +60,149 @@ fn main() -> status: std::process::ExitStatus pure {
         (Ok(()), (1, 0)),
         "only the new function is analyzed afresh"
     );
+}
+
+/// Recursive calls over proved-disjoint ranges of one owning-element run:
+/// the pair's [PAR-1] range separation is proved by the flow.
+const SEPARATED_CALLS: &str = r#"enum Frontier {
+  doc "A sparse directory over stable element slots.";
+  Vacant();
+  Mark();
+  Fork(left: Box<Frontier>, right: Box<Frontier>);
+}
+
+fn visit(frontier: &Frontier, values: &[Box<u64>], span: u64) -> ok: Bool reads(frontier), writes(values) {
+  doc "Visits independent leaves and joins only their completion results.";
+  let count = values^.len;
+  match frontier^ {
+    Vacant() => {
+      return True();
+    }
+    Mark() => {
+      if 0_u64 < count {
+        let fresh = box_new::<u64>(value: 1_u64);
+        set values^[0_u64] = move fresh;
+        return True();
+      }
+      return False();
+    }
+    Fork(left: left_tree, right: right_tree) => {
+      let half = span / 2_u64;
+      let middle = imin(half, count);
+      let left_ok = visit(frontier: &left_tree^.inner, values: &values^[0_u64..middle], span: half);
+      let right_ok = visit(frontier: &right_tree^.inner, values: &values^[middle..count], span: half);
+      let both_ok = band(left_ok, right_ok);
+      return both_ok;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// A counted loop whose element writes the [OP-4] bounds proof gives an
+/// affine index image.
+const AFFINE_INDEX_MAP: &str = "fn main() -> status: std::process::ExitStatus pure {
+  let out = array_filled::<u64, 128>(value: 0_u64);
+  for @fill (i in 0_u64..64_u64) {
+    let step = i;
+    let slot = step * 2_u64;
+    set out[slot] = i;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// A counted loop forming one range per iteration over a runtime stride,
+/// which the [VIEW-2] formation proof partitions [PAR-2].
+const RANGE_PARTITION: &str = r#"fn paint(output: &[u64]) -> result: u64 writes(output) {
+  let count = output^.len;
+  for (x in 0_u64..count) {
+    set output^[x] = 1_u64;
+  }
+  return count;
+}
+
+fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pure contract {
+  requires width <= 8_u64;
+  requires padding <= 8_u64;
+  requires base <= 8_u64;
+} {
+  let stride = width + padding;
+  let cells = 6_u64 * stride;
+  let total = cells + base;
+  let values = box_array_filled::<u64>(count: total, value: 0_u64);
+  for (i in 0_u64..4_u64) {
+    let offset = i * stride;
+    let start = offset + base;
+    let end = start + stride;
+    invariant bounded: end <= total {
+      use stride times (i + 1_u64 <= 6_u64);
+    }
+    let row = &values.inner[start..end];
+    let painted = paint(output: row);
+  }
+  return move values;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = partition(width: 3_u64, padding: 2_u64, base: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [MOD-8, PAR-1, PAR-2] an overlap lowering judges its permission table
+/// from the evidence a receipt retains: a compile through a cache, cold and
+/// then warm, emits the module and permission ledger a compile without one
+/// emits, and the warm compile analyzes nothing afresh. Each program rests on
+/// one kind of evidence, and each emits another module without overlap, so a
+/// receipt that lost its evidence would change what the warm compile emits.
+#[test]
+fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
+    for (name, source) in [
+        ("separated-calls", SEPARATED_CALLS),
+        ("affine-index-map", AFFINE_INDEX_MAP),
+        ("range-partition", RANGE_PARTITION),
+    ] {
+        let inputs = [SourceInput::new("program.wf", source.as_bytes())];
+        let emitted = |overlap, cache| {
+            let (module, ledger) = driver::compile_for_emission(
+                &inputs,
+                CompilerLimits::default(),
+                overlap,
+                cache,
+                false,
+            )
+            .unwrap_or_else(|failure| panic!("{name} compiles: {failure}"));
+            (module.into_string(), ledger)
+        };
+        let fresh = emitted(OverlapLowering::On, None);
+        assert_ne!(
+            fresh.0,
+            emitted(OverlapLowering::Off, None).0,
+            "{name}: the overlap lowering emits what its permission allows"
+        );
+        let directory = CacheDirectory::new(&format!("overlap-receipts-{name}"));
+        let cache = directory.open();
+        let cold = emitted(OverlapLowering::On, Some(&cache));
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "{name}: the cold compile analyzes afresh");
+        assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        assert_eq!(cold, fresh, "{name}: the cold compile");
+        let (reused, recorded) = cache.receipt_counts();
+        let warm = emitted(OverlapLowering::On, Some(&cache));
+        assert_eq!(
+            cache.receipt_misses(),
+            (missed, 0),
+            "{name}: the warm compile analyzes nothing afresh"
+        );
+        assert_eq!(
+            cache.receipt_counts(),
+            (reused + missed, recorded),
+            "{name}: the warm compile takes every analysis from a receipt"
+        );
+        assert_eq!(warm, fresh, "{name}: the warm compile");
+    }
 }
