@@ -5,7 +5,6 @@ SCOPE-3	keep	SCOPE-3	S1	the trusted base; its conclusion becomes the safety stat
 CAP-1	keep	CAP-1	S1	the parts that restate other rules are dropped (#352 section 6)
 ERR-4	keep	ERR-4	S1	the parts that restate other rules are dropped (#352 section 6)
 EFF-4	keep	EFF-4	S1	the parts that restate other rules are dropped (#352 section 6)
-META-2	keep	META-2	S1	
 -	new	SAFE-1	S1	an accepted program reaches no state without meaning
 -	new	SAFE-2	S1	a fact the checker records at a point holds on every execution that reaches it
 -	new	SAFE-3	S1	an accepted program has no data race

@@ -11,11 +11,10 @@ This chapter owns the machine the rest of the document judges programs against: 
 [EXEC-1] A value is the result of one evaluation, and it never changes. An aggregate value is a tree that holds no reference. The same pure operation applied to the same operand values gives the same value.
 Rejection: none.
 
-[EXEC-2] A place is a root and a path. A root is one of four kinds: a binding of one call, the state of a shared object, a frozen value or a `const`, or a one-word cell. The store maps each place to the value it holds, and the value of a reference variable is a path [REF-1].
+[EXEC-1] A place is a root and a path. A root is one of four kinds: a binding of one call, the state of a shared object, a frozen value or a `const`, or a one-word cell. The store maps each place to the value it holds, and the value of a reference variable is a path [REF-1].
 Rejection: none.
 
 [EXEC-3] An access is a read or a write of one place, and consuming a place is a write of it and of every place under it. Two accesses overlap when their places overlap [OWN-7].
-Rejection: none.
 
 ## 3. Lexical structure and canonical form
 
