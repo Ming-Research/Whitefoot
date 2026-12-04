@@ -68,7 +68,7 @@ jobs:
         if: always()
         run: |
           note() {
-            printf '::notice title=%s::%s\n' "$1" "$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$2")"
+            printf '::notice title=%s::%s\n' "$1" "$(tr '<>' '()' < "$2" | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')"
           }
           dir="$RUNNER_TEMP/measure"
           note pins "$RUNNER_TEMP/pins.txt" || true

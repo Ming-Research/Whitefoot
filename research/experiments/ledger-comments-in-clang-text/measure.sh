@@ -112,15 +112,25 @@ emission() {
             --emit-llvm -o "$root/emit-$dir.ll") > "$root/emit-$dir.log" 2>&1 \
             || { say "$P: --emit-llvm of $dir failed: $(tail -c 600 "$root/emit-$dir.log" | tr '\n' ' ')"; return; }
     done
-    local lock differing other waits waits_with_path
+    local lock differing other other_not_wait waits waits_with_path
     lock=$(grep -c '^; lock: ' "$root/emit-a.ll")
     differing=$(diff "$root/emit-a.ll" "$root/emit-b.ll" | grep -c '^[<>]')
     other=$(diff "$root/emit-a.ll" "$root/emit-b.ll" | grep '^[<>]' | grep -vc '^[<>] ; lock: ')
+    other_not_wait=$(diff "$root/emit-a.ll" "$root/emit-b.ll" | grep '^[<>]' | grep -v '^[<>] ; lock: ' \
+        | grep -vc '^[<>] @\.wf_wait\.')
     waits=$(grep -c '^@\.wf_wait\.' "$root/emit-a.ll")
-    waits_with_path=$(grep '^@\.wf_wait\.' "$root/emit-a.ll" | grep -cF "$root/a")
-    say "$P emission: $lock lock lines; a and b differ in $differing lines, $other of them not lock lines; $waits wait-site constants, $waits_with_path naming the directory"
-    diff "$root/emit-a.ll" "$root/emit-b.ll" | grep '^[<>]' | grep -v '^[<>] ; lock: ' | cut -c1-200 | head -5 \
-        | sed 's/^/  not a lock line: /' | tee -a "$work/summary.txt"
+    waits_with_path=$(naming_directory "$root/emit-a.ll" "$root/a")
+    say "$P emission: $lock lock lines; a and b differ in $differing lines, $other of them not lock lines, $other_not_wait of those neither lock lines nor wait-site constants; $waits wait-site constants, $waits_with_path naming the directory"
+}
+
+# How many wait-site constants of module $1 name directory $2: the constants
+# are byte arrays written as \XX escapes, so they are decoded first.
+naming_directory() {
+    grep '^@\.wf_wait\.' "$1" | DIRECTORY=$2 perl -ne '
+        next unless /c"(.*)"/;
+        (my $text = $1) =~ s/\\([0-9A-Fa-f]{2})/chr(hex($1))/ge;
+        $count++ if index($text, $ENV{DIRECTORY}) >= 0;
+        END { print $count + 0 }'
 }
 
 # One cold build of a per compiler under strace as process 1 of a PID
@@ -206,7 +216,7 @@ count_waits() {
         say "$name: the merge-base compiler cannot emit it: $(tail -c 600 "$work/waits-$name.log" | tr '\n' ' ')"
         return
     fi
-    say "$name: $(grep -c '^@\.wf_wait\.' "$out") wait-site constants, $(grep '^@\.wf_wait\.' "$out" | grep -cF "$dir") naming the checkout's directory, of $(grep -c '^; lock: ' "$out") lock lines"
+    say "$name: $(grep -c '^@\.wf_wait\.' "$out") wait-site constants, $(naming_directory "$out" "$dir") naming the checkout's directory, of $(grep -c '^; lock: ' "$out") lock lines"
 }
 count_waits halo-vm-suite "$halo" tests/halo-vm/modules.wfg suite
 count_waits halo-bench "$halo" tests/halo-bench/modules.wfg bench
