@@ -31,6 +31,8 @@ sed '63,78s/let position = start +wrap offset;/let position = offset +wrap start
 test "$(diff "$original" "$variant" | grep -c '^>')" = 1 \
     || { echo "the edit is not one line" >&2; exit 1; }
 
+say() { echo "$@" | tee -a "$work/summary.txt"; }
+
 results="$work/results.tsv"
 printf 'config\tphase\tfile_bytes_written\tfragment_ll_bytes\texecutable_bytes\ttotal_bytes\treport\n' \
     | tee "$results"
@@ -104,21 +106,20 @@ for entry in "A $base function" "B $base whole" "C $new function" "A2 $base func
     traced "$config" edit "$compiler" "$mode" "$cache" "$work/out-$config-edit"
 done
 
-echo "== executables of the edited source =="
+say "== executables of the edited source =="
 for pair in "A A2" "C C2" "A C" "A2 C2"; do
     read -r left right <<< "$pair"
     if cmp -s "$work/out-$left-edit" "$work/out-$right-edit"; then
-        echo "cmp $left $right: identical"
+        say "cmp $left $right: identical"
     else
-        echo "cmp $left $right: $(cmp -l "$work/out-$left-edit" "$work/out-$right-edit" | wc -l) bytes differ"
+        say "cmp $left $right: $(cmp -l "$work/out-$left-edit" "$work/out-$right-edit" | wc -l) bytes differ"
     fi
 done
-for pair in "A C"; do
-    read -r left right <<< "$pair"
-    cmp -s "$work/out-$left-cold" "$work/out-$right-cold" \
-        && echo "cmp $left $right (original source): identical" \
-        || echo "cmp $left $right (original source): differ"
-done
+if cmp -s "$work/out-A-cold" "$work/out-C-cold"; then
+    say "cmp A C (original source): identical"
+else
+    say "cmp A C (original source): differ"
+fi
 
 # Seconds: the caches of A and C hold the edit now. Six rounds; in each, the
 # two compilers take turns going first, and each does the edit and then
@@ -142,9 +143,9 @@ for round in 1 2 3 4 5 6; do
         timed "$config" "restore-$round" "$compiler" function "$work/cache-$config" "$work/out-$config-time"
     done
 done
-echo "== timing summary (rounds 2 to 6, edit and restore) =="
+say "== timing summary (rounds 2 to 6, edit and restore) =="
 for config in A C; do
-    awk -F'\t' -v c="$config" '$2 == c && $3 !~ /-1$/ { print $4 }' "$work/timing.tsv" | sort -n | awk -v c="$config" '
+    say "$(awk -F'\t' -v c="$config" '$2 == c && $3 !~ /-1$/ { print $4 }' "$work/timing.tsv" | sort -n | awk -v c="$config" '
         { v[NR] = $1 }
-        END { printf "%s: n=%d min=%.2f median=%.2f max=%.2f range=%.2f\n", c, NR, v[1], (NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2), v[NR], v[NR] - v[1] }'
+        END { printf "%s: n=%d min=%.2f median=%.2f max=%.2f range=%.2f", c, NR, v[1], (NR % 2 ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2), v[NR], v[NR] - v[1] }')"
 done

@@ -5,7 +5,7 @@ name: tmp-fragment-writes
 
 on:
   push:
-    branches: [work-679-26e0fade]
+    branches: ['wf-try/work-679-26e0fade/**']
 
 permissions:
   contents: read
@@ -49,3 +49,16 @@ jobs:
             bash .github/tmp-fragment-writes.sh \
             "$RUNNER_TEMP/whitefootc-base" "$RUNNER_TEMP/whitefootc-new" \
             "$RUNNER_TEMP/measure" "$PWD"
+      - name: Publish the numbers
+        if: always()
+        run: |
+          note() {
+            printf '::notice title=%s::%s\n' "$1" "$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$2")"
+          }
+          dir="$RUNNER_TEMP/measure"
+          cut -f1-6 "$dir/results.tsv" > "$dir/bytes.txt" || true
+          grep -v '^timing' "$dir/summary.txt" > "$dir/compare.txt" || true
+          cut -f2- "$dir/timing.tsv" > "$dir/seconds.txt" || true
+          for name in bytes compare seconds; do
+            note "$name" "$dir/$name.txt" || true
+          done
