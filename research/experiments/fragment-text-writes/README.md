@@ -50,8 +50,64 @@ and the compiler of the change, both built with `cargo build --release`.
 
 ## Results
 
-The script ran as run 47281038729 of a temporary workflow (since removed, as
-checked-in workflows may not read `research/`) on commit 44bcd2595, on an
-`ubuntu-24.04` runner, with the merge base 88eb0a18a as compiler A and B. The
-run publishes its numbers as notices on its job; they are copied below when
-read.
+Two runs of this script on `ubuntu-24.04` runners, each as a temporary
+workflow that has since been removed (checked-in workflows may not read
+`research/`): run 47281038729 on commit 44bcd2595 and the run named in
+"Second run" below. The compiler of the change is 707f8142f's code; the
+merge base 88eb0a18a is compiler A and B. Both compilers are built with
+`cargo build --release`.
+
+The program is `apps/firn` of this repository, not the downstream Firn test
+program of the report that gave 455 MB: here one cold build of `apps/firn`
+takes about 3 s and its executable is 0.8 MB. The numbers below therefore show
+the mechanism and its proportion, and do not reproduce the 455, 354, 20.6 and
+105 MB of that report, which cannot be checked from this repository.
+
+### First run: bytes written by one edit-and-rebuild
+
+Bytes written to files by the whole process tree (strace) plus the executable's
+size; `fragment-N.ll` is the part of the first column written to the staged
+fragment texts.
+
+| Build | Phase | Written to files | to `fragment-N.ll` | Executable | Total |
+|---|---|---|---|---|---|
+| A, base, `--fragments function` | cold | 51,787,943 | 19,107,905 | 821,616 | 52,609,559 |
+| A | edit | 29,717,165 | 19,107,905 | 821,616 | 30,538,781 |
+| B, base, no fragments | cold | 29,524,925 | 3,838,027 | 784,864 | 30,309,789 |
+| B | edit | 13,219,182 | 3,838,027 | 784,864 | 14,004,046 |
+| C, change, `--fragments function` | cold | 51,789,646 | 19,107,905 | 821,720 | 52,611,366 |
+| C | edit | 10,627,522 | 18,250 | 821,720 | 11,449,242 |
+| A2 (repeat of A) | edit | 29,717,141 | 19,107,905 | 821,704 | 30,538,845 |
+| C2 (repeat of C) | edit | 10,627,524 | 18,250 | 821,720 | 11,449,244 |
+
+The base compiler writes the whole fragment text (19.1 MB) again on the edit
+as on the cold build; the change writes one fragment's text (18,250 bytes).
+The base unsplit build writes 3.8 MB of module text on its edit although the
+module's object is rebuilt, and writes it on a warm build too, which is the same
+fault as the fragmented build's.
+
+### First run: seconds
+
+Edit and restore builds, six rounds with the compilers taking turns going
+first, round 1 not counted (rounds 2 to 6, ten builds each):
+
+| | n | min | median | max | range |
+|---|---|---|---|---|---|
+| A | 10 | 2.94 | 2.98 | 3.01 | 0.07 |
+| C | 10 | 2.91 | 2.95 | 3.01 | 0.10 |
+
+All 24 timings are in the run's notices; each is between 2.86 s and 3.01 s.
+
+### Criteria
+
+1. The problem reproduces (A's edit writes at least 3x B's and at least 70% of
+   it to `fragment-N.ll`): not met on this program. A's edit writes 30.5 MB
+   against B's 14.0 MB (2.2x) and 64% of A's file bytes (19.1 of 29.7 MB) are
+   fragment texts. The program has too few fragments for the factor of the
+   large Firn program; by the plan's rule the relative thresholds of 2 apply to
+   these measured numbers.
+2. The change removes it: met. C's edit writes 11.4 MB, less than B's 14.0 MB
+   (limit 1.2 x 14.0 = 16.8 MB), and 18,250 bytes to `fragment-N.ll`, 0.1% of
+   A's 19,107,905 (limit 2%).
+3. Executables identical by `cmp`: see below.
+4. Not slower: met. The median of C, 2.95 s, is below A's, 2.98 s.
