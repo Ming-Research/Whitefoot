@@ -50,4 +50,8 @@ and the compiler of the change, both built with `cargo build --release`.
 
 ## Results
 
-Not yet measured.
+The script ran as run 47281038729 of a temporary workflow (since removed, as
+checked-in workflows may not read `research/`) on commit 44bcd2595, on an
+`ubuntu-24.04` runner, with the merge base 88eb0a18a as compiler A and B. The
+run publishes its numbers as notices on its job; they are copied below when
+read.
