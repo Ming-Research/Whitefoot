@@ -160,9 +160,81 @@ fn argument(args: &std::text::Args, position: u64, window: &[u8]) -> result: u64
   return carried;
 }
 
+const port_digit_glyphs: Array<u8, 10> =[48_u8, 49_u8, 50_u8, 51_u8, 52_u8, 53_u8, 54_u8, 55_u8, 56_u8, 57_u8];
+
+fn put_decimal(destination: &[u8], at: u64, value: u64) -> result: u64 writes(destination) {
+  doc "Writes the decimal spelling of one unsigned value at one offset and returns the offset just past it, counting its digits first so it needs no scratch storage.";
+  let digits = 1_u64;
+  let probe = value;
+  loop @measure {
+    let single = probe < 10_u64;
+    if single {
+      break @measure;
+    }
+    set probe = probe / 10_u64;
+    set digits = digits +wrap 1_u64;
+  }
+  let spare = destination^.len;
+  let end = at +wrap digits;
+  let cursor = end;
+  let rest = value;
+  loop @emit {
+    let started = cursor <= at;
+    if started {
+      break @emit;
+    }
+    set cursor = cursor -wrap 1_u64;
+    let digit = rest % 10_u64;
+    let writable = cursor < spare;
+    if writable {
+      let glyph = port_digit_glyphs[digit];
+      set destination^[cursor] = glyph;
+    }
+    set rest = rest / 10_u64;
+  }
+  return end;
+}
+
+fn report_port(factory: &std::io::HandleFactory, output: &std::io::OutputStream, port: u16) -> result: unit writes(factory), writes(output) waits {
+  doc "Writes port=, the decimal port and a line feed to the output in one host write: the line a test reads to learn the port the host chose.";
+  let line = array_filled::<u8, 16>(value: 10_u8);
+  set line[0_u64] = 112_u8;
+  set line[1_u64] = 111_u8;
+  set line[2_u64] = 114_u8;
+  set line[3_u64] = 116_u8;
+  set line[4_u64] = 61_u8;
+  let window = &line[0_u64..16_u64];
+  let wide = cvt::<u16, u64>(port);
+  let digits_end = put_decimal(destination: window, at: 5_u64, value: wide);
+  let end = digits_end +wrap 1_u64;
+  let kept = 16_u64;
+  let fits = end <= kept;
+  if fits {
+    let unlimited = None<std::time::Instant>();
+    let never = std::time::cancel_never();
+    std::io::write_once(factory: factory, output: output, source: window, start: 0_u64, end: end, deadline: unlimited, cancel: &never);
+    std::time::close_cancel_watch(watch: move never);
+  }
+  return unit;
+}
+
+fn announce_port(factory: &std::io::HandleFactory, output: &std::io::OutputStream, listener: &std::net::TcpListener) -> result: u8 reads(listener), writes(factory), writes(output) waits {
+  doc "Reads the address the host bound the listener to and reports its port on the output; answers 0, or 11 when the host refuses the address.";
+  match std::net::listener_address(listener: listener) {
+    Ok(value: own_address) => {
+      let chosen = std::net::socket_address_port(address: &own_address);
+      report_port(factory: factory, output: output, port: chosen);
+      return 0_u8;
+    }
+    Err(error: problem) => {
+      return 11_u8;
+    }
+  }
+}
+
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
-  doc "Listens on the loopback port the first argument names and serves each accepted connection in a context of its own [WAIT-3], echoing until its peer stops sending. The second argument is how many connections to accept; zero accepts until the listener fails. Every started context completes before main returns.";
-  let Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  doc "Listens on the loopback port the first argument names, 0 asking the host to choose it, reports the port it listens on as port=<port> and a line feed on its standard output, and serves each accepted connection in a context of its own [WAIT-3], echoing until its peer stops sending. The second argument is how many connections to accept; zero accepts until the listener fails. Every started context completes before main returns.";
+  let Inputs(args: args, drivers: unused_driver_count, cwd: unused_cwd_directory, stdout: output, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: unused_cwd, write: unused_cwd_write) = move unused_cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move unused_cwd_write);
   close_directory(factory: &handles, directory: move unused_cwd);
@@ -189,6 +261,7 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   let address = socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: port);
   match tcp_listen(factory: &handles, address: &address) {
     Ok(value: listener) => {
+      let announced = announce_port(factory: &handles, output: &output, listener: &listener);
       let accepted = 0_u64;
       loop @accepting {
         if count != 0_u64 {
