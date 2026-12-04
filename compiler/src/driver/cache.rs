@@ -15,11 +15,14 @@
 //! A record that holds a whole program's output, or one object of it, is
 //! addressed by its slot instead: the identity of the program, of the
 //! compiler and of the build options, without the source content. A new
-//! record for a slot is published over the old one, whose key material no
-//! longer matches any read. The cache therefore holds one such record for
-//! each program, option set, toolchain and fragment name that has been built,
-//! and never one for each edit; a program whose structure or options change
-//! leaves the slots of the old ones behind. No record is ever deleted.
+//! record for a slot is published over the old one. An object's key material
+//! holds what it was built from, which no longer matches any read of the old
+//! record; a program's output holds the table of the source records it was
+//! built from, which a read compares with its own records. The cache
+//! therefore holds one such record for each program, option set, toolchain and
+//! fragment name that has been built, and never one for each edit; a program
+//! whose structure or options change leaves the slots of the old ones behind.
+//! No record is ever deleted.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -143,7 +146,8 @@ impl BuildCache {
 
     /// The payload of the record held in `slot` of `family` when its key
     /// material is exactly `material`. A slot holding a record for other
-    /// material, such as the program's previous sources, is a miss.
+    /// material, such as an object built from the program's previous sources,
+    /// is a miss.
     #[must_use]
     pub fn load_slot(&self, family: &str, slot: &[u8], material: &[u8]) -> Option<Vec<u8>> {
         let scoped = self.scoped(material);

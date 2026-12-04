@@ -77,7 +77,7 @@ The driver keeps a legacy source-bundle entry that forms one synthetic module, e
 - rejected: an agent proposed converting every existing input when modules land; the owner rejected it, because the existing conformance cases, tests and programs remain the regression evidence for every unchanged rule while they move to module form.
 
 ### decision cache-keys-carry-no-host-path
-Cache keys identify each record by its stable module identity and logical path with the content its query reads, and a recorded rejection is reused only while the paths it prints are unchanged.
+Cache keys and an emitted module's record table identify records by module identity and logical path with the content read; a recorded rejection is reused only while the paths it prints are unchanged.
 - replaced: Keying every verdict on the display path was on main; the owner changed it, because relative, absolute and `..` spellings of one graph are the same input, yet an unchanged graph was rebuilt whenever its spelling changed.
 - rejected: an agent proposed rewriting the paths inside a recorded rejection's text on reuse; the owner rejected it, because a rendering quotes several records' paths in free text beside quoted source, so substitution can alter text that is not a path.
 - rejected: an agent proposed that the compiler prune its cache directory of records other compiler identities wrote; the owner rejected it, because a developer's local cache is the developer's to clean, and the owner cleans it himself.
@@ -99,3 +99,8 @@ A program's emitted module and its native objects are cache records kept one to 
 - rejected: an agent proposed deleting every record the current build did not use; the owner rejected it, because programs sharing one cache directory would delete each other's records.
 - rejected: an agent proposed keeping the two latest builds of each program; the owner rejected it, because one build costs the same seconds in the measured case at half the space (data: `research/experiments/cache-slots/README.md`).
 - rejected: a reviewer agent proposed adding the closure's module names and logical paths to the slot, to tell apart graphs with one entry name; the owner rejected it, because adding or removing a module would move the slot and leave the old record behind.
+
+### decision emitted-module-records-are-validated-from-a-table
+An emitted module is reused with no module verdict when every record has its recorded bytes, else after every verdict holds when each edited record has its recorded text without `doc` strings.
+- replaced: A key holding every record's full bytes, looked up before the module verdicts, was on main; the owner changed it, because a reworded `doc` string reran the whole-program check, 48.67 s in one measurement, with the emitted text unchanged.
+- rejected: the owner proposed keying each record by its text with every `doc` string emptied and looking up the emitted module after the module verdicts; the owner rejected it, because every build, an unchanged one included, would run the module verdicts and read every record's text.

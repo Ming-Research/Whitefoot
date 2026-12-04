@@ -975,6 +975,17 @@ impl SyntaxView<'_> {
         Ok(ranges)
     }
 
+    /// Every `doc` entry of the unit, each with its source and its byte
+    /// extent within that source, in the unit's preorder.
+    pub(crate) fn documentation_extents(
+        &self,
+    ) -> Result<Vec<SyntaxCoordinate>, SyntaxViewFailure> {
+        self.descendants_with(self.root(), Production::Doc)?
+            .into_iter()
+            .map(|node| self.coordinate(node))
+            .collect()
+    }
+
     pub(crate) fn item_name(&self, node: NodeId) -> Result<Option<usize>, SyntaxViewFailure> {
         Ok(self
             .direct_tokens_matching(
