@@ -4,7 +4,7 @@
 # requested research, never a gate; the README names the question and the
 # criteria that were fixed before it ran.
 #
-#   measure.sh BASE_COMPILER NEW_COMPILER SCRATCH_DIRECTORY REPOSITORY_ROOT
+#   tmp-fragment-writes.sh BASE_COMPILER NEW_COMPILER SCRATCH_DIRECTORY REPOSITORY_ROOT
 #
 # Linux only: the bytes are counted from strace's record of every write, pwrite,
 # writev and pwritev the whole process tree of one build makes to a file (an fd
