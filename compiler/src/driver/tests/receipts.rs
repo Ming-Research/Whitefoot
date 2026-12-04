@@ -439,6 +439,7 @@ fn receipts_recorded_without_overlap_serve_an_overlap_lowering() {
         let (missed, keyless) = cache.receipt_misses();
         assert!(missed > 0, "{name}: the compile without overlap analyzes");
         assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        let (reused, recorded) = cache.receipt_counts();
         let overlapped = emitted_program(
             name,
             "program.wf",
@@ -447,8 +448,8 @@ fn receipts_recorded_without_overlap_serve_an_overlap_lowering() {
             Some(&cache),
         );
         assert_eq!(
-            cache.receipt_misses(),
-            (missed, 0),
+            (cache.receipt_misses(), cache.receipt_counts()),
+            ((missed, 0), (reused + missed, recorded)),
             "{name}: the overlap compile takes every analysis from a receipt"
         );
         assert_eq!(
@@ -534,8 +535,11 @@ const GRID_ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pu
 /// receipt its module's check records beside the function's interface
 /// declaration, and an entry build whose composition takes that analysis
 /// from the receipt, after an edit elsewhere, emits what a build of the same
-/// inputs through no cache emits. The reference is the cacheless build, as
-/// in `receipts_recorded_without_overlap_serve_an_overlap_lowering`.
+/// inputs through no cache emits. The overlap builds take from receipts and
+/// analyze afresh exactly what the same builds without overlap do, since an
+/// analysis and its key do not depend on the overlap lowering. The reference
+/// is the cacheless build, as in
+/// `receipts_recorded_without_overlap_serve_an_overlap_lowering`.
 #[test]
 fn a_library_functions_permission_evidence_reaches_an_entry_build_from_its_receipt() {
     let graph = crate::form_module_graph(
@@ -570,35 +574,49 @@ fn a_library_functions_permission_evidence_reaches_an_entry_build_from_its_recei
         uncached(&edited, OverlapLowering::Off),
         "the overlap lowering of `fill`'s loop rests on its evidence"
     );
-    let directory = CacheDirectory::new("library-permission-evidence");
-    let cache = directory.open();
-    let built = |records: &[(&str, &[u8])]| {
-        driver::build_module_entry(
-            &graph,
-            &super::module_inputs(&graph, records),
-            entry,
-            CompilerLimits::default(),
-            OverlapLowering::On,
-            Some(&cache),
-        )
-        .unwrap_or_else(|failure| panic!("the grid builds: {failure}"))
-        .0
-        .into_string()
+    // The unedited and then the edited inputs, built through one fresh
+    // cache: the edited build's text, and for each build how many analyses
+    // it took from receipts and how many it ran afresh, with a key and with
+    // none.
+    let sequence = |overlap, label: &str| {
+        let directory = CacheDirectory::new(&format!("library-permission-evidence-{label}"));
+        let cache = directory.open();
+        let mut counts = Vec::new();
+        let mut text = String::new();
+        for records in [&unedited, &edited] {
+            let (reused, _) = cache.receipt_counts();
+            let (missed, keyless) = cache.receipt_misses();
+            text = driver::build_module_entry(
+                &graph,
+                &super::module_inputs(&graph, records),
+                entry,
+                CompilerLimits::default(),
+                overlap,
+                Some(&cache),
+            )
+            .unwrap_or_else(|failure| panic!("the grid builds: {failure}"))
+            .0
+            .into_string();
+            let (now_reused, _) = cache.receipt_counts();
+            let (now_missed, now_keyless) = cache.receipt_misses();
+            counts.push((
+                now_reused - reused,
+                now_missed - missed,
+                now_keyless - keyless,
+            ));
+        }
+        (text, counts)
     };
-    built(&unedited);
-    let (missed, keyless) = cache.receipt_misses();
-    assert!(missed > 0, "the first build analyzes");
-    assert_eq!(keyless, 0, "every analysis builds a key");
-    let (reused, _) = cache.receipt_counts();
-    let rebuilt = built(&edited);
+    let (_, without) = sequence(OverlapLowering::Off, "off");
     assert_eq!(
-        cache.receipt_misses(),
-        (missed + 1, 0),
-        "only the new function is analyzed afresh"
+        (without[1].1, without[1].2),
+        (1, 0),
+        "without overlap, only the new function is analyzed afresh"
     );
-    assert!(
-        cache.receipt_counts().0 > reused,
-        "the edited build takes `fill`'s analysis from its receipt"
+    let (rebuilt, with) = sequence(OverlapLowering::On, "on");
+    assert_eq!(
+        with, without,
+        "the overlap builds take from receipts and analyze afresh what the builds without overlap do"
     );
     assert!(
         rebuilt == oracle,
