@@ -366,6 +366,9 @@ pub(crate) trait ProofReceipts {
     fn load(&self, key: &[u8]) -> Option<Vec<u8>>;
     /// Records the receipt of `key`.
     fn store(&self, key: &[u8], receipt: &[u8]);
+    /// Notes an analysis no receipt stood for, so it ran afresh: one whose
+    /// key had no usable receipt (`keyed`), or one that built no key.
+    fn missed(&self, keyed: bool);
 }
 
 /// What one verified analysis concluded that anything after it reads.
@@ -862,14 +865,17 @@ impl Checker<'_, '_> {
         published: &[Vec<&CheckedPostcondition>],
         const_parameter_types: &HashMap<DeclarationId, IntegerType>,
     ) -> Option<FunctionEntailment> {
-        let key = self.proof_receipt_key(
+        let Some(key) = self.proof_receipt_key(
             functions,
             index,
             callees,
             published,
             const_parameter_types,
             items,
-        )?;
+        ) else {
+            store.missed(false);
+            return None;
+        };
         let recorded = store
             .load(&key)
             .and_then(|bytes| ProofReceipt::decode(&bytes))
@@ -885,6 +891,7 @@ impl Checker<'_, '_> {
                 *slot = true;
             }
         } else {
+            store.missed(true);
             self.analysis.receipt_keys.push((index, key));
         }
         recorded
@@ -1167,19 +1174,21 @@ mod tests {
     }
 
     /// A source coordinate is dropped whole, and a capture's source
-    /// occurrence or contract-read call is spelled as the node it names.
+    /// occurrence, page extent or contract-read call is spelled as the node
+    /// it names.
     #[test]
     fn coordinates_are_dropped_and_captures_spelled_by_node() {
         let erased = CaptureId::ContractRead {
             call: NodeId::from_index(88).expect("node index fits"),
             position: 2,
         };
+        let page = CaptureId::PageExtent(88);
         let mut text = StableText::default();
         text.push(
             &format!(
                 "Origin {{ coordinate: SyntaxCoordinate {{ source: SourceId(3), \
                  start: ByteOffset(120), end: ByteOffset(125) }}, capture: Source(88), \
-                 erased: {erased:?}, constructor: Source(DeclarationId(4)) }}"
+                 page: {page:?}, erased: {erased:?}, constructor: Source(DeclarationId(4)) }}"
             ),
             &mut |kind, value| match kind {
                 IdKind::Node => Some(Spelling::Stable(format!("node{value}"))),
@@ -1192,8 +1201,8 @@ mod tests {
         assert_eq!(
             text.into_text(),
             "Origin { coordinate: SyntaxCoordinate, capture: Source(node88), \
-             erased: ContractRead { call: NodeId(node88), position: 2 }, constructor: \
-             Source(DeclarationId(decl4)) }"
+             page: PageExtent(node88), erased: ContractRead { call: NodeId(node88), position: 2 }, \
+             constructor: Source(DeclarationId(decl4)) }"
         );
     }
 

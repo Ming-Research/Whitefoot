@@ -50,9 +50,12 @@ const PROOF_RECEIPTS: &str = "proof-receipts";
 pub struct BuildCache {
     root: PathBuf,
     compiler: [u8; 32],
-    /// Proof receipts this handle found and recorded, for the build report.
+    /// Proof receipts this handle found and recorded, for the build report,
+    /// and the analyses no receipt stood for: with a key, and with none.
     receipts_reused: AtomicU64,
     receipts_recorded: AtomicU64,
+    receipts_missed: AtomicU64,
+    receipts_keyless: AtomicU64,
     /// Whether each verdict this handle already settled for exact inputs
     /// was an acceptance, by the digest of its key material: one
     /// invocation's checks consult each module's interface verdict once for
@@ -67,6 +70,8 @@ impl Clone for BuildCache {
             compiler: self.compiler,
             receipts_reused: AtomicU64::new(self.receipts_reused.load(Ordering::Relaxed)),
             receipts_recorded: AtomicU64::new(self.receipts_recorded.load(Ordering::Relaxed)),
+            receipts_missed: AtomicU64::new(self.receipts_missed.load(Ordering::Relaxed)),
+            receipts_keyless: AtomicU64::new(self.receipts_keyless.load(Ordering::Relaxed)),
             settled: Mutex::new(self.settled_verdicts().clone()),
         }
     }
@@ -86,6 +91,8 @@ impl BuildCache {
             compiler,
             receipts_reused: AtomicU64::new(0),
             receipts_recorded: AtomicU64::new(0),
+            receipts_missed: AtomicU64::new(0),
+            receipts_keyless: AtomicU64::new(0),
             settled: Mutex::new(HashMap::new()),
         })
     }
@@ -116,6 +123,17 @@ impl BuildCache {
         (
             self.receipts_reused.load(Ordering::Relaxed),
             self.receipts_recorded.load(Ordering::Relaxed),
+        )
+    }
+
+    /// How many function analyses this handle's checks ran afresh because no
+    /// receipt stood for them [MOD-8]: those whose key had no usable receipt,
+    /// and those that built no key.
+    #[must_use]
+    pub fn receipt_misses(&self) -> (u64, u64) {
+        (
+            self.receipts_missed.load(Ordering::Relaxed),
+            self.receipts_keyless.load(Ordering::Relaxed),
         )
     }
 
@@ -244,6 +262,14 @@ impl crate::semantic::ProofReceipts for BuildCache {
         // A failed publication costs only a later analysis.
         if BuildCache::store(self, PROOF_RECEIPTS, key, receipt).is_ok() {
             self.receipts_recorded.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn missed(&self, keyed: bool) {
+        if keyed {
+            self.receipts_missed.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.receipts_keyless.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
