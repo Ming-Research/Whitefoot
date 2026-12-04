@@ -11,9 +11,12 @@
 //! naming. Program-wide dense identities are spelled by stable identity
 //! (a symbol, the key resolution minted for a declaration or an item, a
 //! stable type spelling, a node's key relative to its item), and
-//! declarations local to a function are numbered by first appearance, so
-//! adding an unrelated declaration, reordering items or moving a record
-//! renames nothing a key reads. A rendering that names an identity no spelling covers yields no
+//! declarations local to a function are numbered by first appearance. An
+//! identity with no name of its own (a contract query, an interned proof
+//! path) is numbered by first appearance too and expanded where first named
+//! to what it stands for. So adding an unrelated declaration, reordering
+//! items, moving a record or interning other places first renames nothing a
+//! key reads. A rendering that names an identity no spelling covers yields no
 //! key, and the function is analyzed as if no receipt existed.
 //!
 //! A receipt records only what an accepted analysis concluded and later
@@ -36,6 +39,7 @@ use crate::semantic::model::{
     CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
     NominalId,
 };
+use crate::semantic::places::{CapturedPlaceId, FormalOffsetId};
 use crate::semantic::postcondition::CheckedPostcondition;
 use crate::{DeclarationId, DeclarationRole};
 
@@ -56,6 +60,8 @@ pub(super) enum IdKind {
     Source,
     Scope,
     Offset,
+    CapturedPlace,
+    FormalOffset,
 }
 
 impl IdKind {
@@ -75,6 +81,8 @@ impl IdKind {
             "SourceId" => Self::Source,
             "ScopeId" => Self::Scope,
             "ByteOffset" => Self::Offset,
+            "CapturedPlaceId" => Self::CapturedPlace,
+            "FormalOffsetId" => Self::FormalOffset,
             _ => return None,
         })
     }
@@ -203,10 +211,10 @@ impl StableText {
                     continue;
                 }
                 if let Some((value, end)) = parenthesized_number(bytes, index) {
-                    // `CaptureId::Source` carries the node id of its source
-                    // occurrence; no other checked value writes a bare
-                    // number after `Source`.
-                    let kind = if word == "Source" {
+                    // `CaptureId::Source` and `CaptureId::PageExtent` carry
+                    // the node id of a source occurrence; no other checked
+                    // value writes a bare number after either word.
+                    let kind = if word == "Source" || word == "PageExtent" {
                         Some(IdKind::Node)
                     } else {
                         IdKind::program_wide(word)
@@ -701,6 +709,17 @@ impl Checker<'_, '_> {
             IdKind::ContractQuery => {
                 (index < self.analysis.contract_queries.len()).then_some(Spelling::Numbered)
             }
+            // An interned proof path is numbered where the key first names it
+            // and expanded there to the place it stands for, so the key reads
+            // its structure and not the order the compilation interned it in.
+            IdKind::CapturedPlace => {
+                let (places, _) = self.types.captured_places.counts();
+                (index < places).then_some(Spelling::Numbered)
+            }
+            IdKind::FormalOffset => {
+                let (_, formal_offsets) = self.types.captured_places.counts();
+                (index < formal_offsets).then_some(Spelling::Numbered)
+            }
             IdKind::Module => self
                 .types
                 .declarations
@@ -827,6 +846,17 @@ impl Checker<'_, '_> {
                         proof,
                     } = queries.get(position)?;
                     format!("query\n{instance:?}\n{premises:?}\n{goal:?}\n{frame:?}\n{proof:?}")
+                }
+                IdKind::CapturedPlace => {
+                    let id = CapturedPlaceId(u32::try_from(position).ok()?);
+                    format!("place\n{:?}", self.types.captured_places.place(id)?)
+                }
+                IdKind::FormalOffset => {
+                    let id = FormalOffsetId(u32::try_from(position).ok()?);
+                    format!(
+                        "formal offset\n{:?}",
+                        self.types.captured_places.formal_offset(id)?
+                    )
                 }
                 _ => continue,
             };
@@ -1203,6 +1233,37 @@ mod tests {
             "Origin { coordinate: SyntaxCoordinate, capture: Source(node88), \
              page: PageExtent(node88), erased: ContractRead { call: NodeId(node88), position: 2 }, \
              constructor: Source(DeclarationId(decl4)) }"
+        );
+    }
+
+    /// An interned proof path or parameter-relative suffix is numbered by
+    /// first appearance, like any identity with no name of its own, and
+    /// named for expansion once, so its dense value never enters a key.
+    #[test]
+    fn captured_places_are_numbered_by_first_appearance() {
+        let mut text = StableText::default();
+        text.push(
+            "[Place(CapturedPlaceId(7)), Formal(FormalOffsetId(3)), \
+             SupersededPlace(CapturedPlaceId(2)), Place(CapturedPlaceId(7))]",
+            &mut |kind, _| {
+                matches!(kind, IdKind::CapturedPlace | IdKind::FormalOffset)
+                    .then_some(Spelling::Numbered)
+            },
+            &mut |_| None,
+        )
+        .expect("every identity is spelled");
+        assert_eq!(
+            text.named_since(0),
+            [
+                (IdKind::CapturedPlace, 7),
+                (IdKind::FormalOffset, 3),
+                (IdKind::CapturedPlace, 2)
+            ]
+        );
+        assert_eq!(
+            text.into_text(),
+            "[Place(CapturedPlaceId(numbered 0)), Formal(FormalOffsetId(numbered 1)), \
+             SupersededPlace(CapturedPlaceId(numbered 2)), Place(CapturedPlaceId(numbered 0))]"
         );
     }
 
