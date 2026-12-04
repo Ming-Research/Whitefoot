@@ -34,7 +34,7 @@ test "$(diff "$original" "$variant" | grep -c '^>')" = 1 \
 say() { echo "$@" | tee -a "$work/summary.txt"; }
 
 results="$work/results.tsv"
-printf 'config\tphase\tfile_bytes_written\tfragment_ll_bytes\texecutable_bytes\ttotal_bytes\treport\n' \
+printf 'config\tphase\tfile_bytes_written\tfragment_ll_bytes\texecutable_bytes\ttotal_bytes\tfragments:compiled:reused\treport\n' \
     | tee "$results"
 
 # ARGS gets the compiler arguments of one build: mode `function` splits by
@@ -76,8 +76,11 @@ traced() {
     local executable
     executable=$(stat -c %s "$out")
     local files=${counted%%$'\t'*}
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$config" "$phase" "$files" "${counted##*$'\t'}" \
-        "$executable" "$((files + executable))" "$(grep '^{"build"' "$dir/report.json" | head -1)" \
+    local report objects
+    report=$(grep '^{"build"' "$dir/report.json" | head -1)
+    objects=$(printf '%s' "$report" | sed -E 's/.*"fragments":([0-9]+).*"objects_compiled":([0-9]+),"objects_reused":([0-9]+).*/\1:\2:\3/')
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$config" "$phase" "$files" "${counted##*$'\t'}" \
+        "$executable" "$((files + executable))" "$objects" "$report" \
         | tee -a "$results"
 }
 
@@ -104,6 +107,30 @@ for entry in "A $base function" "B $base whole" "C $new function" "A2 $base func
     traced "$config" cold "$compiler" "$mode" "$cache" "$work/out-$config-cold"
     use "$variant"
     traced "$config" edit "$compiler" "$mode" "$cache" "$work/out-$config-edit"
+done
+
+# Equality: the staging directory's name holds the process id, which the runtime
+# objects of a cold build may carry, so two builds differ in bytes for that
+# reason alone. Each build here runs as process 1 of a PID namespace of its own,
+# so every build stages in the same directory name.
+for entry in "A $base" "A2 $base" "C $new" "C2 $new"; do
+    read -r config compiler <<< "$entry"
+    cache="$work/cache-eq-$config"
+    for phase in cold edit; do
+        if [ "$phase" = cold ]; then use "$original"; else use "$variant"; fi
+        arguments function "$cache" "$work/out-eq-$config-$phase"
+        sudo unshare --pid --fork --kill-child "$compiler" "${ARGS[@]}" > /dev/null
+    done
+done
+for phase in cold edit; do
+    for pair in "A A2" "C C2" "A C"; do
+        read -r left right <<< "$pair"
+        if cmp -s "$work/out-eq-$left-$phase" "$work/out-eq-$right-$phase"; then
+            say "equal-pid cmp $left $right ($phase): identical"
+        else
+            say "equal-pid cmp $left $right ($phase): $(cmp -l "$work/out-eq-$left-$phase" "$work/out-eq-$right-$phase" | wc -l) bytes differ"
+        fi
+    done
 done
 
 say "== executables of the edited source =="
