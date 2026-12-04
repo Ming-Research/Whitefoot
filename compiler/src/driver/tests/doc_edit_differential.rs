@@ -212,21 +212,17 @@ fn a_doc_edit_in_each_record_of_a_multi_module_program_reuses_the_module() {
         fresh.contains("wait.wf:"),
         "the module quotes the wait site of the dependency: {fresh}"
     );
-    for place in 0..PLACES.len() {
+    for (place, name) in PLACES.iter().enumerate() {
         let directory = CacheDirectory::new(&format!("doc-differential-place-{place}"));
         let cache = directory.open();
         let (first, reused) = build(&graph, &plain, Some(&cache)).expect("the program builds");
         assert!(!reused && first == fresh);
         let edited = plain.with_doc(place, REWORDED);
         let (text, reused) = build(&graph, &edited, Some(&cache))
-            .unwrap_or_else(|failure| panic!("{}: {failure:?}", PLACES[place]));
-        assert!(reused, "{}: a reworded `doc` string reuses the module", PLACES[place]);
-        assert!(text == fresh, "{}", PLACES[place]);
-        assert!(
-            text == build(&graph, &edited, None).expect("the edit builds").0,
-            "{}",
-            PLACES[place]
-        );
+            .unwrap_or_else(|failure| panic!("{name}: {failure:?}"));
+        assert!(reused, "{name}: a reworded `doc` string reuses the module");
+        assert!(text == fresh, "{name}");
+        assert!(text == build(&graph, &edited, None).expect("the edit builds").0, "{name}");
     }
     // Every place reworded at once, and then reworded again, and then back.
     let directory = CacheDirectory::new("doc-differential-all");
@@ -412,7 +408,7 @@ fn every_doc_text_gets_the_verdict_a_fresh_build_gives() {
     let graph = graph();
     let plain = Program::plain();
     let fresh = build(&graph, &plain, None).expect("the program builds").0;
-    for place in 0..6 {
+    for (place, name) in PLACES.iter().enumerate().take(6) {
         let directory = CacheDirectory::new(&format!("doc-differential-text-{place}"));
         let cache = directory.open();
         assert!(!build(&graph, &plain, Some(&cache)).expect("builds").1);
@@ -420,7 +416,7 @@ fn every_doc_text_gets_the_verdict_a_fresh_build_gives() {
             if place != 3 && !everywhere {
                 continue;
             }
-            let label = format!("{} holds {text:?}", PLACES[place]);
+            let label = format!("{name} holds {text:?}");
             let edited = plain.with_doc(place, text);
             let cached = build(&graph, &edited, Some(&cache));
             let uncached = build(&graph, &edited, None);
