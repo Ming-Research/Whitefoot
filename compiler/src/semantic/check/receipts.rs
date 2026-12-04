@@ -21,27 +21,33 @@
 //!
 //! A receipt records only what an accepted analysis concluded and later
 //! stages read: that every judgment held, which postconditions it published
-//! to callers, the body's disposition, each proved allocation ceiling, and
-//! the operation operand intervals the range judgment reads [RANGE-2].
+//! to callers, the body's disposition, each proved allocation ceiling, the
+//! operation operand intervals the range judgment reads [RANGE-2], and the
+//! permission evidence the parallel permission judgment reads [PAR-1,
+//! PAR-2]. The analysis and its key are the same whatever the overlap
+//! lowering, so every check reads receipts, with `--par` and without.
 //! A rejection is never recorded, so a failing function is analyzed afresh
 //! and reported where its current source stands.
+
+mod format;
 
 use crate::semantic::check::{AnalysisState, DeclarationInventory, TypeContext};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{CheckStop, CheckedFunctionInventory, Checker};
-use crate::semantic::entailment::operation_facts::Interval;
 use crate::semantic::entailment::{
     DerivationId, EntailmentCallee, FunctionEntailment, FunctionPostconditionProof,
-    PostconditionAggregate, PostconditionSchedule,
+    PermissionEvidence, PermissionRangePartition, PostconditionAggregate, PostconditionSchedule,
 };
 use crate::semantic::model::{
     CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
     NominalId,
 };
-use crate::semantic::places::{CapturedPlaceId, FormalOffsetId};
+use crate::semantic::places::{CaptureId, CapturedPlaceId, FormalOffsetId};
 use crate::semantic::postcondition::CheckedPostcondition;
-use crate::{DeclarationId, DeclarationRole};
+use crate::syntax::NodeId;
+use crate::{DeclarationId, DeclarationRole, NodePath};
+use format::{ProofReceipt, ReceiptCapture, ReceiptEvidence, ReceiptNodePath, ReceiptPartition};
 
 /// The identifier kinds a checked value's rendering can carry, by the
 /// newtype names their derived `Debug` prints.
@@ -377,120 +383,6 @@ pub(crate) trait ProofReceipts {
     /// Notes an analysis no receipt stood for, so it ran afresh: one whose
     /// key had no usable receipt (`keyed`), or one that built no key.
     fn missed(&self, keyed: bool);
-}
-
-/// What one verified analysis concluded that anything after it reads.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct ProofReceipt {
-    /// The body's disposition at entry [ENT-5]: an uninhabited body
-    /// publishes nothing and lowers to an unreachable terminator.
-    pub(super) uninhabited: bool,
-    /// [RANGE-2, ENT-3.S7] operation sites use stable item identities and
-    /// item-relative paths, rebound to the current unit when reused [MOD-8].
-    operation_intervals: BTreeMap<ReceiptNodePath, Option<Vec<Interval>>>,
-}
-
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct ReceiptNodePath {
-    item: String,
-    components: Vec<u32>,
-}
-
-impl ProofReceipt {
-    const HEADER: &'static [u8] = b"proof-receipt 3\n";
-
-    pub(super) fn encode(&self) -> Option<Vec<u8>> {
-        let mut bytes = Self::HEADER.to_vec();
-        bytes.push(u8::from(self.uninhabited));
-        bytes.extend_from_slice(
-            &u32::try_from(self.operation_intervals.len())
-                .ok()?
-                .to_le_bytes(),
-        );
-        for (path, intervals) in &self.operation_intervals {
-            bytes.extend_from_slice(&u32::try_from(path.item.len()).ok()?.to_le_bytes());
-            bytes.extend_from_slice(path.item.as_bytes());
-            bytes.extend_from_slice(&u32::try_from(path.components.len()).ok()?.to_le_bytes());
-            for component in &path.components {
-                bytes.extend_from_slice(&component.to_le_bytes());
-            }
-            match intervals {
-                None => bytes.push(0),
-                Some(intervals) => {
-                    bytes.push(1);
-                    bytes.extend_from_slice(&u32::try_from(intervals.len()).ok()?.to_le_bytes());
-                    for interval in intervals {
-                        bytes.extend_from_slice(&interval.low.to_le_bytes());
-                        bytes.extend_from_slice(&interval.high.to_le_bytes());
-                    }
-                }
-            }
-        }
-        Some(bytes)
-    }
-
-    pub(super) fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut input = ReceiptReader(bytes.strip_prefix(Self::HEADER)?);
-        let uninhabited = match input.take(1)?[0] {
-            0 => false,
-            1 => true,
-            _ => return None,
-        };
-        let mut operation_intervals = BTreeMap::new();
-        for _ in 0..input.u32()? {
-            let item_length = usize::try_from(input.u32()?).ok()?;
-            let item = std::str::from_utf8(input.take(item_length)?)
-                .ok()?
-                .to_owned();
-            let mut components = Vec::new();
-            for _ in 0..input.u32()? {
-                components.push(input.u32()?);
-            }
-            let intervals = match input.take(1)?[0] {
-                0 => None,
-                1 => {
-                    let mut intervals = Vec::new();
-                    for _ in 0..input.u32()? {
-                        let low = i128::from_le_bytes(input.take(16)?.try_into().ok()?);
-                        let high = i128::from_le_bytes(input.take(16)?.try_into().ok()?);
-                        if low > high {
-                            return None;
-                        }
-                        intervals.push(Interval::new(low, high));
-                    }
-                    Some(intervals)
-                }
-                _ => return None,
-            };
-            if operation_intervals
-                .insert(ReceiptNodePath { item, components }, intervals)
-                .is_some()
-            {
-                return None;
-            }
-        }
-        if !input.0.is_empty() {
-            return None;
-        }
-        Some(Self {
-            uninhabited,
-            operation_intervals,
-        })
-    }
-}
-
-struct ReceiptReader<'a>(&'a [u8]);
-
-impl<'a> ReceiptReader<'a> {
-    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
-        let bytes = self.0.get(..count)?;
-        self.0 = self.0.get(count..)?;
-        Some(bytes)
-    }
-
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
 }
 
 /// An item's key as a receipt spells it: a function's interface
@@ -910,7 +802,7 @@ impl Checker<'_, '_> {
             .load(&key)
             .and_then(|bytes| ProofReceipt::decode(&bytes))
             .and_then(|receipt| {
-                DeclarationInventory::receipt_entailment(
+                self.types.declarations.receipt_entailment(
                     &functions.get(index)?.function,
                     &receipt,
                     items,
@@ -964,7 +856,10 @@ impl Checker<'_, '_> {
                 continue;
             }
             if let Some(function) = functions.get(index)
-                && let Some(bytes) = DeclarationInventory::proof_receipt(function, &items)
+                && let Some(bytes) = self
+                    .types
+                    .declarations
+                    .proof_receipt(function, &items)
                     .and_then(|receipt| receipt.encode())
             {
                 store.store(&key, &bytes);
@@ -991,54 +886,133 @@ impl<'unit> DeclarationInventory<'unit> {
             .collect();
         Ok(ItemSpellings::new(by_ordinal))
     }
-    /// The receipt of an accepted analysis of `function`.
+    /// The receipt of an accepted analysis of `function`: every node it
+    /// names is spelled by its item and its path below the item, so another
+    /// check rebinds it to its own nodes [MOD-8].
     pub(super) fn proof_receipt(
+        &self,
         function: &CheckedFunction,
         items: &ItemSpellings,
     ) -> Option<ProofReceipt> {
-        let operation_intervals = function
-            .entailment
+        let entailment = &function.entailment;
+        let path = |node: &NodePath| receipt_path(node, items);
+        let operation_intervals = entailment
             .operation_intervals
             .iter()
-            .map(|(path, intervals)| {
-                let (item, components) = path.components.split_first()?;
-                let spelling = items.spelling(*item)?;
-                if items.ordinal(&spelling)? != *item {
-                    return None;
-                }
-                Some((
-                    ReceiptNodePath {
-                        item: spelling,
-                        components: components.to_vec(),
-                    },
-                    intervals.clone(),
-                ))
+            .map(|(node, intervals)| Some((path(node)?, intervals.clone())))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        let PermissionEvidence {
+            bounds,
+            range_formations,
+            separations,
+        } = &entailment.permission_evidence;
+        let bounds = bounds
+            .iter()
+            .map(|(node, outcomes)| Some((path(node)?, outcomes.clone())))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        let range_formations = range_formations
+            .iter()
+            .map(|(node, outcomes)| {
+                let outcomes = outcomes
+                    .iter()
+                    .map(|partitions| {
+                        partitions
+                            .iter()
+                            .map(|partition| {
+                                let PermissionRangePartition {
+                                    loop_id,
+                                    range,
+                                    stride,
+                                    base,
+                                } = partition;
+                                Some(ReceiptPartition {
+                                    loop_id: *loop_id,
+                                    range: self.receipt_capture(*range, items)?,
+                                    stride: stride.clone(),
+                                    base: base.clone(),
+                                })
+                            })
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some((path(node)?, outcomes))
             })
             .collect::<Option<BTreeMap<_, _>>>()?;
         Some(ProofReceipt {
             uninhabited: matches!(
-                function.entailment.body_disposition,
+                entailment.body_disposition,
                 CheckedBodyDisposition::Uninhabited { .. }
             ),
             operation_intervals,
+            evidence: ReceiptEvidence {
+                bounds,
+                range_formations,
+                separations: separations.clone(),
+            },
         })
     }
     /// The analysis a receipt stands for: everything later stages read of
-    /// it, and every postcondition verified for publication [FN-9].
+    /// it, the permission evidence included, and every postcondition
+    /// verified for publication [FN-9]. Its obligation outcomes are not
+    /// retained: acceptance of a reused analysis rests on the receipt, and
+    /// permission reads only the evidence [PAR-1, PAR-2].
     pub(super) fn receipt_entailment(
+        &self,
         function: &CheckedFunction,
         receipt: &ProofReceipt,
         items: &ItemSpellings,
     ) -> Option<FunctionEntailment> {
-        let operation_intervals = receipt
-            .operation_intervals
+        let ProofReceipt {
+            uninhabited,
+            operation_intervals,
+            evidence:
+                ReceiptEvidence {
+                    bounds,
+                    range_formations,
+                    separations,
+                },
+        } = receipt;
+        let path = |node: &ReceiptNodePath| unit_path(node, items);
+        let operation_intervals = operation_intervals
             .iter()
-            .map(|(path, intervals)| {
-                let mut components = vec![items.ordinal(&path.item)?];
-                components.extend_from_slice(&path.components);
-                Some((crate::NodePath { components }, intervals.clone()))
+            .map(|(node, intervals)| Some((path(node)?, intervals.clone())))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        let bounds = bounds
+            .iter()
+            .map(|(node, outcomes)| Some((path(node)?, outcomes.clone())))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        let range_formations = range_formations
+            .iter()
+            .map(|(node, outcomes)| {
+                let outcomes = outcomes
+                    .iter()
+                    .map(|partitions| {
+                        partitions
+                            .iter()
+                            .map(|partition| {
+                                let ReceiptPartition {
+                                    loop_id,
+                                    range,
+                                    stride,
+                                    base,
+                                } = partition;
+                                Some(PermissionRangePartition {
+                                    loop_id: *loop_id,
+                                    range: self.unit_capture(range, items)?,
+                                    stride: stride.clone(),
+                                    base: base.clone(),
+                                })
+                            })
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some((path(node)?, outcomes))
             })
             .collect::<Option<BTreeMap<_, _>>>()?;
+        // One bit per planned query, which the key renders [PAR-1].
+        if separations.len() != function.permission_separation_queries.len() {
+            return None;
+        }
         let postconditions = function
             .postconditions
             .iter()
@@ -1060,7 +1034,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .collect::<Option<Vec<_>>>()?;
         Some(FunctionEntailment {
             operation_intervals,
-            body_disposition: if receipt.uninhabited {
+            body_disposition: if *uninhabited {
                 CheckedBodyDisposition::Uninhabited {
                     contradiction: DerivationId(0),
                 }
@@ -1068,9 +1042,87 @@ impl<'unit> DeclarationInventory<'unit> {
                 CheckedBodyDisposition::Inhabited
             },
             postconditions,
+            permission_evidence: PermissionEvidence {
+                bounds,
+                range_formations,
+                separations: separations.clone(),
+            },
             ..FunctionEntailment::default()
         })
     }
+    /// A capture identity as a receipt names it: a source occurrence by its
+    /// node's item-relative path.
+    fn receipt_capture(&self, capture: CaptureId, items: &ItemSpellings) -> Option<ReceiptCapture> {
+        let node = |node: NodeId| receipt_path(self.tree.path(node).ok()?, items);
+        let occurrence = |index: u32| node(NodeId::from_index(usize::try_from(index).ok()?)?);
+        Some(match capture {
+            CaptureId::Source(index) => ReceiptCapture::Source(occurrence(index)?),
+            CaptureId::ContractRead { call, position } => ReceiptCapture::ContractRead {
+                call: node(call)?,
+                position,
+            },
+            CaptureId::LoopHeader {
+                loop_id,
+                holder,
+                path,
+                position,
+            } => ReceiptCapture::LoopHeader {
+                loop_id,
+                holder,
+                path,
+                position,
+            },
+            CaptureId::ValueDetermined => ReceiptCapture::ValueDetermined,
+            CaptureId::SpellingDetermined => ReceiptCapture::SpellingDetermined,
+            CaptureId::Unknown => ReceiptCapture::Unknown,
+            CaptureId::PageExtent(index) => ReceiptCapture::PageExtent(occurrence(index)?),
+        })
+    }
+    /// The capture identity a receipt names, rebound to this unit's nodes.
+    fn unit_capture(&self, capture: &ReceiptCapture, items: &ItemSpellings) -> Option<CaptureId> {
+        let node = |path: &ReceiptNodePath| self.tree.node_with_path(&unit_path(path, items)?);
+        let occurrence = |path: &ReceiptNodePath| u32::try_from(node(path)?.index()).ok();
+        Some(match capture {
+            ReceiptCapture::Source(path) => CaptureId::Source(occurrence(path)?),
+            ReceiptCapture::ContractRead { call, position } => CaptureId::ContractRead {
+                call: node(call)?,
+                position: *position,
+            },
+            ReceiptCapture::LoopHeader {
+                loop_id,
+                holder,
+                path,
+                position,
+            } => CaptureId::LoopHeader {
+                loop_id: *loop_id,
+                holder: *holder,
+                path: *path,
+                position: *position,
+            },
+            ReceiptCapture::ValueDetermined => CaptureId::ValueDetermined,
+            ReceiptCapture::SpellingDetermined => CaptureId::SpellingDetermined,
+            ReceiptCapture::Unknown => CaptureId::Unknown,
+            ReceiptCapture::PageExtent(path) => CaptureId::PageExtent(occurrence(path)?),
+        })
+    }
+}
+
+/// A node path as a receipt names it: by its item's stable spelling, which
+/// must name that item alone, and its path below the item.
+fn receipt_path(path: &NodePath, items: &ItemSpellings) -> Option<ReceiptNodePath> {
+    let (item, components) = path.components.split_first()?;
+    let spelling = items.spelling(*item)?;
+    (items.ordinal(&spelling)? == *item).then(|| ReceiptNodePath {
+        item: spelling,
+        components: components.to_vec(),
+    })
+}
+
+/// The node path a receipt names, in this unit's item order.
+fn unit_path(path: &ReceiptNodePath, items: &ItemSpellings) -> Option<NodePath> {
+    let mut components = vec![items.ordinal(&path.item)?];
+    components.extend_from_slice(&path.components);
+    Some(NodePath { components })
 }
 
 impl<'unit> TypeContext<'unit> {
@@ -1101,55 +1153,9 @@ impl AnalysisState {
 
 #[cfg(test)]
 mod tests {
-    use super::{IdKind, ItemSpellings, ProofReceipt, ReceiptNodePath, Spelling, StableText};
-    use crate::semantic::entailment::operation_facts::Interval;
+    use super::{IdKind, ItemSpellings, Spelling, StableText};
     use crate::semantic::places::CaptureId;
     use crate::syntax::NodeId;
-    use std::collections::BTreeMap;
-
-    /// [MOD-8, RANGE-2] reuse retains exact intervals and contradictory
-    /// points, and an old or incomplete receipt never supplies missing facts.
-    #[test]
-    fn operation_intervals_round_trip_and_require_a_complete_receipt() {
-        let receipt = ProofReceipt {
-            uninhabited: false,
-            operation_intervals: BTreeMap::from([
-                (
-                    ReceiptNodePath {
-                        item: "operation item".to_owned(),
-                        components: vec![2, 3],
-                    },
-                    Some(vec![
-                        Interval::new(i128::MIN, i128::MAX),
-                        Interval::value(7),
-                    ]),
-                ),
-                (
-                    ReceiptNodePath {
-                        item: "contradictory item".to_owned(),
-                        components: vec![4],
-                    },
-                    None,
-                ),
-            ]),
-        };
-        let bytes = receipt.encode().expect("the receipt fits its encoding");
-        assert_eq!(ProofReceipt::decode(&bytes), Some(receipt));
-        assert!(ProofReceipt::decode(b"proof-receipt 2\ninhabited\n").is_none());
-        for end in 0..bytes.len() {
-            assert!(ProofReceipt::decode(&bytes[..end]).is_none());
-        }
-        let mut invalid = bytes.clone();
-        invalid[ProofReceipt::HEADER.len()] = 2;
-        assert!(ProofReceipt::decode(&invalid).is_none());
-        let mut invalid = bytes.clone();
-        invalid.extend_from_slice(b"extra");
-        assert!(ProofReceipt::decode(&invalid).is_none());
-        let mut invalid = bytes;
-        let reversed_low = invalid.len() - 32;
-        invalid[reversed_low..reversed_low + 16].copy_from_slice(&8_i128.to_le_bytes());
-        assert!(ProofReceipt::decode(&invalid).is_none());
-    }
 
     /// [MOD-8] dense top-level item order is not receipt identity, while
     /// a missing or ambiguous stable spelling cannot select an operation.

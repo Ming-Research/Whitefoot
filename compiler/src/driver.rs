@@ -788,8 +788,8 @@ pub fn check_with_cache(
 }
 
 /// [`compile_with_overlap`] reusing and recording proof receipts in `cache`
-/// [MOD-8]. An overlap lowering reads the permission table, which a receipt
-/// does not retain, so it analyzes every function afresh.
+/// [MOD-8], whatever the overlap lowering: a receipt retains the permission
+/// evidence the permission table is judged from.
 ///
 /// # Errors
 ///
@@ -830,18 +830,9 @@ pub fn compile_for_emission(
             written: None,
             fragments,
         },
-        receipts_for(overlap, cache),
+        cache,
     )
     .map(|reported| (reported.module, reported.ledger))
-}
-
-/// The proof receipts a compilation may use: none for an overlap lowering,
-/// whose permission table a receipt does not retain [MOD-8].
-fn receipts_for(
-    overlap: crate::OverlapLowering,
-    cache: Option<&BuildCache>,
-) -> Option<&BuildCache> {
-    cache.filter(|_| overlap == crate::OverlapLowering::Off)
 }
 
 /// [`compile_with_overlap`] plus the non-normative permission ledger for the
@@ -2908,7 +2899,7 @@ pub fn build_module_entry_for_emission(
         limits,
         overlap,
         &selection,
-        receipts_for(overlap, cache),
+        cache,
     )?;
     if let Some(cache) = cache {
         // A failed publication costs only a later rebuild.
