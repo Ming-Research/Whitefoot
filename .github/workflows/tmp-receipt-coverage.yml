@@ -328,10 +328,18 @@ jobs:
 
       - name: Fetch Firn
         run: |
-          set -euo pipefail
-          git clone -q https://github.com/Ming-Research/Firn-wf "$W/firn"
-          git -C "$W/firn" checkout -q "$FIRN_COMMIT"
-          git -C "$W/firn" submodule update -q --init deps/halo-wf
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            rm -rf "$W/firn"
+            if git clone -q https://github.com/Ming-Research/Firn-wf "$W/firn" > "$W/logs/fetch.log" 2>&1 \
+              && git -C "$W/firn" checkout -q "$FIRN_COMMIT" >> "$W/logs/fetch.log" 2>&1 \
+              && git -C "$W/firn" submodule update -q --init deps/halo-wf >> "$W/logs/fetch.log" 2>&1; then
+              exit 0
+            fi
+            echo "::warning title=fetch attempt $attempt::$(tail -c 1500 "$W/logs/fetch.log" | tr '\n\r%' '|  ')"
+            sleep 30
+          done
+          exit 1
 
       - name: Main's compiler on Firn
         run: |
