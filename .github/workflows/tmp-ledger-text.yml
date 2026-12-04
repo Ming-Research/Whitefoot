@@ -1,0 +1,76 @@
+# Temporary: what a cached build of Firn costs when it is built from a second
+# directory, and what its text for clang holds, with the merge-base compiler
+# and this branch's. Removed before the full check.
+name: tmp-ledger-text
+
+on:
+  push:
+    branches: ['wf-try/work-681-26e0fade/**']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      # The merge base: main's tip when this work began.
+      BASE_COMMIT: 3aae02861258ea54e03ec6dada3db2483c05afe0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install the host toolchain and strace
+        run: |
+          sh .github/host-toolchain.sh start
+          sudo apt-get install -y strace
+          rustup default stable
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build the compiler of this branch
+        run: |
+          perl .github/run-check.pl tmp/build-new cargo build --release --locked --offline \
+            --manifest-path compiler/Cargo.toml --bin whitefootc
+          cp compiler/target/release/whitefootc "$RUNNER_TEMP/whitefootc-new"
+      - name: Build the merge-base compiler
+        run: |
+          git worktree add "$RUNNER_TEMP/base-tree" "$BASE_COMMIT"
+          perl .github/run-check.pl tmp/build-base cargo build --release --locked --offline \
+            --manifest-path "$RUNNER_TEMP/base-tree/compiler/Cargo.toml" --bin whitefootc
+          cp "$RUNNER_TEMP/base-tree/compiler/target/release/whitefootc" "$RUNNER_TEMP/whitefootc-base"
+      - name: Fetch the downstream programs
+        run: |
+          : > "$RUNNER_TEMP/pins.txt"
+          for name in Firn-wf Halo-wf Snowghost-wf; do
+            dir="$RUNNER_TEMP/$name"
+            if git clone -q --depth 1 --recurse-submodules --shallow-submodules \
+              "https://github.com/Ming-Research/$name" "$dir"; then
+              echo "$name $(git -C "$dir" rev-parse HEAD)" >> "$RUNNER_TEMP/pins.txt"
+            else
+              echo "::warning title=$name::the clone failed"
+              rm -rf "$dir"
+            fi
+          done
+          cat "$RUNNER_TEMP/pins.txt"
+      - name: Wait for the host toolchain
+        run: sh .github/host-toolchain.sh wait
+      - name: Measure
+        run: |
+          WHITEFOOT_CHECK_TIMEOUT=9000 perl .github/run-check.pl tmp/measure \
+            bash .github/tmp-ledger-text.sh \
+            "$RUNNER_TEMP/whitefootc-base" "$RUNNER_TEMP/whitefootc-new" \
+            "$RUNNER_TEMP/measure" "$PWD" \
+            "$RUNNER_TEMP/Firn-wf" "$RUNNER_TEMP/Halo-wf" "$RUNNER_TEMP/Snowghost-wf"
+      - name: Publish the numbers
+        if: always()
+        run: |
+          note() {
+            printf '::notice title=%s::%s\n' "$1" "$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$2")"
+          }
+          dir="$RUNNER_TEMP/measure"
+          note pins "$RUNNER_TEMP/pins.txt" || true
+          note summary "$dir/summary.txt" || true
+          note rows "$dir/rows.tsv" || true
