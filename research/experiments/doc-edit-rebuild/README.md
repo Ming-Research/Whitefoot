@@ -47,7 +47,7 @@ gets one line more, which prints the microseconds one call of
 `remember_meanings` took, to standard error; the merge base's compiler has no
 such call. The time of the digest is the sum of those lines in a build.
 
-## Written before the run
+## Written before the results were read
 
 The item's figures, 48.67 s and about 24 to 26 s, are of a program of its own
 that is not in this repository, so what `apps/firn` takes is not known before
