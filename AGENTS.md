@@ -290,6 +290,25 @@ program execution.
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
   its results as JUnit XML (`.github/junit.py`); each file's header says how.
+- The measurements an agent names to `run_tests` (`measure`) are declared in
+  `wf-agents.toml` as `[ci.measure.<name>]`, and each runs by hand on main's
+  file on the 14900K with the compiler of the commit measured and that of the
+  commit the work began from. `firn-build` (`measure.yml`) times a Whitefoot
+  program's cold build and check, rebuilds and each build's front end, split,
+  clang and link, in pairs of the commit, its base and a twin of the base (the
+  run's own noise), under the machine's gate: no other job there starts
+  while it times, a work's `run_tests` included. `firn-bytes`
+  (`measure-bytes.yml`) writes bytes, with no timing and no gate: how many
+  bytes of the LLVM text and the linked program differ between two builds,
+  what a build writes, and the cache's size after ten builds. The programs are
+  Firn's `firn-test` (the default) and Halo's end-to-end program at the
+  commits `.github/measure/programs.pin` names, and `apps/firn`, which is
+  enough only to check that the output is unchanged. Its `arguments` pick the
+  program, the scenarios and the pairs, always a multiple of 3
+  (`.github/measure-firn.py`); the harness is `.github/measure.py`, a copy of
+  wf-agents' that this repository keeps. The commit measured carries the
+  measurement's own files, so a branch older than them merges `main` first
+  ([measurements](design/decisions/development/measurements.md)).
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
@@ -305,8 +324,9 @@ program execution.
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. A focused result the existing workflows do not
-give, such as one test filter or a compiler probe over a set of cases, comes
+contributor's workstation. A focused result neither the existing workflows
+nor the measurements above give, such as one test filter or a compiler probe
+over a set of cases, comes
 from a temporary workflow on the work branch: a file named `tmp-<name>.yml`
 that a push triggers, removed before the full check, which fails while one
 exists; such a step runs its command under `perl .github/run-check.pl`, for

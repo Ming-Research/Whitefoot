@@ -1,0 +1,177 @@
+name: measure
+
+# The seconds the compiler takes, measured on the 14900K under the machine's gate: what an agent's `run_tests` waits
+# for when it names a measurement of wf-agents.toml's `[ci.measure.<name>]` that times (`firn-build`). The declaration
+# gives the measurement's name (`measure`), and the agent may give a text (`arguments`), which the measurement reads
+# and refuses as it must. The harness `.github/measure.py`, a copy of wf-agents' that this repository keeps, times the
+# measurement in three checkouts within one run: the code the work's change began from (`base`), a second checkout of
+# the same commit (`twin`, the control: its time over the base's is this run's own noise) and the code measured
+# (`candidate`, the commit the engine gives). A measurement is the file `.github/measure/<name>` of the candidate, run
+# with bash in the root of each checkout, so that the same script times each side. The harness is taken from main's
+# commit of this file, so that a work does not change how its own change is measured; the measurement's scripts are
+# the candidate's, so a branch that predates them merges main first.
+#
+# It runs in two steps. The prepare step runs the measurement once in each checkout, untimed, for what it must have
+# before it times, which is the compiler of the checkout and the program's source, while the machine's other jobs go
+# on. The step that times takes the machine's gate first (`$HOME/.wf-agents-runner/measure-gate.sh`): no job starts on
+# the machine, and the jobs running there end, before the first timing, and the gate is let go when the step ends, so
+# every other work's `run_tests` waits for it. The measurement's `arguments` give the number of pairs, a multiple of
+# 3 so that each side runs once in each place of the rotation (`.github/measure-firn.py`), and the scenarios the
+# step times.
+#
+# It uploads what it measured as `measurement.csv` in the artifact `measurement`, which the engine reads and gives as
+# it is: the columns `measure,side,pair,piece,seconds`, the medians and the differences from the base's first, then
+# the rows of every run. The untimed measurement of bytes is `measure-bytes.yml`: seconds and bytes are not one
+# column's unit. A run that a measurement or the harness refuses fails, saying why, and uploads nothing.
+#
+# The tools the machine holds are the machine's: a job sets up nothing. The compiler runs the clang at /usr/bin/clang
+# and links with ld.lld, so the job checks, as `fast.yml` does, that this clang is the LLVM major
+# `.github/llvm-major` pins.
+#
+# It runs only by hand, which only someone who may write to the repository can ask for, and always on main's file,
+# never on a work's own copy. The run's name holds the value only the request that asked for it knows (`call`), by
+# which the engine finds it.
+run-name: measure ${{ inputs.call }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit to time, pushed to a branch of the repository already
+        required: true
+      base:
+        description: The commit to time it against, the one the work's change began from
+        required: true
+      call:
+        description: A value only the request that asks for this run knows, which the run's name holds
+        required: true
+      measure:
+        description: The measurement to time, by its name, which its declaration gives
+        required: true
+      arguments:
+        description: What the request asks of the measurement, which the measurement reads; empty for nothing
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# No concurrency group: each run is a request an agent waits for, which another request must not cancel; the engine
+# runs one at a time on the machine.
+
+jobs:
+  measure:
+    runs-on: [self-hosted, 14900k]
+    # Equal to the longest `too_long` of the measurements in wf-agents.toml that run here; the wait for the gate
+    # counts in it.
+    timeout-minutes: 60
+    env:
+      # Where the scratch directories are made: in memory, so that the caches and programs a measurement writes there
+      # cost the disk nothing and are gone after the run.
+      SCRATCH_ROOT: /dev/shm
+      COMMIT: ${{ inputs.commit }}
+      BASE: ${{ inputs.base }}
+      MEASURE: ${{ inputs.measure }}
+      ARGUMENTS: ${{ inputs.arguments }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          path: candidate
+          # The base is a commit of main, and the commit a branch of its own.
+          fetch-depth: 0
+          # No later step pushes, so the token is not left in the checkout, which the runner keeps.
+          persist-credentials: false
+      # Only the harness and its test, at the commit of this file.
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+          sparse-checkout: |
+            .github/measure.py
+            .github/measure_test.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check the machine's tools
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          missing=
+          for tool in /usr/bin/clang ld.lld cargo rustc python3 git bwrap; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The machine lacks:$missing"
+            exit 1
+          fi
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          /usr/bin/clang --version
+          ld.lld --version
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+          (cd compiler && rustc --version && cargo --version)
+      # What the request asks is refused before anything is built; the tools' own tests run here, on the harness of this
+      # file and on the measurement's scripts of the commit, so a source the measurement's edits no longer fit stops
+      # the run with the reason.
+      - name: Test the tools and read the request
+        run: |
+          set -euo pipefail -f
+          python3 -B -I harness/.github/measure_test.py
+          python3 -B -I candidate/.github/measure-firn.py --self-test
+          pairs=$(python3 -I candidate/.github/measure-firn.py arguments "$MEASURE" "$ARGUMENTS")
+          echo "PAIRS=$pairs" >> "$GITHUB_ENV"
+          printf 'base %s\ncandidate %s\narguments %s\npairs %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$ARGUMENTS" "$pairs" "$(uname -srm)" "$(nproc)"
+      # The two checkouts of the base, and the scratch directory each measurement keeps its files under. A scratch
+      # directory an earlier run left, when it was stopped before it could remove it, is removed: the engine runs one
+      # measurement at a time on the machine, so none is in use.
+      - name: Make the checkouts of the base and the scratch directory
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
+          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          for left in "$SCRATCH_ROOT"/whitefoot-measure-*; do
+            [ -e "$left" ] || continue
+            echo "Removing $left, which an earlier run left."
+            rm -rf "$left"
+          done
+          scratch="$SCRATCH_ROOT/whitefoot-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$scratch"
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+      - name: Prepare the measurements
+        run: |
+          set -euo pipefail -f
+          python3 -I harness/.github/measure.py prepare $MEASURE --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS"
+      - name: Time the measurements
+        run: |
+          set -euo pipefail -f
+          gate="$HOME/.wf-agents-runner/measure-gate.sh"
+          [ -f "$gate" ] || { echo "::error::the machine has no measurement gate, which wf-agents' docs/installing.md says how to install, under 'The gate on a machine that measurements run on'"; exit 1; }
+          # The gate is held to the end of this step.
+          source "$gate"
+          wait_for_a_quiet_machine
+          mkdir -p "$RUNNER_TEMP/measurement"
+          rm -f "$RUNNER_TEMP/measurement/measurement.csv"
+          python3 -I harness/.github/measure.py time $MEASURE --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pairs "$PAIRS" \
+            --out "$RUNNER_TEMP/measurement/measurement.csv"
+      - name: Take the checkouts of the base and the scratch directory away
+        if: ${{ always() }}
+        working-directory: candidate
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/base" || true
+          git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree prune
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+      # What it measured, for the engine to read; nothing where the step that times failed.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: measurement
+          path: ${{ runner.temp }}/measurement/measurement.csv
+          if-no-files-found: ignore

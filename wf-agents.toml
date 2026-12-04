@@ -28,8 +28,7 @@ path = "design/constitution.md"
 research = "research/"
 # How an agent names a test to `run_tests`: one phrase, which the words of the
 # tool follow with the name of this setting. Only the compiler's Rust tests
-# have names. Whitefoot has no workflow that times measurements the way the
-# engine asks, so it declares no `measure_names` and no [ci.measure].
+# have names; a measurement is named by its table [ci.measure.<name>].
 test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, while `conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path` runs every case, which takes some minutes; the C runtime's tests and the static checks have no names and run as the checks `runtime` and `static`"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
@@ -58,6 +57,7 @@ paths = [
   ":(glob)tests/package-fixtures/**",
   "tests/performance/test-verdict.sh",
   ":(glob).github/test-*.sh",
+  ".github/measure_test.py",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
 # changes only with the specification (AGENTS.md, "Specification and test
@@ -121,6 +121,47 @@ test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
+
+# The measurements an agent names to `run_tests`, each a workflow the engine runs by hand on main's file, which
+# uploads what it measured as a CSV file in the artifact `measurement` (.github/measure.py, .github/measure-firn.py;
+# AGENTS.md, "Checks"). Both build a Whitefoot program with the compiler of the commit measured and with that of the
+# commit the work's change began from; the downstream programs are pinned by commit in
+# `.github/measure/programs.pin`. The timing one holds the machine's gate until its timing ends, so that no other job
+# on the 14900K, a work's `run_tests` included, starts before then.
+[ci.measure.firn-build]
+about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, on the commit measured against \
+the commit the change began from and a twin of that commit (the run's own noise): the cold build, the cold `--check`, \
+a rebuild with no edit and one after an edit of a constant, of an interface's doc, of a function's doc and of the body \
+of a widely called function; each build's front end, split, clang and link seconds apart. The medians and the \
+differences from the base come first. Arguments: `program=firn-test` (the default, Firn's `firn-test`), `halo-e2e` or \
+`apps-firn`; `fragments=module` or `function`; `scenarios=` and some of cold-build, cold-check, none, edit-line, \
+edit-doc-interface, edit-doc-body, edit-function-body, joined by commas; `pairs=3`, `6` or `9`, which is 3 by \
+default: the three sides take turns in threes, so each runs once in each place, and no other count is taken. The run \
+holds the machine's gate: no other job on the 14900K starts until the timing ends (`.github/measure-firn.py`)"""
+workflow = "measure.yml"
+runner = "14900k"
+# How long a run may take once it has started, the wait for the gate included.
+too_long = "1h"
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", measure = "firn-build" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { seconds = "s" }
+
+[ci.measure.firn-bytes]
+about = """bytes, not seconds, from one run that holds no gate: how many bytes of the LLVM text handed to clang and of \
+the linked program differ between two builds of one program, the commit's compiler against the base's and the base's \
+against itself (its own difference), and between a rebuild after an edit and one with none; what a build writes \
+(fragment text, the cache's new files, the program); and the cache directory's size, thinlto's included, after ten \
+builds in a row. Arguments: `program=` and `fragments=` as for `firn-build` (`.github/measure-firn.py`)"""
+workflow = "measure-bytes.yml"
+runner = "14900k"
+too_long = "1h"
+inputs = { commit = "{commit}", base = "{base}", call = "{call}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { value = "bytes" }
 
 # How a pull request is merged: Whitefoot merges with a merge commit, and
 # keeps a branch once it is merged.

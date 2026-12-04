@@ -1,0 +1,147 @@
+# Temporary (item 693): the measurements `firn-build` and `firn-bytes` through their real scripts, on the 14900K, with
+# this branch's commit as the commit measured and main's commit 3aae02861 as the base, before main holds their
+# workflows, which the engine runs only from main. The scripts are .github/measure.py, .github/measure-firn.py and
+# .github/tmp-measure-693.sh; each request's result is an annotation of its step.
+# Removed before the full check. The engine pushes each run_tests commit to a branch wf-try/<work branch>/call/<n>; the
+# job runs only for a head commit whose message holds the word measure-693.
+name: tmp-measure-693
+
+on:
+  push:
+    branches: ['wf-try/work-693-*/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  measure:
+    if: contains(github.event.head_commit.message, 'measure-693')
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 330
+    env:
+      SCRATCH_ROOT: /dev/shm
+      BASE: 3aae02861258ea54e03ec6dada3db2483c05afe0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the machine's tools
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          missing=
+          for tool in /usr/bin/clang ld.lld cargo rustc python3 git bwrap; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The machine lacks:$missing"
+            exit 1
+          fi
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          /usr/bin/clang --version | head -1
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+          [ -f "$HOME/.wf-agents-runner/measure-gate.sh" ] || { echo "::error::the machine has no measurement gate"; exit 1; }
+          printf 'candidate %s\nbase %s\nrunner %s, %s processors\n' "$GITHUB_SHA" "$BASE" "$(uname -srm)" "$(nproc)"
+      - name: Test the tools
+        run: |
+          set -euo pipefail -f
+          python3 -B -I .github/measure_test.py
+          python3 -B -I .github/measure-firn.py --self-test
+      - name: Make the checkouts of the base and the scratch directory
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null
+          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          for left in "$SCRATCH_ROOT"/whitefoot-measure-*; do
+            [ -e "$left" ] || continue
+            rm -rf "$left"
+          done
+          scratch="$SCRATCH_ROOT/whitefoot-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -p "$scratch" "$RUNNER_TEMP/tm693"
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+          echo "TM_OUT=$RUNNER_TEMP/tm693" >> "$GITHUB_ENV"
+
+      # apps/firn, every scenario, three pairs: the machinery, the noise, and the twin of the compiler.
+      - name: Prepare apps-firn
+        id: prepare_apps
+        run: bash .github/tmp-measure-693.sh prepare apps-firn "program=apps-firn"
+      - name: Time apps-firn in the gate
+        id: time_apps
+        run: |
+          set -euo pipefail -f
+          source "$HOME/.wf-agents-runner/measure-gate.sh"
+          wait_for_a_quiet_machine
+          bash .github/tmp-measure-693.sh time apps-firn "program=apps-firn"
+      - name: Bytes of apps-firn
+        run: bash .github/tmp-measure-693.sh bytes apps-firn "program=apps-firn"
+
+      # Firn's firn-test, every scenario, three pairs: whether the compilers take it, and how long a pair takes.
+      - name: Prepare firn-test
+        id: prepare_firn
+        continue-on-error: true
+        run: bash .github/tmp-measure-693.sh prepare firn-test "program=firn-test"
+      - name: Time firn-test in the gate
+        id: time_firn
+        if: steps.prepare_firn.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail -f
+          source "$HOME/.wf-agents-runner/measure-gate.sh"
+          wait_for_a_quiet_machine
+          bash .github/tmp-measure-693.sh time firn-test "program=firn-test"
+      - name: Bytes of firn-test
+        if: steps.time_firn.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: bash .github/tmp-measure-693.sh bytes firn-test "program=firn-test"
+
+      # Halo's end-to-end program.
+      - name: Prepare halo-e2e
+        id: prepare_halo
+        continue-on-error: true
+        run: bash .github/tmp-measure-693.sh prepare halo-e2e "program=halo-e2e"
+      - name: Time halo-e2e in the gate
+        id: time_halo
+        if: steps.prepare_halo.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail -f
+          source "$HOME/.wf-agents-runner/measure-gate.sh"
+          wait_for_a_quiet_machine
+          bash .github/tmp-measure-693.sh time halo-e2e "program=halo-e2e"
+      - name: Bytes of halo-e2e
+        if: steps.time_halo.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: bash .github/tmp-measure-693.sh bytes halo-e2e "program=halo-e2e"
+
+      - name: Take the checkouts and the scratch directory away
+        if: always()
+        run: |
+          git worktree remove --force "$RUNNER_TEMP/base" || true
+          git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree prune
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-measure-693-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: ${{ runner.temp }}/tm693/

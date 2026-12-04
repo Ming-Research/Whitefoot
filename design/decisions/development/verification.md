@@ -109,9 +109,10 @@ The correctness gate and the paired performance checks depend on no research pro
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
 - rejected: an agent proposed relying only on manual review, or withholding research inputs from CI, to keep the boundary; the owner rejected it, because light reference checks catch accidental dependencies with normal complete checkouts.
 
-### decision research-tool-self-tests-run-in-their-manual-workflow
-A research tool's self-tests run as a step of the manual workflow that uses the tool, after the step that extracts what they read, and no gate group runs them.
+### decision self-tests-of-manual-workflow-tools-run-in-that-workflow
+The self-tests of a tool only a manual workflow uses, research or measurement, run as a step of that workflow after the step that makes what they read available, and no gate group runs them.
 - rejected: an agent proposed a gate group that extracts the prototype commit and runs the self-tests each check; the owner rejected it, because the gate stays free of research programs, and the group would tie it to one commit's reachability and add a stage for tools only a manual workflow uses.
+- rejected: an agent proposed running the measurement tools' self-tests in the static group of `make static`; the owner rejected it, because the gate would run two tools that only a named measurement uses, though a source their edits no longer fit would fail before the merge.
 
 ### decision manual-workflows-reach-their-prototype-through-a-retention-tag
 A prototype commit that a manual workflow extracts from and tree links name is kept by a retention tag outside the `wf-` prefix; the workflow reaches it only through that tag and checks the commit id.
