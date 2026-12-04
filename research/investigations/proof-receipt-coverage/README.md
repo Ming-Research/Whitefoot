@@ -254,6 +254,18 @@ node is meant); the overlap test failed on the code before the evidence was
 kept (`16e805ae4`, run 47286368806: with `--par` the compile read no
 receipt and analyzed nothing afresh through the cache).
 
+The test that stands for the Firn measurement in the acceptance,
+`a_one_line_edit_of_firn_reanalyzes_one_function`, builds the repository's
+`apps/firn` with the overlap lowering: once through no cache, then through
+one cache from nothing, after the one-line change above, with the change
+undone and with nothing changed. It counts the analyses taken from receipts
+and run afresh, and compares the texts of the cached builds with the
+uncached one. On the compiler before the change (`compiler/src` of
+`9d0da03e5` with the test, `91e17433541f`, run 47423396247) the build from
+nothing had 137 analyses with no key; on the branch (`64d669f93`, run
+47425420431) it passes: one analysis afresh after the change, none with the
+change undone, the same text as the uncached build.
+
 ## Limitations
 
 - One complete run, one build per arm in each round; no spread is known.
