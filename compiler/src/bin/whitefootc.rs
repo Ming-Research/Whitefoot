@@ -1045,7 +1045,7 @@ fn finish(
     report: &mut BuildReport,
 ) -> Result<(), Stop> {
     if options.stack_ledger {
-        for line in print_stack_ledger(module).map_err(Stop::toolchain)? {
+        for line in print_stack_ledger(&module.host_text()).map_err(Stop::toolchain)? {
             println!("{line}");
         }
     }
@@ -1083,7 +1083,11 @@ fn finish(
         }
         return Ok(());
     }
-    require_runner(module)?;
+    // The host compiler reads the module without its developer-ledger
+    // comments, so that a cached object does not depend on the directory the
+    // program was built from. `--emit-llvm` above writes the complete text.
+    let host = module.host_text();
+    require_runner(&host)?;
     let splitting = std::time::Instant::now();
     let fragments = options
         .fragments
@@ -1092,7 +1096,7 @@ fn finish(
         .map_err(|failure| Stop::toolchain(failure.to_string()))?;
     report.split = splitting.elapsed();
     compile_executable(
-        module,
+        &host,
         options.output.as_deref().unwrap_or(Path::new("a.out")),
         cache.map(|cache| ProgramCache { cache, program }),
         fragments.as_deref(),
