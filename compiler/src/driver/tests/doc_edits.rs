@@ -256,6 +256,30 @@ fn a_reworded_doc_reuses_the_emitted_module() {
     assert!(module == plain);
 }
 
+/// A rebuild after a reworded `doc` string records no function analysis
+/// anew, where an edit of code records the analysis of the function it
+/// changes [MOD-8].
+#[test]
+fn a_reworded_doc_records_no_function_analysis() {
+    let graph = graph();
+    let directory = CacheDirectory::new("doc-edit-analyses");
+    let cache = directory.open();
+    let recorded = || cache.receipt_counts().1;
+    build(&graph, &PLAIN, Some(&cache));
+    let cold = recorded();
+    assert!(cold > 0, "a cold build records the analyses of its functions");
+    let (_, reused) = build(&graph, &REWORDED, Some(&cache));
+    assert!(reused);
+    assert_eq!(recorded(), cold, "a reworded `doc` string records no analysis");
+    let edited = Program { code: 3, ..PLAIN };
+    let (_, reused) = build(&graph, &edited, Some(&cache));
+    assert!(!reused);
+    assert!(
+        recorded() > cold,
+        "an edit of code records the analysis it changes"
+    );
+}
+
 /// What a build of the records rejects, with the cache holding the module the
 /// good records were built to.
 fn rejection(

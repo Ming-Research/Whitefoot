@@ -102,5 +102,5 @@ A program's emitted module and its native objects are cache records kept one to 
 
 ### decision emitted-module-records-are-validated-from-a-table
 An emitted module is reused with no module verdict when every record has its recorded bytes, else after every verdict holds when each edited record has its recorded text without `doc` strings.
-- replaced: A key holding every record's full bytes, looked up before the module verdicts, was on main; the owner changed it, because a reworded `doc` string reran the whole-program check, 48.67 s in one measurement, with the emitted text unchanged.
+- replaced: A key of every record's full bytes, looked up before the module verdicts, was on main; the owner changed it, because a reworded `doc` string reran the whole-program check with the emitted text unchanged, 2.0 s on `apps/firn` (data: `research/experiments/doc-edit-rebuild/RESULTS.md`).
 - rejected: the owner proposed keying each record by its text with every `doc` string emptied and looking up the emitted module after the module verdicts; the owner rejected it, because every build, an unchanged one included, would run the module verdicts and read every record's text.

@@ -34,11 +34,35 @@ fn write_program(root: &Path, first: u8, second: u8) {
     .expect("write the source");
 }
 
-/// Builds `entry` of the program in `root` into `cache` and returns the
-/// executable's bytes and the build's report line.
-fn build(root: &Path, entry: &str, cache: &Path, executable: &Path) -> (Vec<u8>, String) {
+/// A one-entry program whose interface function and function body each hold a
+/// `doc` string that reads `words`, and whose entry exits with `code`.
+fn write_documented_program(root: &Path, words: &str, code: u8) {
+    std::fs::create_dir_all(root).expect("create the program directory");
+    std::fs::write(
+        root.join("modules.wfg"),
+        "pkg: [std::process];\n\nentry first = pkg::main;\n",
+    )
+    .expect("write the graph");
+    std::fs::write(
+        root.join("module.wfm"),
+        format!(
+            "public fn main() -> status: std::process::ExitStatus pure doc \"Runs the entry, {words}.\";\n"
+        ),
+    )
+    .expect("write the interface");
+    std::fs::write(
+        root.join("main.wf"),
+        format!(
+            "fn main() -> status: std::process::ExitStatus pure {{\n  doc \"Returns the status, {words}.\";\n  return std::process::exit_status(code: {code}_u8);\n}}\n"
+        ),
+    )
+    .expect("write the source");
+}
+
+/// Runs the build of `entry` of the program in `root` into `cache`.
+fn run_build(root: &Path, entry: &str, cache: &Path, executable: &Path) -> std::process::Output {
     let _ = std::fs::remove_file(executable);
-    let built = output_within(
+    output_within(
         Command::new(crate::compiler_under_test())
             .arg("--graph")
             .arg(root.join("modules.wfg"))
@@ -51,7 +75,13 @@ fn build(root: &Path, entry: &str, cache: &Path, executable: &Path) -> (Vec<u8>,
             .arg(executable),
         Duration::from_secs(600),
     )
-    .expect("run the build");
+    .expect("run the build")
+}
+
+/// Builds `entry` of the program in `root` into `cache` and returns the
+/// executable's bytes and the build's report line.
+fn build(root: &Path, entry: &str, cache: &Path, executable: &Path) -> (Vec<u8>, String) {
+    let built = run_build(root, entry, cache, executable);
     assert!(built.status.success(), "{built:?}");
     let stdout = String::from_utf8_lossy(&built.stdout);
     let report = stdout
@@ -131,6 +161,89 @@ fn edits_of_one_program_replace_its_output_and_object_in_the_cache() {
     assert!(rebuilt.contains("\"module_reused\":true"), "{rebuilt}");
     assert!(rebuilt.contains("\"objects_compiled\":0,"), "{rebuilt}");
     let (_, rebuilt) = build(&program, "second", &cache, &second);
+    assert!(rebuilt.contains("\"module_reused\":true"), "{rebuilt}");
+    assert!(rebuilt.contains("\"objects_compiled\":0,"), "{rebuilt}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Rewording the `doc` strings of a built program leaves every step of its
+/// build as the build before did it: the rebuild takes the emitted module from
+/// the cache, compiles no native object, stages no fragment text and records
+/// no function analysis, and the executable is the same bytes. An edit of code
+/// redoes all of that, and a `doc` string that is not well formed [FORM-7] is
+/// rejected though the cache holds the build before it, with that build's
+/// record left in place. The in-process cases in `driver/tests/doc_edits.rs`
+/// reach the module and the analyses; only a build through the command reaches
+/// the native objects, which is the gap this case fills with one cold build
+/// and one build of an edit of code.
+#[test]
+fn a_reworded_doc_redoes_no_step_of_the_build() {
+    let root = scratch("doc-edit");
+    let program = root.join("program");
+    let cache = root.join("cache");
+    let executable = root.join("first");
+    write_documented_program(&program, "first wording", 4);
+    let (cold_bytes, cold) = build(&program, "first", &cache, &executable);
+    assert_eq!(exit_code(&executable), Some(4));
+    assert!(cold.contains("\"module_reused\":false"), "{cold}");
+    assert!(!cold.contains("\"objects_compiled\":0,"), "{cold}");
+    assert!(!cold.contains("\"analyses_recorded\":0,"), "{cold}");
+
+    // Both `doc` strings are worded differently, and the second is longer.
+    let reworded = "a second wording, longer than the first and reading \\\"otherwise\\\"";
+    write_documented_program(&program, reworded, 4);
+    for round in 0..2 {
+        let (bytes, rebuilt) = build(&program, "first", &cache, &executable);
+        assert!(
+            rebuilt.contains("\"module_reused\":true"),
+            "round {round}: {rebuilt}"
+        );
+        assert!(
+            rebuilt.contains("\"objects_compiled\":0,"),
+            "round {round}: {rebuilt}"
+        );
+        assert!(
+            !rebuilt.contains("\"objects_reused\":0,"),
+            "round {round}: {rebuilt}"
+        );
+        assert!(
+            rebuilt.contains("\"fragment_text_bytes\":0,"),
+            "round {round}: {rebuilt}"
+        );
+        assert!(
+            rebuilt.contains("\"analyses_recorded\":0,"),
+            "round {round}: {rebuilt}"
+        );
+        assert!(bytes == cold_bytes, "round {round}: the executable changed");
+        assert_eq!(records(&cache, "entry-modules"), 1, "round {round}");
+        assert_eq!(records(&cache, "program-objects"), 1, "round {round}");
+    }
+
+    // An edit of code is a different program.
+    write_documented_program(&program, reworded, 5);
+    let (_, edited) = build(&program, "first", &cache, &executable);
+    assert_eq!(exit_code(&executable), Some(5));
+    assert!(edited.contains("\"module_reused\":false"), "{edited}");
+    assert!(!edited.contains("\"objects_compiled\":0,"), "{edited}");
+    assert!(!edited.contains("\"analyses_recorded\":0,"), "{edited}");
+
+    // A `doc` string in a spelling FORM-7 refuses is rejected, twice, and
+    // leaves no executable.
+    write_documented_program(&program, "spelled \\u{41}", 5);
+    for round in 0..2 {
+        let rejected = run_build(&program, "first", &cache, &executable);
+        assert!(!rejected.status.success(), "round {round}: {rejected:?}");
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&rejected.stdout),
+            String::from_utf8_lossy(&rejected.stderr)
+        );
+        assert!(said.contains("FORM-7"), "round {round}: {said}");
+        assert!(!executable.exists(), "round {round}");
+    }
+    // The record of the last good build stands: its own bytes are reused.
+    write_documented_program(&program, reworded, 5);
+    let (_, rebuilt) = build(&program, "first", &cache, &executable);
     assert!(rebuilt.contains("\"module_reused\":true"), "{rebuilt}");
     assert!(rebuilt.contains("\"objects_compiled\":0,"), "{rebuilt}");
     let _ = std::fs::remove_dir_all(&root);

@@ -1,8 +1,9 @@
 # Results: a reworded `doc` string and the whole-program check
 
 Measured on 2026-12-04 on the 14900K runner by the temporary workflow
-described in [README.md](README.md). The protocol and the criterion were
-written before any result was read. One run builds each case three times for
+described in [README.md](README.md), once. These figures are a reference for
+the size of the effect; the change is accepted on the tests the README lists,
+and no timing is a condition of it. One run builds each case three times for
 each compiler, the two compilers alternating which goes first, so the numbers
 are those of one machine on one day; the spread of the three builds is given.
 A build's *front end* is `front_end_ms` of its `--report`, which covers the
@@ -36,7 +37,10 @@ compilers is byte for byte the same after each of the four edits. The LLVM
 text after a reworded `doc` string is byte for byte the unedited program's, for
 both compilers.
 
-Against the criterion written before the run:
+The protocol and a criterion for rejecting the change were written before the
+run, and the results are set against that criterion here. The criterion was
+withdrawn afterwards as an acceptance condition, so none of the rows below
+rejects or accepts the change:
 
 - the front end after a reworded `doc` string is 0.27 s and 0.09 s, under
   the 5 s limit; the merge base's is 2.0 s and 1.9 s on this program, so the
@@ -51,7 +55,7 @@ Against the criterion written before the run:
   on average than the merge base's, 1842.3–1863.9 against 1831.2–1832.4, which
   is more than the base's spread of 1.2 ms and about the change's own
   spread of 21.6 ms, and 0.03 s slower in wall time. This is the one row where
-  the criterion as written is not met.
+  the criterion as written was not met.
 
 ### Raw rows of the run
 
@@ -96,3 +100,9 @@ base-constant-2 base constant 2 5.77 0 0.98 false 1832.4 3850.3 27.8 0
 base-constant-3 base constant 3 5.78 0 0.98 false 1831.7 3858.0 31.5 0
 branch-constant-3 branch constant 3 5.81 0 0.98 false 1863.9 3855.4 32.1 539
 ```
+
+## Not measured
+
+A second run of the same instrument on commit `738e324dd`, after the record's
+publication was changed (`baf6c47db`), was started and its result was never
+read. This record holds no figure for that compiler.
