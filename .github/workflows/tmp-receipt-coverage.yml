@@ -250,10 +250,11 @@ jobs:
                       symbolic += seconds
           print(f"{label} keyless={counts['keyless']} hit={counts['hit']} miss={counts['miss']} "
                 f"phaseB={phase['receipts'] + phase['noreceipts']:.2f} (with-store={phase['receipts']:.2f} "
-                f"no-store={phase['noreceipts']:.2f}) symbolic={symbolic:.2f} "
-                f"reasons={dict(reasons.most_common(6))}")
+                f"no-store={phase['noreceipts']:.2f}) symbolic={symbolic:.2f}"
+                + (f" reasons={dict(reasons.most_common(6))}" if reasons else ""))
           PY
-          # For each analysis that missed in a later build, the first place
+          # For each analysis that missed in a later build with a key the
+          # earlier build of the same sources did not write, the first place
           # its key differs from the closest key the earlier build wrote.
           cat > "$W/keydiff.py" <<'PY'
           import os, sys
@@ -263,11 +264,14 @@ jobs:
           misses = []
           for line in open(log, errors="replace"):
               parts = line.split()
-              if len(parts) == 4 and parts[0] == "WFR" and parts[1] == "miss":
-                  misses.append((parts[2], parts[3]))
-          print(f"{label} misses={len(misses)}: {' '.join(symbol for symbol, _ in misses[:20])}")
+              if len(parts) >= 4 and parts[0] == "WFR" and parts[1] == "miss":
+                  misses.append((" ".join(parts[2:-1]), parts[-1]))
           before = os.listdir(earlier)
-          for symbol, digest in misses[:6]:
+          written = set(before)
+          moved = [(symbol, digest) for symbol, digest in misses if f"{name(symbol)}-{digest}.key" not in written]
+          print(f"{label} misses={len(misses)} keys-the-earlier-build-did-not-write={len(moved)}: "
+                f"{' '.join(symbol for symbol, _ in moved[:20])}")
+          for symbol, digest in moved[:6]:
               prefix = name(symbol) + "-"
               new = open(os.path.join(later, f"{name(symbol)}-{digest}.key"), "rb").read()
               best = None
@@ -288,6 +292,24 @@ jobs:
               print(f"  {symbol}: differs at byte {common} of {len(old)}/{len(new)}")
               print(f"    earlier: {old[start:common + 160]!r}")
               print(f"    later:   {new[start:common + 160]!r}")
+          PY
+          # The bytes in which the head arm's program differs from the base
+          # arm's, against the control: the base compiler again, its cache
+          # at a path of the same length as the head arm's.
+          cat > "$W/progcmp.py" <<'PY'
+          import sys
+          label, base, head, control = sys.argv[1:5]
+          base, head, control = (open(path, "rb").read() for path in (base, head, control))
+          def offsets(other):
+              found = {i for i in range(min(len(base), len(other))) if base[i] != other[i]}
+              return found | set(range(min(len(base), len(other)), max(len(base), len(other))))
+          by_head, by_control = offsets(head), offsets(control)
+          beyond = sorted(by_head - by_control)
+          print(f"{label} sizes base={len(base)} head={len(head)} control={len(control)}; "
+                f"base/head differ in {len(by_head)} bytes, base/control in {len(by_control)}, "
+                f"base/head outside base/control's offsets in {len(beyond)}")
+          for at in beyond[:5]:
+              print(f"  {at}: base {base[max(0, at - 32):at + 32]!r} head {head[max(0, at - 32):at + 32]!r}")
           PY
 
       - name: Build the compilers
@@ -368,11 +390,14 @@ jobs:
               local flags=()
               [ "$mode" = par ] && flags=(--par --par-call-grain off)
               local tag="$name-$mode"
+              # Every build prints its receipt lookups and phase B seconds.
               build() {
-                local label=$1 bin=$2 cache=$3 out=$4
-                (cd "$root" && taskset -c "$CPU" python3 -I "$W/timed.py" "$label" "$W/logs/$label.log" \
+                local label=$1 bin=$2 cache=$3 out=$4 status=0
+                (cd "$root" && WFR=1 taskset -c "$CPU" python3 -I "$W/timed.py" "$label" "$W/logs/$label.log" \
                   "$bin" "${flags[@]}" --graph "$graph" --entry firn --cache "$cache" -o "$out") \
-                  | tee -a "$W/times.txt"
+                  | tee -a "$W/times.txt" || status=$?
+                python3 -I "$W/summary.py" "$label" "$W/logs/$label.log" | tee -a "$W/counts.txt"
+                return "$status"
               }
               edit off
               for arm in $ARMS; do
@@ -391,16 +416,28 @@ jobs:
                   build "$tag-round$round-$arm" "$W/whitefootc-$name-$arm" "$W/c-$tag-$arm" "$W/out/$tag-round$round-$arm"
                   edit off
                 done
+                # The control: the base compiler again, its cache at a path
+                # of the same length as the head arm's.
+                if [ "$ARMS" != base ]; then
+                  rm -rf "$W/c-$tag-ctrl"
+                  cp -a "$W/cache-$tag-base" "$W/c-$tag-ctrl"
+                  edit on
+                  build "$tag-round$round-ctrl" "$W/whitefootc-$name-base" "$W/c-$tag-ctrl" "$W/out/$tag-round$round-ctrl"
+                  edit off
+                  rm -rf "$W/c-$tag-ctrl"
+                fi
               done
-              # The counted rebuild also writes the LLVM text it builds.
+              # The counted rebuild writes the LLVM text it builds and the
+              # text of every key it builds.
               for arm in $ARMS; do
                 rm -rf "$W/c-$tag-$arm"
                 cp -a "$W/cache-$tag-$arm" "$W/c-$tag-$arm"
+                mkdir -p "$W/keys/$tag-$arm-rel"
                 edit on
-                (cd "$root" && WFR=1 taskset -c "$CPU" "$W/whitefootc-$name-$arm" "${flags[@]}" --graph "$graph" --entry firn \
+                (cd "$root" && WFR=1 WFR_KEYS="$W/keys/$tag-$arm-rel" taskset -c "$CPU" "$W/whitefootc-$name-$arm" "${flags[@]}" --graph "$graph" --entry firn \
                   --cache "$W/c-$tag-$arm" --emit-llvm -o "$W/out/$tag-$arm.ll") > "$W/logs/$tag-count-$arm.log" 2>&1
                 edit off
-                python3 -I "$W/summary.py" "$tag-$arm" "$W/logs/$tag-count-$arm.log" | tee -a "$W/counts.txt"
+                python3 -I "$W/summary.py" "$tag-$arm-counted" "$W/logs/$tag-count-$arm.log" | tee -a "$W/counts.txt"
                 rm -rf "$W/c-$tag-$arm"
               done
               if [ "$ARMS" != base ]; then
@@ -410,9 +447,9 @@ jobs:
                   echo "$tag llvm DIFFERS"
                 fi | tee -a "$W/cmp.txt"
                 for round in $(seq 1 "$ROUNDS"); do
-                  echo "$tag round$round programs base/head differ in $(cmp -l "$W/out/$tag-round$round-base" "$W/out/$tag-round$round-head" | wc -l) bytes"
+                  python3 -I "$W/progcmp.py" "$tag-round$round" "$W/out/$tag-round$round-base" \
+                    "$W/out/$tag-round$round-head" "$W/out/$tag-round$round-ctrl"
                 done | tee -a "$W/cmp.txt"
-                echo "$tag control base round1/round2 differ in $(cmp -l "$W/out/$tag-round1-base" "$W/out/$tag-round2-base" | wc -l) bytes" | tee -a "$W/cmp.txt"
               fi
               for arm in $ARMS; do
                 echo "$tag-$arm receipts $(find "$W/cache-$tag-$arm" -path '*proof-receipts*' -type f | wc -l) files $(du -sb "$W/cache-$tag-$arm" | cut -f1) cache bytes $(find "$W/cache-$tag-$arm" -path '*proof-receipts*' -type f -printf '%s\n' | awk '{s += $1} END {print s + 0}') receipt bytes" | tee -a "$W/sizes.txt"
@@ -424,39 +461,52 @@ jobs:
           pair main "$W/apps" apps/firn/modules.wfg apps/firn/server/server.wf \
             "if idle != 0_u64 {" "if 0_u64 != idle {"
 
-      - name: Keys across graph path spellings
+      # The rebuild after req-a from the cold cache a relative graph path
+      # filled, again with an absolute graph path and with an absolute path
+      # to a copy of the tree, so the whole-program check reaches phase B and
+      # reads receipts; the counted rebuild of the rounds step, with its
+      # relative path, wrote the keys these are compared with. The base arm's
+      # `--par` build reads no receipt, so it is left out.
+      - name: Keys across graph path spellings after the one-line change
         run: |
           set -euo pipefail
           export WHITEFOOT_CHECK_LOCK_DIR="$W/lock"
+          before="if held_bytes > 1073741824_u64 {"
+          after="if 1073741824_u64 < held_bytes {"
           for arm in $ARMS; do
             for mode in par seq; do
+              [ "$arm" = base ] && [ "$mode" = par ] && continue
               flags=()
               [ "$mode" = par ] && flags=(--par --par-call-grain off)
-              tag="path-$mode-$arm"
+              tag="pin-$mode-$arm"
               bin="$W/whitefootc-pin-$arm"
-              cache="$W/cache-$tag"
-              rm -rf "$W/firn-copy"
-              mkdir -p "$W/keys/$tag-rel" "$W/keys/$tag-abs" "$W/keys/$tag-copy"
-              (cd "$W/firn" && WFR=1 WFR_KEYS="$W/keys/$tag-rel" "$bin" "${flags[@]}" --graph firn/modules.wfg --entry firn \
-                --cache "$cache" -o "$W/out/$tag-rel") > "$W/logs/$tag-rel.log" 2>&1
-              (cd "$W/firn" && WFR=1 WFR_KEYS="$W/keys/$tag-abs" "$bin" "${flags[@]}" --graph "$W/firn/firn/modules.wfg" --entry firn \
-                --cache "$cache" -o "$W/out/$tag-abs") > "$W/logs/$tag-abs.log" 2>&1
-              cp -a "$W/firn" "$W/firn-copy"
-              (cd "$W/firn-copy" && WFR=1 WFR_KEYS="$W/keys/$tag-copy" "$bin" "${flags[@]}" --graph "$W/firn-copy/firn/modules.wfg" --entry firn \
-                --cache "$cache" -o "$W/out/$tag-copy") > "$W/logs/$tag-copy.log" 2>&1
-              for step in rel abs copy; do
-                python3 -I "$W/summary.py" "$tag-$step" "$W/logs/$tag-$step.log" | tee -a "$W/paths.txt"
+              for step in abs copy; do
+                tree="$W/firn"
+                [ "$step" = copy ] && tree="$W/firn-copy"
+                rm -rf "$W/c-path" "$W/firn-copy"
+                cp -a "$W/cache-$tag" "$W/c-path"
+                [ "$step" = copy ] && cp -a "$W/firn" "$W/firn-copy"
+                mkdir -p "$W/keys/$tag-$step"
+                python3 -I "$W/edit.py" "$tree/firn/server/promoted.wf" "$before" "$after" on
+                (cd "$tree" && WFR=1 WFR_KEYS="$W/keys/$tag-$step" taskset -c "$CPU" "$bin" "${flags[@]}" \
+                  --graph "$tree/firn/modules.wfg" --entry firn --cache "$W/c-path" -o "$W/out/path-$tag-$step") \
+                  > "$W/logs/path-$tag-$step.log" 2>&1
+                python3 -I "$W/edit.py" "$tree/firn/server/promoted.wf" "$before" "$after" off
+                python3 -I "$W/summary.py" "path-$tag-$step" "$W/logs/path-$tag-$step.log" | tee -a "$W/paths.txt"
+                python3 -I "$W/keydiff.py" "path-$tag-$step" "$W/logs/path-$tag-$step.log" \
+                  "$W/keys/$tag-rel" "$W/keys/$tag-$step" | tee -a "$W/keydiff.txt"
               done
-              python3 -I "$W/keydiff.py" "$tag-abs" "$W/logs/$tag-abs.log" "$W/keys/$tag-rel" "$W/keys/$tag-abs" | tee -a "$W/keydiff.txt"
-              python3 -I "$W/keydiff.py" "$tag-copy" "$W/logs/$tag-copy.log" "$W/keys/$tag-rel" "$W/keys/$tag-copy" | tee -a "$W/keydiff.txt"
+              rm -rf "$W/c-path" "$W/firn-copy"
             done
           done
 
-      - name: Report
+      # Each file as notices of at most 3,800 bytes, in two steps, since a
+      # step shows at most ten notices.
+      - name: Report the times and counts
         if: always()
         run: |
           set -uo pipefail
-          for file in revisions main-on-firn times counts cmp sizes paths keydiff; do
+          for file in revisions main-on-firn times counts; do
             [ -f "$W/$file.txt" ] || continue
             {
               echo "### $file"
@@ -464,7 +514,28 @@ jobs:
               cat "$W/$file.txt"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::notice title=$file::$(head -c 3800 "$W/$file.txt" | tr '\n\r%' '|  ')"
+            size=$(wc -c < "$W/$file.txt")
+            for ((at = 0; at < size; at += 3800)); do
+              echo "::notice title=$file from $at::$(tail -c +$((at + 1)) "$W/$file.txt" | head -c 3800 | tr '\n\r%' '|  ')"
+            done
+          done
+
+      - name: Report the comparisons
+        if: always()
+        run: |
+          set -uo pipefail
+          for file in cmp sizes paths keydiff; do
+            [ -f "$W/$file.txt" ] || continue
+            {
+              echo "### $file"
+              echo '```'
+              cat "$W/$file.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            size=$(wc -c < "$W/$file.txt")
+            for ((at = 0; at < size; at += 3800)); do
+              echo "::notice title=$file from $at::$(tail -c +$((at + 1)) "$W/$file.txt" | head -c 3800 | tr '\n\r%' '|  ')"
+            done
           done
 
       - name: Remove this run's directories
