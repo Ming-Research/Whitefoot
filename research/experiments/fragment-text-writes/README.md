@@ -154,10 +154,9 @@ the compiler: criterion 3 is met when the id is the same.
 Seconds, rounds 2 to 6, ten builds each: A min 2.73, median 2.76, max 2.86,
 range 0.13; C min 2.71, median 2.76, max 2.81, range 0.10. Criterion 4 is met
 (2.76 is not above 2.76 plus the larger of 0.13 and 1 s). Both medians differ
-from the first run's (2.98, 2.95) by runner variance, which the 0.2 s spread
-within a run shows to be of the size of the effect sought; the script's three
-builds of the same source on one compiler took 2.7 to 3.0 s throughout. The
-seconds are those of a program whose rebuild is dominated by the link; they do
+from the first run's (2.98, 2.95); a guess is runner variance, since the two
+compilers differ from each other by 0.03 s or less in each run and each
+compiler's own builds range over 0.1 s within a run. The seconds are those of a program whose rebuild is dominated by the link; they do
 not measure the large Firn test program.
 
 ### Summary against the criteria
