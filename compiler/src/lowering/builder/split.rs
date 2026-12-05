@@ -831,10 +831,10 @@ impl<'program> IrBuilder<'program> {
         // Keep this estimate as the established capture-pruning and helper-
         // reservation boundary. A final estimated refusal consults the shared
         // selected-target layout before declining the completed candidate.
-        let mut bytes = 3 * FRAME_FIELD_ALIGN + 2 * frame_bytes(result_type);
+        let mut bytes = 3 * FRAME_FIELD_ALIGN + 2 * frame_bytes(result_type)?;
         for capture in captures {
             let ty = capture.ty;
-            bytes = bytes.saturating_add(frame_bytes(ty));
+            bytes = bytes.saturating_add(frame_bytes(ty)?);
         }
         Ok((bytes > LANE_FRAME_BYTES).then_some(Decline::FrameTooWide {
             bytes,
@@ -1660,8 +1660,9 @@ fn chunk_symbol(name: &str) -> String {
 ///
 /// Every field is charged its own size rounded up to the widest scalar a frame
 /// holds, which is what the emitted struct's own layout does for the scalar and
-/// pointer types a call passes. Aggregates are charged field by field.
-fn frame_bytes(ty: IrType) -> u64 {
+/// pointer types a call passes. Aggregates are charged field by field. An
+/// analysis-phase type has no frame representation and is an invalid program.
+fn frame_bytes(ty: IrType) -> Result<u64, LoweringFailure> {
     let raw = match ty {
         IrType::Unit | IrType::Bool => 1,
         IrType::Integer { width, .. } | IrType::Float { width } => u64::from(width).div_ceil(8),
@@ -1671,14 +1672,13 @@ fn frame_bytes(ty: IrType) -> u64 {
             2 * FRAME_FIELD_ALIGN
         }
         IrType::Entries { .. } | IrType::Run { .. } => 3 * FRAME_FIELD_ALIGN,
-        IrType::Address(_) | IrType::RuntimeBoxPayload { .. } | IrType::Checked(_) => {
-            FRAME_FIELD_ALIGN
-        }
+        IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => FRAME_FIELD_ALIGN,
         // Aggregates trigger capture selection and the final exact-layout
         // query; a conservative fit retains its established capture interface.
         IrType::Nominal(_) | IrType::Array { .. } | IrType::Window { .. } => LANE_FRAME_BYTES,
+        IrType::Checked(_) => return Err(LoweringFailure::InvalidCheckedProgram),
     };
-    raw.div_ceil(FRAME_FIELD_ALIGN) * FRAME_FIELD_ALIGN
+    Ok(raw.div_ceil(FRAME_FIELD_ALIGN) * FRAME_FIELD_ALIGN)
 }
 
 /// Fills in every [`IrOperation::LoopSplit`]'s static fallback and available

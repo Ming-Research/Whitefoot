@@ -54,8 +54,9 @@ pub(super) fn is_stored_aggregate(program: &IrProgram, ty: IrType) -> Result<boo
         | IrType::Range { .. }
         | IrType::Run { .. }
         | IrType::RuntimeBoxPayload { .. }
-        | IrType::Address(_)
-        | IrType::Checked(_) => false,
+        | IrType::Address(_) => false,
+        // An analysis-phase type has no storage representation.
+        IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
     })
 }
 

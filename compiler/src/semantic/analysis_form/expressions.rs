@@ -655,8 +655,15 @@ impl Builder<'_> {
     }
 
     /// Every root a reference actual may name, read from the checked
-    /// expression that forms or passes the path.
-    fn reference_roots(&mut self, argument: &CheckedExpression) -> Built<Vec<crate::IrRootId>> {
+    /// expression that forms or passes the path. An actual of another form
+    /// names no root of this function, such as a named constant passed by
+    /// reference, which no call may write; a written one is a build failure,
+    /// since its write would reach no root.
+    fn reference_roots(
+        &mut self,
+        argument: &CheckedExpression,
+        written: bool,
+    ) -> Built<Vec<crate::IrRootId>> {
         match argument {
             CheckedExpression::BorrowAddressed {
                 root, write_places, ..
@@ -688,6 +695,7 @@ impl Builder<'_> {
                 result_borrow: Some(borrow),
                 ..
             } => self.place_reach(borrow.root, None),
+            _ if written => Err(self.failure),
             _ => Ok(Vec::new()),
         }
     }
@@ -758,7 +766,7 @@ impl Builder<'_> {
                         .get(position)
                         .is_some_and(|writes| !writes.is_empty()),
                 };
-                let roots = self.reference_roots(argument)?;
+                let roots = self.reference_roots(argument, written)?;
                 if written {
                     for root in &roots {
                         if !written_roots.contains(root) {
