@@ -52,9 +52,9 @@
 # self-hosted runner `14900k` (the engine gives it as the input `runner`; a run
 # asked for by hand takes it by default), and not on GitHub's machines. An
 # agent waits for this workflow each time it asks for tests, so a run builds
-# again only what changed. The machine runs several runners at once, all as one user with one
-# home, so the crates cargo fetched stay there. The job `tests` keeps its build
-# for each work of the engine (`work`), not for each runner: in
+# again only what changed. The machine runs several runners at once, all as one
+# user with one home, so the crates cargo fetched stay there. The job `tests`
+# keeps its build for each work of the engine (`work`), not for each runner: in
 # $HOME/fast-state/Whitefoot/<work>/, the commit's sources and cargo's target
 # directory. A work's first run starts from a copy of main's build, which
 # fast-state.yml keeps after each push to main, and a directory no run has used
