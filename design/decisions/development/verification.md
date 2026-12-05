@@ -92,7 +92,7 @@ The fast workflow builds a work's tests at one path shared with main's copy, wit
 
 ### decision fast-state-seeds-are-clones
 A work's fast-check directory is made only by the file system's clone of main's directory, and a run on a file system that cannot clone stops and says so.
-- replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because on a file system that cannot clone the run silently wrote main's whole 1.8 GB directory, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
+- replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision one-make-inventory-drives-local-and-ci
 Local correctness checks and the hosted correctness jobs use one Makefile group inventory and its recipes; CI derives its matrix from it and keeps only host setup and scheduling.
