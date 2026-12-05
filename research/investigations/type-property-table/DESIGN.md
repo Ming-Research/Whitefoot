@@ -174,10 +174,12 @@ of `research/investigations/release-action-declared/DESIGN.md` (branch
 | window (sites l, m) | derived: a window is a type form whose Measures cell has `cap` |
 
 So the proposal is twelve property columns: the skeleton's ten, Parts and
-Storage. A fieldless opaque struct of a host module has its own row, written
-with its module in appendix B under the same header, so that a host handle
-with no row fails the draft's check instead of being read as "does not
-change".
+Storage. A row may name several type forms that share every cell. Each
+fieldless opaque struct of a host module is named by a row written with the
+host modules in appendix B under the same header, so that a host handle no row
+names fails the draft's check instead of being read as "does not change". The
+23 such structs take two rows: the four that change by themselves, and the
+rest.
 
 ## 7. Differences, each grounded or not done
 
@@ -252,5 +254,99 @@ each needs a rule that owns its rejection.
   modifier) is not a site and was not inventoried.
 - The host modules' rows were not written out: section 4 gives the class row
   and the four that change by themselves.
+- Section 11's destinations are proposals for the chapters named there; only
+  chapter 6's are this investigation's to write.
 - Whether item 111's text for the map (placement, layout ceiling, subscript
   without `^`) is what chapter 12 will state is that chapter's to settle.
+
+## 11. Every rule that names a type form
+
+One row for each of the 51 rule blocks of `mentions.tsv` that name a type form
+other than the three prelude enums. "Site" letters are section 3's.
+
+| Rule | What names the type | Goes to |
+| --- | --- | --- |
+| FORM-2 | an example of a reference parameter mode | an example, chapter 3 |
+| GRAM-3 | the `&Run<T>` parameter kind | the grammar |
+| GRAM-5 | a cell's content is its field `inner` | the grammar's note; Parts |
+| TYPE-2 | site a; which definitions form each opaque struct's value | Copy, Drop; the records of appendix A |
+| TYPE-11 | projection steps through a cell's `inner`; targets of type `Shared` or `SharedRead` | chapter 10: the part kinds of fields and content, and a handle that reaches a state |
+| TYPE-6 | `Run` in the table of declaration domains | cites the row |
+| TYPE-8 | site p; `Run` | parts; the row |
+| TYPE-9 | site e; the forms themselves | the rows; Placement |
+| TYPE-10 | which types declare `len`, `cap`, `head`; `pages` of a `Paged` | Measures; Subscript |
+| TYPE-7 | `^` on a `Box` | no name is needed: a place that is no reference |
+| CONST-1 | `Array<T, N>` sizes | the form whose `len` is its constant argument (Measures) |
+| CONST-2 | site h; the list form of an `Array` | Placement; Measures |
+| OWN-1 | site a; a move out of a slot or an element | Copy, Drop, parts; the part kind of elements |
+| REF-4 | site j | Reference origin |
+| OWN-7 | page steps of a `Paged` | chapter 7: the page selector of Subscript |
+| PROV-6 | sites b, c | parts; Release |
+| STOR-1 | site f | Storage |
+| WIN-1 | site l; each window's slot map | Measures; Subscript |
+| WIN-3 | moves out of a field, a cell's content, a slot, an element; what each storage releases | chapter 7: the part kinds; Release |
+| STOR-8 | site g | Storage; parts |
+| STOR-3 | site d | Release |
+| STOR-5 | site p | parts (EXEC-1) |
+| STOR-6 | the forms target qualification sizes | chapter 13: Storage on the heap; Layout ceiling |
+| OP-4 | site i | Subscript |
+| OP-9 | site n; which constructions compute a size | Layout ceiling; the operation table |
+| OP-10 | site m | the operation table |
+| OP-13 | the construction functions of each shape; the page length of a `Paged` | the operation table |
+| OP-14 | site m | the operation table |
+| OP-16 | site o | `==` |
+| FN-6 | examples of closed terms | a fenced example |
+| CALL-4 | projection through struct fields and a cell's `inner` | chapter 10: the part kinds of fields and content |
+| PAR-2 | site v | Subscript |
+| SHARE-1 | sites q, r; the handle types and what forms each | parts; the rows; chapter 12 |
+| SHARE-2 | site s; the types of a target's place | parts; a handle that reaches a state |
+| SHARE-3 | site t | parts; a handle that reaches a verdict |
+| PRE-1 | the declarations | the records of appendix A, in code fences |
+| PRE-2 | site u; the declarations | Changes by itself; the records of appendix B |
+| SNAP-1, SNAP-2, SNAP-3 | site x; the encodings; a handle factory's credits | retired |
+| ENT-2 | the `len` of an `Array<T, N>` equals N | Measures (STATE-1) |
+| MSR-1 | site k | Measures; Subscript |
+| MSR-2 | a `Box` binding in a measure's support | retired |
+| MSR-3 | the owned descendant projection: fields, payloads, a cell's `inner` | chapter 10: the part kinds of fields, payload fields and content |
+| ENT-3 | `==` over an enum or an `Array` as an exact root | chapter 11: the `==` cell |
+| ENT-3.S9 | element ranges of a const `Array<T, N>` | chapter 11: a const item whose type has elements |
+| ENT-5 | a `Box` binding in a fact's support | retired |
+| ENT-6 | a field read through a cell's content | retired |
+| MSR-4 | `i <= N - 1` for an `Array<T, N>` | retired; Measures |
+| RANGE-1 | site w; the steps of an element projection; the measures | chapter 10: Subscript, the part kinds, Measures |
+| EX-1 | a doc string of the worked example | appendix C |
+
+One more difference shows here, between lists of path steps and not of types:
+CALL-4 #5 and TYPE-11 #3 admit struct fields and a cell's `inner`, while MSR-3
+#36 also admits enum payload steps. Chapter 10 settles it when it states the
+projection once over the part kinds.
+
+## 12. Cell values
+
+Two tables of the active specification are compared with the compiler's own
+tables by tests that parse the specification's text: the `wf-measures` fence
+(`compiler/src/semantic/tests/operation_table.rs`) and the self-changing table
+(`compiler/src/library.rs`). Both fold into this table, so its cells should
+stay parseable. Proposed: each column has a closed set of values, a cell is
+one or more of them separated by `; `, and the draft's check refuses any other
+cell. A first set, for the chapter to settle:
+
+| Column | Values |
+| --- | --- |
+| Parts | `none`, or one or more of `fields`, `payload fields`, `elements`, `entry values`, `content`, `state`, `value`, `verdict`, `host object`, each followed by `owned` or `reached` |
+| Copy, Drop | `yes`, `by parts` (every part has it and the declaration removes none), `by bound`, `-` |
+| `==` | `yes`, `no`, `by parts`, `by bound`, `-` |
+| Placement | `any`, `any but const item`, or a list of the places a value takes, `-` |
+| Storage | `inline`, `heap`, `runtime`, `-` |
+| Subscript | `none`, or `offset`, `key`, `segment` or `page`, then any of `injective`, `contiguous` |
+| Measures | `none`, or a list of a measure's name with `constant`, `exact`, `bounded` or `derived` |
+| Release does work | `no`, `parts`, `parts, then storage`, `storage`, `handle` |
+| Changes by itself | `yes`, `no` |
+| Layout ceiling | a pair `(size, alignment)`, or `sequence`, `repeat`, `repeat; word`, `repeat; word; word`, `tag`, `-` |
+| Reference origin | `none`, or a reference kind, with `page` before the kind a page gives |
+
+The places of Placement and the kinds of Parts are one vocabulary: a field, a
+payload field, an element, an entry value, the content of a cell, the state of
+a shared object; Placement adds a binding, a value parameter, a result, the
+exchange of a `swap` and a const item. With `by parts`, no cell restates a
+declaration's `nocopy` or `nodrop`.
