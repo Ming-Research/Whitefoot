@@ -107,6 +107,8 @@ check() {
 
     test "$(head -n 1 spec/kernel-spec.md)" = "$TITLE" ||
         fail "spec/kernel-spec.md must start with the line '$TITLE' and name no version; its version is derived from spec/log.md by .github/spec-version.sh (a branch written under the earlier procedure drops the version from the title, from its log entry heading and its kernel-spec-vN.md archive)"
+    test -f spec/kernel-appendix.md ||
+        fail "spec/kernel-appendix.md is missing; the active specification is spec/kernel-spec.md followed by it, and it is empty until the appendices are written"
     test ! -s spec/kernel-appendix.md || test "$(head -n 1 spec/kernel-appendix.md)" = "$APPENDIX_TITLE" ||
         fail "spec/kernel-appendix.md must be empty or start with the line '$APPENDIX_TITLE'"
 
