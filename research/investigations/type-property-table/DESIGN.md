@@ -1,0 +1,256 @@
+# The type property table: what the active rules say of each type
+
+Status: research for item 459 (S3, chapter 6 of the redesigned specification
+in `spec/next/`). It is an inventory of the active specification and a
+proposal for the table; nothing here is an implemented capability or a rule.
+Line numbers are of `spec/kernel-spec.md` at a8a50977f. A counted line, written
+`#n`, is a line of a rule's block as `spec/next/README.md` counts it. Verdicts
+marked *manifest* were read from `tests/conformance/manifest.jsonl`; verdicts
+marked *inferred* follow from the rule's text and were not run.
+
+## 1. Question
+
+Which properties of a type do the active rules decide by a list of type names,
+where do two lists differ, and is each difference grounded or only not done at
+the time; and which columns and definitions let chapter 6 state each property
+once, so that every other rule reads a cell.
+
+The comparison that could reject the proposal: if some list of section 3
+cannot be written as a cell of a row, a walk over parts (section 5) or a row
+of the operation table, the table does not remove that list and the proposal
+is incomplete there. Section 7 names the two places where that holds.
+
+## 2. Scale
+
+`mentions.tsv` gives, for each of the 72 rule blocks that name one, how many
+times the block's text names each of 17 type forms, the words "host
+handle" and the host modules' type names. It was made by cutting the blocks as `blocks_of` in
+`.github/check-spec-next.py` cuts them and matching each name as a whole word.
+Rules naming each: `Array` 26, `Slots` 23, `Ring` 19, `Segments` 17, `Paged`
+23, `Box` 32, `Run` 9, `Shared` 11, `SharedRead` 11, `Frozen` 6,
+`DecisionCell` 7, `ConcurrentHashMap` 10, `KeySet` 10, `Entries` 9, `Option`
+11, `Result` 16, `Bool` 25. 25 rules name two or more of the five shapes and
+`Box`; 51 rules name a type form other than the three prelude enums.
+
+## 3. The list sites
+
+Each site is a sentence or table that decides something by naming types.
+
+| Site | Rule, counted line (line) | What it lists | Goes to |
+| --- | --- | --- | --- |
+| a | TYPE-2 #4 (453), OWN-1 #3 (703) | the shapes declared `nocopy`; the parts a capability is read over | Copy, Drop; parts |
+| b | PROV-6 #2, #5 (813, 816) | what a type owns: fields, payloads, `Box` content, elements, a `Shared`'s state; `SharedRead` and `Frozen` own nothing | parts |
+| c | PROV-6 #25 to #27 (840 to 842) | the types whose release is not empty; the release graph's edges; the walk's order | Release |
+| d | STOR-3 #12 to #22 (922 to 933) | one release action per type name; "every other" clauses | Release |
+| e | TYPE-9 #12 to #17 (611 to 618), #9 (607) | the placement-restricted types and their homes; the places; each prelude struct's content place | Placement |
+| f | STOR-1 #1 (864) | storage class per type | Storage |
+| g | STOR-8 #7, #10 (903, 906) | the types a no-heap bundle cannot name; the parts a no-heap closure is walked over; the types that "remain available" | Storage; parts |
+| h | CONST-2 #4 (690) | the const-eligible types; `enum`, `Box`, `Slots`, `Ring` excluded | Placement |
+| i | OP-4 #1 to #3, #6 (1118 to 1120, 1123) | the indexable bases; the run selectors; the map's key offsets | Subscript |
+| j | REF-4 #3 to #6, #8, #11, #12 (753 to 764) | range origins and the kind each gives; `Ring` and `Entries` refused | Reference origin |
+| k | MSR-1 #14 to #27 (3788 to 3801), #32, #35 (3810, 3815) | the measures table; that the slot map is injective | Measures; Subscript |
+| l | WIN-1 #1 (870) | the window types | from Measures |
+| m | OP-10 #3, #11, #14 (1253, 1261, 1264); OP-14 #3 (1312) | the shapes each window operation admits | operation table |
+| n | OP-9 #7 to #14 (1235 to 1242) | a layout ceiling per type | Layout ceiling |
+| o | OP-16 #2 (1327) | the equality types and the types that are not | `==` |
+| p | TYPE-8 #4 (594), STOR-5 | the stored positions that hold no reference | parts |
+| q | SHARE-1 #6 (2438) | parts a linear state is walked over for its own handle | parts |
+| r | SHARE-1 #9 (2441) | parts frozen content is walked over; the four kinds it may not hold | parts; Parts cell |
+| s | SHARE-2 #18 (2488) | parts a guard path's type is walked over | parts |
+| t | SHARE-3 #5 (2497) | parts a callable boundary is walked over for a `DecisionCell` | parts; Parts cell |
+| u | PRE-2 #25 to #31 (2803 to 2810) | the self-changing host handles | Changes by itself |
+| v | PAR-2 #5, #30, #38 (2341, 2366, 2374) | storage of an indexed accumulator; bases of an affine element; `Ring` denied | Subscript |
+| w | RANGE-1 #12 (4785) | bases of an element projection in a range clause | Subscript |
+| x | SNAP-1 #2 (3574) | permitted shapes of a snapshot | retired with SNAP-1 |
+
+## 4. The cells as the active rules give them
+
+One row per type form, from the sites above. "111" marks a cell that item 111
+changes (one shared object per atomic statement, PR 523 at 0624cdfe4, which
+`SKELETON.md` adopts): its specification text makes a map an ordinary value.
+
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript | Measures | Release | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| integers | none | yes | yes | yes | any place | inline | none | none | empty | (1,1) to (8,8) by width | none |
+| floats | none | yes | yes | no | any place | inline | none | none | empty | (4,4), (8,8) | none |
+| `unit` | none | yes | yes | yes | any place | inline | none | none | empty | (1,1) | none |
+| struct | fields, owned | every part, and no modifier | every part, and not `nodrop` | every part, and no modifier | any place | inline | none | none | its parts' | fields in sequence | none |
+| enum | payload fields, owned | as struct | as struct | as struct | any place but a const item | inline | none | none | the held variant's parts' | (1,1) for two tag-only variants, (4,4) for more, a (4,4) tag then every payload field | none |
+| opaque struct with fields | fields, owned | as struct | as struct | as struct | any place but a const item | inline | none | none | its parts' | fields in sequence | none |
+| fieldless opaque struct outside the prelude | a host object, through the handle | by its modifier | by its modifier | no | any place but a const item | inline | none | none | empty | (32,16) | none |
+| `Array<T, N>` | elements, owned | as T | as T | as T | any place | inline | u64 offset below `len`; injective; contiguous | `len` = N | elements', none for N zero | T's pair N times | `&[T]` |
+| `Array<T>` | elements, owned | as T | as T | no | the content of a cell | the heap | as above | `len` | elements' | (16,8) | `&[T]` |
+| `Slots<T, N>` | elements, owned | no | as T | no | any place but a const item | inline | as above | `len`, `cap` = N | elements', none for N zero | T's pair N times and one word | `&[T]` |
+| `Slots<T>` | elements, owned | no | as T | no | the content of a cell | the heap | as above | `len`, `cap` | elements' | (24,8) | `&[T]` |
+| `Ring<T, N>` | elements, owned | no | as T | no | any place but a const item | inline | u64 offset below `len`; injective; not contiguous | `len`, `cap` = N, `head` bounded | elements', none for N zero | T's pair N times and two words | none (REF-4 rejects) |
+| `Ring<T>` | elements, owned | no | as T | no | the content of a cell | the heap | as above | `len`, `cap`, `head` bounded | elements' | (32,8) | none (REF-4 rejects) |
+| `Segments<T>` | elements, owned | no | as T | no | the content of a cell | the heap | a segment by u64 below `len`, then an element; injective; contiguous | `len`, segments | elements' (no line in STOR-3) | (16,8) | `&[T]` for a segment and for `all` |
+| `Paged<T>` | elements, owned | no | as T | no | the content of a cell | the heap | u64 offset below `len`; injective; contiguous within a page | `len`, `cap`; `pages.len` derived | elements', then each page | (32,8) | `&Run<T>`; `&[T]` for a page |
+| `Box<T>` | `inner`, owned | no | as T | no | any place but a const item | the cell on the heap | none | none | content, then the cell | (8,8) | none |
+| `Shared<T>` | the state, through the handle; counted for Drop | no | as T | no | any place but a const item | the runtime | none | none | the handle's | (8,8) | none |
+| `SharedRead<T>` | the state, through the handle | no | yes | no | as `Shared` | the runtime | none | none | the handle's | (8,8) | none |
+| `Frozen<T>` | `inner`, through the handle, never written | no | yes | no | as `Shared` | the runtime | none | none | the handle's | (8,8) | none |
+| `ConcurrentHashMap<V>` | entry values, owned | no | yes | no | a shared state and a `swap`'s exchange; 111: any place but a const item | the runtime | a key of bytes or a key set, no obligation | none | entry values', then its storage | none; 111: (8,8) | none |
+| `KeySet` | none | no | yes | no | any place but a const item | the runtime | none | `len` bounded, `bytes` bounded | its storage | (16,8) | none |
+| `Entries<V>` | map entries, not owned | no | yes | no | a reference's referent only (no value is formed) | none of its own | u64 offset below `len`; not a run | `len` | none | (24,8) | none (REF-4 rejects) |
+| `DecisionCell` | its verdict, through the handle | no | yes | no | any place but a const item | the runtime | none | none | the handle's | (8,8) | none |
+| the referent of `&[T]` | elements | - | - | - | - | - | u64 offset below `len`; injective; contiguous | `len` | - | - | `&[T]` |
+| the referent of `&Run<T>` | elements | - | - | - | - | - | u64 offset below `len`; injective; not contiguous | `len` | - | - | `&Run<T>` |
+| a type parameter | - | by its bound | by its bound | bounded `Int` or `Eq` | the places it takes in the instance | - | none | none | not empty unless bounded `copy` | - | none |
+
+"Changes by itself" is yes for four fieldless host opaque structs,
+`std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter` and
+`std::io::HandleFactory` (site u), and no for every other row.
+
+## 5. The walks over parts
+
+Nine judgments walk a type's parts at any depth. Their member lists differ:
+
+| Judgment | Site | Fields | Payloads | Elements | `Box` content | Map entry values | `Shared` state | `SharedRead` state | Frozen value |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| a capability holds | a, b | yes | yes | yes | yes | no | yes | no | no |
+| release graph edge | c | yes | yes | yes | yes | by the map's action | no | no | no |
+| a linear state holds no handle of its own | q | yes | yes | yes | yes | no | yes | no | no |
+| frozen content never changes | r | yes | yes | yes | yes | no | stops there | stops there | no |
+| a guard path reaches no self-changing handle | s | yes | yes | yes | yes | yes | no | no | no |
+| a boundary reaches no decision cell | t | yes | yes | yes | yes | not said | yes | yes | yes |
+| a function uses the heap | g | yes | yes | yes | is the hit | no | no | no | no |
+| an equality type | o | yes | yes | yes | not one | - | - | - | - |
+| storage holds no reference | p | yes | yes | yes | yes | yes | yes | yes | yes |
+
+Each "no" is one of three kinds:
+
+- Excluded by a bound. `SharedRead<T: drop>`, `Frozen<T: drop>` and
+  `ConcurrentHashMap<V: drop>` never hold a linear type, so the capability walk
+  and walk q give the same answer with those parts included.
+- Unreachable today. A map is only a shared state (site e), and the frozen walk
+  stops at the `Shared` that holds it, so walk r never meets an entry value;
+  `compiler/src/semantic/check/frozen.rs` says so beside its `map_entries`
+  flag. Once a map is an ordinary value (111), `Frozen<S>` with a map field in
+  `S` whose entries hold a `Shared` would pass walk r as worded and hold state
+  that changes. The walk must then include entry values.
+- Not said. Site t does not say whether a map's entry is an element. Whether
+  the checker's decision-cell walk reaches entry values was not checked here.
+  Site g does not walk a state behind a handle, so a function whose only heap
+  value is the state of a `Shared` is not found by the type clause; no way to
+  form such a value inside a no-heap closure without an allocating call was
+  found, and none was searched for exhaustively.
+
+Proposed, one definition in chapter 6: the parts of a type are the types its
+Parts cell names, a part is owned when that cell says so, and otherwise it is
+reached through a handle. Every walk then cites one of two sets, the owned
+parts at any depth or all parts at any depth:
+
+| Judgment | Set | Change of verdict |
+| --- | --- | --- |
+| a capability holds; walk q; storage holds no reference; a boundary reaches no decision cell | all parts | none by the bounds above; site t gains entry values, which narrows if the checker leaves them out today (not checked) |
+| release graph; an equality type; a const item's type; frozen content; a guard path | owned parts | none today; frozen content gains entry values, which matters only under 111 |
+| a function uses the heap | all parts (chapter 2 decides) | narrows only for a state behind a handle, for which no program was found |
+
+The three flags of `first_part` in `frozen.rs` (`map_entries`, `object_states`)
+are today's three member lists in code; the two sets replace them.
+
+## 6. Columns
+
+The skeleton's header has ten property columns. Against the sixteen properties
+of `research/investigations/release-action-declared/DESIGN.md` (branch
+`claude/release-action-declared`, section 3) and the sites above:
+
+| Property | Where it goes |
+| --- | --- |
+| release is not empty; which action runs (rows 1, 2, 6 there) | Release does work: empty, its parts', or the action |
+| copy; drop (3, 4) | Copy, Drop, read from the declaration's modifier and the parts |
+| frozen content (5); a boundary reaches no decision cell | the Parts cell: what a handle reaches and whether anything writes it |
+| needs the heap (7); storage class (site f) | a Storage column: inline, the heap, the runtime. The skeleton's map row for STOR-1 says storage class becomes a column, and the header has none |
+| snapshot (8) | retired with SNAP-1 |
+| representation (9) | Layout ceiling; the backend's representation is not the language's |
+| equality (10) | `==` |
+| lock order by type (11) | the runtime's and the checker's, no language rule |
+| self-changing handles (12) | Changes by itself |
+| repair kind, type identity (13, 14) | the compiler's, no language rule |
+| may cross contexts (15) | no rule reads it: every value may move into a context [WAIT-3] |
+| which handles may name one object (16) | not a cell: the state holds no fact about object identity [STATE-1] |
+| const-eligible (site h) | Placement, with a const item as one of the places a value takes |
+| window (sites l, m) | derived: a window is a type form whose Measures cell has `cap` |
+
+So the proposal is twelve property columns: the skeleton's ten, Parts and
+Storage. A fieldless opaque struct of a host module has its own row, written
+with its module in appendix B under the same header, so that a host handle
+with no row fails the draft's check instead of being read as "does not
+change".
+
+## 7. Differences, each grounded or not done
+
+| # | Cell | Today | Ground | Proposed |
+| --- | --- | --- | --- | --- |
+| 1 | a const item of an enum type (site h) | rejected, CONST-2 (*manifest*: `const2-neg-enum-not-const-eligible`) | none recorded: the text's "no allocation, no drop" does not apply to an enum of const-eligible payloads, and `cvalue` already has the variant construction form | not done; the owner decides |
+| 2 | a range clause whose first element projection is over a `Ring` (site w) | rejected at formation, RANGE-1 (*inferred*; no case pins it) | none recorded; a `Ring` is admitted as a later subscript step of the same projection | not done; the owner decides |
+| 3 | a map as a field, a cell's content, an entry value or a result (site e) | rejected, TYPE-9 (*manifest*: `type9-neg-map-field`, `-map-box-content`, `-map-entry-value`, `-map-type-argument-in-a-result`) | decision `concurrent-hash-map-is-only-a-shared-state` | already decided the other way by item 111, which the skeleton adopts; the cell follows chapter 12 |
+| 4 | an indexed accumulator over a `Paged`, a run or a `Segments` (site v #5 against #30) | permission denied | none recorded | permission only, no verdict; chapter 12 reads "slot map injective" |
+| 5 | a `Ring` element as an affine element (site v #38) | permission denied | the text's ground is that the map wraps; MSR-1 #32 states the same map injective | permission only; chapter 12 decides |
+| 6 | `append`, `split_off` on a `Paged` (site m) | rejected, OP-10 (*manifest*: `op10-neg-paged-append`, `-split-off`) | deferred: R7 of `research/investigations/paged-storage/DESIGN.md` (page adoption) | kept; needs runtime work; the operation table names its operand types |
+| 7 | `insert_at`, `remove_at` on a `Paged` (site m) | rejected, OP-10 (*manifest*) | grounded: R3 there, no middle insertion | kept |
+| 8 | `==` on a `Box` or a runtime-capacity shape (site o) | rejected, OP-1 (*manifest*: `op16-neg-box`) | decision `equality-types-follow-structure`: content equality was left out as unsettled | kept; needs its own design |
+| 9 | a range reference over a `Ring` (site j) | rejected, REF-4 (*manifest*: `ref4-neg-range-over-ring`) | grounded: decision `contiguous-range-reference` | kept |
+| 10 | frozen content holding a host value that never changes, such as `SocketAddress` or `ExitStatus` (site r) | rejected, SHARE-1 | decision `frozen-object-is-deeply-immutable` names every host handle; its ground does not reach a host value nothing changes | kept; the decision would have to change |
+| 11 | `free_empty` of a bare `Slots<T>` or `Ring<T>` (OP-14 #3) | listed as admitted | cannot be written: TYPE-9 #9 refuses the move that would form the operand | dropped from the list; no verdict changes |
+| 12 | `Segments` has no release line (site d) | no action stated | its elements are copy by construction (OP-13) | the cell says elements' |
+| 13 | `DecisionCell` is not among the types that "remain available" without a heap (site g #8) | available, by the closed list of what is withdrawn | wording only | the Storage cell says the runtime |
+| 14 | `Slots<T, N>` and `Ring<T, N>` are `nocopy` while `Array<T, N>` copies with its elements | declared | a declaration's choice; no reason is recorded | kept; a declaration is not a rule's list |
+
+Rows 1 and 2 are the cells whose change would widen what is accepted and that
+no decision or record grounds. Rows 6 and 7 are the place where the table does
+not remove a list: the window operations keep naming their operand types, in
+the operation table, since no property separates a `Paged` from the other
+windows for the middle operations. Row 10 is the other: frozen content keeps
+refusing every host handle as a class.
+
+## 8. The rule map
+
+A list that becomes a cell leaves its rule's judgment and rejection where they
+are: OP-4 still rejects a subscript of a base that is not indexable, REF-4 a
+range over a `Ring`, PROV-6 a linear value left live. `spec/next/README.md`
+has such a row split into part rows by the item that writes the receiving
+rule. Two facts bear on that:
+
+- The lists are not whole counted lines. OP-4 #1, OP-16 #2 and PROV-6 #25 each
+  hold the list, the judgment and, for OP-4, the rejection in one line, so no
+  part row can send the list alone to TYPE-12. Whole-line lists are REF-4 #3
+  to #6, STOR-3 #12 to #22, PRE-2 #25 to #31 and OP-9 #7.
+- A rule with two destinations is ambiguous, and every case that cites it
+  needs a ledger entry naming its rules. 979 of the 3,216 manifest cases cite
+  one of PROV-6, STOR-3, REF-4, OP-4, PRE-2, OP-9 and OP-16 (counted from the
+  manifest); the check reports 0 ambiguous cases today.
+
+TYPE-9 and MSR-1 merge whole into TYPE-12 in `06.tsv`, and TYPE-12 rejects
+nothing. TYPE-9 is the rejection rule of 25 manifest cases (a type in a place
+that is not its home, a move of a cell's runtime-capacity content) and MSR-1
+of 5 (a borrow of a measure no declaration states). Those judgments stay, so
+each needs a rule that owns its rejection.
+
+## 9. Two notes for the chapter's text
+
+- Item 335: a generic struct's range type invariant is refused today by
+  TYPE-11 #3 ("its struct declares no `generics`"). TYPE-11 merges into REL-1
+  (chapter 10), and what an invariant means goes to chapter 11; item 464 has
+  not asked the owner. Chapter 6's generics section states only that a
+  declaration's relations are judged at each instance [FN-2] and cites the
+  relation rules for which declarations may carry one.
+- Item 259, third wording: decision `a-program-may-declare-an-opaque-struct`
+  gives as its ground that a modifier only the library may write "would bring
+  back the separate system declaration domain the prelude is deliberately
+  not". The refused domain also covers the host declarations of the standard
+  library (decision `host-declarations-live-in-std-interfaces`, first
+  `replaced` line), so the ground should name both.
+
+## 10. Limits
+
+- No program was compiled for this record. Row 2's verdict is read from
+  RANGE-1's text.
+- The cells of section 4 were read from the sites of section 3; a property a
+  rule decides without naming a type (for example by a declaration's
+  modifier) is not a site and was not inventoried.
+- The host modules' rows were not written out: section 4 gives the class row
+  and the four that change by themselves.
+- Whether item 111's text for the map (placement, layout ceiling, subscript
+  without `^`) is what chapter 12 will state is that chapter's to settle.
