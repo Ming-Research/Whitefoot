@@ -179,7 +179,12 @@ sensitivity is what the synthetic rows and the stand-in images show.
 
 The measurement is named to `run_tests` as `compiler-compare` (its `arguments`
 are `sizes=` and `halo=`); the engine runs it in slices of rounds on the NUC and
-reports each piece's ratio to the base with the twin's. The retired workflow's
+reports each piece's ratio to the base with the twin's. The piece `fib` is
+there only where `halo=` names a Halo-wf commit that every side's compiler
+accepts, and the script has no default: Halo-wf follows the language, the commit
+the retired workflow pinned (`df3eb9ec`) is no longer in a clone of the
+repository, and a pinned commit refused by one side's compiler would fail every
+request that does not name another. The retired workflow's
 inputs (`groups`, `floor`, `interp_floor`, `min_rounds`, `max_rounds`, `cpu`,
 `residual_limit`) and its commands, as they stood at the commit that retired it
 (`git log -- .github/workflows/compiler-compare.yml`), were:

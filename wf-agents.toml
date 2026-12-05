@@ -189,7 +189,7 @@ file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
 
 [ci.measure.compiler-compare]
-about = """single-thread seconds of what each side's compiler produces: the hash-map cells (`OPERATION-SIZE`), `fib` and `coremark` of the compiler comparison, the pinned Halo interpreter for `fib`, each side built from its own commit (`measure/compiler-compare`); `arguments`: `sizes=1000,10000`, `halo=<40 hex digits>`"""
+about = """single-thread seconds of what each side's compiler produces: the hash-map cells (`OPERATION-SIZE`) and `coremark` on the wasm interpreter written in Whitefoot, and `fib` on the Halo Lua interpreter where the request names a Halo-wf commit, each side built from its own commit (`measure/compiler-compare`); `arguments`: `sizes=1000,10000`, `halo=<40 hex digits>` (a commit every side's compiler accepts)"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
