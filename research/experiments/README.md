@@ -132,6 +132,10 @@ completion criterion were refused.
   the compiler of Whitefoot#468 is on main, a smoke dispatched from main stops
   at the identity step, which reports the sequential and demand images
   differing. No result is recorded yet.
+- [`measure-declaration/`](measure-declaration/README.md) — the seven
+  measurements declared in `wf-agents.toml`: their provisional resolution and
+  time limit, and what the functional run on the 14900K checked before the
+  engine could run them on the NUC.
 - [`compiler-compare/`](compiler-compare/README.md) — two whole compilers on
   the same programs (the `HashMap` cells, Halo's fib and the wasm interpreter's
   CoreMark), timed in interleaved rounds against a twin of the base, with the
