@@ -324,6 +324,9 @@ public fn sleep_until(deadline: Instant, cancel: &CancelWatch) -> result: Result
 public fn unix_nanoseconds(clock: &WallClock) -> result: i64 reads(clock) doc "Returns the calendar time as nanoseconds since 1970-01-01T00:00:00Z.";
 
 public fn local_offset_seconds(clock: &WallClock, at: i64) -> result: Option<i64> reads(clock) contract {
+  define halved = at / 2_i64;
+  define permitted = halved <= at;
+  requires permitted;
   ensures when Some(value: offset): -86400_i64 < offset;
   ensures when Some(value: offset): offset < 86400_i64;
 } doc "Returns the local time offset of the second containing at, as specified by PRE-2.";
@@ -374,10 +377,10 @@ A host function of any host module with a parameter `deadline: Option<Instant>` 
 |---|---|
 | `Clock` | yes |
 | `WallClock` | yes |
+| `Instant` | no |
 | `CancelSource` | no |
 | `CancelWatch` | no |
 | `CancelState` | no |
-| `now` | no |
 
 `std::io`, the record `io/module.wfm`:
 

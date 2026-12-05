@@ -60,7 +60,7 @@ This chapter owns the operation table, the interval of a value, the domain predi
 
 ## 9. Functions, calls and effects
 
-This chapter owns the callable boundary, effect rows, `propagate`, recursion and tail calls, and host execution events: a context starts a host call, the host produces its outcome, the context resumes with that outcome, a context ends the execution, or the host terminates it. A call of `now` is one such host call. Each event names its source, its context, the outstanding call it concerns and its change of state.
+This chapter owns the callable boundary, effect rows, `propagate`, recursion and tail calls, and host execution events: a context starts a host call, the host produces its outcome, the context resumes with that outcome, a context ends the execution, or the host terminates it. Each event names its source, its context, the outstanding call it concerns and its change of state.
 
 ## 10. Relations and contracts
 
