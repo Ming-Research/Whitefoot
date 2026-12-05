@@ -104,6 +104,14 @@ machine's own noise add, and the candidate's ratio is read against it. The twin
 of `compute-regression` and `compute-placement` runs the base's bytes (the
 prefix map of `tests/performance/Makefile` for the first).
 
-### Fourth run
+### Fourth run: `compiler-compare` with the pinned Halo-wf commit
 
-To be filled in below from the run's notices.
+[Run 47583243680](https://github.com/Ming-Research/Whitefoot/actions/runs/47583243680),
+candidate `58ea62f78b03`, base `3aae02861258`, pieces `fib` and `coremark`, 2
+rounds: prepared and timed in 2 minutes 25 seconds on a machine whose compilers
+were cached. Wall ratios to the base: `fib` twin 0.9981, candidate 1.0008;
+`coremark` twin 0.9990, candidate 0.9994. The Halo-wf build of the commit the
+script pins is accepted by the candidate's compiler and the base's.
+
+The provisional values and the comparison of the three runs with the plan's
+conditions are in the pull request.
