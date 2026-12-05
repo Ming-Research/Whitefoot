@@ -22,7 +22,7 @@
 # $HOME/fast-state/Whitefoot/box, whichever it is. rustc's cache of a crate
 # and cargo's records of a build are good only at the path they were made at,
 # and a compiled test reads the files of the checkout it was built in. Seen at
-# one path, a work's first run, which starts from a copy of main's directory,
+# one path, a work's first run, which starts from a clone of main's directory,
 # compiles only what the work changed, and not the whole crate again. The box
 # is a mount of the directory over that path, seen only by the processes in
 # it; outside it the path is an empty directory. Where bubblewrap cannot make
@@ -41,9 +41,11 @@
 #
 # `take` holds the lock <dir>.lock until `release` or the end of the job (the
 # runner ends a job's processes when the job ends), so two runs of one work
-# at once take turns; it makes the directory on a work's first run, as a copy
-# of .../main/, which `refresh` keeps at main's last commit; it moves `src` to
-# the commit CHECKOUT holds, marks the directory used, and gives the job
+# at once take turns; it makes the directory on a work's first run, as a clone
+# (by the file system, copy on write) of .../main/, which `refresh` keeps at
+# main's last commit, and where the file system cannot clone it stops and says
+# so, leaving no directory, as it does where bubblewrap cannot make the box; it
+# moves `src` to the commit CHECKOUT holds, marks the directory used, and gives the job
 # FAST_STATE (the directory) and CARGO_TARGET_DIR (the target as the box shows
 # it). `select` names the test programs that hold the named tests (below).
 # `build` builds those programs in the box, and `box` runs a command there,
@@ -153,7 +155,17 @@ take)
         rm -rf "$dir" "$dir.new"
         if [ -d "$root/main/src/.git" ]; then
             echo "Seeding $dir from $root/main"
-            flock -s "$root/main.lock" cp -a --reflink=auto "$root/main" "$dir.new"
+            # Every file is a clone of the file system's (copy on write): the
+            # two share the disk's blocks until one writes. Where the file
+            # system cannot clone, the run stops and says so: a plain copy
+            # would write main's whole directory, 1.8 GB, in the time and on
+            # the disk the clones are there to save, without a word.
+            if ! said=$(flock -s "$root/main.lock" cp -a --reflink=always "$root/main" "$dir.new" 2>&1); then
+                rm -rf "$dir.new"
+                echo "::error::$root/main could not be cloned to $dir.new (a work's directory is made by cloning" \
+                    "main's, so the file system must clone files, as Btrfs does): ${said:-cp failed and said nothing}"
+                exit 1
+            fi
         else
             echo "$root/main holds no build yet: this run builds from nothing"
             mkdir -p "$dir.new"
