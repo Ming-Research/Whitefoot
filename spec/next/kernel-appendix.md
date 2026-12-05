@@ -313,7 +313,7 @@ public fn wall_clock_share(clock: &WallClock) -> result: WallClock reads(clock) 
 
 public fn now(clock: &Clock) -> result: Instant writes(clock) doc "Returns the current reading of the monotonic clock, not before any reading an earlier call through clock returned.";
 
-public fn instant_after(instant: Instant, nanoseconds: u64) -> result: Instant pure doc "Returns the instant nanoseconds after instant, or the latest instant when that lies beyond it.";
+public fn instant_after(instant: Instant, nanoseconds: u64) -> result: Instant doc "Returns the instant nanoseconds after instant, or the latest instant when that lies beyond it.";
 
 public fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure doc "Returns the nanoseconds from earlier to later, or zero when later is not after earlier.";
 
@@ -324,9 +324,6 @@ public fn sleep_until(deadline: Instant, cancel: &CancelWatch) -> result: Result
 public fn unix_nanoseconds(clock: &WallClock) -> result: i64 reads(clock) doc "Returns the calendar time as nanoseconds since 1970-01-01T00:00:00Z.";
 
 public fn local_offset_seconds(clock: &WallClock, at: i64) -> result: Option<i64> reads(clock) contract {
-  define halved = at / 2_i64;
-  define permitted = halved <= at;
-  requires permitted;
   ensures when Some(value: offset): -86400_i64 < offset;
   ensures when Some(value: offset): offset < 86400_i64;
 } doc "Returns the local time offset of the second containing at, as specified by PRE-2.";

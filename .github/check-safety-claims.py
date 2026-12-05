@@ -165,7 +165,7 @@ def claim_findings(root):
         findings.append(f"{PAGE}:{number}: {message}")
 
     page = (root / PAGE).read_text()
-    rules = spec_rules("".join((root / part).read_text() for part in SPEC))
+    rules = spec_rules((root / SPEC[0]).read_text())
     cases, annotations = manifest_records((root / MANIFEST).read_text())
     makefile = (root / MAKEFILE).read_text()
     claims, headings, not_claimed, make_targets, problems = parse_page(page)
