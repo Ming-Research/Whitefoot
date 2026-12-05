@@ -71,4 +71,17 @@ hold, so that step tested nothing.
 
 ### Second run: base `3aae02861258` (2026-12-03), candidate `7ed29b15cf2a`
 
+[Run 47581870782](https://github.com/Ming-Research/Whitefoot/actions/runs/47581870782).
+The base's compiler differs from the candidate's (image digests `40237215f6ba...`
+and `acf3ed03e6fe...`); the twin's is the base's.
+
+| Measurement | Result |
+| --- | --- |
+| `interpreter-compare` | Prepared and timed (`coremark`, 2 rounds). One compiler, the candidate's, built all three sides, and the generated interpreter source has one digest in all of them; wall ratios to the base: twin 0.9993, candidate 1.0000. The three sides' images have three different digests (the same source, the same compiler, three scratch directories), see "What the twin does not remove" below. |
+| `firn-check-time` | Prepared and timed (`check`, 2 rounds, about 5.9 s a check): wall ratios to the base: twin 0.9964, candidate 1.0040. Base and twin ran the same compiler, the candidate its own. |
+| `firn-check-time` against `4adcb69bd9ea` (2026-11-25) | The prepare step of the base exited 1 and said: "firn-check-time: the compiler .../whitefootc does not accept the candidate's Firn source (exit 1); the first lines of its output:", then the compiler's `MOD-4 InvalidAliasTarget` on `std::collections::ordered_map::OrderedDirection`, which that commit's library lacks. |
+| `compiler-compare` | Failed in the prepare step of the base: that compiler refused the Halo-wf commit the script then pinned (`76177394cad7`, Halo-wf's main of 2026-12-03) with `OP-5 RedundantCondition` at `lib/halo/embed/engine.wf:105`, and the script said which side's compiler and which commit. |
+
+### Third run: compiler-compare without a Halo-wf commit
+
 To be filled in below from the run's notices.
