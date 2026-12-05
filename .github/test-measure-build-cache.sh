@@ -132,6 +132,21 @@ count=$(find "$MEASURE_CACHE_ROOT" -maxdepth 2 -name done | wc -l | tr -d ' ')
 [ -f "$trimmed/../done" ] || die "the trim took away the entry it had just built"
 ok
 
+# 7. An entry a call found is the newest: the trees one slice uses stay while a
+# later side builds another, so that a slice's time phase finds the tree its
+# prepare phase used. Two entries are left; the older one is found, then a new
+# commit is built, and the entry found stays while the other goes.
+entry_a=$(dirname "$trimmed")
+entry_b=$(find "$MEASURE_CACHE_ROOT" -maxdepth 2 -name done | grep -v -F "$entry_a/done" | sed 's|/done$||')
+[ -n "$entry_b" ] || die "the cache holds no second entry for the check"
+touch -t 202001010000 "$entry_a/done"
+touch -t 202001020000 "$entry_b/done"
+measure_tree "$llvm" > /dev/null 2>&1
+measure_tree "$three" > /dev/null 2>&1
+[ -f "$entry_a/done" ] || die "an entry a call had just found was taken away by the next build's trim"
+[ ! -e "$entry_b" ] || die "the entry no call had found since stayed in place of the one found"
+ok
+
 echo "measure build cache: $passed checks passed"
 
 # The mutants: each copy of the script must fail this file's checks.
@@ -156,5 +171,7 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
-    echo "measure build cache: 4 mutants were detected"
+    # An entry found is not refreshed.
+    mutant no-refresh 's|^    touch "\$entry/done"$|    true|'
+    echo "measure build cache: 5 mutants were detected"
 fi
