@@ -210,7 +210,7 @@ def active_spec_name():
 
 def spec_rule_ids(root=ROOT):
     # The active files are the authority; their bytes need no duplicate identity.
-    text = (root / ACTIVE_SPEC[0]).read_text()
+    text = active_spec_text(root)
     # Rule ids at line starts. A `[FAM-N.Sk]` sub-id line is an addressable
     # citation anchor inside its parent rule, not a rule of its own: the
     # coverage denominator stays the base rules, and a citation of a sub-id
