@@ -172,6 +172,6 @@ if [ -z "${TEST_HELPER:-}" ]; then
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
-    mutant no-refresh 's|^    touch "\$entry/done"$|    true|'
+    mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     echo "measure build cache: 5 mutants were detected"
 fi
