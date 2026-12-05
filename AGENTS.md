@@ -30,7 +30,9 @@ of those is probably not the next work.
 
 ## Authority and reading
 
-The active specification `spec/kernel-spec.md`, including its normative worked
+The active specification, `spec/kernel-spec.md` followed by
+`spec/kernel-appendix.md` ([specification and test
+integrity](#specification-and-test-integrity)), including its normative worked
 example, defines the language and toolchain judgments, and the conformance
 results state what the compiler implements. Compiler behavior, tests, the
 Lean model under `proof/`, archived code and design prose do not define the

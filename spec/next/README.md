@@ -6,11 +6,13 @@ until the switch. It has no authority: the compiler, the conformance cases and
 the Lean model follow the active specification until one merge, the switch,
 moves `kernel-spec.md` and `kernel-appendix.md` from here to `spec/` over the
 two files there, writes the ledger's overlay into the manifest, and deletes
-the rest of this directory and of `tests/conformance/next/`. A change here
-needs no `spec/log.md` entry; the switch's entry records every rule's change,
-read from the rule map and the ledger below. The plan behind this layout, the
-checker's blocks and the Lean partition are in
-`research/investigations/spec-redesign/SKELETON.md`.
+the rest of this directory and of `tests/conformance/next/`. The same merge
+names `spec/kernel-appendix.md` beside `spec/kernel-spec.md` in the scope of
+group T of `docs/review-checklist.md`, so a change to the appendix alone is
+reviewed as one to the core is. A change here needs no `spec/log.md` entry;
+the switch's entry records every rule's change, read from the rule map and the
+ledger below. The plan behind this layout, the checker's blocks and the Lean
+partition are in `research/investigations/spec-redesign/SKELETON.md`.
 
 `make static` runs `.github/check-spec-next.py` on this directory and on the
 ledger. This file defines the formats that check holds.
@@ -82,8 +84,10 @@ The check holds:
   of the library's records judges the appendix's text.
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and its cell is `yes` or `no`.
-- No line of `kernel-spec.md` outside table rows and code fences names, inside
-  backticks, a struct, enum or function the records declare.
+- Outside the three tables and the grammar, `kernel-spec.md` names no struct,
+  enum or function the records declare: no table row or grammar fence (one
+  whose info string begins `wf-ebnf`) is read, a prose line is read inside its
+  backticks, and every other fence is read whole.
 
 ### What the switch changes for appendix B
 

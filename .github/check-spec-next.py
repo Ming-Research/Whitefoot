@@ -83,6 +83,9 @@ MARKER = re.compile(r"^`std::([a-z_]+)`, the record `([a-z_]+)/module\.wfm`:$")
 DECLARATION = re.compile(r"^(?:public )?(?:(?:opaque|nocopy|nodrop) )*(?:struct|enum|fn) ([A-Za-z_][A-Za-z_0-9]*)")
 OPAQUE = re.compile(r"^(?:public )?opaque (?:(?:nocopy|nodrop) )*struct ([A-Za-z_][A-Za-z_0-9]*)")
 CHANGES_TABLE = "| Opaque struct | Changes by itself |"
+# The opening of a grammar fence, whose info string the grammar generator reads
+# (compiler/src/syntax/grammar/generator/ebnf.rs).
+GRAMMAR_FENCE = "```wf-ebnf"
 
 
 def headings(label, text, expected):
@@ -472,7 +475,8 @@ def host_errors(root, core, appendix):
     marker line, then its record's fence, which equals its lib/std record byte
     for byte, then a table with one row per opaque struct the record declares.
     The core names none of the records' declarations outside table rows and
-    code fences. Gives the errors and the number of records checked.
+    grammar fences: in prose inside backticks, in any other fence as an
+    identifier. Gives the errors and the number of records checked.
     """
     errors = []
     lines = appendix.split("\n")
@@ -554,18 +558,20 @@ def host_errors(root, core, appendix):
         for name in sorted(opaque - seen):
             errors.append(f"{where(tables[0])}: opaque struct {name} of std::{module} has no row in its table")
 
-    fence = False
+    # Outside a fence a name is code only inside backticks; inside a fence
+    # every identifier is code. A table row and a grammar fence may name one.
+    opening = None
     for number, line in enumerate(core.split("\n"), 1):
         if line.startswith("```"):
-            fence = not fence
+            opening = line if opening is None else None
             continue
-        if fence or line.startswith("|"):
+        if opening is None and line.startswith("|") or (opening or "").startswith(GRAMMAR_FENCE):
             continue
-        for span in re.findall(r"`([^`]+)`", line):
-            for word in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", span):
-                if word in declared:
-                    errors.append(f"{CORE}:{number}: names the host declaration `{word}` of std::{declared[word]} "
-                                  "outside the tables and the grammar; appendix B states it")
+        code = [line] if opening is not None else re.findall(r"`([^`]+)`", line)
+        for word in (word for span in code for word in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", span)):
+            if word in declared:
+                errors.append(f"{CORE}:{number}: names the host declaration `{word}` of std::{declared[word]} "
+                              "outside the tables and the grammar; appendix B states it")
     return errors, len(markers)
 
 
@@ -674,6 +680,13 @@ FIXTURE_CORE = "\n".join(
     "[NEW-1] A new rule, citing [OLD-1] and [NEW-2].\nIts body.\n"
     "Rejection: [NEW-1] at the statement, payload the place.\n\n"
     "[OLD-1] A kept rule.\nRejection: none.\n",
+).replace(
+    # A table row and a grammar fence may name a host declaration; the host
+    # module below declares tick_now.
+    "## 8. Operations\n\nOwns.\n",
+    "## 8. Operations\n\nOwns.\n\n"
+    "| Construct | Owning rule |\n| --- | --- |\n| a call such as `tick_now(tick: t)` | GRAM-1 |\n\n"
+    "```wf-ebnf GRAM-1\nhost_call = \"tick_now\" \"(\" args \")\" ;\n```\n",
 )
 # One host module, `std::clock`, whose record declares two opaque structs, one
 # of them changing by itself; OLD-5 is the appendix B rule that states it.
@@ -875,6 +888,8 @@ FAULTS = [
     ("a graph row the library does not have", {"appendix": appendix_with("pkg::clock: [];\n```", "pkg::clock: [pkg::time];\n```")},
      "graph row 'pkg::clock: [pkg::time];' is not a row of lib/std/modules.wfg"),
     ("a core rule naming a host declaration", {"core": core_with("Its body.", "Its body reads `tick_now(tick: t)`.")},
+     "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
+    ("a core example fence naming a host declaration", {"core": core_with("Its body.\n", "Its body.\n```wf\nlet s = tick_now(tick: &t);\n```\n")},
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
     ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no |\n", "")},
      "opaque struct Stamp of std::clock has no row in its table"),
