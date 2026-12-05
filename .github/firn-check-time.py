@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
-"""Manual Firn check-time acquisition; firn-check-time.yml is its caller.
+"""Manual check-time acquisition on the 14900K; firn-check-time.yml is its
+caller, and a temporary workflow of a work branch may call it with other
+inputs.
 
-Two pairs of compilers check the same Firn source. In a pair, `base` lacks the
+Two pairs of compilers check the same programs. In a pair, `base` lacks the
 redundant-condition rule, `rule` has it, and `twin` is a byte copy of `base`
-whose spread is the run's noise. Pair `now` is the primary question; pair
-`then` is a reference that reproduces the historical measurement on the same
-machine and is voided, with its reason recorded, if its compilers do not
-produce `firn: accepted` on the source. Every revision comes from the
-workflow inputs. The calculation and its prior criterion are in the check-time
-investigation's DESIGN.md, section "Firn total checking comparison".
+whose spread is the run's noise; an optional `bare` compiler, built with the
+same flags, splits a candidate's cost further. Pair `now` is the primary
+question; pair `then` is a reference that reproduces the historical
+measurement on the same machine and is voided, with its reason recorded, if
+its compilers do not accept the source. Every revision comes from the
+workflow inputs. The calculation and its prior criterion for the default
+program are in the check-time investigation's DESIGN.md, section "Firn total
+checking comparison".
 
-No native or LLVM product and no verdict cache is constructed. Compilation and
-the sample and rounds run only inside the workflow's run-check process group.
-The exit status reports whether the acquisition is valid; whether the
-criterion is met is written in the report and never decides the status.
+The programs are an input too (FIRN_TIME_PROGRAMS, a JSON list). Without it
+the one program is Firn's entry in each pair's source revision, as before. A
+program of another repository is cloned, and the `pilot` stage checks out the
+newest of its latest first-parent commits that the base compiler accepts.
+
+No native or LLVM product and no verdict cache is constructed. Compilation,
+the pilot, the sample and the rounds run only inside the workflow's run-check
+process group. The exit status reports whether the acquisition is valid;
+whether a criterion is met is written in the report and never decides the
+status.
 """
 
 import csv
@@ -32,15 +42,23 @@ import time
 
 
 ROLES = ("base", "rule", "twin")
+# Roles a pair has only when its input names a revision for them.
+OPTIONAL_ROLES = ("bare",)
 PAIRS = ("now", "then")
 # The pair the criterion judges; the other is a reference that may be voided.
 PRIMARY = "now"
 FIELDS = ("stage", "round", "order", "variant", "seconds",
           "actual_returncode", "launcher_returncode", "timed_out", "verdict")
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
+PROGRAM_NAME = re.compile(r"[a-z][a-z0-9-]*")
+REF_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 CRITERION_ROUNDS = 7
 PER_CHECK_SECONDS = 120
 GRAPH = "apps/firn/modules.wfg"
+# The program when FIRN_TIME_PROGRAMS names none: Firn's entry in each pair's
+# source revision. It has no name, so its variants keep their historical ids.
+DEFAULT_PROGRAM = {"name": None, "graph": GRAPH,
+                   "arguments": ["--check", "--graph", GRAPH, "--entry", "firn"]}
 
 
 def out():
@@ -57,6 +75,10 @@ def rounds_wanted():
 
 def cpu():
     return os.environ.get("FIRN_TIME_CPU", "2")
+
+
+def check_seconds():
+    return int(os.environ.get("FIRN_TIME_CHECK_SECONDS", str(PER_CHECK_SECONDS)))
 
 
 def manifest():
@@ -118,16 +140,28 @@ def snapshot(name):
 
 # ---- variants, inputs and matrices ---------------------------------------
 
-def variant_id(pair, role):
-    return f"{pair}-{role}"
+def roles(spec):
+    """The roles of one pair: the three fixed ones and each optional one its
+    input names."""
+    return ROLES + tuple(role for role in OPTIONAL_ROLES if spec.get(role))
+
+
+def variant_id(pair, role, program=None):
+    return f"{program}:{pair}-{role}" if program else f"{pair}-{role}"
+
+
+def variant_program(variant):
+    return variant.rpartition(":")[0] or None
 
 
 def variant_pair(variant):
-    return variant.split("-", 1)[0]
+    return variant.rpartition(":")[2].split("-", 1)[0]
 
 
 def all_variants(data):
-    return [variant_id(pair, role) for pair in PAIRS if pair in data["pairs"] for role in ROLES]
+    return [variant_id(pair, role, program["name"])
+            for program in data.get("programs", [DEFAULT_PROGRAM])
+            for pair in PAIRS if pair in data["pairs"] for role in roles(data["pairs"][pair])]
 
 
 def active_variants(data):
@@ -154,8 +188,83 @@ def read_pairs(environ):
                 raise ValueError(f"pair {pair} {key}: need a full 40-digit lowercase commit id, got {value!r}")
         if values["base"] == values["rule"]:
             raise ValueError(f"pair {pair}: base and rule are the same revision; the twin is the noise control")
+        for role in OPTIONAL_ROLES:
+            value = environ.get(f"FIRN_TIME_{pair.upper()}_{role.upper()}", "").strip()
+            if not value:
+                continue
+            if not FULL_SHA.fullmatch(value):
+                raise ValueError(f"pair {pair} {role}: need a full 40-digit lowercase commit id, got {value!r}")
+            if value in (values["base"], values["rule"]):
+                raise ValueError(f"pair {pair}: {role} repeats the base or rule revision")
+            values[role] = value
         pairs[pair] = dict(values, status="valid")
     return pairs
+
+
+def verdict_entry(program):
+    """The entry a program's check names, whose one verdict line it must print;
+    None for a check of every module and entry."""
+    arguments = program["arguments"]
+    return arguments[arguments.index("--entry") + 1] if "--entry" in arguments else None
+
+
+def read_programs(environ):
+    """The programs FIRN_TIME_PROGRAMS names, or the default Firn program.
+
+    A program is an object with `name`, `graph` (relative to its source tree)
+    and `arguments` (what follows the compiler on its command line, the graph
+    included). One of another repository also has `repository`, `ref` (a
+    branch or a full commit id) and `walk`, how many commits before `ref` the
+    pilot may go back to find one the base compiler accepts."""
+    text = environ.get("FIRN_TIME_PROGRAMS", "").strip()
+    if not text:
+        return [dict(DEFAULT_PROGRAM)]
+    programs = json.loads(text)
+    if not isinstance(programs, list) or not programs:
+        raise ValueError("FIRN_TIME_PROGRAMS must be a non-empty JSON list")
+    names = set()
+    for program in programs:
+        if not isinstance(program, dict) or set(program) - {"name", "graph", "arguments", "repository", "ref", "walk"}:
+            raise ValueError(f"program {program!r}: unknown fields")
+        name, graph, arguments = program.get("name"), program.get("graph"), program.get("arguments")
+        if not isinstance(name, str) or not PROGRAM_NAME.fullmatch(name) or name in names:
+            raise ValueError(f"program name {name!r}: need a new lowercase name")
+        names.add(name)
+        if not isinstance(graph, str) or graph.startswith("/") or ".." in Path(graph).parts:
+            raise ValueError(f"program {name}: graph {graph!r} must be a relative path inside its tree")
+        if (not isinstance(arguments, list) or not all(isinstance(a, str) for a in arguments)
+                or "--graph" not in arguments or arguments.index("--graph") + 1 >= len(arguments)
+                or arguments[arguments.index("--graph") + 1] != graph):
+            raise ValueError(f"program {name}: arguments must name its graph after --graph")
+        if "--entry" in arguments and arguments.index("--entry") + 1 >= len(arguments):
+            raise ValueError(f"program {name}: --entry names no entry")
+        if "--entry" not in arguments and "--check-modules" not in arguments:
+            raise ValueError(f"program {name}: a check names an --entry or checks every module")
+        if "repository" in program:
+            repository, ref, walk = program["repository"], program.get("ref"), program.get("walk", 0)
+            if not isinstance(repository, str) or not repository.startswith("https://"):
+                raise ValueError(f"program {name}: repository must be an https URL")
+            if not isinstance(ref, str) or not REF_NAME.fullmatch(ref) or ".." in ref:
+                raise ValueError(f"program {name}: ref {ref!r} must be a branch or a commit id")
+            if not isinstance(walk, int) or isinstance(walk, bool) or not 0 <= walk <= 100:
+                raise ValueError(f"program {name}: walk must be an integer from 0 to 100")
+            program["walk"] = walk
+        elif "ref" in program or "walk" in program:
+            raise ValueError(f"program {name}: ref and walk belong to a program of another repository")
+    return programs
+
+
+def first_accepted(candidates, probe):
+    """The first of `candidates`, newest first, for which `probe` returns
+    (True, note), with every attempt's note; ValueError when none is."""
+    attempts = []
+    for commit in candidates:
+        ok, note = probe(commit)
+        attempts.append({"commit": commit, "accepted": ok, "note": note})
+        if ok:
+            return commit, attempts
+    raise ValueError(f"none of the {len(candidates)} newest commits is accepted: "
+                     + "; ".join(f'{a["commit"][:12]} {a["note"]}' for a in attempts))
 
 
 def expected_cells(stages, order, active, rounds):
@@ -209,10 +318,18 @@ def criterion(overhead, twin_range, claimed, required):
     return margin, margin >= required and margin > twin_range
 
 
-def accepted(text):
+VERDICT_LINE = re.compile(r"[^\s:]+(::[^\s:]+)*: accepted")
+
+
+def accepted(text, entry="firn"):
     # No extra driver flag changes the historical workload to obtain a
-    # structured verdict; the complete stdout must be exactly this line.
-    return text.strip() == "firn: accepted"
+    # structured verdict. A check of one entry must print exactly its line; a
+    # check of every module and entry, one accepted line for each and nothing
+    # else.
+    if entry is not None:
+        return text.strip() == f"{entry}: accepted"
+    lines = text.strip().splitlines()
+    return bool(lines) and all(VERDICT_LINE.fullmatch(line) for line in lines)
 
 
 def summarize(rows, active):
@@ -221,27 +338,48 @@ def summarize(rows, active):
     return {v: dict(median=statistics.median(t), min=min(t), max=max(t)) for v, t in times.items()}
 
 
-def pair_results(stats, pairs):
+def pair_results(stats, valid, program=None):
+    """Per valid pair of one program: the overhead, the twin's range, and each
+    role's median over the base's."""
     result = {}
-    for pair in pairs:
-        base, rule, twin = (stats[variant_id(pair, role)] for role in ROLES)
-        result[pair] = dict(overhead=rule["median"] - base["median"], twin_range=twin["max"] - twin["min"])
+    for pair, spec in valid.items():
+        cell = {role: stats[variant_id(pair, role, program)] for role in roles(spec)}
+        base = cell["base"]["median"]
+        result[pair] = dict(overhead=cell["rule"]["median"] - base,
+                            twin_range=cell["twin"]["max"] - cell["twin"]["min"],
+                            ratios={role: cell[role]["median"] / base for role in roles(spec) if role != "base"})
     return result
 
 
-def render(rows, pairs, rounds, claimed, required):
+def render(rows, pairs, rounds, claimed, required, programs=None):
     """Return (markdown, numbers) for a complete, valid set of measured rows."""
-    active = [variant_id(p, r) for p in PAIRS if p in pairs and pairs[p]["status"] == "valid" for r in ROLES]
+    programs = programs or [DEFAULT_PROGRAM]
+    names = [program["name"] for program in programs]
+    valid = {p: pairs[p] for p in PAIRS if p in pairs and pairs[p]["status"] == "valid"}
+    active = [variant_id(p, r, n) for n in names for p, spec in valid.items() for r in roles(spec)]
     stats = summarize(rows, active)
-    results = pair_results(stats, [p for p in PAIRS if p in pairs and pairs[p]["status"] == "valid"])
-    lines = [f"### Firn check time, {rounds} measured rounds", "",
+    results = {n: pair_results(stats, valid, n) for n in names}
+    lines = [f"### Check time, {rounds} measured rounds", "",
              "| Variant | Median seconds | Min seconds | Max seconds |", "|---|---:|---:|---:|"]
     lines += [f"| {v} | {stats[v]['median']:.9f} | {stats[v]['min']:.9f} | {stats[v]['max']:.9f} |"
               for v in active]
-    lines += ["", "| Pair | Overhead O = median(rule) − median(base), seconds | Twin range = max(twin) − min(twin), seconds |",
-              "|---|---:|---:|"]
-    lines += [f"| {p} | {r['overhead']:.9f} | {r['twin_range']:.9f} |" for p, r in results.items()]
-    numbers = dict(medians={v: s["median"] for v, s in stats.items()}, pairs=results)
+    lines += ["", "| Program | Pair | Overhead O = median(rule) − median(base), seconds "
+              "| Twin range = max(twin) − min(twin), seconds | median(role) / median(base) |",
+              "|---|---|---:|---:|---|"]
+    lines += [f"| {n or 'firn'} | {p} | {r['overhead']:.9f} | {r['twin_range']:.9f} | "
+              + ", ".join(f"{role} {ratio:.6f}" for role, ratio in r["ratios"].items()) + " |"
+              for n in names for p, r in results[n].items()]
+    numbers = dict(medians={v: s["median"] for v, s in stats.items()})
+    if names != [None]:
+        numbers["programs"] = results
+        lines += ["", "The claimed-overhead criterion and the reference comparison belong to the default "
+                  "program; the ratios above are what a named program's criterion reads.", ""]
+        for pair, spec in pairs.items():
+            if spec["status"] != "valid":
+                lines += [f"Pair `{pair}`: VOID. {spec['void_reason']}", ""]
+        return "\n".join(lines), numbers
+    results = results[None]
+    numbers["pairs"] = results
     now = results[PRIMARY]
     lines += [""]
     if claimed is None:
@@ -358,15 +496,18 @@ def idle():
 def init():
     try:
         pairs = read_pairs(os.environ)
+        programs = read_programs(os.environ)
     except ValueError as error:
         raise RuntimeError(f"inputs: {error}")
     claimed = os.environ.get("FIRN_TIME_CLAIMED_OVERHEAD", "").strip()
+    if claimed and [program["name"] for program in programs] != [None]:
+        raise RuntimeError("inputs: the claimed-overhead criterion is defined for the default Firn program only")
     save_manifest({
         "acquisition": "NOT MEASURED",
         "run_url": f'{os.environ["GITHUB_SERVER_URL"]}/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{os.environ["GITHUB_RUN_ID"]}',
         "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-        "pairs": pairs,
-        "cpu_affinity": f"taskset -c {cpu()}", "per_check_timeout_seconds": PER_CHECK_SECONDS,
+        "pairs": pairs, "programs": programs,
+        "cpu_affinity": f"taskset -c {cpu()}", "per_check_timeout_seconds": check_seconds(),
         "profile": "gate", "cargo_incremental": "0",
         "cargo_flags": ["build", "--profile", "gate", "--bin", "whitefootc", "--locked", "--offline"],
         "claimed_overhead_seconds": claimed or None,
@@ -374,7 +515,9 @@ def init():
         "criterion": "margin = claimed - O(now); met iff margin >= required reduction and margin > max(twin now) - min(twin now)",
         "measured_rounds": rounds_wanted(), "warmups_per_variant": 1, "samples_per_variant": 1,
         "timing_scope": "monotonic time immediately before launching whitefootc until wait returns; excludes parent run-check, timeout/taskset/Python launcher startup, verdict validation and file processing",
-        "verdict_validation": "exact complete stdout firn: accepted, direct exit zero",
+        "verdict_validation": "direct exit zero and complete stdout exactly `<entry>: accepted` for a check of one entry, "
+                              "or only `<module or entry>: accepted` lines for --check-modules; every variant of a "
+                              "program prints the same stdout in the sample",
         "environment_removed": sorted(key for key in os.environ if key not in clean_environment()),
         "source_library_policy": "Each compiler embeds its own lib/std via include_str!; no --std-root exists and no library overlay is made",
     })
@@ -399,7 +542,8 @@ def prepare():
     git("worktree", "prune")
     data["revisions"] = {}
     for pair, spec in data["pairs"].items():
-        for revision in sorted({spec["base"], spec["rule"], spec["source"]}):
+        compilers = [spec[role] for role in roles(spec) if role != "twin"]
+        for revision in sorted({*compilers, spec["source"]}):
             if revision in data["revisions"]:
                 continue
             command(["git", "fetch", "--no-tags", "origin", revision], f"fetch-{revision[:12]}")
@@ -410,14 +554,28 @@ def prepare():
             data["revisions"][revision] = dict(identity(tree, revision), path=str(tree))
             save_manifest(data)
         base, rule, source = (data["revisions"][spec[key]] for key in ("base", "rule", "source"))
-        if not (Path(source["path"]) / GRAPH).is_file():
-            raise RuntimeError(f"pair {pair}: source revision has no {GRAPH}")
+        for program in data["programs"]:
+            if "repository" not in program and not (Path(source["path"]) / program["graph"]).is_file():
+                raise RuntimeError(f"pair {pair}: source revision has no {program['graph']}")
         spec["embedded_std_identical"] = base["embedded_std_tree"] == rule["embedded_std_tree"]
         spec["firn_source_tree"] = source["firn_tree"]
         # What differs between the two compilers, kept for the reader who must
         # judge whether the pair isolates the rule.
         (out() / "inputs" / f"{pair}-base-to-rule.diffstat").write_text(
             git("diff", "--stat", spec["base"], spec["rule"], "--", "compiler", "lib", "spec") + "\n")
+        save_manifest(data)
+    # A program of another repository: its whole history, so that the pilot
+    # can go back along its first parents; nothing is checked out yet.
+    for program in data["programs"]:
+        if "repository" not in program:
+            continue
+        tree = scratch / "programs" / program["name"]
+        command(["git", "clone", "--quiet", "--no-checkout", program["repository"], tree],
+                f"clone-{program['name']}")
+        ref = program["ref"]
+        tip = git("rev-parse", "--verify", (ref if FULL_SHA.fullmatch(ref) else "origin/" + ref) + "^{commit}", cwd=tree)
+        program.update(path=str(tree), tip=tip, candidates=git(
+            "rev-list", "--first-parent", f"--max-count={program['walk'] + 1}", tip, cwd=tree).split())
         save_manifest(data)
 
 
@@ -426,7 +584,7 @@ def build():
     data = manifest()
     built = {}
     for pair, spec in data["pairs"].items():
-        for revision in (spec["base"], spec["rule"]):
+        for revision in (spec[role] for role in roles(spec) if role != "twin"):
             if revision in built:
                 continue
             tree = Path(data["revisions"][revision]["path"])
@@ -455,18 +613,66 @@ def build():
         shutil.copy2(built[spec["base"]], twin)
         if sha(twin) != sha(built[spec["base"]]):
             raise RuntimeError(f"pair {pair}: twin is not a byte copy of base")
-        binaries = {"base": built[spec["base"]], "rule": built[spec["rule"]], "twin": twin}
+        binaries = {role: built[spec[role]] for role in roles(spec) if role != "twin"}
+        binaries["twin"] = twin
         source = Path(data["revisions"][spec["source"]]["path"])
-        for role in ROLES:
-            data["variants"][variant_id(pair, role)] = {
-                "compiler_revision": spec["rule" if role == "rule" else "base"],
-                "source_revision": spec["source"], "binary_path": str(binaries[role]),
-                "binary_sha256": sha(binaries[role]), "timed_cwd": str(source),
-                "timed_command": [str(binaries[role]), "--check", "--graph", GRAPH, "--entry", "firn"]}
+        for program in data["programs"]:
+            # A program of another repository gets its source revision from
+            # the pilot, which runs after this build.
+            external = "repository" in program
+            for role in roles(spec):
+                data["variants"][variant_id(pair, role, program["name"])] = {
+                    "compiler_revision": spec["base" if role == "twin" else role],
+                    "source_revision": None if external else spec["source"],
+                    "binary_path": str(binaries[role]), "binary_sha256": sha(binaries[role]),
+                    "timed_cwd": program["path"] if external else str(source),
+                    "timed_command": [str(binaries[role]), *program["arguments"]],
+                    "verdict_entry": verdict_entry(program)}
     data["acquisition"] = "BUILT; NOT MEASURED"
     save_manifest(data)
     (out() / "images.sha256").write_text("".join(
         f'{data["variants"][v]["binary_sha256"]}  {data["variants"][v]["binary_path"]}\n' for v in all_variants(data)))
+
+
+def pilot():
+    """Check out, for each program of another repository, the newest of its
+    candidate commits that the primary pair's base compiler accepts; untimed."""
+    require_wrapper()
+    data = manifest()
+    base = data["revisions"][data["pairs"][PRIMARY]["base"]]["binary_path"]
+    for program in data["programs"]:
+        if "repository" not in program:
+            continue
+        tree, entry = Path(program["path"]), verdict_entry(program)
+
+        def probe(commit):
+            git("checkout", "--quiet", "--detach", "--force", commit, cwd=tree)
+            if not (tree / program["graph"]).is_file():
+                return False, f"has no {program['graph']}"
+            log = out() / "logs" / f"pilot-{program['name']}-{commit[:12]}"
+            with open(f"{log}.stdout", "wb") as stdout, open(f"{log}.stderr", "wb") as stderr:
+                result = subprocess.run(
+                    ["timeout", "--foreground", "--signal=TERM", "--kill-after=2s", f"{check_seconds()}s",
+                     "taskset", "-c", cpu(), base, *program["arguments"]],
+                    cwd=tree, stdout=stdout, stderr=stderr, env=clean_environment())
+            text = Path(f"{log}.stdout").read_text(errors="replace")
+            if result.returncode == 0 and accepted(text, entry):
+                return True, "accepted"
+            said = " ".join((text or Path(f"{log}.stderr").read_text(errors="replace")).split())[:200]
+            return False, f"exit {result.returncode}: {said or '(no output)'}"
+
+        try:
+            chosen, attempts = first_accepted(program["candidates"], probe)
+        except ValueError as error:
+            program["pilot"] = str(error)
+            save_manifest(data)
+            raise RuntimeError(f"program {program['name']}: {error}")
+        program.update(commit=chosen, pilot=attempts)
+        for pair, spec in data["pairs"].items():
+            for role in roles(spec):
+                data["variants"][variant_id(pair, role, program["name"])]["source_revision"] = chosen
+        save_manifest(data)
+        print(f"program {program['name']}: {chosen} after {len(attempts)} attempts", flush=True)
 
 
 # ---- acquisition ---------------------------------------------------------
@@ -495,7 +701,8 @@ def one(stage, number, position, variant):
             row["actual_returncode"] = child.wait()
             row["seconds"] = (time.monotonic_ns() - started) / 1e9
         if row["actual_returncode"] == 0 and not row["timed_out"]:
-            row["verdict"] = "accepted" if accepted(Path(str(prefix) + ".stdout").read_text()) else "INVALID VERDICT"
+            text = Path(str(prefix) + ".stdout").read_text()
+            row["verdict"] = "accepted" if accepted(text, info["verdict_entry"]) else "INVALID VERDICT"
     finally:
         # Timeout owns the deadline; this record keeps the direct compiler
         # status whenever wait completed. GNU timeout's status is separate.
@@ -511,7 +718,7 @@ def read_rows():
 def run_cell(stage, number, position, variant):
     """Time one compiler process under taskset and timeout; append and return its row."""
     prefix = out() / "raw" / f"{stage}-{number}-{position}-{variant}"
-    argv = ["timeout", "--foreground", "--signal=TERM", "--kill-after=2s", f"{PER_CHECK_SECONDS}s",
+    argv = ["timeout", "--foreground", "--signal=TERM", "--kill-after=2s", f"{check_seconds()}s",
             "taskset", "-c", cpu(), sys.executable, str(Path(__file__).resolve()),
             "one", stage, str(number), str(position), variant]
     launcher = subprocess.run(argv)
@@ -549,7 +756,7 @@ def void_reason(row):
         if text:
             break
     return (f'{row["variant"]} completed with exit {row["actual_returncode"]} and verdict {row["verdict"]} '
-            f'instead of an accepted Firn check; first output: {text[:300] or "(none)"}. '
+            f'instead of an accepted check; first output: {text[:300] or "(none)"}. '
             "This voids the reference pair as a measurement and is not a source-language verdict.")
 
 
@@ -579,6 +786,17 @@ def sample_pass(data, order, run, reason):
         raise RuntimeError(f"sample/{variant}: acquisition invalid; see raw process logs")
 
 
+def sample_outputs(order, active):
+    """Each program's sampled stdout bytes by active variant: every variant of
+    one program must print the base compiler's complete verdict."""
+    outputs = {}
+    for position, variant in enumerate(order):
+        if variant in active:
+            path = out() / "raw" / f"sample-0-{position}-{variant}.stdout"
+            outputs.setdefault(variant_program(variant), {})[variant] = path.read_bytes()
+    return outputs
+
+
 def sample():
     require_wrapper()
     if read_rows():
@@ -591,7 +809,10 @@ def sample():
     active = active_variants(data)
     rows = read_rows()
     validate_matrix(rows, {"sample"}, order, active, 0)
-    lines = ["### Smallest full-entry sample", "", "| Variant | Seconds | Direct exit | Verdict |",
+    for name, outputs in sample_outputs(order, active).items():
+        if len(set(outputs.values())) > 1:
+            raise RuntimeError(f"program {name or 'firn'}: its variants printed different verdicts; see raw sample logs")
+    lines = ["### Smallest full-check sample", "", "| Variant | Seconds | Direct exit | Verdict |",
              "|---|---:|---:|---|"]
     lines += [f'| {r["variant"]} | {r["seconds"] or "n/a"} | {r["actual_returncode"]} | {r["verdict"]} |' for r in rows]
     lines += [""] + [f"Pair {p} VOID: {s['void_reason']}" for p, s in data["pairs"].items() if s["status"] != "valid"]
@@ -616,7 +837,8 @@ def rounds():
     validate_matrix(rows, {"sample", "warmup", "measured"}, order, active, wanted)
     claimed = data["claimed_overhead_seconds"]
     text, numbers = render(rows, data["pairs"], wanted,
-                           float(claimed) if claimed else None, float(data["required_reduction_seconds"]))
+                           float(claimed) if claimed else None, float(data["required_reduction_seconds"]),
+                           data["programs"])
     (out() / "timing.md").write_text(text)
     print(text, flush=True)
     data.update(acquisition="COMPLETE", report=numbers)
@@ -814,9 +1036,83 @@ def selfcheck():
             ["13", "1", "13", "25.0", "idle-thing", "x"], ["14", "1", "14", "0.0", "make", "make"]]
     if [r[0] for r in busy_processes(rows, {10})] != ["11", "12", "13", "14"] or busy_processes(rows[:1], set()) != []:
         raise RuntimeError("busy-host classification is wrong")
+
+    # Programs, the optional role and the pilot's choice.
+    if all_variants({"pairs": both}) != ["now-base", "now-rule", "now-twin", "then-base", "then-rule", "then-twin"]:
+        raise RuntimeError("the default program's variants lost their historical ids")
+    if read_programs({}) != [DEFAULT_PROGRAM] or verdict_entry(DEFAULT_PROGRAM) != "firn":
+        raise RuntimeError("no program input did not give the default Firn program")
+    halo = {"name": "halo", "graph": "g/modules.wfg", "arguments": ["--graph", "g/modules.wfg", "--check-modules"],
+            "repository": "https://example.org/halo", "ref": "main", "walk": 3}
+    firn = {"name": "firn", "graph": GRAPH, "arguments": DEFAULT_PROGRAM["arguments"]}
+    programs = read_programs({"FIRN_TIME_PROGRAMS": json.dumps([firn, halo])})
+    if [p["name"] for p in programs] != ["firn", "halo"] or verdict_entry(programs[1]) is not None:
+        raise RuntimeError("a valid program list was not read")
+    for bad in [[], [dict(firn, extra=1)], [firn, dict(firn)], [dict(firn, name="Firn")],
+                [dict(firn, graph="/abs/modules.wfg", arguments=["--graph", "/abs/modules.wfg", "--entry", "e"])],
+                [dict(firn, graph="../x.wfg", arguments=["--graph", "../x.wfg", "--entry", "e"])],
+                [dict(firn, arguments=["--check", "--graph", "other.wfg", "--entry", "firn"])],
+                [dict(firn, arguments=["--check", "--graph", GRAPH])], [dict(firn, arguments=["--check", "--graph", GRAPH, "--entry"])],
+                [dict(firn, ref="main")], [dict(halo, repository="http://example.org/halo")],
+                [dict(halo, ref="a..b")], [dict(halo, walk=-1)], [dict(halo, walk=101)], [dict(halo, walk=True)]]:
+        try:
+            read_programs({"FIRN_TIME_PROGRAMS": json.dumps(bad)})
+        except ValueError:
+            continue
+        raise RuntimeError("read_programs accepted invalid programs: " + repr(bad))
+    with_bare = dict(env, FIRN_TIME_NOW_BARE=sha_c)
+    pair = read_pairs(with_bare)["now"]
+    if roles(pair) != ("base", "rule", "twin", "bare") or roles(read_pairs(env)["now"]) != ROLES:
+        raise RuntimeError("the optional bare role was not read")
+    for bad_env in [dict(env, FIRN_TIME_NOW_BARE=sha_a), dict(env, FIRN_TIME_NOW_BARE=sha_b),
+                    dict(env, FIRN_TIME_NOW_BARE="c" * 12)]:
+        try:
+            read_pairs(bad_env)
+        except ValueError:
+            continue
+        raise RuntimeError("read_pairs accepted an invalid bare revision: " + repr(bad_env))
+    named = {"pairs": {"now": pair}, "programs": programs}
+    named_order = all_variants(named)
+    if (named_order[:4] != ["firn:now-base", "firn:now-rule", "firn:now-twin", "firn:now-bare"]
+            or len(named_order) != 8 or variant_program("halo:now-bare") != "halo"
+            or variant_pair("halo:now-bare") != "now" or variant_program("now-base") is not None):
+        raise RuntimeError("named programs' variants are wrong: " + repr(named_order))
+    named_rows = [dict(stage=s, round=n, order=p, variant=v, **good(1.0))
+                  for (s, n, p), v in expected_cells(stages, named_order, named_order, 7).items()]
+    validate_matrix(named_rows, stages, named_order, named_order, 7)
+    seconds = {"base": 10.0, "rule": 10.3, "twin": 10.05, "bare": 10.1}
+    # One slow round of each variant, which the medians must not read.
+    measured = [dict(stage="measured", round=n, order=0, variant=v, seconds=seconds[v.rpartition("-")[2]]
+                     * (2 if variant_program(v) == "halo" else 1) + (5.0 if n == 0 else 0.0))
+                for n in range(7) for v in named_order]
+    text, numbers = render(measured, {"now": pair}, 7, None, 0.5, programs)
+    ratios = numbers["programs"]["halo"]["now"]["ratios"]
+    if (abs(ratios["rule"] - 1.03) > 1e-12 or abs(ratios["twin"] - 1.005) > 1e-12
+            or abs(ratios["bare"] - 1.01) > 1e-12 or "| halo | now |" not in text or "pairs" in numbers):
+        raise RuntimeError("named programs' ratios are wrong: " + repr(numbers["programs"]))
+    if not accepted("pkg::vm: accepted\ntest: accepted\n", None):
+        raise RuntimeError("a complete check of every module was refused")
+    for text in ["", "pkg::vm: accepted\nnote", "pkg::vm: accepted, pending pkg::x", "pkg::vm: rejected: OP-2",
+                 "pkg vm: accepted"]:
+        if accepted(text, None):
+            raise RuntimeError("an invalid check of every module was accepted: " + repr(text))
+    if accepted("halo: accepted", "test") or not accepted("test: accepted\n", "test"):
+        raise RuntimeError("a named entry's verdict was judged wrongly")
+    verdicts = {"c1": (False, "exit 1"), "c2": (False, "has no g"), "c3": (True, "accepted"), "c4": (True, "accepted")}
+    chosen, attempts = first_accepted(["c1", "c2", "c3", "c4"], verdicts.get)
+    if chosen != "c3" or [a["commit"] for a in attempts] != ["c1", "c2", "c3"]:
+        raise RuntimeError("the pilot did not choose the newest accepted commit")
+    try:
+        first_accepted(["c1", "c2"], verdicts.get)
+    except ValueError as error:
+        if "c1 exit 1" not in str(error):
+            raise RuntimeError("the pilot's refusal does not name each attempt")
+    else:
+        raise RuntimeError("the pilot accepted a list with no accepted commit")
     print("self-check: valid matrices accepted; missing/duplicate/short/long/failing/timed-out/"
           "nonfinite/misordered rows refused; voided reference pair tolerated and a primary failure refused; "
-          "criterion boundaries, report arithmetic, input and verdict validation checked")
+          "criterion boundaries, report arithmetic, input and verdict validation checked; program inputs, "
+          "the bare role, per-program ratios, module-check verdicts and the pilot's choice checked")
 
 
 if __name__ == "__main__":
@@ -825,7 +1121,7 @@ if __name__ == "__main__":
         if action == "one":
             sys.exit(one(*sys.argv[2:]))
         {"init": init, "host": host, "idle": idle, "prepare": prepare, "build": build,
-         "sample": sample, "rounds": rounds, "finalize": finalize,
+         "pilot": pilot, "sample": sample, "rounds": rounds, "finalize": finalize,
          "cleanup": cleanup, "selfcheck": selfcheck}[action]()
     except Exception as error:
         print(f"UNAVAILABLE: {action}: {error}", file=sys.stderr, flush=True)
