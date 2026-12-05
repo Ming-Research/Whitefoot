@@ -724,6 +724,7 @@ T item writes `tests/conformance/next/ledger/tN.jsonl`.
 | the wiring C item | the comparison of this design, its observation record, and the two decisions above |
 | C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below |
 | L1 | the theorem table's check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
+| S7 | chapter 10's hand-offs in `CHAPTER-10.md`: the exclusions' destinations, the collected items' examples for T2 and T3, the map's ambiguous ids by case kind for T2, T3 and C5, the grammar split and the construct table's cells for S2 |
 
 C13 makes these entries of the design tree true or removes them, when the code
 it merges makes the change:
@@ -750,4 +751,17 @@ it merges makes the change:
   those of `design/decisions/compiler/checker/range-judgment.md` and
   `design/decisions/language/checks-and-proofs/range-facts.md`, such as
   `range-judgment-is-a-separate-post-pass`, `range-walk-depth-ceilings`,
-  `range-problem-size-ceilings` and `some-arm-facts-survive-joins`.
+  `range-problem-size-ceilings` and `some-arm-facts-survive-joins`;
+- for chapter 10 (`CHAPTER-10.md`), it rewrites or removes the decisions the
+  one relation language replaces: `readonly-subscripted-terms` (a read takes
+  every subscript), `requirement-entry-projection` and
+  `entry-requirements-give-affine-premises` (no projection), `window-transfer-length-facts`,
+  `return-relation-scalar-addend` and `affine-postcondition-sums-are-ordinary-terms`
+  (either side of a relation is any affine expression),
+  `routed-variant-field-postconditions` (a route binds several fields, as
+  352 section 6 drops "`when` binds one field"), `own-parameters-at-entry-value`
+  (by the answer to `own-entry-value`), `widening-conversion-terms` (every
+  integer is its mathematical value) and `bool-guard-is-true` (its spelling
+  now holds in all five places); and it records the owner's answers to item
+  463's questions `i128-bound`, `own-entry-value` and
+  `boolean-combination-spelling`.
