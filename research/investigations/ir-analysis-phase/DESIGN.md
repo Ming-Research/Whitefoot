@@ -78,4 +78,15 @@ missing round makes the acquisition invalid, and no ratio is read from it.
 
 ## Results
 
-No timed run yet.
+Run 47581721633 (2026-12-05, candidate `2f911380c`) stopped in the pilot,
+before any timed check. The figures below were read from the run's
+`programs` and `acquisition-status.txt` notices on its public run page. The
+commit ids are truncated as the page shows them.
+
+- Halo-wf: the base compiler rejected the three newest commits of `main` and
+  accepted `555dac4f918a…`.
+- Snowghost-wf: the base compiler rejected all 12 newest commits of `main`
+  (tip `042308c55fe6…`), with `OP-5` at
+  `renderer/text/line_break/lookup.wf:26:6`. The criterion above asks for an
+  accepted commit, so the run is not conclusive, and the owner is asked how
+  to go on.
