@@ -38,7 +38,7 @@ The structural checker publishes the paths it resolved for each reference holder
 - rejected: an agent proposed a depth limit on reference expansion; the owner rejected it, because replaying assignments as path equations can invent unbounded recursive descent, while the walk's resolved paths are finite.
 
 ### decision reference-places-carry-their-exact-path
-A place written through a reference variable carries that variable's exact path at the occurrence as an optional proof base, which only term and Goal formation read.
+A place written through a reference variable carries that variable's exact path at the occurrence as an optional proof base, read by term and Goal formation and the IR analysis phase's written roots.
 - rejected: an agent proposed resolving the path through the origin inventory when a term is interned; the owner rejected it, because that inventory is not point-current, and only the structural walk knows the path at the occurrence.
 
 ### decision measure-terms-and-goals-share-support
