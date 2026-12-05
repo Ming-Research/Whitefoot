@@ -51,7 +51,7 @@ pub(crate) use term::{
     CountedCaptureSide, MeasureBound, PlaceRoot, TermId, TermKind, ZERO, type_range,
 };
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::goal::{ConcreteGoal, GoalExpression};
 use super::model::{
@@ -401,6 +401,103 @@ pub(crate) struct ProvedRangePartition {
     pub(crate) base: affine::AffineForm,
     pub(crate) stride_nonnegative: DerivationId,
     pub(crate) base_nonnegative: DerivationId,
+}
+
+/// What the permission judgment reads of a proved range partition [PAR-2]:
+/// the loop, the captured range and the exact stride and base images. The
+/// nonnegativity proofs stay with the outcome, in the function's ledger.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PermissionRangePartition {
+    pub(crate) loop_id: CheckedLoopId,
+    pub(crate) range: super::places::CaptureId,
+    pub(crate) stride: affine::AffineForm,
+    pub(crate) base: affine::AffineForm,
+}
+
+impl From<&ProvedRangePartition> for PermissionRangePartition {
+    fn from(partition: &ProvedRangePartition) -> Self {
+        Self {
+            loop_id: partition.loop_id,
+            range: partition.range,
+            stride: partition.stride.clone(),
+            base: partition.base.clone(),
+        }
+    }
+}
+
+/// Everything the parallel permission judgment reads of one function's
+/// analysis [PAR-1, PAR-2]: the discharged OP-4 and VIEW-2 outcomes it builds
+/// on, by node, and which planned pair range separations the flow proved.
+/// It is drawn from the analysis's own outcomes once the walk ends, and a
+/// proof receipt keeps it whole, so permission reads the same evidence
+/// whether the analysis ran or a receipt stood for it [MOD-8].
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct PermissionEvidence {
+    /// For each subscript node, the affine index images of every discharged
+    /// bounds outcome there, in outcome order.
+    pub(crate) bounds: BTreeMap<NodePath, Vec<Vec<ProvedAffineIndexMap>>>,
+    /// For each range formation node, the partitions of every discharged
+    /// formation outcome there, in outcome order.
+    pub(crate) range_formations: BTreeMap<NodePath, Vec<Vec<PermissionRangePartition>>>,
+    /// Whether the flow proved each of the function's planned permission
+    /// separation queries, in the order the function plans them.
+    pub(crate) separations: Vec<bool>,
+}
+
+impl PermissionEvidence {
+    /// The evidence one analysis's outcomes give.
+    pub(crate) fn of(
+        obligations: &[ObligationOutcome],
+        separations: &[super::permission::PermissionSeparationProof],
+    ) -> Self {
+        let mut evidence = Self {
+            separations: separations.iter().map(|proof| proof.discharged).collect(),
+            ..Self::default()
+        };
+        for outcome in obligations.iter().filter(|outcome| outcome.discharged) {
+            match outcome.family {
+                ObligationFamily::Bounds => evidence
+                    .bounds
+                    .entry(outcome.node_path.clone())
+                    .or_default()
+                    .push(outcome.affine_index_maps.clone()),
+                ObligationFamily::RangeFormation => evidence
+                    .range_formations
+                    .entry(outcome.node_path.clone())
+                    .or_default()
+                    .push(outcome.range_partitions.iter().map(Into::into).collect()),
+                _ => {}
+            }
+        }
+        evidence
+    }
+
+    /// Whether a bounds outcome at `node` was discharged.
+    pub(crate) fn bound_discharged(&self, node: &NodePath) -> bool {
+        self.bounds.contains_key(node)
+    }
+
+    /// The affine index images of the first discharged bounds outcome at
+    /// `node`, when there is one.
+    pub(crate) fn first_bound_maps(&self, node: &NodePath) -> Option<&[ProvedAffineIndexMap]> {
+        self.bounds
+            .get(node)
+            .and_then(|outcomes| outcomes.first())
+            .map(Vec::as_slice)
+    }
+
+    /// The partitions of every discharged range formation outcome at `node`,
+    /// in outcome order.
+    pub(crate) fn range_partitions(
+        &self,
+        node: &NodePath,
+    ) -> impl Iterator<Item = &PermissionRangePartition> {
+        self.range_formations
+            .get(node)
+            .into_iter()
+            .flatten()
+            .flatten()
+    }
 }
 
 /// [ENT-6] disposition of one source obligation, judged at its source node.
@@ -1372,6 +1469,8 @@ pub(crate) struct FunctionEntailment {
     /// statement pair and captured ranges whose first-point state proved
     /// them. Absence or an undischarged entry retains sequential lowering.
     pub(crate) permission_separations: Vec<super::permission::PermissionSeparationProof>,
+    /// What the permission judgment reads of this analysis.
+    pub(crate) permission_evidence: PermissionEvidence,
     /// One answer per obligation record of the analyzed function, in the
     /// records' order; `None` where no judgment decided the record.
     pub(crate) answers: Vec<Option<RecordAnswer>>,
@@ -2090,5 +2189,120 @@ mod component_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod permission_evidence_tests {
+    use super::affine::{AffineForm, AffineTermId};
+    use super::{
+        DerivationId, ObligationFamily, ObligationOutcome, PermissionEvidence,
+        PermissionRangePartition, ProvedAffineIndexMap, ProvedRangePartition,
+    };
+    use crate::NodePath;
+    use crate::semantic::model::CheckedLoopId;
+    use crate::semantic::places::CaptureId;
+
+    fn path(components: &[u32]) -> NodePath {
+        NodePath {
+            components: components.to_vec(),
+        }
+    }
+
+    fn outcome(
+        site: &[u32],
+        family: ObligationFamily,
+        discharged: bool,
+        image: i128,
+    ) -> ObligationOutcome {
+        ObligationOutcome {
+            node_path: path(site),
+            family,
+            conjunct: 0,
+            canonical_goal: None,
+            components: Vec::new(),
+            discharged,
+            refuted: false,
+            contradictory: false,
+            residual: None,
+            overlap_targets: None,
+            derivation: None,
+            affine_index_maps: vec![ProvedAffineIndexMap {
+                loop_id: CheckedLoopId(0),
+                coefficient: 1,
+                constant: image,
+            }],
+            range_partitions: vec![ProvedRangePartition {
+                loop_id: CheckedLoopId(0),
+                range: CaptureId::Source(9),
+                stride: AffineForm::term(AffineTermId::from_index(1)),
+                base: AffineForm::constant(image),
+                stride_nonnegative: DerivationId(0),
+                base_nonnegative: DerivationId(0),
+            }],
+            written_before: Vec::new(),
+            killed_by: Vec::new(),
+            lost_header: None,
+            selected_return: None,
+        }
+    }
+
+    /// [PAR-1, PAR-2] the evidence answers each permission reader as the
+    /// scans of the analysis's outcomes it replaces did: any discharged
+    /// bounds outcome at a node, the first one's index images, and every
+    /// discharged formation's partitions in outcome order. Undischarged
+    /// outcomes and other families give nothing.
+    #[test]
+    fn evidence_answers_as_the_outcome_scans_did() {
+        let obligations = [
+            outcome(&[1], ObligationFamily::Bounds, false, 0),
+            outcome(&[1], ObligationFamily::Bounds, true, 1),
+            outcome(&[1], ObligationFamily::IntegerDomain, true, 2),
+            outcome(&[1], ObligationFamily::Bounds, true, 3),
+            outcome(&[2], ObligationFamily::RangeFormation, true, 4),
+            outcome(&[2], ObligationFamily::RangeFormation, false, 5),
+            outcome(&[2], ObligationFamily::RangeFormation, true, 6),
+            outcome(&[3], ObligationFamily::Bounds, false, 7),
+            outcome(&[3], ObligationFamily::RangeFormation, false, 8),
+        ];
+        let evidence = PermissionEvidence::of(&obligations, &[]);
+        for site in &[path(&[1]), path(&[2]), path(&[3]), path(&[4])] {
+            let scan = |family: ObligationFamily| {
+                obligations.iter().filter(move |outcome| {
+                    outcome.discharged && outcome.family == family && outcome.node_path == *site
+                })
+            };
+            assert_eq!(
+                evidence.bound_discharged(site),
+                scan(ObligationFamily::Bounds).next().is_some()
+            );
+            assert_eq!(
+                evidence.first_bound_maps(site),
+                scan(ObligationFamily::Bounds)
+                    .next()
+                    .map(|outcome| outcome.affine_index_maps.as_slice())
+            );
+            assert_eq!(
+                evidence.range_partitions(site).cloned().collect::<Vec<_>>(),
+                scan(ObligationFamily::RangeFormation)
+                    .flat_map(|outcome| &outcome.range_partitions)
+                    .map(PermissionRangePartition::from)
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            evidence
+                .first_bound_maps(&path(&[1]))
+                .map(|maps| maps[0].constant),
+            Some(1)
+        );
+        assert_eq!(
+            evidence
+                .range_partitions(&path(&[2]))
+                .map(|partition| partition.base.constant_value())
+                .collect::<Vec<_>>(),
+            [4, 6]
+        );
+        assert!(evidence.separations.is_empty());
     }
 }

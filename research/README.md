@@ -175,6 +175,11 @@ the work-branch and merge boundary.
   how often the shared-state and frozen-content judgments ran in Firn's
   rebuild after a one-line change, and the processor seconds and output of
   keeping each accepted instance once its types are complete.
+- [Proof receipts for every function](investigations/proof-receipt-coverage/README.md):
+  why Firn's rebuild after a one-line change analyzed hundreds of functions
+  afresh, the key spelling and permission evidence that let every analysis
+  be taken from its receipt, the cause of keys that missed under another
+  path, and one run's reference figures for phase B, output and receipt size.
 - [Machine-checked soundness of the specification](investigations/spec-proof/DESIGN.md):
   the rule-level defects that motivate a proof, which rules carry each safety
   claim, three proof assistants and five modeling approaches compared, the
