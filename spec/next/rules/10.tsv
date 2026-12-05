@@ -5,7 +5,8 @@ TYPE-11	13-13	merge	REL-6	S7	the occurrence and the failure of a type invariant 
 TYPE-11	14-14	merge	CALL-6	S7	when a component's postconditions are available is publication, chapter 11
 FN-8	1-1	merge	REL-6	S7	a contract on every function and formal; an actual owes its formal's contract; a supplied definition has no exits to check
 FN-8	2-2	merge	REL-5	S7	an empty or definition-only block is REL-5 condition 6
-FN-8	3-4	merge	REL-1	S7	the order of a block's items is the grammar; a definition's scope; the held clause leaves with HOLD-1
+FN-8	3-3	merge	REL-1	S7	the order of a block's items is the grammar; the held clause leaves with HOLD-1
+FN-8	4-4	merge	REL-3	S7	a definition's scope is the requirement row's roots and the earlier definitions
 FN-8	5-9	merge	REL-2	S7	the admitted forms become REL-2's values: total rows, mathematical +, - and *, partial rows only through their domain atom
 FN-8	10-10	merge	REL-1	S7	a definition is substituted into each later clause
 FN-8	11-12	merge	REL-2	S7	a requirement is one relation whose sides are affine expressions over the mathematical integers
