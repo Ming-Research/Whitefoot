@@ -139,7 +139,7 @@ Rejection: [LIV-1] at the join, payload the binding and the two disagreeing pred
 [PROV-6] A value whose type lacks drop leaves a scope by exactly two routes: consumed whole, or destructured whole [OWN-13].
 Lacking drop is a property of the type, given by its row [TYPE-12], and never of a scope; a value whose type has drop keeps exactly the disposition [OWN-1] and [STOR-3] give it.
 An affine value has those two routes and also the one derived release [STOR-3] carried on every edge that leaves its scope [LIV-1]; an affine value is released early by consuming it into a function that consumes its parameter and ends, which the prelude supplies.
-No operation releases an element whose type lacks drop: a window [WIN-1] of such elements lacks drop itself, and the program takes every element out and consumes it, and then, with the window's length proved zero, consumes the empty window by the operation that consumes an empty window [OP-14], which also consumes a value whose one field is that window, freeing it.
+No operation releases an element whose type lacks drop: a window [WIN-1] of such elements lacks drop itself, and the program takes every element out and consumes it, and then, with the window's length proved zero, consumes the empty window by the operation that consumes an empty window [OP-14]. A window whose row places it only as the content of its owner [TYPE-12] is consumed by that operation together with its owner, which frees it.
 A binding whose value's type lacks drop and that is live on an edge leaving its scope is the rejection.
 Rejection: [PROV-6] at that edge's statement, payload the binding and the declaration that removes drop or the written bound that withholds it, with a repair offering exactly the routes that remain.
 

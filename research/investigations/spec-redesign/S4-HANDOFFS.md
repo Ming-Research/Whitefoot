@@ -110,10 +110,15 @@ placement column.
 ### #461 (S5, chapter 8, the operation table)
 
 - OP-14: admit as the consumed argument a window [WIN-1] whose length is
-  proved zero, or a value whose one field is such a window, by the property
-  table and not by a list of shapes; PROV-6 cites OP-14 as that route. Today's
-  list (L1312) admits bare runtime-capacity `Slots<T>` and `Ring<T>`, which
-  TYPE-9 forbids outside a `Box`, so they cannot be written.
+  proved zero, and, for a window whose row places it only as the content of
+  its owner [TYPE-12, placement], that owner with the window as its content;
+  by the property table and not by a list of shapes. PROV-6 cites OP-14 as
+  that route. This admits exactly today's writable set (L1312): the
+  constant-extent windows bare, and the three runtime-capacity windows as
+  `Box` content. It drops only the bare runtime-capacity `Slots<T>` and
+  `Ring<T>`, which TYPE-9 forbids outside a `Box` and so cannot be written,
+  and it admits no source struct that holds a window, an `opaque` or `nodrop`
+  one included (decision `opaque-structs-have-no-usable-constructor`).
 - OP-11: the equality allowance cites OWN-7's equal-or-disjoint judgment (two
   places of one length whose every position is identical steps or index steps
   on injective subscripts) in place of "equal-depth slots" (L1277), so
