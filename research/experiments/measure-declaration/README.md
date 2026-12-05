@@ -108,7 +108,7 @@ prefix map of `tests/performance/Makefile` for the first).
 
 [Run 47583243680](https://github.com/Ming-Research/Whitefoot/actions/runs/47583243680),
 candidate `58ea62f78b03`, base `3aae02861258`, pieces `fib` and `coremark`, 2
-rounds: prepared and timed in 2 minutes 25 seconds on a machine whose compilers
-were cached. Wall ratios to the base: `fib` twin 0.9981, candidate 1.0008;
+rounds: prepared and timed in 2 minutes 25 seconds, the candidate's compiler
+build (34 s) included and the base's compiler cached. Wall ratios to the base: `fib` twin 0.9981, candidate 1.0008;
 `coremark` twin 0.9990, candidate 0.9994. The Halo-wf build of the commit the
 script pins is accepted by the candidate's compiler and the base's.
