@@ -44,4 +44,31 @@ Firn source. It does not set a number: other jobs ran beside it on that machine.
 
 ## Results of the functional run
 
-To be filled in from the run's annotations.
+Two runs of the temporary workflow, each on the 14900K with other jobs beside
+it, each reading its results from the notices it wrote (the check run's
+annotations). Their numbers say only that the pieces run and that the sides
+differ where they should: one or two rounds on a shared machine set no value.
+
+### First run: base `4adcb69bd9ea` (2026-11-25), candidate `2ce4dd96b643`
+
+[Run 47581049833](https://github.com/Ming-Research/Whitefoot/actions/runs/47581049833).
+The compilers of the two commits differ: the image digest of the base's
+`whitefootc` is `08efd42340d5...`, the candidate's `acf3ed03e6fe...`, and the twin's is the base's.
+
+| Measurement | Result |
+| --- | --- |
+| `compute-regression` | Prepared and timed (3 pieces, 2 rounds). The kernel images of the base and the twin have the same digests; the candidate's differ. Wall ratios to the base: twin 0.9989 to 1.0325, candidate 0.9956 to 1.0558. |
+| `compute-regression` with `control=slow` | The candidate's images read 2.030 (`fir-w1`), 2.157 (`records-w2`) and 2.047 (`stencil-w1`) times the base's; the twin's read 1.0004, 1.0046 and 1.0456. The control is told apart from the twin by a factor of two. |
+| `compute-placement` | Prepared and timed (16 pieces, 1 round): 277 images in each side, which the layout check found as their arms and placements claim; the three sides' image digests are equal. |
+| `compare-firn` | Prepared and timed (4 pieces, 1 round, server on 1 CPU), rows with `rps` and `us_per_request`. The server images of the three sides differ in their bytes, the twin's from the base's as well. |
+| `hash-map-bench` | Prepared and timed (7 operations at size 1000, 1 round). The base and the twin share one compiler tree; their benchmark images differ in their bytes. |
+| `firn-check-time` | The base's compiler refused the candidate's Firn source (`MOD-4 InvalidAliasTarget`, `std::collections::ordered_map::OrderedDirection`, which the base's library lacks), and the prepare step exited 1 for it. |
+| `interpreter-compare` | The prepare step of the base failed: the base's generator and template produce an `Inputs` pattern with no `exit` field, which the candidate's compiler refuses (`GRAM-10`). The candidate's compiler building the base's source is the measurement's rule, so a change of the language between the sides stops it. |
+| `compiler-compare` | The prepare step failed in `git checkout` of the pinned Halo-wf commit `df3eb9ec...`, which a clone of the repository no longer holds. This was a defect of the pin the comparison's workflow carried; the script now pins a commit of Halo-wf's main line and says where a clone lacks one. |
+
+The step `firn-check-time-old` named a base that the runner's checkout did not
+hold, so that step tested nothing.
+
+### Second run: base `3aae02861258` (2026-12-03), candidate `7ed29b15cf2a`
+
+To be filled in below from the run's notices.
