@@ -1,7 +1,7 @@
 # Whitefoot
 
 > **`main` is changing to a redesigned specification.** The redesign is made
-> directly on `main`. The state of `main` before it, with specification v0.171,
+> directly on `main`. The state of `main` before it, with specification v0.176,
 > is the git tag `pre-spec-redesign`; `main` can be reset to that tag. The text
 > below describes the language as that tag has it.
 
