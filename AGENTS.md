@@ -134,6 +134,12 @@ read.
   `make design-ready` requires the new entry. A spec/compiler discrepancy is
   a technical defect; implementation convenience never selects language
   behavior.
+- `spec/next/` drafts the redesigned specification beside the active one and
+  has no authority until the one merge that makes it active
+  ([its README](spec/next/README.md)). A change to it needs no `spec/log.md`
+  entry; that merge's entry records every rule's change. `tests/conformance/next/`
+  holds the draft's verdict ledger and new cases, and a change to it states
+  its selection ground, as conformance evidence does.
 - State each normative fact once; use rule-ID cross-references elsewhere.
   Rule IDs have one definition and bracketed references resolve. Express
   conditions as total positive rules or table data, without exception clauses.
@@ -225,7 +231,8 @@ program execution.
 - `make static`, run by the static group of `gate.yml`, which adds the
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
-  archives, the README and its translation changed together, prose
+  archives, the draft specification's form, its rule map and its verdict
+  ledger, the README and its translation changed together, prose
   integrity, guidance references, Rust sources under `compiler/src/` over
   4,000 lines listed in `.github/oversized-sources.txt`, the safety claims
   page against the specification and the conformance manifest, and the

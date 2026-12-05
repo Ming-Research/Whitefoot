@@ -240,6 +240,73 @@ class ManifestValidationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "span"):
                         runner.validate_manifest([case], [], directory, cases)
 
+    def test_each_malformed_expectation_reports_exactly_its_errors(self):
+        # Each fixture is one case and its source, with the exact error lines
+        # validate_manifest gives, or none. They pin the checks of a case's
+        # rules and EXPECT, which the draft specification's ledger check
+        # (.github/check-spec-next.py) shares with the manifest.
+        diagnostic = self.diagnostic()
+        later = self.diagnostic(3, 4)
+        fixtures = [
+            ("ordered diagnostics", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [diagnostic, later]}, []),
+            ("diagnostics out of order", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [later, diagnostic]},
+             ["sample: diagnostics must be in source ordinal and byte order"]),
+            ("diagnostics not a list", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": "GRAM-3"},
+             ["sample: diagnostics must be a nonempty list"]),
+            ("a diagnostic without coordinates", "file", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [{"rule": "GRAM-3"}]},
+             ["sample: diagnostics[0]: fields must be rule, source_ordinal, byte_start, "
+              "byte_end and optional expected",
+              "sample: diagnostics[0]: coordinate fields must be nonnegative integers"]),
+            ("a diagnostic in the second module source", "modules", ["GRAM-3"],
+             {"kind": "reject", "diagnostics": [{**diagnostic, "source_ordinal": 1}]}, []),
+            ("a span on a module-form case", "modules", ["PROG-2"],
+             {"kind": "reject", "rule": "PROG-2", "span": {"start": 0, "end": 1}},
+             ["sample: span requires a single .wf source"]),
+            ("a span past the source's end", "file", ["PROG-2"],
+             {"kind": "reject", "rule": "PROG-2", "span": {"start": 0, "end": 4}},
+             ["sample: span exceeds source byte length"]),
+            ("a reject rule missing from rules", "file", ["PROG-2"],
+             {"kind": "reject", "rule": "TYPE-6"},
+             ["sample: reject rule must appear in case rules"]),
+            ("a diagnostic rule missing from rules", "file", ["PROG-2"],
+             {"kind": "reject", "diagnostics": [diagnostic]},
+             ["sample: diagnostics[0]: reject rule must appear in case rules"]),
+            ("an unknown rule id", "file", ["PROG-2", "NOPE-1"], {"kind": "accept"},
+             ["sample: unknown rules: NOPE-1"]),
+            ("a sub-id citation", "file", ["ENT-3.S7"], {"kind": "accept"}, []),
+            ("empty rules", "file", [], {"kind": "accept"},
+             ["sample: rules must be a nonempty list"]),
+            ("rules not a list", "file", "PROG-2", {"kind": "accept"},
+             ["sample: rules must be a nonempty list"]),
+            ("an unknown kind", "file", ["PROG-2"], {"kind": "maybe"},
+             ["sample: invalid expectation 'maybe'"]),
+            ("a run without an integer exit", "file", ["PROG-2"], {"kind": "run", "exit": "0"},
+             ["sample: run expectation requires an integer exit"]),
+        ]
+        for name, form, rules, expect, expected in fixtures:
+            with self.subTest(fixture=name), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                cases = self.make_repository(directory)
+                if form == "file":
+                    (cases / "sample.wf").write_bytes(b"abc")
+                else:
+                    (cases / "sample").mkdir()
+                    (cases / "sample" / "modules.wfg").write_text("pkg: [];\n")
+                    (cases / "sample" / "module.wfm").write_text("")
+                case = self.case()
+                case["rules"] = rules
+                case["expect"] = expect
+                try:
+                    runner.validate_manifest([case], [], directory, cases)
+                    errors = []
+                except ValueError as error:
+                    errors = str(error).split("\n  ")[1:]
+                self.assertEqual(errors, expected)
+
     def test_span_is_reject_only_and_single_source_only(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

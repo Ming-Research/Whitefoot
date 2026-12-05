@@ -92,6 +92,9 @@ test-fast-state                 10         10         10         10          10 
 # yet, and takes the 10 s floor on every class until it has 20.
 test-change-scope               10         10         10         10          10          10     -
 spec-archives                   10         10         10         10          10          10     -
+# spec-next, the form check of the draft specification in spec/next/, has no
+# recorded run yet, and takes the 10 s floor on every class until it has 20.
+spec-next                       10         10         10         10          10          10     -
 readme-translation              10         10         10         10          10          10     -
 spec-prose-integrity            10         10         10         10          10          10     -
 guidance                        10         10         10         10          10          10     -
