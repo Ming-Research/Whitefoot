@@ -3,7 +3,7 @@
 What the compiler's build derives from the specification, and how the specification's identity, integrity and version are kept.
 
 ### decision build-derives-spec-identity-and-grammar
-The build script derives the specification's SHA-256 identity and the parser's grammar tables from `spec/kernel-spec.md` and keeps them as build outputs.
+The build script derives the specification's SHA-256 identity and grammar tables from `spec/kernel-spec.md` followed by `spec/kernel-appendix.md`, kept as build outputs.
 - replaced: A `Status:` line repeating the version, a committed copy of the generated parser tables and a test comparing a fresh generation with that copy was on main; the owner changed it, because each copy needs synchronization work and gives no other source of truth.
 - rejected: an agent proposed removing the grammar generator and keeping only a frozen table; the owner rejected it, because grammar amendments still need a reproducible path from the normative productions to the parser's data.
 

@@ -1,2 +1,6 @@
 old	part	disposition	new	item	note
-PRE-2	all	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table
+PRE-2	1-7	keep	PRE-2	S11	the graph rows of the six host modules
+PRE-2	9-13	keep	PRE-2	S11	line 9's supplied-definition sentence, line 10 and line 13's waits sentence go to HOST-2 (S6), the interface-record clause stays; lines 11 and 12, host handles and opaque structs with fields, go to TYPE-12's opaque-struct row (S3); line 13's capture_export sentence retires with snapshot export
+PRE-2	14-24	keep	PRE-2	S11	rewritten as host calls of HOST-2 in the parts of std::time, std::io and std::process
+PRE-2	25-31	keep	PRE-2	S11	the table of self-changing host handles becomes each module's Changes by itself cells of TYPE-12; its guard sentence goes to TYPE-12 (S3)
+PRE-2	32-542	keep	PRE-2	S11	each paragraph moves to the part of the module whose declarations it states, rewritten as host calls of HOST-2; the records stay byte for byte
