@@ -20,7 +20,7 @@
 # first job and the last.
 name: map-sanitizers
 
-run-name: ${{ inputs.call && format('map-sanitizers {0}', inputs.call) || '' }}
+run-name: ${{ inputs.call && format('map-sanitizers {0}{1}', inputs.call, inputs.runner && format(' on {0}', inputs.runner) || '') || '' }}
 
 on:
   pull_request:
@@ -41,6 +41,10 @@ on:
         default: ''
       call:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
+        required: false
+        default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; the jobs run on the images they name; empty otherwise
         required: false
         default: ''
 

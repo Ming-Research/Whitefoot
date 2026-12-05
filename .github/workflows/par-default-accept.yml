@@ -36,7 +36,11 @@
 # gate group runs these tools or their self-tests.
 #
 # research-boundary: manual-only
-# Explicitly requested measurement; no push or pull-request trigger.
+# Explicitly requested measurement; no push or pull-request trigger. Pilot and
+# main take the whole 14900K and need the owner's nod: the step that times holds
+# the machine's other jobs off while it runs (the gate of the wf-agents engine).
+# They are no measurement of wf-agents.toml: their rounds, their verdict and
+# their controls are this acceptance's own.
 name: par-default-accept
 
 on:
@@ -205,6 +209,13 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: "9000"
         run: |
           set -euo pipefail
+          if [ "$MODE" != smoke ]; then
+            # The gate is held to the end of this step.
+            gate="$HOME/.wf-agents-runner/measure-gate.sh"
+            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
+            source "$gate"
+            wait_for_a_quiet_machine
+          fi
           perl .github/run-check.pl par-default/measure \
             python3 -B research/experiments/par-default/accept.py run --build "$RUNNER_TEMP/s3" \
               --mode "$MODE" --rounds "$ROUNDS" --candidate-revision "$CANDIDATE" --base-revision "$BASE"

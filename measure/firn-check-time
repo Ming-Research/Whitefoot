@@ -1,0 +1,88 @@
+# research-boundary: manual-only
+# The measurement `firn-check-time`: Firn's total checking time by two compilers
+# on the same Firn source (research/investigations/check-time/DESIGN.md, section
+# "Firn total checking comparison"). Each side builds the compiler of its own
+# commit and checks the candidate's `apps/firn` with it: `whitefootc --check
+# --graph apps/firn/modules.wfg --entry firn`, whose whole output must be
+# `firn: accepted`. The twin's commit is the base's, so its compiler is the
+# base's and its ratio to the base is this run's noise. No native or LLVM product
+# and no verdict cache is built.
+#
+# The one piece is `check`. A run is one such process pinned to $MEASURE_CORE;
+# its metric `wall` is the seconds from just before the compiler starts until its
+# wait returns. A side whose compiler does not accept the candidate's Firn source
+# (a change of the language the base predates) fails the measurement, and says so,
+# in the prepare phase.
+#
+# The request says nothing: `arguments` is not read.
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+graph=apps/firn/modules.wfg
+
+if [ -n "${MEASURE_ARGUMENTS:-}" ]; then
+  echo "firn-check-time: the request may say nothing, not ${MEASURE_ARGUMENTS}" >&2
+  exit 1
+fi
+
+# check_once COMPILER ROWS: one pinned check of the candidate's Firn source; the
+# wall seconds go to ROWS (`/dev/null` for a trial), and a run whose output is not
+# `firn: accepted` is refused with the compiler's first lines.
+check_once() {
+  python3 -B - "$1" "$MEASURE_CANDIDATE" "$MEASURE_CORE" "$graph" "$2" << 'PY'
+import os
+import subprocess
+import sys
+import time
+
+compiler, root, core, graph, rows = sys.argv[1:6]
+# No instrumentation of the gate's own and no wrapper reaches the compiler.
+env = {key: value for key, value in os.environ.items()
+       if not key.startswith(("WHITEFOOT_", "CARGO_PROFILE_"))
+       and key not in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
+                       "CARGO_TARGET_DIR", "CCC_OVERRIDE_OPTIONS"}}
+env["LC_ALL"] = "C"
+command = ["taskset", "-c", core, compiler, "--check", "--graph", graph, "--entry", "firn"]
+started = time.monotonic_ns()
+done = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, timeout=600)
+seconds = (time.monotonic_ns() - started) / 1e9
+if done.returncode != 0 or done.stdout.strip() != "firn: accepted":
+    first = (done.stdout + done.stderr).strip().splitlines()[:8]
+    print(f"firn-check-time: the compiler {compiler} does not accept the candidate's Firn source "
+          f"(exit {done.returncode}); the first lines of its output:\n" + "\n".join(first), file=sys.stderr)
+    sys.exit(1)
+if rows != "/dev/null":
+    with open(rows, "w") as out:
+        out.write(f"wall,{seconds!r}\n")
+PY
+}
+
+case "$MEASURE_PHASE" in
+  pieces)
+    echo check > "$MEASURE_ROWS"
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    # The side's compiler is its own; one trial check shows at once that it accepts
+    # the candidate's source, and warms the files it reads.
+    check_once "$tree/compiler/target/gate/whitefootc" /dev/null
+    ;;
+
+  time)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    check_once "$tree/compiler/target/gate/whitefootc" "$MEASURE_ROWS"
+    ;;
+
+  *)
+    echo "firn-check-time: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac

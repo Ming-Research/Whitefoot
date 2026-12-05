@@ -66,7 +66,7 @@
 # the engine reads. Every other run leaves those steps out.
 name: gate
 
-run-name: ${{ inputs.call && format('gate {0}', inputs.call) || '' }}
+run-name: ${{ inputs.call && format('gate {0}{1}', inputs.call, inputs.runner && format(' on {0}', inputs.runner) || '') || '' }}
 
 on:
   push:
@@ -84,6 +84,10 @@ on:
         default: ''
       call:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
+        required: false
+        default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; the jobs run on the images they name; empty otherwise
         required: false
         default: ''
 

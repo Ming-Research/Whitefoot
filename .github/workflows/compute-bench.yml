@@ -3,18 +3,16 @@
 # Whitefoot program built with plain `--par` the fastest thing in the row? --
 # answered on a real Linux host and on an ordinary Apple M1.
 #
-# With `experiment: placement` it serves research/investigations/code-placement
-# instead: the five kernels' images in each layout arm and under shifted code
-# and data placements, all built by this revision's compiler with the LLVM
-# major .github/llvm-major pins, timed on hosted runners or the owner's
-# i9-14900K. Hosted jobs land on whichever processor model the pool assigns:
-# `placement_jobs` starts that many jobs in one run and `placement_models`
-# lets only a matching model build and measure, the others ending after a
-# notice that names theirs. Remove these jobs with the investigation's
-# harness when the alignment decision no longer needs re-measuring.
+# The five kernels' images in each layout arm and under shifted code placements
+# (research/investigations/code-placement) are timed by the measurement
+# `compute-placement` of wf-agents.toml (`measure/compute-placement`), run by the
+# engine on the NUC; this workflow no longer times them.
+#
 # With `experiment: par-suite` it serves the generated --par baseline suite
 # and reuses the formal paired instrument. Its H1 cells are observations;
-# incomplete data, checksum errors and a failed formal null control stop it.
+# incomplete data, checksum errors and a failed formal null control stop it. On
+# the owner's i9-14900K it takes the whole machine and needs the owner's nod; its
+# timing step holds the machine's other jobs off while it runs.
 #
 # research-boundary: manual-only
 # Explicitly requested framework comparison; no push or pull-request trigger.
@@ -24,9 +22,9 @@
 # nothing else. The manual `compare` step's exit status is the reducer's, and the
 # reducer fails only on a missing or malformed row. No ratio, no spread, no
 # ordering and no elapsed time selects a pass in the scoreboard job.
-# Performance-regression verdicts belong to compute-regression.yml, outside
-# deterministic `make check`. `timeout-minutes` bounds a stuck runner and
-# decides no source-language result.
+# Performance-regression readings belong to the measurement compute-regression
+# of wf-agents.toml, outside deterministic `make check`. `timeout-minutes`
+# bounds a stuck runner and decides no source-language result.
 #
 # Every table a batch relies on is copied by hand into
 # `research/investigations/compute-runtime/RESULTS.md` with its run id,
@@ -41,35 +39,19 @@ on:
     # nothing, but marks its table the same way.
     inputs:
       experiment:
-        description: The compute scoreboard, code placement, or the par-suite baseline
+        description: The compute scoreboard or the par-suite baseline
         type: choice
-        options: [scoreboard, placement, par-suite]
+        options: [scoreboard, par-suite]
         default: scoreboard
       placement_runner:
-        description: Where placement or par-suite runs, GitHub or the owner's i9-14900K runner
+        description: Where par-suite runs, GitHub or the owner's i9-14900K runner
         type: choice
         options: [github, 14900k]
         default: github
       placement_rounds:
-        description: Placement or par-suite rounds over every image and width (par-suite requires at least 3)
+        description: Par-suite rounds over every image and width (at least 3)
         type: string
         default: "10"
-      placement_models:
-        description: Extended regular expression a placement job's processor model must match to measure; empty matches every model
-        type: string
-        default: ""
-      placement_jobs:
-        description: How many placement jobs one dispatch starts (1 to 99; one on the 14900K)
-        type: string
-        default: "1"
-      placement_loop_arms:
-        description: The loop reading's arms per width, as "1=FEWEST:MOST 2=FEWEST:MOST 4=FEWEST:MOST"; empty reads none
-        type: string
-        default: ""
-      placement_cpus:
-        description: The vCPUs every timed placement process is pinned to with taskset
-        type: string
-        default: "0-3"
       par_control_flags:
         description: WF_PAR_CONTROL_FLAGS for the B image (emission)
         default: ""
@@ -102,12 +84,10 @@ defaults:
   run:
     shell: bash
 
-# Hosted placement runs land on whichever processor model the pool assigns, so
-# several may run at once to reach a given model. A placement run on the
-# 14900K waits for the one running before it; GitHub keeps one waiting run
-# per group, so a third dispatch replaces the waiting one.
+# A par-suite run on the 14900K waits for the one running before it; GitHub
+# keeps one waiting run per group, so a third dispatch replaces the waiting one.
 concurrency:
-  group: compute-bench-${{ github.ref }}-${{ inputs.experiment }}-${{ inputs.placement_runner }}${{ inputs.experiment == 'placement' && inputs.placement_runner == 'github' && format('-{0}', github.run_id) || '' }}
+  group: compute-bench-${{ github.ref }}-${{ inputs.experiment }}-${{ inputs.placement_runner }}
   cancel-in-progress: ${{ inputs.experiment == 'scoreboard' }}
 
 env:
@@ -303,6 +283,15 @@ jobs:
           ROUNDS: ${{ inputs.placement_rounds }}
           PLACEMENT_RUNNER: ${{ inputs.placement_runner }}
         run: |
+          if [ "$PLACEMENT_RUNNER" = 14900k ]; then
+            # On the owner's own machine this run takes it whole: the gate of the
+            # wf-agents engine holds the machine's other jobs off until this step
+            # ends.
+            gate="$HOME/.wf-agents-runner/measure-gate.sh"
+            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
+            source "$gate"
+            wait_for_a_quiet_machine
+          fi
           widths=(1 2 4 8 16)
           phase=(--phase visible --skip-kernels)
           if [ "$PLACEMENT_RUNNER" = 14900k ]; then widths+=(32); phase=(--phase verdict); fi
@@ -327,197 +316,3 @@ jobs:
             ${{ runner.temp }}/par-build/images/
             ${{ runner.temp }}/par-build/kernels-seq/
             ${{ runner.temp }}/par-build/kernels-par/
-
-  placement-fanout:
-    name: placement jobs
-    if: inputs.experiment == 'placement'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      jobs: ${{ steps.list.outputs.jobs }}
-    steps:
-      - id: list
-        env:
-          JOBS: ${{ inputs.placement_jobs }}
-          RUNNER: ${{ inputs.placement_runner }}
-        run: |
-          if ! [[ $JOBS =~ ^[1-9][0-9]?$ ]]; then
-            echo "::error::placement_jobs must be a number from 1 to 99"
-            exit 1
-          fi
-          if [ "$RUNNER" = 14900k ] && [ "$JOBS" != 1 ]; then
-            echo "::error::the 14900K runs one placement job at a time"
-            exit 1
-          fi
-          echo "jobs=[$(seq -s, 1 "$JOBS")]" >> "$GITHUB_OUTPUT"
-
-  placement:
-    name: placement (${{ inputs.placement_runner }} ${{ matrix.n }})
-    needs: placement-fanout
-    if: inputs.experiment == 'placement'
-    runs-on: ${{ inputs.placement_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        n: ${{ fromJSON(needs.placement-fanout.outputs.jobs) }}
-    steps:
-      # Before anything else, so a job on another model ends in seconds.
-      - name: Name the processor
-        id: model
-        env:
-          MODELS: ${{ inputs.placement_models }}
-        run: |
-          model=$(lscpu | sed -n 's/^Model name: *//p')
-          echo "model=$model" >> "$GITHUB_OUTPUT"
-          if [ -n "$MODELS" ] && ! grep -Eq -- "$MODELS" <<< "$model"; then
-            echo "::notice title=placement ${{ matrix.n }}::$model does not match $MODELS; nothing measured"
-            echo "match=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "match=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.model.outputs.match == 'true'
-        with:
-          fetch-depth: 0
-
-      # A runner service starts without the login shell's PATH, where rustup
-      # puts cargo; the step stops on the first missing tool and names it.
-      # Hosted runners take the pinned LLVM from apt.llvm.org as the gate
-      # does; every host refuses to measure with another major, since the
-      # loops' positions, which the investigation reads, are the code LLVM
-      # generates.
-      - name: Check the host's tools and the pinned LLVM
-        if: steps.model.outputs.match == 'true'
-        run: |
-          if [ -d "$HOME/.cargo/bin" ]; then
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-            export PATH="$HOME/.cargo/bin:$PATH"
-          fi
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          if [ "${{ inputs.placement_runner }}" = github ]; then
-            curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-            sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-            sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-          fi
-          missing=
-          for tool in /usr/bin/clang cargo make taskset perl python3 git nm objdump; do
-            command -v "$tool" >/dev/null || missing="$missing $tool"
-          done
-          if [ -n "$missing" ]; then
-            echo "missing:$missing"
-            exit 1
-          fi
-          /usr/bin/clang --version
-          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
-            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
-            exit 1
-          fi
-          objdump --version | head -1
-          nproc
-          lscpu
-
-      - name: Build the compiler and test the layout tools
-        if: steps.model.outputs.match == 'true'
-        run: |
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          make -C compiler build
-          python3 -I research/investigations/code-placement/layout.py self-test
-          python3 -I research/investigations/code-placement/summarize.py self-test
-
-      - name: Build, check, verify and time every image
-        if: steps.model.outputs.match == 'true'
-        env:
-          ROUNDS: ${{ inputs.placement_rounds }}
-          CPUS: ${{ inputs.placement_cpus }}
-          WHITEFOOT_CHECK_TIMEOUT: "6000"
-        run: |
-          rm -rf "$RUNNER_TEMP/placement"
-          perl .github/run-check.pl code-placement/measure \
-            bash research/investigations/code-placement/placement.sh \
-            "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" \
-            "$RUNNER_TEMP/placement" "$ROUNDS" "$CPUS"
-
-      # The readings also go out as a notice, so a run's results can be read
-      # from its annotations without downloading the artifact.
-      - name: Reduce and publish
-        if: steps.model.outputs.match == 'true'
-        env:
-          LOOPS: ${{ inputs.placement_loop_arms }}
-          MODEL: ${{ steps.model.outputs.model }}
-        run: |
-          loops=()
-          if [ -n "$LOOPS" ]; then loops=(--loop "$LOOPS"); fi
-          python3 -I research/investigations/code-placement/summarize.py \
-            "$RUNNER_TEMP/placement/raw.tsv" "${loops[@]}" > "$RUNNER_TEMP/placement/summary.txt"
-          cat "$RUNNER_TEMP/placement/summary.txt"
-          {
-            echo "## code-placement (${{ inputs.placement_runner }} ${{ matrix.n }}, $MODEL)"
-            echo
-            echo '```text'
-            head -4 "$RUNNER_TEMP/placement/manifest.txt"
-            echo
-            cat "$RUNNER_TEMP/placement/summary.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          readings=$(sed -n '/^READINGS/,$p' "$RUNNER_TEMP/placement/summary.txt" | sed 's/^ *//' | paste -sd';' - | cut -c1-3500)
-          echo "::notice title=placement ${{ matrix.n }} $MODEL::$readings"
-
-      # The software clock samples where the perf_event_paranoid setting
-      # allows a user's own processes; the hosted image's setting does not.
-      - name: Sample records by the software clock
-        if: steps.model.outputs.match == 'true'
-        env:
-          CPUS: ${{ inputs.placement_cpus }}
-        run: |
-          if [ "${{ inputs.placement_runner }}" = github ]; then
-            sudo sysctl -w kernel.perf_event_paranoid=-1
-          fi
-          bash research/investigations/code-placement/placement.sh sample "$RUNNER_TEMP/placement" "$CPUS"
-          {
-            echo "### records, samples per 64-byte line"
-            echo
-            echo '```text'
-            for file in "$RUNNER_TEMP"/placement/lines/records-*.txt; do
-              echo "${file##*/}"
-              head -32 "$file"
-            done
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # Branch misses and decoded micro-ops, on a host whose kernel exposes
-      # hardware counters (the hosted Xeon 6975P-C and the 14900K; the hosted
-      # EPYC machines do not). The harness names a host without them.
-      - name: Count records' front-end events
-        if: steps.model.outputs.match == 'true'
-        env:
-          CPUS: ${{ inputs.placement_cpus }}
-        run: |
-          bash research/investigations/code-placement/placement.sh counters "$RUNNER_TEMP/placement" "$CPUS" \
-            > "$RUNNER_TEMP/placement/counters-log.txt"
-          {
-            echo "### records, front-end counts"
-            echo
-            echo '```text'
-            cat "$RUNNER_TEMP/placement/counters-log.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.model.outputs.match == 'true'
-        with:
-          name: code-placement-${{ inputs.placement_runner }}-${{ matrix.n }}
-          if-no-files-found: warn
-          path: |
-            ${{ runner.temp }}/placement/manifest.txt
-            ${{ runner.temp }}/placement/images.tsv
-            ${{ runner.temp }}/placement/raw.tsv
-            ${{ runner.temp }}/placement/summary.txt
-            ${{ runner.temp }}/placement/logs/
-            ${{ runner.temp }}/placement/nm/
-            ${{ runner.temp }}/placement/disassembly/
-            ${{ runner.temp }}/placement/loops/
-            ${{ runner.temp }}/placement/lines/
-            ${{ runner.temp }}/placement/counters/
-            ${{ runner.temp }}/placement/counters-log.txt
