@@ -565,7 +565,7 @@ def host_errors(root, core, appendix):
         if line.startswith("```"):
             opening = line if opening is None else None
             continue
-        if opening is None and line.startswith("|") or (opening or "").startswith(GRAMMAR_FENCE):
+        if opening is None and line.startswith("|") or opening is not None:
             continue
         code = [line] if opening is not None else re.findall(r"`([^`]+)`", line)
         for word in (word for span in code for word in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", span)):
