@@ -276,8 +276,9 @@ fn run_resolved_semantics(
     ) else {
         panic!("semantic test source must classify");
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("semantic test source must parse");
+    let parsed = parse(classified, PARSE_LIMITS);
+    let ParseOutcome::Complete(parsed) = parsed else {
+        panic!("semantic test source must parse: {parsed:?}");
     };
     let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
         panic!("semantic test derivation must finalize");
@@ -318,8 +319,9 @@ fn with_semantics_dark<ResultValue>(
     ) else {
         panic!("semantic test source must classify");
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("semantic test source must parse");
+    let parsed = parse(classified, PARSE_LIMITS);
+    let ParseOutcome::Complete(parsed) = parsed else {
+        panic!("semantic test source must parse: {parsed:?}");
     };
     let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
         panic!("semantic test derivation must finalize");

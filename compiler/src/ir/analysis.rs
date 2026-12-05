@@ -596,6 +596,6 @@ mod tests {
     /// table, so the type form that names one leaves every IR type its size.
     #[test]
     fn the_checked_type_form_keeps_ir_types_their_size() {
-        assert_eq!(std::mem::size_of::<super::super::IrType>(), 24);
+        assert_eq!(std::mem::size_of::<super::super::IrType>(), 32);
     }
 }

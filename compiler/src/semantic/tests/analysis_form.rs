@@ -49,7 +49,8 @@ fn carried(limit: u64) -> result: u64 pure {
 }
 
 fn prefix(flag: Bool) -> result: u64 pure {
-  let s = Outer(a: Inner(x: 1_u64), b: 2_u64);
+  let start = Inner(x: 1_u64);
+  let s = Outer(a: start, b: 2_u64);
   if flag {
     set s.a = Inner(x: 3_u64);
   }
@@ -236,8 +237,8 @@ fn a_loop_carries_only_the_root_its_backedge_changes() {
 fn a_prefix_write_gives_its_root_a_content_a_later_reference_reads() {
     with_forms(|forms, _| {
         let (function, form) = named(forms, "prefix");
-        let s = root(form, storage(let_binding(function, 0)));
-        let reference = root(form, IrRootKey::Holder(let_binding(function, 2)));
+        let s = root(form, storage(let_binding(function, 1)));
+        let reference = root(form, IrRootKey::Holder(let_binding(function, 3)));
         let writes = analysis_instructions(form)
             .filter_map(|instruction| match instruction {
                 IrAnalysisInstruction::Write {
