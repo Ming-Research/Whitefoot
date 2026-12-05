@@ -125,6 +125,10 @@ A verification assertion lives with the contract it checks: specification requir
 A new test that compiles WF or runs its output names the missing coverage and the extra build or run it needs, and prefers an existing case or a more direct assertion with the same evidence.
 - rejected: an agent proposed treating every WF fragment as grounds for another compile-and-run case; the owner rejected it, because repeated end-to-end construction adds up across the suite, and future compiler speedups do not justify redundant cases now.
 
+### decision receipt-keys-are-checked-across-the-corpus
+A compiler test checks every accepted conformance case twice, the second time under other display paths with only the first check's proof receipts, and requires no analysis to run afresh.
+- rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
+
 ### decision paired-timing-builds-each-revisions-workload
 Paired performance compiles each revision's own formal version of the same workload with that revision's compiler, after checking that workload names, fixtures and oracle interfaces match.
 - rejected: an agent proposed compiling the current sources with both revisions' compilers; the owner rejected it, because a syntax or ABI change can leave the merge-base compiler unable to build an equivalent workload, giving no comparison at all.
@@ -175,7 +179,8 @@ The gate and the I/O host checks run for a push to main, a push to a branch with
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision io-hosts-and-sanitizers-check-what-a-change-touches
-The I/O host checks and the sanitizers check a revision on main whole, main's head again each night, and any other revision only where its change from main touches a path their jobs read.
+The I/O host checks and the sanitizers check a revision on main whole and any other revision only where its change from main touches a path their jobs read.
+- replaced: Running both again each night, whole on main's head, was on main; the owner changed it, because what runs each night beside the work is to be kept small, and each push to main already checks main whole.
 - replaced: Checking every revision the gate checks, whatever its change touched, was on main; the owner changed it, because in 38 merge checks the sanitizers never failed, each check spent 6 to 7 minutes on each of the two workflows, and two of three merges changed no compiler code.
 
 ### decision pull-request-openings-run-in-their-own-group

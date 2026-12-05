@@ -1,0 +1,206 @@
+//! Every analysis an accepted program's check runs is one a proof receipt
+//! can stand for [MOD-8].
+//!
+//! A receipt is found by a key built from what the analysis reads, so a
+//! function whose key cannot be built, or whose key carries something the
+//! analysis does not read, such as the path a host spelled its source by, is
+//! analyzed afresh on every later check. Nothing about a verdict shows that,
+//! so this test reads it from the cache's own counts, across every case the
+//! conformance corpus declares accepted: it checks each case once into an
+//! empty cache, and then again under other display paths against a cache
+//! that holds only the proof receipts the first check recorded, so that no
+//! module or composition verdict lets the second check skip its analyses.
+//! The second check must run no analysis afresh.
+//!
+//! What it cannot see is a key that changes only when the unit's dense
+//! numbering changes, since both checks read the same bytes; the compiler's
+//! own tests of the key's spelling cover that.
+
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use whitefoot::{
+    BuildCache, CompilerLimits, ModuleEntry, SourceInput, check_module_program_with_cache,
+    check_with_cache, discover_module_sources, entry_verdict, form_module_program_graph,
+};
+
+use crate::conformance::corpus::{self, Case, Expectation};
+
+/// The cache directory family that holds proof receipts, the one family the
+/// second check is given.
+const PROOF_RECEIPTS: &str = "proof-receipts";
+
+/// How one spelling of a case's paths is checked.
+#[derive(Clone, Copy)]
+enum Spelling {
+    /// The paths as the corpus reader names them.
+    AsRead,
+    /// Every host path through its parent and back, and every display path
+    /// a host path.
+    Elsewhere,
+}
+
+/// Checks `case` through `cache`, a one-record case by the cached check and
+/// a module-form case by the cached program check and then each named
+/// entry's composition, as a build does. Panics on a failure: every case
+/// here is declared accepted.
+fn check(case: &Case, cache: &BuildCache, spelling: Spelling) {
+    let limits = CompilerLimits::default();
+    let Some(root) = case.module_root() else {
+        let source = case.source();
+        let logical = case.logical_path();
+        let display = corpus::corpus_directory()
+            .join("cases")
+            .join(&logical)
+            .display()
+            .to_string();
+        let input = match spelling {
+            Spelling::AsRead => SourceInput::new(&logical, &source),
+            Spelling::Elsewhere => SourceInput::from_host_path(&logical, &display, &source),
+        };
+        if let Err(failure) = check_with_cache(&[input], limits, cache) {
+            panic!("{}: {failure}", case.id);
+        }
+        return;
+    };
+    let root = match spelling {
+        Spelling::AsRead => root,
+        Spelling::Elsewhere => {
+            let name = root.file_name().expect("a case directory has a name");
+            root.join("..").join(name)
+        }
+    };
+    let graph = form_module_program_graph(&root.join("modules.wfg"), limits)
+        .unwrap_or_else(|failure| panic!("{}: {failure:?}", case.id));
+    let sources = discover_module_sources(&root, &graph)
+        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+    let inputs = sources
+        .iter()
+        .map(|source| {
+            SourceInput::from_host_path(&source.logical_path, &source.display_path, &source.bytes)
+                .in_module(source.module, source.role)
+        })
+        .collect::<Vec<_>>();
+    if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
+        panic!("{}: {failure}", case.id);
+    }
+    for entry in graph.entries() {
+        entry_verdict(
+            &graph,
+            &inputs,
+            ModuleEntry::Named(entry.name()),
+            limits,
+            Some(cache),
+            &[],
+        )
+        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+    }
+}
+
+/// Copies the proof receipts of the cache at `from` into `to`.
+fn copy_receipts(from: &Path, to: &Path) {
+    let source = from.join(PROOF_RECEIPTS);
+    let target = to.join(PROOF_RECEIPTS);
+    std::fs::create_dir_all(&target).expect("the receipt family directory is created");
+    let Ok(records) = std::fs::read_dir(&source) else {
+        return;
+    };
+    for record in records {
+        let record = record.expect("a receipt record is listed").path();
+        let name = record.file_name().expect("a record has a name");
+        std::fs::copy(&record, target.join(name)).expect("a receipt record is copied");
+    }
+}
+
+/// What the second check of one case did with the receipts the first left.
+struct Coverage {
+    id: String,
+    /// Analyses the first check ran afresh.
+    first: u64,
+    /// Analyses the second check took from receipts.
+    reused: u64,
+    /// Analyses the second check ran afresh with a key, and with none.
+    missed: (u64, u64),
+}
+
+fn coverage(case: &Case, directory: &Path) -> Coverage {
+    let (first, second) = (directory.join("first"), directory.join("second"));
+    let cache = BuildCache::open(&first, [0x5b; 32]).expect("the first cache opens");
+    check(case, &cache, Spelling::AsRead);
+    let (missed, keyless) = cache.receipt_misses();
+    copy_receipts(&first, &second);
+    let cache = BuildCache::open(&second, [0x5b; 32]).expect("the second cache opens");
+    check(case, &cache, Spelling::Elsewhere);
+    let _ = std::fs::remove_dir_all(directory);
+    Coverage {
+        id: case.id.clone(),
+        first: missed + keyless,
+        reused: cache.receipt_counts().0,
+        missed: cache.receipt_misses(),
+    }
+}
+
+/// [MOD-8] every analysis of every accepted case builds a key that ignores
+/// the display path, so a check under other paths takes each analysis from
+/// the receipt an earlier check recorded.
+#[test]
+fn every_accepted_analysis_is_taken_from_its_receipt_under_other_paths() {
+    let cases = corpus::load()
+        .into_iter()
+        .filter(|case| matches!(case.expect, Expectation::Accept | Expectation::Run(_)))
+        .collect::<Vec<_>>();
+    let directory =
+        std::env::temp_dir().join(format!("whitefoot-receipt-coverage-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let result = coverage(case, &directory.join(&case.id));
+                    results.lock().expect("no worker panicked").push(result);
+                }
+            });
+        }
+    });
+    let _ = std::fs::remove_dir_all(&directory);
+    let mut results = results.into_inner().expect("no worker panicked");
+    results.sort_by(|left, right| left.id.cmp(&right.id));
+    assert_eq!(results.len(), cases.len(), "every case was checked");
+    let mut reports = Vec::new();
+    for result in &results {
+        if result.missed != (0, 0) {
+            reports.push(format!(
+                "  {}: {} analyses ran afresh under other paths, {} of them with no key",
+                result.id,
+                result.missed.0 + result.missed.1,
+                result.missed.1
+            ));
+        } else if result.first > 0 && result.reused == 0 {
+            reports.push(format!(
+                "  {}: the second check took no analysis from a receipt",
+                result.id
+            ));
+        }
+    }
+    let (first, reused) = results.iter().fold((0, 0), |(first, reused), result| {
+        (first + result.first, reused + result.reused)
+    });
+    println!(
+        "receipt coverage: {} accepted cases, {first} analyses afresh, then {reused} from receipts",
+        results.len()
+    );
+    for report in &reports {
+        println!("{report}");
+    }
+    assert!(
+        reports.is_empty(),
+        "{} of {} accepted cases analyzed afresh what a receipt should stand for",
+        reports.len(),
+        results.len()
+    );
+    assert!(reused > 0, "the corpus exercised reuse");
+}

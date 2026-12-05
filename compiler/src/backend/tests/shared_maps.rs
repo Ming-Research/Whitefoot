@@ -109,6 +109,42 @@ fn lock_ledger_escapes_control_characters_in_host_display_paths() {
     );
 }
 
+/// The lock ledger's comments carry the display path of the program, and the
+/// text the host compiler reads, which a cached object is keyed by, must not:
+/// one source built from two directories gives one host text and two complete
+/// texts. Nothing else checks what text reaches the host compiler.
+#[test]
+fn the_host_text_of_a_program_does_not_depend_on_the_display_path() {
+    let source = lock_ledger_source(
+        "Meta",
+        "Meta(count: 1_u64)",
+        "",
+        "    let observed = m^.count;\n    set m^.count = observed;",
+    );
+    let compile_from = |display: &str| {
+        let inputs = [crate::SourceInput::from_host_path(
+            "test.wf",
+            display,
+            source.as_bytes(),
+        )];
+        crate::compile(&inputs, crate::CompilerLimits::default())
+            .expect("normal compiler pipeline must emit")
+    };
+    let first = compile_from("first/test.wf");
+    let second = compile_from("second/test.wf");
+    for module in [&first, &second] {
+        assert!(
+            super::assert_host_text_omits_only_ledger_lines(module) >= 2,
+            "one line per target group"
+        );
+    }
+    assert_ne!(first.as_str(), second.as_str(), "the ledger names the paths");
+    assert!(
+        first.host_text() == second.host_text(),
+        "the host text names no display path"
+    );
+}
+
 /// An unconditional first read must not be described as conditional merely
 /// because the emitter checks the lazy group's taken word.
 #[test]
