@@ -374,10 +374,10 @@ A host function of any host module with a parameter `deadline: Option<Instant>` 
 |---|---|
 | `Clock` | yes |
 | `WallClock` | yes |
-| `Instant` | no |
 | `CancelSource` | no |
 | `CancelWatch` | no |
 | `CancelState` | no |
+| `now` | no |
 
 `std::io`, the record `io/module.wfm`:
 
