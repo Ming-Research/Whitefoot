@@ -112,3 +112,18 @@ rounds: prepared and timed in 2 minutes 25 seconds, the candidate's compiler
 build (34 s) included and the base's compiler cached. Wall ratios to the base: `fib` twin 0.9981, candidate 1.0008;
 `coremark` twin 0.9990, candidate 0.9994. The Halo-wf build of the commit the
 script pins is accepted by the candidate's compiler and the base's.
+
+### Fifth run: the CPUs the scripts use, `compare-firn` on two server CPUs, `firn-check-time` as it stands
+
+[Run 47584704927](https://github.com/Ming-Research/Whitefoot/actions/runs/47584704927),
+candidate `2b6fc75e30329`, base `3aae02861258`, after the last change of
+`.github/measure-build-cache.sh` and `measure/firn-check-time`.
+
+| Question | Result |
+| --- | --- |
+| Which CPUs does `compare-firn` take? | `place 1 4` gave the server CPU 2 and the client CPUs 4, 5, 6 and 7 (five CPUs); `place 2 4` gave the server CPUs 2 and 4 and the client CPUs 6, 7, 8 and 9 (six CPUs, on the 14900K's cores 1, 2, 3 and 4 for the first and 3, 4 for the rest of the clients). The declaration's `cores = 6` is the larger. |
+| Which CPUs does `compute-placement` take? | `taskset -c 0-3 nproc` printed 4 on a machine whose `nproc` is 32. The declaration's `cores = 4` is that. |
+| `compare-firn` with `cpus=2` | Prepared and timed (`get-d16-c2`, 1 round): rate ratios to the base, twin 1.0066, candidate 1.0020. |
+| `firn-check-time` as it stands | Prepared and timed (`check`, 2 rounds): wall ratios to the base, twin 0.9996, candidate 1.0016. |
+| `firn-check-time`, the prepare phase's record of the compiler removed | The time phase exited 1: "the compiler the prepare phase used is gone (no record of it); the side must be prepared again". |
+| `firn-check-time`, the record kept and the compiler moved away | The time phase exited 1 with the same message and the path of the tree. With the compiler put back, it exited 0 and wrote its wall seconds (5.89). |
