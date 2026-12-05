@@ -90,6 +90,10 @@ Builds of the `gate` profile compile incrementally, except on GitHub's hosted ru
 The fast workflow builds a work's tests at one path shared with main's copy, with rustc's cache and no ThinLTO of the crate, and only the test programs that hold the named tests.
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
 
+### decision fast-state-seeds-are-clones
+A work's fast-check directory is made only by the file system's clone of main's directory, and a run on a file system that cannot clone stops and says so.
+- replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
+
 ### decision one-make-inventory-drives-local-and-ci
 Local correctness checks and the hosted correctness jobs use one Makefile group inventory and its recipes; CI derives its matrix from it and keeps only host setup and scheduling.
 - replaced: A CI command list written apart from the local one was on main; the owner changed it, because separately written workflow commands can drop a local check or add an unreported extra even when both call Make targets (data: `research/investigations/test-economy/redesign.md`).
