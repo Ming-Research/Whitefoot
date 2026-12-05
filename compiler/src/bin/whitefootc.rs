@@ -1508,13 +1508,6 @@ fn link_cached_objects(
         objects.push(object);
     }
     report.compile = compiling.elapsed().saturating_sub(report.split);
-    let partial = output.with_file_name(format!(
-        ".{}.{}.partial",
-        output
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-        std::process::id()
-    ));
     let linking = std::time::Instant::now();
     let mut command = resolved_toolchain()?.link_command();
     command
@@ -1534,20 +1527,38 @@ fn link_cached_objects(
             .arg("-flto=thin")
             .arg(cache_argument);
     }
+    // The executable is linked under its own file name, in a directory of this
+    // invocation beside it, and then moved into place. The macOS linker names
+    // an executable's ad-hoc code signature after the file it writes, so a
+    // file name of this invocation would put the process id into the
+    // executable.
+    let name = output
+        .file_name()
+        .ok_or_else(|| format!("{} names no file", output.display()))?;
+    let staging = output.with_file_name(format!(
+        ".{}.{}.partial",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&staging)
+        .map_err(|error| format!("cannot create {}: {error}", staging.display()))?;
+    let partial = staging.join(name);
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let status = command.arg("-o").arg(&partial).status().map_err(|error| {
         format!(
             "cannot start {}: {error}",
             command.get_program().to_string_lossy()
         )
-    })?;
+    });
     report.link = linking.elapsed();
-    if !status.success() {
-        let _ = std::fs::remove_file(&partial);
-        return Err(format!("clang exited with {status}"));
-    }
-    std::fs::rename(&partial, output)
-        .map_err(|error| format!("cannot write {}: {error}", output.display()))
+    let published = match status {
+        Ok(status) if status.success() => std::fs::rename(&partial, output)
+            .map_err(|error| format!("cannot write {}: {error}", output.display())),
+        Ok(status) => Err(format!("clang exited with {status}")),
+        Err(error) => Err(error),
+    };
+    let _ = std::fs::remove_dir_all(&staging);
+    published
 }
 
 /// The phases and reuse of one build, reported by `--report`.
