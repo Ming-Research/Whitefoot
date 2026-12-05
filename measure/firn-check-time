@@ -68,16 +68,21 @@ case "$MEASURE_PHASE" in
     export MEASURE_REPO=$MEASURE_CANDIDATE
     tree=$(measure_tree "$(git rev-parse HEAD)")
     measure_log_compiler "$MEASURE_SIDE" "$tree"
+    # The time phase takes the compiler from here and builds nothing.
+    echo "$tree" > "$MEASURE_SCRATCH/compiler-tree"
     # The side's compiler is its own; one trial check shows at once that it accepts
     # the candidate's source, and warms the files it reads.
     check_once "$tree/compiler/target/gate/whitefootc" /dev/null
     ;;
 
   time)
-    # shellcheck disable=SC1091
-    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
-    export MEASURE_REPO=$MEASURE_CANDIDATE
-    tree=$(measure_tree "$(git rev-parse HEAD)")
+    # A build inside the timed span would be timed: the compiler is the prepare
+    # phase's tree, and a tree that is gone stops the run.
+    tree=$(cat "$MEASURE_SCRATCH/compiler-tree" 2> /dev/null || true)
+    if [ ! -x "$tree/compiler/target/gate/whitefootc" ]; then
+      echo "firn-check-time: the compiler the prepare phase used is gone (${tree:-no record of it}); the side must be prepared again" >&2
+      exit 1
+    fi
     check_once "$tree/compiler/target/gate/whitefootc" "$MEASURE_ROWS"
     ;;
 

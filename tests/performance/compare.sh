@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Explicit Linux paired measurement of two image sets, for research runs (the
-# par-suite baseline, the data-placement probe). Neither make check nor the
+# par-suite baseline, `research/investigations/data-placement/probe.sh`). Neither make check nor the
 # measurement `compute-regression` calls it: the engine pairs and judges there.
 set -euo pipefail
 if [[ $# != 3 && $# != 4 ]]; then

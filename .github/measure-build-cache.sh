@@ -21,7 +21,9 @@
 # so a tree moved after its build would read another library. An entry is
 # usable only once its `done` file exists, which is written after the build ends:
 # a build that was stopped leaves an entry without it, which the next call takes
-# away and builds again.
+# away and builds again. Each call that finds an entry writes its `done` file
+# again, so that the entries kept are the ones used last and the trees a slice
+# used in its prepare phases are still there when it times.
 #
 # The key of an entry holds everything its build reads that is not in the tree:
 # the commit, the overlay's tree id, the pinned LLVM major, the Rust toolchain,
@@ -81,6 +83,9 @@ measure_tree() {
     tree=$entry/tree
     if [ -f "$entry/done" ]; then
         echo "measure-build-cache: $key is built already" >&2
+        # The newest by use, so that the trees one slice uses outlast a later
+        # build's trim.
+        touch "$entry/done"
         printf '%s\n' "$tree"
         return 0
     fi

@@ -20,9 +20,10 @@ include $(ROOT)/compiler/runtime.mk
 # The two arms are built from checkouts at different paths, and the runtime's
 # assert messages embed the path of their source file. A prefix map gives both
 # arms the same embedded path, so a program whose code is the same links to the
-# same bytes (compare.sh and judge.sh compare the images); it rewrites path
-# strings only and changes no generated code. Later maps win, and a fixture
-# directory under ROOT is mapped by the second.
+# same bytes (the measurement compute-regression times them, and compare.sh
+# compares image sets); it rewrites path strings only and changes no generated
+# code. Later maps win, and a fixture directory under ROOT is mapped by the
+# second.
 PATH_MAPS := -ffile-prefix-map=$(ROOT)=/wf-root -ffile-prefix-map=$(FIXTURES)=/wf-fixtures
 NATIVE_COMPILE_FLAGS += $(PATH_MAPS)
 
