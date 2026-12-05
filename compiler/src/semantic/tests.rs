@@ -27,6 +27,7 @@
 //   There is no successor rule; a pool or an arena is ordinary `Slots` usage
 //   under [OP-13] over the one heap [STOR-8].
 mod aggregate_postconditions;
+mod analysis_form;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;

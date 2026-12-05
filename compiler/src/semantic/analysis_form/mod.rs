@@ -1,0 +1,378 @@
+//! Builds the analysis phase of the one IR from one checked function instance.
+//!
+//! The build is a deterministic function of the checked function and the
+//! program's callee rows and constants: it reads no proof result and no
+//! target, and assigns every id in source order. A root's content is tracked
+//! through the statement tree: a join gets a block parameter only for a root
+//! whose content differs between its incoming edges, a loop header one for
+//! every root in scope, and a final pass removes every parameter whose
+//! incoming arguments other than itself are one definition (Braun et al.,
+//! "Simple and Efficient Construction of Static Single Assignment Form",
+//! 2013). Parameters are never merged by value: two equal values computed in
+//! sibling arms are two definitions, and neither dominates the join.
+
+mod expressions;
+mod joins;
+mod proof;
+mod roots;
+mod statements;
+
+use std::collections::HashMap;
+
+use super::SemanticCompilerFailure;
+use super::entailment::EntailmentCallee;
+use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedType};
+use crate::NodePath;
+use crate::ir::{
+    IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrFunction,
+    IrInstruction, IrNodeId, IrOrigin, IrParameterRole, IrPhase, IrRegion, IrRegionId,
+    IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
+};
+
+/// The program tables a build reads beside its checked function.
+pub(crate) struct AnalysisInputs<'a> {
+    /// Each function's parameter modes and declared writes, by function id.
+    pub(crate) callees: &'a [EntailmentCallee],
+    /// The program's named constants, by constant id.
+    pub(crate) constants: &'a [CheckedConstant],
+}
+
+/// Builds `function`'s analysis phase and, in a build with debug assertions,
+/// checks it against the phase's invariants. The form is dropped here: until
+/// the analysis reads it, building and checking it is all this does.
+pub(crate) fn check_form(
+    function: &CheckedFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<(), SemanticCompilerFailure> {
+    if function.body.is_none() {
+        return Ok(());
+    }
+    let form = build(function, inputs)?;
+    if cfg!(debug_assertions) {
+        crate::ir::validate::validate_function(&form).map_err(|violation| {
+            SemanticCompilerFailure::AnalysisForm {
+                function: function.id.0,
+                violation,
+            }
+        })?;
+    }
+    Ok(())
+}
+
+/// Builds the analysis phase of one checked function that has a body.
+pub(crate) fn build(
+    function: &CheckedFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<IrFunction, SemanticCompilerFailure> {
+    let failure = SemanticCompilerFailure::AnalysisFormBuild {
+        function: function.id.0,
+    };
+    let body = function.body.as_deref().ok_or(failure)?;
+    let mut builder = Builder::new(function, inputs, failure);
+    builder.entry()?;
+    builder.statements(body)?;
+    builder.finish()
+}
+
+/// The content each root holds at the current point, by root id.
+type State = Vec<Option<IrValueId>>;
+
+/// One block under construction; its terminator is set when the block ends,
+/// or when the join its edge reaches is formed.
+struct PendingBlock {
+    parameters: Vec<(IrValueId, IrType)>,
+    parameter_roles: Vec<IrParameterRole>,
+    instructions: Vec<IrInstruction>,
+    origins: Vec<IrOrigin>,
+    terminator: Option<IrTerminator>,
+}
+
+/// One edge into a join not yet formed: the block it leaves, the contents
+/// along it and the value it delivers to a value initializer.
+struct Edge {
+    from: IrBlockId,
+    state: State,
+    delivered: Option<IrValueId>,
+}
+
+/// One loop around the statement being built.
+struct LoopFrame {
+    id: CheckedLoopId,
+    header: IrBlockId,
+    /// The roots the header carries, in its parameter order.
+    carried: Vec<IrRootId>,
+    breaks: Vec<Edge>,
+}
+
+struct Builder<'a> {
+    function: &'a CheckedFunction,
+    inputs: &'a AnalysisInputs<'a>,
+    failure: SemanticCompilerFailure,
+    values: Vec<IrType>,
+    blocks: Vec<PendingBlock>,
+    tables: IrAnalysisTables,
+    type_ids: HashMap<CheckedType, IrCheckedType>,
+    root_ids: HashMap<IrRootKey, IrRootId>,
+    node_ids: HashMap<NodePath, IrNodeId>,
+    binding_types: Vec<Option<CheckedType>>,
+    current: Option<IrBlockId>,
+    state: State,
+    region: IrRegionId,
+    loops: Vec<LoopFrame>,
+    /// The edges each enclosing value initializer's `give`s leave on.
+    initializers: Vec<Vec<Edge>>,
+    /// Obligation records not yet placed, by site.
+    sites: HashMap<&'a NodePath, Vec<u32>>,
+    /// The postcondition records, owed at every return.
+    postconditions: Vec<u32>,
+    /// Where in the entry block records with no body site are placed.
+    entry_records: usize,
+}
+
+impl<'a> Builder<'a> {
+    fn new(
+        function: &'a CheckedFunction,
+        inputs: &'a AnalysisInputs<'a>,
+        failure: SemanticCompilerFailure,
+    ) -> Self {
+        let (sites, postconditions) = proof::record_sites(function);
+        Self {
+            function,
+            inputs,
+            failure,
+            values: Vec::new(),
+            blocks: Vec::new(),
+            tables: IrAnalysisTables::default(),
+            type_ids: HashMap::new(),
+            root_ids: HashMap::new(),
+            node_ids: HashMap::new(),
+            binding_types: roots::binding_types(function),
+            current: None,
+            state: Vec::new(),
+            region: IrRegionId(0),
+            loops: Vec::new(),
+            initializers: Vec::new(),
+            sites,
+            postconditions,
+            entry_records: 0,
+        }
+    }
+
+    fn checked_type(&mut self, ty: CheckedType) -> Result<IrCheckedType, SemanticCompilerFailure> {
+        if let Some(id) = self.type_ids.get(&ty) {
+            return Ok(*id);
+        }
+        let id = IrCheckedType::from_index(self.tables.types.len()).ok_or(self.failure)?;
+        self.tables.types.push(ty);
+        self.type_ids.insert(ty, id);
+        Ok(id)
+    }
+
+    fn value(&mut self, ty: CheckedType) -> Result<IrValueId, SemanticCompilerFailure> {
+        let ty = IrType::Checked(self.checked_type(ty)?);
+        let id = IrValueId::from_index(self.values.len()).ok_or(self.failure)?;
+        self.values.push(ty);
+        Ok(id)
+    }
+
+    fn node(&mut self, path: &NodePath) -> Result<IrNodeId, SemanticCompilerFailure> {
+        if let Some(id) = self.node_ids.get(path) {
+            return Ok(*id);
+        }
+        let id = IrNodeId::from_index(self.tables.nodes.len()).ok_or(self.failure)?;
+        self.tables.nodes.push(path.clone());
+        self.node_ids.insert(path.clone(), id);
+        Ok(id)
+    }
+
+    fn new_block(&mut self) -> Result<IrBlockId, SemanticCompilerFailure> {
+        let id = IrBlockId::from_index(self.blocks.len()).ok_or(self.failure)?;
+        self.blocks.push(PendingBlock {
+            parameters: Vec::new(),
+            parameter_roles: Vec::new(),
+            instructions: Vec::new(),
+            origins: Vec::new(),
+            terminator: None,
+        });
+        Ok(id)
+    }
+
+    /// Appends one instruction to the current block. Code no path reaches
+    /// adds nothing.
+    fn emit(&mut self, node: IrNodeId, instruction: IrAnalysisInstruction) {
+        if let Some(block) = self.current {
+            let block = &mut self.blocks[block.index()];
+            block.instructions.push(IrInstruction::Analysis(instruction));
+            block.origins.push(IrOrigin {
+                node,
+                statement: self.region,
+            });
+        }
+    }
+
+    fn define(&mut self, node: IrNodeId, result: IrValueId, operation: crate::IrOperation) {
+        if let Some(block) = self.current {
+            let ty = self.values[result.index()];
+            let block = &mut self.blocks[block.index()];
+            block.instructions.push(IrInstruction::Define {
+                result,
+                ty,
+                operation,
+            });
+            block.origins.push(IrOrigin {
+                node,
+                statement: self.region,
+            });
+        }
+    }
+
+    /// Ends the current block; nothing after it is reachable until another
+    /// block is entered.
+    fn terminate(&mut self, terminator: IrTerminator) {
+        if let Some(block) = self.current.take() {
+            self.blocks[block.index()].terminator = Some(terminator);
+        }
+    }
+
+    /// Opens a statement region below the current one; the caller restores
+    /// the returned region with [`Self::leave`].
+    fn enter(
+        &mut self,
+        kind: IrRegionKind,
+        node: Option<&NodePath>,
+    ) -> Result<IrRegionId, SemanticCompilerFailure> {
+        let node = node.map(|node| self.node(node)).transpose()?;
+        let id = IrRegionId::from_index(self.tables.regions.len()).ok_or(self.failure)?;
+        let start = u32::try_from(self.blocks.len()).map_err(|_| self.failure)?;
+        self.tables.regions.push(IrRegion {
+            kind,
+            node,
+            parent: (!self.tables.regions.is_empty()).then_some(self.region),
+            entry: self.current.unwrap_or(IrBlockId(0)),
+            blocks: start..start,
+        });
+        Ok(std::mem::replace(&mut self.region, id))
+    }
+
+    fn leave(&mut self, previous: IrRegionId) -> Result<(), SemanticCompilerFailure> {
+        let end = u32::try_from(self.blocks.len()).map_err(|_| self.failure)?;
+        self.tables.regions[self.region.index()].blocks.end = end;
+        self.region = previous;
+        Ok(())
+    }
+
+    /// Records `content` as `root`'s content from here on.
+    fn set_content(&mut self, root: IrRootId, content: IrValueId) {
+        if self.state.len() <= root.index() {
+            self.state.resize(root.index() + 1, None);
+        }
+        self.state[root.index()] = Some(content);
+    }
+
+    /// The entry block: every incoming root's content, the requirements
+    /// holding at entry, and the point where records with no body site go.
+    fn entry(&mut self) -> Result<(), SemanticCompilerFailure> {
+        let entry = self.new_block()?;
+        self.current = Some(entry);
+        self.enter(IrRegionKind::Body, None)?;
+        let function = self.function;
+        for parameter in &function.parameters {
+            let node = self.node(&parameter.node_path)?;
+            let mut keys = Vec::with_capacity(2);
+            if self.is_holder(parameter.binding) {
+                keys.push(IrRootKey::Holder(parameter.binding));
+            }
+            keys.push(IrRootKey::Storage(super::CheckedPlaceRoot::Binding(
+                parameter.binding,
+            )));
+            for key in keys {
+                let root = self.root(key)?;
+                self.introduce(root, node);
+                let content = self.content_value(root)?;
+                self.emit(node, IrAnalysisInstruction::EntryContent { result: content, root });
+                self.set_content(root, content);
+            }
+        }
+        for (ordinal, requirement) in function.requirements.iter().enumerate() {
+            let node = self.node(&requirement.clause)?;
+            let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
+            self.emit(
+                node,
+                IrAnalysisInstruction::Proof(crate::IrProof::Requirement { ordinal }),
+            );
+        }
+        self.entry_records = self.blocks[entry.index()].instructions.len();
+        Ok(())
+    }
+
+    /// Ends the body: the records with no body site are placed at entry,
+    /// the pending blocks become the function, and parameters of one
+    /// definition are removed. Every path of a checked body ends in a
+    /// return, a break or a give, so an open block is a builder defect.
+    fn finish(mut self) -> Result<IrFunction, SemanticCompilerFailure> {
+        if self.current.is_some() {
+            return Err(self.failure);
+        }
+        let body = self.region;
+        self.leave(body)?;
+        self.place_remaining_records()?;
+        let result = IrType::Checked(self.checked_type(self.function.result)?);
+        let failure = self.failure;
+        let blocks = self
+            .blocks
+            .into_iter()
+            .map(|block| {
+                Ok(IrBlock {
+                    parameters: block.parameters,
+                    instructions: block.instructions,
+                    terminator: block.terminator.ok_or(failure)?,
+                    origins: block.origins,
+                    parameter_roles: block.parameter_roles,
+                })
+            })
+            .collect::<Result<Vec<_>, SemanticCompilerFailure>>()?;
+        let mut function = IrFunction {
+            name: self.function.name.clone(),
+            phase: IrPhase::Analysis,
+            analysis: self.tables,
+            parameters: Vec::new(),
+            readonly_reference_parameters: Vec::new(),
+            whole_read_reference_parameters: Vec::new(),
+            whole_write_reference_parameters: Vec::new(),
+            box_keeping_reference_parameters: Vec::new(),
+            source_signature: None,
+            source_calls: Vec::new(),
+            lock_ledger: Vec::new(),
+            result,
+            values: self.values,
+            blocks,
+            counted_ranges: Vec::new(),
+            overlaps: Vec::new(),
+            synthesis: None,
+            waits: false,
+        };
+        joins::remove_parameters_of_one_definition(&mut function);
+        Ok(function)
+    }
+
+    /// Owes every postcondition at a return of `value`, then returns.
+    fn return_value(&mut self, value: IrValueId, node: IrNodeId) {
+        for record in self.postconditions.clone() {
+            self.emit(
+                node,
+                IrAnalysisInstruction::Proof(crate::IrProof::Postcondition { record, value }),
+            );
+        }
+        self.terminate(IrTerminator::Return {
+            value,
+            drops: Vec::new(),
+        });
+    }
+
+    fn loop_frame(&self, id: CheckedLoopId) -> Result<usize, SemanticCompilerFailure> {
+        self.loops
+            .iter()
+            .rposition(|frame| frame.id == id)
+            .ok_or(self.failure)
+    }
+}

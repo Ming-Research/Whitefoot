@@ -929,7 +929,7 @@ fn ceiling_pair(
         IrType::Entries { .. } => (Finite(24), 8),
         IrType::Address(_) => (Finite(8), 8),
         // This compiler-only task capture has no source layout ceiling.
-        IrType::RuntimeBoxPayload { .. } => return None,
+        IrType::RuntimeBoxPayload { .. } | IrType::Checked(_) => return None,
         IrType::Array { element, length } => {
             if length == 0 {
                 return Some((Finite(0), 1));

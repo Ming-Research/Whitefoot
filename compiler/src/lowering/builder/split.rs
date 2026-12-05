@@ -1671,7 +1671,9 @@ fn frame_bytes(ty: IrType) -> u64 {
             2 * FRAME_FIELD_ALIGN
         }
         IrType::Entries { .. } | IrType::Run { .. } => 3 * FRAME_FIELD_ALIGN,
-        IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => FRAME_FIELD_ALIGN,
+        IrType::Address(_) | IrType::RuntimeBoxPayload { .. } | IrType::Checked(_) => {
+            FRAME_FIELD_ALIGN
+        }
         // Aggregates trigger capture selection and the final exact-layout
         // query; a conservative fit retains its established capture interface.
         IrType::Nominal(_) | IrType::Array { .. } | IrType::Window { .. } => LANE_FRAME_BYTES,
@@ -1886,6 +1888,8 @@ mod tests {
                 .collect()
         };
         let mut function = IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name: "capture_need".into(),
             parameters: parameters(0..9),
             readonly_reference_parameters: vec![value(3), value(6)],
@@ -1903,6 +1907,8 @@ mod tests {
             waits: false,
             blocks: vec![
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: vec![
                         IrInstruction::Define {
@@ -1929,6 +1935,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: parameters(11..17),
                     instructions: vec![
                         IrInstruction::Define {
@@ -1969,6 +1977,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Jump {
@@ -1981,6 +1991,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Return {
