@@ -55,6 +55,10 @@ on:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
         required: false
         default: ''
+      runner:
+        description: The machine the engine picked for the run, the label of the runners its self-hosted jobs run on; empty for a run asked by hand
+        required: false
+        default: ''
 
 permissions:
   actions: read

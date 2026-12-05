@@ -123,6 +123,10 @@ on:
       call:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
+      runner:
+        description: The machine the engine picked for the run, the label of the runners its self-hosted jobs run on; empty for a run asked by hand
+        required: false
+        default: ''
       tests:
         description: >-
           The tests to run, each name followed by a line break. Empty for none
@@ -169,7 +173,7 @@ jobs:
   # The tests named, in one job, so that the test binaries are built once.
   tests:
     if: ${{ inputs.tests != '' }}
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
       # The whole history, as the job `static` fetches it: the runners keep
@@ -396,7 +400,7 @@ jobs:
   # setting is this job's alone; the gate's static group builds as before.
   static:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
     timeout-minutes: 15
     env:
       CARGO_INCREMENTAL: 1
@@ -478,7 +482,7 @@ jobs:
   # that checkout alone, so no program another checkout built counts here.
   runtime:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'runtime') }}
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
