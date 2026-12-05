@@ -28,11 +28,21 @@ The headings of both files are fixed: the check requires exactly the chapter
 and appendix headings, in order, that the skeleton set. A chapter or appendix
 may add `###` headings of its own.
 
+## Rule blocks
+
+A rule's block is cut as the Lean coverage check cuts it (`parseSpec` in
+`proof/Coverage.lean`), in the active specification and in the draft alike. A
+block starts at a line that opens a bracketed rule id, a sub-id such as
+`[ENT-3.S7]` or `[ENT-4.OT]` included, and runs to the next such line or the
+next heading outside a code fence. Its counted lines leave out blank lines and
+the fence lines themselves; the lines inside a fence are counted. The line that
+opens the block is line 1. The active specification has 152 rules and 13
+sub-ids, each with its own block.
+
 ## The fixed rule form
 
-A rule starts at a line that begins with its bracketed id and runs to the next
-such line or the next heading. Its first sentence names its subject and states
-its condition as a total, positive rule. Its last line is its one rejection:
+A rule's first sentence names its subject and states its condition as a total,
+positive rule. The last counted line of its block is its one rejection:
 
 ```
 [FAM-N] Subject, with the condition as a positive, total sentence.
@@ -47,28 +57,36 @@ check waits for the construct table's rows (item S2).
 
 ## The rule map
 
-Each `rules/*.tsv` file has the header `old	disposition	new	item	note`, tab
-separated, and one row per rule:
+Each `rules/*.tsv` file has the header `old	part	disposition	new	item	note`,
+tab separated, and one row per destination of a block of the active
+specification:
 
-| `disposition` | `old` | `new` | Reserves `new` |
-| --- | --- | --- | --- |
-| `keep` | an active rule id | the same id | yes |
-| `renumber` | an active rule id | its new id | yes |
-| `merge` | an active rule id | the id of the rule that receives it | no |
-| `retire` | an active rule id | `-` | no |
-| `new` | `-` | the new id | yes |
+| `disposition` | `old` | `part` | `new` | Reserves `new` |
+| --- | --- | --- | --- | --- |
+| `keep` | an active rule id or sub-id | `all` or `FIRST-LAST` | the same id | yes |
+| `renumber` | an active rule id or sub-id | `all` or `FIRST-LAST` | its new id | yes |
+| `merge` | an active rule id or sub-id | `all` or `FIRST-LAST` | the id of the rule that receives it | no |
+| `retire` | an active rule id or sub-id | `all` or `FIRST-LAST` | `-` | no |
+| `new` | `-` | `-` | the new id | yes |
 
-`item` is the S item that writes the row's rule, `S1` to `S11`. `note` names
-the parts of a rule with several destinations, which takes its surviving
-part's disposition.
+`part` is `all` for a block with one destination. A block with several
+destinations has one row for each, its `part` the range of counted lines, from
+`FIRST` to `LAST`, that goes there. `item` is the S item that writes the row's
+rule, `S1` to `S11`. `note` says what the row's text becomes. A row whose note
+names a part going elsewhere, such as a list that becomes a column of the type
+property table, is split into part rows by the S item that writes the receiving
+rule.
 
 The check holds:
 
-- Every base rule id of the active specification is an `old` of exactly one
-  row, and every `old` is an active rule id.
+- Every block of the active specification, each sub-id's included, is covered
+  by its rows: one `all` row, or part rows that together cover each of its
+  counted lines exactly once and none past its end. Every `old` is an id of the
+  active specification.
 - `retire` rows are in `retired.tsv` and only there.
-- An id is reserved by one `keep`, `renumber` or `new` row. A reserved id is no
-  other row's `old`, so an id never changes its meaning.
+- An id is reserved by the rows of one source only: the `keep` or `renumber`
+  rows of one old id, which its part rows may share, or one `new` row. A
+  reserved id is no other row's `old`, so an id never changes its meaning.
 - A `merge` row's `new` is an id some `keep`, `renumber` or `new` row reserves.
 - Every rule defined in the two files is reserved, by a row of the file of the
   chapter or appendix that defines it.
@@ -78,48 +96,113 @@ two files or reserved in the map, so a chapter can cite a rule another chapter
 has not yet written. At the switch the existing strict check of
 `spec/kernel-spec.md` takes over.
 
+### A case's rules
+
+A manifest case's cited ids map through the rows of each cited id itself, so a
+case that cites `ENT-3.S7` maps by `ENT-3.S7`'s rows, not by `ENT-3`'s. An id's
+destinations are the distinct `new` values of its rows that do not retire, a
+`keep` row's being the id itself:
+
+- an id with one destination maps to it;
+- an id whose rows all retire is dropped;
+- an id with several destinations is ambiguous. A case that cites it needs a
+  ledger entry whose `rules` names the new ids the case exercises, and until it
+  has one it is owed. It is never spread over every destination, so a case does
+  not count as covering a part of a rule it does not exercise.
+
 ## The verdict ledger
 
-The ledger records the verdict, in the redesigned language, of each case whose
-verdict or cited rules change, one JSON object per line:
+The ledger records, in the redesigned language, each case whose verdict or
+cited rules change, one JSON object per line:
 
 ```
-{"id": ID, "target": EXPECT, "rules": [RULE...]?, "class": CLASS, "why": TEXT}
+{"id": ID, "target": EXPECT, "rules": [RULE...]?, "obligations": [PAIR...]?, "class": CLASS, "why": TEXT}
+{"id": ID, "removed": true, "replaced_by": [ID...], "obligations": [PAIR...]?, "class": CLASS, "why": TEXT}
 ```
 
 - `id` is a case of `tests/conformance/manifest.jsonl`, or, for class
   `new-case`, a case whose source is in `tests/conformance/next/cases/`. A case
   has at most one entry in all the ledger files.
-- `target` is an EXPECT of the manifest's own grammar (`tests/conformance/runner.py`),
-  the `diagnostics` form included.
-- `rules`, when present, replaces the mapped list below.
-- `class` is one of: `rule-id-only` (only the cited rule ids change),
-  `move-keeps-facts` (a value moved no longer loses its facts),
-  `relation-shape-widened` (a relation shape the old rules refused),
-  `derivation-stronger` (the one derivation proves what the old steps did not),
-  `property-cell` (a cell of the type property table),
-  `now-redundant` (a test or certificate that is now provable, so redundant),
-  `over-ceiling` (a problem over a ceiling of the one derivation),
-  `new-case` (a case new to the redesigned language).
+- An entry has exactly one of `target` and `removed`. `target` is an EXPECT of
+  the manifest's own grammar (`tests/conformance/runner.py`), the `diagnostics`
+  form included. `removed: true` deletes the case at the switch, and
+  `replaced_by` lists the `new-case` entries that take its place.
+- `rules`, with a `target` only, replaces the case's mapped list. An entry for
+  a case that cites an ambiguous id must give it.
+- `obligations` pairs an obligation of the old checker with one of the new, for
+  the side-by-side comparison of SKELETON.md: `{"old": KEY, "new": KEY, "why":
+  TEXT}`, where one of `old` and `new`, not both, may be `null`.
+- `class` is one of:
+
+| `class` | The case's change |
+| --- | --- |
+| `renumbered` | only its cited rule ids change |
+| `transfer-keeps-facts` | a value moved, copied or passed no longer loses its facts |
+| `relation-shape-widened` | a relation shape the old rules refused is admitted |
+| `derivation-stronger` | the one derivation proves what the old steps did not |
+| `property-cell` | a cell of the type property table decides it |
+| `now-redundant` | a test or certificate is now provable, so redundant |
+| `over-ceiling` | a problem is over a ceiling of the one derivation |
+| `tightened` | the language admits less, such as one shared object per atomic statement |
+| `capability-retired` | a capability leaves the language, such as snapshot export |
+| `run-behavior` | what the program does when run changes |
+| `new-case` | a case new to the redesigned language |
+
 - `why` says why the target is what the redesigned rules give.
 
-No entry restates today's verdict: the manifest holds it. Laid over the manifest
-the ledger gives the complete verdict table of the redesigned language, and the
-switch writes it into the manifest:
+An obligation's KEY is DIAG-2's terminal-root identity, each component stated
+once and all five required:
 
-- A case's `rules` is its ledger entry's `rules` when it has one. Otherwise it
-  is its manifest ids, each mapped through the rule map (`keep` gives the id as
-  cited, `renumber` and `merge` give the row's `new`, `retire` drops it), with
-  repeats removed and the first order kept. An entry must give `rules` where
-  the mapped list is empty or lacks a rejection rule of its target.
-- A case's `expect` is its entry's `target`, or else the manifest's.
+```
+{"module": TEXT, "fn": TEXT, "node": TEXT, "role": TEXT, "n": INT}
+```
+
+| Field | Holds |
+| --- | --- |
+| `module` | the module source of the function |
+| `fn` | the function instance |
+| `node` | the operation's or the call's NodePath, or the postcondition block |
+| `role` | the operation's rule family; `requires:<callee>:<requirement NodePath>`; or `ensures`, through the rule map |
+| `n` | the conjunct, the relation ordinal, or 0 for a call requirement, numbered by the source's structure |
+
+A removed entry with an empty `replaced_by` is legal exactly when its class is
+`capability-retired` and the case cites at least one id whose rows all retire:
+a case of a retired capability also cites the kept rules it exercises, such as
+PRE-2 or SHARE-2. Any other removed entry needs a nonempty `replaced_by`, so a
+case that is still a valid check of a kept rule is not deleted.
+
+### The overlay
+
+No entry restates today's verdict: the manifest holds it. Laid over the
+manifest the ledger gives the complete verdict table of the redesigned
+language, and the switch writes it into the manifest:
+
+- A case's `rules` is its entry's `rules` when it has one, and otherwise its
+  mapped list, with repeats removed and the first order kept. A case's `expect`
+  is its entry's `target`, or else the manifest's.
+- A removed case leaves the manifest, and its replacements enter it.
 - A coverage annotation's `rule` maps the same way; an annotation of a retired
   rule is dropped.
 
 The check validates each entry's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
-map, and prints how many manifest cases still have an overlay that fails it:
-the cases a T item has still to enter. Before the switch that count is
+map, and prints how many manifest cases are owed: those with no entry whose
+overlay fails it or cites an ambiguous id. Before the switch that count is
 information. At the switch the written-back manifest goes through the runner's
-ordinary validation against the then active specification, which needs it to
-be zero.
+ordinary validation against the then active specification, which needs it to be
+zero.
+
+The self-test of `.github/check-spec-next.py` holds one fixture for each row:
+
+| Case | Cites | Entry | Overlay or error |
+| --- | --- | --- | --- |
+| unchanged | a kept rule | none | its manifest verdict, the rule as cited |
+| renumbered | a merged and a kept rule | a target naming the receiver | the receiver and the kept rule |
+| ambiguous split, chosen | a rule split between two destinations | a target with `rules` | exactly the chosen ids |
+| ambiguous split, not chosen | the same | none | owed, and counted among the ambiguous |
+| sub-id | a sub-id | none | the sub-id's own destination |
+| real replacement | a kept rule | removed, `replaced_by` a `new-case` entry | the case leaves, the new case enters |
+| legal empty replacement | a retired and a kept rule | removed, empty `replaced_by`, `capability-retired` | the case leaves |
+| wrong deletion | only kept rules | removed, empty `replaced_by` | error: needs a cited rule that retires whole |
+| wrong class | a retired rule | removed, empty `replaced_by`, `tightened` | error: needs class `capability-retired` |
+| wrong obligation pair | any | a pair with both ends `null`, or a key without a field | error naming the pair or the field |

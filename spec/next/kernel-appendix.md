@@ -6,7 +6,7 @@ This appendix owns the prelude: the nominals, constructors, built-in bounds and 
 
 ## B. Host module interfaces
 
-This appendix owns the exact interface text of the six host modules whose definitions the build supplies. Each host declaration is an instance of the host call model of chapter 9.
+This appendix owns the exact interface text of the six host modules whose definitions the build supplies, and for each module the histories of host execution events of chapter 9 it permits, a termination by the host among them; for example, a clock's readings in one context never decrease.
 
 ## C. Worked example
 

@@ -1,10 +1,24 @@
-old	disposition	new	item	note
-ENT-1	merge	DER-1	S8	the one derivation is the closed, deterministic, terminating system
-ENT-2	merge	STATE-1	S8	the ProofContext becomes the state; its parts (d) (e) (f) (h) to (k) and its identity rules follow from it (#352 section 6)
-ENT-4	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
-CALL-6	keep	CALL-6	S8	
-PRF-1	keep	PRF-1	S8	one of the three redundancy rules
-RANGE-3	renumber	DER-1	S8	the one derivation, renamed from the range derivation
-RANGE-4	renumber	PRF-2	S8	range fact instances in a certificate
--	new	STATE-1	S8	the state definition
--	new	DER-2	S8	the structural ceiling N, set after experiment E1
+old	part	disposition	new	item	note
+ENT-1	all	merge	DER-1	S8	the one derivation is the closed, deterministic, terminating system
+ENT-2	all	merge	STATE-1	S8	the ProofContext becomes the state; its parts (d) (e) (f) (h) to (k) and its identity rules follow from it (#352 section 6)
+ENT-3	all	merge	STATE-2	S8	the fact state's sources become the sources of facts on values; each sub-id has its own row (#352 section 6)
+ENT-3.S1	all	merge	STATE-2	S8	branch facts: the edge a branch takes publishes its condition
+ENT-3.S4	all	merge	STATE-2	S8	requires facts at a function's entry
+ENT-3.S5	all	merge	STATE-2	S8	a copy is the same value; a conversion's equality is a result fact of its operation table row (OP-17)
+ENT-3.S6	all	merge	STATE-2	S8	length facts: measures of a value
+ENT-3.S9	all	merge	STATE-2	S8	element ranges of a constant array
+ENT-3.S11	all	merge	STATE-2	S8	structural facts of a counted range
+ENT-3.S12	all	merge	STATE-2	S8	a callee's postcondition at its normal result
+ENT-3.S13	all	merge	STATE-2	S8	call datums follow from the values a call reads and writes
+ENT-3.S15	all	merge	STATE-2	S8	a variant refinement at a match arm
+ENT-3.S16	all	merge	STATE-2	S8	a proved invariant's conclusion
+ENT-3.S17	all	merge	STATE-2	S8	integer selection facts
+ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
+ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
+CALL-6	all	keep	CALL-6	S8	
+PRF-1	all	keep	PRF-1	S8	one of the three redundancy rules
+RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
+RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
+-	-	new	STATE-1	S8	the state definition
+-	-	new	STATE-2	S8	the sources of facts: each publishes facts about values at one instruction or edge
+-	-	new	DER-2	S8	the structural ceiling N, set after experiment E1

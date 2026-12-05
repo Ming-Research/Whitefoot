@@ -1,15 +1,15 @@
-old	disposition	new	item	note
-GRAM-1	keep	GRAM-1	S2	
-GRAM-2	keep	GRAM-2	S2	
-GRAM-3	keep	GRAM-3	S2	
-GRAM-4	keep	GRAM-4	S2	
-GRAM-5	keep	GRAM-5	S2	
-GRAM-6	keep	GRAM-6	S2	
-GRAM-7	keep	GRAM-7	S2	
-GRAM-8	keep	GRAM-8	S2	
-GRAM-9	keep	GRAM-9	S2	
-GRAM-10	keep	GRAM-10	S2	
-GRAM-11	keep	GRAM-11	S2	
-GRAM-12	keep	GRAM-12	S2	
-GIVE-1	keep	GIVE-1	S2	the carrier part retires; the move it describes is a change of the state table
--	new	GRAM-13	S2	the construct table
+old	part	disposition	new	item	note
+GRAM-1	all	keep	GRAM-1	S2	
+GRAM-2	all	keep	GRAM-2	S2	
+GRAM-3	all	keep	GRAM-3	S2	
+GRAM-4	all	keep	GRAM-4	S2	
+GRAM-5	all	keep	GRAM-5	S2	
+GRAM-6	all	keep	GRAM-6	S2	
+GRAM-7	all	keep	GRAM-7	S2	
+GRAM-8	all	keep	GRAM-8	S2	
+GRAM-9	all	keep	GRAM-9	S2	
+GRAM-10	all	keep	GRAM-10	S2	
+GRAM-11	all	keep	GRAM-11	S2	
+GRAM-12	all	keep	GRAM-12	S2	
+GIVE-1	all	keep	GIVE-1	S2	the carrier part retires; the move it describes is a change of the state table
+-	-	new	GRAM-13	S2	the construct table

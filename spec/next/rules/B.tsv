@@ -1,2 +1,2 @@
-old	disposition	new	item	note
-PRE-2	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table
+old	part	disposition	new	item	note
+PRE-2	all	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table
