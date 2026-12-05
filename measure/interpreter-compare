@@ -74,7 +74,11 @@ case "$MEASURE_PHASE" in
       cd "$MEASURE_SCRATCH/build"
       rm -rf cache
       python3 -B "$OLDPWD/$generator" v2h.wf
-      "$tree/compiler/target/gate/whitefootc" v2h.wf --cache cache -o "$run/images/v2h-candidate"
+      if ! "$tree/compiler/target/gate/whitefootc" v2h.wf --cache cache -o "$run/images/v2h-candidate" > compile.log 2>&1; then
+        echo "interpreter-compare: the candidate's compiler does not accept the $MEASURE_SIDE side's interpreter source (a change of the language between the base and the candidate); the first lines of its output:" >&2
+        head -n 8 compile.log >&2
+        exit 1
+      fi
     )
     chmod 755 "$run/images/v2h-candidate"
     echo "measure-image side=$MEASURE_SIDE source=$(measure_hash < "$MEASURE_SCRATCH/build/v2h.wf") image=$(measure_image_digest "$run/images/v2h-candidate")"

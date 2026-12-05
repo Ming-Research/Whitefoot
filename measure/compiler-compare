@@ -25,7 +25,11 @@ export PATH="$HOME/.cargo/bin:$PATH"
 tools=$MEASURE_CANDIDATE/research/experiments/compiler-compare/measure_run.py
 bench=$MEASURE_CANDIDATE/research/experiments/hash-map-compare/bench.wf
 generator=$MEASURE_CANDIDATE/research/experiments/match-dispatch/wasm/gen.py
-halo_revision=df3eb9ec00f4d7db992e82b6d8ab35f8a643a317
+# A commit of Halo-wf's main line (2026-12-03) that both sides' compilers are
+# expected to accept: a commit no branch of the repository reaches is not in a
+# clone, and a source far older or newer than the sides' compilers is refused by
+# one of them, so a request names a nearer one with `halo=` when this fails.
+halo_revision=76177394cad72abacb8434f83800775bc35d8a09
 silverfir_revision=5f248e4420102356be7edadbdb4db2ae105d3270
 coremark_blob=70b4d2165e7fbbd797e47b43032fc06302c1774f
 module=benchmarks/wasi/coremark/coremark.wasm
@@ -78,7 +82,10 @@ case "$MEASURE_PHASE" in
     if [ ! -f "$halo/.done" ]; then
       rm -rf "$halo"
       git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$halo"
-      git -C "$halo" checkout --quiet "$halo_revision"
+      git -C "$halo" checkout --quiet "$halo_revision" || {
+        echo "compiler-compare: the clone of Halo-wf has no commit $halo_revision; name a commit of its main line with halo=COMMIT" >&2
+        exit 1
+      }
       : > "$halo/.done"
     fi
     python3 -B - "$MEASURE_CANDIDATE" "$halo" "$run/inputs/fib.lua" << 'PY'
@@ -99,7 +106,11 @@ with open(target + ".graph", "w") as out:
 PY
     graph=$(cat "$run/inputs/fib.lua.graph")
     # --full-lto forbids --cache, so Halo is built uncached.
-    (cd "$halo" && "$wfc" --graph "$graph" --entry bench --full-lto -o "$run/images/halo-candidate")
+    (cd "$halo" && "$wfc" --graph "$graph" --entry bench --full-lto -o "$run/images/halo-candidate") > "$MEASURE_SCRATCH/halo-build.log" 2>&1 || {
+      echo "compiler-compare: the $MEASURE_SIDE side's compiler does not build Halo-wf $halo_revision; name a commit that both sides accept with halo=COMMIT. The first lines of its output:" >&2
+      head -n 8 "$MEASURE_SCRATCH/halo-build.log" >&2
+      exit 1
+    }
 
     # CoreMark on v2h, from the instrument's generator and the pinned module.
     silverfir=$(measure_cache_root)/silverfir-$silverfir_revision
