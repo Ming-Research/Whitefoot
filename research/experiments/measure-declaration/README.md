@@ -91,17 +91,18 @@ candidate `cd4c9b251b18`, base `3aae02861258`.
 | --- | --- |
 | Which Halo-wf commits do the compilers accept? | Five commits of Halo-wf's main line (2026-11-25 to 2026-12-03: `555dac4f918a`, `f4e9ffa22846`, `1e29848bfc33`, `61d9fcd02d9c`, `76177394cad7`) against three compilers (the candidate's, `3aae02861258`'s and `4adcb69bd9ea`'s, a main commit of 2026-11-25): only `555dac4f918a` builds, with each of the three; the other four are refused by each (`OP-5 RedundantCondition` at `lib/halo/embed/engine.wf:105`). The script pins `555dac4f918ae1234ca0e6e3b17e175123933683`. |
 | `compiler-compare` without `fib` | Prepared and timed (the seven hash-map operations at size 1000 and `coremark`, 2 rounds, 48 rows). The base's and the twin's compiler are one tree (image digest `40237215f6ba...`), the candidate's another (`acf3ed03e6fe...`). Two rounds of one-nanosecond cells on a shared machine are noise: the twin's wall ratio to the base reads 0.78 to 1.16 over the cells. |
-| Does the compiler give the same bytes for the same source? | No. The hash-map benchmark compiled three times by one compiler (twice in one directory, once in another) gave three files of 317,712 bytes, any two of which differ in 26 bytes. The directory is not the cause; the cause is not examined. |
+| Does `whitefootc SOURCE -o IMAGE` give the same bytes for the same source? | No. The hash-map benchmark compiled three times by one compiler (twice in one directory, once in another) gave three files of 317,712 bytes, any two of which differ in 26 bytes. The directory is not the cause; the cause is not examined. The kernels of `compute-regression`, which `tests/performance/Makefile` builds through `--emit-llvm` and clang, and the 277 images of `compute-placement` were byte-identical across base and twin in the first run. |
 
 ### What the twin does not remove
 
-The sides' images of one source differ in a few bytes even when one compiler built
-them (the third run's last row), so the twin of `interpreter-compare`,
-`hash-map-bench`, `compiler-compare` and `compare-firn` is a second build of the
-base's source, not the base's image. Its ratio to the base shows what such a
-rebuild, a different checkout path and the machine's own noise add, and the
-candidate's ratio is read against it. Only `compute-regression` links a twin's
-kernels to the base's bytes (the prefix map of `tests/performance/Makefile`).
+The sides' images of one source differ in a few bytes when `whitefootc SOURCE -o
+IMAGE` built them, even with one compiler (the third run's last row), so the
+twin of `interpreter-compare`, `hash-map-bench`, `compiler-compare` and
+`compare-firn` is a second build of the base's source, not the base's image. Its
+ratio to the base shows what such a rebuild, a different checkout path and the
+machine's own noise add, and the candidate's ratio is read against it. The twin
+of `compute-regression` and `compute-placement` runs the base's bytes (the
+prefix map of `tests/performance/Makefile` for the first).
 
 ### Fourth run
 
