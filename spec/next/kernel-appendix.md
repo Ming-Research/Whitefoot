@@ -313,7 +313,7 @@ public fn wall_clock_share(clock: &WallClock) -> result: WallClock reads(clock) 
 
 public fn now(clock: &Clock) -> result: Instant writes(clock) doc "Returns the current reading of the monotonic clock, not before any reading an earlier call through clock returned.";
 
-public fn instant_after(instant: Instant, nanoseconds: u64) -> result: Instant doc "Returns the instant nanoseconds after instant, or the latest instant when that lies beyond it.";
+public fn instant_after(instant: Instant, nanoseconds: u64) -> result: Instant pure doc "Returns the instant nanoseconds after instant, or the latest instant when that lies beyond it.";
 
 public fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure doc "Returns the nanoseconds from earlier to later, or zero when later is not after earlier.";
 

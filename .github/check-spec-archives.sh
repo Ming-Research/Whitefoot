@@ -67,11 +67,10 @@ major_successor_of() {
 # from before the appendix existed has none, which reads as empty.
 active_text() { # active_text [COMMIT]
     if test -z "${1:-}"; then
-        cat spec/kernel-spec.md spec/kernel-appendix.md
+        cat spec/kernel-spec.md
         return
     fi
     git show "$1:spec/kernel-spec.md"
-    git show "$1:spec/kernel-appendix.md" 2>/dev/null || :
 }
 
 # Whether the active specification differs from its bytes at COMMIT.

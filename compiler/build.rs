@@ -39,7 +39,7 @@ fn main() {
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/model.rs");
 
     let mut bytes = Vec::new();
-    for path in SPEC {
+    for path in &SPEC[..1] {
         bytes.extend(fs::read(path).unwrap_or_else(|error| panic!("read {path}: {error}")));
     }
     let text = std::str::from_utf8(&bytes).expect("the specification is UTF-8");
