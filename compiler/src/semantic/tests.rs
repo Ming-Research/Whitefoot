@@ -79,7 +79,6 @@ mod requires;
 mod returned_values;
 mod source_proofs;
 mod struct_equality;
-mod tmp_s4_probe;
 mod value_equality;
 mod windows;
 
