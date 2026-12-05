@@ -3,31 +3,33 @@
 # same programs (research/experiments/compiler-compare/README.md). Each side
 # builds the compiler of its own commit, with the standard library and runtime of
 # that commit, and compiles the instrument's programs, which are the candidate
-# checkout's: the ordinary HashMap cells of hash-map-compare, the wasm interpreter
-# v2h running CoreMark and, when the request names a Halo-wf commit, Halo (Lua)
-# running fib(32). The twin's commit is the base's, so its compiler and images are
-# the base's and its ratio to the base is this run's noise.
+# checkout's: the ordinary HashMap cells of hash-map-compare, Halo (Lua) running
+# fib(32) and the wasm interpreter v2h running CoreMark. The twin's commit is the
+# base's, so its compiler and images are the base's and its ratio to the base is
+# this run's noise.
 #
-# The pieces are `coremark`, each hash-map operation at each size
-# (`OPERATION-SIZE`) and, with `halo=`, `fib`. A run is one process pinned to
-# $MEASURE_CORE, checked against the program's own definition; its metric `wall`
-# is the launch's wall seconds, and for a hash-map cell the median of its
-# measured samples in seconds per operation. The counters of `perf stat` and the
-# one-off wall-time probe of the comparison are not carried.
+# The pieces are `fib`, `coremark` and each hash-map operation at each size
+# (`OPERATION-SIZE`). A run is one process pinned to $MEASURE_CORE, checked against
+# the program's own definition; its metric `wall` is the launch's wall seconds, and
+# for a hash-map cell the median of its measured samples in seconds per operation.
+# The counters of `perf stat` and the one-off wall-time probe of the comparison
+# are not carried.
 #
 # What the request may say (`arguments`): `sizes=N,N,...`, the hash-map sizes, 1000,
-# 10000 and 1000000 by default; `halo=COMMIT`, a full 40-digit id of the Halo-wf
-# commit whose interpreter is built by each side's compiler, which adds `fib`.
-# Halo-wf is a project of its own that follows the language, so no commit is a
-# default: one that every side's compiler accepts is the request's to name, and a
-# side whose compiler refuses it fails the measurement and says so.
+# 10000 and 1000000 by default; `halo=COMMIT`, the Halo-wf commit whose
+# interpreter is built, a full 40-digit id (the comparison's default is pinned
+# below).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
 tools=$MEASURE_CANDIDATE/research/experiments/compiler-compare/measure_run.py
 bench=$MEASURE_CANDIDATE/research/experiments/hash-map-compare/bench.wf
 generator=$MEASURE_CANDIDATE/research/experiments/match-dispatch/wasm/gen.py
-halo_revision=
+# A commit of Halo-wf's main line (2026-12-03) that both sides' compilers are
+# expected to accept: a commit no branch of the repository reaches is not in a
+# clone, and a source far older or newer than the sides' compilers is refused by
+# one of them, so a request names a nearer one with `halo=` when this fails.
+halo_revision=76177394cad72abacb8434f83800775bc35d8a09
 silverfir_revision=5f248e4420102356be7edadbdb4db2ae105d3270
 coremark_blob=70b4d2165e7fbbd797e47b43032fc06302c1774f
 module=benchmarks/wasi/coremark/coremark.wasm
@@ -50,50 +52,12 @@ for word in ${MEASURE_ARGUMENTS:-}; do
   esac
 done
 
-# build_halo: Halo-wf at the requested commit, kept beside the builds, built by the
-# side's compiler (`$wfc`) into the run's images.
-build_halo() {
-  halo=$(measure_cache_root)/halo-$halo_revision
-  if [ ! -f "$halo/.done" ]; then
-    rm -rf "$halo"
-    git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$halo"
-    git -C "$halo" checkout --quiet "$halo_revision" || {
-      echo "compiler-compare: the clone of Halo-wf has no commit $halo_revision; name a commit of its main line with halo=COMMIT" >&2
-      exit 1
-    }
-    : > "$halo/.done"
-  fi
-  python3 -B - "$MEASURE_CANDIDATE" "$halo" "$run/inputs/fib.lua" << 'PY'
-import os
-import sys
-
-candidate, halo, target = sys.argv[1:4]
-sys.path.insert(0, os.path.join(candidate, "research", "experiments", "compiler-compare"))
-import interp  # noqa: E402
-
-graph = interp.first_existing(halo, interp.HALO_GRAPHS)
-with open(os.path.join(halo, interp.HALO_FIB)) as source:
-    text = interp.fib_source(source.read())
-with open(target, "w") as out:
-    out.write(text)
-with open(target + ".graph", "w") as out:
-    out.write(graph)
-PY
-  graph=$(cat "$run/inputs/fib.lua.graph")
-  # --full-lto forbids --cache, so Halo is built uncached.
-  (cd "$halo" && "$wfc" --graph "$graph" --entry bench --full-lto -o "$run/images/halo-candidate") > "$MEASURE_SCRATCH/halo-build.log" 2>&1 || {
-    echo "compiler-compare: the $MEASURE_SIDE side's compiler does not build Halo-wf $halo_revision; name a commit that both sides accept with halo=COMMIT. The first lines of its output:" >&2
-    head -n 8 "$MEASURE_SCRATCH/halo-build.log" >&2
-    exit 1
-  }
-}
-
 case "$MEASURE_PHASE" in
   pieces)
     {
       python3 -B "$tools" hash-map-pieces "$sizes"
+      echo fib
       echo coremark
-      if [ -n "$halo_revision" ]; then echo fib; fi
     } > "$MEASURE_ROWS"
     ;;
 
@@ -113,12 +77,40 @@ case "$MEASURE_PHASE" in
     cp "$bench" "$MEASURE_SCRATCH/build/bench.wf"
     (cd "$MEASURE_SCRATCH/build" && "$wfc" bench.wf -o "$run/images/bench")
 
-    # Halo, for fib, when the request names a commit.
-    images="bench v2h-candidate"
-    if [ -n "$halo_revision" ]; then
-      build_halo
-      images="bench halo-candidate v2h-candidate"
+    # Halo, for fib: its own checkout at the pinned commit, kept beside the builds.
+    halo=$(measure_cache_root)/halo-$halo_revision
+    if [ ! -f "$halo/.done" ]; then
+      rm -rf "$halo"
+      git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$halo"
+      git -C "$halo" checkout --quiet "$halo_revision" || {
+        echo "compiler-compare: the clone of Halo-wf has no commit $halo_revision; name a commit of its main line with halo=COMMIT" >&2
+        exit 1
+      }
+      : > "$halo/.done"
     fi
+    python3 -B - "$MEASURE_CANDIDATE" "$halo" "$run/inputs/fib.lua" << 'PY'
+import os
+import sys
+
+candidate, halo, target = sys.argv[1:4]
+sys.path.insert(0, os.path.join(candidate, "research", "experiments", "compiler-compare"))
+import interp  # noqa: E402
+
+graph = interp.first_existing(halo, interp.HALO_GRAPHS)
+with open(os.path.join(halo, interp.HALO_FIB)) as source:
+    text = interp.fib_source(source.read())
+with open(target, "w") as out:
+    out.write(text)
+with open(target + ".graph", "w") as out:
+    out.write(graph)
+PY
+    graph=$(cat "$run/inputs/fib.lua.graph")
+    # --full-lto forbids --cache, so Halo is built uncached.
+    (cd "$halo" && "$wfc" --graph "$graph" --entry bench --full-lto -o "$run/images/halo-candidate") > "$MEASURE_SCRATCH/halo-build.log" 2>&1 || {
+      echo "compiler-compare: the $MEASURE_SIDE side's compiler does not build Halo-wf $halo_revision; name a commit that both sides accept with halo=COMMIT. The first lines of its output:" >&2
+      head -n 8 "$MEASURE_SCRATCH/halo-build.log" >&2
+      exit 1
+    }
 
     # CoreMark on v2h, from the instrument's generator and the pinned module.
     silverfir=$(measure_cache_root)/silverfir-$silverfir_revision
@@ -139,7 +131,7 @@ case "$MEASURE_PHASE" in
       "$wfc" v2h.wf --cache cache -o "$run/images/v2h-candidate"
     )
     chmod 755 "$run/images"/*
-    for image in $images; do
+    for image in bench halo-candidate v2h-candidate; do
       echo "measure-image side=$MEASURE_SIDE name=$image image=$(measure_image_digest "$run/images/$image")"
     done
     ;;
