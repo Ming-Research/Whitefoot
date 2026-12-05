@@ -113,7 +113,10 @@ over its 40 s budget, because its tests wait. On the runners it runs with every 
 - **The seed stays a copy** of main's directory (1.8 GB written for a new work). A seed by hard links writes 450 MB,
   but rustc writes some of a build's files where they stand: a work's build changed the content of main's
   `*.pre-lto.bc` files at `gate` and the times of its `.fingerprint` and `.d` files. Whether main's next build stays
-  right after that was not measured.
+  right after that was not measured. Since 2026-12-04 the compiler machine's file system is Btrfs, and the seed is a
+  clone by the file system (`cp --reflink=always`), where a plain copy would have been the 1.8 GB written here; a
+  file system that cannot clone stops the run and says so, and no run falls back to a plain copy (decision
+  `fast-state-seeds-are-clones`). The numbers above are those of the copy, not of the clone.
 - **Large units built again with the same bytes.** A line that moves the lines below it in its file makes rustc
   generate again the units that hold generic copies of code below it (`alloc::vec`, `core::iter::adapters::map` and
   others, merged over many modules), with the same bytes: 36 to 69 s against 10 to 17 s for the same statement put on
