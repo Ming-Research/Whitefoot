@@ -17,19 +17,20 @@
 #
 # What the request may say (`arguments`): `sizes=N,N,...`, the hash-map sizes, 1000,
 # 10000 and 1000000 by default; `halo=COMMIT`, the Halo-wf commit whose
-# interpreter is built, a full 40-digit id (the comparison's default is pinned
-# below).
+# interpreter is built, a full 40-digit id (the default is pinned below).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
 tools=$MEASURE_CANDIDATE/research/experiments/compiler-compare/measure_run.py
 bench=$MEASURE_CANDIDATE/research/experiments/hash-map-compare/bench.wf
 generator=$MEASURE_CANDIDATE/research/experiments/match-dispatch/wasm/gen.py
-# A commit of Halo-wf's main line (2026-12-03) that both sides' compilers are
-# expected to accept: a commit no branch of the repository reaches is not in a
-# clone, and a source far older or newer than the sides' compilers is refused by
-# one of them, so a request names a nearer one with `halo=` when this fails.
-halo_revision=76177394cad72abacb8434f83800775bc35d8a09
+# A commit of Halo-wf's main line (2026-11-25) that the compilers of 2026-11-25 to
+# 2026-12-05 all accept; every later commit of Halo-wf's main line was refused by
+# those compilers (OP-5 RedundantCondition, lib/halo/embed/engine.wf), and a commit
+# no branch of the repository reaches is not in a clone. Halo-wf follows the
+# language, so a request names a commit the sides' compilers accept with `halo=`
+# when this one stops compiling.
+halo_revision=555dac4f918ae1234ca0e6e3b17e175123933683
 silverfir_revision=5f248e4420102356be7edadbdb4db2ae105d3270
 coremark_blob=70b4d2165e7fbbd797e47b43032fc06302c1774f
 module=benchmarks/wasi/coremark/coremark.wasm
