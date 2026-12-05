@@ -1,6 +1,6 @@
 old	part	disposition	new	item	note
 TYPE-11	1-4	merge	REL-5	S7	the admission conditions of a type invariant become REL-5 condition 4; its relation is the one language and its roots REL-3's type invariant row
-TYPE-11	5-12	merge	REL-3	S7	the invariant read over a value and the sites that owe it become the type invariant row of the place table
+TYPE-11	5-12	merge	REL-3	S7	the invariant read over a value, the sites that owe it and their order become the type invariant row of the place table; a variant field still carries only invariants with no bound variables
 TYPE-11	13-13	merge	REL-6	S7	the occurrence and the failure of a type invariant become REL-6's one rejection for an instance not derived
 TYPE-11	14-14	merge	CALL-6	S7	when a component's postconditions are available is publication, chapter 11
 FN-8	1-1	merge	REL-6	S7	a contract on every function and formal; an actual owes its formal's contract; a supplied definition has no exits to check
@@ -11,7 +11,7 @@ FN-8	5-9	merge	REL-2	S7	the admitted forms become REL-2's values: total rows, ma
 FN-8	10-10	merge	REL-1	S7	a definition is substituted into each later clause
 FN-8	11-12	merge	REL-2	S7	a requirement is one relation whose sides are affine expressions over the mathematical integers
 FN-8	19-21	merge	REL-6	S7	a requirement's instance substitutes the arguments' values before the call's transfer
-FN-8	29-31	merge	REL-6	S7	each requirement is derived on its own at the call and the first that fails rejects
+FN-8	29-31	merge	REL-6	S7	each requirement is derived on its own at the call; the first not derived in written order (REL-3's requirement row) is REL-6's rejection; no runtime fallback
 FN-8	32-34	merge	STATE-2	S7	requirements hold at the function's entry: a fact source of chapter 11
 FN-8	35-35	merge	DIAG-2	S7	a requirement adds no prologue, and its proved facts may reach the backend
 FN-8	36-36	merge	REL-6	S7	recursion, forward calls and generic instances use the same rule
@@ -31,7 +31,7 @@ FN-9	19-20	merge	MSR-3	S7	a parameter's version in a postcondition
 FN-9	22-22	merge	REL-6	S7	an obligation's occurrence is its place and clause, in REL-6's payload
 FN-9	23-25	merge	REL-6	S7	which exits an unrouted and a routed postcondition are owed at
 FN-9	28-29	merge	REL-5	S7	every postcondition is selected by some exit, REL-5 condition 7
-FN-9	34-37	merge	REL-6	S7	a postcondition is derived once at each selected exit and the first failure rejects
+FN-9	34-37	merge	REL-6	S7	a postcondition is derived once at each selected exit; the first not derived, by clause in written order and then exit in source order (REL-3's postcondition row), is REL-6's rejection
 FN-9	38-50	merge	CALL-6	S7	component induction, the call's establishment and publication of postconditions are chapter 11's
 FN-9	60-61	merge	DIAG-2	S7	proofs extend the one derivation record and add no runtime operation
 MSR-5	all	merge	REL-2	S7	a clause side is an affine expression over the mathematical integers; a measure is a read

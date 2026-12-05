@@ -90,10 +90,17 @@ It only references `atom`, `call`, `place` and `pbase` (with the entry
 former, whose meaning MSR-3 gives), `fieldbind`, `proof_use` and
 `use_premise`, and the terminals `IDENT`, `TYPEID` and `OPNAME`.
 
-Chapter 4 owes two things for this to be a strong LL(2) grammar: the four
-spellings `band`, `bor`, `bxor` and `bnot` become terminals of their own,
-which `callee` also admits so that executable code still calls them, and
-`range_binder`'s endpoints are affine expressions followed by the `..` token.
+Chapter 4 owes three things for this to be a strong LL(2) grammar with one
+derivation for each relation:
+
+- the four spellings `band`, `bor`, `bxor` and `bnot` become terminals of
+  their own;
+- `callee` admits none of them, so that a `call` in `affine_factor` never
+  begins with a truth row and `bor(below, above)` has only the `truth_call`
+  derivation; executable code applies the four rows through an expression
+  production of chapter 4's own, whose operands are atoms;
+- `range_binder`'s endpoints are affine expressions followed by the `..`
+  token.
 
 ## The construct table's obligation cells
 
@@ -111,6 +118,13 @@ cite REL-6 in their obligations column:
 | an edge leaving an atomic block | the type invariants of the shared object's state |
 
 Function entry gives requirements as facts: STATE-2, chapter 11.
+
+## A restriction kept
+
+A type invariant reaches a variant field of an own parameter or result only
+when it has no bound variables, as today's TYPE-11 and decision
+`payload-invariant-positions` hold: a range invariant, a container's elements
+and nested payloads stay outside, and no owner question widened them.
 
 ## The design tree at the switch
 

@@ -761,7 +761,13 @@ it merges makes the change:
   `routed-variant-field-postconditions` (a route binds several fields, as
   352 section 6 drops "`when` binds one field"), `own-parameters-at-entry-value`
   (by the answer to `own-entry-value`), `widening-conversion-terms` (every
-  integer is its mathematical value) and `bool-guard-is-true` (its spelling
-  now holds in all five places); and it records the owner's answers to item
+  integer is its mathematical value), `bool-guard-is-true` (its spelling
+  now holds in all five places), `result-field-postconditions` (a read takes
+  field steps in every place and a route binds several fields, so its
+  rejected lines on loop-invariant field atoms and one field per route no
+  longer hold), `explicit-invariant-binder` (its relation is any relation,
+  not `left op right`) and `structural-proof-ceilings` (every relation has
+  one ceiling of 4096 expression nodes, which also bounds its terms); and it
+  records the owner's answers to item
   463's questions `i128-bound`, `own-entry-value` and
   `boolean-combination-spelling`.
