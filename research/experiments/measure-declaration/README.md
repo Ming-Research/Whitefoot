@@ -121,7 +121,7 @@ candidate `2b6fc75e30329`, base `3aae02861258`, after the last change of
 
 | Question | Result |
 | --- | --- |
-| Which CPUs does `compare-firn` take? | `place 1 4` gave the server CPU 2 and the client CPUs 4, 5, 6 and 7 (five CPUs); `place 2 4` gave the server CPUs 2 and 4 and the client CPUs 6, 7, 8 and 9 (six CPUs, on the 14900K's cores 1, 2, 3 and 4 for the first and 3, 4 for the rest of the clients). The declaration's `cores = 6` is the larger. |
+| Which CPUs does `compare-firn` take? | `place 1 4` gave the server CPU 2 and the client CPUs 4, 5, 6 and 7 (five CPUs); `place 2 4` gave the server CPUs 2 and 4 and the client CPUs 6, 7, 8 and 9 (six CPUs: the servers on the cores 1 and 2 of the 14900K, the clients on its cores 3 and 4). The declaration's `cores = 6` is the larger. |
 | Which CPUs does `compute-placement` take? | `taskset -c 0-3 nproc` printed 4 on a machine whose `nproc` is 32. The declaration's `cores = 4` is that. |
 | `compare-firn` with `cpus=2` | Prepared and timed (`get-d16-c2`, 1 round): rate ratios to the base, twin 1.0066, candidate 1.0020. |
 | `firn-check-time` as it stands | Prepared and timed (`check`, 2 rounds): wall ratios to the base, twin 0.9996, candidate 1.0016. |
