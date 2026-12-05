@@ -380,12 +380,19 @@ def init():
     })
 
 
+def spec_bytes(tree):
+    """The specification a compiler of `tree` embeds: the core followed by the
+    appendix, which a revision from before the appendix existed does not have."""
+    appendix = tree / "spec/kernel-appendix.md"
+    return (tree / "spec/kernel-spec.md").read_bytes() + (appendix.read_bytes() if appendix.is_file() else b"")
+
+
 def identity(tree, revision):
-    spec = tree / "spec/kernel-spec.md"
+    spec = spec_bytes(tree)
     return {"revision": revision, "tree": git("rev-parse", revision + "^{tree}"),
             "embedded_std_tree": git("rev-parse", revision + ":lib/std"),
             "firn_tree": git("rev-parse", revision + ":apps/firn"),
-            "spec_title": spec.read_text().splitlines()[0], "spec_sha256": sha(spec),
+            "spec_title": spec.decode("utf-8").splitlines()[0], "spec_sha256": hashlib.sha256(spec).hexdigest(),
             "cargo_toml_sha256": sha(tree / "compiler/Cargo.toml"),
             "cargo_lock_sha256": sha(tree / "compiler/Cargo.lock")}
 

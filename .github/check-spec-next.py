@@ -5,7 +5,8 @@ spec/next/README.md defines every format this reads; the redesigned
 specification is drafted there and has no authority until the switch. The
 check reads spec/next/kernel-spec.md, spec/next/kernel-appendix.md,
 spec/next/rules/*.tsv, tests/conformance/next/ and, for the rules and cases of
-today, spec/kernel-spec.md and tests/conformance/manifest.jsonl. It runs no
+today, the active specification (spec/kernel-spec.md followed by
+spec/kernel-appendix.md) and tests/conformance/manifest.jsonl. It runs no
 compiler. Duplicate definitions, reference resolution and a case's verdict are
 judged by the conformance runner's own functions, and a rule's block is cut as
 the Lean coverage check cuts it (proof/Coverage.lean, parseSpec), so this
@@ -466,7 +467,7 @@ def check(root):
         return errors, None
 
     active = {rule: len(lines) for rule, _, _, lines in
-              blocks_of((root / runner.ACTIVE_SPEC).read_text())}
+              blocks_of(runner.active_spec_text(root))}
     rows, form = read_map(root)
     errors += form
     reserved, reservation = map_errors(rows, active)
@@ -587,7 +588,9 @@ def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None,
     (root / CASES).mkdir(parents=True)
     (root / NEXT_CASES).mkdir(parents=True)
     (root / LEDGER).mkdir(parents=True)
-    (root / runner.ACTIVE_SPEC).write_text(active)
+    core_path, appendix_path = runner.ACTIVE_SPEC
+    (root / core_path).write_text(active)
+    (root / appendix_path).write_text("")
     (root / CORE).write_text(core)
     (root / APPENDIX).write_text(appendix)
     maps = FIXTURE_MAPS if maps is None else maps

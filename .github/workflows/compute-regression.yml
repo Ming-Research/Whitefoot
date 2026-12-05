@@ -81,7 +81,7 @@ jobs:
           echo "base=$base" >> "$GITHUB_OUTPUT"
           measure=true
           if [ "$EVENT_NAME" = pull_request ] && git diff --quiet "$base" HEAD -- \
-            compiler spec/kernel-spec.md tests/programs/compute tests/performance \
+            compiler spec/kernel-spec.md spec/kernel-appendix.md tests/programs/compute tests/performance \
             .github/workflows/compute-regression.yml .github/run-check.pl \
             .github/time-budgets.txt; then
             measure=false
