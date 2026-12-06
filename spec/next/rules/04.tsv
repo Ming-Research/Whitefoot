@@ -1,15 +1,32 @@
 old	part	disposition	new	item	note
-GRAM-1	all	keep	GRAM-1	S2	
-GRAM-2	all	keep	GRAM-2	S2	
-GRAM-3	all	keep	GRAM-3	S2	
-GRAM-4	all	keep	GRAM-4	S2	
-GRAM-5	all	keep	GRAM-5	S2	
-GRAM-6	all	keep	GRAM-6	S2	
+GRAM-1	1-1	keep	GRAM-1	S2	the grammar is every wf-ebnf fence, chapter 10's included
+GRAM-1	2-21	merge	FORM-3	S2	raw lexical formation becomes FORM-3's token table; line 15's operator-suffix rejection stays GRAM-1's
+GRAM-1	22-26	keep	GRAM-1	S2	quoted atoms and external terminals
+GRAM-1	27-32	merge	FORM-3	S2	raw shapes and terminal membership
+GRAM-1	33-39	keep	GRAM-1	S2	line 36 restates the psuffix fence's SELECT_2 sets and is dropped; it receives DIAG-1's diagnostic machine
+GRAM-2	1-23	keep	GRAM-2	S2	lines 21-23 (contract_block, contract_define, requires_clause) are chapter 10's, which S7 splits; line 23's held_clause alternative leaves with HOLD-1
+GRAM-2	25-49	keep	GRAM-2	S2	lines 25-26 (ensures_clause, result_route) are chapter 10's, which S7 splits; line 49 is the rule's first sentence; it receives DIAG-1's segments and leftover row
+GRAM-2	50-50	merge	PROG-4	S2	the heap declaration's placement
+GRAM-2	51-51	keep	GRAM-2	S2	restates GRAM-1's strong-LL(2) decision and is dropped
+GRAM-2	52-52	merge	PROG-4	S2	what the heap declaration means is STOR-8's
+GRAM-3	all	keep	GRAM-3	S2	line 8's prelude spelling of a run reference becomes a citation of TYPE-8
+GRAM-4	all	keep	GRAM-4	S2	lines 22-25 and 28-31 (header_invariant, invariant_stmt, type_invariant, the affine productions) are chapter 10's, which S7 splits
+GRAM-5	all	keep	GRAM-5	S2	lines 19-21 and 26-30 (clause_expr, clause_op, the range clause productions) are chapter 10's, which S7 splits; line 34's referent step is the construct table's ^ row and its cell-content clause TYPE-12's (S3); line 35 is the borrow row, owned by REF-1 (S4)
+GRAM-6	all	keep	GRAM-6	S2	lines 4-7 become obligation cells of the conditional rows, owned by GRAM-6; lines 8-10 become rows; lines 11-13 (clause_expr) are chapter 10's, which S7 splits
 GRAM-7	all	keep	GRAM-7	S2	
-GRAM-8	all	keep	GRAM-8	S2	
-GRAM-9	all	keep	GRAM-9	S2	
-GRAM-10	all	keep	GRAM-10	S2	
-GRAM-11	all	keep	GRAM-11	S2	
-GRAM-12	all	keep	GRAM-12	S2	
-GIVE-1	all	keep	GIVE-1	S2	the carrier part retires; the move it describes is a change of the state table
+GIVE-1	1-4	keep	GIVE-1	S2	
+GIVE-1	5-6	merge	GIVE-2	S2	agreement of the deliveries' mode and type
+GIVE-1	7-13	keep	GIVE-1	S2	the last-statement recursion reads the construct table's Control cells
+GRAM-8	all	keep	GRAM-8	S2	named operands; it receives GRAM-10 and GRAM-11
+GRAM-9	all	keep	GRAM-9	S2	it receives DIAG-1's forbidden-start attribution
+GRAM-10	1-2	merge	GRAM-8	S2	named arm binders
+GRAM-10	3-3	merge	OWN-13	S4	the release of covered fields on arm entry; S4 writes it in OWN-13
+GRAM-10	4-6	merge	GRAM-8	S2	named arm binders
+GRAM-10	7-10	merge	REL-1	S7	the route's fields are chapter 10's; S7 writes them
+GRAM-11	all	merge	GRAM-8	S2	named call arguments
+GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence
+GRAM-12	12-13	merge	GRAM-14	S2	the integer arm set
+GRAM-12	14-17	keep	GRAM-12	S2	
 -	-	new	GRAM-13	S2	the construct table
+-	-	new	GIVE-2	S2	the deliveries of one value initializer agree in mode and type
+-	-	new	GRAM-14	S2	the arm set of an integer match
