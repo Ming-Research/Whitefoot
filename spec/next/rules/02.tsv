@@ -2,7 +2,7 @@ old	part	disposition	new	item	note
 WAIT-2	1-2	keep	WAIT-2	S1	contexts and overlapped members become the strands of the machine and their interleaving
 WAIT-2	3-3	merge	EXEC-7	S1	a host outcome is an input; the call's completion once the outcome is produced is HOST-2's resume event
 WAIT-2	4-4	keep	WAIT-2	S1	the legal waits
-WAIT-2	5-5	merge	EXEC-7	S1	the inputs, stated without names: the byte-sequence positions, map scan extents, released reserve bytes and key set byte reports become inputs stated by their declarations in appendix A (SHARE-1, PRE-1), and the driver count and process identifier by theirs in appendix B (PRE-2)
+WAIT-2	5-5	merge	EXEC-7	S1	the inputs, stated without names: the byte-sequence positions and map scan extents become inputs stated by SHARE-1's rewrite (S9), the key set byte reports by their declaration in appendix A (PRE-1), and the released reserve bytes, the driver count and the process identifier by theirs in appendix B (PRE-2)
 WAIT-2	7-7	merge	EXEC-7	S1	where and whether strands execute at the same time is not observable
 WAIT-2	8-8	keep	WAIT-2	S1	progress, stated for strands
 WAIT-2	9-10	merge	EXEC-8	S1	the execution that makes no progress, and the end of an execution; the context-end event itself is HOST-2's; line 10's naming of `exit_now` as that event is stated in PRE-2 (appendix B)
