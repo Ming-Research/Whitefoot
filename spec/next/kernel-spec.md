@@ -13,7 +13,7 @@ An obligation that is not proved rejects the program by the rule that owns it: n
 There is no writer-emittable unchecked state, and nothing a writer states is trusted without the checker's derivation; the sources of facts are [STATE-2]'s.
 Rejection: none.
 
-[SCOPE-3] The safety statement [SAFE-1, SAFE-2, SAFE-3] holds on the condition that the trusted base is correct, and the trusted base is exactly: the compiler and the checker; each definition the build supplies for a declaration [HOST-2]; the runtime; the allocator of the one heap [STOR-8]; the operating system and the target machine; and the host, whose execution histories meet appendix B.
+[SCOPE-3] The safety statement [SAFE-1, SAFE-2, SAFE-3] holds on the condition that the trusted base is correct, and the trusted base is exactly: the compiler and the checker; each definition the build supplies for a declaration [HOST-3]; the runtime; the allocator of the one heap [STOR-8]; the operating system and the target machine; and the host, whose execution histories meet appendix B.
 A definition the build supplies implements its ordinary declaration with the value, ownership, effect, contract and call-lifetime meaning a body of the language would give it, and its implementation language and build binding change no acceptance and no permission.
 The availability of resources is outside the source outcome model: exhaustion of the heap, of a stack, of an operating-system quota or of a resource the runtime needs to start may stop an execution [EXEC-8] with no value, status or release of the language.
 That placement defers no obligation: each obligation of layout, stride, address, target domain or parallel independence is proved before the operation it governs is emitted.
@@ -325,6 +325,185 @@ Rejection: [CONST-2] at the const item for a type that is not admitted, at the `
 
 This chapter owns the one overlap relation on places [OWN-7], liveness, the derivation of releases, and the validity of references.
 
+### Owned parts
+
+[OWN-15] The owned parts of the value at a place are that value and, at any depth, the value each place under that place holds [EXEC-2, EXEC-3]; the owned parts of a type are that type and the types the steps below a place of that type select.
+A step that reaches a root of its own [EXEC-2], as the state of a shared object and the value of a frozen object are, selects no owned part, so no handle owns the value its object holds. A reference variable holds no storage [REF-1], so no place is under it.
+The owned parts of a value or a type other than itself are its proper owned parts.
+Every rule that follows a value or a type through what it holds, at any depth, follows its owned parts.
+Rejection: none.
+
+### Places and overlap
+
+[OWN-7] Two resolved places overlap exactly when no position of their two paths separates them by the judgment below, and every access, effect, validity, fact and permission judgment that asks whether two places overlap asks this one.
+A resolved place is a root and the ordered steps below it: field steps, payload steps, index steps, range steps and page steps, with each `^` step through a reference variable replaced by the path that variable names [REF-1]. Two resolved places whose roots are the states of two targets of one atomic statement have one root or two as [SHARE-2] states them.
+Two steps are identical when they are of one kind and select by the same field, the same variant and field, or captured offsets and endpoints that are the same values. Captured offsets and endpoints are immutable values fixed at formation [REF-1], so a later write of a binding that supplied one changes no existing place and retargets no proof about it.
+The two paths are compared position by position from the root. A position is transparent when its two steps are identical, or when both are index steps on bases whose subscript is injective [TYPE-12]. Below a sequence of transparent positions the two places either select one storage, when every pair of index offsets in it is equal, or already select disjoint storages.
+Two places are disjoint when, at a position all of whose predecessors are transparent, the two steps provably select different storages: two field steps of different fields; two payload steps of one variant that select different fields of its payload; two index steps on bases whose subscript is injective [TYPE-12], or two page steps, whose offsets the one derivation proves distinct [DER-1]; two range steps proved disjoint; or an index step and a range step proved apart.
+Two range steps are disjoint when the state proves one of `left.end <= right.start`, `right.end <= left.start`, `left.end <= left.start` and `right.end <= right.start`; either empty range suffices because formation already proved each start no greater than its end [REF-4]. An index step and a range step are apart when the state proves one of `index < range.start`, `range.end <= index` and `range.end <= range.start`.
+Two payload steps that name different variants of one enum [TYPE-2] select the same storage and overlap.
+Every step below a range step is relative to its range, and every step below a page step is relative to its page, so steps below two range steps, or two page steps, are compared only past an identical pair, while a proved separation of two containing ranges, of an index from a containing range, or of two pages separates all their descendants.
+A page step of p [REF-4] is contained in `p.filled`, overlaps `p.last`, and is separated from `p.next` and `p.free` while its captured extent stays filled [OP-10]. A page step and an element index or range step at one paged origin overlap, together with every descendant, since no fact relates an element offset or range endpoint to a page index. A window part is judged by [WIN-2]'s fixed answers.
+The relation is over complete paths: with `k < l` proved, `rows^[a][k]` and `rows^[b][l]` are disjoint whatever `a` and `b` are, since the first index position is transparent and the second separates them; with only `k <= l` proved they overlap; and `grid[k]` and `grid[i][j]` are decided at `k` against `i`.
+Two places are equal or disjoint when they have one length and every position of their paths is transparent, as `&rows^[i].b` and `&rows^[j].b` are; the exchange [OP-11] reads this judgment.
+For [REF-1]'s unknown-depth descriptions, a cover `R.**` overlaps R, every ancestor and every descendant. Two covers, or a cover and an ordinary path, are disjoint only when their known prefixes separate before the unknown tail. When both accesses share a captured current-target identity, their finite relative suffixes are compared by the judgment above. Different suffix fields below unrelated targets in one cover separate nothing. Equal place, possible overlap and possible proper ancestry are distinct judgments, and an unknown tail cannot prove the absence of a destructive prefix.
+A pair this rule does not separate overlaps. A call's substituted effect paths are compared with one another in the pairs [EFF-5] selects, and with every live reference's path [REF-2], by this relation; a write removes from the state exactly the places that overlap it [STATE-1]; and overlap permission compares footprints by it [PAR-1].
+Rejection: none.
+
+[WIN-1] A window is the value of a type whose row in [TYPE-12] gives the measures `len` and `cap`: a run of `cap` logical slots whose initialized storage is exactly the `len` slots beginning at `head` modulo `cap`, every other slot holding nothing, where `head` is zero for a type whose row gives no `head` measure.
+A type whose row gives the measure `len` and no `cap` has no window: each of its `len` slots always holds a value.
+No slot carries a tag, an occupancy bitmap or a runtime discriminant; the window is the complete typestate, and no program point can observe a slot inside the window as empty.
+`len` is a runtime number stored with the window's storage and is changed only by the operations of [OP-10] and [OP-13].
+A subscript `r[i]` selects the element at logical offset `i` and carries [OP-4]'s obligation `i < r.len`, stated against `len` and never against `cap` or `head`; the slot that offset selects is given by the subscript cell of the type's row [TYPE-12].
+Rejection: none.
+
+[WIN-2] Besides its slots, a window has four named parts that paths and effect rows may name, each read at call entry: `r.next` is the append slot at index `r.len`, `r.last` is the last filled slot at index `r.len - 1`, `r.filled` is every slot below `r.len`, and `r.free` is every slot from `r.len` up.
+Their overlap is fixed data for [OWN-7], read in the state where the two places are compared: an `r[i]` live there, `i < r.len` being proved there, never overlaps `r.next` or `r.free`; any other `r[i]` overlaps both; a range `r[lo..hi]` does not overlap `r.next` or `r.free` when `hi <= r.len` or `hi <= lo` is proved there, and overlaps both otherwise; every `r[i]` and every range overlap `r.last` and `r.filled`, because a row's `r.last` stands for every slot its callee's successive removals from the end reach, one write of `r.last` covering them all [EFF-2]; `r.filled` and `r.free` do not overlap; `r.next` is contained in `r.free`; `r.last` is contained in `r.filled`; and the measure `r.len` is a word of the window's descriptor storage, which an effect row may write [EFF-1] and which overlaps no slot.
+A subscript formed in that state is live there by its discharged [OP-4] obligation, a range formed there ends at or below `r.len` there by its discharged [REF-4] obligation, and a reference into a window stays valid only while that bound holds [OP-10]; the place of a fact a write may remove [STATE-1], and an index or range position an effect row takes from other arguments [EFF-5], is live, or ends at or below `r.len`, exactly where the one derivation proves that bound in the state before that write or call [DER-1].
+Page references within the filled window use [OWN-7]'s page-step answers.
+Parts are vocabulary for effect rows and the overlap judgment only: no program forms a reference to a part, reads one or writes one [TYPE-10], and the append slot is written only by the window operations that append or insert [OP-10].
+This vocabulary is ordinary: a user function may declare the same rows a built-in operation declares.
+Rejection: none.
+
+### Ownership and liveness
+
+[OWN-1] Every value has exactly one owner, and a place of an affine or linear type rooted in an own-mode binding is consumed exactly once, by an explicit consumption.
+A type has two capabilities, copy and drop, given by its row [TYPE-12], and its class is read from them: a type with both is *copy*, a type with drop alone is *affine*, and a type with neither is *linear*; no type has copy without drop.
+A consumption [EXEC-3] ends the consumed place and its owned parts [OWN-15]. An own-place selection [OWN-13], a propagation operand [ERR-3] and a destructuring consume [OWN-13] each consume their operand.
+Resolving and evaluating the target of an assignment [SET-1] does not by itself read, copy or consume the selected value or its owner.
+An exchange [OP-11] is not a consumption: it exchanges the values its two places hold, leaves both roots live, and leaves each root the sole owner of the value the other held.
+A consumption of a place rooted in no own-mode binding, such as a place reached through a reference [TYPE-7], is the rejection; whether an own-mode root is still live is judged by [OWN-17] alone.
+Rejection: [OWN-1] at the complete consumed `place`, payload the place and the kind of its root, with a repair.
+
+[OWN-16] A use of an owned place is written as a consumption exactly when the place's type lacks copy.
+A bare place used as an owned value of an affine or linear type, and a consumption written on a value of a copy type, are each the rejection: a copy value is used bare, one spelling for one meaning [FORM-1].
+The spelling is judged once per written body: at a concrete instance of a generic template it is not judged again, and a consumption of a value whose type parameter was bounded by the drop capability or left unbounded denotes a copy there [FN-2].
+Rejection: [OWN-16] at the complete `place`, payload the place's type and the spelling its class needs, with a repair.
+
+[OWN-17] A binding is live from its initialization until a consumption of a place rooted in it, and dead from then until an assignment of the complete binding reinitializes it [SET-1].
+Any consumption of a place rooted in a binding, of a proper part of it included, kills the whole binding [WIN-3]. Nothing but a reinitializing assignment revives a dead binding, and that assignment's target is judged after its right-hand side, under the liveness [LIV-1] gives at that point.
+A use of a dead binding, consuming or not, and a write of a place projected, dereferenced or subscripted from a dead root, are each the rejection.
+Rejection: [OWN-17] at the later use or the target `place`, payload the dead binding.
+
+[OWN-13] A selection whose scrutinee is not a place takes an owned temporary, and a selection's binder modes are derived by this rule, stated once and never written.
+An integer selection copies its integer value and introduces no payload binder [GRAM-12]; the payload and reference-mode judgments below apply to enum scrutinees.
+An own-place scrutinee follows [OWN-1] and [OWN-16]: a copy place is copied and any other place is consumed; binders receive owned payloads, a payload field the arm's final `..` covers takes its derived release [STOR-3] or, lacking drop, refuses the arm by [PROV-7], and a consumed root dies [OWN-17]. A selection through a reference leaves the scrutinee live and binds each payload as a reference naming the scrutinee's path extended by that payload step [REF-1]; its selected place follows [REF-2], while a newly written payload selection needs the state's current variant [STATE-2].
+Sibling binders are judged by [OWN-7].
+A value selection binds its value from what its arms deliver [GIVE-1]; scrutinee treatment and binder modes are unchanged, and each delivering arm delivers a value of the binding's derived mode and type [TYPE-5], so on the taken arm an owned result is consumed exactly once.
+A struct destructuring [GRAM-4] is the struct form of the same destructuring: its operand is a place of a source struct type, and it binds declared fields of that type in declaration order to fresh names, its field names judged exactly as [GRAM-10] judges an arm's. Its binders are ordinary binders of the enclosing block, fresh under [TYPE-6], each receiving its field's declared type and owned mode [TYPE-5].
+For a copy operand each bound field is copied, and the source stays live and keeps the fields it does not bind. For an affine or linear operand the destructuring is the destructuring consume: one consumption of the operand [OWN-1], with no surviving residual and no derived release of the consumed value's own storage [STOR-3]; a field its final `..` covers is judged as an arm's covered payload field is.
+Rejection: none.
+
+[OWN-11] The body of an ordinary or counted loop is an ordinary block whose own bindings begin and end with one iteration, and a binding declared outside the body has the same liveness on its backedge as on its entering edge.
+A binding declared outside the body may be consumed inside it, and the per-iteration judgment is [LIV-1]'s agreement read at this loop's head: a body that consumes such a binding and reinitializes it before the backedge [SET-1] agrees, and a body that leaves it dead does not.
+Every edge that continues the loop owes this agreement on the state it delivers to the loop's head, after the scope-exit reference invalidations of [REF-2].
+The backedge read here is the structural one [FN-1]: it carries the state the body reached whether or not the body's own fallthrough is executable, so a body that consumes such a binding and then leaves the loop is judged on that state exactly as a body that falls through is.
+A counted binder may be copied and may have a reference formed to it [REF-1], but it may not be consumed and may not be passed to a callee whose row declares a write of it [EFF-1]; source writes of it are refused by [SET-1].
+These restrictions are checked for each enclosing loop, so nesting never grants an outer binding to an inner body.
+A binding declared outside the body whose liveness on the backedge differs from its liveness on the entering edge is the rejection, since one iteration would start in a state the previous one did not leave.
+Rejection: [OWN-11] at the loop, payload the binding and its liveness on each edge.
+
+[LIV-1] A binding's liveness is a property of a program point, not of a path: at every join of the conservative structural normal-control graph [FN-1], every predecessor agrees on the liveness of every binding in scope.
+The loop-head instance is [OWN-11]'s judgment, which owns its violation and reads the structural backedge; every other join is judged here and takes the predecessors that reach it.
+This agreement is judged before any capability limit of a conforming checker reports an unsupported join, so a disagreeing pair of predecessors is a source rejection and never a stop.
+Because liveness agrees at every join, whether a derived release runs on an edge leaving a scope is not runtime state: on every edge that leaves a scope [FN-1], every binding of that scope live on that edge takes its derived release there unconditionally, and a dead binding takes none [STOR-3]. Which release runs inside a live value may still be selected by that value's own discriminant.
+This rule states the liveness premise that [SET-1] judges at target evaluation, after a right-hand side, and that [OWN-11] reads at a backedge; it adds no scope-exit action and removes none.
+A join at which two predecessors disagree on a binding's liveness is the rejection.
+Rejection: [LIV-1] at the join, payload the binding and the two disagreeing predecessors.
+
+### Values that cannot be dropped
+
+[PROV-6] A value whose type lacks drop leaves a scope by exactly two routes: consumed whole, or destructured whole [OWN-13].
+Lacking drop is a property of the type, given by its row [TYPE-12], and never of a scope; a value whose type has drop keeps exactly the disposition [OWN-1] and [STOR-3] give it.
+An affine value has those two routes and also the one derived release [STOR-3] carried on every edge that leaves its scope [LIV-1]; an affine value is released early by consuming it into a function that consumes its parameter and ends, which the prelude supplies.
+No operation releases an element whose type lacks drop: a window [WIN-1] of such elements lacks drop itself, and the program takes every element out and consumes it, and then, with the window's length proved zero, consumes the empty window by the operation that consumes an empty window [OP-14]. A window whose row places it only as the content of its owner [TYPE-12] is consumed by that operation together with its owner, which frees it.
+A binding whose value's type lacks drop and that is live on an edge leaving its scope is the rejection.
+Rejection: [PROV-6] at that edge's statement, payload the binding and the declaration that removes drop or the written bound that withholds it, with a repair offering exactly the routes that remain.
+
+[PROV-7] A consumption that leaves owned parts of a value behind is admitted exactly when none of the parts it leaves lacks drop. A consumption of a proper owned part [OWN-15] of the value a binding holds leaves every owned part of that value that is neither on the path from the binding to the consumed place nor under that place; an own-place arm or a destructuring consume [OWN-13] leaves the fields its final `..` covers.
+The refusal is stated over the consumption, so it reaches every consuming use of that part [OWN-1], a consumption out of a field [WIN-3] included.
+Rejection: [PROV-7] at the complete consumed `place`, or at the arm or destructuring whose `..` covers the part, payload the remaining owned part that lacks drop, with a repair.
+
+[WIN-3] There is no take operation and no hole: a consumption out of a field consumes the whole owner, and a consumption out of an element is refused.
+When a field is consumed the owner ceases to exist, and each of its other owned parts [OWN-15] takes its derived release [STOR-3]; a remaining owned part that lacks drop refuses the consumption by [PROV-7].
+A destructuring consume and an own-place arm bind the fields they name and cover the rest with `..` [OWN-13], a covered part that lacks drop refusing them by [PROV-7].
+A value leaves a window slot, or a slot of a type with no window, only by a window operation that moves a boundary or relocates slots [OP-10], by the atomic in-place update [OP-12], or by the exchange [OP-11]; a consumption out of such a slot is the rejection.
+Rejection: [WIN-3] at that `place`, payload the slot's storage and its element type, with a repair.
+
+[WIN-4] An assignment over a live owned place releases the old value [STOR-3] exactly when the old value's type has drop, and is refused when it lacks drop.
+A dead binding holds no old value, and its reinitialization [SET-1] releases nothing.
+An assignment over a live owned place whose type lacks drop is the rejection.
+Rejection: [WIN-4] at the target `place`, payload the place's type.
+
+### Release
+
+[STOR-3] Deallocation and resource release are derived by the compiler and explicit in the checked program [DIAG-2]: every release is represented before lowering, and runs exactly once on every source control-flow edge that leaves its owner scope.
+Release actions on an edge that leaves scopes run innermost scope first and in reverse declaration order within each scope; [FN-10] places a guaranteed self-tail transfer's releases before that transfer.
+Host termination caused solely by unavailable external resources under [SCOPE-3] is not a control-flow edge, and this specification makes no source-level cleanup promise for it.
+A binding's value is released at points the checked program fixes; the state of a shared object and the value of a frozen object belong to no binding, and [SHARE-1] fixes their release.
+Every edge that leaves one entered body of a counted loop normally carries exactly once every derived release for the body scopes it leaves, innermost scope first and in reverse declaration order within each scope. On the body's fallthrough and on an edge that continues that loop, those actions complete before the hidden counted update [FN-1]. The header's false edge never enters the body and carries no body-scope cleanup, and no exit duplicates an action an inner scope edge already carries.
+The release action of a type is given by its row [TYPE-12], not by a fixed enumeration of memory-reclamation actions. The derived release of a value is one walk over its owned parts [OWN-15] whose type's release does work: the fields of a struct [TYPE-2] in declaration order, the payload fields of an enum's active variant selected by its discriminant, and the initialized slots of a window, or every slot of a type with no window, in ascending logical index order; each owned part is released before the value that holds it, and each visited part runs its type's release action.
+The walk never enters the object a handle names, since that object's value is no owned part of the handle [OWN-15]: a handle's release is its row's action.
+A release of a full storage needs no emptiness premise.
+A type that is one of its own proper owned parts [OWN-15] makes the walk's depth a runtime quantity and is admitted: its derived release is one release action per type, entering itself where its owned parts close, and every compile-time judgment of this rule reads each type once, so its traversal terminates on cyclic type descriptions.
+No source declaration, annotation, attribute, contract or binding attaches a finalizer or any other user-defined action to a value's release.
+A successful assignment [SET-1] derives no finalizer, no cleanup edge and no release beyond the old value's own: a copy target's previous value needs none, and the previous value of a target whose type has drop takes the release [WIN-4] states.
+Rejection: none.
+
+### References
+
+[REF-1] A reference is a local name for a path, and a reference variable holds no storage of its own.
+A path starts at a local binding, a parameter, a named constant [CONST-2] or the state of the object an atomic statement's target names [SHARE-1], and continues through field steps, `^` steps (a reference's referent [TYPE-7]), index steps, range or page steps [REF-4], and payload steps.
+A payload step is available only while the state holds that the enum holds that variant, which a selection arm establishes [STATE-2] and which any write to the enum ends [REF-2].
+The storage a reference variable names is reached only through `^` [TYPE-7]: every place, subscript, field step, payload step and measure read through a reference variable `p` is written under that step, as `p^`, `p^.field`, `part^[i]`, `part^.len` and `p^.Some.value`.
+Binding a name to a reference variable makes that name an alias of the same path, not a copy of the referent, and passing a bare reference variable where a parameter of that reference kind is expected passes that reference.
+Resolving a place whose `^` step names a reference variable replaces that step with the path the variable names, recursively, and every [OWN-7] judgment reads resolved places.
+An index inside a path is evaluated when the reference is formed; the path records that value, and later writes of the bindings it read do not change it.
+A binder whose initializer forms a reference, or is a value selection every arm of which delivers a reference, takes that reference kind [TYPE-8] rather than a type [TYPE-5, GIVE-1], and is itself a reference variable.
+An assignment whose target is a reference variable and whose right-hand side forms a reference rebinds that name and writes no storage, so [SET-1]'s value-target judgment does not apply to it.
+At a control-flow join, the join of a value selection's delivering arms included, a reference variable's target is the union of the path sets its incoming edges may name, and every check on it holds for every member of that set. A loop-carried rebinding may extend its path through itself, and its finite checking description is the loop-header summary below, not an enumeration of runtime path depths.
+For each loop header and reference holder that a structurally continuing body path may rebind, the checker retains one possible-location description per ultimate root, seeded with the entering paths.
+A description is either the finite set of entering static path shapes with opaque captured offsets, or a known prefix R followed by an unknown descendant cover, written `R.**` in this specification only. The cover includes R and all its finite owned descendants; it is not writer syntax. Distinct roots are never dropped.
+A contribution joins the description for its root as follows. An incoming static shape already present in the entering set keeps that set; each potentially rebound index, page index or range endpoint has a finite opaque identity distinguished by loop, holder, path and endpoint. Otherwise the join takes the longest common definitely identical prefix of the existing alternatives and the incoming cover and appends `**`. Unequal or nonidentical captured selectors end that common prefix. A summary contains no nested `**`; further descent is absorbed by the cover. Once introduced, a cover's prefix may only shorten. A reset can add a root or shorten an anchor, and does not narrow the settled header.
+Entry and continuing rebinding contributions propagate in source order, through aliases, joins and nested loops, until no header description changes, and every final judgment uses those settled descriptions. There are finitely many roots and headers, the static alternatives of one root can become a cover once, and a cover's finite prefix can only shorten, so the procedure runs to completion without a pass count, timeout or acceptance budget. Validity and writability meet over all entering and executable backedges, with owner-distinct header dependencies solved simultaneously; an invalid alternative is never discarded because its path is covered. This is an ownership analysis, not an iteration of the state's facts [STATE-1] or an inferred loop invariant.
+A summarized description separately retains the referent type, every readonly restriction crossed at formation, and the identity of its current selected target. Each rebound header holder has a distinct target identity for the arbitrary iteration. Straight-line aliases snapshot that target, and checked projections retain their finite relative suffix. Equal covers alone establish neither equal nor disjoint targets. A formation must still check every newly written payload selection, index, range and other partial operation; a cover provides no refinement or numeric fact. Loop exits retain their path-specific post-event state rather than restoring the entering target.
+There is no permission marker on a reference; whether a callee may write through a reference parameter is stated by its effect row [EFF-1].
+A reference formed to a reference variable is the rejection, since the variable names a path and is not storage.
+Rejection: [REF-1] at that `borrow_expr`, payload the reference variable, with a repair.
+
+[REF-2] Reference validity is a fact about a reference, established where it is formed, and a reference is used only while it is valid.
+"p is valid" is invalidated when a proper prefix of its selected path is written, or when that path or a prefix is consumed or released, by a statement, a call [EFF-5] or a derived release [STOR-3]; when its ultimate root leaves scope; or by the window-selection invalidations of [OP-10].
+Formation checks that the selected place exists. An already selected payload remains that place when its selecting arm ends; the end of the lexical variant fact alone does not invalidate its reference. Selecting that payload again needs a current variant fact [STATE-2]. Replacing its enum or any containing owner invalidates the existing reference as usual. No selected-place witness publishes a variant or arithmetic fact.
+Writing the storage at `p`'s path or below it is a content write and does not invalidate `p`.
+For a summarized path [REF-1], a potentially overlapping structural write invalidates its witness unless the written place is proved at or below its captured target, or disjoint from its cover. A write through one cursor therefore preserves that cursor and proved aliases, but invalidates unrelated possibly overlapping descendant cursors. An ordinary store to an existing primitive leaf [TYPE-1] cannot remove a selected path and preserves its witness; this excludes measures, window boundary operations, consumptions and releases. It does not preserve facts about the old contents: the write still removes every overlapping place from the state [STATE-1]. Ancestor events above the cover's anchor count, and compound actions apply every member's invalidation; preservation by one write does not exempt a reference from another.
+The scope-exit invalidations on an edge that continues a loop [STOR-3] take part in the target header's validity meet [REF-1] before a reference is used in the next iteration.
+Prefix and overlap are judged by [OWN-7], conservatively: two index positions on one storage overlap unless proved distinct.
+Validity is re-established only by forming the reference again, and a consumption never re-roots an existing reference: after a value is consumed into another binding, references formed from the old binding are invalid and are not reinterpreted as references into the new one.
+A reference-validity fact is an ownership judgment and not a fact of the state that the one derivation reads [DER-1].
+A use of an invalid reference is the rejection.
+Rejection: [REF-2] at the offending `place`, payload the invalidating event, with a repair.
+
+[REF-3] A reference never escapes the function that formed or received it: it may be bound to a local, passed as a call argument and used within that function.
+It may not be stored into any aggregate [TYPE-8], may not be returned, and may not be captured by a function value that is stored or returned [FN-5].
+A function that finds something returns an index or other owned data, with its bounds relation in its postcondition [REL-1], and the caller forms the reference.
+A reference stored, returned or captured as above is the rejection; a `return_stmt` whose selected expression is a reference is that rejection.
+Rejection: [REF-3] at the offending `expr`, payload the reference and where it escapes, with a repair.
+
+[REF-4] A range step `[lo..hi]` over a base `x` forms a range reference exactly when the row of `x`'s type in [TYPE-12]'s reference-origin column gives a range kind, under the obligation `lo <= hi` and `hi <= x.len` proved in the state before the step [DER-1].
+That row gives the resulting reference kind [TYPE-8]: a contiguous range for a contiguous base, and the run kind, which may cross page boundaries, for paged storage and the referent of a run. Element subscripts of either kind use [OP-4].
+Every formation, wherever it is written, a call argument included, captures its endpoints once, and the one measure `len` of the reference it forms equals their difference `hi - lo`; its resolved place is the base extended by that range step [OWN-7]. A range step over the referent of a range reference uses this same rule and keeps the origin's kind. Reference storage and escape are governed by [TYPE-8, REF-3].
+A segment index `&s[i]` over a run of segments forms a range reference over segment i, the elements from boundary i to boundary i + 1 that [OP-4] selects, and the selector `&s.all` forms one over every element of `s` in segment order, whose `len` is their total; `all` is not a field and occupies no declaration domain, and in both forms the segment index or `all` is the last step of the reference. As a resolved place [REF-1], `&s[i]` names `s` extended by an index step capturing i, so two segments of one run are separated exactly as two elements are, and `&s.all` names `s` extended by a range step whose captured endpoints are values no relation names, so it overlaps every segment [OWN-7].
+A page selection `&p.pages[k]` over paged storage forms an ordinary contiguous range over page k's initialized elements, selected by [OP-4]. After evaluating k it reads `p.len` [OP-15] to determine its extent, and with B from [OP-13] it captures the logical extent `[k * B, min((k + 1) * B, p.len))` in mathematical integers at formation; its `len` is that extent's length and does not grow when the window grows. Its resolved place is p extended by a page step capturing k [OWN-7], and the captured extent is retained for reference validity [OP-10].
+A range or page reference ends with the bound that formed it, exactly as any other reference does [REF-2, OP-10].
+A range step over a base whose row gives no range kind is the rejection: a wrapped window is two extents, while a range reference has one `len`, and entries of a map are each where their own key keeps them, in no run of storage.
+Rejection: [REF-4] at the complete `psuffix`, payload the base's type, with a repair.
+
+[OWN-9] For the duration of a live call, a place its substituted row declares written is reached only through the reference parameter whose entry names it, a statement that overlaps the call touches only storage proved disjoint from the call's writes [PAR-1], a place the call only reads is read-only for that duration, and an owned value is unaliased except by the references formed from it [REF-1]; this is a consequence for the optimizer and adds no judgment.
+Rejection: none.
+
+[OWN-8] The checker rejects every program it cannot prove conformant, and the rejection of a sound but unprovable program is not a defect; the diagnostic names the rule and carries a repair [DIAG-1].
+Rejection: none.
+
 ## 8. Operations
 
 This chapter owns the operation table, the interval of a value, the domain predicate of each row of the table, and the window operations, each defined as a transformation of the store.
@@ -571,7 +750,158 @@ Rejection: [OP-14] at the call, payload the argument's shape and the row's admit
 
 ## 9. Functions, calls and effects
 
-This chapter owns the callable boundary, effect rows, `propagate`, recursion and tail calls, and host execution events: a context starts a host call, the host produces its outcome, the context resumes with that outcome, a context ends the execution, or the host terminates it. Each event names its source, its context, the outstanding call it concerns and its change of state.
+This chapter owns the callable boundary and function completion, effect rows and their exactness, the interference of a call's arguments, recursion and guaranteed self-tail calls, waiting functions, failures as values with match coverage and the forwarding of a failure, the host call model, and host execution events: a context starts a host call, the host produces its outcome, the context resumes with that outcome, a context ends the execution, or the host terminates it. Each event names its source, its context, the outstanding call it concerns and its change of state.
+
+[FN-1] A function's callable boundary is everything a caller reads of it: its parameters' modes and types, its ordered results' modes and types, its effect row [EFF-1], whether it waits [WAIT-1], and its ordered requirements and ordered postconditions [REL-1].
+Every caller, a recursive one included, reads the callee's boundary and never its definition, so a call is checked through the boundary and never by unfolding a body.
+A function returns owned values only [GRAM-3, REF-3]; a position found by a search is returned as an index with its bounds relation as a postcondition.
+A function writes one result or a list of two or more [GRAM-2]. Each result is one result ordinal, numbered from zero in written order, and the binder spellings of a list are distinct [TYPE-6]; every result judgment applies to each ordinal on its own. A binder's spelling is required, takes no part in the equality of callable signatures, and denotes no runtime storage.
+A list's ordinals are handed back together, and a caller names them only through a destructuring binding [GRAM-4]; no expression position produces a result list.
+The requirements and postconditions are interface propositions: a Whitefoot definition proves its postconditions [REL-1], and a definition the build supplies satisfies its boundary [SCOPE-3].
+The row states which state supplied through reference parameters the function observes or changes, and it is checked both ways against what the body exhibits [EFF-2].
+Strengthening a requirement or a postcondition changes the interface every caller sees.
+A generic function carries the same boundary over its written type, const and function parameters, and each concrete instance substitutes them before its calls and its body are checked again [FN-2].
+A function parameter's signature carries the same parts; its formation and an actual's refinement of it are checked at the binding [FN-4], and the selected actual satisfies its own boundary.
+The visibility of a function's signature is the [TYPE-6] table.
+A return statement writes one expression for each declared result, and expression i produces exactly result ordinal i's mode and type, with no conversion [TYPE-4].
+A use of a reference binding where its referent's value is required is [TYPE-7]'s judgment, and a returned reference is [REF-3]'s, so neither forms a return candidate here.
+A function that declares a postcondition takes the stricter result and return-expression shape of [REL-1]; one that declares none keeps every return form this rule admits.
+Rejection: [FN-1] at the return statement, or at the extent of its expression whose mode or type differs, payload the declared result list, the written one, and which of count, mode or type differs.
+
+[FN-11] A function completes only by an edge to its return sink: on one structural normal-control graph over its resolved body, every statement is reachable from the body's entry and the body's normal exit is unreachable.
+The graph's edges are those the Control cells of the construct table give [GRAM-13]. A statement's normal successor is the entry of its next sibling statement in its block when one exists, and otherwise that block's normal exit; a block's entry reaches its first statement, or its normal exit when it holds none.
+The body's normal exit has no successor. The edges are structural: no constant evaluation, proof or backend reachability removes one.
+A call with a normal result edge keeps that edge, so it never proves divergence and never stands for a return, even though whether an outside resource is available lies outside the guarantee [SCOPE-3].
+Every function completes by a written return whatever its result type; there is no implicit return.
+Of several unreachable statements, the one reported follows the deterministic traversal of [DIAG-1]; a statement after a value delivery in the same block is [GIVE-1]'s judgment and adds no rejection here.
+The graph, its reachability, and every call and invariant identity of the source are kept for audit even when one concrete instance is proved uninhabited [REL-1]; that proof changes only the instance's checked disposition and lowering authority, and never erases a source node or narrows the written row.
+Rejection: [FN-11] at the extent of the unreachable statement's production, or at the function declaration with the extent of its body's closing brace, payload which of the two conditions fails.
+
+[FN-7] A program's entry is an ordinary function, which the build selects and calls with ordinary arguments [PROG-3].
+Its name, signature, results, contracts and source callers follow the rules of every function, with no rule of their own for an entry, and the language reserves no entry name. A module program names its entries in its graph [MOD-9].
+Selecting the entry, building and binding its arguments, and reading its normal result belong to the build invocation and select no source verdict.
+Rejection: none.
+
+[FN-10] A call marked as a guaranteed self-tail transfer [GRAM-5] transfers to the enclosing function without keeping the current activation or growing the stack for the transfer, and it is admitted exactly when these three conditions hold:
+
+1. It is the sole expression of a return statement, and its callee resolves directly to the enclosing source function at that function's own generic arguments [FN-6]; a call to another function, a mutual-recursion edge and a call through a function parameter each fail this condition.
+2. After the actual arguments are evaluated in their declared order, every path in every reference argument's path set [REF-1] is rooted at a reference parameter of the current function, never at storage the current activation owns.
+3. Every still-live owned binding, the parameters included, admits its ordinary scope release [PROV-6], and no live valid reference binding has a path rooted at a binding whose release is nonempty, since that release runs before the transfer. A release is nonempty when its type's release graph [STOR-3] can perform an action, a type parameter read at its written bound [FN-2].
+
+Every ordinary call and return judgment still applies, contracts, effects, ownership and reference validity included; the marker supplies no proof and changes no result shape [FN-1].
+The checked program represents every remaining release [DIAG-2]. After all actual values are captured, those releases run in their ordinary order, then every parameter receives its captured argument, all together, and execution restarts at the function's entry; no caller continuation, result copy or release remains after the transfer.
+The transfer leaves the current activation, so before it the activation joins every context its spawns started and has not yet joined [WAIT-3]; a started context holds only the values moved or copied into it, so no reference reaches the replaced activation.
+An unmarked call carries no transfer guarantee. The guarantee bounds only the stack the marked transfer keeps, not the stack or heap that argument evaluation, release or the rest of the program uses, and it does not prove termination.
+Rejection: [FN-10] at the marked call, payload the failed condition and the offending argument or owner.
+
+[WAIT-1] A function that declares that it waits [GRAM-2] is a waiting function, and a waiting call is admitted only in the body of a waiting function.
+The declaration is part of the callable boundary [FN-1] and is not an effect entry [EFF-1].
+A call is a waiting call when its callee resolves to a waiting function, directly, through a named interface member, or through a function parameter whose signature waits [FN-3, FN-5].
+A waiting function is an ordinary function in every other judgment: its parameters, results, row, contracts, ownership and proofs are checked as any other function's, and a waiting call executes as an ordinary call in its caller's context unless it is spawned [WAIT-3].
+The entry [FN-7] may be a waiting function, and a waiting entry runs in the root context [WAIT-2].
+Rejection: [WAIT-1] at the waiting call in a function that does not wait, payload the callee and a repair [DIAG-1].
+
+[EFF-1] An effect row is written by the productions of the fence below, and each of its entries names one path rooted at a reference parameter of the same callable, appears once in its category, and is covered by no other entry of the row.
+
+```wf-ebnf EFF-1
+effects := "pure" | effect ("," effect)*
+effect := "reads" "(" effect_path ")"
+        | "writes" "(" effect_path ")"
+effect_path := epbase epsuffix*
+epbase := IDENT
+epsuffix := "." IDENT | "." TYPEID "." IDENT | "[" IDENT erange? "]"
+erange := ".." IDENT
+```
+
+A row lists read entries and write entries, each naming exactly one path, which is the one spelling of an entry [FORM-1]. A category may appear more than once in a row, and the canonical order is every read entry before every write entry, each in written argument order. The empty row has the one spelling the first production gives it.
+A path's root names the storage its reference parameter refers to, so a path never dereferences [FORM-1].
+Frame residency is not an allocation, and allocation and release carry no effect entry [STOR-8].
+The spellings `external`, `blocks`, `memory`, `world` and `capability` are not grammar atoms, effects or reserved words; they are identifiers wherever any other lowercase identifier is.
+A path continues from its root through field selections, enum payload steps, measure and window-part names [TYPE-10, WIN-2], page selections [REF-4], and whole-index or range positions supplied as arguments. A by-value parameter has no entry: the call records the consumption or the read of its argument [EFF-5]. A signature holds no index expression; an index enters a path only through a name that resolves to a value parameter of the same callable, evaluated once at the call. A bare parameter names the whole state that parameter supplies, and a field path only that substate.
+For a parameter of either range-reference kind [TYPE-8], the bare root names its element storage, its length measure the captured length, and subscript and range suffixes select within that run [REF-4]; neither kind supplies a capacity, a head, window parts or pages. A measure path names the descriptor word that supports it [OP-15].
+The row describes observations and changes of ordinary Whitefoot state. It does not tell memory from outside state, describes no scheduling mechanism and carries no capability category; every type follows the same path, exactness, substitution and ownership rules.
+A read entry states every observation at its path and below it. A write entry states that the operation writes, replaces, moves out of or frees the storage at its path and below it, so it states every access there.
+An entry is covered by another entry of the row when it is a read entry and the other is a write entry whose path followed by zero or more suffixes is its path, or when both have one category and the other's path followed by one or more suffixes is its path.
+Rejection: [EFF-1] at the entry, payload which condition fails: a root that is no reference parameter of the callable, a path repeated in its category, or an entry another entry covers, with the first covering entry in written order.
+
+[EFF-2] A function declaration's effect row is exact: every declared entry is exhibited by its body, and every access its body exhibits lies under a declared entry.
+A concrete function declaration exhibits the union of what its body's constructs contribute by the Declared effect cells of the construct table [GRAM-13], attributed and projected as below.
+The contribution is syntactic over the whole body. Erased definitions, contracts and proofs contribute nothing, and neither do a counted loop's compiler-owned captures, comparison and update. The separation of a callee's contract reads at a call is [EFF-5]'s.
+Every source occurrence contributes, even in an uninhabited instance [REL-1]. No path condition, constant evaluation, proof, optimizer result or backend reachability narrows the structural graph [FN-11].
+At a call through a function parameter or a named member [FN-5], the instantiated formal's written row is the boundary; its paths take the same projection as an ordinary callee's, and the selected actual's narrower row never stands in for it. Generic checking keeps formal-rooted contributions under the written bounds, an owned parameter that later has a copy instance included. Concrete checking verifies the containing declaration's row under the same formal interface and checks each actual on its own against [FN-4] and its own row. No adapter, dummy read, widened runtime access or law supplies an exhibited path.
+Every access is attributed after ordinary place resolution [REF-1]. A reference parameter's path names the path the reference names, not the reference variable. An access rooted in a formal contributes the most precise static path [EFF-1] admits for its resolved place; a dynamic element or range maps to its nearest statically nameable enclosing path.
+An unknown descendant cover maps to its nearest statically nameable containing prefix by the same rule, so no row writes a wildcard. Substitution keeps the actual's captured target and the declared finite suffix for [OWN-7], and does not treat the actual as equal to its anchor.
+After a transfer into a local binding or an aggregate field, later accesses are attributed to that destination's resolved storage. A whole-place replacement changes the value at a place without changing its effect root, and no effect root follows an owned value through moves, results or replacements.
+A constant root contributes no read, reached directly or through an immutable constant reference. An access rooted only in local storage contributes no enclosing formal-rooted path, also through a local reference; the checked access and its ordinary footprint remain.
+A write is admitted only where ordinary ownership admits it [SET-1]; an effect path grants no permission.
+At a call, each declared path selects its root formal's actual argument and appends its suffix to the actual's path [EFF-5], and that read or write footprint stays at the call. A projection rooted in a current formal contributes that formal's corresponding path; one rooted only in local storage contributes none.
+The actuals' call data are captured after argument evaluation and before the call, and [CALL-6] instantiates entry terms from them and exit terms from each actual's resolved return place. This substitution reads no callee body and keeps no owned-result or exclusive-referent ancestry.
+Framing an action out of an enclosing row removes no checked action and no ordinary footprint; optimization is governed by [EFF-3] and by the source's value, ownership and control semantics.
+A write entry is exhibited by a write at or below its path, and a read entry by a read or a write at or below its path.
+A declaration that exhibits nothing writes the empty row [EFF-1], whether or not it carries erased contracts.
+Rejection: [EFF-2] at the exhibited access no entry covers, or at the declared entry no access exhibits, payload which of the two directions fails and the path.
+
+[EFF-3] A call licenses deduplication with, and reordering past, an equal call with equal arguments when its row is empty, its boundary reaches no one-word cell [SHARE-3], it is not a waiting call [WAIT-1], and it creates no new storage identity, neither an allocation nor an object [EXEC-2].
+The ground is that the heap a call takes from is finite and a duplicated take is a different program [STOR-8], that two creations give two objects, each with storage of its own that a write to it or its release reaches apart from the other [SHARE-1], and that a waiting call's changes to shared objects, like the reads and claims of a one-word cell, take effect in the execution's order and appear in no row [SHARE-3].
+Eliminating an unused licensed call also needs a proof of termination, and the language has no termination checker, so an unused call is not eliminated.
+The empty row excludes state reads and state writes and does not promise termination.
+A call that exhibits a write may remain observable when its result is unused, and a call on fresh local state keeps that instantiated effect even though it frames out of the enclosing row. No optimization erases, duplicates, speculates or reorders either call unless ordinary effect-path overlap, closed-state, escape, ownership, control, result, release and surviving-observer proofs establish that exact transformation.
+Rejection: none.
+
+[EFF-5] At a call, the callee's row with the actual arguments substituted is compared in pairs, and every compared pair of overlapping paths of which at least one is a write is proved disjoint.
+A call's accesses are exactly its substituted row's reads and writes and each by-value argument's consumption or read; its definition, a Whitefoot body or one the build supplies, adds none and is never inspected.
+Each path rooted at reference parameter i takes actual argument i's path, and each index or range endpoint name takes the value its own argument supplies, evaluated once at the call.
+The substituted effects are compared in pairs: every two that different arguments supply, and every two that one reference argument supplies whose declared paths do not overlap at every position.
+The callee's contract-read footprint is every place read through a reference parameter by the requirements and postconditions the call is checked against [REL-1]. After definitions expand it includes range clauses with their binder bounds, guards and conclusions, entry-state reads [MSR-3], measures, and the type invariants its parameters take.
+A subscript or range position on a footprint path is either kept, standing for its value at the call, or widened, standing for the whole run at that position. A position is kept when it depends on neither a clause-bound variable nor the result and either lies in a requirement or is formed by arithmetic from literals, named constants, const generics and whole by-value parameters; every other position is widened, a postcondition reading the state its return leaves. So a footprint path through element k of a field, with k bound by the clause, contributes the whole field.
+Each footprint path rooted at reference parameter i takes actual argument i's path and joins the comparison as a read supplied by argument i, compared only with effects other arguments supply. The footprint serves only this comparison; the declared row and its exactness [EFF-2], reference invalidation, the caller's facts and scheduling use the call's accesses above.
+Two declared paths rooted at one parameter overlap at every position when one is the other followed by zero or more suffixes, or when the first pair of steps at which they differ is one that [OWN-7] and [WIN-2] fix as overlapping whatever values the positions take: two payload steps naming different variants, an index, range or page position and a window's last or filled part, a page position and an element index or range position, a window's next and free parts, or its last and filled parts. Steps compare as written, so two positions of one index, range or page kind are one step exactly when they name the same value parameters. A read of element i and a write of element j of one parameter are therefore compared, and so are a read of a range and a write of an element, while a read of the whole parameter and a write of one of its elements are not, nor are a read of one variant's payload field and a write of another variant's.
+Two effects one argument supplies whose declared paths overlap at every position reach that storage through that one parameter, and the callee's body is checked against both [EFF-2]; their writes still act on the caller's facts and invalidate references under clause 3.
+
+1. Two compared effects on overlapping paths [OWN-7], at least one a write, are proved disjoint: by different roots, by index and range positions proved apart, by page positions proved distinct, or by an index, range or page position proved apart from a window's next or free part [WIN-2]. Read/read overlap is admitted. The built-in swap [OP-11] is the one operation whose two arguments may name the same place.
+2. A by-value argument contributes a consumption of its place for a move or a read of it for a copy, and a read of every place its offset atoms read, to this same comparison.
+3. Every live reference, an actual argument included, receives the invalidations of every substituted write under [REF-2]. A content write at or below its captured target preserves it; being an argument does not protect it from another actual's destructive ancestor write.
+
+A function body is checked against its own row: every statement's effect and every callee's substituted row are exactly covered by the declared row [EFF-2]. A call through a function parameter uses the formal's row, each instance is a direct call, and a supplied function may refine the formal signature [FN-4].
+Rejection: [EFF-5] at the call, payload both substituted paths and a repair [DIAG-1].
+
+[ERR-1] A recoverable failure is an ordinary value of one of the two prelude enums that carry a failure or an absence [PRE-1], dispatched by a match [GRAM-12]; there is no exception, unwinding or panic value.
+Rejection: none.
+
+[ERR-2] A match is exhaustive: after [GRAM-12]'s arm judgments, each value of its scrutinee's type is selected by exactly one arm.
+A labeled arm selects the values its label names [GRAM-12]. An else arm, at most one and the last, selects every value no labeled arm names, and it selects at least one value.
+The values of an integer type are its decoded values, max(T) - min(T) + 1 of them counted as a mathematical integer, so a match without an else arm over an 8-bit type names 256 values and one over a 64-bit type names 18446744073709551616.
+For a type parameter, coverage holds for every concrete type its bound permits [FN-2].
+Rejection: [ERR-2] at the match, payload the values no arm selects, the value two arms select, or the else arm that selects nothing, with a repair [DIAG-1], and every other match the same check reaches that leaves a variant unselected, each with the variants it misses.
+
+[ERR-3] The forwarding construct [GRAM-4] is admitted when its operand is an owned value of the prelude's success-or-failure enum [PRE-1] and the enclosing function's result is an owned value of the same enum with the same failure type, with no conversion [TYPE-4]; the binding it introduces is the owned success payload [TYPE-5].
+Operand evaluation follows [OWN-1]: an owned place takes that rule's copy or explicit-move spelling, and an operand that is not a place supplies its owned temporary.
+A place reached through a reference, a reference binding used without dereference, a dead root, and an outer affine root consumed inside a loop keep their [REF-2], [TYPE-7], [OWN-1] and [OWN-11] judgments; forwarding grants no read-through, move through a reference, revival, copy or loop escape.
+The operand is evaluated once before its variant is dispatched. On success the payload is bound and control goes on; on failure the function returns the failure, and the checked program attaches a derived context record, the function and the node path, to that edge, with nothing written at the site.
+That failure return takes the selected-return judgment of [REL-1].
+Forwarding is not an exception construct or a scope in which an exception may be thrown.
+Rejection: [ERR-3] at the forwarding construct, payload the operand's type and the enclosing function's result type.
+
+[HOST-2] An execution's external history is the sequence of its host execution events, and appendix B gives the histories each host module permits; each event has a source, a context, the outstanding call it concerns and a change of state:
+
+| Event | Source | Change of state |
+| --- | --- | --- |
+| call | a context | the context's host call becomes outstanding |
+| produce | the host | the outstanding call's outcome is fixed; a deadline or a cancellation produces an outcome only while none has been produced, and an outcome once produced does not change |
+| resume | a context | the context takes the produced outcome and goes on: a waiting host call completes once its outcome is produced |
+| context end | a context | the entry's return [PROG-3], or a waiting host call whose permitted histories end with it, ends the whole execution with a status [EXEC-8] |
+| host termination | the host | ends the whole execution [EXEC-8], also at a point where no host call is outstanding |
+
+A host call that does not wait completes without waiting for an outstanding outcome.
+A host call that ends the execution does not complete; what holds after either end, the status reported and the first of several ends included, is [EXEC-8]'s.
+Only a waiting host call ends the execution by a call, so no overlapped strand holds one [WAIT-2] and overlapped execution never moves one before an earlier statement.
+Rejection: none.
+
+[HOST-3] A host function, one an appendix B module declares, is called by the ordinary call rules through its declared boundary alone, its type parameters included [FN-1, FN-2], and no call inspects or classifies the definition the build supplies for it [SCOPE-3].
+It reads and writes only through its arguments, within its declared effect row [EFF-5].
+Its outcome and what it writes through its arguments are inputs of the execution, constrained only by its contract [REL-1] and by the histories appendix B permits [HOST-2], and it promises no type invariant.
+A handle it returns is an ordinary owned value [OWN-1], and a handle that must be closed has a linear type [PROV-6].
+Rejection: none.
 
 ## 10. Relations and contracts
 
