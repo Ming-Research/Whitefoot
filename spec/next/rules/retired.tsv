@@ -4,11 +4,21 @@ CALL-2	all	retire	-	S8	follows from the state (#352 section 6)
 CALL-3	all	retire	-	S8	follows from the state (#352 section 6)
 CALL-5	all	retire	-	S8	follows from the state (#352 section 6)
 MSR-2	all	retire	-	S8	follows from the state (#352 section 6)
-ENT-5	all	retire	-	S8	support, kills and transport follow from the state (#352 section 6)
-ENT-6	all	retire	-	S8	AUTO leaves the specification as a compiler shortcut that may not change a verdict
-MSR-4	all	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+ENT-5	1-54	retire	-	S8	support, kills and transport follow from the state (#352 section 6)
+ENT-5	57-164	retire	-	S8	support, kills and transport follow from the state (#352 section 6)
+ENT-6	1-12	retire	-	S8	AUTO leaves the specification as a compiler shortcut that may not change a verdict
+ENT-6	14-15	retire	-	S8	AUTO leaves the specification as a compiler shortcut that may not change a verdict
+ENT-6	20-78	retire	-	S8	AUTO leaves the specification as a compiler shortcut that may not change a verdict
+MSR-4	1-12	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+MSR-4	14-15	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+MSR-4	17-41	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+MSR-4	43-45	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+MSR-4	51-60	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+MSR-4	62-62	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
+MSR-4	64-73	retire	-	S8	its seven steps leave the specification as a compiler shortcut that may not change a verdict
 RANGE-2	all	retire	-	S8	no function takes part or not, and no shape of obligation is handed over
 HOLD-1	all	retire	-	S7	held contracts leave the core (the owner's answer held-contracts in #352)
 SNAP-1	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
 SNAP-2	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
 SNAP-3	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
+WAIT-2	6-6	retire	-	S1	the snapshot inputs leave with snapshot export (the owner's words in #352)

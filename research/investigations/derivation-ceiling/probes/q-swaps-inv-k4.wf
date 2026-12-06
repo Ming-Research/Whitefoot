@@ -50,7 +50,14 @@ fn probe() -> result: unit pure {
     set z4 = 0_u64;
   }
   invariant pair4: y4 + z4 <= 1_u64;
-  at_most(value: y1 + z1 + y2 + z2 + y3 + z3 + y4 + z4, limit: 4_u64);
+  let p1 = y1 + z1;
+  let p2 = y2 + z2;
+  let p3 = y3 + z3;
+  let p4 = y4 + z4;
+  let half1 = p1 + p2;
+  let half2 = p3 + p4;
+  let sum = half1 + half2;
+  at_most(value: sum, limit: 4_u64);
   return unit;
 }
 

@@ -38,7 +38,8 @@ fn probe(x0: u64, n: u64) -> result: unit pure contract {
   if coin(seed: 8_u64) {
     set x = x + 1_u64;
   }
-  at_most(value: x, limit: n + 8_u64);
+  let bound = n + 8_u64;
+  at_most(value: x, limit: bound);
   return unit;
 }
 
