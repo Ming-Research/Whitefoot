@@ -56,12 +56,14 @@ Two kinds of code drive it, both outside the library in `MachineFixtures`:
 
 Run with `lake exe runs`, the machine takes every `run` case of
 `proof/fragment-cases.txt` to its expected exit status and every `accept`
-case to no stuck stop (counts below). The other 823 run cases of the manifest
-wait for the parts whose rows and grammar they need, as `SKELETON.md` plans.
+case to no stuck stop: on 2026-12-06, at the work's commit 96342aeab, 47 of
+47 run cases and 43 of 43 accept cases, in 15.7 s on GitHub's Linux runner.
+The other 823 run cases of the manifest wait for the parts whose rows and
+grammar they need, as `SKELETON.md` plans.
 
 ## Density
 
-Measured on 2026-12-06 at the work's head. A Lean line is a line of
+Measured on 2026-12-06 at the work's commit 96342aeab. A Lean line is a line of
 `proof/Whitefoot.lean` and `proof/Whitefoot/*.lean` that is neither blank
 nor only comment, doc comments included in the comments; a specification
 line is a counted line of a block as `Coverage.lean` cuts it.
