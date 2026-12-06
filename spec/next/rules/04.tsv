@@ -22,7 +22,8 @@ GRAM-9	all	keep	GRAM-9	S2	it receives DIAG-1's forbidden-start attribution
 GRAM-10	1-2	merge	GRAM-8	S2	named arm binders
 GRAM-10	3-3	merge	OWN-13	S4	the release of covered fields on arm entry, which OWN-13 states
 GRAM-10	4-6	merge	GRAM-8	S2	named arm binders
-GRAM-10	7-10	merge	REL-1	S7	the route's fields are chapter 10's; S7 writes them
+GRAM-10	7-7	merge	REL-1	S7	the route production, which REL-1's fence writes with one or more field binders
+GRAM-10	8-10	merge	REL-5	S7	the route's admission and its rejection at a misspelled field, REL-5 condition 3
 GRAM-11	all	merge	GRAM-8	S2	named call arguments
 GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence
 GRAM-12	12-13	merge	GRAM-14	S2	the integer arm set
