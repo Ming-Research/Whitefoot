@@ -340,7 +340,6 @@ def completedAt (o : Outcome Pt) (s : StrandId) : Bool :=
   | some st => st.completed
   | none => false
 
-#eval history (traceOf (run endCutsShort hostCallFirst))
 #guard history (traceOf (run endCutsShort hostCallFirst)) == [Event.mk [0] .hostCall, Event.mk [] .ended]
 #guard history (traceOf (run endCutsShort endFirst)) == [Event.mk [] .ended]
 #guard exitOf (run endCutsShort hostCallFirst) == some 7

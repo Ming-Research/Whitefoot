@@ -154,7 +154,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       | [] =>
         if s.isEmpty then
           .next (({ m with ended := some (result.getD (.owned .unit)) } : Machine P).emit s [.ended])
-            (eff ++ [.ending])
+            (eff ++ [.host, .ending])
         else .next (m.setStrand { st with completed := true, frames := [] }) eff
   | .start entry args next =>
     let child := s ++ [st.started]
@@ -209,7 +209,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .ok m => .next (m.setStrand { st with frames := here next, inputs := st.inputs + 1 }) eff
     | .error e => .stop (.stuck e)
   | .endExecution status =>
-    .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.ending])
+    .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.host, .ending])
 
 -- spec EXEC-5 37d029fb801eee2f
 /-- Execute the row at the running frame's point: its accesses, then its
