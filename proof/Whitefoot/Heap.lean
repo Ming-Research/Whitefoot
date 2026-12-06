@@ -15,9 +15,10 @@ namespace Kernel
 -- spec STOR-8 0dd1214b9e80bc3a
 /-- Resource exhaustion: the trusted base decides, for a strand and the
 number of steps it has taken, that its next step meets exhaustion of the
-heap, a stack or another resource. The strand then takes no further step and
-is in the stop `exhausted` [EXEC-8]; no value is handed back, so no place
-comes to hold a value whose owner has vanished. -/
+heap, a stack or another resource. Exhaustion ends the program, so the
+execution stops there: no strand takes a further step, and each that has not
+completed is in the stop `exhausted` [EXEC-8]; no value is handed back, so no
+place comes to hold a value whose owner has vanished. -/
 abbrev Exhaust := StrandId → Nat → Bool
 
 /-- The trusted base that never exhausts. -/

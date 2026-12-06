@@ -23,10 +23,16 @@ inductive EvKind where
   | start (child : StrandId)
   /-- A join of a strand that has completed. -/
   | join (child : StrandId)
-  /-- An atomic statement takes effect on an object, a shared effect. -/
+  /-- An atomic statement on an object begins, reading its handle; from here
+  it counts as one handle of the object [EXEC-2]. -/
   | atomicBegin (o : ObjId)
-  /-- An atomic statement completes on an object, a shared effect. -/
+  /-- An atomic statement takes effect on an object: its point, a shared
+  effect [SHARE-3]. -/
+  | atomicEffect (o : ObjId)
+  /-- An atomic statement on an object completes. -/
   | atomicEnd (o : ObjId)
+  /-- A close of a handle of an object, a shared effect [SHARE-3]. -/
+  | close (o : ObjId)
   /-- A handle of an object ends. -/
   | handleEnd (o : ObjId)
   /-- An object's life ends; `received` when a close receives its state. -/
@@ -49,12 +55,13 @@ structure Event where
 
 namespace Event
 
-/-- Whether the event is a shared effect [SHARE-3]. -/
+/-- Whether the event is a shared effect [SHARE-3]: an atomic statement's
+point, a close, or a read or a claim of a one-word cell. -/
 def shared (e : Event) : Bool :=
   match e.kind with
   | .access a => a.shared
-  | .atomicBegin _ => true
-  | .atomicEnd _ => true
+  | .atomicEffect _ => true
+  | .close _ => true
   | _ => false
 
 /-- Whether the event is a host execution event. -/
@@ -72,7 +79,14 @@ trace: the order of one strand's steps; a start before every step of the
 strand it starts; every step of a strand before the join that waits for it;
 the one total order of shared effects; and each end of a handle of an object
 before the object's end of life. Every one of them runs forward in the trace,
-whose order is the order the steps executed in. -/
+whose order is the order the steps executed in.
+
+An atomic statement is one shared effect, at the step where it takes effect,
+and its reads and writes of its object's state take effect at that point
+[SHARE-3]. The machine makes them in the steps between that point and the
+statement's completion, while no other statement holds the object, so in the
+order of shared effects the completion of a statement comes before the next
+statement on the same object takes effect. -/
 def direct (t : Array Event) (i j : Nat) : Bool :=
   match t[i]?, t[j]? with
   | some a, some b =>
@@ -86,6 +100,7 @@ def direct (t : Array Event) (i j : Nat) : Bool :=
          | _ => false) ||
         (a.shared && b.shared) ||
         (match a.kind, b.kind with
+         | .atomicEnd o, .atomicEffect o' => o == o'
          | .handleEnd o, .endOfLife o' _ => o == o'
          | _, _ => false))
   | _, _ => false
