@@ -349,4 +349,107 @@ def completedAt (o : Outcome Pt) (s : StrandId) : Bool :=
 #guard (strandEvents (traceOf (run endCutsShort endFirst)) [0]).isPrefixOf
   (strandEvents (traceOf (run endCutsShort hostCallFirst)) [0])
 
+/-- The root context gives context `[0]` a further handle of an object and
+joins it; `[0]` returns with the handle still in its binding, so no close or
+release ends it and the object's end of life could never execute. -/
+def contextKeepsHandle : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
+    fun a => .finish (.release [v a "a"] (0, 4)),
+    fun _ => .finish (.join (0, 5)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+#guard stuckAt (run contextKeepsHandle) [0]
+
+/-- The same context returns the handle as its result, which no one
+receives. -/
+def contextReturnsHandle : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
+    fun a => .finish (.release [v a "a"] (0, 4)),
+    fun _ => .finish (.join (0, 5)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .consume (v a "h") fun h => .finish (.ret (some h)) ]
+]⟩
+
+#guard stuckAt (run contextReturnsHandle) [0]
+
+/-- A call returns a handle to a caller that gives the call no destination. -/
+def callDropsHandle : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+    fun a => .consume (v a "a") fun h => .finish (.call (1, 0) [("h", h)] none (0, 2)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .consume (v a "h") fun h => .finish (.ret (some h)) ]
+]⟩
+
+#guard stuckAt (run callDropsHandle) []
+
+/-- The strands that end a handle of object `obj` in a run, in the trace's
+order. -/
+def handleEnders (o : Outcome Pt) (obj : ObjId) : List StrandId :=
+  (traceOf o).toList.filterMap fun e =>
+    match e.kind with
+    | .handleEnd x => if x == obj then some e.strand else none
+    | _ => none
+
+/-- The root context holds two handles of one object in one value, and
+context `[0]` a third. The release of the root's value ends both of its
+handles in one step, so they take two places in the object's order of handle
+ends, one after the other. -/
+def twoHandlesInOne : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 7) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "c") (0, 3))),
+    fun a => .consume (v a "b") fun b => .consume (v a "c") fun c =>
+      match b, c with
+      | .owned hb, .owned hc =>
+        .write (v a "x") (.owned (Owned.agg false 0 (.full hb (.full hc .nil)))) (.finish (.goto (0, 4)))
+      | _, _ => .outside "not a handle",
+    fun a => .consume (v a "a") fun h => .finish (.start (1, 0) [("h", h)] (0, 5)),
+    fun a => .finish (.release [v a "x"] (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .finish (.release [v a "h"] (1, 1)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Handle-end orders of the root context's first object. -/
+def endOrder (order : List StrandId) : Env :=
+  { inputs := { handleEndOrder := fun o => if o == firstObject then order else [] } }
+
+#guard handleEnders (run twoHandlesInOne (endOrder [[0], [], []])) firstObject == [[0], [], []]
+#guard exitOf (run twoHandlesInOne (endOrder [[0], [], []])) == some 0
+#guard handleEnders (run twoHandlesInOne (endOrder [[], [], [0]])) firstObject == [[], [], [0]]
+#guard exitOf (run twoHandlesInOne (endOrder [[], [], [0]])) == some 0
+-- Under an order that puts `[0]`'s end between the root's two, no execution
+-- takes the root's release: it would take the second place, which names `[0]`.
+#guard (handleEnders (run twoHandlesInOne (endOrder [[], [0], []])) firstObject).isPrefixOf [[], [0], []]
+#guard exitOf (run twoHandlesInOne (endOrder [[], [0], []])) == none
+
+/-- A row that claims a word and then reads it makes two shared effects, and
+each takes its own place in the order of shared effects; context `[0]`'s
+claim comes after both. -/
+def twoSharedInOneRow : Script := ⟨[
+  [ fun a => .finish (.create .word (u8 0) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .read ⟨.word o, []⟩ fun _ => .finish (.goto (0, 4))),
+    fun _ => .finish (.join (0, 5)),
+    fun a => .read (v a "a") (handleOf fun o => .read ⟨.word o, []⟩ fun x =>
+      match x with
+      | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+      | _ => .outside "not a u8") ],
+  [ fun a => .read (v a "h") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
+    fun a => .finish (.release [v a "h"] (1, 2)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard exitOf (run twoSharedInOneRow { inputs := { sharedOrder := [[], [], [0]] } }) == some 1
+
 end Probe
