@@ -33,57 +33,77 @@ and run results.
 
 ## Downstream programs: comparison and criterion, fixed before any timed run
 
-**Comparison.** The measurements declared in `wf-agents.toml` and run by
-`measure.yml` on the engine-only NUC. Each has three sides, each building the
-gate-profile compiler of its own commit:
+**Comparison.** The measurement `firn-check-time` (`measure/firn-check-time`),
+declared in `wf-agents.toml` and run by `measure.yml` on the engine-only NUC.
+It has three sides, and each builds the gate-profile compiler of its own
+commit:
 
 - `base`: the commit the change began from, the branch's merge base with main;
 - `twin`: a second checkout of `base`, whose ratio to `base` is the run's noise;
 - `candidate`: the branch head.
 
 The engine runs a measurement in slices of rounds until each piece is told
-apart from `base` or found within its resolution. A side whose compiler stops
-on an internal error, such as a validator stop, fails the measurement in its
-prepare phase, and no ratio is read from it.
+apart from `base` or found within its resolution, 0.02 on `wall`, or until
+the measurement's hour is used. Each program is its own request, so each has
+the whole hour.
 
-**Workloads.** Each check is uncached, so every analysis runs fresh.
+**Workloads.** Each check runs pinned to one core, and every analysis in it
+is made afresh.
 
-- apps/firn, by `firn-check-time` (`measure/firn-check-time`): one check
-  `--check --graph apps/firn/modules.wfg --entry firn` of the candidate's
-  source, pinned to one core, whose whole output must be `firn: accepted`.
-  Its piece `check` is the cost this record judges, at the declared
-  resolution of 0.02 on `wall`.
-- Halo-wf, by `compiler-compare` (`measure/compiler-compare`): its prepare
-  phase builds Halo-wf `555dac4f918ae1234ca0e6e3b17e175123933683` with
-  `--entry bench --full-lto` by each side's compiler. That build is
-  uncached, so the candidate's validator runs on every function the `bench`
-  entry reaches. The pieces time the produced code, which this change does
-  not alter. They are no part of the criterion, so the request sets their
-  resolution to 0.25 and `sizes=1000`, which bounds the run's length.
-- Snowghost-wf: no declared measurement reaches it, and none of the 12
-  latest first-parent commits of its `main` is accepted by today's compiler
-  (below). How to go on is the owner's question
-  `snowghost-has-no-accepted-commit`.
+- `check`: the candidate's apps/firn,
+  `--check --graph apps/firn/modules.wfg --entry firn`, with no cache.
+- `halo`: Halo-wf `555dac4f918ae1234ca0e6e3b17e175123933683`, the commit the
+  pilot below found and `compiler-compare` pins, checked by
+  `--graph tests/halo-e2e/modules.wfg --check-modules` with a new empty cache
+  directory.
+- `snowghost`: Snowghost-wf `7b48e44e64ef2a35a86693e5b1c3e2edeb420ef9`, the
+  tip of its `main` on 2026-12-06, checked by
+  `--graph renderer/modules.wfg --check-modules` with a new empty cache
+  directory. It changes only four CI files from `042308c55fe6…`, whose source
+  the base compiler rejected in the pilot below.
 
-The produced code's time is `compute-regression`'s, which the project asks of
-every change to `compiler` before its merge. It is no part of this record's
-criterion.
+The empty cache makes each analysis once: an entry reuses the receipts its
+modules' verdicts recorded moments before, as a cold build of the downstream
+does. With no cache each entry analyzes its modules' bodies again, which
+about doubled the checks of Snowghost's two largest entries
+([compile-speed](../compile-speed/DESIGN.md), "Baseline").
 
-**Criterion.** This is the one place it is stated. Let `r(v)` be the ratio of
-side `v` to `base` that the engine reports for `firn-check-time`'s piece
-`check`, metric `wall`.
+**Verdicts.** Every check of a program, on every side and in every round,
+must give the exit status and standard output that the base's compiler gave
+in its trial check in the prepare phase. For Firn that output must also be
+`firn: accepted`. A check that gives anything else fails the measurement,
+and no ratio is read from it. A validator stop is an internal error, so a
+measurement that completes is also the validator's pass on every function
+the candidate's checks analyze.
+
+**Change after the owner's answer, before any timed run.** The criterion of
+`e91c525f2` required each downstream program at a commit the base compiler
+accepts. Snowghost-wf has none among the 12 latest commits of its `main`
+(pilot below). The owner chose option 1 of `snowghost-has-no-accepted-commit`:
+check Snowghost-wf's newest commit, and require that the candidate give the
+base compiler's verdict, the same OP-5 rejection, in place of acceptance.
+This record and `measure/firn-check-time` changed together in one commit,
+before any timed run. A rejected module may leave the entries that depend on
+it with less to analyze, so the Snowghost check may do less work than an
+accepted check would.
+
+**Criterion.** This is the one place it is stated. For each piece `check`,
+`halo` and `snowghost`, let `r(v)` be the ratio of side `v` to `base` that
+the engine reports, metric `wall`.
 
 1. If the engine leaves the piece unsettled, or `|r(twin) − 1| > 0.02`, the
-   run is inconclusive and is repeated. It does not count as a pass.
+   run is inconclusive and is repeated. It does not count as a pass. If a
+   program's check cannot be timed within the measurement's hour, the owner
+   gets its time.
 2. Otherwise, if `r(candidate) > 1.02`, the cost goes to the owner, with two
    more pieces of evidence: the same measurement on a `bare` commit, the
    candidate with the validator call removed, which splits building the form
    from validating it; and a profile of the candidate's check.
-3. Otherwise Firn passes.
+3. Otherwise the program passes.
 
-The prepare phases decide the validation question for apps/firn and Halo-wf:
-the candidate's compiler accepting Firn and building Halo-wf is the
-validator's pass on the functions those checks analyze.
+The time of the produced code is measured by `compute-regression`, which the
+project asks of every change to `compiler` before its merge. It is not part
+of this record's criterion.
 
 ## Results
 

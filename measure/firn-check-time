@@ -1,56 +1,174 @@
 # research-boundary: manual-only
-# The measurement `firn-check-time`: Firn's total checking time by two compilers
-# on the same Firn source (research/investigations/check-time/DESIGN.md, section
-# "Firn total checking comparison"). Each side builds the compiler of its own
-# commit and checks the candidate's `apps/firn` with it: `whitefootc --check
-# --graph apps/firn/modules.wfg --entry firn`, whose whole output must be
-# `firn: accepted`. The twin's commit is the base's, so its compiler is the
-# base's and its ratio to the base is this run's noise. No native or LLVM product
-# and no verdict cache is built.
+# The measurement `firn-check-time`: the total checking time of whole programs by
+# two compilers on the same source (research/investigations/check-time/DESIGN.md,
+# section "Firn total checking comparison"). Each side builds the compiler of its
+# own commit and checks each program the request names with it. The twin's commit
+# is the base's, so its compiler is the base's and its ratio to the base is this
+# run's noise. No native or LLVM product is built.
 #
-# The one piece is `check`. A run is one such process pinned to $MEASURE_CORE;
-# its metric `wall` is the seconds from just before the compiler starts until its
-# wait returns. A side whose compiler does not accept the candidate's Firn source
-# (a change of the language the base predates) fails the measurement, and says so,
-# in the prepare phase.
+# The programs, each its own piece:
+#   check      the candidate's Firn: `whitefootc --check --graph
+#              apps/firn/modules.wfg --entry firn` in the candidate's root, with no
+#              cache, whose whole output must be `firn: accepted`. A side whose
+#              compiler does not accept it (a change of the language the base
+#              predates) fails the measurement, and says so, in the prepare phase.
+#   halo       Halo-wf at the commit the request names: `whitefootc --graph
+#              tests/halo-e2e/modules.wfg --check-modules --cache DIR` in its root.
+#   snowghost  Snowghost-wf at the commit the request names: the same check of
+#              `renderer/modules.wfg`.
+# DIR is a new empty directory for each check, so every analysis of the check is
+# made afresh, and made once: an entry reuses the receipts its modules' verdicts
+# recorded moments before, as a cold build of the downstream does, where with no
+# cache each entry would analyze its modules' bodies again.
 #
-# The request says nothing: `arguments` is not read.
+# A program of another repository may be one today's compilers reject, so its
+# verdict is not fixed here. The base side's prepare phase keeps its check's exit
+# status and whole standard output; every other check of the program, on every
+# side and in every round, must give exactly those, and one that does not (another
+# verdict, or an internal error such as a stop of the IR validator) fails the
+# measurement and shows where the outputs part. The harness (ci/measure.py)
+# prepares the base first, and keeps each side's scratch directory beside the
+# others', where the other sides read the base's verdict.
+#
+# What the request may say (`arguments`), apart by spaces: `firn`, `halo=COMMIT`
+# and `snowghost=COMMIT`, with a full 40-digit commit id of that repository. The
+# measurement checks the programs the request names, and Firn alone where it names
+# none.
+#
+# A run is one check pinned to $MEASURE_CORE; its metric `wall` is the seconds from
+# just before the compiler starts until its wait returns.
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
-graph=apps/firn/modules.wfg
-
-if [ -n "${MEASURE_ARGUMENTS:-}" ]; then
-  echo "firn-check-time: the request may say nothing, not ${MEASURE_ARGUMENTS}" >&2
-  exit 1
+firn=
+halo=
+snowghost=
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    firn) firn=yes ;;
+    halo=* | snowghost=*)
+      commit=${word#*=}
+      if [ "${#commit}" != 40 ] || [ -n "${commit//[0-9a-f]/}" ]; then
+        echo "firn-check-time: $word does not name a full 40-digit commit id" >&2
+        exit 1
+      fi
+      case "$word" in
+        halo=*) halo=$commit ;;
+        *) snowghost=$commit ;;
+      esac
+      ;;
+    *)
+      echo "firn-check-time: the request may say firn, halo=COMMIT or snowghost=COMMIT only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+if [ -z "$firn$halo$snowghost" ]; then
+  firn=yes
 fi
 
-# check_once COMPILER ROWS: one pinned check of the candidate's Firn source; the
-# wall seconds go to ROWS (`/dev/null` for a trial), and a run whose output is not
-# `firn: accepted` is refused with the compiler's first lines.
+# source_root PIECE: the root the piece's check runs in, a clone of the program's
+# repository at the request's commit, kept beside the builds for later slices.
+source_root() {
+  local commit url root
+  case "$1" in
+    check)
+      printf '%s\n' "$MEASURE_CANDIDATE"
+      return 0
+      ;;
+    halo) commit=$halo url=https://github.com/Ming-Research/Halo-wf.git ;;
+    snowghost) commit=$snowghost url=https://github.com/Ming-Research/Snowghost-wf.git ;;
+    *)
+      echo "firn-check-time: no piece $1" >&2
+      return 1
+      ;;
+  esac
+  root=$(measure_cache_root)/$1-$commit
+  if [ ! -f "$root/.done" ]; then
+    rm -rf "$root"
+    git clone --quiet "$url" "$root" >&2 || {
+      echo "firn-check-time: could not clone $url" >&2
+      return 1
+    }
+    git -C "$root" checkout --quiet "$commit" >&2 || {
+      echo "firn-check-time: the clone of $url has no commit $commit; name a commit of its main line" >&2
+      return 1
+    }
+    : > "$root/.done"
+  fi
+  printf '%s\n' "$root"
+}
+
+# check_once COMPILER PIECE ROOT EXPECT KEEP ROWS: one pinned check of PIECE in
+# ROOT. Its exit status and standard output must be those the file EXPECT holds,
+# where EXPECT is not empty, and are written to KEEP, where KEEP is not empty; the
+# wall seconds go to ROWS (`/dev/null` for a trial).
 check_once() {
-  python3 -B - "$1" "$MEASURE_CANDIDATE" "$MEASURE_CORE" "$graph" "$2" << 'PY'
+  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" << 'PY'
+import difflib
 import os
+import shutil
 import subprocess
 import sys
 import time
 
-compiler, root, core, graph, rows = sys.argv[1:6]
+compiler, core, piece, root, scratch, expect, keep, rows = sys.argv[1:9]
+GRAPHS = {"halo": "tests/halo-e2e/modules.wfg", "snowghost": "renderer/modules.wfg"}
+# Three sides check once each in the prepare phase and once in each round, within
+# the hour the measurement may take: a longer check could not be timed.
+LIMIT = 1200
+
+
+def refuse(why, stderr=b""):
+    first = stderr.decode("utf-8", "replace").strip().splitlines()[:8]
+    print(f"firn-check-time: {why}" + ("\nthe first lines of its standard error:\n" + "\n".join(first) if first else ""),
+          file=sys.stderr)
+    sys.exit(1)
+
+
 # No instrumentation of the gate's own and no wrapper reaches the compiler.
 env = {key: value for key, value in os.environ.items()
        if not key.startswith(("WHITEFOOT_", "CARGO_PROFILE_"))
        and key not in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER",
                        "CARGO_TARGET_DIR", "CCC_OVERRIDE_OPTIONS"}}
 env["LC_ALL"] = "C"
-command = ["taskset", "-c", core, compiler, "--check", "--graph", graph, "--entry", "firn"]
-started = time.monotonic_ns()
-done = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, timeout=600)
-seconds = (time.monotonic_ns() - started) / 1e9
-if done.returncode != 0 or done.stdout.strip() != "firn: accepted":
-    first = (done.stdout + done.stderr).strip().splitlines()[:8]
-    print(f"firn-check-time: the compiler {compiler} does not accept the candidate's Firn source "
-          f"(exit {done.returncode}); the first lines of its output:\n" + "\n".join(first), file=sys.stderr)
-    sys.exit(1)
+cache = None
+if piece == "check":
+    command = [compiler, "--check", "--graph", "apps/firn/modules.wfg", "--entry", "firn"]
+else:
+    cache = os.path.join(scratch, f"cache-{piece}")
+    shutil.rmtree(cache, ignore_errors=True)
+    os.makedirs(cache)
+    command = [compiler, "--graph", GRAPHS[piece], "--check-modules", "--cache", cache]
+try:
+    started = time.monotonic_ns()
+    done = subprocess.run(["taskset", "-c", core, *command], cwd=root, env=env, capture_output=True, timeout=LIMIT)
+    seconds = (time.monotonic_ns() - started) / 1e9
+except subprocess.TimeoutExpired:
+    refuse(f"the check of {piece} by {compiler} took more than {LIMIT} s")
+finally:
+    if cache is not None:
+        shutil.rmtree(cache, ignore_errors=True)
+stdout = done.stdout.decode("utf-8", "replace")
+if piece == "check" and (done.returncode != 0 or stdout.strip() != "firn: accepted"):
+    first = (stdout + done.stderr.decode("utf-8", "replace")).strip().splitlines()[:8]
+    refuse(f"the compiler {compiler} does not accept the candidate's Firn source (exit {done.returncode}); the first "
+           "lines of its output:\n" + "\n".join(first))
+verdict = f"exit {done.returncode}\n{stdout}"
+if expect:
+    try:
+        with open(expect, encoding="utf-8") as kept:
+            expected = kept.read()
+    except FileNotFoundError:
+        refuse(f"no verdict of {piece} at {expect}: the base side's prepare phase keeps it there")
+    if verdict != expected:
+        parted = difflib.unified_diff(expected.splitlines(), verdict.splitlines(), "the base's verdict", "this check",
+                                      lineterm="", n=1)
+        refuse(f"the check of {piece} by {compiler} does not give the verdict the base's compiler gave; where they "
+               "part:\n" + "\n".join(list(parted)[:30]), done.stderr)
+if keep:
+    with open(keep, "w", encoding="utf-8") as out:
+        out.write(verdict)
 if rows != "/dev/null":
     with open(rows, "w") as out:
         out.write(f"wall,{seconds!r}\n")
@@ -59,7 +177,11 @@ PY
 
 case "$MEASURE_PHASE" in
   pieces)
-    echo check > "$MEASURE_ROWS"
+    {
+      if [ -n "$firn" ]; then echo check; fi
+      if [ -n "$halo" ]; then echo halo; fi
+      if [ -n "$snowghost" ]; then echo snowghost; fi
+    } > "$MEASURE_ROWS"
     ;;
 
   prepare)
@@ -70,9 +192,18 @@ case "$MEASURE_PHASE" in
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     # The time phase takes the compiler from here and builds nothing.
     echo "$tree" > "$MEASURE_SCRATCH/compiler-tree"
-    # The side's compiler is its own; one trial check shows at once that it accepts
-    # the candidate's source, and warms the files it reads.
-    check_once "$tree/compiler/target/gate/whitefootc" /dev/null
+    for piece in $MEASURE_PIECES; do
+      root=$(source_root "$piece")
+      echo "$root" > "$MEASURE_SCRATCH/source-$piece"
+      expect=
+      if [ "$MEASURE_SIDE" != base ]; then
+        expect=$(dirname "$MEASURE_SCRATCH")/base/verdict-$piece
+      fi
+      # The side's compiler is its own; one trial check shows at once that it gives
+      # the base's verdict, and warms the files it reads.
+      check_once "$tree/compiler/target/gate/whitefootc" "$piece" "$root" "$expect" \
+        "$MEASURE_SCRATCH/verdict-$piece" /dev/null
+    done
     ;;
 
   time)
@@ -83,7 +214,13 @@ case "$MEASURE_PHASE" in
       echo "firn-check-time: the compiler the prepare phase used is gone (${tree:-no record of it}); the side must be prepared again" >&2
       exit 1
     fi
-    check_once "$tree/compiler/target/gate/whitefootc" "$MEASURE_ROWS"
+    root=$(cat "$MEASURE_SCRATCH/source-$MEASURE_PIECE" 2> /dev/null || true)
+    if [ ! -d "$root" ]; then
+      echo "firn-check-time: the source the prepare phase checked for $MEASURE_PIECE is gone (${root:-no record of it}); the side must be prepared again" >&2
+      exit 1
+    fi
+    check_once "$tree/compiler/target/gate/whitefootc" "$MEASURE_PIECE" "$root" \
+      "$MEASURE_SCRATCH/verdict-$MEASURE_PIECE" "" "$MEASURE_ROWS"
     ;;
 
   *)
