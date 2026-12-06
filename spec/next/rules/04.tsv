@@ -17,7 +17,7 @@ GRAM-7	all	keep	GRAM-7	S2
 GIVE-1	1-4	keep	GIVE-1	S2	
 GIVE-1	5-6	merge	GIVE-2	S2	agreement of the deliveries' mode and type
 GIVE-1	7-13	keep	GIVE-1	S2	the last-statement recursion reads the construct table's Control cells
-GRAM-8	all	keep	GRAM-8	S2	named operands; it receives GRAM-10 and GRAM-11; its text states the binder-freshness condition (old GRAM-10, TYPE-6's inventory rank 2) with its stage, inventory, its location, the declaration, and its payload
+GRAM-8	all	keep	GRAM-8	S2	named operands; it receives GRAM-10 and GRAM-11; a binder's freshness (old GRAM-10, TYPE-6's inventory rank 2) is TYPE-6's inventory condition, as this rule's text says
 GRAM-9	all	keep	GRAM-9	S2	it receives DIAG-1's forbidden-start attribution
 GRAM-10	1-2	merge	GRAM-8	S2	named arm binders
 GRAM-10	3-3	merge	OWN-13	S4	the release of covered fields on arm entry, which OWN-13 states
@@ -25,7 +25,7 @@ GRAM-10	4-6	merge	GRAM-8	S2	named arm binders
 GRAM-10	7-7	merge	REL-1	S7	the route production, which REL-1's fence writes with one or more field binders
 GRAM-10	8-10	merge	REL-5	S7	the route's admission and its rejection at a misspelled field, REL-5 condition 3
 GRAM-11	all	merge	GRAM-8	S2	named call arguments
-GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence; its text states the lookup condition of an IDENT header (TYPE-6's role table) with its stage, resolution, its location, the use, and its payload
+GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence; the lookup of an IDENT header (TYPE-6's role table) is TYPE-6's lookup condition, as this rule's text says
 GRAM-12	12-13	merge	GRAM-14	S2	the integer arm set
 GRAM-12	14-17	keep	GRAM-12	S2	
 -	-	new	GRAM-13	S2	the construct table
