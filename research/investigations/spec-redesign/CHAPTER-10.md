@@ -66,8 +66,9 @@ specification:
 
 FN-8, FN-9, TYPE-11, INV-1, RANGE-1, CALL-4 and OP-5 each have several
 destinations now, so every case that cites one of them needs a ledger entry
-whose `rules` names the ids it exercises (`spec/next/README.md`); the check
-counted 1404 such cases on this change, against 302 on main before it.
+whose `rules` names the ids it exercises (`spec/next/README.md`). The
+spec-next check (`.github/check-spec-next.py`) prints how many cases cite such
+an id.
 
 OP-5 is among them because today it types a contract predicate as a
 branch condition is typed. In chapter 10 a contract's predicate is a relation,
