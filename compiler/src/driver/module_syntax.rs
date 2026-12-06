@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::entry_records::remember_meanings;
 use super::{
     Acceptance, BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
     CompilationStage, CompilerLimits, MODULE_VERDICTS, ModuleCheck, content_digest, decode_outcome,
@@ -99,6 +100,8 @@ fn rejection(
 /// Completes the program's segment, complete-derivation and canonical gates
 /// in that order. Successful derivations are consumed by the module verdicts;
 /// an exact cached acceptance stands in for its already admitted records.
+/// With a cache, each admitted module's records leave their text without
+/// `doc` strings in it before the verdicts consume the derivation.
 pub(super) fn prepare(
     graph: &ModuleGraph,
     inputs: &[SourceInput<'_>],
@@ -156,10 +159,18 @@ pub(super) fn prepare(
     // revalidation can inspect the meaning of any module's records.
     let mut rejected = BTreeMap::new();
     let mut canonical = Vec::with_capacity(parsed.len());
-    for parsed in parsed {
+    for (parsed, check) in parsed.into_iter().zip(checks) {
         match parsed {
             Some((bundle, parsed)) => match finish_syntax(&bundle, parsed, limits) {
-                Ok(complete) => canonical.push(Some(complete)),
+                Ok(complete) => {
+                    // The derivation this module's check consumes also gives
+                    // each of its records' text without `doc` strings, which
+                    // a build of an entry compares an edited record by.
+                    if let Some(cache) = cache {
+                        remember_meanings(cache, check.target, &complete);
+                    }
+                    canonical.push(Some(complete));
+                }
                 Err(failure) => {
                     collect(failure, &bundle, inputs, &mut rejected)?;
                     canonical.push(None);

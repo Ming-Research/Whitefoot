@@ -32,6 +32,24 @@ fn write_program(root: &Path, code: u8) {
     .expect("write the source");
 }
 
+/// [`write_program`] with an `atomic` statement in `main`, so the emitted module
+/// carries a lock-ledger comment that names the program's source file.
+fn write_locking_program(root: &Path, code: u8) {
+    write_program(root, code);
+    std::fs::write(
+        root.join("module.wfm"),
+        "public fn main() -> status: std::process::ExitStatus pure waits doc \"Runs the entry.\";\n\npublic fn helper() -> status: std::process::ExitStatus pure doc \"Another function.\";\n",
+    )
+    .expect("write the interface");
+    std::fs::write(
+        root.join("main.wf"),
+        format!(
+            "fn main() -> status: std::process::ExitStatus pure waits {{\n  let total = shared_new::<u64>(value: 0_u64);\n  atomic count = &total {{\n    set count^ = count^ +wrap 1_u64;\n  }}\n  return std::process::exit_status(code: {code}_u8);\n}}\n\nfn helper() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 77_u8);\n}}\n"
+        ),
+    )
+    .expect("write the source");
+}
+
 /// Runs a build of the program's first entry; the result is the process
 /// output so a caller may expect a failure.
 fn run_build(
@@ -60,9 +78,21 @@ fn run_build(
 
 /// A successful build's report line and executable bytes.
 fn build(root: &Path, cache: &Path, executable: &Path, extra: &[&str]) -> (Vec<u8>, String) {
+    let (bytes, report, _) = build_with_stdout(root, cache, executable, extra);
+    (bytes, report)
+}
+
+/// [`build`] and the build's whole standard output, where the ledger options
+/// print.
+fn build_with_stdout(
+    root: &Path,
+    cache: &Path,
+    executable: &Path,
+    extra: &[&str],
+) -> (Vec<u8>, String, String) {
     let built = run_build(root, cache, executable, extra);
     assert!(built.status.success(), "{built:?}");
-    let stdout = String::from_utf8_lossy(&built.stdout);
+    let stdout = String::from_utf8_lossy(&built.stdout).into_owned();
     let report = stdout
         .lines()
         .find(|line| line.starts_with("{\"build\":"))
@@ -71,7 +101,16 @@ fn build(root: &Path, cache: &Path, executable: &Path, extra: &[&str]) -> (Vec<u
     (
         std::fs::read(executable).expect("read the executable"),
         report,
+        stdout,
     )
+}
+
+/// The `--lock-ledger` lines of a build's standard output.
+fn lock_lines(stdout: &str) -> Vec<&str> {
+    stdout
+        .lines()
+        .filter(|line| line.starts_with("LOCK "))
+        .collect()
 }
 
 fn exit_code(executable: &Path) -> Option<i32> {
@@ -180,15 +219,21 @@ fn fragment_builds_keep_one_object_per_fragment_across_edits() {
 
 /// A failed build, a damaged record and a program read from another directory
 /// each leave the slot usable: no build reads a wrong record, and the next
-/// build of the original sources gives the cold build's executable.
+/// build of the original sources gives the cold build's executable. The
+/// program carries a lock-ledger comment, which names its source file, so the
+/// program read from another directory also shows that the comment is no part
+/// of what the compiler's object is keyed by.
 #[test]
 fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
     let root = scratch("survives");
     let program = root.join("program");
     let cache = root.join("cache");
     let executable = root.join("out");
-    write_program(&program, 3);
-    let (cold, _) = build(&program, &cache, &executable, &[]);
+    write_locking_program(&program, 3);
+    let (cold, _, cold_stdout) =
+        build_with_stdout(&program, &cache, &executable, &["--lock-ledger"]);
+    let cold_lock = lock_lines(&cold_stdout);
+    assert!(!cold_lock.is_empty(), "the program has a lock ledger: {cold_stdout}");
     assert_eq!(exit_code(&executable), Some(3));
 
     // A source the compiler rejects publishes nothing and replaces nothing.
@@ -199,7 +244,7 @@ fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
     .expect("write the rejected source");
     let rejected = run_build(&program, &cache, &executable, &[]);
     assert!(!rejected.status.success(), "{rejected:?}");
-    write_program(&program, 3);
+    write_locking_program(&program, 3);
     let (_, report) = build(&program, &cache, &executable, &[]);
     assert!(report.contains("\"module_reused\":true"), "{report}");
     assert!(report.contains("\"objects_compiled\":0,"), "{report}");
@@ -233,12 +278,53 @@ fn a_slot_survives_a_failed_build_a_damaged_record_and_a_moved_program() {
 
     // The same program read from another directory is the same program.
     let moved = root.join("elsewhere").join("moved");
-    write_program(&moved, 3);
-    let (_, report) = build(&moved, &cache, &executable, &[]);
+    write_locking_program(&moved, 3);
+    let (_, report, moved_stdout) =
+        build_with_stdout(&moved, &cache, &executable, &["--lock-ledger"]);
     assert_eq!(exit_code(&executable), Some(3));
     assert!(report.contains("\"module_reused\":true"), "{report}");
+    // The ledger names the moved file, and the object is still the cached one.
+    let moved_lock = lock_lines(&moved_stdout);
+    assert_eq!(moved_lock.len(), cold_lock.len(), "{moved_stdout}");
+    assert!(
+        moved_lock.iter().all(|line| line.contains("elsewhere")),
+        "{moved_stdout}"
+    );
+    assert!(
+        cold_lock.iter().all(|line| !line.contains("elsewhere")),
+        "{cold_stdout}"
+    );
+    assert!(report.contains("\"objects_compiled\":0,"), "{report}");
     assert_eq!(records(&cache, "entry-modules").len(), 1);
     assert_eq!(records(&cache, "program-objects").len(), 1);
+    // `--emit-llvm` writes the complete module, ledger comments included,
+    // from the same cache.
+    let module = root.join("moved.ll");
+    let emitted = output_within(
+        Command::new(crate::compiler_under_test())
+            .arg("--graph")
+            .arg(moved.join("modules.wfg"))
+            .arg("--entry")
+            .arg("first")
+            .arg("--cache")
+            .arg(&cache)
+            .arg("--emit-llvm")
+            .arg("-o")
+            .arg(&module),
+        Duration::from_secs(600),
+    )
+    .expect("emit the module");
+    assert!(emitted.status.success(), "{emitted:?}");
+    let text = std::fs::read_to_string(&module).expect("read the emitted module");
+    let comments: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("; lock: "))
+        .collect();
+    assert_eq!(comments.len(), moved_lock.len(), "{text}");
+    assert!(
+        comments.iter().all(|line| line.contains("elsewhere")),
+        "{comments:?}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

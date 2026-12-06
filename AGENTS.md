@@ -78,8 +78,8 @@ Whitefoot's extra merge preconditions:
    checks, maintained compiler/runtime/program tests, specification and
    guidance checks, conformance structure and coverage, and the full native
    conformance adapter. Formatting and Rust API documentation are authoring
-   commands, performance comparison has its own workflow, and research is
-   never a gate dependency. `make check-groups` lists the groups and
+   commands, performance comparison is the measurements of `measure.yml`, and
+   research is never a gate dependency. `make check-groups` lists the groups and
    [Checks](#checks) says where each runs.
 2. Each specification change is recorded in `spec/log.md`.
 3. When the merge changes the concurrent map's runtime or its test,
@@ -90,8 +90,8 @@ Whitefoot's extra merge preconditions:
    and a run whose change touches none passes saying so. The sanitizers
    report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
-   `sanitizers-run-in-their-own-workflow`). Both run whole on `main` every
-   night, and a red nightly run is a red `main`. The owner decided this on
+   `sanitizers-run-in-their-own-workflow`). Both run whole on each push to
+   `main`. The owner decided this on
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
@@ -134,6 +134,12 @@ read.
   `make design-ready` requires the new entry. A spec/compiler discrepancy is
   a technical defect; implementation convenience never selects language
   behavior.
+- `spec/next/` drafts the redesigned specification beside the active one and
+  has no authority until the one merge that makes it active
+  ([its README](spec/next/README.md)). A change to it needs no `spec/log.md`
+  entry; that merge's entry records every rule's change. `tests/conformance/next/`
+  holds the draft's verdict ledger and new cases, and a change to it states
+  its selection ground, as conformance evidence does.
 - State each normative fact once; use rule-ID cross-references elsewhere.
   Rule IDs have one definition and bracketed references resolve. Express
   conditions as total positive rules or table data, without exception clauses.
@@ -225,7 +231,8 @@ program execution.
 - `make static`, run by the static group of `gate.yml`, which adds the
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
-  archives, the README and its translation changed together, prose
+  archives, the draft specification's form, its rule map and its verdict
+  ledger, the README and its translation changed together, prose
   integrity, guidance references, Rust sources under `compiler/src/` over
   4,000 lines listed in `.github/oversized-sources.txt`, the safety claims
   page against the specification and the conformance manifest, and the
@@ -261,15 +268,18 @@ program execution.
   second gate, I/O or sanitizer run for it. A red is fixed
   with a temporary workflow again, and the full check is started again once
   the review has seen the fix; a push after a green needs its own run.
-  `compute-regression.yml` runs when the pull request is marked ready and
-  skips no earlier hand-started run.
+  When the change differs from its merge base in `compiler`,
+  `spec/kernel-spec.md`, `tests/programs/compute`, `tests/performance`,
+  `measure/` or `.github/measure-build-cache.sh`, name the measurement
+  `compute-regression` to `run_tests` before the merge and state its result in
+  the pull request.
 - `make design-ready` runs in `design-readiness.yml`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance
   cases, the cases also with `--par`, under AddressSanitizer with
   UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
   each on the same revisions as the gate where the change touches a path its
-  jobs read (`.github/change-scope.sh`), and whole on `main` every night,
+  jobs read (`.github/change-scope.sh`), and whole on each push to `main`,
   `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
@@ -277,12 +287,17 @@ program execution.
   the conformance cases or that workflow, drafts included, and on such a push
   to `main` (the Lean model's sentence coverage, its proofs and its run over
   the conformance cases in its fragment, on the PR's head),
-  `compute-regression.yml` on ready PRs that touch measured inputs (paired
-  WF-to-WF timing; a draft shows it skipped; each push to `main` there only
-  builds and caches that commit's compiler for later PRs' merge-base
-  baselines), and `io-bench.yml`, `compute-bench.yml` and
-  `firn-check-time.yml` (Firn's check on the 14900K runner) on request, which
-  are experiments and never a gate.
+  the measurements `[ci.measure.<name>]` of `wf-agents.toml`
+  (`compiler-compare`, `compare-firn`, `compute-placement`,
+  `compute-regression`, `firn-check-time`, `hash-map-bench` and
+  `interpreter-compare`: paired WF-to-WF timing, run by `measure.yml` on the
+  engine-only NUC when an agent or the owner names one, never on a push or a
+  pull request; each is the file `measure/<name>`, and a compiler it builds is
+  kept by `.github/measure-build-cache.sh`), and `io-bench.yml`,
+  `compute-bench.yml` and `par-default-accept.yml` on request, which are
+  experiments and never a gate. The runs of the last three on the 14900K
+  (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
+  whole machine and start only with the owner's nod.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups when named; it keeps each work's build on the 14900K, and
@@ -290,25 +305,6 @@ program execution.
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
   its results as JUnit XML (`.github/junit.py`); each file's header says how.
-- The measurements an agent names to `run_tests` (`measure`) are declared in
-  `wf-agents.toml` as `[ci.measure.<name>]`, and each runs by hand on main's
-  file on the 14900K with the compiler of the commit measured and that of the
-  commit the work began from. `firn-build` (`measure.yml`) times a Whitefoot
-  program's cold build and check, rebuilds and each build's front end, split,
-  clang and link, in pairs of the commit, its base and a twin of the base (the
-  run's own noise), under the machine's gate: no other job there starts
-  while it times, a work's `run_tests` included. `firn-bytes`
-  (`measure-bytes.yml`) writes bytes, with no timing and no gate: how many
-  bytes of the LLVM text and the linked program differ between two builds,
-  what a build writes, and the cache's size after ten builds. The programs are
-  Firn's `firn-test` (the default) and Halo's end-to-end program at the
-  commits `.github/measure/programs.pin` names, and `apps/firn`, which is
-  enough only to check that the output is unchanged. Its `arguments` pick the
-  program, the scenarios and the pairs, always a multiple of 3
-  (`.github/measure-firn.py`); the harness is `.github/measure.py`, a copy of
-  wf-agents' that this repository keeps. The commit measured carries the
-  measurement's own files, so a branch older than them merges `main` first
-  ([measurements](design/decisions/development/measurements.md)).
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
@@ -324,9 +320,8 @@ program execution.
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. A focused result neither the existing workflows
-nor the measurements above give, such as one test filter or a compiler probe
-over a set of cases, comes
+contributor's workstation. A focused result the existing workflows do not
+give, such as one test filter or a compiler probe over a set of cases, comes
 from a temporary workflow on the work branch: a file named `tmp-<name>.yml`
 that a push triggers, removed before the full check, which fails while one
 exists; such a step runs its command under `perl .github/run-check.pl`, for
@@ -347,8 +342,8 @@ their median, rounded up to 5 s, with a 10 s floor.
 Models with fewer runs have no column unless the owner adds one; unknown models
 use the stage's largest Linux budget, with a note. macOS overruns are
 report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels; the merge-base compiler build uses it, since its cache
-misses after a runner image change); Windows rows keep their rule.
+(comma-separated labels, for a stage whose time a change of the runner's image
+moves); Windows rows keep their rule.
 The final CI verdict fails on Linux and Windows overruns and on a missing row
 for any host. On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop

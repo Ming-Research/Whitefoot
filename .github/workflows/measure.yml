@@ -1,37 +1,45 @@
+# Taken from the wf-agents engine's repository (commit
+# b9974d50bbe7b68e0d589bd19a60e4fc9dd87a26, `.github/workflows/measure.yml`), this
+# note added: the engine's convention for a project's measurements, which names
+# no project. Its paths, `measure/<name>` for a measurement's script and
+# `ci/measure.py` for the harness, and its inputs are the engine's, so a change
+# follows the engine's file and is made there first. Whitefoot's measurements are
+# declared in wf-agents.toml (`[ci.measure.<name>]`) and written under `measure/`.
 name: measure
 
-# The seconds the compiler takes, measured on the 14900K under the machine's gate: what an agent's `run_tests` waits
-# for when it names a measurement of wf-agents.toml's `[ci.measure.<name>]` that times (`firn-build`). The declaration
-# gives the measurement's name (`measure`), and the agent may give a text (`arguments`), which the measurement reads
-# and refuses as it must. The harness `.github/measure.py`, a copy of wf-agents' that this repository keeps, times the
-# measurement in three checkouts within one run: the code the work's change began from (`base`), a second checkout of
-# the same commit (`twin`, the control: its time over the base's is this run's own noise) and the code measured
-# (`candidate`, the commit the engine gives). A measurement is the file `.github/measure/<name>` of the candidate, run
-# with bash in the root of each checkout, so that the same script times each side. The harness is taken from main's
-# commit of this file, so that a work does not change how its own change is measured; the measurement's scripts are
-# the candidate's, so a branch that predates them merges main first.
+# The project's measure workflow, which every measurement `[ci.measure.<name>]` of wf-agents.toml names: what an
+# agent's `run_tests` waits for when it names a measurement. The declaration gives it the measurement's name
+# (`measure`), and the agent may give it a text (`arguments`), which the measurement reads and refuses as it must. It
+# times the measurement in three checkouts within one run: the code the work's change began from (`base`, the
+# reference), a second checkout of the same commit (`twin`, the control: its ratio to the base is this run's own noise)
+# and the code measured (`candidate`, the commit the engine gives). A measurement is the file `measure/<name>` of the
+# candidate, run with bash in the root of each checkout, so that the same script times each side. `ci/measure.py` does
+# the timing, taken from main's commit of this file, so that a work does not change how its own change is measured: it
+# says what a measurement is given and what it may write, and what it refuses.
+#
+# The engine runs a measurement in slices, each a run of this workflow, until each piece is told apart or found within
+# its resolution, or the time the declaration gives the slices together is used. A run is one slice: it runs the rounds
+# `first` to `first + rounds - 1` of the pieces `pieces` names, or of every piece where it names none. Nothing is kept
+# from one slice to the next: each builds its sides again.
 #
 # It runs in two steps. The prepare step runs the measurement once in each checkout, untimed, for what it must have
-# before it times, which is the compiler of the checkout and the program's source, while the machine's other jobs go
-# on. The step that times takes the machine's gate first (`$HOME/.wf-agents-runner/measure-gate.sh`): no job starts on
-# the machine, and the jobs running there end, before the first timing, and the gate is let go when the step ends, so
-# every other work's `run_tests` waits for it. The measurement's `arguments` give the number of pairs, a multiple of
-# 3 so that each side runs once in each place of the rotation (`.github/measure-firn.py`), and the scenarios the
-# step times.
+# before it times, such as a build from nothing. In each round the step that times runs each piece once in each
+# checkout, in an order that rotates by the round's number, so that no side always runs first. It runs on a machine the
+# installation names engine-only, one with no job but the engine's: the engine sent no new run to the machine from the
+# moment it was asked for this slice, and dispatched this slice once the runs it had sent there had ended, so the
+# machine is the slice's alone and no gate is taken. The engine runs one slice at a time on the machine, so measurements
+# do not wait for each other within a slice, and one that waits takes its turn between two slices of another.
 #
-# It uploads what it measured as `measurement.csv` in the artifact `measurement`, which the engine reads and gives as
-# it is: the columns `measure,side,pair,piece,seconds`, the medians and the differences from the base's first, then
-# the rows of every run. The untimed measurement of bytes is `measure-bytes.yml`: seconds and bytes are not one
-# column's unit. A run that a measurement or the harness refuses fails, saying why, and uploads nothing.
+# It uploads what it measured as `measurement.csv` in the artifact `measurement`, which the engine reads by the
+# measurement's declaration (crates/carry/src/host/github/metrics.rs): the columns `side,round,piece,took` and then each
+# metric the measurement wrote, a row for each round, piece and side. `took` is each run's seconds by the clock. A run
+# that a measurement or the harness refuses fails, saying why, and uploads nothing.
 #
-# The tools the machine holds are the machine's: a job sets up nothing. The compiler runs the clang at /usr/bin/clang
-# and links with ld.lld, so the job checks, as `fast.yml` does, that this clang is the LLVM major
-# `.github/llvm-major` pins.
-#
-# It runs only by hand, which only someone who may write to the repository can ask for, and always on main's file,
-# never on a work's own copy. The run's name holds the value only the request that asked for it knows (`call`), by
-# which the engine finds it.
-run-name: measure ${{ inputs.call }}
+# It runs only by hand, which only someone who may write to the repository can ask for, and always on the main branch's
+# file, never on a work's own copy, as the fast workflow does. The run's name holds the value only the request that
+# asked for it knows (`call`), by which the engine finds it, and the machine the engine picked (`runner`), by which it
+# knows after it started again which machine the run is on.
+run-name: measure ${{ inputs.call }} on ${{ inputs.runner }}
 
 on:
   workflow_dispatch:
@@ -45,6 +53,9 @@ on:
       call:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
+      runner:
+        description: The machine the engine picked for the run, the label of the runner its job runs on, which the run's name holds
+        required: true
       measure:
         description: The measurement to time, by its name, which its declaration gives
         required: true
@@ -52,29 +63,45 @@ on:
         description: What the request asks of the measurement, which the measurement reads; empty for nothing
         required: false
         default: ''
+      first:
+        description: The number of the slice's first round, from 1
+        required: true
+      rounds:
+        description: How many rounds the slice runs
+        required: true
+      pieces:
+        description: The pieces the slice measures, apart by spaces; empty for every piece
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
-# No concurrency group: each run is a request an agent waits for, which another request must not cancel; the engine
-# runs one at a time on the machine.
+# No concurrency group: each run is a slice of a request an agent waits for, which another request must not cancel; the
+# engine runs one at a time on the machine.
 
 jobs:
   measure:
-    runs-on: [self-hosted, 14900k]
-    # Equal to the longest `too_long` of the measurements in wf-agents.toml that run here; the wait for the gate
-    # counts in it.
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
+    # Equal to the longest `too_long` of the measurements in wf-agents.toml, the time all the slices of one may take
+    # together, which no one slice passes.
     timeout-minutes: 60
     env:
-      # Where the scratch directories are made: in memory, so that the caches and programs a measurement writes there
-      # cost the disk nothing and are gone after the run.
+      # The processor a measurement holds what it times to: one of the first performance core's two threads, which the
+      # machine's interrupts do not favour as they do processor 0.
+      MEASURE_CORE: '2'
+      # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
+      # costs the disk nothing and is gone after the run.
       SCRATCH_ROOT: /dev/shm
       COMMIT: ${{ inputs.commit }}
       BASE: ${{ inputs.base }}
       MEASURE: ${{ inputs.measure }}
       ARGUMENTS: ${{ inputs.arguments }}
+      FIRST: ${{ inputs.first }}
+      ROUNDS: ${{ inputs.rounds }}
+      PIECES: ${{ inputs.pieces }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.commit }}
           path: candidate
@@ -82,49 +109,14 @@ jobs:
           fetch-depth: 0
           # No later step pushes, so the token is not left in the checkout, which the runner keeps.
           persist-credentials: false
-      # Only the harness and its test, at the commit of this file.
-      - uses: actions/checkout@v4
+      # Only the harness, at the commit of this file.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: harness
-          sparse-checkout: |
-            .github/measure.py
-            .github/measure_test.py
+          sparse-checkout: ci/measure.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Check the machine's tools
-        working-directory: candidate
-        run: |
-          set -euo pipefail
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.cargo/bin:$PATH"
-          missing=
-          for tool in /usr/bin/clang ld.lld cargo rustc python3 git bwrap; do
-            command -v "$tool" >/dev/null || missing="$missing $tool"
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::The machine lacks:$missing"
-            exit 1
-          fi
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          /usr/bin/clang --version
-          ld.lld --version
-          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
-            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
-            exit 1
-          fi
-          (cd compiler && rustc --version && cargo --version)
-      # What the request asks is refused before anything is built; the tools' own tests run here, on the harness of this
-      # file and on the measurement's scripts of the commit, so a source the measurement's edits no longer fit stops
-      # the run with the reason.
-      - name: Test the tools and read the request
-        run: |
-          set -euo pipefail -f
-          python3 -B -I harness/.github/measure_test.py
-          python3 -B -I candidate/.github/measure-firn.py --self-test
-          pairs=$(python3 -I candidate/.github/measure-firn.py arguments "$MEASURE" "$ARGUMENTS")
-          echo "PAIRS=$pairs" >> "$GITHUB_ENV"
-          printf 'base %s\ncandidate %s\narguments %s\npairs %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$ARGUMENTS" "$pairs" "$(uname -srm)" "$(nproc)"
-      # The two checkouts of the base, and the scratch directory each measurement keeps its files under. A scratch
+      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. A scratch
       # directory an earlier run left, when it was stopped before it could remove it, is removed: the engine runs one
       # measurement at a time on the machine, so none is in use.
       - name: Make the checkouts of the base and the scratch directory
@@ -134,32 +126,28 @@ jobs:
           git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
           git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
           git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
-          for left in "$SCRATCH_ROOT"/whitefoot-measure-*; do
+          for left in "$SCRATCH_ROOT"/wf-agents-measure-*; do
             [ -e "$left" ] || continue
             echo "Removing $left, which an earlier run left."
             rm -rf "$left"
           done
-          scratch="$SCRATCH_ROOT/whitefoot-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch="$SCRATCH_ROOT/wf-agents-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -p "$scratch"
           echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
-      - name: Prepare the measurements
+          printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
+      - name: Prepare the measurement
         run: |
           set -euo pipefail -f
-          python3 -I harness/.github/measure.py prepare $MEASURE --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
-            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS"
-      - name: Time the measurements
+          python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
+      - name: Time the measurement
         run: |
           set -euo pipefail -f
-          gate="$HOME/.wf-agents-runner/measure-gate.sh"
-          [ -f "$gate" ] || { echo "::error::the machine has no measurement gate, which wf-agents' docs/installing.md says how to install, under 'The gate on a machine that measurements run on'"; exit 1; }
-          # The gate is held to the end of this step.
-          source "$gate"
-          wait_for_a_quiet_machine
           mkdir -p "$RUNNER_TEMP/measurement"
           rm -f "$RUNNER_TEMP/measurement/measurement.csv"
-          python3 -I harness/.github/measure.py time $MEASURE --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
-            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pairs "$PAIRS" \
-            --out "$RUNNER_TEMP/measurement/measurement.csv"
+          python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+            --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
+            --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
       - name: Take the checkouts of the base and the scratch directory away
         if: ${{ always() }}
         working-directory: candidate
@@ -169,7 +157,7 @@ jobs:
           git worktree prune
           if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
       # What it measured, for the engine to read; nothing where the step that times failed.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: measurement

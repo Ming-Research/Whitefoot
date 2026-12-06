@@ -1,0 +1,13 @@
+old	part	disposition	new	item	note
+FN-1	all	keep	FN-1	S6	
+FN-7	all	keep	FN-7	S6	
+FN-10	all	keep	FN-10	S6	
+WAIT-1	all	keep	WAIT-1	S6	
+EFF-1	all	keep	EFF-1	S6	
+EFF-2	all	keep	EFF-2	S6	one of the three redundancy rules that chapter 11 judges by the one derivation
+EFF-3	all	keep	EFF-3	S6	
+EFF-5	all	keep	EFF-5	S6	
+ERR-1	all	keep	ERR-1	S6	
+ERR-2	all	keep	ERR-2	S6	
+ERR-3	all	keep	ERR-3	S6	
+-	-	new	HOST-2	S6	host execution events: a call starts, the host produces, a context resumes, a context ends the execution, the host terminates it; HOST-1's ordering fact stays in chapter 12

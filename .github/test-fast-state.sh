@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Exercise .github/fast-state.sh without cargo: a work's first run copies
-# main's directory, a later run moves its sources to the new commit and
+# Exercise .github/fast-state.sh without cargo: a work's first run clones
+# main's directory (and stops, saying why, where the file system cannot clone,
+# without leaving a directory behind), a later run moves its sources to the new commit and
 # keeps the files that did not change, two runs of one work take turns, a
 # work's number is digits, and `clean` removes only what no run used for a day
 # and no run holds. The builds and runs happen in the box, at one path, with
@@ -10,7 +11,9 @@
 # the jobs keep in the runner's checkout. A stand-in for bwrap, first on the
 # path, records how it was called and runs the command where the box would
 # put it; where the real bwrap can make a box on this machine, the test runs
-# one real box as well. The script runs on the 14900K, a Linux machine, with
+# one real box as well. A stand-in for cp records how it was called and fails a
+# clone as CLONE_SAYS tells it, since the directory the test runs in may not
+# be on a file system that clones. The script runs on the 14900K, a Linux machine, with
 # util-linux's flock; elsewhere, as on macOS, there is nothing to check.
 # The test never sleeps for a set time: it waits on the locks themselves,
 # with `flock -n` for a lock given back and /proc/locks for a run blocked on
@@ -59,6 +62,37 @@ exec "$@"
 STANDIN
 chmod +x "$work/bin/bwrap"
 export PATH="$work/bin:$PATH" WORK_LOG=$work/bwrap.log
+
+# The stand-in for cp. It records its arguments in $CP_LOG. Asked for a clone
+# (--reflink=always) while CLONE_SAYS is set, it leaves a part of the copy at
+# the destination and fails with those words, as cp does where the file system
+# cannot clone; otherwise it copies with the real
+# cp, which clones where it can and copies where it cannot, since the
+# directory the test runs in may not be on a file system that clones.
+REAL_CP=$(command -v cp)
+export REAL_CP
+cat > "$work/bin/cp" <<'STANDIN'
+#!/usr/bin/env bash
+echo "$*" >> "$CP_LOG"
+args=()
+clone=
+for arg in "$@"; do
+    case $arg in
+    --reflink=always) clone=1; args+=(--reflink=auto) ;;
+    *) args+=("$arg") ;;
+    esac
+done
+if [ -n "$clone" ] && [ -n "${CLONE_SAYS:-}" ]; then
+    mkdir -p "${!#}"
+    echo partial > "${!#}/partial"
+    echo "$CLONE_SAYS" >&2
+    exit 1
+fi
+exec "$REAL_CP" "${args[@]}"
+STANDIN
+chmod +x "$work/bin/cp"
+export CP_LOG=$work/cp.log
+: > "$CP_LOG"
 
 # Runs fast-state.sh as the job $1. Each job has its own runner directory and
 # environment file, as each job on a runner has.
@@ -135,6 +169,13 @@ job first take 205 "$work/checkout" > /dev/null
 test "$(cat "$root/205/target/built")" = built
 test "$(git -C "$root/205/src" rev-parse HEAD)" = "$first"
 grep -qx "FAST_STATE=$root/205" "$work/jobs/first/env"
+# The seed is a clone of main's directory, never a copy that falls back
+# silently.
+grep -qF -e "--reflink=always $root/main $root/205.new" "$CP_LOG"
+if grep -qF -e "--reflink=auto" "$CP_LOG"; then
+    echo "the seed was copied with a fallback to a plain copy" >&2
+    exit 1
+fi
 # Cargo's target is the one the box shows, at the box's path.
 grep -qx "CARGO_TARGET_DIR=$root/box/target" "$work/jobs/first/env"
 test -d "$root/box"
@@ -143,6 +184,18 @@ if flock -n "$root/205.lock" true; then
     exit 1
 fi
 release first 205
+
+# Where the file system cannot clone, the run stops and says why, and leaves no
+# directory behind, not even a part of main's, and gives the lock back.
+status=0
+said=$(export CLONE_SAYS="cp: failed to clone: Operation not supported"; job clonefail take 207 "$work/checkout" 2>&1) \
+    || status=$?
+test "$status" -ne 0
+grep -q "could not be cloned" <<< "$said"
+grep -q "cp: failed to clone: Operation not supported" <<< "$said"
+test ! -e "$root/207"
+test ! -e "$root/207.new"
+release clonefail 207
 
 # The next commit: only the changed file is written again, and what the last
 # run left in the sources is gone.

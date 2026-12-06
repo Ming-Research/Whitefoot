@@ -141,7 +141,7 @@ _check-runtime:
 # stages left the workflow naming targets that no longer exist.
 static:
 	@$(REVIEW_BASE_SH); \
-	for stage in repository-invariants test-fast-state test-change-scope spec-archives readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
+	for stage in repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation spec-prose-integrity guidance source-size design-lint safety-claims; do \
 		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" || exit 1; \
 	done
 
@@ -180,6 +180,9 @@ design-ready:
 repository-invariants:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
+	@$(PY) .github/check-measure-declaration.py --self-test
+	@$(PY) .github/check-measure-declaration.py
+	@bash .github/test-measure-build-cache.sh
 	@sh .github/test-run-check.sh
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
@@ -248,6 +251,14 @@ spec-archives:
 	@sh .github/check-spec-archives.sh --self-test
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-spec-archives.sh "$$base"
+
+# The redesigned specification is drafted in spec/next/ with its rule map, and
+# its verdict ledger is in tests/conformance/next/; spec/next/README.md defines
+# their formats. This holds their form against the active specification and
+# the manifest. The first command is the checker's own tests.
+spec-next:
+	@$(PY) .github/check-spec-next.py --self-test
+	@$(PY) .github/check-spec-next.py
 
 # README.zh-CN.md translates README.md, so a merge that changes one of them
 # changes both (AGENTS.md). Like spec-archives, the script compares with the
@@ -389,4 +400,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-ready conformance compiler performance-instrument conformance-run install-hooks

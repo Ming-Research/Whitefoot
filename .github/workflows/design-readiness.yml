@@ -17,7 +17,7 @@
 # the engine reads. Every other run skips that job.
 name: design-readiness
 
-run-name: ${{ inputs.call && format('design-readiness {0}', inputs.call) || '' }}
+run-name: ${{ inputs.call && format('design-readiness {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   pull_request:
@@ -34,6 +34,11 @@ on:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
         required: false
         default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        required: false
+        default: 'github'
 
 # Each main commit gets its own group, as in gate.yml: a shared main group
 # would cancel the run of every merge but the last of a quick succession, and

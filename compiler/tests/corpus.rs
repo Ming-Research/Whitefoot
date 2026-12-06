@@ -5,6 +5,7 @@ mod checker_work;
 mod doc_examples;
 #[cfg(windows)]
 mod native_windows;
+mod receipt_coverage;
 mod support;
 
 /// The compiler under test: the test-only `WHITEFOOT_TEST_COMPILER` names a

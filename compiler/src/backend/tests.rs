@@ -345,6 +345,31 @@ fn compile(source: &[u8]) -> String {
     compile_sources(&[("test.wf", source)])
 }
 
+/// What `LlvmModule::host_text` promises: the complete text without its
+/// developer-ledger lines (`; lock:`, `; dispatch:`) and with every other line
+/// as it is. Returns how many ledger lines the complete text has, so that a
+/// caller can show its source reaches the ledger at all.
+fn assert_host_text_omits_only_ledger_lines(module: &crate::LlvmModule) -> usize {
+    let is_ledger = |line: &str| {
+        line.starts_with(crate::LOCK_LEDGER_PREFIX)
+            || line.starts_with(crate::DISPATCH_LEDGER_PREFIX)
+    };
+    let complete = module.as_str();
+    let expected: String = complete
+        .split_inclusive('\n')
+        .filter(|line| !is_ledger(line))
+        .collect();
+    let host = module.host_text();
+    assert!(
+        host == expected,
+        "the host text is the complete text without its ledger lines"
+    );
+    complete
+        .split_inclusive('\n')
+        .filter(|line| is_ledger(line))
+        .count()
+}
+
 // `emit_reborrow_extension` retired with the `reborrows` module above: it was
 // the test-only entry for the [OWN-6, OWN-14] reborrow-extension checker, and
 // v0.60 has no loan extension for a second checker entry to name. The ordinary
