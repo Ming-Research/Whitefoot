@@ -594,6 +594,43 @@ fn retarget() -> result: u64 pure {
   return a.x +wrap b.x;
 }
 
+fn chosen(flag: bool) -> result: u64 pure {
+  let a = Inner(x: 1_u64);
+  let b = Inner(x: 2_u64);
+  let c = Inner(x: 3_u64);
+  let r = &a;
+  if flag {
+    set r = &b;
+  }
+  set r^.x = 5_u64;
+  set r = &c;
+  set r^.x = 6_u64;
+  let s = a.x +wrap b.x;
+  return s +wrap c.x;
+}
+
+fn steady() -> result: u64 pure {
+  let a = Inner(x: 1_u64);
+  let b = Inner(x: 2_u64);
+  let r = &a;
+  set r = &b;
+  for (i in 0_u64..2_u64) {
+    set r^.x = i;
+  }
+  return a.x +wrap b.x;
+}
+
+fn moving() -> result: u64 pure {
+  let a = Inner(x: 1_u64);
+  let b = Inner(x: 2_u64);
+  let r = &a;
+  for (i in 0_u64..2_u64) {
+    set r^.x = i;
+    set r = &b;
+  }
+  return a.x +wrap b.x;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -648,5 +685,48 @@ fn a_write_through_a_rebound_reference_reaches_only_its_current_path() {
             })
             .collect::<Vec<_>>();
         assert_eq!(writes, vec![vec![b]]);
+    });
+}
+
+/// The roots each write through reference variable `binding` gives a new
+/// content, sorted, in write order.
+fn writes_through(form: &IrFunction, binding: BindingId) -> Vec<Vec<IrRootId>> {
+    let holder = root(form, IrRootKey::Holder(binding));
+    analysis_instructions(form)
+        .filter_map(|instruction| match instruction {
+            IrAnalysisInstruction::Write {
+                place, new_contents, ..
+            } if form.analysis.places[place.index()].base == holder => {
+                let mut roots = new_contents.iter().map(|write| write.root).collect::<Vec<_>>();
+                roots.sort_by_key(|root| root.0);
+                Some(roots)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// [REF-1] a reference variable names, after a join, any path an arm left it
+/// holding; inside a loop that never gives it another path, the path it held
+/// on entry; and inside one that does, any path it is ever given.
+#[test]
+fn a_write_through_a_reference_reaches_the_paths_it_may_hold_there() {
+    with_forms_of(PATHS, |forms, _| {
+        let (function, form) = named(forms, "chosen");
+        let [a, b, c] = [0, 1, 2].map(|position| root(form, storage(let_binding(function, position))));
+        let r = let_binding(function, 3);
+        let mut joined = vec![a, b];
+        joined.sort_by_key(|root| root.0);
+        assert_eq!(writes_through(form, r), vec![joined, vec![c]]);
+
+        let (function, form) = named(forms, "steady");
+        let b = root(form, storage(let_binding(function, 1)));
+        assert_eq!(writes_through(form, let_binding(function, 2)), vec![vec![b]]);
+
+        let (function, form) = named(forms, "moving");
+        let [a, b] = [0, 1].map(|position| root(form, storage(let_binding(function, position))));
+        let mut both = vec![a, b];
+        both.sort_by_key(|root| root.0);
+        assert_eq!(writes_through(form, let_binding(function, 2)), vec![both]);
     });
 }

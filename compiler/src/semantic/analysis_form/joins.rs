@@ -3,11 +3,11 @@
 //! definition.
 
 use super::super::SemanticCompilerFailure;
-use super::super::model::CheckedType;
+use super::super::model::{CheckedStatement, CheckedType};
 use super::{Builder, Edge, State};
 use crate::ir::{
-    IrBlockId, IrFunction, IrInstruction, IrParameterOf, IrParameterRole, IrRootId, IrTerminator,
-    IrValueId,
+    IrBlockId, IrFunction, IrInstruction, IrParameterOf, IrParameterRole, IrRootId, IrRootKey,
+    IrTerminator, IrValueId,
 };
 
 impl Builder<'_> {
@@ -79,6 +79,18 @@ impl Builder<'_> {
                 of: *of,
             });
         }
+        // [REF-1] a path joined from several edges names what any of them
+        // names.
+        for (index, of) in parameters.iter().enumerate() {
+            let incoming = edges.iter().map(|edge| match of {
+                IrParameterOf::Content(root) => edge.state.get(root.index()).copied().flatten(),
+                IrParameterOf::Delivered => edge.delivered,
+            });
+            if let Some(roots) = self.united_targets(incoming) {
+                let value = self.blocks[block.index()].parameters[index].0;
+                self.targets.insert(value, roots);
+            }
+        }
         for edge in edges {
             let arguments = parameters
                 .iter()
@@ -103,8 +115,12 @@ impl Builder<'_> {
 
     /// A loop header carrying every root in scope, entered from the current
     /// block. The final pass removes the parameters of roots no backedge
-    /// changes.
-    pub(super) fn loop_header(&mut self) -> Result<(IrBlockId, Vec<IrRootId>), SemanticCompilerFailure> {
+    /// changes. A reference variable `body` never gives another path keeps
+    /// naming what it named on entry.
+    pub(super) fn loop_header(
+        &mut self,
+        body: &[CheckedStatement],
+    ) -> Result<(IrBlockId, Vec<IrRootId>), SemanticCompilerFailure> {
         let header = self.new_block()?;
         let mut carried = Vec::new();
         let mut arguments = Vec::new();
@@ -122,6 +138,11 @@ impl Builder<'_> {
                 region: self.region,
                 of: IrParameterOf::Content(root),
             });
+            if let IrRootKey::Holder(binding) = self.tables.roots[root.index()].key
+                && !super::roots::may_rebind(body, binding)
+            {
+                self.pass_targets(content, value);
+            }
             carried.push(root);
             arguments.push(content);
             state[root.index()] = Some(value);

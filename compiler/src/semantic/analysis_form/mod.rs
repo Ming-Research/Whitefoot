@@ -102,6 +102,10 @@ struct LoopFrame {
     /// The roots the header carries, in its parameter order.
     carried: Vec<IrRootId>,
     breaks: Vec<Edge>,
+    /// A counted loop's `continue` edges, which meet its body's fallthrough
+    /// at the binder's update [FN-1]; `None` for an ordinary loop, whose
+    /// `continue` returns to the header.
+    continues: Option<Vec<Edge>>,
 }
 
 struct Builder<'a> {
@@ -127,6 +131,11 @@ struct Builder<'a> {
     postconditions: Vec<u32>,
     /// Where in the entry block records with no body site are placed.
     entry_records: usize,
+    /// The roots a path value may name, where this function's own flow
+    /// shows them: a borrow's place, passed on by reads and rebinds of a
+    /// reference variable and united at joins [REF-1]. A path with none here
+    /// names any of its variable's origins.
+    targets: HashMap<IrValueId, Vec<IrRootId>>,
 }
 
 impl<'a> Builder<'a> {
@@ -155,6 +164,7 @@ impl<'a> Builder<'a> {
             sites,
             postconditions,
             entry_records: 0,
+            targets: HashMap::new(),
         }
     }
 

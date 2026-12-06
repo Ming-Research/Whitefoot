@@ -49,17 +49,28 @@ impl Builder<'_> {
                 consume_root,
                 ..
             } => {
-                let parts = if self.is_holder(*binding) {
+                let holder = self.is_holder(*binding);
+                let parts = if holder {
                     self.holder_parts(*binding)?
                 } else {
                     self.binding_parts(*binding, None)?
                 };
-                self.owe_at_carrier(expression)?;
-                if *consume_root {
-                    self.take(parts, ty, node, Vec::new(), Vec::new())
+                // A reference variable's value is the path it holds here.
+                let path = if holder {
+                    self.state.get(parts.base.index()).copied().flatten()
                 } else {
-                    self.read(parts, ty, node)
+                    None
+                };
+                self.owe_at_carrier(expression)?;
+                let result = if *consume_root {
+                    self.take(parts, ty, node, Vec::new(), Vec::new())?
+                } else {
+                    self.read(parts, ty, node)?
+                };
+                if let Some(path) = path {
+                    self.pass_targets(path, result);
                 }
+                Ok(result)
             }
             CheckedExpression::UserCall { .. } => self.call(expression, node),
             CheckedExpression::IntegerOperation {
@@ -496,8 +507,10 @@ impl Builder<'_> {
         mode: CheckedMode,
         writable: Option<bool>,
     ) -> Built<IrValueId> {
+        let named = parts.possible.clone();
         let place = self.place(parts)?;
         let result = self.value(ty)?;
+        self.targets.insert(result, named);
         self.emit(
             node,
             IrAnalysisInstruction::Borrow {

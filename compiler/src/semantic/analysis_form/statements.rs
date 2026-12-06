@@ -306,8 +306,20 @@ impl Builder<'_> {
                 self.offer(node_path)?;
                 self.release(drops, node)?;
                 let frame = self.loop_frame(*target)?;
-                let (header, carried) = (self.loops[frame].header, self.loops[frame].carried.clone());
-                self.backedge(header, &carried)?;
+                // [FN-1] its next-iteration edge: a counted loop's update,
+                // or an ordinary loop's header.
+                if self.loops[frame].continues.is_some() {
+                    if let Some(edge) = self.edge(None) {
+                        self.loops[frame]
+                            .continues
+                            .as_mut()
+                            .ok_or(self.failure)?
+                            .push(edge);
+                    }
+                } else {
+                    let (header, carried) = (self.loops[frame].header, self.loops[frame].carried.clone());
+                    self.backedge(header, &carried)?;
+                }
                 self.leave(outer)
             }
             CheckedStatement::Atomic {
@@ -350,6 +362,7 @@ impl Builder<'_> {
             self.introduce(root, node);
         }
         let new_content = self.content_value(root)?;
+        self.pass_targets(value, new_content);
         self.emit(
             node,
             IrAnalysisInstruction::Rebind {
@@ -647,13 +660,14 @@ impl Builder<'_> {
         let outer = self.enter(IrRegionKind::Loop(id), Some(node_path))?;
         let node = self.node(node_path)?;
         self.offer(node_path)?;
-        let (header, carried) = self.loop_header()?;
+        let (header, carried) = self.loop_header(body)?;
         self.loop_invariants(id, invariants)?;
         self.loops.push(LoopFrame {
             id,
             header,
             carried: carried.clone(),
             breaks: Vec::new(),
+            continues: None,
         });
         self.statements(body)?;
         if self.current.is_some() {
@@ -684,7 +698,7 @@ impl Builder<'_> {
         self.offer(node_path)?;
         let counter = self.binder_type(binder)?;
         self.bind(binder, lower, node)?;
-        let (header, carried) = self.loop_header()?;
+        let (header, carried) = self.loop_header(body)?;
         self.loop_invariants(id, invariants)?;
         let binder_place = self.binding_parts(binder, None)?;
         let current = self.read(binder_place.clone(), counter, node)?;
@@ -719,10 +733,21 @@ impl Builder<'_> {
             header,
             carried: carried.clone(),
             breaks: Vec::new(),
+            continues: Some(Vec::new()),
         });
         self.statements(body)?;
+        // [FN-1] the body's fallthrough, after its cleanup, and each
+        // `continue` to this loop, after its own, meet at the binder's
+        // update, which alone returns to the header.
+        let mut updates = Vec::new();
         if self.current.is_some() {
             self.release(backedge_drops, node)?;
+            updates.extend(self.edge(None));
+        }
+        let frame = self.loops.pop().ok_or(self.failure)?;
+        updates.extend(frame.continues.ok_or(self.failure)?);
+        self.join(updates, None)?;
+        if self.current.is_some() {
             let current = self.read(binder_place.clone(), counter, node)?;
             let one = self.value(counter)?;
             let bits = 1;
@@ -746,7 +771,6 @@ impl Builder<'_> {
             self.write(place, next, node, Commit::default())?;
             self.backedge(header, &carried)?;
         }
-        let frame = self.loops.pop().ok_or(self.failure)?;
         let mut edges = vec![super::Edge {
             from: exit,
             state: at_header,

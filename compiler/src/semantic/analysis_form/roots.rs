@@ -1,7 +1,7 @@
 //! Roots and places: which root a binding names, which roots an access may
 //! reach, and the binding types a root's type comes from.
 
-use super::super::model::{BindingId, CheckedFunction, CheckedStatement, CheckedType};
+use super::super::model::{BindingId, CheckedFunction, CheckedSetTarget, CheckedStatement, CheckedType};
 use super::super::{CheckedPlaceRoot, CheckedResolvedPlace, SemanticCompilerFailure};
 use super::Builder;
 use crate::ir::{IrNodeId, IrPlace, IrPlaceId, IrRoot, IrRootId, IrRootKey, IrStep, IrValueId};
@@ -52,7 +52,7 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
                     binding, ok_type, ..
                 } => record(*binding, *ok_type),
                 CheckedStatement::Set {
-                    target: super::super::model::CheckedSetTarget::Place(place),
+                    target: CheckedSetTarget::Place(place),
                     ..
                 } if place.declares && place.fields.is_empty() => record(place.binding, place.ty),
                 CheckedStatement::Match { arms, .. } => {
@@ -102,6 +102,37 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
         }
     }
     types
+}
+
+/// Whether `statements` may give reference variable `binding` another path:
+/// a `set` of it, or an atomic statement holding it [REF-1, SHARE-2].
+pub(super) fn may_rebind(statements: &[CheckedStatement], binding: BindingId) -> bool {
+    statements.iter().any(|statement| match statement {
+        CheckedStatement::Set {
+            target: CheckedSetTarget::Place(place),
+            ..
+        } => place.binding == binding,
+        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+            arms.iter().any(|arm| may_rebind(&arm.body, binding))
+        }
+        CheckedStatement::Loop { body, .. } | CheckedStatement::CountedRange { body, .. } => {
+            may_rebind(body, binding)
+        }
+        CheckedStatement::Atomic { targets, body, .. } => {
+            targets.iter().any(|target| target.binding == binding) || may_rebind(body, binding)
+        }
+        CheckedStatement::Let { .. }
+        | CheckedStatement::DestructuringLet { .. }
+        | CheckedStatement::PropagateLet { .. }
+        | CheckedStatement::Set { .. }
+        | CheckedStatement::Evaluate { .. }
+        | CheckedStatement::DropExpression { .. }
+        | CheckedStatement::Proof(_)
+        | CheckedStatement::Return { .. }
+        | CheckedStatement::Give { .. }
+        | CheckedStatement::Break { .. }
+        | CheckedStatement::Continue { .. } => false,
+    })
 }
 
 impl Builder<'_> {
@@ -204,9 +235,46 @@ impl Builder<'_> {
         Ok(roots)
     }
 
+    /// The roots reference variable `binding` may name here: those of the
+    /// path it holds now, where this function's flow shows them, and
+    /// otherwise every origin the checker published for it.
+    pub(super) fn current_roots(&mut self, binding: BindingId) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+        let holder = self.root(IrRootKey::Holder(binding))?;
+        let content = self.state.get(holder.index()).copied().flatten();
+        match content.and_then(|content| self.targets.get(&content)) {
+            Some(roots) => Ok(roots.clone()),
+            None => self.holder_roots(binding),
+        }
+    }
+
+    /// The union of the roots each of `values` may name, where every one of
+    /// them is a path whose roots are known.
+    pub(super) fn united_targets(
+        &self,
+        values: impl IntoIterator<Item = Option<IrValueId>>,
+    ) -> Option<Vec<IrRootId>> {
+        let mut roots = Vec::new();
+        for value in values {
+            for root in self.targets.get(&value?)? {
+                if !roots.contains(root) {
+                    roots.push(*root);
+                }
+            }
+        }
+        Some(roots)
+    }
+
+    /// `to` names what `from` names, where that is known.
+    pub(super) fn pass_targets(&mut self, from: IrValueId, to: IrValueId) {
+        if let Some(roots) = self.targets.get(&from).cloned() {
+            self.targets.insert(to, roots);
+        }
+    }
+
     /// The place a binding names: the storage of an owned binding, or the
     /// storage a reference variable's path names, whose possible roots come
-    /// from the exact path at this occurrence where there is one.
+    /// from the exact path at this occurrence where there is one, and
+    /// otherwise from the path the variable holds here.
     pub(super) fn binding_parts(
         &mut self,
         binding: BindingId,
@@ -216,7 +284,7 @@ impl Builder<'_> {
             let base = self.root(IrRootKey::Holder(binding))?;
             let possible = match exact {
                 Some(exact) => self.exact_roots([exact])?,
-                None => self.holder_roots(binding)?,
+                None => self.current_roots(binding)?,
             };
             Ok(Parts {
                 base,
