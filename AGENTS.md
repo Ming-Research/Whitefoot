@@ -302,7 +302,9 @@ program execution.
   build writes and how large the cache is after ten builds; the two downstream
   programs are built at the commits `.github/measure-programs.pin` names, and
   `.github/measure-firn.py` holds both measurements' programs, edits and
-  arguments), and `io-bench.yml`,
+  arguments, which are `program=`, `fragments=`, `scenarios=` and, for
+  `firn-build`, `cpus=1|4`; a request takes at most its `too_long`, 1 hour),
+  and `io-bench.yml`,
   `compute-bench.yml` and `par-default-accept.yml` on request, which are
   experiments and never a gate. The runs of the last three on the 14900K
   (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
@@ -331,9 +333,10 @@ program execution.
 Every build, check, test and measurement runs in CI, never on a
 contributor's workstation. A focused result neither the existing workflows
 nor the measurements above give, such as one test filter or a compiler probe
-over a set of cases, comes from a temporary workflow on the work branch: a file named `tmp-<name>.yml`
-that a push triggers, removed before the full check, which fails while one
-exists; such a step runs its command under `perl .github/run-check.pl`, for
+over a set of cases, comes from a temporary workflow on the work branch: a
+file named `tmp-<name>.yml` that a push triggers, removed before the full
+check, which fails while one exists; such a step runs its command under
+`perl .github/run-check.pl`, for
 example `perl .github/run-check.pl <label> cargo test --manifest-path
 compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
 
