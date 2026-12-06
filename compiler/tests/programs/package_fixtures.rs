@@ -407,6 +407,14 @@ fn the_report_of_a_real_build_names_where_the_answers_came_from() {
         .unwrap_or_else(|| panic!("no toolchain_facts: {line}"))
         .1;
     assert!(!stderr.contains("note:"), "{stderr}");
+    // The release writes the answers this line states into the manifest, so an
+    // answer the line leaves out is never recorded: x86-64 states the register
+    // answer and no other host does.
+    assert_eq!(
+        facts.contains("\"no_callee_saved_registers\":"),
+        cfg!(target_arch = "x86_64"),
+        "{facts}"
+    );
     if std::env::var_os("WHITEFOOT_TEST_COMPILER").is_some() {
         assert!(
             facts.starts_with("{\"source\":\"manifest\",\"reason\":null,\"probes_run\":0,"),
