@@ -2036,11 +2036,13 @@ that measurement.
 `research/experiments/match-dispatch/wasm/gen.py` under the compiler of the
 candidate and of the merge base, takes every `wf_run.arm.*` and cold symbol's
 disassembly, counts pushes and pops of RBP and tail-jump register copies, and
-runs the 2000-iteration CoreMark with its four CRCs. The timing uses
-[`compiler-compare.yml`](../../experiments/compiler-compare/README.md): the
-same interpreter built by the candidate and the merge-base compilers and a
-byte copy of the base as the control, on the 14900K, the interval rule and
-noise floor of its README, and CPU time (user plus system) from its perf group.
+runs the 2000-iteration CoreMark with its four CRCs. The timing is the
+measurement `compiler-compare` of `wf-agents.toml`
+([`measure/compiler-compare`](../../../measure/compiler-compare), described in
+the [README](../../experiments/compiler-compare/README.md)): the same
+interpreter built by the candidate and the base compilers and a twin of the
+base as the control, the seconds of the pieces `coremark` and `fib`, judged by
+the engine's rounds on the NUC.
 
 **Probe cost, measured on 2026-11-26.** The register probe is one more
 `clang -x ir -S -O2` of a small module in every process that reads the
@@ -2083,7 +2085,48 @@ handlers end in a copy into the jump register in both builds, as the
 target-class constraint above predicts. The candidate's 2000-iteration CoreMark
 prints the four recorded CRCs (0xe714, 0x1fd7, 0x8e3a, 0x4983). These are
 instruction counts and a correctness check; they say nothing about speed, which
-only the 14900K run of `compiler-compare.yml` can. The workflow that ran these
-checks, `.github/workflows/tmp-handler-rbp.yml`, was a temporary file of the work
+only a timing measurement can. The workflow that ran these checks,
+`.github/workflows/tmp-handler-rbp.yml`, was a temporary file of the work
 branch; it is not part of the merge, and its last version is the one in commit
 d1b202350.
+
+**Machine-code result after main was merged, 2026-12-06.** 129 files of
+`compiler/` differ between commit 4ca5ef6d1 and commit 53e3529f6, the merge of
+main b41404ac1 (`git diff --stat 4ca5ef6d1 53e3529f6 -- compiler/
+.github/llvm-major`; most of them come from main, among them the lowering, the
+semantic checker, the emitter, the driver and the toolchain, and the branch's own
+later edits are tests and comments), so the result above does not describe that
+head, and the check was run again on commit 382d60d6e, which is that merge plus
+the temporary workflow file and nothing else
+([run 47701047379](https://github.com/Ming-Research/Whitefoot/actions/runs/47701047379),
+job `handler-code`, every step succeeded; the workflow file is the one of
+d1b202350, unchanged). Its base is the merge base with main, which is b41404ac1,
+the main commit merged in 53e3529f6 (the run's manifest is in an artifact that
+needs credentials, so it was not read). Both builds have 362 handlers. The
+candidate has no push or pop of RBP in any (0 of 362) and the base has them in
+101; the handlers hold 10219 instructions in the candidate and 10512 in the base.
+`I32Clz` and `I64Clz` go from 25 instructions with one push and two pops to 22
+with none, `GlobalSet` from 25 with one push and one pop to 23; `I32Sub`,
+`I64Sub`, `I32And` and `I64And` have 22 instructions and no RBP save in both. The
+tail-jump register copy remains in 304 handlers of both builds (329 at
+4ca5ef6d1; both builds moved, so main's changes moved it and this one did not).
+The candidate's `wf_run.enter` has 4 instructions, one push and one pop of RBP;
+the enclosing `wf_run` has 40 instructions and also one push and one pop of RBP,
+as the base's `wf_run` does (reported, not investigated). The candidate's
+2000-iteration CoreMark prints the four recorded CRCs (0xe714, 0x1fd7, 0x8e3a,
+0x4983). Main was merged again afterwards (9f86fcf52, main 1eb6294aa), and
+`git diff 382d60d6e 9f86fcf52 -- compiler/ .github/llvm-major` is empty: that
+merge changed only `spec/next/` and one research chapter, so the compiler this
+run measured is the compiler of that head. A later merge of main that changes a
+source read by emission needs the check again.
+
+**Timing request, 2026-12-06: no result.** The measurement `compiler-compare`
+(argument `sizes=1000`; base b41404ac1) was requested on commit 53e3529f6 and its
+prepare phase failed in the base checkout, before the candidate was built, with
+`whitefootc: cannot compile restricted child unit: No such file or directory (os
+error 2)`
+([run 47703593389](https://github.com/Ming-Research/Whitefoot/actions/runs/47703593389)).
+The message comes from the compiler's launch of the host clang
+(`compiler/src/bin/whitefootc.rs`), and the compiler that failed is main's, not
+this change's. Which file was missing on the runner is not established. This
+record therefore has no timing and makes no claim about speed.
