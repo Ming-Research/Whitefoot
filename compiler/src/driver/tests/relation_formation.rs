@@ -472,9 +472,10 @@ const SHAPES: &str = "enum Shape {\n  Dot();\n  Line(length: u64);\n  Rect(width
 /// [RANGE-1] value equality in a range conclusion is one conclusion per
 /// integer part and per tag pair; a payload part reads through its variant's
 /// payload step, so no conclusion needs two variants of one element. Its
-/// reads hold where defined. Disequality of two aggregates [OP-16] is one
-/// conclusion, the complement of all the parts together. At a generic
-/// function's symbolic instance a type parameter's value is one integer.
+/// reads hold where defined. Disequality of two aggregates is no range
+/// relation (see `a_range_disequality_of_payload_values_is_not_formed`). At
+/// a generic function's symbolic instance a type parameter's value is one
+/// integer.
 #[test]
 fn value_equality_forms_one_conclusion_per_part() {
     let pairs = record_in(
@@ -511,13 +512,7 @@ fn value_equality_forms_one_conclusion_per_part() {
         &format!("{PAIRS}\nfn keep(d: &Slots<Pair, 4>) -> r: unit writes(d) contract {{\n  ensures forall other(k in 0_u64..d^.len): d^[k] != entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall other(k in 0_u64..d^.len)",
     );
-    let [Relation::Not(equal)] = conclusions(&unequal.new) else {
-        panic!("one complemented conclusion: {:?}", unequal.new);
-    };
-    assert!(
-        matches!(&**equal, Relation::And(parts) if parts.len() == 2),
-        "the complement of both fields' parts: {equal:?}"
-    );
+    assert_eq!(refusal(&unequal.new), Refusal::NoSiteAdmits);
     let (records, outcome) = records(
         "fn keep_any<T: copy>(d: &Slots<T, 4>, value: T) -> r: unit reads(d) contract {\n  requires forall live(k in 0_u64..d^.len): d^[k] == value;\n} {\n  return unit;\n}\n",
     );
@@ -1022,4 +1017,29 @@ fn a_range_binder_has_its_endpoints_type() {
         "the binder is the first operand: {parity:?}"
     );
     assert_eq!(parity.operands[1], Linear::constant(1));
+}
+
+/// [RANGE-1, OP-16] a range clause's guard or conclusion holds where its own
+/// reads are defined, so a negated value equality of `Option<u32>` values,
+/// whose payload reads are defined only where a side is `Some`, would not be
+/// claimed where one side is `None` and the other `Some`. No site writes a
+/// non-integer `!=` in a range relation today, and it is not formed there,
+/// as a conclusion or as a guard. The same `!=` in a requirement is the
+/// complement of the equality, and forms.
+#[test]
+fn a_range_disequality_of_payload_values_is_not_formed() {
+    let slots = "a: &Slots<Option<u32>, 4>, b: &Slots<Option<u32>, 4>";
+    for clause in [
+        "forall apart(k in 0_u64..a^.len): a^[k] != b^[k]",
+        "forall apart(k in 0_u64..a^.len) when a^[k] != b^[k]: a^.len <= 4_u64",
+    ] {
+        let record = record_in(&contract(slots, &format!("  requires {clause};\n")), "forall apart(k in 0_u64..a^.len)");
+        assert_eq!(refusal(&record.new), Refusal::NoSiteAdmits, "{clause}");
+    }
+    let plain = record_in(&contract("a: Option<u32>, b: Option<u32>", "  requires a != b;\n"), "a != b");
+    assert!(
+        matches!(plain.new, Ok(Formed::Plain(Relation::Not(_)))),
+        "the complement of the equality: {:?}",
+        plain.new
+    );
 }

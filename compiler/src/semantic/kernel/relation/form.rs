@@ -153,6 +153,7 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
         binders: HashMap::new(),
         domain: env.domain_side(),
         defines: Vec::new(),
+        in_range_relation: false,
     };
     former.formed(node).map_err(|failure| failure.at(env.tree(), node))
 }
@@ -260,6 +261,8 @@ struct Former<'env> {
     domain: DomainSide,
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
+    /// Whether a range clause's guard or conclusion is being formed.
+    in_range_relation: bool,
 }
 
 impl Former<'_> {
@@ -512,6 +515,17 @@ impl Former<'_> {
         node: NodeId,
         is_guard: bool,
     ) -> Formation<Vec<Relation<Read>>> {
+        self.in_range_relation = true;
+        let formed = self.range_relation_parts(node, is_guard);
+        self.in_range_relation = false;
+        formed
+    }
+
+    fn range_relation_parts(
+        &mut self,
+        node: NodeId,
+        is_guard: bool,
+    ) -> Formation<Vec<Relation<Read>>> {
         if let Some(variant) = self.tree().first_child_with(node, Production::RangeVariant)? {
             let expression = self
                 .tree()
@@ -584,6 +598,13 @@ impl Former<'_> {
                 if !matches!(written, Written::Equal | Written::NotEqual) {
                     return Err(Failure::refused(node, Refusal::NoSiteAdmits));
                 }
+                // In a range clause each part holds where its own reads are
+                // defined [RANGE-1], so the payload reads under a negated
+                // equality would narrow where it is claimed; no reading of
+                // it is stated, and no site writes it there.
+                if written == Written::NotEqual && self.in_range_relation {
+                    return Err(Failure::refused(node, Refusal::NoSiteAdmits));
+                }
                 let parts = match (&left, &right) {
                     // A Bool formed as a relation has no tag to read, so two
                     // Bools are equal where both hold or neither does.
@@ -610,8 +631,8 @@ impl Former<'_> {
                 if written == Written::Equal {
                     return Ok(parts);
                 }
-                // `!=` is the exact complement of the whole equality, one
-                // relation however many parts the equality has.
+                // In a plain relation `!=` is the exact complement of the
+                // whole equality, one relation however many parts it has.
                 Ok(vec![Part {
                     relation: Relation::Not(Box::new(self.joined(parts))),
                     guards: Vec::new(),
