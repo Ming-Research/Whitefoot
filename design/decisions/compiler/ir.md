@@ -8,5 +8,5 @@ The IR in `compiler/src/ir.rs` has an analysis phase, built and validated from e
 
 ### decision the-ir-validator-runs-in-every-debug-assertion-build
 The IR validator checks each analysis-phase function in every build with debug assertions, the released gate-profile compiler included.
-- replaced: Checking no stage's result again in the trusted path, as decision one-safe-rust-crate-with-persistent-results records, was on main; the owner changed it for the analysis phase, because every real downstream check then validates it, and its cost criterion reads what they pay.
+- replaced: Checking no stage's result again in the trusted path, as decision one-safe-rust-crate-with-persistent-results records, was on main; the owner changed it, because every real downstream check then validates the analysis phase, and its cost criterion reads what they pay.
 - rejected: an agent proposed running the validator only in builds with a Cargo feature the gate's tests and the downstream timing turn on; the owner rejected it, because the tested and released compilers would differ, and a build without the feature would skip the validator silently.
