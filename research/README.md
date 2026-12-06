@@ -200,6 +200,10 @@ the work-branch and merge boundary.
   holds, the lowerings that would remove them and the criteria fixed before
   measuring; on 2026-11-26 none resolved a gain at eight workers, where the
   `--par` call took about four times the sequential build's.
+- [One relation formation for the five sites](investigations/relation-formation/README.md):
+  the shared formation of the draft's REL-1 compared with the active checker's over the
+  conformance corpus, the relations each refuses, the three compiler limits,
+  and notes for chapter 10 on the shapes the shared formation takes.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

@@ -16,13 +16,72 @@ use crate::{
 };
 
 use super::super::super::model::{
-    CheckedBooleanOperation, CheckedConversionMode, CheckedExpression, CheckedIntegerArgument,
-    CheckedIntegerArgumentSource, CheckedIntegerErrorClass, CheckedIntegerOperation,
-    CheckedMeasure, CheckedMode, CheckedNumericType, CheckedType,
+    CheckedBooleanOperation, CheckedConversionMode, CheckedExpression, CheckedFloatOperation,
+    CheckedIntegerArgument, CheckedIntegerArgumentSource, CheckedIntegerErrorClass,
+    CheckedIntegerOperation, CheckedMeasure, CheckedMode, CheckedNumericType, CheckedType,
 };
 use super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PreludeType, TypedExpression,
 };
+
+/// [OP-1] the conversion mode a named conversion call spells.
+pub(in crate::semantic::check) fn conversion_mode(spelling: &str) -> Option<CheckedConversionMode> {
+    Some(match spelling {
+        "cvt" => CheckedConversionMode::Exact,
+        "cvt.checked" => CheckedConversionMode::Checked,
+        "cvt.defined" => CheckedConversionMode::Defined,
+        "cvt.wrap" => CheckedConversionMode::Wrap,
+        "cvt.nearest" => CheckedConversionMode::Nearest,
+        _ => return None,
+    })
+}
+
+/// [OP-1] the float row a named call spells.
+pub(in crate::semantic::check) fn named_float_operation(
+    spelling: &str,
+) -> Option<CheckedFloatOperation> {
+    floating::float_operation(spelling)
+}
+
+/// [OP-1] the integer row a named call spells; the infix spellings are
+/// `DeclarationInventory::infix_operation`'s.
+pub(in crate::semantic::check) fn named_integer_operation(
+    spelling: &str,
+) -> Option<CheckedIntegerOperation> {
+    Some(match spelling {
+        "iabs.wrap" => CheckedIntegerOperation::AbsoluteWrap,
+        "iabs" => CheckedIntegerOperation::AbsoluteExact,
+        "iabs.defined" => CheckedIntegerOperation::AbsoluteDefined,
+        "iabs.checked" => CheckedIntegerOperation::AbsoluteChecked,
+        "ineg.wrap" => CheckedIntegerOperation::NegateWrap,
+        "ineg" => CheckedIntegerOperation::NegateExact,
+        "ineg.defined" => CheckedIntegerOperation::NegateDefined,
+        "ineg.checked" => CheckedIntegerOperation::NegateChecked,
+        "iand" => CheckedIntegerOperation::BitAnd,
+        "ior" => CheckedIntegerOperation::BitOr,
+        "ixor" => CheckedIntegerOperation::BitXor,
+        "inot" => CheckedIntegerOperation::BitNot,
+        "ishl.wrap" => CheckedIntegerOperation::ShiftLeftWrap,
+        "ishr.wrap" => CheckedIntegerOperation::ShiftRightWrap,
+        "ishl" => CheckedIntegerOperation::ShiftLeftExact,
+        "ishr" => CheckedIntegerOperation::ShiftRightExact,
+        "ishl.defined" => CheckedIntegerOperation::ShiftLeftDefined,
+        "ishr.defined" => CheckedIntegerOperation::ShiftRightDefined,
+        "irotl" => CheckedIntegerOperation::RotateLeft,
+        "irotr" => CheckedIntegerOperation::RotateRight,
+        "ipopcount" => CheckedIntegerOperation::PopulationCount,
+        "iclz" => CheckedIntegerOperation::LeadingZeros,
+        "ictz" => CheckedIntegerOperation::TrailingZeros,
+        "ibswap" => CheckedIntegerOperation::ByteSwap,
+        "imulhi" => CheckedIntegerOperation::MultiplyHigh,
+        "iadd.sat" => CheckedIntegerOperation::AddSaturating,
+        "isub.sat" => CheckedIntegerOperation::SubtractSaturating,
+        "imul.sat" => CheckedIntegerOperation::MultiplySaturating,
+        "imin" => CheckedIntegerOperation::Minimum,
+        "imax" => CheckedIntegerOperation::Maximum,
+        _ => return None,
+    })
+}
 
 impl<'unit> Checker<'_, 'unit> {
     pub(in crate::semantic::check) fn check_call(
@@ -93,57 +152,17 @@ impl<'unit> Checker<'_, 'unit> {
         if floating::is_float_operation(spelling) {
             return self.check_float_operation(context, node, spelling, bindings, loop_depth);
         }
-        let conversion_mode = match spelling {
-            "cvt" => Some(CheckedConversionMode::Exact),
-            "cvt.checked" => Some(CheckedConversionMode::Checked),
-            "cvt.defined" => Some(CheckedConversionMode::Defined),
-            "cvt.wrap" => Some(CheckedConversionMode::Wrap),
-            "cvt.nearest" => Some(CheckedConversionMode::Nearest),
-            _ => None,
-        };
-        if let Some(mode) = conversion_mode {
+        if let Some(mode) = conversion_mode(spelling) {
             return self.check_conversion(context, node, mode, spelling, bindings, loop_depth);
         }
         if spelling == "reinterpret" {
             return self.check_reinterpret(context, node, bindings, loop_depth);
         }
-        let operation = match spelling {
-            "iabs.wrap" => CheckedIntegerOperation::AbsoluteWrap,
-            "iabs" => CheckedIntegerOperation::AbsoluteExact,
-            "iabs.defined" => CheckedIntegerOperation::AbsoluteDefined,
-            "iabs.checked" => CheckedIntegerOperation::AbsoluteChecked,
-            "ineg.wrap" => CheckedIntegerOperation::NegateWrap,
-            "ineg" => CheckedIntegerOperation::NegateExact,
-            "ineg.defined" => CheckedIntegerOperation::NegateDefined,
-            "ineg.checked" => CheckedIntegerOperation::NegateChecked,
-            "iand" => CheckedIntegerOperation::BitAnd,
-            "ior" => CheckedIntegerOperation::BitOr,
-            "ixor" => CheckedIntegerOperation::BitXor,
-            "inot" => CheckedIntegerOperation::BitNot,
-            "ishl.wrap" => CheckedIntegerOperation::ShiftLeftWrap,
-            "ishr.wrap" => CheckedIntegerOperation::ShiftRightWrap,
-            "ishl" => CheckedIntegerOperation::ShiftLeftExact,
-            "ishr" => CheckedIntegerOperation::ShiftRightExact,
-            "ishl.defined" => CheckedIntegerOperation::ShiftLeftDefined,
-            "ishr.defined" => CheckedIntegerOperation::ShiftRightDefined,
-            "irotl" => CheckedIntegerOperation::RotateLeft,
-            "irotr" => CheckedIntegerOperation::RotateRight,
-            "ipopcount" => CheckedIntegerOperation::PopulationCount,
-            "iclz" => CheckedIntegerOperation::LeadingZeros,
-            "ictz" => CheckedIntegerOperation::TrailingZeros,
-            "ibswap" => CheckedIntegerOperation::ByteSwap,
-            "imulhi" => CheckedIntegerOperation::MultiplyHigh,
-            "iadd.sat" => CheckedIntegerOperation::AddSaturating,
-            "isub.sat" => CheckedIntegerOperation::SubtractSaturating,
-            "imul.sat" => CheckedIntegerOperation::MultiplySaturating,
-            "imin" => CheckedIntegerOperation::Minimum,
-            "imax" => CheckedIntegerOperation::Maximum,
-            _ => {
-                return self
-                    .types
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::OperationFamily, node);
-            }
+        let Some(operation) = named_integer_operation(spelling) else {
+            return self
+                .types
+                .declarations
+                .unsupported(UnsupportedSemanticFeature::OperationFamily, node);
         };
         if self
             .types
