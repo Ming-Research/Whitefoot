@@ -266,15 +266,25 @@ def values_of(label, rows):
     return values, errors
 
 
-def named_type_errors(text, part, names):
-    """Each name of `names` that a rule block of `part` writes outside a table or a code fence.
+def name_pattern(names):
+    """A pattern that finds any of `names` as a whole word, or None for no names."""
+    if not names:
+        return None
+    return re.compile(r"\b(" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")\b")
+
+
+def named_type_errors(text, part, names, coded):
+    """Each name of `names` that a rule block of `part` writes outside a table or a code fence,
+    and each name of `coded` that such a block writes in inline code.
 
     This is the type half of README's condition that a rule's text names no
-    construct, type or host declaration; the construct table adds the rest.
+    construct, type or host declaration; the construct table adds the rest. A
+    name of `coded`, such as `u64` or `unit`, is also an ordinary word, as in
+    "a unit literal", so only its use in inline code names the type.
     """
-    if not names:
+    pattern, code = name_pattern(names), name_pattern(coded)
+    if not pattern and not code:
         return []
-    pattern = re.compile(r"\b(" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")\b")
     errors, fence, chapter, rule = [], False, None, None
     for number, line in enumerate(text.split("\n"), 1):
         if line.startswith("```"):
@@ -292,7 +302,10 @@ def named_type_errors(text, part, names):
             continue
         if rule is None or chapter != part or line.startswith("|"):
             continue
-        for name in sorted(set(pattern.findall(line))):
+        found = set(pattern.findall(line)) if pattern else set()
+        if code:
+            found |= {name for span in re.findall(r"`([^`]+)`", line) for name in code.findall(span)}
+        for name in sorted(found):
             errors.append(f"{CORE}:{number}: [{rule}] names the type {name}, which a row of the type "
                           "property table names, outside a table or a code fence")
     return errors
@@ -345,6 +358,7 @@ def table_errors(core, appendix):
                 forms.setdefault(written, where)
                 names |= type_names(written)
     named = {form_name(written) for written in forms}
+    coded = {name for name in named if name and not name[0].isupper()}
     for part, every in ((PRELUDE, True), (HOST_MODULES, False)):
         for fence in fences_of(appendices.get(part, [])):
             for name, fields in OPAQUE.findall(fence):
@@ -352,7 +366,7 @@ def table_errors(core, appendix):
                     kind = "opaque struct" if every else "fieldless opaque struct"
                     errors.append(f"{APPENDIX}: the {kind} {name} that appendix {part} declares is named by "
                                   "no row of the type property table" + ("" if every else "; a class row names none"))
-    errors += named_type_errors(core, TYPE_CHAPTER, names)
+    errors += named_type_errors(core, TYPE_CHAPTER, names, coded)
     return errors, count
 
 
@@ -777,11 +791,12 @@ CLASS = ["a fieldless opaque struct that no row names", "none", "by parts", "by 
          "any", "inline", "none", "none", "no", "no", "none", "(32, 16)", "none"]
 WIDGET = ["`std::fixture::Widget`", "none", "by parts", "by parts", "by parts", "any",
           "inline", "none", "none", "no", "yes", "host handle", "(32, 16)", "none"]
+WORD = ["`word`"] + CLASS[1:]
 PROPERTY_LINES = [table_line(PROPERTY_HEADER), table_line(["---"] * len(PROPERTY_HEADER))]
 FIXTURE_TABLE = "\n".join(
     ["[TYPE-12] Every type form has one row.", "", table_line(VALUES_HEADER), table_line(["---"] * 3)]
-    + VALUE_LINES + [""] + PROPERTY_LINES + [table_line(row) for row in (THING_N, THING, CLASS)]
-    + ["", "Rejection: none.", ""])
+    + VALUE_LINES + [""] + PROPERTY_LINES + [table_line(row) for row in (THING_N, THING, CLASS, WORD)]
+    + ["", "A word in prose, not in inline code, is no type's name.", "Rejection: none.", ""])
 FIXTURE_CORE = "\n".join(
     [CORE_HEADINGS[0], ""]
     + [line for heading in CORE_HEADINGS[1:] for line in (heading, "", "Owns.", "")]
@@ -1066,6 +1081,9 @@ FAULTS = [
     ("a chapter 6 rule naming a host type a row of appendix B names", {"core": core_with(
         "Rejection: none.\n\n## 7.", "A widget is a Widget.\nRejection: none.\n\n## 7.")},
      "[TYPE-12] names the type Widget"),
+    ("a chapter 6 rule naming a lowercase type a row names, in inline code", {"core": core_with(
+        "[TYPE-12] Every type form has one row.", "[TYPE-12] Every type form has one row, as `word` does.")},
+     "[TYPE-12] names the type word, which a row of the type property table names, outside a table"),
 ]
 
 

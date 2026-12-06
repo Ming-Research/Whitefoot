@@ -97,7 +97,9 @@ The check holds:
    segment for a form such as `std::time::Clock`. A class row names none.
 5. No rule block of chapter 6 writes, outside a table line or a code fence, a
    name of two or more letters starting with a capital that a form in a Type
-   form cell holds.
+   form cell holds, or writes in inline code the name of a form that starts
+   with a small letter, such as `u64` or `unit`; such a name outside inline
+   code, as in "a unit literal", is a word.
 
 ## The rule map
 
