@@ -52,8 +52,52 @@ Rejection: [FAM-N] at <location>, payload <fields>.
 
 or, for a rule that rejects nothing, `Rejection: none.` A rule owns at most one
 rejection, so the line names the rule's own id. Outside the three tables and
-the grammar, a rule's text names no construct, type or host declaration; that
-check waits for the construct table's rows (item S2).
+the grammar, a rule's text names no construct, type or host declaration. The
+check holds the type half of that for chapter 6 (below); the rest waits for the
+construct table's rows (item S2).
+
+## The type property table
+
+TYPE-12 in chapter 6 holds the type property table and its table of values.
+The property table's header is fixed:
+
+```
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Layout ceiling | Reference origin |
+```
+
+A row's Type form cell either names type forms, each in backticks with its
+arguments, such as `` `Array<T, N>` ``, or names a class of types in words with
+nothing in backticks, such as "an enum". A named row may name several forms
+whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
+Appendix B holds a second table with the same header, whose rows name the
+fieldless opaque structs of the host modules.
+
+The table of values, with the header `Column | Value | Meaning`, is in
+TYPE-12's block: one row per value of a column, its `Column` a header cell of
+the property table, its `Value` in backticks, and its `Meaning` the one
+statement of what the value means. In a value, `N` stands for a decimal number.
+Each other cell of either property table is one value of its column, or several
+joined by `; `. The check reads the values from that table and holds none of
+its own.
+
+The check holds:
+
+1. Chapter 6 has a table whose header starts with `Type form`, and every such
+   table in chapter 6 or appendix B has the header above.
+2. TYPE-12's block holds the table of values; each of its `Column` cells is a
+   header cell of the property table, each `Value` is in backticks, and every
+   column but Type form has a value. Every row of either property table has one
+   cell per column, and each cell is made of values the table of values gives
+   its column.
+3. No type form, as written with its arguments, is in two rows of the two
+   tables.
+4. Each opaque struct declared in a code fence under appendix A, and each
+   opaque struct with no fields declared in a code fence under appendix B, is
+   named by a row: some form in a Type form cell has its name, its last path
+   segment for a form such as `std::time::Clock`. A class row names none.
+5. No rule block of chapter 6 writes, outside a table line or a code fence, a
+   name of two or more letters starting with a capital that a form in a Type
+   form cell holds.
 
 ## The rule map
 
@@ -72,10 +116,11 @@ specification:
 `part` is `all` for a block with one destination. A block with several
 destinations has one row for each, its `part` the range of counted lines, from
 `FIRST` to `LAST`, that goes there. `item` is the S item that writes the row's
-rule, `S1` to `S11`. `note` says what the row's text becomes. A row whose note
-names a part going elsewhere, such as a list that becomes a column of the type
-property table, is split into part rows by the S item that writes the receiving
-rule.
+rule, `S1` to `S11`. `note` says what the row's text becomes. A list that
+becomes cells of a table, such as a column of the type property table, leaves
+its row whole: the rule keeps its judgment and its rejection and reads the
+cells. A row is split into part rows only where a part's judgment moves to
+another rule, by the S item that writes the receiving rule.
 
 The check holds:
 
