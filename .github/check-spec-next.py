@@ -80,7 +80,8 @@ REJECTION = re.compile(r"^Rejection: (?:none|\[([^\]]+)\] at .+, payload .+)\.$"
 PROPERTY_HEADER = [
     "Type form", "Parts", "Copy", "Drop", "`==`", "Placement", "Storage",
     "Subscript (slot map injective; contiguous)", "Measures", "Release does work",
-    "Changes by itself", "Layout ceiling", "Reference origin",
+    "Changes by itself", "Shared access (shared handle; one-word cell; host handle)", "Layout ceiling",
+    "Reference origin",
 ]
 VALUES_HEADER = ["Column", "Value", "Meaning"]
 TABLE_RULE = "TYPE-12"
@@ -764,17 +765,18 @@ FIXTURE_VALUES = [
     (PROPERTY_HEADER[7], "none"), (PROPERTY_HEADER[7], "offset"), (PROPERTY_HEADER[7], "injective"),
     ("Measures", "none"), ("Measures", "len exact"), ("Release does work", "no"),
     ("Release does work", "parts"), ("Changes by itself", "no"), ("Changes by itself", "yes"),
+    (PROPERTY_HEADER[11], "none"), (PROPERTY_HEADER[11], "host handle"),
     ("Layout ceiling", "(N, N)"), ("Reference origin", "none"),
 ]
 VALUE_LINES = [table_line([column, f"`{value}`", "its meaning"]) for column, value in FIXTURE_VALUES]
 THING_N = ["`Thing<T, N>`", "elements owned", "by parts", "by parts", "by parts", "any", "inline",
-           "offset; injective", "len exact", "parts", "no", "(8, 8)", "none"]
+           "offset; injective", "len exact", "parts", "no", "none", "(8, 8)", "none"]
 THING = ["`Thing<T>`", "elements owned", "by parts", "by parts", "no", "cell content", "inline",
-         "offset; injective", "len exact", "parts", "no", "(16, 8)", "none"]
+         "offset; injective", "len exact", "parts", "no", "none", "(16, 8)", "none"]
 CLASS = ["a fieldless opaque struct that no row names", "none", "by parts", "by parts", "by parts",
-         "any", "inline", "none", "none", "no", "no", "(32, 16)", "none"]
+         "any", "inline", "none", "none", "no", "no", "none", "(32, 16)", "none"]
 WIDGET = ["`std::fixture::Widget`", "host object reached", "by parts", "by parts", "by parts", "any",
-          "inline", "none", "none", "no", "yes", "(32, 16)", "none"]
+          "inline", "none", "none", "no", "yes", "host handle", "(32, 16)", "none"]
 PROPERTY_LINES = [table_line(PROPERTY_HEADER), table_line(["---"] * len(PROPERTY_HEADER))]
 FIXTURE_TABLE = "\n".join(
     ["[TYPE-12] Every type form has one row.", "", table_line(VALUES_HEADER), table_line(["---"] * 3)]
@@ -1037,7 +1039,7 @@ FAULTS = [
     ("no table of values in TYPE-12", {"core": core_with(table_line(VALUES_HEADER), table_line(["Column", "Value", "Gloss"]))},
      "[TYPE-12] holds no table of values"),
     ("a short row", {"core": core_with(table_line(THING), table_line(THING[:-1]))},
-     "the row has 12 cells; the header has 13"),
+     "the row has 13 cells; the header has 14"),
     ("a cell value the table of values lacks", {"core": core_with(table_line(THING), table_line(THING[:6] + ["stacked"] + THING[7:]))},
      "'stacked' is no value the table of values gives column 'Storage'"),
     ("a cell value the table of values gives another column", {"core": core_with(table_line(THING), table_line(THING[:3] + ["any"] + THING[4:]))},

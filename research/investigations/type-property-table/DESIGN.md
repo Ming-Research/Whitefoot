@@ -75,40 +75,40 @@ each value's meaning; the last two rows are appendix B's. Each cell is what the
 active rules give, and the chapter's tables equal this one except in the three
 cells listed below it.
 
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Layout ceiling | Reference origin |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | (1, 1) | none |
-| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | (2, 2) | none |
-| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | (4, 4) | none |
-| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | (8, 8) | none |
-| `f32` | none | yes | yes | no | any | inline | none | none | no | no | (4, 4) | none |
-| `f64` | none | yes | yes | no | any | inline | none | none | no | no | (8, 8) | none |
-| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | (1, 1) | none |
-| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | fields in sequence | none |
-| an enum | payload fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | tag then payloads | none |
-| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | fields in sequence | none |
-| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | (32, 16) | none |
-| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | elements repeated | range |
-| `Array<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | (16, 8) | range |
-| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | elements repeated, then a word | range |
-| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | (24, 8) | range |
-| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | elements repeated, then two words | none |
-| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | (32, 8) | none |
-| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | (16, 8) | none |
-| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | (32, 8) | run |
-| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | (8, 8) | none |
-| `Shared<T>` | state reached | by parts | as state | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
-| `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
-| `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | (32, 16) | none |
-| `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | (24, 8) | none |
-| `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
-| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | range |
-| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | run |
-| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | none |
-| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | yes | (32, 16) | none |
-| `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | no | (32, 16) | none |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
+| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | none | (2, 2) | none |
+| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | none | (4, 4) | none |
+| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | none | (8, 8) | none |
+| `f32` | none | yes | yes | no | any | inline | none | none | no | no | none | (4, 4) | none |
+| `f64` | none | yes | yes | no | any | inline | none | none | no | no | none | (8, 8) | none |
+| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
+| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | fields in sequence | none |
+| an enum | payload fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | none | tag then payloads | none |
+| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | none | fields in sequence | none |
+| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | none | (32, 16) | none |
+| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | none | elements repeated | range |
+| `Array<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | none | (16, 8) | range |
+| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | none | elements repeated, then a word | range |
+| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | none | (24, 8) | range |
+| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | none | elements repeated, then two words | none |
+| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | none | (32, 8) | none |
+| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | none | (16, 8) | none |
+| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | none | (32, 8) | run |
+| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | none | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | no | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | none | (32, 16) | none |
+| `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
+| `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
+| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
+| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | by argument | none |
+| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | yes | host handle | (32, 16) | none |
+| `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | no | host handle | (32, 16) | none |
 
 The cells of the chapter that differ from the active rules:
 
@@ -201,6 +201,13 @@ its object's state while a handle to a state that lacks drop must be closed
 The three flags of `first_part` in `frozen.rs` (`map_entries`, `object_states`)
 are today's three member lists in code; the two sets replace them.
 
+Chapter 12, merged at cd3952767, states its walks in SHARE-1: a part of a type
+is, at any depth, a field, a payload field, an element, an entry of a keyed
+collection or owned content, and for the linear state the parts of the state a
+handle names count as parts of the handle; the frozen walk reads the Shared
+access cell and the guard the Changes by itself cell of those parts. SHARE-1's
+list of part kinds states again what OWN-15 defines.
+
 ## 6. Columns
 
 The skeleton's header has ten property columns. Against the sixteen properties
@@ -211,7 +218,7 @@ left column gives) and the sites above:
 | --- | --- |
 | release is not empty; which action runs (rows 1, 2, 6 there) | Release does work: empty, its parts', or the action |
 | copy; drop (3, 4) | Copy, Drop, read from the declaration's modifier and the parts |
-| frozen content (5); a boundary reaches no decision cell | the Parts cell: what a handle reaches and whether anything writes it |
+| frozen content (5); a boundary reaches no decision cell | the Parts cell: what a handle reaches, owning none of it; and Shared access, which chapter 12 added to the skeleton's header (item 465): who writes what a handle names |
 | needs the heap (7); storage class (site f) | a Storage column: inline, the heap, the runtime. The skeleton's map row for STOR-1 says storage class becomes a column, and the header has none |
 | snapshot (8) | retired with SNAP-1 |
 | representation (9) | Layout ceiling; the backend's representation is not the language's |
@@ -222,10 +229,11 @@ left column gives) and the sites above:
 | may cross contexts (15) | no rule reads it: every value may move into a context [WAIT-3] |
 | which handles may name one object (16) | not a cell: the state holds no fact about object identity [STATE-1] |
 | const-eligible (site h) | Placement, with a const item as one of the places a value takes |
-| window (sites l, m) | derived: a window is a type form whose Measures cell has `cap` |
+| window (sites l, m) | derived: chapter 7's WIN-1 calls a type a window when its Measures cell gives `len` and `cap` |
 
-So the proposal is twelve property columns: the skeleton's ten, Parts and
-Storage. A row may name several type forms that share every cell. Each
+So the chapter has thirteen property columns: the skeleton's ten, Shared
+access, which chapter 12 added to the skeleton's header when it merged first,
+and Parts and Storage. A row may name several type forms that share every cell. Each
 fieldless opaque struct of a host module is named by a row written with the
 host modules in appendix B under the same header, so that a host handle no row
 names fails the draft's check instead of being read as "does not change". The
@@ -481,6 +489,14 @@ Writing the chapter changed the first set this section proposed:
   so no set holds a type for them, while a reader of the cell sees that the
   type reaches something another writer changes.
 - Drop gains `as state` for `Shared<T>`, which OWN-15 gives no owned part.
+- Shared access, chapter 12's column, takes `none`, `shared handle`,
+  `one-word cell` and `host handle`, and a cell is filled when it holds a value
+  other than `none`, as chapter 12 reads it. Who writes what a handle names is
+  stated there once, so the Parts values say only what a handle reaches. Its
+  filled rows are exactly the four kinds SHARE-1 #9 keeps out of frozen
+  content: `Shared`, `SharedRead`, `DecisionCell` and the host handles;
+  `Frozen<T>`, a map, a key set and a program's own fieldless opaque struct
+  have `none`.
 - Storage separates a cell (`cell`), a value stored only as a cell's content
   (`in a cell`), paged storage (`in a cell, with pages`) and the shared empty
   header (`static at capacity 0`), since STOR-1's text, which merges into the

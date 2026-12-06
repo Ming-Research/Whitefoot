@@ -62,7 +62,7 @@ TYPE-12 in chapter 6 holds the type property table and its table of values.
 The property table's header is fixed:
 
 ```
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Layout ceiling | Reference origin |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
 ```
 
 A row's Type form cell either names type forms, each in backticks with its
