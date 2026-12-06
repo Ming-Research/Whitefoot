@@ -320,7 +320,7 @@ Rejection: [REF-4] at the complete `psuffix`, payload the base's type, with a re
 [OWN-9] For the duration of a live call, a place its substituted row declares written is reached only through the reference parameter whose entry names it, a statement that overlaps the call touches only storage proved disjoint from the call's writes [PAR-1], a place the call only reads is read-only for that duration, and an owned value is unaliased except by the references formed from it [REF-1]; this is a consequence for the optimizer and adds no judgment.
 Rejection: none.
 
-[OWN-8] The checker rejects every program it cannot prove conformant, and the rejection of a sound but unprovable program is not a defect; the diagnostic names the rule and carries a repair [DIAG-1].
+[OWN-8] The checker rejects every program it cannot prove conformant, and the rejection of a sound but unprovable program is not a defect; the diagnostic names the rule and carries a repair [DIAG-5].
 Rejection: none.
 
 ## 8. Operations
@@ -592,7 +592,7 @@ The graph's edges are those the Control cells of the construct table give [GRAM-
 The body's normal exit has no successor. The edges are structural: no constant evaluation, proof or backend reachability removes one.
 A call with a normal result edge keeps that edge, so it never proves divergence and never stands for a return, even though whether an outside resource is available lies outside the guarantee [SCOPE-3].
 Every function completes by a written return whatever its result type; there is no implicit return.
-Of several unreachable statements, the one reported follows the deterministic traversal of [DIAG-1]; a statement after a value delivery in the same block is [GIVE-1]'s judgment and adds no rejection here.
+Of several unreachable statements, the one reported follows the deterministic traversal of [DIAG-4]; a statement after a value delivery in the same block is [GIVE-1]'s judgment and adds no rejection here.
 The graph, its reachability, and every call and invariant identity of the source are kept for audit even when one concrete instance is proved uninhabited [REL-1]; that proof changes only the instance's checked disposition and lowering authority, and never erases a source node or narrows the written row.
 Rejection: [FN-11] at the extent of the unreachable statement's production, or at the function declaration with the extent of its body's closing brace, payload which of the two conditions fails.
 
@@ -618,7 +618,7 @@ The declaration is part of the callable boundary [FN-1] and is not an effect ent
 A call is a waiting call when its callee resolves to a waiting function, directly, through a named interface member, or through a function parameter whose signature waits [FN-3, FN-5].
 A waiting function is an ordinary function in every other judgment: its parameters, results, row, contracts, ownership and proofs are checked as any other function's, and a waiting call executes as an ordinary call in its caller's context unless it is spawned [WAIT-3].
 The entry [FN-7] may be a waiting function, and a waiting entry runs in the root context [WAIT-2].
-Rejection: [WAIT-1] at the waiting call in a function that does not wait, payload the callee and a repair [DIAG-1].
+Rejection: [WAIT-1] at the waiting call in a function that does not wait, payload the callee and a repair [DIAG-5].
 
 [EFF-1] An effect row is written by the productions of the fence below, and each of its entries names one path rooted at a reference parameter of the same callable, appears once in its category, and is covered by no other entry of the row.
 
@@ -641,7 +641,7 @@ For a parameter of either range-reference kind [TYPE-8], the bare root names its
 The row describes observations and changes of ordinary Whitefoot state. It does not tell memory from outside state, describes no scheduling mechanism and carries no capability category; every type follows the same path, exactness, substitution and ownership rules.
 A read entry states every observation at its path and below it. A write entry states that the operation writes, replaces, moves out of or frees the storage at its path and below it, so it states every access there.
 An entry is covered by another entry of the row when it is a read entry and the other is a write entry whose path followed by zero or more suffixes is its path, or when both have one category and the other's path followed by one or more suffixes is its path.
-Rejection: [EFF-1] at the entry, payload which condition fails: a root that is no reference parameter of the callable, a path repeated in its category, or an entry another entry covers, with the first covering entry in written order.
+Rejection: [EFF-1] at the entry, payload which condition fails: a root that is no reference parameter of the callable, a path repeated in its category, or an entry another entry covers, with the first covering entry in written order, the disposition redundant [DIAG-1] and a repair [DIAG-5] that deletes the covered entry.
 
 [EFF-2] A function declaration's effect row is exact: every declared entry is exhibited by its body, and every access its body exhibits lies under a declared entry.
 A concrete function declaration exhibits the union of what its body's constructs contribute by the Declared effect cells of the construct table [GRAM-13], attributed and projected as below.
@@ -658,7 +658,7 @@ The actuals' call data are captured after argument evaluation and before the cal
 Framing an action out of an enclosing row removes no checked action and no ordinary footprint; optimization is governed by [EFF-3] and by the source's value, ownership and control semantics.
 A write entry is exhibited by a write at or below its path, and a read entry by a read or a write at or below its path.
 A declaration that exhibits nothing writes the empty row [EFF-1], whether or not it carries erased contracts.
-Rejection: [EFF-2] at the exhibited access no entry covers, or at the declared entry no access exhibits, payload which of the two directions fails and the path.
+Rejection: [EFF-2] at the exhibited access no entry covers, or at the declared entry no access exhibits, payload which of the two directions fails and the path, and for a declared entry no access exhibits the disposition redundant [DIAG-1] and a repair [DIAG-5] that deletes the entry from the row and from the row of the declaration that corresponds to the definition [MOD-7].
 
 [EFF-3] A call licenses deduplication with, and reordering past, an equal call with equal arguments when its row is empty, its boundary reaches no one-word cell [SHARE-3], it is not a waiting call [WAIT-1], and it creates no new storage identity, neither an allocation nor an object [EXEC-2].
 The ground is that the heap a call takes from is finite and a duplicated take is a different program [STOR-8], that two creations give two objects, each with storage of its own that a write to it or its release reaches apart from the other [SHARE-1], and that a waiting call's changes to shared objects, like the reads and claims of a one-word cell, take effect in the execution's order and appear in no row [SHARE-3].
@@ -682,7 +682,7 @@ Two effects one argument supplies whose declared paths overlap at every position
 3. Every live reference, an actual argument included, receives the invalidations of every substituted write under [REF-2]. A content write at or below its captured target preserves it; being an argument does not protect it from another actual's destructive ancestor write.
 
 A function body is checked against its own row: every statement's effect and every callee's substituted row are exactly covered by the declared row [EFF-2]. A call through a function parameter uses the formal's row, each instance is a direct call, and a supplied function may refine the formal signature [FN-4].
-Rejection: [EFF-5] at the call, payload both substituted paths and a repair [DIAG-1].
+Rejection: [EFF-5] at the call, payload both substituted paths and a repair [DIAG-5].
 
 [ERR-1] A recoverable failure is an ordinary value of one of the two prelude enums that carry a failure or an absence [PRE-1], dispatched by a match [GRAM-12]; there is no exception, unwinding or panic value.
 Rejection: none.
@@ -691,7 +691,7 @@ Rejection: none.
 A labeled arm selects the values its label names [GRAM-12]. An else arm, at most one and the last, selects every value no labeled arm names, and it selects at least one value.
 The values of an integer type are its decoded values, max(T) - min(T) + 1 of them counted as a mathematical integer, so a match without an else arm over an 8-bit type names 256 values and one over a 64-bit type names 18446744073709551616.
 For a type parameter, coverage holds for every concrete type its bound permits [FN-2].
-Rejection: [ERR-2] at the match, payload the values no arm selects, the value two arms select, or the else arm that selects nothing, with a repair [DIAG-1], and every other match the same check reaches that leaves a variant unselected, each with the variants it misses.
+Rejection: [ERR-2] at the match, payload the values no arm selects, the value two arms select, or the else arm that selects nothing, with a repair [DIAG-5], and every other match the same check reaches that leaves a variant unselected, each with the variants it misses.
 
 [ERR-3] The forwarding construct [GRAM-4] is admitted when its operand is an owned value of the prelude's success-or-failure enum [PRE-1] and the enclosing function's result is an owned value of the same enum with the same failure type, with no conversion [TYPE-4]; the binding it introduces is the owned success payload [TYPE-5].
 Operand evaluation follows [OWN-1]: an owned place takes that rule's copy or explicit-move spelling, and an operand that is not a place supplies its owned temporary.
