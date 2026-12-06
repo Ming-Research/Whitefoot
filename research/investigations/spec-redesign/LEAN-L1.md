@@ -1,0 +1,102 @@
+# Part L1 of the Lean model: the machine of chapter 2
+
+Item 489 (L1) began the Lean model of the redesigned specification: the
+library `Whitefoot` in `proof/`, namespace `Kernel`, beside the model of the
+active specification, `WhitefootProof`. It models chapter 2 of
+`spec/next/kernel-spec.md`, the execution machine, and its interpreter. This
+note records what the work kept of the older model, how the machine is run
+on conformance cases before the tables have rows, and how large the model
+came out per line of the specification, which serves the estimate of the
+whole model. It is a design record and a measurement on the day it names; it
+is deleted with `spec/next/` at the switch (C13).
+
+## What of the older model is kept
+
+```mermaid
+graph LR
+  K[kept and extended: the coverage check, the axiom check, the conformance comparison] --> N[Whitefoot]
+  T[borrowed: the older lexer, parser and integer operations, as a provisional front end] -.L2 and L5 take over.-> N
+  R[retired at the switch: the older interpreter, the checker model and its proofs] --> X[deleted with the active rules]
+```
+
+- `Coverage.lean` checks both models in two passes. The second reads the
+  draft, cuts the data rows of the construct table and of the operation table
+  into blocks of their own (`TABLE.construct`, `TABLE.operation`), and needs
+  exactly one `rule`, `skip` or `pending ID Lk` entry for every block, so what
+  remains to model shows in `proof/Whitefoot/coverage.txt`.
+- `StandardAxioms.lean` checks the declarations of both libraries, and fails
+  when either contributes none.
+- `Theorems.lean`, new, checks `proof/Whitefoot/theorems.txt` against the
+  built library: every closed `Prop` definition is a statement listed once,
+  with its part, and a `proved` line names a theorem whose type is exactly the
+  statement.
+- `Runs.lean`, new, runs the new machine on the conformance cases of the
+  older fragment, through `Fixtures/OldFragment.lean`.
+
+## How the machine runs before the tables have rows
+
+Chapter 2 gives one step to each row of the construct table and computes
+each value by a row of the operation table; the construct table has no rows
+yet, and the grammar is chapter 3's and 4's. The machine is therefore generic
+in its code: a program is any type with an instance of `Code`, which gives
+its entry and the row at each of its points, and a row is a program over its
+own accesses that does not see the store. The machine runs a program over the
+program's own points and translates it into no other form.
+
+Two kinds of code drive it, both outside the library in `MachineFixtures`:
+
+- `Fixtures/Examples.lean`: scripts whose rows are probes, accesses and
+  values written out, for the sample S1 of `SKELETON.md` and the worked cases
+  of `CHAPTERS-1-2.md`. Each outcome is a `#guard`, so a wrong outcome fails
+  the build.
+- `Fixtures/OldFragment.lean`: provisional rows for the syntax tree of the
+  older model's parser, computing integers with the older model's operations.
+  L2 and L5 replace them with the rows the tables give, and the borrowed front
+  end goes with the older model at the switch.
+
+Run with `lake exe runs`, the machine takes every `run` case of
+`proof/fragment-cases.txt` to its expected exit status and every `accept`
+case to no stuck stop (counts below). The other 823 run cases of the manifest
+wait for the parts whose rows and grammar they need, as `SKELETON.md` plans.
+
+## Density
+
+Measured on 2026-12-06 at the work's head. A Lean line is a line of
+`proof/Whitefoot.lean` and `proof/Whitefoot/*.lean` that is neither blank
+nor only comment, doc comments included in the comments; a specification
+line is a counted line of a block as `Coverage.lean` cuts it.
+
+| Quantity | Value |
+| --- | --- |
+| Lean lines of the library | 870 |
+| counted lines of chapter 2 (10 rules) | 51, of which 10 are `Rejection: none.` |
+| Lean lines per counted line of chapter 2 | 17.1 (21.2 per line that states behavior) |
+| Lean lines per rule of chapter 2 | 87 |
+| statements of part L1 | 7, 45 lines with their one proof |
+| fixture and tool lines beside the library (`Fixtures/`, `Theorems.lean`, `Runs.lean`) | 605 |
+
+For comparison, the older model formalizes 679 lines of 34 rules (1,183
+counted, 504 listed outside) in 13,053 Lean lines counted the same way, about
+7,500 of them in the proof files.
+
+The estimate of the whole model is not a measurement. Chapter 2 carries the
+machine every later part reuses (the store, strands, scheduler and
+interpreter), so its density is an upper figure for the definitions of the
+other chapters; the older model's definitions, about 8 Lean lines per
+formalized line, are a lower one. The active specification has 4,068 counted
+lines in 165 blocks; the draft has 721 in 88 blocks today. If the redesigned
+specification ends near the active one's size, its definitions take between
+about 33,000 and 70,000 Lean lines, and the proofs come on top: in the older
+model they were about 1.4 times its definitions.
+
+## A premise chapter 2 leaves out
+
+EXEC-7 line 3 says that two executions that receive the same inputs in the
+same order execute every context identically. Of an execution with a race
+this is false, since two writes of one place by different strands are
+ordered by no input; for an accepted program SAFE-3 excludes races. The
+statement `InputsDetermineContexts` therefore takes the absence of a race in
+both executions as a premise, and one and the same trusted base, whose
+exhaustion EXEC-7 does not list among the inputs. Whether the sentence should
+state these premises is for the item that owns chapter 2; this work changes
+no rule.
