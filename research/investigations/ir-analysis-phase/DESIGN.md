@@ -179,3 +179,13 @@ before and after ran at other times: 47699577069 ended at 21:18:11Z,
 47703042218 ran from 21:18:24Z to 21:23:15Z, and 47703633620 started at
 21:23:50Z. So no other measure job removed the directory. What did is not
 known. The demonstration is repeated below.
+
+The repeated request, run 47706644791, failed where it should. Base and
+twin each prepared Halo-wf, and their verdict was `exit 0` followed by 22
+lines, `pkg::test: accepted` to `switch_roots: accepted`: every module and
+entry was accepted. The candidate's check exited 1 with no standard output,
+after `whitefootc: compiler failure in Semantics: AnalysisForm` and
+`AnalysisForm { function: 458, violation: IrViolation { invariant: Origins,
+block: Some(0), value: None } }`. The script refused it with "does not give
+the verdict the base's compiler gave", showing where the two outputs part.
+No round was timed.
