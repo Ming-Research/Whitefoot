@@ -334,7 +334,6 @@ This chapter owns the operation table, the interval of a value, the domain predi
 | Operation | Operand types | Result type | Domain (proved in the state before the step) | Result value | Result facts (published once the domain is proved) | Domain predicate | Accumulation identity |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `+` | (T, T), T integer | T | m <= a + b <= M | a + b | r == a + b | `+defined` | |
-| `fault2` | (T, T), T integer | T | always | a | r == a | none | |
 | `-` | (T, T), T integer | T | m <= a - b <= M | a - b | r == a - b | `-defined` | |
 | `*` | (T, T), T integer | T | m <= a * b <= M: a relation when an operand is constant, and otherwise derived when the four products of a's and b's interval endpoints [OP-18] lie in [m, M] | a * b | the corner hull of a * b; when an operand is the constant c and x is the other: r == c * x | `*defined` | |
 | `/` | (T, T), T integer | T | b != 0, and when T is signed, a != m or b != -1 | the quotient of a by b, truncated toward zero | the corner hull of the truncating quotient, b split; when a >= 0 and b >= 0: r <= a. When T is unsigned: the values of `*` at (r, b) and at (b, r) are at most a; for each integer j >= 0, when a - (j + 1) * b <= -1: r <= j; and when b is the constant k: k * r <= a and a <= k * r + k - 1 | `/defined` | |

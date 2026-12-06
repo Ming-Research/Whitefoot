@@ -32,7 +32,6 @@
 rule EXEC-1
 rule EXEC-2
 rule EXEC-3
-pending EXEC-3 L1
 rule EXEC-4
 rule WAIT-2
 rule EXEC-5
@@ -79,6 +78,7 @@ pending OWN-15 L4
 pending OWN-7 L4
 pending WIN-1 L4
 pending WIN-2 L4
+pending OWN-1 L4
 pending OWN-16 L4
 pending OWN-17 L4
 pending OWN-13 L4
@@ -97,84 +97,7 @@ pending OWN-9 L4
 pending OWN-8 L4
 
 # Chapter 8, operations and the operation table: part L5.
-rule TABLE.operation
-outside TABLE.operation dbdc99eaa4484f9f fault 2: a row the table had before
-outside TABLE.operation 48cb7ccdfee80741 fault 2: a row the table had before
-outside TABLE.operation 93d3e3c7795dd266 fault 2: a row the table had before
-outside TABLE.operation b6f475f18e1fd520 fault 2: a row the table had before
-outside TABLE.operation b02a1b92566b61b6 fault 2: a row the table had before
-outside TABLE.operation bc4b52eca8c07433 fault 2: a row the table had before
-outside TABLE.operation 1d1a45d907bca31d fault 2: a row the table had before
-outside TABLE.operation 311dda3226dffd97 fault 2: a row the table had before
-outside TABLE.operation 3ac3662f87a7eba2 fault 2: a row the table had before
-outside TABLE.operation 5fa54fc0778c1cfc fault 2: a row the table had before
-outside TABLE.operation c538be66137e182a fault 2: a row the table had before
-outside TABLE.operation 33e354c4d758f79a fault 2: a row the table had before
-outside TABLE.operation 09b91ec1677de1bb fault 2: a row the table had before
-outside TABLE.operation 249c3498c90c8ff7 fault 2: a row the table had before
-outside TABLE.operation 24ab75e23b482915 fault 2: a row the table had before
-outside TABLE.operation 6f3a929f617f20b5 fault 2: a row the table had before
-outside TABLE.operation f73f83433c7f81f1 fault 2: a row the table had before
-outside TABLE.operation edac1dea2b5e1df5 fault 2: a row the table had before
-outside TABLE.operation 6c018046334f3caa fault 2: a row the table had before
-outside TABLE.operation 1a32aaea268662a8 fault 2: a row the table had before
-outside TABLE.operation 537149e301a3b923 fault 2: a row the table had before
-outside TABLE.operation d4bd8c30ae2985c1 fault 2: a row the table had before
-outside TABLE.operation e0773d81e3941083 fault 2: a row the table had before
-outside TABLE.operation de05800b6ae38427 fault 2: a row the table had before
-outside TABLE.operation 3eccff9b0cbe97b8 fault 2: a row the table had before
-outside TABLE.operation a0dfffb06d6d9967 fault 2: a row the table had before
-outside TABLE.operation 0942cf4ebedbe3ed fault 2: a row the table had before
-outside TABLE.operation 26838fb67198c8a9 fault 2: a row the table had before
-outside TABLE.operation bd45418d2440af61 fault 2: a row the table had before
-outside TABLE.operation b46f6b005aa2c534 fault 2: a row the table had before
-outside TABLE.operation 45796755fa67d417 fault 2: a row the table had before
-outside TABLE.operation b3acc2abf6379a9e fault 2: a row the table had before
-outside TABLE.operation 3402d47763032ca4 fault 2: a row the table had before
-outside TABLE.operation 1b3ffb4524f33195 fault 2: a row the table had before
-outside TABLE.operation f9a305d8b92570f3 fault 2: a row the table had before
-outside TABLE.operation 7c0172047d860fc4 fault 2: a row the table had before
-outside TABLE.operation 1890133b9fb17c49 fault 2: a row the table had before
-outside TABLE.operation a8b8db01b9793f66 fault 2: a row the table had before
-outside TABLE.operation 3b79ac8c4e293fbe fault 2: a row the table had before
-outside TABLE.operation 3c48e8470d67b8b7 fault 2: a row the table had before
-outside TABLE.operation b703231eb07192b0 fault 2: a row the table had before
-outside TABLE.operation 6b828d235a4b3261 fault 2: a row the table had before
-outside TABLE.operation 84885103d9f1bf20 fault 2: a row the table had before
-outside TABLE.operation 6a8ae92ca11ba41f fault 2: a row the table had before
-outside TABLE.operation 6e4fac4a7d3bc378 fault 2: a row the table had before
-outside TABLE.operation 4698429166a0e9be fault 2: a row the table had before
-outside TABLE.operation 427d03622cf69b9e fault 2: a row the table had before
-outside TABLE.operation 95e0d8194f8ed1b8 fault 2: a row the table had before
-outside TABLE.operation de2ab8b96481ede5 fault 2: a row the table had before
-outside TABLE.operation 00ce0e70006dd868 fault 2: a row the table had before
-outside TABLE.operation d25f5efb321686fa fault 2: a row the table had before
-outside TABLE.operation fa719603ab18d58c fault 2: a row the table had before
-outside TABLE.operation 68dda9665a7c9c60 fault 2: a row the table had before
-outside TABLE.operation 8543d39bebabbc47 fault 2: a row the table had before
-outside TABLE.operation 1b1f48ae86b16882 fault 2: a row the table had before
-outside TABLE.operation 9efdc5013b0c8423 fault 2: a row the table had before
-outside TABLE.operation 04e319ae7e32a128 fault 2: a row the table had before
-outside TABLE.operation e8294d955b6a03d4 fault 2: a row the table had before
-outside TABLE.operation 89a391a27021fbaa fault 2: a row the table had before
-outside TABLE.operation 10af7ee78c29e336 fault 2: a row the table had before
-outside TABLE.operation 694edf4f304eec07 fault 2: a row the table had before
-outside TABLE.operation 5a3c56a4c5853d1c fault 2: a row the table had before
-outside TABLE.operation a7ee93f430cfb5f7 fault 2: a row the table had before
-outside TABLE.operation 807d57554a1a3201 fault 2: a row the table had before
-outside TABLE.operation 25d9e11adfaaf4c8 fault 2: a row the table had before
-outside TABLE.operation 6fb9b3012afba2fc fault 2: a row the table had before
-outside TABLE.operation 6eafb2756840f08e fault 2: a row the table had before
-outside TABLE.operation 4f1099334df1bfff fault 2: a row the table had before
-outside TABLE.operation fc44d25d0e5afe1c fault 2: a row the table had before
-outside TABLE.operation 2f41b0c66f3aefd4 fault 2: a row the table had before
-outside TABLE.operation 77ab120b0c8b5ae2 fault 2: a row the table had before
-outside TABLE.operation 5dffe7ae269d0fe3 fault 2: a row the table had before
-outside TABLE.operation 22f94e867d6c835a fault 2: a row the table had before
-outside TABLE.operation 6a1e3073b4aa5b1c fault 2: a row the table had before
-outside TABLE.operation 0e027e3c51c0edaa fault 2: a row the table had before
-outside TABLE.operation aa3a0214edb9e4d3 fault 2: a row the table had before
-outside TABLE.operation f3e9a5c1e883d010 fault 2: a row the table had before
+pending TABLE.operation L5
 pending OP-17 L5
 pending OP-18 L5
 pending OP-7 L5
@@ -206,7 +129,7 @@ pending HOST-3 L6
 
 # Chapter 10, relations: part L7.
 pending REL-1 L7
-pending REL-2 L0
+pending REL-2 L7
 pending REL-3 L7
 pending MSR-3 L7
 pending REL-4 L7

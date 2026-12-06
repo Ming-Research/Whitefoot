@@ -119,6 +119,7 @@ def conflict (t : Array Event) (i j : Nat) : Bool :=
   | some ⟨s, .access a⟩, some ⟨s', .access b⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
   | _, _ => false
 
+-- spec EXEC-4 71804e0a1cf91a2f
 /-- Whether a trace has a race: two conflicting accesses, neither of which
 happens before the other. -/
 def races (t : Array Event) : Bool :=
