@@ -1000,8 +1000,9 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         liveness?;
-        // [OWN-13] a match through a reference reads an affine element in
-        // place and binds its payloads as references; it takes no owner.
+        // [OWN-13] a referent inspected through `^` is read in place and
+        // takes no owner: a match binds its payloads as references, and the
+        // other inspecting positions judge its type by their own rules.
         let inspected = self.inspects_referent(source_place, options)?;
         if !copy && !read_out && !inspected {
             return self.types.declarations.issue_node(
@@ -1102,9 +1103,13 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(self.body.take_commit_element_read_out(&place))
     }
 
-    /// [OWN-13] whether a place use reads its referent through a reference
-    /// without taking it: a match scrutinee spelled through `^`, which
-    /// leaves the scrutinee live and binds each payload as a reference.
+    /// Whether a place use reads its referent through a reference without
+    /// taking it: a place spelled through `^` in a position that inspects the
+    /// referent. Three positions do: a match scrutinee, which [OWN-13] leaves
+    /// live while each payload binds as a reference; an `if` condition or an
+    /// atomic statement's guard [GRAM-6, SHARE-2]; and a counted loop's
+    /// endpoint [TYPE-5]. Each of the last two goes on to its own judgment of
+    /// the value's type, as a place through `^` with no subscript does.
     fn inspects_referent(
         &self,
         place: NodeId,

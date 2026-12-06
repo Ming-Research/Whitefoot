@@ -1,0 +1,194 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Slot {
+  Empty();
+  Held(owner: Box<u64>);
+}
+
+struct Cell {
+  len: Slot;
+  spare: Slot;
+}
+
+fn held(value: u64) -> result: Slot pure {
+  let owner = box_new::<u64>(value: value);
+  return Slot::Held(owner: move owner);
+}
+
+fn window_element(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
+  doc "A window element matched through a reference: its box is written and read through the payload binder in place.";
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 1_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn window_total(window: &Slots<Slot, 2>) -> result: u64 writes(window) {
+  doc "A loop whose body is a match through a reference on the window element its counter selects; each held box is written and read in place.";
+  let total = 0_u64;
+  for (at in 0_u64..window^.len) {
+    match window^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 1_u64;
+        set total = total +wrap kept^.inner;
+      }
+      Empty() => {
+        set total = total +wrap 100_u64;
+      }
+    }
+  }
+  return total;
+}
+
+fn runtime_window_element(cell: &Box<Slots<Slot>>, at: u64) -> result: u64 writes(cell) {
+  doc "An element of a runtime-capacity window matched through a reference.";
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 2_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn array_element(values: &Array<Slot, 2>, at: u64) -> result: u64 writes(values) {
+  doc "An element of a fixed array behind a reference matched through it.";
+  if at < values^.len {
+    match values^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 10_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn range_element(run: &[Slot], at: u64) -> result: u64 writes(run) {
+  doc "An element of a range reference matched through it.";
+  if at < run^.len {
+    match run^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 20_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn element_field(cells: &Slots<Cell, 1>, at: u64) -> result: u64 writes(cells) {
+  doc "A field below a window element matched through a reference.";
+  if at < cells^.len {
+    match cells^[at].spare {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 40_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn measure_named_field(cells: &Slots<Cell, 1>, at: u64) -> result: u64 writes(cells) {
+  doc "A field named like a measure below a window element, matched through a reference: the element's field, not the window's measure.";
+  if at < cells^.len {
+    match cells^[at].len {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 30_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Each kind of subscripted storage is matched through a reference on an affine element; every write through a payload binder is read back, so each kind's value is checked with an exit code of its own, and every box is released once with its storage.";
+  let window = slots_new::<Slot, 2>();
+  let one = held(value: 1_u64);
+  let empty = Slot::Empty();
+  place_back(window: &window, value: move one);
+  place_back(window: &window, value: move empty);
+  let window_held = window_element(window: &window, at: 0_u64);
+  if window_held != 2_u64 {
+    return exit_status(code: 1_u8);
+  }
+  let window_empty = window_element(window: &window, at: 1_u64);
+  if window_empty != 0_u64 {
+    return exit_status(code: 2_u8);
+  }
+  let window_sum = window_total(window: &window);
+  if window_sum != 103_u64 {
+    return exit_status(code: 3_u8);
+  }
+  let window_after = window_element(window: &window, at: 0_u64);
+  if window_after != 4_u64 {
+    return exit_status(code: 4_u8);
+  }
+  let boxed = box_slots_new::<Slot>(capacity: 1_u64);
+  let three = held(value: 3_u64);
+  place_back(window: &boxed.inner, value: move three);
+  let boxed_held = runtime_window_element(cell: &boxed, at: 0_u64);
+  if boxed_held != 5_u64 {
+    return exit_status(code: 5_u8);
+  }
+  let pair = slots_new::<Slot, 2>();
+  let five = held(value: 5_u64);
+  let seven = held(value: 7_u64);
+  place_back(window: &pair, value: move five);
+  place_back(window: &pair, value: move seven);
+  let values = slots_into_array::<Slot, 2>(values: move pair);
+  let array_held = array_element(values: &values, at: 1_u64);
+  if array_held != 17_u64 {
+    return exit_status(code: 6_u8);
+  }
+  let range_held = range_element(run: &values[0_u64..2_u64], at: 0_u64);
+  if range_held != 25_u64 {
+    return exit_status(code: 7_u8);
+  }
+  let range_again = range_element(run: &values[1_u64..2_u64], at: 0_u64);
+  if range_again != 37_u64 {
+    return exit_status(code: 8_u8);
+  }
+  let cells = slots_new::<Cell, 1>();
+  let nine = held(value: 9_u64);
+  let eleven = held(value: 11_u64);
+  let cell = Cell(len: move nine, spare: move eleven);
+  place_back(window: &cells, value: move cell);
+  let field_held = element_field(cells: &cells, at: 0_u64);
+  if field_held != 51_u64 {
+    return exit_status(code: 9_u8);
+  }
+  let measured_held = measure_named_field(cells: &cells, at: 0_u64);
+  if measured_held != 39_u64 {
+    return exit_status(code: 10_u8);
+  }
+  return exit_status(code: 42_u8);
+}

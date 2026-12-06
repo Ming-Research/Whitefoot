@@ -51,6 +51,7 @@ mod floating;
 mod frozen;
 mod generics;
 mod infix;
+mod inspected_elements;
 mod integer_absolute;
 mod integer_conversion;
 mod integer_extended;
