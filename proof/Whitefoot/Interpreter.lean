@@ -213,7 +213,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     match completeStatement m s st.holding with
     | .ok (m, pend) =>
       .next (m.setStrand { st with holding := [], frames := here next, pending := pend ++ st.pending })
-        (eff ++ [.shared] ++ st.holding.map Effect.handleEnd)
+        (eff ++ st.holding.map Effect.handleEnd)
     | .error e => .stop (.stuck e)
   | .host dest next =>
     if st.member then .stop (.stuck "an overlapped strand at a host call")
