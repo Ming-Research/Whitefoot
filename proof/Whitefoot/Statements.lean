@@ -84,6 +84,4 @@ theorem endedTakesNoStep : EndedTakesNoStep := by
   | none => simp [hm] at h
   | some v => simp [stepBy, stepStrand, hm]
 
-theorem faultSorry : (1 : Nat) = 2 := by sorry
-
 end Kernel
