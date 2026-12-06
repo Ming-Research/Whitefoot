@@ -384,7 +384,7 @@ impl Values {
         let wide = (u128::from(self.next()) << 64) | u128::from(self.next());
         let length = 1 + u32::try_from(self.next() % u64::from(bits)).expect("small");
         let magnitude = i128::try_from(wide >> (128 - length)).expect("below 2^127").max(1);
-        if self.next() % 2 == 0 { magnitude } else { -magnitude }
+        if self.next().is_multiple_of(2) { magnitude } else { -magnitude }
     }
 
     /// A product of three such values: up to about 3 * `bits` bits.
