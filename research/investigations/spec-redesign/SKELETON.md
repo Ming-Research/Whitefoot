@@ -750,4 +750,16 @@ it merges makes the change:
   those of `design/decisions/compiler/checker/range-judgment.md` and
   `design/decisions/language/checks-and-proofs/range-facts.md`, such as
   `range-judgment-is-a-separate-post-pass`, `range-walk-depth-ceilings`,
-  `range-problem-size-ceilings` and `some-arm-facts-survive-joins`.
+  `range-problem-size-ceilings` and `some-arm-facts-survive-joins`;
+- it rewrites, from chapter 8's operation table (item 461) and the answer to
+  that item's question `interval-definition`, decisions
+  `one-operation-fact-table`, `one-power-atom-per-amount`,
+  `quotient-bound-as-affine-target`, `quotient-bound-unsigned-upper-only`,
+  `runtime-divisor-quotient-facts`,
+  `range-walk-reads-recorded-operand-intervals` and
+  `range-walk-operation-relations`: operand intervals become OP-18's, read
+  by the one derivation with no split; the power atom becomes the value of
+  the `ishl` row at one and the amount; the quotient rewrite becomes a family
+  of the unsigned division row's result facts; and no walk reads recorded
+  intervals. It also rewrites decision `window-transfer-length-facts`, since
+  the window rows give the exact lengths of both windows.
