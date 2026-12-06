@@ -23,16 +23,25 @@ mod sha256 {
     include!("src/spec/sha256.rs");
 }
 
-const SPEC: &str = "../spec/kernel-spec.md";
+/// The active specification's two files, the core and then its appendix. Its
+/// bytes are their concatenation in this order, and so is its identity; both
+/// files always exist, so a rerun watch on a missing one never forces a
+/// rebuild.
+const SPEC: [&str; 2] = ["../spec/kernel-spec.md", "../spec/kernel-appendix.md"];
 
 fn main() {
-    println!("cargo::rerun-if-changed={SPEC}");
+    for path in SPEC {
+        println!("cargo::rerun-if-changed={path}");
+    }
     println!("cargo::rerun-if-changed=src/spec/sha256.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/ebnf.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/model.rs");
 
-    let bytes = fs::read(SPEC).unwrap_or_else(|error| panic!("read {SPEC}: {error}"));
+    let mut bytes = Vec::new();
+    for path in SPEC {
+        bytes.extend(fs::read(path).unwrap_or_else(|error| panic!("read {path}: {error}")));
+    }
     let text = std::str::from_utf8(&bytes).expect("the specification is UTF-8");
 
     let mut hex = String::with_capacity(64);

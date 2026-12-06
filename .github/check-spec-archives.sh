@@ -8,9 +8,15 @@
 # merge base taken here is that commit itself; a ref that is not an ancestor of
 # HEAD is reduced to the one that is. The specification carries no version,
 # so two branches that amend it write no line in common to claim one; the
-# version of an entry is derived from spec/log.md (spec-version.sh). Rules:
+# version of an entry is derived from spec/log.md (spec-version.sh). The
+# active specification is spec/kernel-spec.md followed by
+# spec/kernel-appendix.md, and its bytes are their concatenation: that is what
+# "changed", "unchanged" and "a copy" below compare, so an appendix that is
+# added empty changes nothing. Rules:
 #   - spec/kernel-spec.md starts with the line `# Kernel Specification` and
 #     names no version;
+#   - spec/kernel-appendix.md exists, and is empty or starts with the line
+#     `# Kernel Specification Appendices`;
 #   - no released spec/kernel-spec-v*.md is modified, renamed or removed;
 #   - a changed active specification adds no archive and exactly one
 #     spec/log.md entry; an unchanged one adds no entry;
@@ -20,7 +26,7 @@
 #   - a new entry names a version only to start the next major version;
 #   - an archive is a milestone: it is added with the specification unchanged,
 #     named for the version of the newest entry, and is a copy of the active
-#     file.
+#     specification's bytes.
 # A green run says only that; it does not judge the amendment's content.
 #
 # `--require-approval BASE` is the readiness check, named like the tree lint's
@@ -38,6 +44,7 @@ LC_ALL=C
 export LC_ALL
 
 TITLE='# Kernel Specification'
+APPENDIX_TITLE='# Kernel Specification Appendices'
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
 usage() {
@@ -53,6 +60,25 @@ fail() {
 # awk reads the major part as decimal, so a zero-padded one stays decimal.
 major_successor_of() {
     printf '%s\n' "${1#v}" | awk -F . '{ printf "v%d.0\n", $1 + 1 }'
+}
+
+# The active specification's bytes on standard output: the core followed by
+# the appendix, from the working tree, or at COMMIT when one is given. A commit
+# from before the appendix existed has none, which reads as empty.
+active_text() { # active_text [COMMIT]
+    if test -z "${1:-}"; then
+        cat spec/kernel-spec.md spec/kernel-appendix.md
+        return
+    fi
+    git show "$1:spec/kernel-spec.md"
+    git show "$1:spec/kernel-appendix.md" 2>/dev/null || :
+}
+
+# Whether the active specification differs from its bytes at COMMIT.
+active_changed_since() { # active_changed_since COMMIT SCRATCH-DIRECTORY
+    active_text "$1" > "$2/base-spec"
+    active_text > "$2/head-spec"
+    ! cmp -s "$2/base-spec" "$2/head-spec"
 }
 
 # The entries of a log on standard input, each without its trailing blank
@@ -81,6 +107,10 @@ check() {
 
     test "$(head -n 1 spec/kernel-spec.md)" = "$TITLE" ||
         fail "spec/kernel-spec.md must start with the line '$TITLE' and name no version; its version is derived from spec/log.md by .github/spec-version.sh (a branch written under the earlier procedure drops the version from the title, from its log entry heading and its kernel-spec-vN.md archive)"
+    test -f spec/kernel-appendix.md ||
+        fail "spec/kernel-appendix.md is missing; the active specification is spec/kernel-spec.md followed by it, and it is empty until the appendices are written"
+    test ! -s spec/kernel-appendix.md || test "$(head -n 1 spec/kernel-appendix.md)" = "$APPENDIX_TITLE" ||
+        fail "spec/kernel-appendix.md must be empty or start with the line '$APPENDIX_TITLE'"
 
     changed=$(git diff --name-status --diff-filter=MDRCT "$base" -- 'spec/kernel-spec-v*.md')
     test -z "$changed" ||
@@ -108,7 +138,7 @@ $changed"
     tail -n "$base_lines" "$tmp/head-log" | cmp -s - "$tmp/base-log" ||
         fail "spec/log.md changes or reorders an entry that exists at $short; an entry stays as written and a new one goes first"
 
-    if git diff --quiet "$base" -- spec/kernel-spec.md; then
+    if ! active_changed_since "$base" "$tmp"; then
         test "$new" -eq 0 ||
             fail "the active specification is unchanged since $short, but spec/log.md gained $new entries"
         if test -z "$added"; then
@@ -120,7 +150,7 @@ $changed"
         test "$added" = "$archive" ||
             fail "an archive of a milestone adds exactly $archive, named for the version of the newest log entry; added archives are:
 $added"
-        cmp -s spec/kernel-spec.md "$archive" ||
+        active_text | cmp -s - "$archive" ||
             fail "$archive differs from the active specification"
         echo "spec archives: $version archived byte for byte; the active specification is unchanged since $short"
         return
@@ -150,7 +180,9 @@ readiness() {
     git rev-parse --verify --quiet "$base^{commit}" >/dev/null ||
         fail "$base must name a commit"
     short=$(git rev-parse --short "$base")
-    if git diff --quiet "$base" -- spec/kernel-spec.md; then
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/spec-readiness.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    if ! active_changed_since "$base" "$tmp"; then
         echo "spec readiness: the active specification is unchanged since $short"
         return
     fi
@@ -182,6 +214,7 @@ self_test() {
     mkdir spec
     printf 'spec/log.md merge=union\n' > .gitattributes
     printf '%s\nrules 1\nrules 2\nrules 3\nrules 4\nrules 5\nrules 6\n' "$TITLE" > spec/kernel-spec.md
+    : > spec/kernel-appendix.md
     printf '%s v0.0\nrules zero\n' "$TITLE" > spec/kernel-spec-v0.0.md
     printf '# Specification change log\n\nPreface.\n\n## 2026-01-01 v0.1: Base\n\nRules: X-1\n\nSummary: Base.\n' > spec/log.md
     git add -A && git commit -qm base
@@ -245,6 +278,36 @@ self_test() {
     branch undated
     amend_logged 2 'Second'
     expect reject "must be '## YYYY-MM-DD <title>'" 'an entry heading without a date'
+
+    amend_appendix() { printf '%s\n\nappendix rules\n' "$APPENDIX_TITLE" > spec/kernel-appendix.md; }
+    branch appendix-amended
+    amend_appendix
+    entry '2026-01-02 Second' 'Rules: X-2' 'Summary: Amend.'
+    expect pass 'one new log entry' 'an amendment of the appendix alone, logged'
+    branch appendix-unlogged
+    amend_appendix
+    expect reject 'gained 0' 'an amendment of the appendix alone with no new entry'
+    branch appendix-missing
+    rm spec/kernel-appendix.md
+    expect reject 'spec/kernel-appendix.md is missing' 'a missing appendix'
+    branch appendix-untitled
+    printf 'appendix rules\n' > spec/kernel-appendix.md
+    entry '2026-01-02 Second' 'Rules: X-2' 'Summary: Amend.'
+    expect reject "must be empty or start with the line '# Kernel Specification Appendices'" 'an appendix without its title'
+
+    # A main from before the appendix: adding it empty changes no byte of the
+    # specification, so it needs no entry and is ready as it is.
+    git reset -q --hard
+    git clean -q -f -d
+    git checkout -q main
+    git rm -q spec/kernel-appendix.md
+    git commit -qm 'main before the appendix'
+    branch appendix-arrives
+    : > spec/kernel-appendix.md
+    expect pass 'is unchanged' 'an empty appendix added to a main that had none'
+    expect pass 'is unchanged' 'readiness of an empty appendix added to a main that had none' --require-approval
+    git checkout -q main
+    git reset -q --hard HEAD~1
 
     branch versioned-title
     amend_logged 2
@@ -380,6 +443,9 @@ self_test() {
     amend 2
     log_entry 'Rules:   X-1' 'Summary:   Amend.'
     expect pass 'is new and complete' 'readiness with spaces after the field names' --require-approval
+    branch readiness-appendix-unlogged
+    amend_appendix
+    expect reject 'is not new' 'readiness with an amendment of the appendix alone and no new entry' --require-approval
     branch readiness-blank
     amend 2
     log_entry 'Rules:   ' 'Summary: Amend.'

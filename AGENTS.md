@@ -30,7 +30,9 @@ of those is probably not the next work.
 
 ## Authority and reading
 
-The active specification `spec/kernel-spec.md`, including its normative worked
+The active specification, `spec/kernel-spec.md` followed by
+`spec/kernel-appendix.md` ([specification and test
+integrity](#specification-and-test-integrity)), including its normative worked
 example, defines the language and toolchain judgments, and the conformance
 results state what the compiler implements. Compiler behavior, tests, the
 Lean model under `proof/`, archived code and design prose do not define the
@@ -95,12 +97,13 @@ Whitefoot's extra merge preconditions:
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
-5. If the merge changes `spec/kernel-spec.md` or conformance evidence, the
+5. If the merge changes the active specification or conformance evidence, the
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
-6. When the merge changes `spec/kernel-spec.md`, `spec/next/`, `proof/` or the
-   conformance cases, `proof.yml` passes on the exact revision being merged.
+6. When the merge changes the active specification, `spec/next/`, `proof/` or
+   the conformance cases, `proof.yml` passes on the exact revision being
+   merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -109,12 +112,14 @@ read.
 
 ## Specification and test integrity
 
-- The active specification `spec/kernel-spec.md` is editable on a work branch;
-  released `spec/kernel-spec-vN.md` archives are immutable, and
-  `compiler/build.rs` derives the active identity from its bytes. The file
-  carries no version and an amendment adds no archive, so two branches never
-  write the same line to claim a version. A branch's amendment lands as one
-  change:
+- The active specification is `spec/kernel-spec.md` followed by its appendix
+  file `spec/kernel-appendix.md`, which stays empty until the redesign's
+  appendices replace it; its bytes are the two files' concatenation. It is
+  editable on a work branch; released `spec/kernel-spec-vN.md` archives are
+  immutable, and `compiler/build.rs` derives the active identity from those
+  bytes. Neither file carries a version and an amendment adds no archive, so
+  two branches never write the same line to claim a version. A branch's
+  amendment lands as one change:
   1. Edit the rules under the bullets below.
   2. In the same change, add the `spec/log.md` entry at the top, headed
      `## <date> <title>` with no version, naming every rule added, changed or
@@ -128,7 +133,7 @@ read.
   names a version only to start a major version such as `v1.0`). Cite a new
   amendment by its date and title until it merges and by its version after.
   A milestone is archived by a separate change that edits no rule and adds
-  `spec/kernel-spec-<version>.md`, a copy of the active file.
+  `spec/kernel-spec-<version>.md`, a copy of the active specification's bytes.
 
   `make static` verifies the title, the log's entries and the archives, and
   `make design-ready` requires the new entry. A spec/compiler discrepancy is
@@ -269,10 +274,10 @@ program execution.
   with a temporary workflow again, and the full check is started again once
   the review has seen the fix; a push after a green needs its own run.
   When the change differs from its merge base in `compiler`,
-  `spec/kernel-spec.md`, `tests/programs/compute`, `tests/performance`,
-  `measure/` or `.github/measure-build-cache.sh`, name the measurement
-  `compute-regression` to `run_tests` before the merge and state its result in
-  the pull request.
+  `spec/kernel-spec.md`, `spec/kernel-appendix.md`, `tests/programs/compute`,
+  `tests/performance`, `measure/` or `.github/measure-build-cache.sh`, name the
+  measurement `compute-regression` to `run_tests` before the merge and state
+  its result in the pull request.
 - `make design-ready` runs in `design-readiness.yml`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance

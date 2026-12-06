@@ -374,7 +374,9 @@ def marksUnder (dir : System.FilePath) : IO (Array (String × Entry) × Array Sy
   return (marks, files)
 
 def main (args : List String) : IO UInt32 := do
-  let spec ← IO.FS.readFile "../spec/kernel-spec.md"
+  -- The specification is the core followed by its appendix, read as one text.
+  let spec := (← IO.FS.readFile "../spec/kernel-spec.md") ++
+    (← IO.FS.readFile "../spec/kernel-appendix.md")
   let rules := parseSpec spec
   let (listed, listProblems) := parseList "coverage.txt" (← IO.FS.readFile "coverage.txt")
   let (marks, files) ← marksUnder "WhitefootProof"

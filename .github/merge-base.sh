@@ -146,6 +146,7 @@ self_test() {
     identity
     mkdir spec
     printf '# Kernel Specification\nrules 1\nrules 2\n' > spec/kernel-spec.md
+    : > spec/kernel-appendix.md
     printf '# Kernel Specification v0.0\nzero\n' > spec/kernel-spec-v0.0.md
     printf '# Specification change log\n\nPreface.\n\n## 2026-01-01 v0.1: Base\n\nRules: X-1\n\nSummary: Base.\n' > spec/log.md
     printf 'english\n' > README.md
@@ -214,6 +215,11 @@ self_test() {
     add_entry '2026-02-10 Branch amendment'
     cp spec/kernel-spec.md spec/kernel-spec-v0.1.md
     expect reject 'adds no archive' 'an amendment that adds an archive' chain
+    branch feature-d-appendix origin/main
+    printf '# Kernel Specification Appendices\n\nrules\n' > spec/kernel-appendix.md
+    expect reject 'gained 0' 'an amendment of the appendix alone with no log entry' chain
+    add_entry '2026-02-10 Appendix amendment'
+    expect pass 'is new and complete' 'an amendment of the appendix alone with its log entry' chain
     branch feature-d4 origin/main
     printf 'edited\n' >> spec/kernel-spec-v0.0.md
     expect reject 'released specifications changed' 'a modified released archive' chain
