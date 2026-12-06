@@ -115,8 +115,6 @@ names. Then:
 | Walk | Today's members | Reads |
 | --- | --- | --- |
 | SHARE-1 L2438, a linear state has no part that is its own handle | field, payload, element, `Box` content, `Shared` state | reach |
-| SHARE-1 L2441, a frozen value holds nothing that changes | field, payload, element, `Box` content | owned parts |
-| SHARE-2 L2488, a guard's footprint holds no self-changing host handle | field, payload, element, map entry, `Box` content | owned parts |
 | SHARE-3 L2497, a decision-cell-free boundary | field, payload, element, `Box` content, shared and frozen content | reach |
 
 ### #466 (S10, chapter 13, rejections)

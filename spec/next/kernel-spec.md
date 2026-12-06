@@ -260,7 +260,7 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | any but const item | runtime | key | none | parts, then storage | no | none | (8, 8) | none |
 | `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
 | `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
-| `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| `DecisionCell` | none | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
 | a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | by argument | none |
@@ -981,9 +981,9 @@ Rejection: [WAIT-3] at the call, payload the failed condition and its repair.
 
 [SHARE-1] The state of a shared object and the value of a frozen object [EXEC-2] are each a value of any type that has the properties this rule states.
 A read-only share gives a further handle to the shared object its argument names, through which the state is only read [SHARE-2]; no step turns a read-only handle into a handle that writes.
-A handle to a state of a linear type is linear [PROV-6], so each of its handles ends in a close [EXEC-2]. A part of a type is, at any depth, a field, a payload field, an element, an entry of a keyed collection, or owned content. A linear state type has no part that is a handle to a state of that type, the parts of the state a handle names counting here as parts of the handle, since such a handle would keep the object's last close from being reached; it is judged at a generic function's symbolic instance under the classes its type parameters have there, and again at each concrete instance.
+A handle to a state of a linear type is linear [PROV-6], so each of its handles ends in a close [EXEC-2]. A linear state type has no owned part [OWN-15] that is a handle to a state of that type, the owned parts of the state a handle names counting here as owned parts of the handle, since such a handle would keep the object's last close from being reached; it is judged at a generic function's symbolic instance under the classes its type parameters have there, and again at each concrete instance.
 Where a value of each type may stand is its placement cell [TYPE-12]. The state is storage of no binding and belongs to no strand [WAIT-2]; paths into it start at it [REF-1], and the binding of an atomic statement [SHARE-2] is the only form that forms one.
-A frozen value's type has no part whose shared-access cell is filled [TYPE-12], so nothing it holds changes. A path through its handle's read-only projection is read-only [TYPE-2] and is never moved or consumed [OWN-1]; reading it needs no atomic statement and is admitted wherever a read of the handle is, an atomic statement's guard and block included.
+No owned part of a frozen value's type [OWN-15], the type itself among them, has a shared-access cell that is filled [TYPE-12], so nothing it holds changes. A path through its handle's read-only projection is read-only [TYPE-2] and is never moved or consumed [OWN-1]; reading it needs no atomic statement and is admitted wherever a read of the handle is, an atomic statement's guard and block included.
 Rejection: [SHARE-1] at the type argument or place, payload the failed condition and its repair.
 
 [SHARE-2] An atomic statement names one handle and gives its guard and block one binding, a reference to the whole state of the object that handle names.
@@ -991,7 +991,7 @@ The binding's path is the state [REF-1], so every place the guard and the block 
 Every path formed through the binding of a statement whose handle is read-only is read-only, its root and every selected descendant included; reads, and calls whose substituted rows only read those paths, are admitted, while writing, whole-value replacement, exchange and consumption through them are refused. This authority follows reference aliases, projections and call substitution [EFF-5].
 The statement reads its handle when it begins, before it holds the state, so the handle forms no path through the binding. The object stays live until the statement completes, whatever the block does with the handle's place [EXEC-2]. The binding is in scope in the guard and the block, and its root leaves scope when the block ends by any edge [REF-2].
 An atomic statement is a waiting step [WAIT-1]. Its guard and block contain no call that may wait and no atomic statement.
-The guard has the condition judgment of a branch, writes no path, and reaches no path whose type, or a part of whose type [SHARE-1], has a changes-by-itself cell that holds [TYPE-12]. The guard and the block may read one-word cells, each read taking effect on its own [SHARE-3].
+The guard has the condition judgment of a branch, writes no path, and reaches no path any owned part of whose type [OWN-15], the type itself among them, has a changes-by-itself cell that holds [TYPE-12]. The guard and the block may read one-word cells, each read taking effect on its own [SHARE-3].
 The guard and the block together name the binding.
 The statement's accesses are its handle, read, and the accesses of its guard and block from which every path that starts at its state is removed.
 Rejection: [SHARE-2] at the statement, handle, guard or place, payload the failed condition and its repair.

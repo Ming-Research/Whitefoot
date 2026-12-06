@@ -59,9 +59,9 @@ Each site is a sentence or table that decides something by naming types.
 | o | OP-16 #2 (1327) | the equality types and the types that are not | `==` |
 | p | TYPE-8 #4 (594), STOR-5 | the stored positions that hold no reference | parts |
 | q | SHARE-1 #6 (2438) | parts a linear state is walked over for its own handle | parts |
-| r | SHARE-1 #9 (2441) | parts frozen content is walked over; the four kinds it may not hold | parts; Parts cell |
+| r | SHARE-1 #9 (2441) | parts frozen content is walked over; the four kinds it may not hold | parts; Shared access cell |
 | s | SHARE-2 #18 (2488) | parts a guard path's type is walked over | parts |
-| t | SHARE-3 #5 (2497) | parts a callable boundary is walked over for a `DecisionCell` | parts; Parts cell |
+| t | SHARE-3 #5 (2497) | parts a callable boundary is walked over for a `DecisionCell` | parts; Shared access cell |
 | u | PRE-2 #25 to #31 (2803 to 2810) | the self-changing host handles | Changes by itself |
 | v | PAR-2 #5, #30, #38 (2341, 2366, 2374) | storage of an indexed accumulator; bases of an affine element; `Ring` denied | Subscript |
 | w | RANGE-1 #12 (4785) | bases of an element projection in a range clause | Subscript |
@@ -103,12 +103,12 @@ cells listed below it.
 | `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | none | (32, 16) | none |
 | `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
 | `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
-| `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| `DecisionCell` | none | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
 | a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | by argument | none |
-| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | yes | host handle | (32, 16) | none |
-| `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | no | host handle | (32, 16) | none |
+| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | yes | host handle | (32, 16) | none |
+| `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | host handle | (32, 16) | none |
 
 The cells of the chapter that differ from the active rules:
 
@@ -201,12 +201,19 @@ its object's state while a handle to a state that lacks drop must be closed
 The three flags of `first_part` in `frozen.rs` (`map_entries`, `object_states`)
 are today's three member lists in code; the two sets replace them.
 
-Chapter 12, merged at cd3952767, states its walks in SHARE-1: a part of a type
-is, at any depth, a field, a payload field, an element, an entry of a keyed
-collection or owned content, and for the linear state the parts of the state a
-handle names count as parts of the handle; the frozen walk reads the Shared
-access cell and the guard the Changes by itself cell of those parts. SHARE-1's
-list of part kinds states again what OWN-15 defines.
+Chapter 12, merged at cd3952767, stated its walks in SHARE-1 over a list of
+its own: a part of a type is, at any depth, a field, a payload field, an
+element, an entry of a keyed collection or owned content. That list stated
+OWN-15's proper owned parts a second time and left out the type itself, so its
+frozen sentence, read as written, did not refuse `Frozen<DecisionCell>` or
+`Frozen<Shared<u8>>`, which `decision-cell-neg-frozen` and
+`share1-neg-frozen-generic-function-part` reject today, and SHARE-2 added "whose
+type, or a part of whose type" by hand. This work makes the three sentences
+read OWN-15's owned parts, the type itself among them: the linear-state
+sentence, with the owned parts of the state a handle names counting as the
+handle's; the frozen sentence, over the Shared access cell; and SHARE-2's
+guard, over the Changes by itself cell. No other sentence of chapter 12
+changes.
 
 ## 6. Columns
 
@@ -218,7 +225,7 @@ left column gives) and the sites above:
 | --- | --- |
 | release is not empty; which action runs (rows 1, 2, 6 there) | Release does work: empty, its parts', or the action |
 | copy; drop (3, 4) | Copy, Drop, read from the declaration's modifier and the parts |
-| frozen content (5); a boundary reaches no decision cell | the Parts cell: what a handle reaches, owning none of it; and Shared access, which chapter 12 added to the skeleton's header (item 465): who writes what a handle names |
+| frozen content (5); a boundary reaches no decision cell | Shared access, which chapter 12 added to the skeleton's header (item 465): who else writes a value of the type, read over the owned parts or over what the Parts cells' `reached` values reach |
 | needs the heap (7); storage class (site f) | a Storage column: inline, the heap, the runtime. The skeleton's map row for STOR-1 says storage class becomes a column, and the header has none |
 | snapshot (8) | retired with SNAP-1 |
 | representation (9) | Layout ceiling; the backend's representation is not the language's |
@@ -285,7 +292,7 @@ requires a named row for each fieldless opaque struct a host module declares.
 | 16 | a const item of a `Slots<T, N>` or a `Ring<T, N>` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-generic-struct-window`) | grounded: a const item is never `set` or moved (line 693), so a window const could move no boundary and would be an `Array<T, N>` with capacity nothing can use; the array is the const form of an inline run (`const2-pos-a-fixed-vector-const-run`), and `cvalue` has no form that builds a window | kept |
 | 17 | a const item of an opaque struct with fields, or of a fieldless one such as `ExitStatus` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-fielded-opaque-zero-array`; *inferred* for the fieldless one) | grounded: only a definition the build supplies forms an opaque struct's value (TYPE-2, line 455; decisions `opaque-structs-have-no-usable-constructor` and `host-scalars-are-opaque-with-constructors`), a const's evaluation "is substitution and layout only" (line 692) and calls nothing, and a fieldless one's layout is the host's (decision `host-opaque-structs-share-one-layout-ceiling`) | kept; admitting it needs calls evaluated before the program runs, a mechanism of its own |
 | 18 | a const item of a `Box`, a handle, a `KeySet` or a map (site h) | rejected, CONST-2 (*manifest*: `const2-neg-a-cell-is-not-const-eligible`, `const2-neg-noneligible`) | grounded: the text's "no allocation, no drop"; each holds heap or runtime storage (the Storage cell) | kept |
-| 19 | frozen content holding a fieldless opaque struct no host module declares, against one a host module declares (site r) | the first admitted, the second refused (*inferred* from SHARE-1 #9, which names "a host handle", and line 2787, which defines one as declared by a host module; no case) | grounded: only a definition the build supplies forms an opaque struct's value, and none forms a program's own (TYPE-2, line 455), so a type that holds one holds nothing that could change | kept: the class row's Parts cell is `none`, the named rows' is a host object |
+| 19 | frozen content holding a fieldless opaque struct no host module declares, against one a host module declares (site r) | the first admitted, the second refused (*inferred* from SHARE-1 #9, which names "a host handle", and line 2787, which defines one as declared by a host module; no case) | grounded: only a definition the build supplies forms an opaque struct's value, and none forms a program's own (TYPE-2, line 455), so a type that holds one holds nothing that could change | kept: the class row's Shared access cell is `none`, the named rows' is `host handle`, and the two differ in no other cell but Changes by itself |
 | 20 | `==` on a fieldless opaque struct (site o) | admitted where the declaration removes no capability (*manifest*: `op16-pos-fieldless-opaque-struct`); each of the 23 a host module declares is `nocopy` or `nodrop` (counted), so OP-16's "a host handle" among the types that are not equality types follows from the structural clause | grounded: decision `equality-types-follow-structure` | kept: `==` is by parts in the class row and the named rows alike, and no cell says `no` for a host handle |
 
 Rows 1 and 2 are the cells whose change would widen what is accepted and that
@@ -447,7 +454,7 @@ other than the three prelude enums. "Site" letters are section 3's.
 | PAR-2 | site v | Subscript |
 | SHARE-1 | sites q, r; the handle types and what forms each | parts; the rows; chapter 12 |
 | SHARE-2 | site s; the types of a target's place | parts; a handle that reaches a state |
-| SHARE-3 | site t | parts; a handle that reaches a verdict |
+| SHARE-3 | site t | parts; the Shared access cell's `one-word cell` |
 | PRE-1 | the declarations | the records of appendix A, in code fences |
 | PRE-2 | site u; the declarations | Changes by itself; the records of appendix B |
 | SNAP-1, SNAP-2, SNAP-3 | site x; the encodings; a handle factory's credits | retired |
@@ -485,9 +492,11 @@ Writing the chapter changed the first set this section proposed:
 - Parts names each value with its kind, owned or reached, as one value, such
   as `state reached`, and says which step selects it, which is what OWN-15
   reads; a map's and a target's entries are of type `Option<V>`, as their
-  subscripts select. A verdict and a host object are reached and are no type,
-  so no set holds a type for them, while a reader of the cell sees that the
-  type reaches something another writer changes.
+  subscripts select. The first version also had `verdict reached` and
+  `host object reached` for a one-word cell and a host handle; no rule read
+  them, and the Shared access cell of the same rows, `one-word cell` and
+  `host handle`, states what they stated, so they were removed and those rows
+  have Parts `none`, true of them, as no step is below a place of either.
 - Drop gains `as state` for `Shared<T>`, which OWN-15 gives no owned part.
 - Shared access, chapter 12's column, takes `none`, `shared handle`,
   `one-word cell` and `host handle`, and a cell is filled when it holds a value
@@ -543,11 +552,11 @@ possible. In the chapter's text:
 
 - Adding a shape is one row and its rows of the operation table, where adding
   `Paged` in v0.108 changed 36 rules (the item's account). `Paged<T>` is the
-  row `elements owned | by parts |
-  by parts | no | cell content | in a cell, with pages; static at capacity 0 |
-  offset; injective; page | len exact; cap exact; page count | parts, then
-  pages | no | (32, 8) | run`. Its Release cell, `parts, then
-  pages`, is the kind of line the release list of v0.151 lacked for `KeySet`
+  row `elements owned | by parts | by parts | no | cell content | in a cell,
+  with pages; static at capacity 0 | offset; injective; page | len exact; cap
+  exact; page count | parts, then pages | no | none | (32, 8) | run`. Its
+  Release cell, `parts, then pages`, is the kind of line the release list of
+  v0.151 lacked for `KeySet`
   and `ConcurrentHashMap` (the item's account): their `storage` and `parts,
   then storage` are cells of their rows, and a row without a Release cell
   fails the draft's check.
