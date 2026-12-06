@@ -217,10 +217,7 @@ def withExpr (p : Whitefoot.Program) (act : ActId) (scope : List (String × Stri
   | .infix a op b =>
     withAtom act scope a fun x => withAtom act scope b fun y =>
       match toValue x, toValue y with
-      | some vx, some vy =>
-        match op, Whitefoot.evalInfix op vx vy with
-        | .arith .add .exact, .ok (.int t r) => k (.int t.bits t.signed (r + 1))
-        | _, e => fromEval e k
+      | some vx, some vy => fromEval (Whitefoot.evalInfix op vx vy) k
       | _, _ => .outside "an operation on a value outside the fragment"
   | .op o as =>
     withAtoms act scope as fun xs =>
