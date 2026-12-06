@@ -6,9 +6,15 @@ processors that alone changes the kernel's time. This investigation asks
 which move of data alone, applied to one image, shows that a host times a
 kernel by where its data lies, so that `compute-regression` can run such a
 move as a control before it gives a verdict. The [results](#results) name the
-cause on Zen 3 and Zen 4 and the control that follows from it, which
-`compute-regression` runs (`tests/performance/README.md`, "Data placement");
-its [confirmation](#confirmation) ran the control as implemented.
+cause on Zen 3 and Zen 4 and the control that follows from it; its
+[confirmation](#confirmation) ran the control as implemented. The control, the
+files that implemented it (`tests/performance/data-placement.sh`, `judge.sh`,
+`positions.awk`, `layout.awk`) and the workflow that ran it
+(`.github/workflows/compute-regression.yml`) were removed when
+`compute-regression` became a measurement of `wf-agents.toml`, whose twin
+shows the noise of the host instead; the files at that time are in the commit
+`a8a50977f` (`git show a8a50977f:<path>`). The text below describes them as they
+were.
 
 ## The observation
 

@@ -209,7 +209,8 @@ END {
     # came from rather than what was appended to their build: a baseline twin,
     # built from another tree's Whitefoot runtime and emission and timed against
     # this tree's `wf` in the same passes. It is what
-    # `.github/workflows/compute-regression.yml` runs, and a table carrying this
+    # `.github/workflows/compute-regression.yml` ran until the measurement
+    # `compute-regression` replaced it, and a table carrying this
     # line is that comparison rather than a reading of this tree alone.
     if (bsource) printf "WF A/B twin source=%s\n      (the `wf-b` rows are built from THAT tree's Whitefoot runtime and\n      emission, not this one's; `wf` above is still this tree's program. A\n      table with a wf-b row is an A/B instrument and must not be recorded as a\n      plain table -- see README)\n", bsource
     # WF_AB=1 asks for the twin with no control set at all and no other tree
