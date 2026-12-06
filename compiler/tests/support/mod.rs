@@ -436,3 +436,6 @@ pub(crate) use native::{observe_layout, observe_worker_schedule, spine_source, w
 mod process;
 #[allow(unused_imports)]
 pub(crate) use process::{PROGRAM_DEADLINE, ProgramChild, Seen, output_within, run_command};
+#[cfg(unix)]
+#[allow(unused_imports)]
+pub(crate) use process::write_executable;
