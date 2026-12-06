@@ -94,6 +94,7 @@ identity
 mkdir spec
 printf 'spec/log.md merge=union\n' > .gitattributes
 printf '# Kernel Specification\nrules 1\nrules 2\n' > spec/kernel-spec.md
+: > spec/kernel-appendix.md
 printf '# Kernel Specification v0.0\nzero\n' > spec/kernel-spec-v0.0.md
 printf '# Specification change log\n\nPreface.\n\n## 2026-01-01 v0.1: Base\n\nRules: X-1\n\nSummary: Base.\n' > spec/log.md
 printf 'english\n' > README.md
@@ -161,6 +162,12 @@ git checkout -q -- README.md
 printf 'edited\n' >> spec/kernel-spec-v9.2.md
 expect reject 'released specifications changed' 'an edit to an archive upstream added' chain local_base
 git checkout -q -- spec/kernel-spec-v9.2.md
+# The appendix is part of the specification: amending it alone needs an entry.
+branch feature-own-appendix origin/main
+printf '# Kernel Specification Appendices\n\nrules\n' > spec/kernel-appendix.md
+expect reject 'gained 0' 'an amendment of the appendix alone without its entry' chain local_base
+add_entry '2026-03-10 Own appendix amendment'
+expect pass 'is new and complete' 'an amendment of the appendix alone with its entry' chain local_base
 
 # 4. A CI checkout of a pull request is a detached merge commit of the branch
 # into main's tip, with no fetch; the base is main's tip at the merge, and a

@@ -7,12 +7,14 @@ PAR-2	53-54	merge	OP-17	S5	each admitted operation's identity becomes its row's 
 PAR-2	55-65	keep	PAR-2	S9	the recombination argument becomes PAR-4's; the endpoints evaluated once, the unobservable schedule, the stop of one iteration and nested loops stay
 HOST-1	all	keep	HOST-1	S9	the ordering of host effects; the host module text that cites it moves to appendix B and keeps citing it
 WAIT-3	all	keep	WAIT-3	S9	a join is a wait (WAIT-2) that the end of an execution (EXEC-8) leaves uncompleted, which is no abort (EFF-4)
-SHARE-1	1-4	keep	SHARE-1	S9	shared objects: the read-only share and its authority stay; creation and share are EXEC-2's; the map-making function (line 3) joins the map semantics of lines 12-28
+SHARE-1	1-4	keep	SHARE-1	S9	shared objects: the read-only share and its authority stay; creation and share are EXEC-2's; the map-making function (line 3) joins the map semantics of lines 12-28; which prelude functions are the creations, the shares and the read-only share, and the map-making function, are stated in PRE-1 (appendix A)
 SHARE-1	5-5	merge	EXEC-2	S1	a handle's end, the executing atomic statement counted as a handle (#348), the handle end order and the object's end of life are the machine's; the close's results, Some holding the state for the last close and None otherwise, stay with the closing operation's row in appendix A (PRE-1)
 SHARE-1	6-10	keep	SHARE-1	S9	linear states and frozen objects over one definition of a type's parts; the state is any value placed by TYPE-12; the frozen condition becomes a reach of the shared-access property
 SHARE-1	11-11	merge	EXEC-2	S1	a frozen object's end of life at its last handle's end is the machine's
-SHARE-1	12-28	keep	SHARE-1	S9	the map and key-set function semantics (from the map's definition through the key-set key read) become part of PRE-1, which S11 splits off
-SHARE-2	all	keep	SHARE-2	S9	one target whose binding is the whole state (#111, PR 523); entry and key-set targets, two-handle aliasing and held requirements leave; the map entry and key-set reference forms become part of OP-4 and PRE-1, and the key-set length fact part of STATE-2, which S5, S11 and S8 split off
+SHARE-1	12-21	merge	PRE-1	S11	the map and its function semantics, the positions and scan extents stated as inputs (EXEC-7)
+SHARE-1	22-22	merge	PRE-2	S11	the sentence on `release_map_reserve`, stated in std::process
+SHARE-1	23-28	merge	PRE-1	S11	a map's entries and the key set's function semantics; the key set byte reports stated as an input (EXEC-7)
+SHARE-2	all	keep	SHARE-2	S9	one target whose binding is the whole state (#111, PR 523); entry and key-set targets, two-handle aliasing and held requirements leave; the map entry and key-set reference forms become part of OP-4 and PRE-1, and the key-set length fact part of STATE-2, which S5, S11 and S8 split off; PRE-1's part, the entry a map's subscript selects and the entries a key set's reference names, is stated in appendix A
 SHARE-3	all	keep	SHARE-3	S9	decision cells and cancellation flags are one-word cells read and claimed at their own points
 RANGE-5	all	renumber	PAR-3	S9	an apart certificate makes PAR-1's pairwise access condition over any two distinct iterations required; one without steps is never redundant
 -	-	new	PAR-4	S9	accumulation by values: the written value is the cell's previous value through a row with an accumulation identity, or one mark

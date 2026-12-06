@@ -1,12 +1,16 @@
 # The redesigned specification, in draft
 
 This directory drafts the redesigned kernel specification beside the active one,
-`spec/kernel-spec.md`. It has no authority: the compiler, the conformance cases
-and the Lean model follow the active specification until one merge, the switch,
-moves `kernel-spec.md` and `kernel-appendix.md` from here to `spec/`, writes the
-ledger's overlay into the manifest, and deletes the rest of this directory and
-of `tests/conformance/next/`. A change here needs no `spec/log.md` entry; the
-switch's entry records every rule's change, read from the rule map and the
+`spec/kernel-spec.md` followed by `spec/kernel-appendix.md`, which stays empty
+until the switch. It has no authority: the compiler, the conformance cases and
+the Lean model follow the active specification until one merge, the switch,
+moves `kernel-spec.md` and `kernel-appendix.md` from here to `spec/` over the
+two files there, writes the ledger's overlay into the manifest, and deletes
+the rest of this directory and of `tests/conformance/next/`. The same merge
+names `spec/kernel-appendix.md` beside `spec/kernel-spec.md` in the scope of
+group T of `docs/review-checklist.md`, so a change to the appendix alone is
+reviewed as one to the core is. A change here needs no `spec/log.md` entry;
+the switch's entry records every rule's change, read from the rule map and the
 ledger below. The plan behind this layout, the checker's blocks and the Lean
 partition are in `research/investigations/spec-redesign/SKELETON.md`.
 
@@ -86,6 +90,49 @@ Each form has a row whose key is that form, and each row's key is a form. A
 form with several rows, which a condition such as the callee's resolution
 tells apart, says in each row, after `where`, what selects it. A `|` inside a
 key is written `\|` in the table.
+
+## Appendix B
+
+Appendix B is one rule, `[PRE-2]`, with no heading of its own inside it, so
+its one `Rejection:` line ends it. Its first fence holds the host modules' rows
+of the standard library's graph. For each module of those rows, in their
+order, it has:
+
+- the marker line ``std::<m>`, the record `<m>/module.wfm`:``;
+- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`;
+- the module's host calls, each stated as the outcomes the host may produce and
+  the histories of chapter 9's host execution events the module permits;
+- a table headed `| Opaque struct | Changes by itself |` with one row
+  `` | `Name` | yes | `` or `` | `Name` | no | `` for each opaque struct the
+  record declares, which is that type's cell in the type property table's
+  column of the same name.
+
+The check holds:
+
+- Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
+  graph rows' modules, in their order.
+- Each record's fence equals its `lib/std` record, so the compiler's own check
+  of the library's records judges the appendix's text.
+- Each opaque struct of a record has exactly one row in its module's table,
+  every row names one, and its cell is `yes` or `no`.
+- Outside the three tables and the grammar, `kernel-spec.md` names no struct,
+  enum or function the records declare. The rows of the tables that the
+  construct and type check above exempts, and a grammar fence (one whose info
+  string begins `wf-ebnf`), are not read; a prose line or another table's row
+  is read inside its backticks, and every other fence is read whole.
+
+### What the switch changes for appendix B
+
+- The doc strings of `exit_now` and `release_map_reserve` in
+  `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
+  appendix B now states. The switch changes them to cite PRE-2, in
+  `lib/std/process/module.wfm` and in appendix B together, so the two stay
+  equal.
+- The compiler's tests that read PRE-2 from the active specification,
+  `the_host_modules_are_the_specification_text` and
+  `the_self_changing_host_handles_are_the_specification_table` in
+  `compiler/src/library.rs`, read the six markers and the per-module tables in
+  place of the seven records and the table of self-changing host handles.
 
 ## The rule map
 
