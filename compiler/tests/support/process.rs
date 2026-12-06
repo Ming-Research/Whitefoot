@@ -319,7 +319,13 @@ fn start_when_not_busy(command: &mut Command) -> std::io::Result<Child> {
         #[allow(clippy::disallowed_methods, reason = "the managed process owns its child")]
         let started = command.spawn();
         match started {
-            other => { let _ = deadline; return other }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            other => return other,
         }
     }
 }
