@@ -23,6 +23,7 @@ mod obligations;
 pub(crate) mod publication;
 mod range_clauses;
 mod range_type_invariants;
+mod relation_shadow;
 mod receipts;
 mod references;
 pub(in crate::semantic) mod repairs;

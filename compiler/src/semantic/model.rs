@@ -296,14 +296,14 @@ pub(crate) enum ValueInitializerKind {
     ValueMatch,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct NominalId(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct CheckedConstantId(pub(crate) u32);
 
 /// One checker-interned symbolic const operation [`DerivedConst`].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct DerivedConstId(pub(crate) u32);
 
 /// The five bare const-expression operations of the CONST-1 candidate
@@ -364,7 +364,7 @@ pub(crate) const fn evaluate_const_operation(
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedConst {
     Value(u64),
     Parameter(DeclarationId),
@@ -418,7 +418,7 @@ impl IntegerType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum FloatType {
     F32,
     F64,
@@ -563,7 +563,7 @@ pub(crate) enum CheckedReleaseClass {
 /// the checked program.
 /// Structural children precede parents; recursive ownership graphs pass through
 /// nominal identities. The handle keeps every checked type compact and Copy.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CheckedElement(pub(crate) u32);
 
 impl CheckedElement {
@@ -572,7 +572,7 @@ impl CheckedElement {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedType {
     Unit,
     Bool,
