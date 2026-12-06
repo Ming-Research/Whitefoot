@@ -9,6 +9,9 @@
 
 use std::collections::HashMap;
 
+use super::super::kernel::relation::Selected;
+use super::super::kernel::relation::recording::Site;
+use super::relation_shadow::{RelationSite, recorded};
 use super::requires::{ClauseKind, ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::goal::{
@@ -150,14 +153,42 @@ impl<'unit> Checker<'_, 'unit> {
                     );
                 }
                 names.push(name.clone());
+                let binder = self
+                    .types
+                    .declarations
+                    .declaration_at(invariant, DeclarationRole::InvariantBinder)
+                    .ok()
+                    .flatten()
+                    .map(|binder| binder.id());
+                let shadow = self.shadow_relation(
+                    RelationSite {
+                        site: Site::TypeInvariant,
+                        check_context,
+                        function: None,
+                        bindings: None,
+                        binder: binder.map(|binder| {
+                            let ty = CheckedType::Nominal(nominal);
+                            (
+                                binder,
+                                if range.is_some() {
+                                    Selected::Holder { ty, range: false }
+                                } else {
+                                    Selected::Value(ty)
+                                },
+                            )
+                        }),
+                    },
+                    invariant,
+                );
                 if let Some(range) = range {
-                    let clause = self.form_range_type_invariant(
+                    let formed = self.form_range_type_invariant(
                         check_context,
                         template.declaration,
                         invariant,
                         range,
                         nominal,
-                    )?;
+                    );
+                    let clause = recorded(shadow, formed)?;
                     self.types
                         .range_type_invariants
                         .entry(nominal)
@@ -165,13 +196,14 @@ impl<'unit> Checker<'_, 'unit> {
                         .push(clause);
                     continue;
                 }
-                formed.push(self.form_type_invariant(
+                let template_invariant = self.form_type_invariant(
                     check_context,
                     template.declaration,
                     invariant,
                     name,
                     nominal,
-                )?);
+                );
+                formed.push(recorded(shadow, template_invariant)?);
             }
             if !formed.is_empty()
                 && let Some(record) = self.types.nominals.get_mut(nominal.0 as usize)
