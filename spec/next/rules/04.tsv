@@ -20,7 +20,7 @@ GIVE-1	7-13	keep	GIVE-1	S2	the last-statement recursion reads the construct tabl
 GRAM-8	all	keep	GRAM-8	S2	named operands; it receives GRAM-10 and GRAM-11
 GRAM-9	all	keep	GRAM-9	S2	it receives DIAG-1's forbidden-start attribution
 GRAM-10	1-2	merge	GRAM-8	S2	named arm binders
-GRAM-10	3-3	merge	OWN-13	S4	the release of covered fields on arm entry; S4 writes it in OWN-13
+GRAM-10	3-3	merge	OWN-13	S4	the release of covered fields on arm entry, which OWN-13 states
 GRAM-10	4-6	merge	GRAM-8	S2	named arm binders
 GRAM-10	7-10	merge	REL-1	S7	the route's fields are chapter 10's; S7 writes them
 GRAM-11	all	merge	GRAM-8	S2	named call arguments
