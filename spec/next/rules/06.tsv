@@ -15,7 +15,7 @@ MSR-6	all	keep	MSR-6	S3
 SET-1	all	keep	SET-1	S3	
 CONST-1	all	keep	CONST-1	S3	TYPE-6's role table selects its lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
 CONST-2	all	keep	CONST-2	S3	TYPE-6's role table selects its lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
-FN-2	all	keep	FN-2	S3	generics; a user-generic call's argument rejection (old DIAG-1 278-282, in OP-17): stage semantic, at the construct (the call)
+FN-2	all	keep	FN-2	S3	generics; a user-generic call's argument rejection (old DIAG-1 278-282, in OP-7): stage semantic, at the construct (the call)
 FN-3	all	keep	FN-3	S3	generics; TYPE-6's role table selects its bound, group and function-argument lookup rejections: stage resolution, at the use, payload spelling and TYPE-6's classes
 FN-4	all	keep	FN-4	S3	generics
 FN-5	all	keep	FN-5	S3	
