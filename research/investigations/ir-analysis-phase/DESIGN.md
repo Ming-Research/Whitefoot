@@ -31,62 +31,76 @@ stopped with `AnalysisForm { …, violation: IrViolation { invariant: Origins,
 block: Some(0), value: None } }` in place of their declared accept, reject
 and run results.
 
-## Cost: comparison and criterion, fixed before any timed run
+## Downstream programs: comparison and criterion, fixed before any timed run
 
-**Comparison.** The run uses `.github/firn-check-time.py` on the dedicated
-i9-14900K runner, from the temporary workflow `tmp-ir-analysis-cost.yml`.
-The helper's roles here are:
+**Comparison.** The measurements declared in `wf-agents.toml` and run by
+`measure.yml` on the engine-only NUC. Each has three sides, each building the
+gate-profile compiler of its own commit:
 
-- `base`: the compiler of the branch's merge base with main;
-- `rule`: the compiler of the branch head (the candidate);
-- `twin`: a byte copy of `base`, the run's noise control.
+- `base`: the commit the change began from, the branch's merge base with main;
+- `twin`: a second checkout of `base`, whose ratio to `base` is the run's noise;
+- `candidate`: the branch head.
 
-All three are built with the gate profile, and each check is pinned to one
-core by `taskset`. After one sample and one warmup of each variant, the
-helper runs seven measured rounds, rotating the order of the variants in each
-round. Every timed check must print the base compiler's complete verdict.
+The engine runs a measurement in slices of rounds until each piece is told
+apart from `base` or found within its resolution. A side whose compiler stops
+on an internal error, such as a validator stop, fails the measurement in its
+prepare phase, and no ratio is read from it.
 
-**Workloads.** Three programs, each checked without a cache, so that every
-analysis runs fresh:
+**Workloads.** Each check is uncached, so every analysis runs fresh.
 
-- apps/firn at the branch head: `--check --graph apps/firn/modules.wfg
-  --entry firn`, the helper's default;
-- Halo-wf: `--graph tests/halo-e2e/modules.wfg --check-modules`;
-- Snowghost-wf: `--graph renderer/modules.wfg --check-modules`.
+- apps/firn, by `firn-check-time` (`measure/firn-check-time`): one check
+  `--check --graph apps/firn/modules.wfg --entry firn` of the candidate's
+  source, pinned to one core, whose whole output must be `firn: accepted`.
+  Its piece `check` is the cost this record judges, at the declared
+  resolution of 0.02 on `wall`.
+- Halo-wf, by `compiler-compare` (`measure/compiler-compare`): its prepare
+  phase builds Halo-wf `555dac4f918ae1234ca0e6e3b17e175123933683` with
+  `--entry bench --full-lto` by each side's compiler. That build is
+  uncached, so the candidate's validator runs on every function the `bench`
+  entry reaches. The pieces time the produced code, which this change does
+  not alter. They are no part of the criterion, so the request sets their
+  resolution to 0.25 and `sizes=1000`, which bounds the run's length.
+- Snowghost-wf: no declared measurement reaches it, and none of the 12
+  latest first-parent commits of its `main` is accepted by today's compiler
+  (below). How to go on is the owner's question
+  `snowghost-has-no-accepted-commit`.
 
-`--check-modules` checks every module and entry of the program, so every
-function of these programs passes through the candidate's builder and
-validator. The Halo-wf and Snowghost-wf commits are the newest of the 12
-latest first-parent commits of each repository's `main` that the base
-compiler accepts, found by the helper's pilot before any timed check. If a
-repository has no such commit, the run stops, and the owner is asked.
+The produced code's time is `compute-regression`'s, which the project asks of
+every change to `compiler` before its merge. It is no part of this record's
+criterion.
 
-**Criterion.** This is the one place it is stated. For each program, let
-`m(v)` be the median of variant `v` over the seven measured rounds.
+**Criterion.** This is the one place it is stated. Let `r(v)` be the ratio of
+side `v` to `base` that the engine reports for `firn-check-time`'s piece
+`check`, metric `wall`.
 
-1. If `|m(twin) / m(base) − 1| > 0.02` for any program, the run is
-   inconclusive and is repeated. It does not count as a pass.
-2. Otherwise, if `m(rule) / m(base) > 1.02` for a program, the cost goes to
-   the owner, with two more pieces of evidence: a second run that adds the
-   `bare` role, and a `perf` profile of the candidate's check. The `bare`
-   role is the candidate with the validator call removed, built with the
-   same flags. The `bare` run splits building the form from validating it.
-3. Otherwise the program passes.
+1. If the engine leaves the piece unsettled, or `|r(twin) − 1| > 0.02`, the
+   run is inconclusive and is repeated. It does not count as a pass.
+2. Otherwise, if `r(candidate) > 1.02`, the cost goes to the owner, with two
+   more pieces of evidence: the same measurement on a `bare` commit, the
+   candidate with the validator call removed, which splits building the form
+   from validating it; and a profile of the candidate's check.
+3. Otherwise Firn passes.
 
-A rejection of the base compiler's verdict by the candidate, a timeout or a
-missing round makes the acquisition invalid, and no ratio is read from it.
+The prepare phases decide the validation question for apps/firn and Halo-wf:
+the candidate's compiler accepting Firn and building Halo-wf is the
+validator's pass on the functions those checks analyze.
 
 ## Results
 
-Run 47581721633 (2026-12-05, candidate `2f911380c`) stopped in the pilot,
-before any timed check. The figures below were read from the run's
-`programs` and `acquisition-status.txt` notices on its public run page. The
-commit ids are truncated as the page shows them.
+### The pilot of the first comparison
+
+The first comparison ran a helper of the 14900K runner from a temporary
+workflow. Main then replaced that helper and the timing workflows with the
+declared measurements above, and the temporary workflow was taken back, so
+none of its checks was timed. Its run 47581721633 (2026-12-05, candidate
+`2f911380c`) stopped in its pilot, which looked for the newest of the 12
+latest first-parent commits of each repository's `main` that the base
+compiler accepts. The figures below were read from the run's `programs` and
+`acquisition-status.txt` notices on its public run page. The commit ids are
+truncated as the page shows them.
 
 - Halo-wf: the base compiler rejected the three newest commits of `main` and
-  accepted `555dac4f918a…`.
+  accepted `555dac4f918a…`, the commit `compiler-compare` pins.
 - Snowghost-wf: the base compiler rejected all 12 newest commits of `main`
   (tip `042308c55fe6…`), with `OP-5` at
-  `renderer/text/line_break/lookup.wf:26:6`. The criterion above asks for an
-  accepted commit, so the run is not conclusive, and the owner is asked how
-  to go on.
+  `renderer/text/line_break/lookup.wf:26:6`.
