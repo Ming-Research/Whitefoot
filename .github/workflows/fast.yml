@@ -112,7 +112,7 @@
 # for.
 name: fast
 
-run-name: fast ${{ inputs.call }}
+run-name: fast ${{ inputs.call }} on ${{ inputs.runner }}
 
 on:
   workflow_dispatch:
@@ -123,6 +123,11 @@ on:
       call:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
+      runner:
+        description: The machine the engine picked for the run, the label of the runners its self-hosted jobs run on, which the run's name holds
+        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        required: false
+        default: '14900k'
       tests:
         description: >-
           The tests to run, each name followed by a line break. Empty for none
@@ -169,7 +174,7 @@ jobs:
   # The tests named, in one job, so that the test binaries are built once.
   tests:
     if: ${{ inputs.tests != '' }}
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
       # The whole history, as the job `static` fetches it: the runners keep
@@ -396,7 +401,7 @@ jobs:
   # setting is this job's alone; the gate's static group builds as before.
   static:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
     timeout-minutes: 15
     env:
       CARGO_INCREMENTAL: 1
@@ -478,7 +483,7 @@ jobs:
   # that checkout alone, so no program another checkout built counts here.
   runtime:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'runtime') }}
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
