@@ -13,7 +13,7 @@ A timing workflow the owner starts on the whole 14900K sources the machine's gat
 - rejected: an agent proposed no gate, with the owner confirming the machine is idle before each start; the owner rejected it, because a busy machine gives numbers that are not clean, and neither the engine nor the workflow would see it.
 
 ### decision diagnostics-without-a-ratio-stay-out-of-measurements
-The interpreter's per-instruction sample, the firn profile and the placement study's layout reading (layout-checked images, hardware counts) stay in manual workflows without timing; the one-off probe and the then pairs are gone.
+The interpreter's instruction sample, the firn profile and the placement study's layout reading stay in manual workflows without timing; the one-off probe and the then pairs are gone.
 - rejected: an agent proposed deleting all six diagnostics, so that a measurement is only ratios; the owner rejected it, because a diagnostic a person reads, such as an instruction's share, would have to be written again.
 
 ### decision data-placement-is-not-controlled-in-a-measurement
