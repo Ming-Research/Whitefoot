@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The stages of .github/workflows/interpreter-compare.yml (README.md beside
 # this file), in one place so that a temporary workflow on a work branch can
-# run the same commands the manual workflow runs.
+# run the same commands the manual workflow runs. The workflow runs the sample
+# mode; the time stage is what the measurement `interpreter-compare` of
+# wf-agents.toml replaced.
 #
 #   run.sh STAGE
 #

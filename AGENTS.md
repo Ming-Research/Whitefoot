@@ -78,8 +78,8 @@ Whitefoot's extra merge preconditions:
    checks, maintained compiler/runtime/program tests, specification and
    guidance checks, conformance structure and coverage, and the full native
    conformance adapter. Formatting and Rust API documentation are authoring
-   commands, performance comparison has its own workflow, and research is
-   never a gate dependency. `make check-groups` lists the groups and
+   commands, performance comparison is the measurements of `measure.yml`, and
+   research is never a gate dependency. `make check-groups` lists the groups and
    [Checks](#checks) says where each runs.
 2. Each specification change is recorded in `spec/log.md`.
 3. When the merge changes the concurrent map's runtime or its test,
@@ -268,8 +268,11 @@ program execution.
   second gate, I/O or sanitizer run for it. A red is fixed
   with a temporary workflow again, and the full check is started again once
   the review has seen the fix; a push after a green needs its own run.
-  `compute-regression.yml` runs when the pull request is marked ready and
-  skips no earlier hand-started run.
+  When the change differs from its merge base in `compiler`,
+  `spec/kernel-spec.md`, `tests/programs/compute`, `tests/performance`,
+  `measure/` or `.github/measure-build-cache.sh`, name the measurement
+  `compute-regression` to `run_tests` before the merge and state its result in
+  the pull request.
 - `make design-ready` runs in `design-readiness.yml`.
 - CI only: `io-hosts.yml` (Linux io_uring and Windows IOCP) and
   `sanitizers.yml` (the corpus target's programs and running conformance
@@ -284,12 +287,17 @@ program execution.
   the conformance cases or that workflow, drafts included, and on such a push
   to `main` (the Lean model's sentence coverage, its proofs and its run over
   the conformance cases in its fragment, on the PR's head),
-  `compute-regression.yml` on ready PRs that touch measured inputs (paired
-  WF-to-WF timing; a draft shows it skipped; each push to `main` there only
-  builds and caches that commit's compiler for later PRs' merge-base
-  baselines), and `io-bench.yml`, `compute-bench.yml` and
-  `firn-check-time.yml` (Firn's check on the 14900K runner) on request, which
-  are experiments and never a gate.
+  the measurements `[ci.measure.<name>]` of `wf-agents.toml`
+  (`compiler-compare`, `compare-firn`, `compute-placement`,
+  `compute-regression`, `firn-check-time`, `hash-map-bench` and
+  `interpreter-compare`: paired WF-to-WF timing, run by `measure.yml` on the
+  engine-only NUC when an agent or the owner names one, never on a push or a
+  pull request; each is the file `measure/<name>`, and a compiler it builds is
+  kept by `.github/measure-build-cache.sh`), and `io-bench.yml`,
+  `compute-bench.yml` and `par-default-accept.yml` on request, which are
+  experiments and never a gate. The runs of the last three on the 14900K
+  (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
+  whole machine and start only with the owner's nod.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups when named; it keeps each work's build on the 14900K, and
@@ -334,8 +342,8 @@ their median, rounded up to 5 s, with a 10 s floor.
 Models with fewer runs have no column unless the owner adds one; unknown models
 use the stage's largest Linux budget, with a note. macOS overruns are
 report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
-(comma-separated labels; the merge-base compiler build uses it, since its cache
-misses after a runner image change); Windows rows keep their rule.
+(comma-separated labels, for a stage whose time a change of the runner's image
+moves); Windows rows keep their rule.
 The final CI verdict fails on Linux and Windows overruns and on a missing row
 for any host. On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
