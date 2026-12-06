@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The stages of .github/workflows/compiler-compare.yml (README.md beside this
-# file), in one place so that a temporary workflow on a work branch can run
-# the same commands the manual workflow runs.
+# The stages of the compiler-compare workflow the measurement `compiler-compare`
+# of wf-agents.toml replaced (README.md beside this file), in one place so that
+# a temporary workflow on a work branch can run the same commands.
 #
 #   run.sh STAGE
 #
