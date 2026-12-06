@@ -740,3 +740,374 @@ fn a_shared_proof_receipt_cache_reaches_every_declared_source_verdict() {
     );
     assert!(reused > 0 && recorded > 0, "the corpus exercised reuse");
 }
+
+/// E1 (`research/investigations/derivation-ceiling`): every case's source
+/// verdict through the ordinary check path, with the shadow derivation's
+/// counters on. A case whose verdict changes fails the test, so the shadow
+/// is shown to change no verdict. `step` takes every step-th case, for a
+/// sample. The summary is written to the process's standard error directly,
+/// past the test harness's capture, so the job log holds it.
+static E1_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn e1_collect(step: usize, programs: bool) {
+    // The counter file and the label are process-wide: E1 tests run one at
+    // a time.
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let scratch = std::env::var_os("WHITEFOOT_SCRATCH_ROOT")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("e1-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("E1 scratch directory");
+    let rows = scratch.join("rows.tsv");
+    std::fs::write(&rows, format!("{}\n", whitefoot::e1::HEADER)).expect("E1 header");
+    whitefoot::e1::open(&rows);
+    let started = std::time::Instant::now();
+    let cases = corpus::load();
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for case in cases.iter().step_by(step) {
+        whitefoot::e1::label(&case.id);
+        let reached = match e1_check(case) {
+            Ok(()) => Verdict::Accept,
+            Err(failure) => failure_verdict(&failure),
+        };
+        let pass = match &case.expect {
+            Expectation::Run(_) => reached == Verdict::Accept,
+            Expectation::Unsupported => true,
+            _ => outcome(case, &reached) == Outcome::Pass,
+        };
+        if !pass {
+            failures.push(format!("{} want {:?} reached {reached:?}", case.id, case.expect));
+        }
+        checked += 1;
+    }
+    let corpus_seconds = started.elapsed().as_secs_f64();
+    let mut program_report = String::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut probes: Vec<PathBuf> =
+        std::fs::read_dir(root.join("research/investigations/derivation-ceiling/probes"))
+            .expect("probes")
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "wf"))
+            .collect();
+    probes.sort();
+    for file in probes {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        whitefoot::e1::label(&format!("probe:{name}"));
+        let bytes = std::fs::read(&file).expect("probe source");
+        let verdict = check(&[SourceInput::new(&name, &bytes)], CompilerLimits::default());
+        let shown = match &verdict {
+            Ok(()) => "accepted".to_owned(),
+            Err(failure) => {
+                let text = format!("rejected {failure}").replace('\n', " ");
+                text.chars().take(600).collect()
+            }
+        };
+        program_report.push_str(&format!("probe {name} {shown}\n"));
+    }
+    if programs {
+        // Each program as its own tests compile it: a single file, except
+        // the raw_deflate drivers, which compile with the three library
+        // files (compiler/tests/programs/raw_deflate*.rs).
+        let programs_root = root.join("tests/programs");
+        let library = ["raw_deflate.wf", "raw_deflate_dynamic.wf", "raw_deflate_dynamic_decode.wf"];
+        // Container programs their tests compile with a companion file
+        // (compiler/tests/programs/containers.rs).
+        let companions = [
+            ("containers/slab-program.wf", "containers/slab-membership-program.wf"),
+            ("containers/indexed-membership-program.wf", "containers/indexed-store.wf"),
+        ];
+        let mut files: Vec<String> = Vec::new();
+        for directory in ["", "compute", "containers", "parallel", "windows"] {
+            let mut found: Vec<String> = std::fs::read_dir(programs_root.join(directory))
+                .expect("tests/programs")
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.extension().is_some_and(|extension| extension == "wf"))
+                .map(|path| {
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    if directory.is_empty() { name } else { format!("{directory}/{name}") }
+                })
+                .filter(|name| !library.contains(&name.as_str()))
+                .filter(|name| !companions.iter().any(|(_, companion)| companion == name))
+                .collect();
+            found.sort();
+            files.extend(found);
+        }
+        for name in files {
+            whitefoot::e1::label(&format!("program:{name}"));
+            let mut group: Vec<String> = Vec::new();
+            if name.starts_with("raw_deflate_") && !name.contains('/') {
+                group.extend(library.iter().map(|&file| file.to_owned()));
+            }
+            for (driver, companion) in companions {
+                if name == driver {
+                    group.push(companion.to_owned());
+                }
+            }
+            group.push(name.clone());
+            let sources: Vec<(String, Vec<u8>)> = group
+                .iter()
+                .map(|file| {
+                    (file.clone(), std::fs::read(programs_root.join(file)).expect("program source"))
+                })
+                .collect();
+            let inputs: Vec<_> = sources
+                .iter()
+                .map(|(file, bytes)| SourceInput::new(file, bytes))
+                .collect();
+            let verdict = check(&inputs, CompilerLimits::default());
+            let shown = match &verdict {
+                Ok(()) => "accepted".to_owned(),
+                Err(failure) => {
+                    let text = format!("rejected {failure}").replace('\n', " ");
+                    text.chars().take(300).collect()
+                }
+            };
+            program_report.push_str(&format!("program {name} {shown}\n"));
+        }
+        program_report.push_str(&format!("app firn {}\n", e1_firn()));
+    }
+    let total_seconds = started.elapsed().as_secs_f64();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../research/investigations/derivation-ceiling/e1_analyze.py");
+    // The analysis must refuse a file missing one record row.
+    let text = std::fs::read_to_string(&rows).expect("E1 rows");
+    let mut dropped_one = false;
+    let kept: String = text
+        .lines()
+        .filter(|line| {
+            let record = line.split('\t').nth(5).unwrap_or_default();
+            if !dropped_one && record.parse::<usize>().is_ok() {
+                dropped_one = true;
+                return false;
+            }
+            true
+        })
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let dropped = scratch.join("rows-dropped.tsv");
+    std::fs::write(&dropped, kept).expect("E1 dropped copy");
+    let refusal = Command::new("python3")
+        .arg("-B")
+        .arg(&script)
+        .arg(&dropped)
+        .output()
+        .expect("run the E1 analysis on the dropped copy");
+    let refused = refusal.status.code() == Some(2)
+        && String::from_utf8_lossy(&refusal.stdout).contains("record count mismatch");
+    let analysis = Command::new("python3")
+        .arg("-B")
+        .arg(&script)
+        .arg(&rows)
+        .output()
+        .expect("run the E1 analysis");
+    let mut report = format!(
+        "E1 BEGIN\ndropped-row check refused: {refused} (exit {:?})\ncases {checked} failures {} corpus_seconds {corpus_seconds:.1} total_seconds {total_seconds:.1}\n{}{program_report}{}{}E1 END\n",
+        refusal.status.code(),
+        failures.len(),
+        failures.iter().map(|line| format!("FAIL {line}\n")).collect::<String>(),
+        String::from_utf8_lossy(&analysis.stdout),
+        String::from_utf8_lossy(&analysis.stderr),
+    );
+    report.push('\n');
+    let _ = std::io::stderr().write_all(report.as_bytes());
+    assert!(failures.is_empty(), "E1 changed verdicts: {failures:?}");
+    assert!(refused, "the E1 analysis accepted a file missing a record row");
+    assert!(analysis.status.success(), "E1 analysis failed");
+}
+
+/// E1: `apps/firn` checked as `--graph apps/firn/modules.wfg --entry firn`,
+/// under the label `app:firn`; whether it is accepted.
+fn e1_firn() -> bool {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let firn = root.join("apps/firn");
+    whitefoot::e1::label("app:firn");
+    let Ok(graph) =
+        form_module_program_graph(&firn.join("modules.wfg"), CompilerLimits::default())
+    else {
+        panic!("firn's graph must form");
+    };
+    let sources = discover_module_sources(&firn, &graph)
+        .unwrap_or_else(|failure| panic!("firn's records: {failure}"));
+    let inputs: Vec<_> = sources
+        .iter()
+        .map(|source| {
+            SourceInput::new(&source.logical_path, &source.bytes)
+                .in_module(source.module, source.role)
+        })
+        .collect();
+    check_module_program(&graph, &inputs, CompilerLimits::default())
+        .and_then(|()| {
+            check_module_entry(&graph, &inputs, ModuleEntry::Named("firn"), CompilerLimits::default())
+        })
+        .is_ok()
+}
+
+/// E1: each record's ordinary answer and route in one configuration's rows,
+/// keyed by label, scope, function, record, kind and site, with every
+/// occurrence kept (a function judged twice has two).
+fn e1_ordinary_answers(
+    path: &Path,
+    config: &str,
+) -> std::collections::BTreeMap<Vec<String>, Vec<(String, String)>> {
+    let mut answers: std::collections::BTreeMap<Vec<String>, Vec<(String, String)>> =
+        std::collections::BTreeMap::new();
+    let text = std::fs::read_to_string(path).expect("E1 rows");
+    for line in text.lines().skip(1) {
+        let cells: Vec<&str> = line.split('\t').collect();
+        if cells.get(1) != Some(&config)
+            || matches!(cells.get(7), Some(&"records-total" | &"range-clause"))
+        {
+            continue;
+        }
+        let key = [0, 2, 4, 5, 7, 8].iter().map(|&i| cells[i].to_owned()).collect();
+        answers.entry(key).or_default().push((cells[9].to_owned(), cells[10].to_owned()));
+    }
+    for values in answers.values_mut() {
+        values.sort();
+    }
+    answers
+}
+
+/// E1: the records whose ordinary answers or routes differ between two runs.
+fn e1_answer_differences(
+    off: &std::collections::BTreeMap<Vec<String>, Vec<(String, String)>>,
+    on: &std::collections::BTreeMap<Vec<String>, Vec<(String, String)>>,
+) -> Vec<String> {
+    off.keys()
+        .chain(on.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter(|key| off.get(*key) != on.get(*key))
+        .map(|key| format!("{} off={:?} on={:?}", key.join(" "), off.get(key), on.get(key)))
+        .collect()
+}
+
+/// E1: ordinary entailment's answer and route for every record are the same
+/// with the shadow off (today's compiler, rows only) and on (every function
+/// walked, S7 intervals captured everywhere), on every 60th conformance case
+/// and `apps/firn`.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_onoff() {
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let scratch = std::env::var_os("WHITEFOOT_SCRATCH_ROOT")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("e1-onoff-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("E1 scratch directory");
+    let cases = corpus::load();
+    let mut runs = Vec::new();
+    for (off, name, config) in [(true, "off.tsv", "off"), (false, "on.tsv", "baseline")] {
+        let rows = scratch.join(name);
+        std::fs::write(&rows, format!("{}\n", whitefoot::e1::HEADER)).expect("E1 header");
+        whitefoot::e1::set_off(off);
+        whitefoot::e1::open(&rows);
+        let mut sampled = 0;
+        for case in cases.iter().step_by(60) {
+            whitefoot::e1::label(&case.id);
+            let _ = e1_check(case);
+            sampled += 1;
+        }
+        let firn = e1_firn();
+        runs.push((e1_ordinary_answers(&rows, config), sampled, firn));
+    }
+    whitefoot::e1::set_off(false);
+    let (off, sampled, firn_off) = &runs[0];
+    let (on, _, firn_on) = &runs[1];
+    // The comparison must see one changed answer.
+    let mut changed = off.clone();
+    if let Some(values) = changed.values_mut().next() {
+        values[0].0 = format!("{}-changed", values[0].0);
+    }
+    let caught = e1_answer_differences(&changed, off).len();
+    let differences = e1_answer_differences(off, on);
+    let records: usize = off.values().map(Vec::len).sum();
+    let _ = std::io::stderr().write_all(
+        format!(
+            "E1 ONOFF cases {sampled} firn {firn_off}/{firn_on} records off {records} on {} \
+             differences {} changed-copy differences {caught}\n{}",
+            on.values().map(Vec::len).sum::<usize>(),
+            differences.len(),
+            differences.iter().take(20).map(|line| format!("DIFF {line}\n")).collect::<String>(),
+        )
+        .as_bytes(),
+    );
+    assert_eq!(caught, 1, "the comparison missed a changed answer");
+    assert!(records > 0, "the sample wrote no record");
+    assert!(*firn_off && *firn_on, "firn must be accepted both ways");
+    assert!(differences.is_empty(), "the shadow changed ordinary answers");
+}
+
+/// The source verdict alone: the check path of `build` for every case.
+fn e1_check(case: &Case) -> Result<(), CompilationFailure> {
+    if let Some(root) = case.module_root() {
+        let graph =
+            match form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default()) {
+                Ok(graph) => graph,
+                Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
+                Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
+            };
+        let sources = discover_module_sources(&root, &graph)
+            .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
+        let inputs: Vec<_> = sources
+            .iter()
+            .map(|source| {
+                SourceInput::new(&source.logical_path, &source.bytes)
+                    .in_module(source.module, source.role)
+            })
+            .collect();
+        check_module_program(&graph, &inputs, CompilerLimits::default())?;
+        let entries: Vec<String> = match &case.expect {
+            Expectation::Run(_) | Expectation::Unsupported => vec!["main".to_owned()],
+            _ => graph
+                .entries()
+                .iter()
+                .map(|entry| entry.name().to_owned())
+                .collect(),
+        };
+        for entry in entries {
+            check_module_entry(
+                &graph,
+                &inputs,
+                ModuleEntry::Named(&entry),
+                CompilerLimits::default(),
+            )?;
+        }
+        return Ok(());
+    }
+    let source = case.source();
+    let path = case.logical_path();
+    check(&[SourceInput::new(&path, &source)], CompilerLimits::default())
+}
+
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_sample() {
+    e1_collect(60, true);
+}
+
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_full() {
+    e1_collect(1, true);
+}
+
+/// E1: the gate's adapter test itself, every case built and run, with the
+/// shadow derivation on in all three configurations. It passing shows the
+/// shadow changes no declared verdict.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_adapter() {
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let scratch = std::env::var_os("WHITEFOOT_SCRATCH_ROOT")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("e1-adapter-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("E1 scratch directory");
+    let rows = scratch.join("rows.tsv");
+    std::fs::write(&rows, format!("{}\n", whitefoot::e1::HEADER)).expect("E1 header");
+    whitefoot::e1::open(&rows);
+    the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path();
+    let written = std::fs::read_to_string(&rows).expect("E1 rows").lines().count();
+    let _ = std::io::stderr()
+        .write_all(format!("E1 ADAPTER rows written {written}\n").as_bytes());
+    assert!(written > 1, "the shadow wrote no row");
+}
