@@ -2,9 +2,11 @@
 # The code-placement experiment of research/investigations/code-placement/DESIGN.md
 # ("The next runs"). Its images are built and timed by the measurement
 # `compute-placement` of wf-agents.toml (`measure/compute-placement`, which calls
-# this script with ROUNDS 0 and times each image itself); the rounds below, the
-# `sample` mode and the `counters` mode run from a temporary workflow on a work
-# branch. Explicit research only: no gate runs it.
+# this script with ROUNDS 0 and times each image itself). The layout reading
+# (ROUNDS 0, then the `counters` mode, no seconds) is dispatched by
+# .github/workflows/compute-bench.yml with `experiment: placement`; the rounds
+# below and the `sample` mode, which needs their timings, run from a temporary
+# workflow on a work branch. Explicit research only: no gate runs it.
 #
 # usage: placement.sh TREE WFC WORK ROUNDS [CPUS]
 #        placement.sh sample WORK [CPUS]

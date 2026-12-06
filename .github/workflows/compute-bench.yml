@@ -6,13 +6,20 @@
 # The five kernels' images in each layout arm and under shifted code placements
 # (research/investigations/code-placement) are timed by the measurement
 # `compute-placement` of wf-agents.toml (`measure/compute-placement`), run by the
-# engine on the NUC; this workflow no longer times them.
+# engine on the NUC. With `experiment: placement` this workflow keeps the part
+# of that study a person reads and no timing decides: it builds every image,
+# refuses one whose layout is not the one its arm and placement claim, keeps the
+# layouts' symbols, loop tables and disassembly, and counts the hardware events
+# of the records kernel's images (branch misses, decoded micro-ops) where the
+# host's kernel allows. It records no seconds and no ratio, and what it prints is
+# no timing evidence.
 #
 # With `experiment: par-suite` it serves the generated --par baseline suite
 # and reuses the formal paired instrument. Its H1 cells are observations;
 # incomplete data, checksum errors and a failed formal null control stop it. On
-# the owner's i9-14900K it takes the whole machine and needs the owner's nod; its
-# timing step holds the machine's other jobs off while it runs.
+# the owner's i9-14900K the par-suite and the placement counts take the whole
+# machine and need the owner's nod; the step that times or counts holds the
+# machine's other jobs off while it runs.
 #
 # research-boundary: manual-only
 # Explicitly requested framework comparison; no push or pull-request trigger.
@@ -39,12 +46,12 @@ on:
     # nothing, but marks its table the same way.
     inputs:
       experiment:
-        description: The compute scoreboard or the par-suite baseline
+        description: The compute scoreboard, the layout reading of the code-placement study, or the par-suite baseline
         type: choice
-        options: [scoreboard, par-suite]
+        options: [scoreboard, placement, par-suite]
         default: scoreboard
       placement_runner:
-        description: Where par-suite runs, GitHub or the owner's i9-14900K runner
+        description: Where placement or par-suite runs, GitHub or the owner's i9-14900K runner
         type: choice
         options: [github, 14900k]
         default: github
@@ -52,6 +59,10 @@ on:
         description: Par-suite rounds over every image and width (at least 3)
         type: string
         default: "10"
+      placement_cpus:
+        description: The vCPUs the placement counts pin their processes to with taskset
+        type: string
+        default: "0-3"
       par_control_flags:
         description: WF_PAR_CONTROL_FLAGS for the B image (emission)
         default: ""
@@ -316,3 +327,107 @@ jobs:
             ${{ runner.temp }}/par-build/images/
             ${{ runner.temp }}/par-build/kernels-seq/
             ${{ runner.temp }}/par-build/kernels-par/
+
+  # The layout reading of the code-placement study: no seconds are recorded.
+  placement:
+    name: placement (${{ inputs.placement_runner }})
+    if: inputs.experiment == 'placement'
+    runs-on: ${{ inputs.placement_runner == '14900k' && fromJSON('["self-hosted", "14900k"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # A runner service starts without the login shell's PATH, where rustup
+      # puts cargo. Hosted runners take the pinned LLVM from apt.llvm.org as the
+      # gate does; every host refuses to build with another major, since the
+      # loops' positions, which the study reads, are the code LLVM generates.
+      - name: Check the host's tools and the pinned LLVM
+        run: |
+          if [ -d "$HOME/.cargo/bin" ]; then
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          if [ "${{ inputs.placement_runner }}" = github ]; then
+            curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+            sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
+            sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
+          fi
+          missing=
+          for tool in /usr/bin/clang cargo make taskset perl python3 git nm objdump; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "missing:$missing"
+            exit 1
+          fi
+          /usr/bin/clang --version
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+          objdump --version | head -1
+          nproc
+          lscpu
+
+      - name: Build the compiler and test the layout tools
+        run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          make -C compiler build
+          python3 -I research/investigations/code-placement/layout.py self-test
+
+      # ROUNDS 0: every image is built and its layout checked against its arm
+      # and placement; none is verified or timed.
+      - name: Build every image and check its layout
+        env:
+          CPUS: ${{ inputs.placement_cpus }}
+          WHITEFOOT_CHECK_TIMEOUT: "3000"
+        run: |
+          rm -rf "$RUNNER_TEMP/placement"
+          perl .github/run-check.pl code-placement/build \
+            bash research/investigations/code-placement/placement.sh \
+            "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" \
+            "$RUNNER_TEMP/placement" 0 "$CPUS"
+
+      # Branch misses and decoded micro-ops, on a host whose kernel exposes
+      # hardware counters (the hosted Xeon 6975P-C and the 14900K; the hosted
+      # EPYC machines do not). The harness names a host without them. On the
+      # owner's own machine the run takes it whole: the gate of the wf-agents
+      # engine holds the machine's other jobs off until this step ends.
+      - name: Count records' front-end events
+        env:
+          CPUS: ${{ inputs.placement_cpus }}
+          PLACEMENT_RUNNER: ${{ inputs.placement_runner }}
+        run: |
+          if [ "$PLACEMENT_RUNNER" = 14900k ]; then
+            gate="$HOME/.wf-agents-runner/measure-gate.sh"
+            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
+            source "$gate"
+            wait_for_a_quiet_machine
+          fi
+          bash research/investigations/code-placement/placement.sh counters "$RUNNER_TEMP/placement" "$CPUS" \
+            > "$RUNNER_TEMP/placement/counters-log.txt"
+          {
+            echo "### records, front-end counts"
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/placement/counters-log.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: code-placement-${{ inputs.placement_runner }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/placement/manifest.txt
+            ${{ runner.temp }}/placement/images.tsv
+            ${{ runner.temp }}/placement/logs/
+            ${{ runner.temp }}/placement/nm/
+            ${{ runner.temp }}/placement/disassembly/
+            ${{ runner.temp }}/placement/loops/
+            ${{ runner.temp }}/placement/counters/
+            ${{ runner.temp }}/placement/counters-log.txt
