@@ -235,7 +235,7 @@ Rejection: none.
 The stages, in order, are:
 
 1. graph formation, for a program of several modules;
-2. lexical formation, terminal membership and segment derivation, in that order within each diagnostic segment [GRAM-2];
+2. segment judgment, over each diagnostic segment [GRAM-2] by itself, in three steps: lexical formation, terminal membership and segment derivation;
 3. complete derivation of each source;
 4. canonical rendering [FORM-2] of the ordered sources;
 5. contract presence;
@@ -248,10 +248,13 @@ The stages, in order, are:
 12. semantic;
 13. target, which begins after the checked program is published [DIAG-2] and whose failures are non-language failures [DIAG-1].
 
-Each rule that rejects states in its text the stage that judges it, and a rule with conditions in several stages states the stage of each.
-Every segment passes stage 2 by itself, and each segment whose judgment rejects contributes one rejection; once every segment is judged, their rejections are reported together, ordered by source ordinal and then byte offset, and a non-language failure while judging a segment is the only failure reported, in place of every segment rejection.
-Every other stage reports one rejection, and a rejection of an earlier stage outranks every rejection of a later one, whatever their source positions.
-Within a segment in stage 2, and within stages 3 to 7, 10 and 11, the reported rejection is the first in source order, by source ordinal and then byte offset, of the site that its Rejection line names.
+Each rule that rejects states in its text the stage that judges it and, in segment judgment, the step, and a rule with conditions in several stages or steps states the stage or step of each.
+Within one segment each step scans the whole segment in byte order and runs only when the earlier steps have succeeded on that segment, and the segment's rejection is the first in byte order of the first step that rejects it.
+Graph formation reads the graph records one at a time, judges each record alone by the judgments of stages 2 to 4, and makes its own judgments of that record only when those have succeeded on it.
+The segments of one graph record are judged together, and so are the segments of every source in stage 2: each segment whose judgment rejects contributes its one rejection, and once every segment judged together is judged, their rejections are reported together, ordered by source ordinal and then byte offset; a non-language failure while judging a segment is the only failure reported, in place of every segment rejection.
+Every other judgment reports one rejection, and a rejection of an earlier stage outranks every rejection of a later one, whatever their source positions.
+Within graph formation the reported failure is the first in the order in which it reads and judges the records, which the rule that forms the graph states; when that failure is a graph record's segment judgment, its segment rejections are reported together as above.
+Within stages 3 to 7, 10 and 11 the reported rejection is the first in source order, by source ordinal and then byte offset, of the site that its Rejection line names.
 Within stages 8 and 9 it is the rejection at the least event key, where an event key is a source ordinal, a byte start, a byte end, a `NodePath`, a role ordinal and a subtoken ordinal: the numbers compare ascending, a `NodePath` compares lexicographically by child ordinal with a proper prefix first, and the two ordinals are compared only when the paths are equal.
 Traversal order, allocation identity, map order, logical path and inferred type never take part in this selection, and a stage publishes no partial result, so there is no poison declaration and no partial resolution.
 A rejection cites a rule whose rejection premise has been established, and a premise of a child or of a referenced declaration that has not obtained its judgment is never replaced by a guessed rejection of its parent.

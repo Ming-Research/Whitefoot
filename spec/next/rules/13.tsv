@@ -1,6 +1,8 @@
 old	part	disposition	new	item	note
 DIAG-1	1-17	keep	DIAG-1	S10	the location encodings, now with the designators a Rejection line names, and the payload fields every rule shares
-DIAG-1	26-35	merge	DIAG-4	S10	the stage order of the segments, the complete derivation and the canonical rendering, and segment rejections reported together
+DIAG-1	26-27	merge	DIAG-4	S10	segment judgment's three named steps, each scanning a segment whole and gated on the earlier steps for that segment, the segment's rejection coming from the first step that rejects; graph formation judges each graph record it reads by stages 2 to 4 alone before its own judgments, and the segments of one graph record are reported together
+DIAG-1	29-31	merge	DIAG-4	S10	segments judged independently and their rejections reported together, or a non-language failure alone
+DIAG-1	33-35	merge	DIAG-4	S10	the complete derivation, the canonical rendering and the later stages each admitted by the success of the earlier; the start production the complete derivation keeps is GRAM-2's (see its row for line 28)
 DIAG-1	37-37	merge	DIAG-4	S10	precedence at one node by first definition, now the new document's order: some rejections at one node cite another rule than today, which T8 records in the ledger and C12 compares
 DIAG-1	130-130	keep	DIAG-1	S10	the non-language failures
 DIAG-1	134-134	merge	DIAG-4	S10	the stages from contract presence to interface correspondence by name; which rule each judges, and its site, is handed to the notes of GRAM-2 (04.tsv) and MOD-4, MOD-5, MOD-6, MOD-7 and MOD-9 (05.tsv)

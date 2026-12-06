@@ -7,14 +7,16 @@ GRAM-5	all	keep	GRAM-5	S2
 GRAM-6	all	keep	GRAM-6	S2	
 GRAM-7	all	keep	GRAM-7	S2	
 GRAM-8	all	keep	GRAM-8	S2	
-GRAM-9	all	keep	GRAM-9	S2	GRAM-1's attribution row 2 selects its atom-only rejections: derivation stages, at the bytes (the forbidden start's first two tokens), payload expected terminals
+GRAM-9	all	keep	GRAM-9	S2	GRAM-1's attribution row 2 selects its atom-only rejections: segment judgment's step segment derivation and stage complete derivation, at the bytes (the forbidden start's first two tokens), payload expected terminals
 GRAM-10	all	keep	GRAM-10	S2	TYPE-6's inventory rank 2 selects its binder-freshness rejection: stage inventory, at the declaration, payload spelling, origins (the paired field, the earlier binder, the competing arm-entry names)
 GRAM-11	all	keep	GRAM-11	S2	
 GRAM-12	all	keep	GRAM-12	S2	TYPE-6's role table selects its arm-label lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
 GIVE-1	all	keep	GIVE-1	S2	the carrier part retires; the move it describes is a change of the state table
 -	-	new	GRAM-13	S2	the construct table
 DIAG-1	18-25	merge	GRAM-2	S2	the diagnostic segments: declaration starts, graph-record starts and the segments they bound
+DIAG-1	28-28	merge	GRAM-2	S2	the start production each kind of segment derives, a source record's and a graph record's; the complete derivation of a source keeps its ordinary start production (old DIAG-1 line 33)
+DIAG-1	32-32	merge	GRAM-2	S2	the end of a segment acts as the source-end terminal during segment judgment's lexical formation and segment derivation steps, at DIAG-1's end-of-segment coordinate
 DIAG-1	36-36	merge	GRAM-1	S2	within one grammar decision, productions rank by first definition and alternatives left to right
-DIAG-1	52-53	merge	GRAM-1	S2	terminal membership and the rule a failed token cites; the lexical, terminal and derivation stages reject at the bytes
-DIAG-1	54-120	merge	GRAM-1	S2	the grammar diagnostic machine with its five attribution rows, whole, each row naming the rule it cites; stages segment derivation and complete derivation; Rejection: [GRAM-1] at the bytes (the failure boundary), payload expected terminals; each rule a row cites rejects at the bytes with payload expected terminals
+DIAG-1	52-53	merge	GRAM-1	S2	terminal membership and the rule a failed token cites; segment judgment's three steps and complete derivation reject at the bytes
+DIAG-1	54-120	merge	GRAM-1	S2	the grammar diagnostic machine with its five attribution rows, whole, each row naming the rule it cites; segment judgment's step segment derivation and stage complete derivation; Rejection: [GRAM-1] at the bytes (the failure boundary), payload expected terminals; each rule a row cites rejects at the bytes with payload expected terminals
 DIAG-1	283-283	merge	GRAM-11	S2	a table operation written with named fields: stage semantic, at the construct (the call)
