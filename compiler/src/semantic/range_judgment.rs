@@ -575,7 +575,7 @@ fn e1_shadow<'p>(
                 scope: scope_name,
                 prelude: is_prelude,
                 function: &function.name,
-                record: position.to_string(),
+                record: format!("j{position}"),
                 rule: "-".to_owned(),
                 kind: "join".to_owned(),
                 site: format!(

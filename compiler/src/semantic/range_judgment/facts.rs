@@ -1270,7 +1270,7 @@ pub(super) fn judge(
     let instances: usize = counts.values().sum();
     // The reference judges the same problem today's way: every live join,
     // every item split.
-    let reference = joins.is_some().then(|| problem.clone());
+    let reference = (joins.is_some() && super::e1::reference()).then(|| problem.clone());
     problem.e1 = joins.map(std::sync::Arc::new);
     let judge_start = std::time::Instant::now();
     let (verdict, measure) = problem.e1_judge(&goal, reference.as_ref())?;
@@ -1427,8 +1427,13 @@ fn push_ranges(world: &World, atoms: &BTreeSet<AtomId>, query: &mut Query) {
 
 /// E1: the units connected to `target`'s values through shared values, the
 /// only ones a projection onto `target` can use; a contradiction among the
-/// others leaves the projection's bound as it is.
-pub(super) fn connected(units: &[Literal], target: &Linear) -> Vec<Literal> {
+/// others leaves the projection's bound as it is. A join bound in `bounds`
+/// is taken where it names a reached value but reaches no further.
+pub(super) fn connected(
+    units: &[Literal],
+    target: &Linear,
+    bounds: &BTreeSet<Literal>,
+) -> Vec<Literal> {
     let mut reached: BTreeSet<AtomId> = target.terms.iter().map(|(atom, _)| *atom).collect();
     let mut taken = vec![false; units.len()];
     loop {
@@ -1441,8 +1446,13 @@ pub(super) fn connected(units: &[Literal], target: &Linear) -> Vec<Literal> {
             collect_literal(literal, &mut atoms);
             if atoms.is_empty() || atoms.iter().any(|atom| reached.contains(atom)) {
                 taken[position] = true;
-                reached.extend(atoms);
-                grew = true;
+                // A join bound is read, but does not bring in what its other
+                // values reach (`join-reach`).
+                if !bounds.contains(literal) {
+                    let before = reached.len();
+                    reached.extend(atoms);
+                    grew |= reached.len() > before;
+                }
             }
         }
         if !grew {
@@ -1464,7 +1474,7 @@ pub(super) fn interval(
     units: &[Literal],
     target: &Linear,
 ) -> Result<super::solver::Projected, Capacity> {
-    let units = connected(units, target);
+    let units = connected(units, target, &world.e1_bounds);
     let mut atoms: BTreeSet<AtomId> = BTreeSet::new();
     for literal in &units {
         collect_literal(literal, &mut atoms);

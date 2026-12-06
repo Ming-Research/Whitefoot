@@ -49,6 +49,7 @@ static OUTPUT: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
 static OPENED: AtomicBool = AtomicBool::new(false);
 static LABEL: Mutex<String> = Mutex::new(String::new());
 static OFF: AtomicBool = AtomicBool::new(false);
+static CHOSEN_ONLY: AtomicBool = AtomicBool::new(false);
 
 /// Nanoseconds spent, for the timing mode's totals.
 static ORDINARY_NANOS: AtomicU64 = AtomicU64::new(0);
@@ -106,6 +107,17 @@ pub fn set_off(off: bool) {
     OFF.store(off, Ordering::Relaxed);
 }
 
+/// Runs the chosen configuration alone, with no reference: for programs
+/// whose full case analysis is exponential, such as criterion (3)'s chains.
+pub fn set_chosen_only(only: bool) {
+    CHOSEN_ONLY.store(only, Ordering::Relaxed);
+}
+
+/// Whether the reference judges each problem of the chosen walk.
+pub(crate) fn reference() -> bool {
+    data() && !CHOSEN_ONLY.load(Ordering::Relaxed)
+}
+
 /// Whether ordinary entailment captures S7 operand intervals in every
 /// function, for the shadow walk, rather than in range participants alone.
 pub(crate) fn captures() -> bool {
@@ -122,6 +134,8 @@ pub(crate) fn timing() -> bool {
 pub(crate) fn configs() -> Vec<Config> {
     if data() && OFF.load(Ordering::Relaxed) {
         vec![Config::Off]
+    } else if data() && CHOSEN_ONLY.load(Ordering::Relaxed) {
+        vec![Config::Chosen]
     } else if data() {
         vec![Config::Baseline, Config::Chosen]
     } else if timing() {
@@ -316,6 +330,9 @@ pub(crate) fn judged(
         entry.near_joins = entry.near_joins.max(measure.near_joins);
         entry.ref_nodes += measure.reference_nodes;
         entry.ref_nanos += measure.reference_nanos;
+        if measure.reference_capped {
+            entry.notes.insert("reference-capped");
+        }
     });
 }
 

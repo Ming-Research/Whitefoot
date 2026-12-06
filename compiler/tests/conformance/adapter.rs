@@ -1111,3 +1111,216 @@ fn e1_adapter() {
         .write_all(format!("E1 ADAPTER rows written {written}\n").as_bytes());
     assert!(written > 1, "the shadow wrote no row");
 }
+
+/// E1 v2: the rows of one counter file as maps from column name to value.
+fn e1_rows(path: &Path) -> Vec<BTreeMap<String, String>> {
+    let text = std::fs::read_to_string(path).expect("E1 rows");
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().expect("E1 header").split('\t').collect();
+    lines
+        .map(|line| {
+            header
+                .iter()
+                .zip(line.split('\t'))
+                .map(|(name, value)| ((*name).to_owned(), value.to_owned()))
+                .collect()
+        })
+        .collect()
+}
+
+/// E1 v2: checks each named source with the shadow on, under its label.
+fn e1_check_sources(rows: &Path, sources: &[(String, String)]) -> Vec<(String, String)> {
+    whitefoot::e1::open(rows);
+    let mut verdicts = Vec::new();
+    for (label, text) in sources {
+        whitefoot::e1::label(label);
+        let file = format!("{}.wf", label.replace(':', "-"));
+        let verdict = check(&[SourceInput::new(&file, text.as_bytes())], CompilerLimits::default());
+        let shown = match &verdict {
+            Ok(()) => "accepted".to_owned(),
+            Err(failure) => {
+                let text = format!("rejected {failure}").replace('\n', " ");
+                text.chars().take(300).collect()
+            }
+        };
+        verdicts.push((label.clone(), shown));
+    }
+    verdicts
+}
+
+fn e1_scratch(name: &str) -> PathBuf {
+    let scratch = std::env::var_os("WHITEFOOT_SCRATCH_ROOT")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("e1-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).expect("E1 scratch directory");
+    let rows = scratch.join("rows.tsv");
+    std::fs::write(&rows, format!("{}\n", whitefoot::e1::HEADER)).expect("E1 header");
+    rows
+}
+
+/// E1 v2: every probe of `probes/`, with each record's ordinary, baseline,
+/// chosen and reference answers and the chosen rule's work, and each join's
+/// bounds, printed to the job log.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_probes() {
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let rows = e1_scratch("probes");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files: Vec<PathBuf> =
+        std::fs::read_dir(root.join("research/investigations/derivation-ceiling/probes"))
+            .expect("probes")
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.extension().is_some_and(|extension| extension == "wf"))
+            .collect();
+    files.sort();
+    let sources: Vec<(String, String)> = files
+        .iter()
+        .map(|file| {
+            (
+                format!("probe:{}", file.file_stem().unwrap().to_string_lossy()),
+                std::fs::read_to_string(file).expect("probe source"),
+            )
+        })
+        .collect();
+    let verdicts = e1_check_sources(&rows, &sources);
+    let mut report = String::from("E1 PROBES BEGIN\n");
+    for (label, verdict) in &verdicts {
+        report.push_str(&format!("{label} ordinary-check {verdict}\n"));
+    }
+    report.push_str("label\tconfig\tfunction\trecord\tkind\tordinary\tshadow\treference\tprobes_root\tprobes_below\tdecided\tsplits\ttheory_terms\topen_joins\tnear_joins\tjudge_ns\tnotes\n");
+    for row in e1_rows(&rows) {
+        if row["function"] != "probe" || row["kind"] == "records-total" {
+            continue;
+        }
+        if row["kind"] == "join" {
+            report.push_str(&format!("{}\t{}\tjoin {}\t{}\n", row["label"], row["config"], row["record"], row["site"]));
+            continue;
+        }
+        report.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}/{}/{}/{}\t{}\t{}\t{}\t{}\t{}\n",
+            row["label"], row["config"], row["function"], row["record"], row["kind"],
+            row["ordinary"], row["shadow"], row["reference"], row["probes_root"],
+            row["probes_below"], row["decided"], row["split_choice"], row["split_read"],
+            row["split_excl"], row["split_diseq"], row["theory_terms"], row["open_joins"],
+            row["near_joins"], row["judge_ns"], row["notes"],
+        ));
+    }
+    report.push_str("E1 PROBES END\n");
+    let _ = std::io::stderr().write_all(report.as_bytes());
+    assert!(!verdicts.is_empty(), "no probe was found");
+}
+
+/// E1 v2: the chain families of criterion (3) at k, as Whitefoot sources.
+fn e1_chain(family: &str, k: usize) -> String {
+    let mut text = String::from(
+        "fn at_most(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\n\
+         fn at_least(value: u64, limit: u64) -> result: unit pure contract {\n  requires value >= limit;\n} {\n  return unit;\n}\n\n\
+         fn below(value: u64, limit: u64) -> result: unit pure contract {\n  requires value < limit;\n} {\n  return unit;\n}\n\n\
+         fn coin(seed: u64) -> result: Bool pure {\n  return True();\n}\n\n",
+    );
+    match family {
+        "chainsym" => {
+            text.push_str("fn probe(x0: u64, n: u64) -> result: unit pure contract {\n  requires x0 <= n;\n  requires n <= 1000_u64;\n} {\n  let x = x0;\n");
+            for i in 1..=k {
+                text.push_str(&format!("  if coin(seed: {i}_u64) {{\n    set x = x + 1_u64;\n  }}\n"));
+            }
+            text.push_str(&format!("  at_most(value: x, limit: n + {k}_u64);\n"));
+        }
+        "flagchain" => {
+            text.push_str("fn probe(y: u64) -> result: unit pure {\n  let ok1 = if y >= 5_u64 {\n    give 1_u64;\n  } else {\n    give 0_u64;\n  }\n");
+            for j in 2..=k {
+                text.push_str(&format!(
+                    "  let ok{j} = if ok{} >= 1_u64 {{\n    give 1_u64;\n  }} else {{\n    give 0_u64;\n  }}\n",
+                    j - 1
+                ));
+            }
+            text.push_str(&format!("  if ok{k} >= 1_u64 {{\n    at_least(value: y, limit: 5_u64);\n  }}\n"));
+        }
+        "guarded" => {
+            text.push_str("fn probe(i0: u64, n: u64) -> result: unit pure contract {\n  requires i0 < n;\n} {\n  let i = i0;\n");
+            for _ in 0..k {
+                text.push_str("  if i + 1_u64 < n {\n    set i = i + 1_u64;\n  }\n");
+            }
+            text.push_str("  below(value: i, limit: n);\n");
+        }
+        other => panic!("no chain family {other}"),
+    }
+    text.push_str("  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n");
+    text
+}
+
+/// E1 v2 criterion (3): each chain at k = 64 to 512, with the chosen rule's
+/// probes, theory-step input and time summed over the function's records,
+/// and the last record's chosen and reference answers. `WHITEFOOT_E1_CHAIN_MAX`
+/// lowers the largest k.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chains() {
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let largest: usize = std::env::var("WHITEFOOT_E1_CHAIN_MAX")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(512);
+    let mut report = String::from(
+        "E1 CHAINS BEGIN\nfamily\tk\tcheck_s\trecords\tchosen_proved\treference_proved\tprobes\ttheory_calls\ttheory_lits\ttheory_terms\tjudge_ns\tref_ns\tjoin_ns\tbounds\tlast_kind\tlast_chosen\tlast_reference\n",
+    );
+    whitefoot::e1::set_chosen_only(true);
+    for family in ["chainsym", "flagchain", "guarded"] {
+        let mut k = 64;
+        while k <= largest {
+            let rows = e1_scratch(&format!("chain-{family}-{k}"));
+            let label = format!("chain:{family}-k{k}");
+            let started = std::time::Instant::now();
+            let verdicts = e1_check_sources(&rows, &[(label.clone(), e1_chain(family, k))]);
+            let seconds = started.elapsed().as_secs_f64();
+            let all = e1_rows(&rows);
+            let chosen: Vec<_> = all
+                .iter()
+                .filter(|row| {
+                    row["config"] == "chosen"
+                        && row["function"] == "probe"
+                        && row["kind"] != "records-total"
+                })
+                .collect();
+            let records: Vec<_> = chosen.iter().filter(|row| row["kind"] != "join").collect();
+            let sum = |name: &str| -> u128 {
+                records.iter().map(|row| row[name].parse::<u128>().unwrap_or(0)).sum()
+            };
+            let joins: Vec<_> = chosen.iter().filter(|row| row["kind"] == "join").collect();
+            let join_field = |row: &BTreeMap<String, String>, name: &str| -> u128 {
+                row["site"]
+                    .split(';')
+                    .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0)
+            };
+            let last = records
+                .iter()
+                .filter(|row| row["kind"] != "condition")
+                .max_by_key(|row| row["record"].parse::<usize>().unwrap_or(0));
+            report.push_str(&format!(
+                "{family}\t{k}\t{seconds:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                records.len(),
+                records.iter().filter(|row| matches!(row["shadow"].as_str(), "proved" | "undecided")).count(),
+                records.iter().filter(|row| matches!(row["reference"].as_str(), "proved" | "undecided")).count(),
+                sum("probes_root") + sum("probes_below"),
+                sum("theory_calls"),
+                sum("theory_lits"),
+                sum("theory_terms"),
+                sum("judge_ns"),
+                sum("ref_ns"),
+                joins.iter().map(|row| join_field(row, "ns")).sum::<u128>(),
+                joins.iter().map(|row| join_field(row, "bounds")).sum::<u128>(),
+                last.map_or("-", |row| row["kind"].as_str()),
+                last.map_or("-", |row| row["shadow"].as_str()),
+                last.map_or("-", |row| row["reference"].as_str()),
+            ));
+            report.push_str(&format!("# {label} {}\n", verdicts[0].1));
+            k *= 2;
+        }
+    }
+    whitefoot::e1::set_chosen_only(false);
+    report.push_str("E1 CHAINS END\n");
+    let _ = std::io::stderr().write_all(report.as_bytes());
+}

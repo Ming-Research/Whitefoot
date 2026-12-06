@@ -92,7 +92,11 @@ pub(crate) struct E1Measure {
     pub(crate) reference: Option<bool>,
     pub(crate) reference_nodes: usize,
     pub(crate) reference_nanos: u128,
+    pub(crate) reference_capped: bool,
 }
+
+/// The reference's node cap: version 1's cap on the full case analysis.
+const REFERENCE_LIMIT: usize = 1 << 20;
 
 struct Item {
     cases: usize,
@@ -243,9 +247,14 @@ impl Problem {
         }
         if let Some(reference) = reference {
             let start = std::time::Instant::now();
-            let reference_run = Run::backjumping();
+            let reference_run = Run {
+                limit: REFERENCE_LIMIT,
+                ..Run::backjumping()
+            };
             let answer = reference.judge_in(&reference_run)?;
-            measure.reference = Some(answer == Verdict::Refuted);
+            // A reference stopped at its node cap has no verdict.
+            measure.reference = (!reference_run.exhausted.get()).then_some(answer == Verdict::Refuted);
+            measure.reference_capped = reference_run.exhausted.get();
             measure.reference_nodes = reference_run.nodes.get();
             measure.reference_nanos = start.elapsed().as_nanos();
         }
@@ -691,5 +700,84 @@ mod tests {
         );
         let (_, measure) = apart.e1_judge(&goal, None).expect("judges");
         assert_eq!((measure.n1, measure.n3), (2, 1));
+    }
+
+    /// Choices 0 and 1 are joins: each sets `(y_i, z_i)` to `(0, 1)` or
+    /// `(1, 0)`. The unit states `y1 + z1 + y2 + z2 >= 3`, true of no case,
+    /// while each alternative alone leaves it satisfiable.
+    fn two_joins() -> Problem {
+        let atom = |index| Linear::atom(index);
+        let sum = atom(0)
+            .plus(&atom(1))
+            .and_then(|sum| sum.plus(&atom(2)))
+            .and_then(|sum| sum.plus(&atom(3)))
+            .expect("small");
+        let set = |y, z, low: i128| {
+            vec![
+                unit(atom(y), Relation::Equal, Linear::constant(low)),
+                unit(atom(z), Relation::Equal, Linear::constant(1 - low)),
+            ]
+        };
+        Problem {
+            atoms: vec![AtomKind::Plain; 4],
+            units: vec![unit(sum, Relation::GreaterEqual, Linear::constant(3))],
+            choices: vec![
+                vec![set(0, 1, 0), set(0, 1, 1)],
+                vec![set(2, 3, 0), set(2, 3, 1)],
+            ],
+            ..Problem::default()
+        }
+    }
+
+    #[test]
+    fn e1_chosen_rule_probes_joins_and_never_splits_them() {
+        let goal: BTreeSet<AtomId> = [0, 1, 2, 3].into_iter().collect();
+        let today = two_joins();
+        assert_eq!(today.judge().expect("judges"), Verdict::Refuted);
+        let mut chosen = two_joins();
+        chosen.e1 = Some(std::sync::Arc::new(E1Joins {
+            join: vec![true, true],
+            keys: vec![vec![0, 1], vec![2, 3]],
+            nonseed: BTreeSet::new(),
+        }));
+        let (verdict, measure) = chosen.e1_judge(&goal, Some(&today)).expect("judges");
+        assert_eq!(verdict, Verdict::Open);
+        assert_eq!(measure.reference, Some(true));
+        assert_eq!(measure.splits[0], 0, "no join choice is split");
+        assert!(measure.probes_root >= 4, "each alternative is probed");
+        assert_eq!((measure.open_joins, measure.near_joins), (2, 2));
+    }
+
+    #[test]
+    fn e1_a_join_takes_part_only_once_near() {
+        // The join defines `w`; its only alternative contradicts `z >= 5`.
+        let z = Linear::atom(0);
+        let w = Linear::atom(1);
+        let mut problem = Problem {
+            atoms: vec![AtomKind::Plain; 2],
+            units: vec![unit(z.clone(), Relation::GreaterEqual, Linear::constant(5))],
+            choices: vec![vec![vec![
+                unit(w.clone(), Relation::Equal, Linear::constant(0)),
+                unit(z.clone(), Relation::LessEqual, Linear::constant(3)),
+            ]]],
+            ..Problem::default()
+        };
+        let joins = E1Joins {
+            join: vec![true],
+            keys: vec![vec![1]],
+            nonseed: BTreeSet::new(),
+        };
+        problem.e1 = Some(std::sync::Arc::new(joins.clone()));
+        assert_eq!(problem.judge().expect("judges"), Verdict::Open, "w is not reached");
+        // A literal naming `w` reaches it; a join bound naming it does not.
+        let bound = unit(w.clone(), Relation::LessEqual, Linear::constant(9));
+        problem.units.push(bound.clone());
+        problem.e1 = Some(std::sync::Arc::new(E1Joins {
+            nonseed: [bound].into_iter().collect(),
+            ..joins.clone()
+        }));
+        assert_eq!(problem.judge().expect("judges"), Verdict::Open, "only a bound names w");
+        problem.e1 = Some(std::sync::Arc::new(joins));
+        assert_eq!(problem.judge().expect("judges"), Verdict::Refuted, "w is reached");
     }
 }
