@@ -17,6 +17,7 @@ DIAG-1	317-322	merge	DIAG-5	S10	the properties of a repair, unchanged
 DIAG-1	323-324	keep	DIAG-1	S10	the determinism of every rejection
 DIAG-2	1-21	keep	DIAG-2	S10	the checked program is the analysis phase of the one IR with its proof record; the terminal-root identity; no runtime check; what may reach the backend
 DIAG-2	25-30	keep	DIAG-2	S10	one walk, no second route, no masked re-run
+DIAG-2	56-56	keep	DIAG-2	S10	each operation the checked program represents, a derived one included, is a checked operation with its facts, not a source desugaring or an optimizer reconstruction
 DIAG-2	59-64	keep	DIAG-2	S10	the checked program is private; no runtime proof-failure report
 STOR-6	1-13	keep	STOR-6	S10	the target-stage layout calculation and its stop, with no type named
 STOR-6	15-15	keep	STOR-6	S10	the lowered allocation size, computed with checked arithmetic and compared with the runtime-allocation maximum before any allocator call, a size over it being heap exhaustion (STOR-8); target-stage lowering, which chapter 8's OP-13 leaves out as its allocation is total, the shapes' descriptor contents going with TYPE-12's layout column

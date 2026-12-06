@@ -563,6 +563,7 @@ Each row registers one module: `pkg` alone registers the root module, and `pkg::
 The row's bracketed list is the module's exact set of direct dependencies: every `pkg` dependency is an earlier row, which is what makes the graph acyclic, every `std` dependency a standard library module [MOD-10], and every dependency rooted at a name the graph binds a module of the bound package [MOD-16].
 A row that registers an already registered module, a dependency naming the row's own module, a dependency listed twice in one row, a `pkg` dependency that no earlier row registers, and a registered or entry path rooted at an IDENT each fail this rule; a row registers, and an entry names, only modules of the graph's own package.
 Written row and dependency order is preserved and never inferred; the meaning of a graph does not depend on it.
+Graph formation reads the program's own graph record first and judges each graph record it reads, once that record's own segment judgment, complete derivation and canonical rendering have succeeded [DIAG-4], in this order: the form of its locations and its repeated names [MOD-11]; then its bindings in written order, each binding's reached package, cycle and repeated package [MOD-11], a package that the walk reaches for the first time having its graph record read and judged in this order, its bindings included, before the next binding; and, after the walk, the rows and entries of each graph in package order [MOD-11]. Once every graph has formed, the module records are read in [MOD-2]'s order.
 This rule is judged in graph formation [DIAG-4].
 Rejection: [MOD-1] at the use, the module path, payload the failed condition.
 
@@ -1605,6 +1606,7 @@ Rejection: none.
 
 [DIAG-2] Successful checking produces one checked program bound to the exact canonical unit: the analysis phase of the program's one IR together with its proof record, which is the only input that may grant lowering authority.
 The checked program represents every source operation and every operation the compiler derives for execution, each with the places it reads, writes or consumes and, for a reference, its recorded path and target set [REF-1].
+Each operation it represents, a derived one included, is a checked operation with its facts, not a source desugaring or an optimizer reconstruction.
 It also retains each type's class [OWN-1], the release that each control-flow edge leaving an owner scope runs [STOR-3], the binders of each destructuring and each declaration bound that was checked.
 Its proof record holds, for every obligation, its terminal-root identity and the derivation that discharges it [DER-1].
 A terminal-root identity is the owning function instance together with the operation's `NodePath`, rule family and conjunct; the call's `NodePath`, callee and requirement `NodePath`; or the postcondition's `NodePath` and relation ordinal; display symbols are never identity.
