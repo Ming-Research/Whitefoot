@@ -8,13 +8,13 @@ TYPE-6	all	keep	TYPE-6	S3
 TYPE-7	all	keep	TYPE-7	S3	
 TYPE-8	all	keep	TYPE-8	S3	
 TYPE-10	all	keep	TYPE-10	S3	
-TYPE-9	all	merge	TYPE-12	S3	placement becomes a column of the type property table
-STOR-1	all	merge	TYPE-12	S3	storage class becomes a column of the type property table
-MSR-1	all	merge	TYPE-12	S3	the measures become a column of the type property table
+TYPE-9	all	keep	TYPE-9	S3	the placement judgment and its rejection, reading the Placement column of the type property table; its descriptions of the shapes become rows
+STOR-1	all	merge	TYPE-12	S3	storage class becomes the Storage column of the type property table; a const item's static storage is stated by CONST-2
+MSR-1	all	keep	MSR-1	S3	the measures table becomes the Measures column of the type property table and the slot map sentence the meaning of injective; the refused borrow of a measure no field declares stays
 MSR-6	all	keep	MSR-6	S3	
 SET-1	all	keep	SET-1	S3	
 CONST-1	all	keep	CONST-1	S3	
-CONST-2	all	keep	CONST-2	S3	
+CONST-2	all	keep	CONST-2	S3	its list of const-eligible types becomes the Placement column read over a type with its owned parts; an enum type is admitted
 FN-2	all	keep	FN-2	S3	generics
 FN-3	all	keep	FN-3	S3	generics
 FN-4	all	keep	FN-4	S3	generics
@@ -23,3 +23,4 @@ FN-6	all	keep	FN-6	S3
 OP-9	all	keep	OP-9	S3	the layout ceilings become a column of the type property table
 OP-16	all	keep	OP-16	S3	its list of types with `==` becomes a column of the type property table
 -	-	new	TYPE-12	S3	the type property table
+-	-	new	TYPE-13	S3	the parts of a type and the two sets the walks over parts read
