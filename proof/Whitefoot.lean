@@ -1,12 +1,3 @@
-import Whitefoot.Value
-import Whitefoot.Store
-import Whitefoot.Step
-import Whitefoot.Strand
-import Whitefoot.Execution
-import Whitefoot.Heap
-import Whitefoot.Objects
-import Whitefoot.Interpreter
-import Whitefoot.Statements
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
