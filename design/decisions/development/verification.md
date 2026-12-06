@@ -56,11 +56,6 @@ A Linux column the owner adds for a model with fewer than 20 runs of a stage tak
 - rejected: an agent proposed dropping the owner-added column and using the unmapped-model fallback; the owner rejected it, because it undoes the column the owner chose, and the fallback ignores the model's own runs where they need more.
 - rejected: an agent proposed setting the Xeon 8573C column of the candidate-compiler build row from that model's own few runs alone; the owner rejected it, because the row's largest value must not be lowered by a model with few runs, as for every other owner-added column.
 
-### decision candidate-compiler-build-budget-is-set-per-processor
-The candidate compiler's build budget follows the table's rule per processor class over cold builds after the toolchain warm-up: 160 s on the EPYC 7763, 185 s on the 9V74, 140 s on the 9V45.
-- replaced: One budget for every Linux class (145 s, 160 s since the tenth added to every Linux budget) was on main; the owner changed it, because the 145 s had been exceeded four times, up to 152.0 s, and the classes differ in speed (data: `research/investigations/test-economy/time-budgets.md`).
-- replaced: A budget the owner set per class (165, 150, 135 and 165 s) was on main; the owner changed it, because it was set from builds whose first took 7% longer than a second, which loosened it (data: `research/investigations/test-economy/time-budgets.md`).
-
 ### decision the-xeon-6975p-has-a-budget-column
 The budget table has a column for the Xeon 6975P-C, which took 56% of the sampled hosted jobs; it is an owner column whose cells started at each row's largest Linux value.
 - rejected: an agent proposed no column for it, leaving it on each row's largest class value; the owner rejected it, because the candidate-build cell would then not tighten for most runs (data: `research/investigations/test-economy/time-budgets.md`).
@@ -134,29 +129,15 @@ A compiler test checks every accepted conformance case twice, the second time un
 - rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
 
 ### decision paired-timing-builds-each-revisions-workload
-Paired performance compiles each revision's own formal version of the same workload with that revision's compiler, after checking that workload names, fixtures and oracle interfaces match.
+Each side of a paired measurement compiles its own commit's version of the workload with its own compiler, after its kernels, oracle interface and oracle names are checked to match the candidate's.
 - rejected: an agent proposed compiling the current sources with both revisions' compilers; the owner rejected it, because a syntax or ABI change can leave the merge-base compiler unable to build an equivalent workload, giving no comparison at all.
 - rejected: an agent proposed silently skipping a mismatched or unbuildable workload; the owner rejected it, because the absence of comparable evidence is not a passing regression result.
 - rejected: an agent proposed running the code-placement control on every measured comparison; the owner rejected it, because that adds a campaign to each run, while the emitter's own test already fails on a definition without the alignment (data: `research/investigations/code-placement/DESIGN.md`).
 
-### decision paired-timing-skips-byte-identical-images
-Both arms of the paired comparison build their runtime, runner and oracle with one source-path prefix map, and a program whose two linked images are byte-identical is not timed and passes.
+### decision paired-timing-times-byte-identical-images
+Every side builds its runtime, runner and oracle with one source-path prefix map, and a program whose linked images are byte-identical is timed like any other, its ratio reading near 1.
+- replaced: A program whose two linked images were byte-identical being neither verified nor timed and passing was on main; the owner changed it, because the engine times every piece of every side and judges its ratio against the twin's, so no program needs an exemption.
 - replaced: Timing all five programs behind one host control was on main; the owner changed it, because the arms' images differed in every retained run through the embedded checkout path, so unchanged programs were timed and failed (data: `research/investigations/identical-code-noise/README.md`).
-
-### decision an-undecided-program-is-retested-once
-A timed program is judged against its own null control; a failing comparison with an adverse null is measured once more alone, and one still undecided is inconclusive and passes the job.
-- replaced: Ending the whole comparison as inconclusive when any host control failed, with no retry, was on main; the owner changed it, because the control reads at the threshold in 2.3% of cells (data: `research/investigations/identical-code-noise/README.md`).
-- rejected: the owner proposed judging an undecided program on the 14900K machine; the owner rejected it, because only the same-host retest can be checked against the 182 retained runs, and the other adds a self-hosted job and queueing.
-
-### decision kernels-placed-by-their-data-are-not-judged
-A kernel whose arms map differently and whose 32 positions in order of time differ in two rounds is neither timed nor judged; the job passes with a warning and judges the rest.
-- rejected: an agent proposed timing every kernel's arms at the 32 positions in each run, with no mapping record; the owner rejected it, because that adds about two minutes on AMD hosts, two to three campaigns, to every run (data: `research/investigations/data-placement/README.md`).
-- rejected: an agent proposed setting a kernel aside when the candidate alone is 10 percent off at one position twice; the owner rejected it, because every image has one on Zen 3 and Zen 4 hosts, so `stencil` would never be judged there (data: `research/investigations/data-placement/README.md`).
-- rejected: an agent proposed failing the job as inconclusive when a kernel is set aside; the owner rejected it, because a change of startup would then turn red on every Zen 3 or Zen 4 host and pass only when a rerun drew another host.
-
-### decision performance-comparison-warms-the-toolchain-first
-The paired performance comparison fetches the locked crates and reads the Rust toolchain in one untimed step before its first compiler build, outside every labeled stage.
-- rejected: an agent proposed building the candidate compiler once untimed first, as the kernel images are; the owner rejected it, because it removes any first-use cost but adds a cold build of 89 to 147 s per run (data: `research/investigations/test-economy/candidate-build-samples-2026-11.tsv`).
 
 ### decision conformance-cases-are-only-runnable
 Conformance has only the `runnable` manifest status and pass or fail outcomes; an unexpected unsupported stop fails the case.
@@ -235,9 +216,10 @@ Marking a pull request ready skips the gate and the I/O host checks when its hea
 - rejected: an agent proposed running the checks at every ready event; the owner rejected it, because a head the author already checked by hand would be checked again on both platforms, about 6 to 7 minutes each, for the same result.
 - rejected: an agent proposed checking only by hand, with no ready trigger; the owner rejected it, because a pull request marked ready without a manual run would reach the merge unchecked, and a merge made around the merge check would put a broken revision on main.
 
-### decision performance-comparison-waits-for-ready
-The paired performance comparison runs for a ready pull request, its later pushes and by hand, and shows as skipped for a draft.
+### decision performance-comparison-is-named-before-the-merge
+The paired performance comparison is the measurement compute-regression, named to the engine before the merge when the change touches the measured paths; no push or ready event starts it.
 - replaced: Running the comparison on every pull request push was on main; the owner changed it, because it times two compilers and may first build the baseline compiler, for up to 20 minutes, which every push of a draft would repeat.
+- replaced: Running the comparison for a ready pull request, its later pushes and by hand, with a draft shown skipped, was on main; the owner changed it, because measurements run on the owner's NUC through the engine, where an agent names one before the merge and reports it in the pull request.
 
 ### decision emitted-llvm-is-verified-explicitly
 The backend tests of indexed marks and fields run the host clang's LLVM verifier on their emitted modules through one shared helper, not only the link.

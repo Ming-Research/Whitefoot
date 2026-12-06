@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Tests of .github/measure-build-cache.sh against a small repository whose
+# builds are a counted stand-in for the compiler's.
+#
+# Reference: what the cache is for. A commit's compiler is built once and the
+# later slices find it; a tree is the commit's own, with an overlay's library in
+# its place; a build that did not end is no entry; and an input of the build
+# that differs gives another entry, so that a side never runs another side's
+# compiler. Each expectation is stated by that, not by the script's output.
+#
+# Each check is run again against a copy of the script with the condition it
+# protects broken (the key without the overlay, the entry usable before its build
+# ends, the key without the pinned LLVM major, no trim), and the run must fail:
+# a check that stopped detecting its condition is seen at the end of this file.
+set -eu
+LC_ALL=C
+export LC_ALL
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/test-measure-build-cache.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+passed=0
+
+die() {
+    echo "test-measure-build-cache: $*" >&2
+    exit 1
+}
+
+ok() {
+    passed=$((passed + 1))
+}
+
+# The repository: two commits that differ in the compiler's source and one that
+# differs only in the library.
+repo=$work/repo
+mkdir -p "$repo"
+git -C "$repo" init -q
+git -C "$repo" config user.email test@example.com
+git -C "$repo" config user.name test
+mkdir -p "$repo/.github" "$repo/compiler" "$repo/lib/std/collections/hash_map"
+printf '22\n' > "$repo/.github/llvm-major"
+printf '[toolchain]\nchannel = "stable"\n' > "$repo/compiler/rust-toolchain.toml"
+printf 'compiler one\n' > "$repo/compiler/source.txt"
+printf 'library one\n' > "$repo/lib/std/collections/hash_map/map.wf"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m one
+one=$(git -C "$repo" rev-parse HEAD)
+printf 'compiler two\n' > "$repo/compiler/source.txt"
+git -C "$repo" commit -q -am two
+two=$(git -C "$repo" rev-parse HEAD)
+printf 'library three\n' > "$repo/lib/std/collections/hash_map/map.wf"
+git -C "$repo" commit -q -am three
+three=$(git -C "$repo" rev-parse HEAD)
+
+counter=$work/builds
+: > "$counter"
+export MEASURE_REPO=$repo
+export MEASURE_CACHE_ROOT=$work/cache
+# The stand-in build: counts itself, and writes the compiler where the real one
+# is, holding the library it was built beside.
+export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; cp lib/std/collections/hash_map/map.wf compiler/target/gate/whitefootc; chmod +x compiler/target/gate/whitefootc"
+
+# shellcheck disable=SC1091
+. "${TEST_HELPER:-$here/measure-build-cache.sh}"
+
+builds() {
+    wc -l < "$counter" | tr -d ' '
+}
+
+# 1. The same key finds the build; no second build runs.
+first=$(measure_tree "$one" 2> /dev/null)
+[ "$(builds)" = 1 ] || die "the first call built $(builds) times, not once"
+again=$(measure_tree "$one" 2> /dev/null)
+[ "$(builds)" = 1 ] || die "a second call with the same key built again ($(builds) builds)"
+[ "$first" = "$again" ] || die "the same key gave two trees: $first and $again"
+[ -x "$first/compiler/target/gate/whitefootc" ] || die "the tree holds no built compiler"
+[ "$(cat "$first/compiler/source.txt")" = "compiler one" ] || die "the tree is not the commit's"
+ok
+
+# 2. Another commit is another entry, with its own source.
+other=$(measure_tree "$two" 2> /dev/null)
+[ "$other" != "$first" ] || die "two commits share one entry"
+[ "$(builds)" = 2 ] || die "a new commit did not build ($(builds) builds)"
+[ "$(cat "$other/compiler/source.txt")" = "compiler two" ] || die "the second tree is not its commit's"
+ok
+
+# 3. An overlay is part of the key and of the tree: the commit's compiler built
+# over another commit's library. The same commit with another library is
+# another entry, and the same overlay again is found.
+over=$(measure_tree "$one" "$three" lib/std/collections/hash_map 2> /dev/null)
+[ "$over" != "$first" ] || die "an overlay shares the entry of the tree without it"
+[ "$(builds)" = 3 ] || die "an overlay did not build ($(builds) builds)"
+[ "$(cat "$over/lib/std/collections/hash_map/map.wf")" = "library three" ] || die "the overlay's library is not in the tree"
+[ "$(cat "$over/compiler/source.txt")" = "compiler one" ] || die "an overlay changed the compiler's source"
+[ "$(cat "$over/compiler/target/gate/whitefootc")" = "library three" ] || die "the compiler was not built over the overlay"
+over_again=$(measure_tree "$one" "$three" lib/std/collections/hash_map 2> /dev/null)
+[ "$(builds)" = 3 ] && [ "$over" = "$over_again" ] || die "the same overlay was built again"
+ok
+
+# 4. The key moves with an input the tree does not hold: the pinned LLVM major
+# is read from the commit, so a commit with another one is another key even with
+# the same tree otherwise.
+key_one=$(measure_tree_key "$one")
+printf '23\n' > "$repo/.github/llvm-major"
+git -C "$repo" commit -q -am llvm
+llvm=$(git -C "$repo" rev-parse HEAD)
+[ "$(measure_tree_key "$llvm")" != "$key_one" ] || die "the key ignores the pinned LLVM major"
+ok
+
+# 5. A build that did not end is no entry: its call fails and prints no tree, the
+# entry has no `done`, and the next call builds again and succeeds.
+broken=$(git -C "$repo" commit-tree -m broken -p "$two" "$(git -C "$repo" rev-parse "$two^{tree}")")
+export MEASURE_BUILD_COMMAND="echo attempt >> '$counter'; exit 7"
+if printed=$(measure_tree "$broken" 2> /dev/null); then
+    die "a failed build returned a tree: $printed"
+fi
+[ -z "${printed:-}" ] || die "a failed build printed $printed"
+leftover=$(find "$MEASURE_CACHE_ROOT" -maxdepth 2 -name done | wc -l | tr -d ' ')
+# The three built entries above have one `done` each, and the failed one none.
+[ "$leftover" = 3 ] || die "a failed build left a usable entry ($leftover done files, expected 3)"
+export MEASURE_BUILD_COMMAND="echo built >> '$counter'; mkdir -p compiler/target/gate; touch compiler/target/gate/whitefootc"
+before=$(builds)
+retry=$(measure_tree "$broken" 2> /dev/null)
+[ "$(builds)" = $((before + 1)) ] || die "the entry of a failed build was not built again"
+[ -f "$retry/../done" ] || die "the rebuilt entry has no done file"
+ok
+
+# 6. The cache keeps the newest entries only.
+export MEASURE_CACHE_KEEP=2
+trimmed=$(measure_tree "$llvm" 2> /dev/null)
+count=$(find "$MEASURE_CACHE_ROOT" -maxdepth 2 -name done | wc -l | tr -d ' ')
+[ "$count" = 2 ] || die "the cache holds $count entries after a trim to 2"
+[ -f "$trimmed/../done" ] || die "the trim took away the entry it had just built"
+ok
+
+# 7. An entry a call found is the newest: the trees one slice uses stay while a
+# later side builds another, so that a slice's time phase finds the tree its
+# prepare phase used. Two entries are left; the older one is found, then a new
+# commit is built, and the entry found stays while the other goes.
+entry_a=$(dirname "$trimmed")
+entry_b=$(find "$MEASURE_CACHE_ROOT" -maxdepth 2 -name done | grep -v -F "$entry_a/done" | sed 's|/done$||')
+[ -n "$entry_b" ] || die "the cache holds no second entry for the check"
+touch -t 202001010000 "$entry_a/done"
+touch -t 202001020000 "$entry_b/done"
+measure_tree "$llvm" > /dev/null 2>&1
+measure_tree "$three" > /dev/null 2>&1
+[ -f "$entry_a/done" ] || die "an entry a call had just found was taken away by the next build's trim"
+[ ! -e "$entry_b" ] || die "the entry no call had found since stayed in place of the one found"
+ok
+
+echo "measure build cache: $passed checks passed"
+
+# The mutants: each copy of the script must fail this file's checks.
+if [ -z "${TEST_HELPER:-}" ]; then
+    mutant() {
+        name=$1
+        expression=$2
+        copy=$work/mutant-$name.sh
+        sed -e "$expression" "$here/measure-build-cache.sh" > "$copy"
+        if cmp -s "$copy" "$here/measure-build-cache.sh"; then
+            die "mutant $name: the expression changed nothing"
+        fi
+        if TEST_HELPER=$copy bash "$0" > /dev/null 2>&1; then
+            die "mutant $name: its checks passed, so they do not detect $name"
+        fi
+    }
+    # The key without the overlay.
+    mutant overlay-out-of-key 's|"\$full" "\$overlay_path" "\$overlay"|"$full" "" ""|'
+    # The entry usable before its build ends.
+    mutant done-before-build 's|^    rm -rf "\$entry"$|    rm -rf "$entry"; mkdir -p "$entry"; : > "$entry/done"|'
+    # The key without the pinned LLVM major.
+    mutant llvm-out-of-key 's|^    llvm=.*$|    llvm=none|'
+    # No trim.
+    mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
+    # An entry found is not refreshed.
+    mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
+    echo "measure build cache: 5 mutants were detected"
+fi
