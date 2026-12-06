@@ -12,14 +12,15 @@ import runner
 
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-SPEC = ROOT / runner.ACTIVE_SPEC
+CORE, APPENDIX = runner.ACTIVE_SPEC
 
 
 def copy_authorities(directory: Path) -> None:
-    """Copy the active specification, which is its own identity."""
-    active = directory / runner.ACTIVE_SPEC
-    active.parent.mkdir(parents=True, exist_ok=True)
-    active.write_bytes(SPEC.read_bytes())
+    """Copy the active specification's files, which are their own identity."""
+    for part in runner.ACTIVE_SPEC:
+        active = directory / part
+        active.parent.mkdir(parents=True, exist_ok=True)
+        active.write_bytes((ROOT / part).read_bytes())
 
 
 class ActiveSpecificationTests(unittest.TestCase):
@@ -55,18 +56,34 @@ class ActiveSpecificationTests(unittest.TestCase):
 
             rules, name = runner.spec_rule_ids(directory)
 
-            self.assertEqual(name, runner.ACTIVE_SPEC.name)
+            self.assertEqual(name, "spec/kernel-spec.md + spec/kernel-appendix.md")
             self.assertIn("PROG-2", rules)
             self.assertNotIn("FAKE-1", rules)
 
     def test_missing_stable_active_specification_fails_closed(self):
+        for part in runner.ACTIVE_SPEC:
+            with self.subTest(part=str(part)), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                self.make_repository(directory)
+                (directory / part).unlink()
+
+                with self.assertRaises(FileNotFoundError):
+                    runner.spec_rule_ids(directory)
+
+    def test_a_rule_the_appendix_defines_is_a_rule_of_the_specification(self):
+        # The appendix's bytes follow the core's, so a rule it defines is a
+        # rule of the specification, and a core reference to it resolves.
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.make_repository(directory)
-            (directory / runner.ACTIVE_SPEC).unlink()
+            (directory / APPENDIX).write_text("[APX-1] An appendix rule.\n")
+            core = directory / CORE
+            core.write_bytes(core.read_bytes() + b"\nSee [APX-1].\n")
 
-            with self.assertRaises(FileNotFoundError):
-                runner.spec_rule_ids(directory)
+            rules, _ = runner.spec_rule_ids(directory)
+
+            self.assertIn("APX-1", rules)
+            self.assertIn("PROG-2", rules)
 
     def test_sub_rule_ids_are_recognized(self):
         # Forward compatibility for the migration that introduces `[FAM-N.Sk]`
@@ -75,7 +92,7 @@ class ActiveSpecificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             self.make_repository(directory)
-            active = directory / runner.ACTIVE_SPEC
+            active = directory / CORE
             active.write_bytes(active.read_bytes() + b"\n[ENT-3.S10] sub-rule body.\n")
 
             rules, _ = runner.spec_rule_ids(directory)
