@@ -105,7 +105,15 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Every function of the checked program that has a body, symbolic
 /// instances included, with its analysis phase built and validated.
 fn with_forms(run: impl FnOnce(&[(&CheckedFunction, IrFunction)], &[CheckedFunction])) {
-    with_semantics(SOURCE, |outcome| {
+    with_forms_of(SOURCE, run);
+}
+
+/// [`with_forms`] over another source.
+fn with_forms_of(
+    source: &[u8],
+    run: impl FnOnce(&[(&CheckedFunction, IrFunction)], &[CheckedFunction]),
+) {
+    with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the analysis-form fixture must check: {outcome:?}");
         };
@@ -371,5 +379,273 @@ fn a_symbolic_instance_builds_and_validates() {
                 .iter()
                 .any(|ty| matches!(ty, CheckedType::Generic(_)))
         );
+    });
+}
+
+const COUNTED: &[u8] = br#"fn skip_all() -> result: u64 pure {
+  let visits = 0_u64;
+  for (i in 0_u64..4_u64) {
+    set visits = visits +wrap 1_u64;
+    continue;
+  }
+  return visits;
+}
+
+fn skip_some() -> result: u64 pure {
+  let visits = 0_u64;
+  for (i in 0_u64..4_u64) {
+    if i == 2_u64 {
+      continue;
+    }
+    set visits = visits +wrap 1_u64;
+  }
+  return visits;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// The binder of the first counted loop among a function's statements.
+fn counted_binder(function: &CheckedFunction) -> BindingId {
+    function
+        .body
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find_map(|statement| match statement {
+            CheckedStatement::CountedRange { binder, .. } => Some(*binder),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{} has a counted loop", function.name))
+}
+
+/// [FN-1, STOR-3] "On normal body fallthrough and on a `continue` resolved
+/// to that counted loop, body-scope cleanup completes first, then the
+/// compiler updates the binder exactly once to its mathematical value plus
+/// one and returns to the header", and "a `continue_stmt` has only the
+/// next-iteration edge of its resolved target: ... the compiler-owned update
+/// for a counted loop". So every edge into a counted loop's header but the
+/// one from before the loop carries the binder's content from its update,
+/// a write of the binder; none carries the content the header gave it.
+#[test]
+fn a_continue_to_a_counted_loop_reaches_its_binder_update() {
+    with_forms_of(COUNTED, |forms, _| {
+        for name in ["skip_all", "skip_some"] {
+            let (function, form) = named(forms, name);
+            let binder = root(form, storage(counted_binder(function)));
+            let mut written = std::collections::HashMap::new();
+            for instruction in analysis_instructions(form) {
+                if let IrAnalysisInstruction::Write {
+                    new_contents,
+                    declares,
+                    ..
+                } = instruction
+                {
+                    for write in new_contents.iter().filter(|write| write.root == binder) {
+                        written.insert(write.content, *declares);
+                    }
+                }
+            }
+            let (header, slot) = form
+                .blocks
+                .iter()
+                .enumerate()
+                .find_map(|(index, block)| {
+                    block
+                        .parameter_roles
+                        .iter()
+                        .position(|role| role.of == IrParameterOf::Content(binder))
+                        .map(|slot| (index, slot))
+                })
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{name}: the counted loop's header carries its binder, which each \
+                         iteration's update changes"
+                    )
+                });
+            let mut entering = 0;
+            for (index, block) in form.blocks.iter().enumerate() {
+                let IrTerminator::Jump {
+                    target, arguments, ..
+                } = &block.terminator
+                else {
+                    continue;
+                };
+                if target.index() != header {
+                    continue;
+                }
+                let argument = arguments[slot];
+                match written.get(&argument) {
+                    Some(true) => entering += 1,
+                    Some(false) => {}
+                    None => panic!(
+                        "{name}: the edge from block {index} to the header carries {argument:?} \
+                         as the binder, a content no update of the binder gave"
+                    ),
+                }
+            }
+            assert_eq!(entering, 1, "{name}: one edge enters the loop from before it");
+        }
+    });
+}
+
+const SITES: &[u8] = br#"fn need(x: u64) -> result: u64 pure contract {
+  requires x < 10_u64;
+} {
+  return x;
+}
+
+fn sites(values: &Array<u64, 4>, limit: u64) -> result: u64 reads(values) {
+  let total = 0_u64;
+  for (i in 0_u64..4_u64) {
+    if limit > 3_u64 {
+      let v = values^[i];
+      let next = i + 1_u64;
+      if v < 10_u64 {
+        set total = need(x: v) +wrap next;
+      }
+    }
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [ENT-6, FN-8, OP-5] an obligation is judged at its site, in the state that
+/// reaches it: a record whose site is inside a counted loop's body is owed in
+/// a block of that loop, at an instruction whose origin is its site, never at
+/// the function's entry.
+#[test]
+fn an_obligation_in_a_loop_body_is_owed_inside_the_loop() {
+    with_forms_of(SITES, |forms, _| {
+        let (function, form) = named(forms, "sites");
+        let region = form
+            .analysis
+            .regions
+            .iter()
+            .find(|region| matches!(region.kind, IrRegionKind::CountedLoop(_)))
+            .expect("the counted loop has its region");
+        let mut owed = Vec::new();
+        for (index, block) in form.blocks.iter().enumerate() {
+            for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
+                if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(
+                    IrProof::Obligation { record },
+                )) = instruction
+                {
+                    let record = &function.obligations[*record as usize];
+                    assert_eq!(
+                        form.analysis.nodes[origin.node.index()],
+                        record.site,
+                        "an obligation's origin is its site: {record:?}"
+                    );
+                    let inside = u32::try_from(index).is_ok_and(|index| region.blocks.contains(&index));
+                    assert!(
+                        inside,
+                        "{record:?} is owed in block {index}, outside the loop's blocks {:?}",
+                        region.blocks
+                    );
+                    owed.push(record.rule);
+                }
+            }
+        }
+        assert_eq!(
+            owed.len(),
+            function.obligations.len(),
+            "every record of the loop body is owed: {:?}",
+            function.obligations
+        );
+        assert!(!owed.is_empty(), "the loop body owes its subscript and its call's requirement");
+    });
+}
+
+const PATHS: &[u8] = br#"struct Inner {
+  x: u64;
+}
+
+fn bump(value: &Inner) -> result: unit writes(value) {
+  set value^.x = 7_u64;
+  return unit;
+}
+
+fn forward(value: &Inner) -> result: unit writes(value) {
+  bump(value: value);
+  return unit;
+}
+
+fn via_local() -> result: u64 pure {
+  let item = Inner(x: 1_u64);
+  let r = &item;
+  bump(value: r);
+  return item.x;
+}
+
+fn retarget() -> result: u64 pure {
+  let a = Inner(x: 1_u64);
+  let b = Inner(x: 2_u64);
+  let r = &a;
+  set r = &b;
+  set r^.x = 5_u64;
+  return a.x +wrap b.x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// The roots each call of `form` gives a new content, in call order.
+fn call_writes(form: &IrFunction) -> Vec<Vec<IrRootId>> {
+    analysis_instructions(form)
+        .filter_map(|instruction| match instruction {
+            IrAnalysisInstruction::Call { call, .. } => {
+                Some(call.new_contents.iter().map(|write| write.root).collect())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// [EFF-2, REF-1] a call whose callee writes its reference parameter writes
+/// the storage the actual's path names: a reference parameter passed on
+/// names the caller's own parameter storage, and a reference variable passed
+/// names the local it was bound to.
+#[test]
+fn a_call_through_a_passed_on_reference_writes_the_named_storage() {
+    with_forms_of(PATHS, |forms, _| {
+        let (function, form) = named(forms, "forward");
+        let value = root(form, storage(function.parameters[0].binding));
+        assert_eq!(call_writes(form), vec![vec![value]]);
+
+        let (function, form) = named(forms, "via_local");
+        let item = root(form, storage(let_binding(function, 0)));
+        assert_eq!(call_writes(form), vec![vec![item]]);
+    });
+}
+
+/// [REF-1, SET-1] after `set r = &b`, `r` names the path `b`, so a write
+/// through `r` gives `b` a new content and leaves `a`'s content as it was
+/// (decision reference-places-carry-their-exact-path: the analysis phase's
+/// written roots read the exact path at the occurrence).
+#[test]
+fn a_write_through_a_rebound_reference_reaches_only_its_current_path() {
+    with_forms_of(PATHS, |forms, _| {
+        let (function, form) = named(forms, "retarget");
+        let b = root(form, storage(let_binding(function, 1)));
+        let writes = analysis_instructions(form)
+            .filter_map(|instruction| match instruction {
+                IrAnalysisInstruction::Write {
+                    new_contents,
+                    declares: false,
+                    ..
+                } => Some(new_contents.iter().map(|write| write.root).collect::<Vec<_>>()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(writes, vec![vec![b]]);
     });
 }
