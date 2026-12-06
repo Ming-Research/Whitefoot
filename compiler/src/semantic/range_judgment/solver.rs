@@ -584,7 +584,9 @@ impl Problem {
                         decided[index] = true;
                         changed = true;
                         run.e1_decided();
-                        if let Some(reached) = &mut reached {
+                        if let Some(reached) = &mut reached
+                            && !super::e1::near_fixed()
+                        {
                             for literal in *only {
                                 reached.extend(literal.left.terms.iter().map(|(atom, _)| *atom));
                                 reached.extend(literal.right.terms.iter().map(|(atom, _)| *atom));
@@ -622,7 +624,7 @@ impl Problem {
                 }
                 index = end;
             }
-            if !changed {
+            if !changed || super::e1::one_pass() {
                 break;
             }
         }

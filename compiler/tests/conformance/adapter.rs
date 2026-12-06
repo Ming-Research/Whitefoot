@@ -1322,13 +1322,13 @@ fn e1_chain(family: &str, k: usize) -> String {
 /// is checked on its own thread: a size with no answer within four minutes,
 /// or one that took more than 40 s, ends the family, so that the report
 /// reaches the engine within the fast workflow's time.
-fn e1_chain_family(family: &'static str) {
+fn e1_chain_family(family: &'static str, first: usize, deadline_seconds: u64) {
     let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut report = String::from(
         "E1 CHAINS BEGIN\nfamily\tk\tcheck_s\trecords\tchosen_proved\tprobes\ttheory_calls\ttheory_lits\ttheory_terms\tjudge_ns\twalk_ns\tjoin_ns\tbounds\tlast_kind\tlast_chosen\n",
     );
     whitefoot::e1::set_chosen_only(true);
-    let mut k = 8;
+    let mut k = first;
     while k <= 512 {
         let rows = e1_scratch(&format!("chain-{family}-{k}"));
         let label = format!("chain:{family}-k{k}");
@@ -1343,8 +1343,11 @@ fn e1_chain_family(family: &'static str) {
                 let _ = sender.send(verdicts);
             })
             .expect("E1 chain thread");
-        let Ok(verdicts) = receiver.recv_timeout(std::time::Duration::from_secs(240)) else {
-            report.push_str(&format!("# {label}: no answer within 240 s; the family stops\n"));
+        let Ok(verdicts) = receiver.recv_timeout(std::time::Duration::from_secs(deadline_seconds))
+        else {
+            report.push_str(&format!(
+                "# {label}: no answer within {deadline_seconds} s; the family stops\n"
+            ));
             break;
         };
         let seconds = started.elapsed().as_secs_f64();
@@ -1393,7 +1396,7 @@ fn e1_chain_family(family: &'static str) {
         ));
         let verdict: String = verdicts[0].1.chars().take(100).collect();
         report.push_str(&format!("# {label} {verdict}\n"));
-        if seconds > 40.0 && k < 512 {
+        if seconds > 40.0 && k < 512 && first == 8 {
             report.push_str(&format!("# {family}: stopped after k = {k}, {seconds:.1} s\n"));
             break;
         }
@@ -1407,17 +1410,128 @@ fn e1_chain_family(family: &'static str) {
 #[test]
 #[ignore = "E1 experiment: run by name"]
 fn e1_chain_chainsym() {
-    e1_chain_family("chainsym");
+    e1_chain_family("chainsym", 8, 240);
 }
 
 #[test]
 #[ignore = "E1 experiment: run by name"]
 fn e1_chain_flagchain() {
-    e1_chain_family("flagchain");
+    e1_chain_family("flagchain", 8, 240);
 }
 
 #[test]
 #[ignore = "E1 experiment: run by name"]
 fn e1_chain_guarded() {
-    e1_chain_family("guarded");
+    e1_chain_family("guarded", 8, 240);
+}
+
+/// The guarded chain from k = 128, whose check takes minutes: one size per
+/// doubling until one has no answer within eleven minutes.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_guarded_long() {
+    e1_chain_family("guarded", 128, 660);
+}
+
+/// The flag chain at k = 512.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_flagchain_long() {
+    e1_chain_family("flagchain", 512, 660);
+}
+
+/// E1 v2, the instrument's own check: the flag chain at k = 8 is proved by
+/// the chosen rule, and unproved when saturation makes one pass or when
+/// nearness does not grow with what a probe decides. A report whose first
+/// line names a problem shows the check failing.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_probe_switches() {
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let source = std::fs::read_to_string(
+        root.join("research/investigations/derivation-ceiling/probes/q-flagchain-k8.wf"),
+    )
+    .expect("flag chain probe");
+    let mut report = String::from("E1 SWITCHES BEGIN\n");
+    let mut problems = Vec::new();
+    whitefoot::e1::set_chosen_only(true);
+    for (mode, want) in [("fixed point", "proved"), ("one pass", "unproved"), ("near fixed", "unproved")] {
+        whitefoot::e1::set_one_pass(mode == "one pass");
+        whitefoot::e1::set_near_fixed(mode == "near fixed");
+        let rows = e1_scratch(&format!("switch-{}", mode.replace(' ', "-")));
+        e1_check_sources(&rows, &[("probe:q-flagchain-k8".to_owned(), source.clone())]);
+        let answer = e1_rows(&rows)
+            .into_iter()
+            .filter(|row| {
+                row["config"] == "chosen"
+                    && row["function"] == "probe"
+                    && row["kind"] == "call-requirement"
+            })
+            .map(|row| format!("{}/probes={}+{}", row["shadow"], row["probes_root"], row["probes_below"]))
+            .collect::<Vec<_>>();
+        report.push_str(&format!("{mode}: {answer:?} (want {want})\n"));
+        if answer.len() != 1 || !answer[0].starts_with(&format!("{want}/")) {
+            problems.push(format!("{mode} gave {answer:?}, not {want}"));
+        }
+    }
+    whitefoot::e1::set_one_pass(false);
+    whitefoot::e1::set_near_fixed(false);
+    whitefoot::e1::set_chosen_only(false);
+    report.push_str("E1 SWITCHES END\n");
+    e1_deliver(&report, &problems);
+}
+
+/// E1 v2 criterion (4): the one-core cold builds of `apps/firn` with this
+/// compiler and of Redis 7.0.15, by `e1_time.py`, whose summary and profile
+/// are the report. It holds the runner for about ten minutes.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_time() {
+    e1_time_rounds(5, 1);
+}
+
+/// E1 v2: the timing script end to end with one warmup round and none
+/// measured, before the run that holds the machine.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_time_smoke() {
+    e1_time_rounds(0, 1);
+}
+
+fn e1_time_rounds(rounds: usize, warmup: usize) {
+    let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let out = std::env::var_os("WHITEFOOT_SCRATCH_ROOT")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("e1-time-{}", std::process::id()));
+    let done = Command::new("python3")
+        .arg("-B")
+        .arg(root.join("research/investigations/derivation-ceiling/e1_time.py"))
+        .arg("all")
+        .env("E1_OUT", &out)
+        .env("E1_COMPILER", env!("CARGO_BIN_EXE_whitefootc"))
+        .env("E1_ROUNDS", rounds.to_string())
+        .env("E1_WARMUP", warmup.to_string())
+        .env_remove("WHITEFOOT_E1")
+        .current_dir(&root)
+        .output()
+        .expect("run the E1 timing");
+    let log = String::from_utf8_lossy(&done.stdout);
+    let errors = String::from_utf8_lossy(&done.stderr);
+    // The summary and the profile, then the tail of the log.
+    let mut report = String::new();
+    for name in ["summary.txt", "profile.txt"] {
+        report.push_str(&std::fs::read_to_string(out.join(name)).unwrap_or_default());
+    }
+    let tail: String = log.chars().rev().take(12_000).collect::<Vec<_>>().into_iter().rev().collect();
+    let errors: String =
+        errors.chars().rev().take(4_000).collect::<Vec<_>>().into_iter().rev().collect();
+    report.push_str(&format!("LOG TAIL\n{tail}\nSTDERR TAIL\n{errors}\n"));
+    let problems = if done.status.success() {
+        Vec::new()
+    } else {
+        vec![format!("e1_time.py ended {:?}", done.status.code())]
+    };
+    e1_deliver(&report, &problems);
 }

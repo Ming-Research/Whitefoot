@@ -1,19 +1,18 @@
 """E1 compile-time measurement (research/investigations/derivation-ceiling,
-criterion (4)). Experiment-branch tool, run by tmp-e1-time.yml on the
-dedicated 14900K runner; it is reached later through the retention tag.
+criterion (4)). Experiment-branch tool, run by the test
+`conformance::adapter::e1_time` on the 14900K, which hands its compiler in
+E1_COMPILER and reports summary.txt and profile.txt.
 
 Stages, each a subcommand, all writing under $E1_OUT:
-  prepare   build the experiment compiler (gate and release profiles) and
-            the baseline main compiler (gate profile)
   redis     fetch Redis 7.0.15, check its SHA-256, unpack it
-  count     non-blank lines of what each build compiles
   rounds    warmup and measured one-core rounds, interleaved
-  multicore reference pair on every processor, one round each
+  count     non-blank lines of what each build compiles (after the rounds,
+            from the objects of Redis's last build)
   profile   perf profile of one one-core Firn build, where perf runs
   summary   medians, ranges and the verdict quantity
 
-Environment: E1_OUT, E1_CPU (default 2), E1_ROUNDS (default 5),
-E1_WARMUP (default 1), E1_BASE (baseline main commit).
+Environment: E1_OUT, E1_COMPILER, E1_CPU (default 2), E1_ROUNDS (default 5),
+E1_WARMUP (default 1).
 """
 
 import collections
@@ -30,10 +29,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT = Path(os.environ.get("E1_OUT", "/tmp/e1-time"))
+COMPILER = Path(os.environ.get("E1_COMPILER", "compiler/target/gate/whitefootc"))
 CPU = os.environ.get("E1_CPU", "2")
 ROUNDS = int(os.environ.get("E1_ROUNDS", "5"))
 WARMUP = int(os.environ.get("E1_WARMUP", "1"))
-BASE = os.environ.get("E1_BASE", "0b8b4ad348b9e75aafdf3f3dbaa034c7aba78635")
 REDIS_VERSION = "7.0.15"
 REDIS_SHA256 = "98066f5363504b26c34dd20fbcc3c957990d764cdf42576c836fc021073f4341"
 REDIS_URL = f"https://download.redis.io/releases/redis-{REDIS_VERSION}.tar.gz"
@@ -47,32 +46,6 @@ def log(*parts):
 def run(argv, **kwargs):
     log("+", " ".join(str(a) for a in argv))
     return subprocess.run([str(a) for a in argv], check=True, **kwargs)
-
-
-def compilers():
-    return {
-        "exp-gate": OUT / "target-exp/gate/whitefootc",
-        "exp-release": OUT / "target-exp/release/whitefootc",
-        "main-gate": OUT / "target-main/gate/whitefootc",
-    }
-
-
-def prepare():
-    OUT.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, CARGO_INCREMENTAL="0")
-    manifest = ROOT / "compiler/Cargo.toml"
-    run(["cargo", "fetch", "--locked", "--manifest-path", manifest], env=env)
-    for profile in ("gate", "release"):
-        run(["cargo", "build", "--manifest-path", manifest, "--profile", profile, "--bin",
-             "whitefootc", "--locked", "--offline", "--target-dir", OUT / "target-exp"], env=env)
-    tree = OUT / "main-tree"
-    if not tree.exists():
-        run(["git", "-C", ROOT, "worktree", "add", "--detach", tree, BASE])
-    run(["cargo", "fetch", "--locked", "--manifest-path", tree / "compiler/Cargo.toml"], env=env)
-    run(["cargo", "build", "--manifest-path", tree / "compiler/Cargo.toml", "--profile", "gate",
-         "--bin", "whitefootc", "--locked", "--offline", "--target-dir", OUT / "target-main"], env=env)
-    for name, path in compilers().items():
-        log(name, path, path.exists())
 
 
 def redis():
@@ -126,28 +99,23 @@ def time_redis(pin):
     return {"seconds": seconds}
 
 
-def time_firn(compiler, join, pin, extra_env=None):
+def time_firn(chosen, pin):
     scratch = OUT / "firn-out"
     scratch.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ)
-    env.pop("WHITEFOOT_E1", None)
-    if join:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("WHITEFOOT_E1")}
+    if chosen:
         env["WHITEFOOT_E1_TIMING"] = "1"
-        env["WHITEFOOT_E1_JOIN"] = join
-    else:
-        env.pop("WHITEFOOT_E1_TIMING", None)
-    env.update(extra_env or {})
     prefix = ["taskset", "-c", CPU] if pin else []
     output = scratch / "firn"
     if output.exists():
         output.unlink()
     start = time.monotonic()
-    done = subprocess.run(prefix + [str(compiler), *FIRN_ARGS, "-o", str(output)], cwd=ROOT,
+    done = subprocess.run(prefix + [str(COMPILER), *FIRN_ARGS, "-o", str(output)], cwd=ROOT,
                           env=env, capture_output=True, text=True)
     seconds = time.monotonic() - start
     if done.returncode != 0 or not output.exists():
         log(done.stdout[-4000:], done.stderr[-4000:])
-        sys.exit(f"firn build failed with {compiler}")
+        sys.exit(f"firn build failed with {COMPILER}")
     row = {"seconds": seconds}
     match = re.search(r"E1-TIMING ordinary_ms=([\d.]+) walk_ms=([\d.]+) shadow_ms=([\d.]+)",
                       done.stderr)
@@ -162,10 +130,8 @@ def time_firn(compiler, join, pin, extra_env=None):
 
 VARIANTS = {
     "redis": lambda pin: time_redis(pin),
-    "firn-selector": lambda pin: time_firn(compilers()["exp-gate"], "selector", pin),
-    "firn-weakest": lambda pin: time_firn(compilers()["exp-gate"], "weakest", pin),
-    "firn-main": lambda pin: time_firn(compilers()["main-gate"], None, pin),
-    "firn-selector-release": lambda pin: time_firn(compilers()["exp-release"], "selector", pin),
+    "firn-chosen": lambda pin: time_firn(True, pin),
+    "firn-today": lambda pin: time_firn(False, pin),
 }
 
 
@@ -184,11 +150,6 @@ def rounds():
         order = names[index % len(names):] + names[:index % len(names)]
         for variant in order:
             record(stage, index, variant, VARIANTS[variant](True))
-
-
-def multicore():
-    for variant in ("redis", "firn-selector", "firn-main"):
-        record("multicore", 0, variant, VARIANTS[variant](False))
 
 
 def std_closure(graph_text):
@@ -241,7 +202,7 @@ def count():
     module = OUT / "firn-out/firn.ll"
     module.parent.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("WHITEFOOT_E1")}
-    run([compilers()["exp-gate"], "--graph", "apps/firn/modules.wfg", "--entry", "firn",
+    run([COMPILER, "--graph", "apps/firn/modules.wfg", "--entry", "firn",
          "--emit-llvm", "-o", module], cwd=ROOT, env=env, capture_output=True)
     text = module.read_text()
     requires_heap = any(name in text for name in (
@@ -257,9 +218,8 @@ def count():
                       "total": firn + std + sum(units.values())}
     # Redis: the .c of every object one build makes, and every .h under
     # src/ and deps/.
+    # The objects of Redis's last measured build.
     tree = redis_tree()
-    subprocess.run(["make", "distclean"], cwd=tree, check=True, capture_output=True)
-    run(["taskset", "-c", CPU, "make", "-j1"], cwd=tree, capture_output=True)
     sources = set()
     for obj in list((tree / "src").rglob("*.o")) + list((tree / "deps").rglob("*.o")):
         stem = re.sub(r"(\.pic|\.sym)$", "", obj.stem)
@@ -282,17 +242,19 @@ def profile():
     paranoid = Path("/proc/sys/kernel/perf_event_paranoid")
     log("perf:", perf, "paranoid:", paranoid.read_text().strip() if paranoid.exists() else None)
     if not perf:
-        log("PROFILE UNAVAILABLE: no perf on this runner")
+        (OUT / "profile.txt").write_text("PROFILE UNAVAILABLE: no perf on this runner\n")
         return
     data = OUT / "perf.data"
-    env = dict(os.environ, WHITEFOOT_E1_TIMING="1", WHITEFOOT_E1_JOIN="selector")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("WHITEFOOT_E1")}
+    env["WHITEFOOT_E1_TIMING"] = "1"
     done = subprocess.run([perf, "record", "-F", "499", "-o", str(data), "--", "taskset", "-c",
-                           CPU, str(compilers()["exp-gate"]), *FIRN_ARGS, "-o",
+                           CPU, str(COMPILER), *FIRN_ARGS, "-o",
                            str(OUT / "firn-out/firn-perf")], cwd=ROOT, env=env,
                           capture_output=True, text=True)
     log("perf record exit", done.returncode, done.stderr[-2000:])
     if done.returncode != 0:
-        log("PROFILE UNAVAILABLE: perf record failed")
+        (OUT / "profile.txt").write_text(
+            "PROFILE UNAVAILABLE: perf record failed: " + done.stderr[-600:] + "\n")
         return
     report = subprocess.run([perf, "report", "-i", str(data), "--no-children", "--stdio",
                              "--sort", "comm,dso,symbol", "--percent-limit", "0"],
@@ -307,12 +269,11 @@ def profile():
         share, comm, dso, symbol = float(match[1]), match[2], match[3], match[5]
         categories[profile_category(comm, dso, symbol)] += share
         top.append(f"{share:6.2f}% {comm} {dso} {symbol[:160]}")
-    log("PROFILE CATEGORIES (self time, share of all samples)")
-    for name, share in categories.most_common():
-        log(f"  {share:6.2f}%  {name}")
-    log("PERF REPORT TOP 60")
-    log("\n".join(top[:60]))
-    log("PERF REPORT END")
+    lines = ["PROFILE CATEGORIES (self time, share of all samples)"]
+    lines += [f"  {share:6.2f}%  {name}" for name, share in categories.most_common()]
+    lines += ["PERF REPORT TOP 40", *top[:40], "PERF REPORT END"]
+    (OUT / "profile.txt").write_text("\n".join(lines) + "\n")
+    log("\n".join(lines))
 
 
 ALLOCATION = ("malloc", "free", "_int_", "__libc_", "cfree", "realloc", "calloc", "__rdl_", "__rust_alloc",
@@ -382,7 +343,7 @@ def summary():
         firn_kloc = counts["firn"]["total"] / 1000
         lines.append(f"KLOC firn {firn_kloc:.2f} redis {redis_kloc:.2f}")
         redis_rate = redis[0] / redis_kloc
-        for variant in ("firn-selector", "firn-weakest", "firn-selector-release"):
+        for variant in ("firn-chosen",):
             per_round = [r for r in measured if r["variant"] == variant and "ordinary_ms" in r]
             if not per_round:
                 continue
@@ -394,12 +355,15 @@ def summary():
                 f"{(alone / firn_kloc) / redis_rate:.2f}; whole-time ratio per KLOC "
                 f"{(whole / firn_kloc) / redis_rate:.2f}; raw ratio {alone / redis[0]:.2f}; "
                 f"ratio per Whitefoot-source KLOC (reference) {(alone / wf_kloc) / redis_rate:.2f}")
-        main = stats("firn-main", "seconds")
-        if main:
-            lines.append(f"firn-main ratio per KLOC {(main[0] / firn_kloc) / redis_rate:.2f}")
-    multi = {r["variant"]: r["seconds"] for r in rows if r["stage"] == "multicore"}
-    if multi:
-        lines.append("multicore (reference): " + json.dumps(multi))
+        today = stats("firn-today", "seconds")
+        if today:
+            lines.append(f"firn-today (reference, no shadow walk) whole-time ratio per KLOC "
+                         f"{(today[0] / firn_kloc) / redis_rate:.2f}")
+        lines.append("counts " + json.dumps({"firn": {k: v for k, v in counts["firn"].items()
+                                                       if k != "runtime_units"},
+                                              "redis": counts["redis"]}))
+    loads = [f"{r['variant']}:{r['round']}:{r['loadavg'][0]}" for r in rows]
+    lines.append("load average per row " + " ".join(loads))
     text = "\n".join(lines)
     (OUT / "summary.txt").write_text(text + "\n")
     log(text)
@@ -410,18 +374,14 @@ def summary():
 
 
 def everything():
-    """Every stage under one hold of the host's check lock."""
-    prepare()
+    """Every stage, in order; the counts read the objects the rounds left."""
     redis()
-    count()
     rounds()
-    if os.environ.get("E1_MULTICORE") == "1":
-        multicore()
+    count()
     profile()
     summary()
 
 
 if __name__ == "__main__":
-    {"prepare": prepare, "redis": redis, "count": count, "rounds": rounds,
-     "multicore": multicore, "profile": profile, "summary": summary,
-     "all": everything}[sys.argv[1]]()
+    {"redis": redis, "count": count, "rounds": rounds, "profile": profile,
+     "summary": summary, "all": everything}[sys.argv[1]]()

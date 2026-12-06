@@ -113,6 +113,31 @@ pub fn set_chosen_only(only: bool) {
     CHOSEN_ONLY.store(only, Ordering::Relaxed);
 }
 
+static ONE_PASS: AtomicBool = AtomicBool::new(false);
+static NEAR_FIXED: AtomicBool = AtomicBool::new(false);
+
+/// Instrument check only: saturation makes one pass over the choices instead
+/// of repeating until nothing changes, to show that the repetition decides
+/// what the chosen rule proves.
+pub fn set_one_pass(on: bool) {
+    ONE_PASS.store(on, Ordering::Relaxed);
+}
+
+/// Instrument check only: the values that make a join's choice near stay
+/// those of the node's own literals, never grown by what a probe decides, to
+/// show that nearness by stated value decides what the chosen rule proves.
+pub fn set_near_fixed(on: bool) {
+    NEAR_FIXED.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn one_pass() -> bool {
+    ONE_PASS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn near_fixed() -> bool {
+    NEAR_FIXED.load(Ordering::Relaxed)
+}
+
 /// Whether the reference judges each problem of the chosen walk.
 pub(crate) fn reference() -> bool {
     data() && !CHOSEN_ONLY.load(Ordering::Relaxed)
