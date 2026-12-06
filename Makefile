@@ -180,6 +180,9 @@ design-ready:
 repository-invariants:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
+	@$(PY) .github/check-measure-declaration.py --self-test
+	@$(PY) .github/check-measure-declaration.py
+	@bash .github/test-measure-build-cache.sh
 	@sh .github/test-run-check.sh
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test

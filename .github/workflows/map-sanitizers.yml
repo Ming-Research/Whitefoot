@@ -20,7 +20,7 @@
 # first job and the last.
 name: map-sanitizers
 
-run-name: ${{ inputs.call && format('map-sanitizers {0}', inputs.call) || '' }}
+run-name: ${{ inputs.call && format('map-sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   pull_request:
@@ -43,6 +43,11 @@ on:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
         required: false
         default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        required: false
+        default: 'github'
 
 # A run the engine asked for has a group of its own, named by its `call`, and
 # is never cancelled: the engine waits for it.
