@@ -13,7 +13,7 @@ pub(super) fn is_float_operation(spelling: &str) -> bool {
     float_operation(spelling).is_some()
 }
 
-fn float_operation(spelling: &str) -> Option<CheckedFloatOperation> {
+pub(super) fn float_operation(spelling: &str) -> Option<CheckedFloatOperation> {
     Some(match spelling {
         "fadd.strict" => CheckedFloatOperation::AddStrict,
         "fsub.strict" => CheckedFloatOperation::SubtractStrict,
