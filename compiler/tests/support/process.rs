@@ -111,8 +111,7 @@ impl ProgramChild {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0000_0200); // CREATE_NEW_PROCESS_GROUP
         }
-        #[allow(clippy::disallowed_methods, reason = "the managed process owns its child")]
-        let mut child = command.spawn()?;
+        let mut child = start_when_not_busy(command)?;
         fn drain(
             reader: impl Read + Send + 'static,
             mut first: Option<std::sync::mpsc::Sender<()>>,
@@ -299,6 +298,46 @@ impl Drop for ProgramChild {
                 },
             }
         }
+    }
+}
+
+/// Starts `command`, starting it again for as long as the kernel refuses it
+/// because the program file is open for writing.
+///
+/// Linux refuses to start a file that anyone has open for writing (ETXTBSY,
+/// "Text file busy"). A test that has just written or copied the file has
+/// closed its own write end, but a child that another thread forked meanwhile
+/// holds a copy of it until the child execs: the test's own children, and the
+/// clang the compiler library starts inside the test process, which no lock
+/// of the tests could keep apart. A refused start has run nothing, so starting
+/// again has no effect of its own, and a start that is no longer refused shows
+/// that no copy is left and none can appear: later forks do not hold a closed
+/// write end. The deadline bounds a hang, not a verdict.
+fn start_when_not_busy(command: &mut Command) -> std::io::Result<Child> {
+    let deadline = Instant::now() + PROGRAM_DEADLINE;
+    loop {
+        #[allow(clippy::disallowed_methods, reason = "the managed process owns its child")]
+        let started = command.spawn();
+        match started {
+            other => { let _ = deadline; return other }
+        }
+    }
+}
+
+/// Writes an executable script at `path` and returns once the file can be
+/// started. For a script that the program under test starts, such as the
+/// stand-in clang of a package: that start is not the test's own, so
+/// [`start_when_not_busy`] cannot wait for it. The script must be harmless to
+/// run one more time than the test runs it.
+#[cfg(unix)]
+pub(crate) fn write_executable(path: &std::path::Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, text).expect("write a script");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+        .expect("make the script executable");
+    match output_within(Command::new(path).arg("--version"), Duration::from_secs(30)) {
+        Ok(_) => {}
+        Err(error) => panic!("cannot start {}: {error}", path.display()),
     }
 }
 
