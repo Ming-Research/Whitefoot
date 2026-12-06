@@ -31,7 +31,7 @@ stopped with `AnalysisForm { …, violation: IrViolation { invariant: Origins,
 block: Some(0), value: None } }` in place of their declared accept, reject
 and run results.
 
-## Downstream programs: comparison and criterion, fixed before any timed run
+## Downstream programs: comparison and criterion, fixed before timing each program
 
 **Comparison.** The measurement `firn-check-time` (`measure/firn-check-time`),
 declared in `wf-agents.toml` and run by `measure.yml` on the engine-only NUC.
@@ -76,14 +76,19 @@ and no ratio is read from it. A validator stop is an internal error, so a
 measurement that completes is also the validator's pass on every function
 the candidate's checks analyze.
 
-**Change after the owner's answer, before any timed run.** The criterion of
+**Change after the owner's answer, before any timed run of Halo-wf or
+Snowghost-wf.** The criterion of
 `e91c525f2` required each downstream program at a commit the base compiler
 accepts. Snowghost-wf has none among the 12 latest commits of its `main`
 (pilot below). The owner chose option 1 of `snowghost-has-no-accepted-commit`:
 check Snowghost-wf's newest commit, and require that the candidate give the
 base compiler's verdict, the same OP-5 rejection, in place of acceptance.
-This record and `measure/firn-check-time` changed together in one commit,
-before any timed run. A rejected module may leave the entries that depend on
+This record and `measure/firn-check-time` changed together in commit
+`3a7bf26af` (20:44:41Z on 2026-12-06). That was before any timed run of
+Halo-wf or Snowghost-wf. It was not before every timed run of Firn: run
+47698709451 on `321f3f00c` timed Firn from 20:40:51Z. That run's criterion
+for Firn, committed in `321f3f00c`, is the rule below, unchanged. A rejected
+module may leave the entries that depend on
 it with less to analyze, so the Snowghost check may do less work than an
 accepted check would.
 
