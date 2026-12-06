@@ -1,13 +1,21 @@
-# The Lean model of the specification and its proofs, `proof/`
-# (design/language/soundness-proof.md). The sentence coverage check fails
-# when a covered rule's text and the model's coverage list disagree, the
-# build fails when a proof does not check or any declaration of the model
-# depends on an axiom beyond Lean's standard three, and the conformance
-# comparison fails when the model disagrees with a conformance case written in
-# its fragment. A pull request that changes the specification, the model, the
-# conformance cases or this workflow runs it on every push, drafts included,
-# so a covered rule or a compared case cannot change without the model
-# changing in the same work; a push to main with such a change runs it again.
+# The Lean models of the specification and their proofs, `proof/`
+# (design/language/soundness-proof.md): `WhitefootProof`, the model of the
+# active specification, and `Whitefoot`, the model of the redesigned one
+# drafted in spec/next/. The sentence coverage check fails when a covered
+# rule's text and a model's coverage list disagree, or when a block of the
+# draft has no entry in its list; the build fails when a proof does not check,
+# when any declaration of either model depends on an axiom beyond Lean's
+# standard three, or when a `#guard` of the scripts that drive the draft's
+# machine fails; the theorem table check fails when the draft model's
+# statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
+# comparison fails when the active model disagrees with a conformance case
+# written in its fragment; and the run of the draft's machine fails when it
+# does not take a case of that fragment to its expected exit or takes an
+# accepted one to a stuck stop. A pull request that changes the
+# specification, its draft, the models, the conformance cases or this
+# workflow runs it on every push, drafts included, so a covered rule or a
+# compared case cannot change without the model changing in the same work; a
+# push to main with such a change runs it again.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -28,12 +36,14 @@ on:
     branches: [main]
     paths:
       - spec/kernel-spec.md
+      - spec/next/**
       - proof/**
       - tests/conformance/**
       - .github/workflows/proof.yml
   pull_request:
     paths:
       - spec/kernel-spec.md
+      - spec/next/**
       - proof/**
       - tests/conformance/**
       - .github/workflows/proof.yml
@@ -82,7 +92,7 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md proof tests/conformance .github/workflows/proof.yml; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/next proof tests/conformance .github/workflows/proof.yml; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -125,9 +135,17 @@ jobs:
         working-directory: proof
         run: perl ../.github/run-check.pl proof-build lake build
 
+      - name: Theorem table of the draft's model
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-theorems lake exe theorems
+
       - name: Conformance cases in the fragment
         working-directory: proof
         run: perl ../.github/run-check.pl proof-conformance lake exe conformance
+
+      - name: The draft's machine on the fragment's cases
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-runs lake exe runs
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.

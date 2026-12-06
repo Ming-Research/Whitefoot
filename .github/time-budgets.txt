@@ -184,7 +184,9 @@ compiler/build                  130        130        100        130         130
 # 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     95         95         95         95          95          -      -
+proof-theorems                  30         30         30         30          30          -      -
 proof-conformance               10         10         10         10          10          -      -
+proof-runs                      30         30         30         30          30          -      -
 
 # sanitizers.yml: the corpus target under one sanitizer, building its test
 # binary, as one conformance shard of three or the rest of the target.
