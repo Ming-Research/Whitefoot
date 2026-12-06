@@ -1,10 +1,80 @@
 old	part	disposition	new	item	note
-FN-8	all	merge	REL-1	S7	contract formation becomes the one relation language
-FN-9	all	merge	REL-1	S7	the admitted side shapes become the one relation language
-TYPE-11	all	merge	REL-1	S7	the relation term becomes the one relation language; what an invariant means goes to chapter 11
-INV-1	all	merge	REL-1	S7	the atom list becomes the one relation language; what an invariant means goes to chapter 11
-RANGE-1	all	merge	REL-1	S7	a range clause is the bounded forall of the one relation language
-MSR-5	all	merge	REL-1	S7	
-CALL-4	all	merge	REL-1	S7	the contract vocabulary becomes the one relation language
-MSR-3	all	keep	MSR-3	S7	what `entry(...)` means stays; the placement table and the three datum kinds follow from the state
--	-	new	REL-1	S7	the relation definition
+TYPE-11	1-4	merge	REL-5	S7	the admission conditions of a type invariant become REL-5 condition 4; its relation is the one language and its roots REL-3's type invariant row
+TYPE-11	5-12	merge	REL-3	S7	the invariant read over a value, the sites that owe it and their order become the type invariant row of the place table; a variant field still carries only invariants with no bound variables
+TYPE-11	13-13	merge	REL-6	S7	the occurrence and the failure of a type invariant become REL-6's one rejection for an instance not derived
+TYPE-11	14-14	merge	CALL-6	S7	when a component's postconditions are available is publication, chapter 11
+FN-8	1-1	merge	REL-6	S7	a contract on every function and formal; an actual owes its formal's contract; a supplied definition has no exits to check
+FN-8	2-2	merge	REL-5	S7	an empty or definition-only block is REL-5 condition 6
+FN-8	3-3	merge	REL-1	S7	the order of a block's items is the grammar; the held clause leaves with HOLD-1
+FN-8	4-4	merge	REL-3	S7	a definition's scope is the requirement row's roots and the earlier definitions
+FN-8	5-9	merge	REL-2	S7	the admitted forms become REL-2's values: total rows, mathematical +, - and *, partial rows only through their domain atom
+FN-8	10-10	merge	REL-1	S7	a definition is substituted into each later clause
+FN-8	11-12	merge	REL-2	S7	a requirement is one relation whose sides are affine expressions over the mathematical integers
+FN-8	19-21	merge	REL-6	S7	a requirement's instance substitutes the arguments' values before the call's transfer
+FN-8	29-31	merge	REL-6	S7	each requirement is derived on its own at the call; the first not derived in written order (REL-3's requirement row) is REL-6's rejection; no runtime fallback
+FN-8	32-34	merge	STATE-2	S7	requirements hold at the function's entry: a fact source of chapter 11
+FN-8	35-35	merge	DIAG-2	S7	a requirement adds no prologue, and its proved facts may reach the backend
+FN-8	36-36	merge	REL-6	S7	recursion, forward calls and generic instances use the same rule
+FN-8	37-40	merge	STATE-1	S7	a contradictory entry state makes an instance uninhabited: a meaning of the state
+FN-8	41-41	merge	DIAG-2	S7	an uninhabited instance lowers to an unreachable stub
+FN-8	42-42	merge	REL-6	S7	a call owes even a contradictory requirement
+FN-9	1-1	merge	REL-1	S7	each ensures clause states one relation or one range clause
+FN-9	2-2	merge	REL-6	S7	a body owes its postconditions at its exits; a supplied declaration has none
+FN-9	3-3	merge	REL-2	S7	a relation adds no effect, operation or storage
+FN-9	4-6	merge	REL-3	S7	the result binders are roots of the postcondition row
+FN-9	7-10	merge	REL-5	S7	route admission becomes REL-5 condition 3; a route may bind several fields of its variant
+FN-9	11-11	merge	REL-3	S7	what a result supplies is any read rooted at its binder
+FN-9	12-15	merge	REL-2	S7	the relation term and its side shapes give way to affine expressions over REL-2's values
+FN-9	16-16	merge	MSR-3	S7	a written reference parameter is read at its exit version, and entry(...) at its entry version
+FN-9	17-17	merge	REL-2	S7	what is no value of a relation follows from REL-2's positive list
+FN-9	19-20	merge	MSR-3	S7	a parameter's version in a postcondition
+FN-9	22-22	merge	REL-6	S7	an obligation's occurrence is its place and clause, in REL-6's payload
+FN-9	23-25	merge	REL-6	S7	which exits an unrouted and a routed postcondition are owed at
+FN-9	28-29	merge	REL-5	S7	every postcondition is selected by some exit, REL-5 condition 7
+FN-9	34-37	merge	REL-6	S7	a postcondition is derived once at each selected exit; the first not derived, by clause in written order and then exit in source order (REL-3's postcondition row), is REL-6's rejection
+FN-9	38-50	merge	CALL-6	S7	component induction, the call's establishment and publication of postconditions are chapter 11's
+FN-9	60-61	merge	DIAG-2	S7	proofs extend the one derivation record and add no runtime operation
+MSR-5	all	merge	REL-2	S7	a clause side is an affine expression over the mathematical integers; a measure is a read
+CALL-4	1-7	merge	REL-3	S7	the result vocabulary becomes the result binders as roots; a read below them may take any step
+CALL-4	8-10	merge	REL-5	S7	a route's ordinal and the ambiguous route become REL-5 condition 3
+RANGE-1	1-1	merge	REL-1	S7	what a range clause states
+RANGE-1	2-4	merge	REL-3	S7	a range clause is admitted in every place, function formals included; its name's scope and its bound variables
+RANGE-1	5-5	merge	REL-5	S7	one or two bound variables and at least one conclusion, REL-5 condition 5
+RANGE-1	6-8	merge	REL-1	S7	guards and conclusions are relations; the variant atom and value equality
+RANGE-1	9-9	merge	MSR-3	S7	unchanged compares a selection's exit and entry versions
+RANGE-1	10-13	merge	REL-2	S7	range terms become REL-2's values and reads
+RANGE-1	14-14	merge	STATE-2	S7	a payload binder's referent in a goal is a value of the state
+RANGE-1	15-16	merge	REL-3	S7	result binders as roots, a by-value parameter at entry, and the generic instances
+RANGE-1	17-17	merge	REL-2	S7	+, - and * with a constant factor
+RANGE-1	18-18	merge	REL-4	S7	when a read is defined and what a conclusion depends on
+RANGE-1	19-19	merge	REL-5	S7	an impossible conclusion is REL-5 condition 5
+INV-1	1-2	merge	REL-3	S7	a header and a local invariant are two places of the place table
+INV-1	3-4	merge	REL-6	S7	a header invariant is owed at each input of the header
+INV-1	5-5	merge	REL-1	S7	every comparison spelling is admitted in an invariant
+INV-1	6-6	merge	PRF-1	S7	the comparison a certificate premise admits is chapter 11's
+INV-1	7-7	merge	DER-1	S7	normalizing a comparison is the derivation's
+INV-1	8-8	merge	REL-1	S7	disequality and every combination are admitted in an invariant
+INV-1	9-9	merge	PRF-1	S7	a certificate premise adds one inequality
+INV-1	10-10	merge	REL-2	S7	an affine expression denotes a mathematical integer expression
+INV-1	11-13	merge	REL-3	S7	the roots of the loop header and local invariant rows
+INV-1	14-18	merge	REL-2	S7	the admitted factors become REL-2's values and reads
+INV-1	20-22	merge	REL-4	S7	a subscript's bound is owed in the state the place table names
+INV-1	24-24	merge	REL-4	S7	a read whose subscripts are not defined states nothing
+INV-1	25-31	merge	REL-2	S7	constants fold exactly, mixed widths are mathematical values, * needs a constant factor
+INV-1	32-32	merge	REL-5	S7	formation over the structural ceiling rejects, REL-5 condition 1
+INV-1	33-34	merge	GRAM-4	S7	the loop header list is chapter 4's grammar
+INV-1	35-35	merge	PRF-1	S7	a header invariant has no certificate of its own
+INV-1	36-36	merge	REL-5	S7	invariant names in one header are distinct
+INV-1	37-60	merge	STATE-2	S7	the header batch, its base and next-header induction are chapter 11's joins and loop headers
+INV-1	61-71	merge	REL-6	S7	an invariant not derived at an input or at its point rejects there
+INV-1	72-82	merge	STATE-2	S7	a proved invariant's conclusion, joins and the counted loop's exhaustion are fact sources
+INV-1	83-84	merge	REL-2	S7	a relation is erased before lowering
+INV-1	85-85	merge	REL-6	S7	an unproved invariant rejects under REL-6; a malformed one under REL-5
+MSR-3	1-20	keep	MSR-3	S7	the denotation table becomes the two versions of a written referent and the entry former
+MSR-3	73-74	keep	MSR-3	S7	what the rule judges
+-	-	new	REL-1	S7	the relation definition and the grammar of relations
+-	-	new	REL-2	S7	values and reads
+-	-	new	REL-3	S7	the place table
+-	-	new	REL-4	S7	when a read is defined
+-	-	new	REL-5	S7	formation, with chapter 10's one formation rejection
+-	-	new	REL-6	S7	instances owed, with chapter 10's one rejection for an instance not derived
