@@ -54,14 +54,10 @@ pub(crate) trait Env {
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Refusal>;
     /// What a call in a relation denotes, over operands of the formed types
     /// `operands`: the row the active judgment selects from them [OP-2].
-    fn call(&self, call: NodeId, operands: &[Option<CheckedType>]) -> Result<CallForm, Refusal>;
+    fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Refusal>;
     /// What an infix operator other than a comparison or an exact `+`, `-`
     /// or `*` denotes over operands of the formed types `operands`.
-    fn infix(
-        &self,
-        operator: NodeId,
-        operands: &[Option<CheckedType>],
-    ) -> Result<CallForm, Refusal>;
+    fn infix(&self, operator: NodeId, operands: &[CheckedType]) -> Result<CallForm, Refusal>;
 }
 
 /// A numeric literal.
@@ -222,9 +218,8 @@ type Formation<T> = Result<T, Failure>;
 /// A value a side of a relation denotes.
 #[derive(Clone)]
 enum Value {
-    /// An affine integer sum, at its integer type where one is known: a
-    /// range binder's is not.
-    Integer(Sum<Read>, Option<CheckedType>),
+    /// An affine integer sum, at its integer type.
+    Integer(Sum<Read>, CheckedType),
     /// A non-integer value, read through its projections.
     Place(Read, CheckedType),
     /// A Bool value formed as a relation.
@@ -233,11 +228,10 @@ enum Value {
 
 impl Value {
     /// The type the value is formed at, which selects a row over it.
-    fn ty(&self) -> Option<CheckedType> {
+    fn ty(&self) -> CheckedType {
         match self {
-            Self::Integer(_, ty) => *ty,
-            Self::Place(_, ty) => Some(*ty),
-            Self::Relation(_) => Some(CheckedType::Bool),
+            Self::Integer(_, ty) | Self::Place(_, ty) => *ty,
+            Self::Relation(_) => CheckedType::Bool,
         }
     }
 }
@@ -261,7 +255,8 @@ struct Part {
 
 struct Former<'env> {
     env: &'env dyn Env,
-    binders: HashMap<DeclarationId, u32>,
+    /// Each range binder's position, and the integer type its range gives it.
+    binders: HashMap<DeclarationId, (u32, CheckedType)>,
     domain: DomainSide,
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
@@ -474,14 +469,16 @@ impl Former<'_> {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
             // A binder's endpoints see the binders before it, never itself.
-            let start = self.integer_atom(*start)?;
+            let start_value = self.atom(*start)?;
+            let (start, ty) = self.integer_value(*start, start_value)?;
             let end = self.integer_atom(*end)?;
             let declaration = self
                 .env
                 .binder_declaration(binder)
                 .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
             let position = u32::try_from(binders.len()).map_err(|_| Failure::malformed(binder))?;
-            self.binders.insert(declaration, position);
+            // The binder ranges over values of its endpoints' type.
+            self.binders.insert(declaration, (position, ty));
             binders.push((self.linear(binder, &start)?, self.linear(binder, &end)?));
         }
         let colon = self
@@ -582,18 +579,43 @@ impl Former<'_> {
                 guards: Vec::new(),
             }]),
             (left, right) => {
-                let ty = match (&left, &right) {
-                    (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => *ty,
-                    _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
-                };
-                // Value equality is the one relation between non-integer
-                // values [RANGE-1]; no site writes their disequality today.
-                if written != Written::Equal {
+                // Value equality and its complement are the relations
+                // between non-integer values [OP-16]; no row orders them.
+                if !matches!(written, Written::Equal | Written::NotEqual) {
                     return Err(Failure::refused(node, Refusal::NoSiteAdmits));
                 }
-                let mut expansion = Expansion::default();
-                self.equality(node, left, right, ty, &[], &mut expansion)?;
-                Ok(expansion.parts)
+                let parts = match (&left, &right) {
+                    // A Bool formed as a relation has no tag to read, so two
+                    // Bools are equal where both hold or neither does.
+                    (Value::Relation(_), _) | (_, Value::Relation(_)) => {
+                        let left = self.truth(node, left)?;
+                        let right = self.truth(node, right)?;
+                        let neither = Relation::And(vec![
+                            Relation::Not(Box::new(left.clone())),
+                            Relation::Not(Box::new(right.clone())),
+                        ]);
+                        vec![Part {
+                            relation: Relation::Or(vec![Relation::And(vec![left, right]), neither]),
+                            guards: Vec::new(),
+                        }]
+                    }
+                    (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => {
+                        let ty = *ty;
+                        let mut expansion = Expansion::default();
+                        self.equality(node, left, right, ty, &[], &mut expansion)?;
+                        expansion.parts
+                    }
+                    _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+                };
+                if written == Written::Equal {
+                    return Ok(parts);
+                }
+                // `!=` is the exact complement of the whole equality, one
+                // relation however many parts the equality has.
+                Ok(vec![Part {
+                    relation: Relation::Not(Box::new(self.joined(parts))),
+                    guards: Vec::new(),
+                }])
             }
         }
     }
@@ -757,7 +779,7 @@ impl Former<'_> {
         if rest.len() % 2 != 0 {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         }
-        let (mut sum, mut ty) = self.integer_value(node, first)?;
+        let (mut sum, ty) = self.integer_value(node, first)?;
         for pair in rest.chunks(2) {
             let [token] = self.tree().direct_token_indices(pair[0])? else {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
@@ -768,9 +790,8 @@ impl Former<'_> {
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
             };
             let term = self.term(pair[1])?;
-            let (term, term_type) = self.integer_value(pair[1], term)?;
+            let (term, _) = self.integer_value(pair[1], term)?;
             sum.add_scaled(&term, &sign);
-            ty = ty.or(term_type);
         }
         Ok(Value::Integer(sum, ty))
     }
@@ -779,7 +800,7 @@ impl Former<'_> {
         &self,
         node: NodeId,
         value: Value,
-    ) -> Formation<(Sum<Read>, Option<CheckedType>)> {
+    ) -> Formation<(Sum<Read>, CheckedType)> {
         match value {
             Value::Integer(sum, ty) => Ok((sum, ty)),
             _ => Err(Failure::refused(node, Refusal::NonAffine)),
@@ -794,15 +815,15 @@ impl Former<'_> {
             [factor] => self.factor(*factor),
             [left, right] => {
                 let left = self.factor(*left)?;
-                let (left, left_type) = self.integer_value(node, left)?;
+                let (left, ty) = self.integer_value(node, left)?;
                 let right = self.factor(*right)?;
-                let (right, right_type) = self.integer_value(node, right)?;
+                let (right, _) = self.integer_value(node, right)?;
                 let product = match (left.as_constant(), right.as_constant()) {
                     (Some(scale), _) => right.scaled(scale),
                     (_, Some(scale)) => left.scaled(scale),
                     (None, None) => return Err(Failure::refused(node, Refusal::NonAffine)),
                 };
-                Ok(Value::Integer(product, left_type.or(right_type)))
+                Ok(Value::Integer(product, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         }
@@ -837,7 +858,7 @@ impl Former<'_> {
                 .map_err(|reason| Failure::refused(node, reason))?
             {
                 Literal::Integer(value, ty) => {
-                    Ok(Value::Integer(Sum::constant(Exact::from(value)), Some(ty)))
+                    Ok(Value::Integer(Sum::constant(Exact::from(value)), ty))
                 }
                 Literal::Float(ty, bits) => Ok(Value::Place(
                     computed(Root::Float { ty, bits }),
@@ -891,7 +912,7 @@ impl Former<'_> {
     fn applied(&mut self, node: NodeId, form: CallForm, operands: Vec<Value>) -> Formation<Value> {
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
-                Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, Some(ty))),
+                Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
                 Ok([operand]) => Ok(operand),
                 Err(_) => Err(Failure::malformed(node)),
             },
@@ -906,7 +927,7 @@ impl Former<'_> {
                     operands: self.operands(node, operands)?,
                 })));
                 Ok(match self.env.parts(result) {
-                    Parts::Integer => Value::Integer(Sum::term(read), Some(result)),
+                    Parts::Integer => Value::Integer(Sum::term(read), result),
                     _ => Value::Place(read, result),
                 })
             }
@@ -963,18 +984,18 @@ impl Former<'_> {
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
         if let Some(declaration) = self.env.used_declaration(pbase)
-            && let Some(position) = self.binders.get(&declaration)
+            && let Some(&(position, ty)) = self.binders.get(&declaration)
         {
             if !suffixes.is_empty() || entry {
                 return Err(Failure::refused(place, Refusal::NoSiteAdmits));
             }
             let read = Read {
-                root: Root::Bound(*position),
+                root: Root::Bound(position),
                 steps: Vec::new(),
                 version: Version::AtPoint,
                 domain: self.domain,
             };
-            return Ok(Value::Integer(Sum::term(read), None));
+            return Ok(Value::Integer(Sum::term(read), ty));
         }
         match self
             .env
@@ -999,7 +1020,7 @@ impl Former<'_> {
                     };
                     sum.add_term(read, coefficient);
                 }
-                Ok(Value::Integer(sum, Some(CheckedType::Integer(ty))))
+                Ok(Value::Integer(sum, CheckedType::Integer(ty)))
             }
             Name::Define(expression) => {
                 if self.defines.contains(&expression) {
@@ -1098,8 +1119,8 @@ impl Former<'_> {
             b"*" => None,
             _ => return self.infix_applied(expression, operator, vec![left, right]),
         };
-        let (left, left_type) = self.integer_value(expression, left)?;
-        let (right, right_type) = self.integer_value(expression, right)?;
+        let (left, ty) = self.integer_value(expression, left)?;
+        let (right, _) = self.integer_value(expression, right)?;
         let sum = match sign {
             Some(sign) => {
                 let mut sum = left;
@@ -1112,7 +1133,7 @@ impl Former<'_> {
                 (None, None) => return Err(Failure::refused(expression, Refusal::NonAffine)),
             },
         };
-        Ok(Value::Integer(sum, left_type.or(right_type)))
+        Ok(Value::Integer(sum, ty))
     }
 
     /// The value `read`'s written suffixes select.
@@ -1182,7 +1203,7 @@ impl Former<'_> {
                     read.steps.push(Step::Measure(measure));
                     return Ok(Value::Integer(
                         Sum::term(read),
-                        Some(CheckedType::Integer(IntegerType::U64)),
+                        CheckedType::Integer(IntegerType::U64),
                     ));
                 }
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
@@ -1191,7 +1212,7 @@ impl Former<'_> {
         }
         match selected {
             Selected::Value(ty) => match self.env.parts(ty) {
-                Parts::Integer => Ok(Value::Integer(Sum::term(read), Some(ty))),
+                Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
                 _ => Ok(Value::Place(read, ty)),
             },
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {

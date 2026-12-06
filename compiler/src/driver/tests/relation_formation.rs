@@ -472,9 +472,9 @@ const SHAPES: &str = "enum Shape {\n  Dot();\n  Line(length: u64);\n  Rect(width
 /// [RANGE-1] value equality in a range conclusion is one conclusion per
 /// integer part and per tag pair; a payload part reads through its variant's
 /// payload step, so no conclusion needs two variants of one element. Its
-/// reads hold where defined. Disequality of two aggregates is no relation.
-/// At a generic function's symbolic instance a type parameter's value is
-/// one integer.
+/// reads hold where defined. Disequality of two aggregates [OP-16] is one
+/// conclusion, the complement of all the parts together. At a generic
+/// function's symbolic instance a type parameter's value is one integer.
 #[test]
 fn value_equality_forms_one_conclusion_per_part() {
     let pairs = record_in(
@@ -511,7 +511,13 @@ fn value_equality_forms_one_conclusion_per_part() {
         &format!("{PAIRS}\nfn keep(d: &Slots<Pair, 4>) -> r: unit writes(d) contract {{\n  ensures forall other(k in 0_u64..d^.len): d^[k] != entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall other(k in 0_u64..d^.len)",
     );
-    assert_eq!(refusal(&unequal.new), Refusal::NoSiteAdmits);
+    let [Relation::Not(equal)] = conclusions(&unequal.new) else {
+        panic!("one complemented conclusion: {:?}", unequal.new);
+    };
+    assert!(
+        matches!(&**equal, Relation::And(parts) if parts.len() == 2),
+        "the complement of both fields' parts: {equal:?}"
+    );
     let (records, outcome) = records(
         "fn keep_any<T: copy>(d: &Slots<T, 4>, value: T) -> r: unit reads(d) contract {\n  requires forall live(k in 0_u64..d^.len): d^[k] == value;\n} {\n  return unit;\n}\n",
     );
@@ -942,4 +948,78 @@ fn a_negative_literal_denotes_its_value() {
     };
     assert_eq!(formed("x >= -5_i64"), formed("x + 5_i64 >= 0_i64"));
     assert_eq!(formed("x <= -1_i64"), formed("x < 0_i64"));
+}
+
+/// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
+/// equals a Bool value where both hold or neither does, and `!=` is the
+/// complement of that.
+#[test]
+fn a_bool_equality_with_a_relation_is_their_equivalence() {
+    let (records, outcome) = records(&contract(
+        "x: u64, y: u64, flag: Bool",
+        "  define lt = x < y;\n  requires lt == flag;\n  requires lt != flag;\n",
+    ));
+    let formed = |spelling: &str| {
+        let record = records
+            .iter()
+            .find(|record| record.spelling.contains(spelling))
+            .unwrap_or_else(|| panic!("`{spelling}` is reached; the check: {outcome}"));
+        assert_eq!(record.old, OldOutcome::Formed, "`{spelling}`");
+        plain(&record.new).clone()
+    };
+    let less = Relation::Atom(Atom::Compare(comparison("x: u64, y: u64", "  requires x < y;\n", "x < y")));
+    let equal = formed("lt == flag");
+    let Relation::Or(alternatives) = &equal else {
+        panic!("both or neither: {equal:?}");
+    };
+    let [Relation::And(both), Relation::And(neither)] = alternatives.as_slice() else {
+        panic!("both or neither: {alternatives:?}");
+    };
+    let [left, right] = both.as_slice() else {
+        panic!("both: {both:?}");
+    };
+    assert_eq!(*left, less, "the define reads as its comparison");
+    let Relation::Atom(Atom::Compare(flag)) = right else {
+        panic!("the flag holds where its tag is True's: {right:?}");
+    };
+    let [(tag, 1)] = flag.terms() else {
+        panic!("one tag: {flag:?}");
+    };
+    assert_eq!((tag.root.clone(), tag.steps.as_slice()), (Root::Parameter(2), [Step::Tag].as_slice()));
+    assert_eq!(
+        *neither,
+        [Relation::Not(Box::new(left.clone())), Relation::Not(Box::new(right.clone()))]
+    );
+    assert_eq!(formed("lt != flag"), Relation::Not(Box::new(equal)));
+}
+
+/// [RANGE-1, OP-2] a range binder ranges over its endpoints' integer type,
+/// so a call over it selects its row at that type: `iand(k, 1_u64)` with
+/// `k in 0_u64..d^.len` is the `iand` term at u64 over the binder. The
+/// active checker's range path refuses a call in a range term, so this is a
+/// relation the new formation forms more widely.
+#[test]
+fn a_range_binder_has_its_endpoints_type() {
+    let record = record_in(
+        "fn keep(d: &Slots<u64, 4>) -> r: unit reads(d) contract {\n  requires forall odd(k in 0_u64..d^.len): d^[k] == iand(k, 1_u64);\n} {\n  return unit;\n}\n",
+        "forall odd(k in 0_u64..d^.len)",
+    );
+    let [Relation::Atom(Atom::Compare(conclusion))] = conclusions(&record.new) else {
+        panic!("one comparison: {:?}", record.new);
+    };
+    let parity = conclusion
+        .terms()
+        .iter()
+        .find_map(|(read, _)| match &read.root {
+            Root::Apply(application) => Some((**application).clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("an application term: {conclusion:?}"));
+    assert_eq!(parity.row.family, "iand");
+    assert_eq!(parity.row.types, [CheckedType::Integer(IntegerType::U64)]);
+    assert!(
+        matches!(parity.operands[0].terms.as_slice(), [(read, 1)] if read.root == Root::Bound(0)),
+        "the binder is the first operand: {parity:?}"
+    );
+    assert_eq!(parity.operands[1], Linear::constant(1));
 }

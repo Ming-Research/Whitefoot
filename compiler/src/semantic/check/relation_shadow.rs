@@ -512,9 +512,9 @@ impl Environment<'_, '_> {
         &self,
         spelling: &str,
         type_args: &[CheckedType],
-        operands: &[Option<CheckedType>],
+        operands: &[CheckedType],
     ) -> Result<GoalOperation, Refusal> {
-        let first = operands.first().copied().flatten();
+        let first = operands.first().copied();
         if let Some(operation) = named_integer_operation(spelling) {
             return Ok(GoalOperation::Integer {
                 operation,
@@ -908,7 +908,7 @@ impl Env for Environment<'_, '_> {
         }
     }
 
-    fn call(&self, call: NodeId, operands: &[Option<CheckedType>]) -> Result<CallForm, Refusal> {
+    fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Refusal> {
         let tree = self.tree_view();
         let callee = tree
             .first_child_with(call, Production::Callee)
@@ -957,21 +957,13 @@ impl Env for Environment<'_, '_> {
         self.row_form(&self.named_row(spelling, &type_args, operands)?)
     }
 
-    fn infix(
-        &self,
-        operator: NodeId,
-        operands: &[Option<CheckedType>],
-    ) -> Result<CallForm, Refusal> {
+    fn infix(&self, operator: NodeId, operands: &[CheckedType]) -> Result<CallForm, Refusal> {
         let operation = self
             .types
             .declarations
             .infix_operation(operator)
             .map_err(|_| Refusal::NoSiteAdmits)?;
-        let operand_type = operands
-            .first()
-            .copied()
-            .flatten()
-            .ok_or(Refusal::NoSiteAdmits)?;
+        let operand_type = operands.first().copied().ok_or(Refusal::NoSiteAdmits)?;
         self.row_form(&GoalOperation::Integer {
             operation,
             operand_type,
