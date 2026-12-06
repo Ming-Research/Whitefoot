@@ -75,6 +75,18 @@ KEY_FIELDS = {"module": str, "fn": str, "node": str, "role": str, "n": int}
 RULE = re.compile(r"[A-Z][A-Z0-9]*-[0-9][A-Za-z0-9.]*")
 PART = re.compile(r"([1-9][0-9]*)-([1-9][0-9]*)")
 REJECTION = re.compile(r"^Rejection: (?:none|\[([^\]]+)\] at .+, payload .+)\.$")
+# The construct forms (README, "The construct table"): the alternatives of the
+# first choice group of each production of FORM_PRODUCTIONS, and the
+# productions of FORM_SINGLETONS.
+FORM_PRODUCTIONS = ("stmt", "let_stmt", "atom", "psuffix", "call")
+FORM_SINGLETONS = ("infix_tail", "proof_use")
+# Tables whose rows may name constructs and types: the construct table, the
+# access table, the type property table, the operation table, and every table
+# keyed by production or token.
+NAMING_TABLES = ("Construct", "Access", "Type form", "Operation")
+EBNF_TOKEN = re.compile(r'\s*(?:("[^"]*")|([A-Za-z_][A-Za-z0-9_]*)|([()|?*+]))')
+NONTERMINAL = re.compile(r"[a-z][a-z0-9_]*")
+SPAN = re.compile(r"`([^`]+)`")
 
 
 def headings(label, text, expected):
@@ -141,6 +153,232 @@ def form_errors(label, blocks):
             errors.append(f"{where}: malformed Rejection line '{rejections[0]}'")
         elif form[1] is not None and form[1] != rule:
             errors.append(f"{where}: its Rejection line names [{form[1]}], not its own rule")
+    return errors
+
+
+def grammar_of(text):
+    """Each production of the `wf-ebnf` fences: its name and right-hand side."""
+    productions, kind, current = {}, None, None
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            kind = (line[3:].split() or [""])[0] if kind is None else None
+            current = None
+        elif kind == "wf-ebnf":
+            definition = re.match(r"([a-z_][a-z0-9_]*)\s*:=(.*)", line)
+            if definition:
+                current = definition[1]
+                productions.setdefault(current, definition[2])
+            elif current and line.strip():
+                productions[current] += "\n" + line
+    return productions
+
+
+def parse_ebnf(rhs):
+    """A right-hand side as alternatives of sequences of symbols and groups.
+
+    Each sequence and item keeps its start and end in `rhs`, so the text of an
+    alternative is read back as written.
+    """
+    tokens = [(match.group(match.lastindex), match.start(match.lastindex), match.end(match.lastindex))
+              for match in EBNF_TOKEN.finditer(rhs)]
+    position = 0
+
+    def alternatives():
+        nonlocal position
+        result = [sequence()]
+        while position < len(tokens) and tokens[position][0] == "|":
+            position += 1
+            result.append(sequence())
+        return result
+
+    def sequence():
+        nonlocal position
+        items = []
+        while position < len(tokens) and tokens[position][0] not in ("|", ")"):
+            text, start, end = tokens[position]
+            position += 1
+            if text == "(":
+                inner = alternatives()
+                if position >= len(tokens) or tokens[position][0] != ")":
+                    raise ValueError("unbalanced parentheses")
+                item = {"group": inner, "start": start, "end": tokens[position][2]}
+                position += 1
+            elif text in ("?", "*", "+"):
+                raise ValueError(f"'{text}' follows nothing")
+            else:
+                item = {"symbol": text, "start": start, "end": end}
+            if position < len(tokens) and tokens[position][0] in ("?", "*", "+"):
+                item["suffix"] = tokens[position][0]
+                item["end"] = tokens[position][2]
+                position += 1
+            items.append(item)
+        return {"items": items, "start": items[0]["start"] if items else 0,
+                "end": items[-1]["end"] if items else 0}
+
+    result = alternatives()
+    if position != len(tokens):
+        raise ValueError("unbalanced parentheses")
+    return result
+
+
+def first_choice(alternatives, optional=False):
+    """The first `|` group in written order, at any depth, and whether it is optional."""
+    if len(alternatives) > 1:
+        return alternatives, optional
+    for item in alternatives[0]["items"]:
+        if "group" in item:
+            found = first_choice(item["group"], item.get("suffix") in ("?", "*"))
+            if found:
+                return found
+    return None
+
+
+def is_nonterminal(item):
+    return "symbol" in item and "suffix" not in item and NONTERMINAL.fullmatch(item["symbol"])
+
+
+def form_keys(grammar):
+    """The construct forms the grammar derives, as the keys of their rows, and errors.
+
+    For a production P of FORM_PRODUCTIONS, each alternative of its first
+    choice group gives: the nonterminal it is, or that nonterminal's own forms
+    when it is in FORM_PRODUCTIONS; else the nonterminals of a nested group that
+    is not optional and whose alternatives are each one nonterminal; else the key
+    `P: <the alternative's text>`. An optional first group gives P itself too.
+    """
+    errors = [f"{CORE}: the grammar has no production '{name}'"
+              for name in FORM_PRODUCTIONS + FORM_SINGLETONS if name not in grammar]
+    if errors:
+        return [], errors
+    parsed = {}
+    for name in FORM_PRODUCTIONS:
+        try:
+            parsed[name] = parse_ebnf(grammar[name])
+        except ValueError as error:
+            errors.append(f"{CORE}: production '{name}' cannot be read: {error}")
+    if errors:
+        return [], errors
+
+    def expand(name, seen):
+        return keys_of(name, seen) if name in FORM_PRODUCTIONS and name not in seen else [name]
+
+    def keys_of(name, seen):
+        seen = seen | {name}
+        choice = first_choice(parsed[name])
+        if choice is None:
+            return [name]
+        group, optional = choice
+        keys = [name] if optional else []
+        for alternative in group:
+            items = alternative["items"]
+            if len(items) == 1 and is_nonterminal(items[0]):
+                keys += expand(items[0]["symbol"], seen)
+                continue
+            nested = [item for item in items if "group" in item and "suffix" not in item
+                      and len(item["group"]) > 1
+                      and all(len(a["items"]) == 1 and is_nonterminal(a["items"][0]) for a in item["group"])]
+            if nested:
+                for inner in nested[0]["group"]:
+                    keys += expand(inner["items"][0]["symbol"], seen)
+                continue
+            text = grammar[name][alternative["start"]:alternative["end"]]
+            keys.append(f"{name}: " + " ".join(text.split()))
+        return keys
+
+    keys = []
+    for name in FORM_PRODUCTIONS:
+        keys += keys_of(name, frozenset())
+    return list(dict.fromkeys(keys + list(FORM_SINGLETONS))), []
+
+
+def table_cells(line):
+    """A table row's cells, split at the pipes a `\\|` does not escape."""
+    parts = re.split(r"(?<!\\)\|", line.strip())
+    return [part.strip().replace("\\|", "|") for part in parts[1:-1]]
+
+
+def tables_of(text):
+    """Each table outside a code fence: (header cells, [(line number, cells)])."""
+    tables, fence, current = [], False, None
+    for number, line in enumerate(text.split("\n"), 1):
+        if line.startswith("```"):
+            fence, current = not fence, None
+        elif not fence and line.startswith("|"):
+            if current is None:
+                current = (table_cells(line), [])
+                tables.append(current)
+            elif not re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", line.strip()):
+                current[1].append((number, table_cells(line)))
+        else:
+            current = None
+    return tables
+
+
+def construct_errors(text):
+    """The construct table against the grammar, and the names its rows give.
+
+    Gives the errors and the vocabulary of the name check: each span of a
+    construct row's first cell after its form key, as a construct, and each span
+    of the type property table's first column, as a type.
+    """
+    keys, errors = form_keys(grammar_of(text))
+    tables = tables_of(text)
+    constructs = [rows for header, rows in tables if header[:1] == ["Construct"]]
+    vocabulary = {}
+    for header, rows in tables:
+        if header[:1] == ["Type form"]:
+            for _, cells in rows:
+                for name in SPAN.findall(cells[0] if cells else ""):
+                    vocabulary.setdefault(name, "type")
+    if len(constructs) != 1:
+        return errors + [f"{CORE}: needs one construct table, found {len(constructs)}"], vocabulary
+    by_key = {}
+    for number, cells in constructs[0]:
+        spans = SPAN.findall(cells[0] if cells else "")
+        if not spans:
+            errors.append(f"{CORE}:{number}: construct row names no grammar form")
+            continue
+        by_key.setdefault(spans[0], []).append((number, cells[0]))
+        for name in spans[1:]:
+            vocabulary[name] = "construct"
+    for key in keys:
+        if key not in by_key:
+            errors.append(f"{CORE}: construct table has no row for '{key}'")
+    for key, rows in by_key.items():
+        if keys and key not in keys:
+            errors.append(f"{CORE}:{rows[0][0]}: construct row names no grammar form '{key}'")
+        if len(rows) > 1 and not all(re.search(r"\bwhere\b", SPAN.sub("", cell)) for _, cell in rows):
+            errors.append(f"{CORE}:{rows[0][0]}: rows of '{key}' do not say what selects each")
+    return errors, vocabulary
+
+
+def name_errors(text, vocabulary):
+    """A rule's text names no construct or type outside a fence and the naming tables."""
+    errors, fence, rule, table, exempt = [], False, None, False, False
+    for number, line in enumerate(text.split("\n"), 1):
+        if line.startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if re.match(r"^#{1,6} ", line):
+            rule = None
+        elif rule_of(line):
+            rule = rule_of(line)
+        if line.startswith("|"):
+            if not table:
+                first = (table_cells(line) or [""])[0]
+                exempt = first in NAMING_TABLES or first.startswith("Production")
+            table = True
+            if exempt:
+                continue
+        else:
+            table = False
+        if rule is None:
+            continue
+        for name in SPAN.findall(line):
+            if name in vocabulary:
+                errors.append(f"{CORE}:{number}: [{rule}] names {vocabulary[name]} '{name}'")
     return errors
 
 
@@ -496,6 +734,10 @@ def check(root):
             elif part is None or reserved[rule] != f"{part}.tsv":
                 errors.append(f"{path}: [{rule}] is defined in part {part} but reserved in {RULES / reserved[rule]}")
 
+    table, vocabulary = construct_errors(core)
+    errors += table
+    errors += name_errors(core, vocabulary)
+
     known = defined | set(reserved)
     entries, owed, ambiguous, ledger = ledger_errors(root, known, destinations(rows))
     errors += ledger
@@ -534,13 +776,63 @@ A sub-id block.
 
 ## Later
 """
+# NEW-1 carries a grammar of 15 construct forms, a construct table with a row
+# for each and two `where` rows for `call`, a table keyed by production and a
+# type table that name constructs and a type where a rule may, and a fence
+# that names one.
+FIXTURE_GRAMMAR = """```wf-ebnf FIX
+stmt      := let_stmt | set_stmt | expr_stmt
+let_stmt  := "let" ( IDENT "=" ( ordinary_let_rhs | value_if )
+             | "(" IDENT ("," IDENT)+ ")" "=" call ";" )
+set_stmt  := "set" place "=" expr ";"
+expr_stmt := call ";"
+atom      := literal | "move" place | place
+psuffix   := "." IDENT | "^"
+call      := ("musttail" | "spawn")? callee "(" ( atom_list | fieldinit_list )? ")"
+infix_tail := "+" atom
+proof_use := "use" IDENT ";"
+```
+
+```text
+an example naming `swap`
+```
+
+| Construct | Owning rule |
+| --- | --- |
+| `ordinary_let_rhs`, written `let` | NEW-1 |
+| `value_if` | NEW-1 |
+| `let_stmt: "(" IDENT ("," IDENT)+ ")" "=" call ";"`, written `let` | NEW-1 |
+| `set_stmt`, written `set` | NEW-1 |
+| `expr_stmt` | NEW-1 |
+| `literal` | NEW-1 |
+| `atom: "move" place`, written `move` | NEW-1 |
+| `place` | NEW-1 |
+| `psuffix: "." IDENT` | NEW-1 |
+| `psuffix: "^"`, written `^` | NEW-1 |
+| `call` where the callee is a function | NEW-1 |
+| `call` where the callee is `swap` | NEW-1 |
+| `call: "musttail"`, written `musttail` | NEW-1 |
+| `call: "spawn"`, written `spawn` | NEW-1 |
+| `infix_tail` | NEW-1 |
+| `proof_use`, written `use` | NEW-1 |
+
+| Production or token | Spacing |
+| --- | --- |
+| `let` | one space after it, as after `swap` and `Bool` |
+
+| Type form | Copy |
+| --- | --- |
+| `Bool` | yes |
+
+A rule may name the production `call` and the form `place`.
+"""
 FIXTURE_CORE = "\n".join(
     [CORE_HEADINGS[0], ""]
     + [line for heading in CORE_HEADINGS[1:] for line in (heading, "", "Owns.", "")]
 ).replace(
     "## 2. Execution model\n\nOwns.\n",
     "## 2. Execution model\n\nOwns.\n\n"
-    "[NEW-1] A new rule, citing [OLD-1] and [NEW-2].\nIts body.\n"
+    "[NEW-1] A new rule, citing [OLD-1] and [NEW-2].\nIts body.\n" + FIXTURE_GRAMMAR +
     "Rejection: [NEW-1] at the statement, payload the place.\n\n"
     "[OLD-1] A kept rule.\nRejection: none.\n",
 )
@@ -707,6 +999,26 @@ FAULTS = [
     ("a rule defined in another chapter than its map file's", {"core": core_with("[OLD-1] A kept rule.\nRejection: none.\n", "").replace(
         "## 9. Functions, calls and effects\n\nOwns.\n", "## 9. Functions, calls and effects\n\nOwns.\n\n[OLD-1] A kept rule.\nRejection: none.\n")},
      "[OLD-1] is defined in part 09 but reserved in spec/next/rules/02.tsv"),
+    # (g) the construct table against the grammar, and the names a rule may not write
+    ("a statement form with no row", {"core": core_with("stmt      := let_stmt | set_stmt | expr_stmt\n",
+                                                        "stmt      := let_stmt | set_stmt | expr_stmt | return_stmt\n")},
+     "construct table has no row for 'return_stmt'"),
+    ("a new place step with no row", {"core": core_with('psuffix   := "." IDENT | "^"\n', 'psuffix   := "." IDENT | "^" | "[" atom "]"\n')},
+     "construct table has no row for 'psuffix: \"[\" atom \"]\"'"),
+    ("a production the form walk needs is missing", {"core": core_with('proof_use := "use" IDENT ";"\n', "")},
+     "the grammar has no production 'proof_use'"),
+    ("a row whose form the grammar does not derive", {"core": core_with("| `infix_tail` | NEW-1 |\n",
+                                                                         "| `infix_tail` | NEW-1 |\n| `while_stmt`, written `while` | NEW-1 |\n")},
+     "construct row names no grammar form 'while_stmt'"),
+    ("two rows of one form, one not saying what selects it", {"core": core_with("| `call` where the callee is `swap` |",
+                                                                                "| `call`, the exchange `swap` |")},
+     "rows of 'call' do not say what selects each"),
+    ("a rule naming a construct", {"core": core_with("Its body.\n", "Its body names `swap`.\n")},
+     "[NEW-1] names construct 'swap'"),
+    ("a rule naming a type", {"core": core_with("Its body.\n", "Its body names `Bool`.\n")},
+     "[NEW-1] names type 'Bool'"),
+    ("a construct named in a table that is not a naming table", {"core": core_with("Its body.\n", "Its body.\n\n| Kind |\n| --- |\n| `set` |\n\n")},
+     "[NEW-1] names construct 'set'"),
     # (f) the ledger
     ("a malformed ledger line", {"ledger": with_ledger("t3.jsonl", ["not json\n"])},
      "t3.jsonl:1: is not a JSON object"),
