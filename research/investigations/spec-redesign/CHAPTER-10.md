@@ -9,14 +9,14 @@ capability, and it is deleted with `spec/next/` at the switch (C13).
 
 ## The owner's questions this chapter follows
 
-Three choices in the chapter were put to the owner in item 463. Until the
-owner answers, the text follows the recommended option of each:
+Three choices in the chapter were put to the owner in item 463, and the
+owner took the first option of each:
 
-| Question | Option the text follows | Where it is written | What changes on another answer |
-| --- | --- | --- | --- |
-| `i128-bound` | constants fold exactly over the mathematical integers, with no bound | REL-2, first bullet | REL-2 gains a bound and REL-5 a condition that rejects a constant outside i128 at its clause |
-| `own-entry-value` | a parameter passed by value is read in a postcondition as the value its caller passed, the places below it included | MSR-3, second bullet | MSR-3 admits only that parameter's measures and integer value, and REL-5 rejects a deeper read |
-| `boolean-combination-spelling` | the four truth rows applied directly to relations, nested, in every place | REL-1's grammar and text | the grammar gains definitions in every place (option 2) or `and`/`or`/`not` (option 3) |
+| Question | The owner's answer | Where it is written |
+| --- | --- | --- |
+| `i128-bound` | constants fold exactly over the mathematical integers, with no bound | REL-2, first bullet |
+| `own-entry-value` | a parameter passed by value is read in a postcondition as the value its caller passed, the places below it included | MSR-3, second bullet |
+| `boolean-combination-spelling` | the four truth rows applied directly to relations, nested, in every place | REL-1's grammar and text |
 
 ## The exclusions, each with a destination
 
@@ -59,19 +59,29 @@ specification:
 | #148 integer fields in range facts | taken: a read takes field steps, accessible under MOD-5 | `ensures forall leading(k in 0_u64..1_u64) when 0_u64 < decimal^.count: 1_u8 <= decimal^.digits[k];` formed; T2 |
 | #218 multiplication factors | taken: `*` needs one constant-expression factor, folded exactly | `(2_u64 * 3_u64) * (source^[k] * 1_u64) <= 60_u64` formed; T2 |
 | #215 one target projection | taken: the chapter has no projection; a requirement holds at entry as the whole relation and is derived by chapter 11 | `requires i + 1_u32 <= b;` at a call whose state proves it only through a chain of constant-offset relations; T3 |
-| #213 one rule for constant arithmetic | taken as REL-2's exact folding; whether a bound stays is `i128-bound` | a bound written `(2^64-1)*((2^64-1)*1) - (2^64-1)*(2^63*1)` with literal constants is judged by its mathematical value; PR #477's and PR #481's cases wait for the answer; T2 and T3 |
+| #213 one rule for constant arithmetic | taken as REL-2's exact folding with no bound, the owner's answer to `i128-bound` | a bound written `(2^64-1)*((2^64-1)*1) - (2^64-1)*(2^63*1)` with literal constants is judged by its mathematical value, and PR #477's and PR #481's cases are judged so too; T2 and T3 |
 | HOLD-1 | not taken: retired, as recommended in #352 | the `hold-*` cases; T3 |
 
 ## The map's ambiguous ids
 
-FN-8, FN-9, TYPE-11, INV-1, RANGE-1 and CALL-4 each have several
+FN-8, FN-9, TYPE-11, INV-1, RANGE-1, CALL-4 and OP-5 each have several
 destinations now, so every case that cites one of them needs a ledger entry
 whose `rules` names the ids it exercises (`spec/next/README.md`); the check
-counted 1114 such cases on this change. By the case's kind:
+counted 1404 such cases on this change, against 302 on main before it.
+
+OP-5 is among them because today it types a contract predicate as a
+branch condition is typed. In chapter 10 a contract's predicate is a relation,
+which has no value mode or type (REL-2), so chapter 8's OP-5 judges only
+branch conditions. Its lines 1-4, which judge both together, stay OP-5's;
+line 5, the erasure of contract predicates and invariant relations, goes to
+REL-2; and a case such as `op5-neg-unused-formal-formation-3`, whose
+`requires value;` reads an integer as a predicate, exercises REL-5.
+
+By the case's kind:
 
 | The case shows | Its new id |
 | --- | --- |
-| a relation that is not formed: a form, a read, a route, a type invariant's declaration, an impossible conclusion, an unselected postcondition, an empty block | REL-5 |
+| a relation that is not formed: a form, a read, a route, a type invariant's declaration, an impossible conclusion, an unselected postcondition, an empty block, a contract predicate that is no relation | REL-5 |
 | an instance not derived where it is owed: a requirement at a call, a postcondition at an exit, a type invariant at a site, an invariant at an input or point, a read's definedness | REL-6 |
 | an accepted relation of some shape | REL-1 or REL-2 for the form, REL-3 for the place |
 | what an entry or exit version reads | MSR-3 |

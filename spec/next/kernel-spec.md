@@ -318,9 +318,9 @@ A subscript in an assignment target forms the selected place without reading its
 A derived bound neither narrows nor authorizes narrowing the offset or its scaled byte offset, and address formation also obeys [STOR-6].
 Rejection: [OP-4] at the subscript's selector, or at its offset for a condition on the offset, payload the condition that fails: a base whose cell admits no subscript, a run selector in another use, an offset outside its cell's offset type or exact value mode, or the bounds obligation with its disposition [DER-1], with a repair [DIAG-1].
 
-[OP-5] Every branch condition and contract predicate has exact own value mode and the Result type of the operation table's comparison rows [OP-17], and a branch condition that the derivation already decides is redundant.
+[OP-5] Every branch condition has exact own value mode and the Result type of the operation table's comparison rows [OP-17], and a branch condition that the derivation already decides is redundant.
 No integer, other enum or implicit truthiness conversion is admitted [TYPE-4], and the implicit-read case is exclusive: a use of a reference binding where its referent's value is required is rejected by [TYPE-7], and this rule forms no candidate.
-A branch condition is executed control flow [GRAM-6], while a contract predicate, an invariant relation and a certificate are erased proof syntax [REL-2, PRF-1]; the type judgment alone creates no runtime check or effect.
+A branch condition is executed control flow [GRAM-6], and the type judgment alone creates no runtime check or effect.
 The redundancy judgment applies to the condition of every branch statement and branch value, each further conditional link included [GRAM-6, GRAM-7].
 Its query point is after the condition's own evaluation, obligations, effects and facts and before the facts its edges publish [STATE-2].
 A nongeneric body is judged at its own instance, and a generic body once at the symbolic instance of its own parameters under their written bounds [FN-2], which a concrete instance does not judge again.
