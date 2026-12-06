@@ -126,7 +126,7 @@ second loop each mark `M[0]` with `true`.
 - [EXEC-4]: the members' accesses are to places of different roots, so they
   do not overlap; the join's write happens after every step of both members.
   No race.
-- Whether the combined value equals the sequential loop's is PAR-2's
+- Whether the combined value equals the sequential loop's is PAR-4's
   statement, not chapter 2's.
 
 ### Data that one arm computes, at the join (#226)
