@@ -1,0 +1,17 @@
+old	part	disposition	new	item	note
+OWN-1	all	keep	OWN-1	S4	
+REF-1	all	keep	REF-1	S4	
+REF-2	all	keep	REF-2	S4	
+REF-3	all	keep	REF-3	S4	
+REF-4	all	keep	REF-4	S4	its origin table becomes a column of the type property table
+OWN-7	all	keep	OWN-7	S4	the one overlap relation
+OWN-8	all	keep	OWN-8	S4	
+OWN-9	all	keep	OWN-9	S4	the parts that restate other rules are dropped (#352 section 6)
+OWN-11	all	keep	OWN-11	S4	
+OWN-13	all	keep	OWN-13	S4	
+LIV-1	all	keep	LIV-1	S4	
+PROV-6	all	keep	PROV-6	S4	its release list becomes a column of the type property table
+STOR-3	all	keep	STOR-3	S4	its release list becomes a column of the type property table
+WIN-1	all	keep	WIN-1	S4	
+WIN-2	all	keep	WIN-2	S4	
+WIN-3	all	keep	WIN-3	S4	

@@ -59,6 +59,7 @@ mod integer_negation;
 mod loop_invariants;
 mod loop_permission;
 mod match_sites;
+mod object_judgments;
 mod operation_table;
 mod options;
 mod ordinary_effects;

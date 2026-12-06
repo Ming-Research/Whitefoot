@@ -1,0 +1,625 @@
+//! [MOD-8] proof receipts: which analyses a check takes from a receipt and
+//! which it runs afresh.
+
+use super::CacheDirectory;
+use crate::{CompilerLimits, OverlapLowering, SourceInput, driver};
+
+/// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
+/// keys its receipt by the place the offset stands for, not by the order the
+/// compilation interned places in: every analysis builds a key, a warm check
+/// runs none afresh, and an earlier function that interns other places first
+/// leaves the later function's receipt in use.
+#[test]
+fn a_projected_offset_analysis_is_keyed_by_its_place() {
+    let directory = CacheDirectory::new("projected-offset-receipts");
+    let cache = directory.open();
+    let cursor = "struct Cursor {\n  k: u64;\n  other: u64;\n}\n\n";
+    let first = "fn first(table: &[Slots<u8, 8>], c: &Cursor, j: u64) -> result: u8 reads(table), reads(c.other) contract {\n  requires c^.other < table^.len;\n} {\n  if j < table^[c^.other].len {\n    return table^[c^.other][j];\n  }\n  return 1_u8;\n}\n\n";
+    let select = r#"fn select(table: &[Slots<u8, 8>], s: &Cursor, i: u64) -> result: u8 reads(table), reads(s.k) contract {
+  requires s^.k < table^.len;
+} {
+  if i < table^[s^.k].len {
+    return table^[s^.k][i];
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+    // The verdict, and how many analyses ran afresh: with a key, and with none.
+    let analyzed = |source: &str| {
+        let inputs = [SourceInput::new("projected-offsets.wf", source.as_bytes())];
+        let fresh = driver::check(&inputs, CompilerLimits::default())
+            .map_err(|failure| failure.to_string());
+        let before = cache.receipt_misses();
+        let cached = driver::check_with_cache(&inputs, CompilerLimits::default(), &cache)
+            .map_err(|failure| failure.to_string());
+        assert_eq!(cached, fresh, "receipts change no verdict");
+        let after = cache.receipt_misses();
+        (cached, (after.0 - before.0, after.1 - before.1))
+    };
+    let source = format!("{cursor}{select}");
+    let (cold, (missed, keyless)) = analyzed(&source);
+    assert_eq!(cold, Ok(()));
+    assert!(missed > 0, "the cold check analyzes afresh");
+    assert_eq!(
+        keyless, 0,
+        "every analysis, `select`'s included, builds a key"
+    );
+    assert_eq!(
+        analyzed(&source),
+        (Ok(()), (0, 0)),
+        "a warm check takes every analysis from a receipt"
+    );
+    // `first` is checked before `select` and interns its own projected
+    // offsets first, so every place `select` reads takes another dense id.
+    assert_eq!(
+        analyzed(&format!("{cursor}{first}{select}")),
+        (Ok(()), (1, 0)),
+        "only the new function is analyzed afresh"
+    );
+}
+
+/// The interface of a one-module program: `pick` is public.
+const PICK_INTERFACE: &[u8] =
+    b"public fn pick(values: &[u64], i: u64) -> picked: u64 reads(values) contract {
+  requires i < values^.len;
+} doc \"Reads one value at a proved index.\";
+";
+
+/// `pick`'s definition, whose subscript the [OP-4] bound proves.
+const PICK_BODY: &[u8] = b"fn pick(values: &[u64], i: u64) -> picked: u64 reads(values) contract {
+  requires i < values^.len;
+} {
+  let picked = values^[i];
+  return picked;
+}
+";
+
+/// [MOD-8] the check of the module that declares a public function holds
+/// both its interface declaration and its definition, two items a key spells
+/// alike; a receipt still names the nodes of the definition, so the
+/// function's analysis is recorded, and an edit elsewhere in the module
+/// leaves it taken from its receipt.
+#[test]
+fn a_public_function_is_recorded_beside_its_interface_declaration() {
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", b"pkg: [];\n"),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let directory = CacheDirectory::new("public-function-receipts");
+    let cache = directory.open();
+    // How many analyses each check ran afresh: with a key, and with none.
+    let analyzed = |records: &[(&str, &[u8])]| {
+        let inputs = super::module_inputs(&graph, records);
+        let before = cache.receipt_misses();
+        crate::check_module_program_with_cache(&graph, &inputs, CompilerLimits::default(), &cache)
+            .unwrap_or_else(|failure| panic!("the module is accepted: {failure}"));
+        let after = cache.receipt_misses();
+        (after.0 - before.0, after.1 - before.1)
+    };
+    // The cold check analyzes `pick` and every other function the module
+    // check analyzes, each with a key.
+    let (cold, keyless) = analyzed(&[("module.wfm", PICK_INTERFACE), ("a.wf", PICK_BODY)]);
+    assert!(cold > 0, "the cold check analyzes afresh");
+    assert_eq!(keyless, 0, "every analysis builds a key");
+    // A new private function changes the module's verdict, so the check
+    // analyzes again, and only the new function afresh.
+    let other: &[u8] = b"fn other() -> result: u64 pure {\n  return 1_u64;\n}\n";
+    assert_eq!(
+        analyzed(&[
+            ("module.wfm", PICK_INTERFACE),
+            ("a.wf", PICK_BODY),
+            ("b.wf", other),
+        ]),
+        (1, 0),
+        "`pick` is taken from the receipt its first check recorded"
+    );
+}
+
+/// Recursive calls over proved-disjoint ranges of one owning-element run:
+/// the pair's [PAR-1] range separation is proved by the flow.
+const SEPARATED_CALLS: &str = r#"enum Frontier {
+  doc "A sparse directory over stable element slots.";
+  Vacant();
+  Mark();
+  Fork(left: Box<Frontier>, right: Box<Frontier>);
+}
+
+fn visit(frontier: &Frontier, values: &[Box<u64>], span: u64) -> ok: Bool reads(frontier), writes(values) {
+  doc "Visits independent leaves and joins only their completion results.";
+  let count = values^.len;
+  match frontier^ {
+    Vacant() => {
+      return True();
+    }
+    Mark() => {
+      if 0_u64 < count {
+        let fresh = box_new::<u64>(value: 1_u64);
+        set values^[0_u64] = move fresh;
+        return True();
+      }
+      return False();
+    }
+    Fork(left: left_tree, right: right_tree) => {
+      let half = span / 2_u64;
+      let middle = imin(half, count);
+      let left_ok = visit(frontier: &left_tree^.inner, values: &values^[0_u64..middle], span: half);
+      let right_ok = visit(frontier: &right_tree^.inner, values: &values^[middle..count], span: half);
+      let both_ok = band(left_ok, right_ok);
+      return both_ok;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// A counted loop whose element writes the [OP-4] bounds proof gives an
+/// affine index image.
+const AFFINE_INDEX_MAP: &str = "fn main() -> status: std::process::ExitStatus pure {
+  let out = array_filled::<u64, 128>(value: 0_u64);
+  for @fill (i in 0_u64..64_u64) {
+    let step = i;
+    let slot = step * 2_u64;
+    set out[slot] = i;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// A counted loop forming one range per iteration over a runtime stride,
+/// which the [VIEW-2] formation proof partitions [PAR-2].
+const RANGE_PARTITION: &str = r#"fn paint(output: &[u64]) -> result: u64 writes(output) {
+  let count = output^.len;
+  for (x in 0_u64..count) {
+    set output^[x] = 1_u64;
+  }
+  return count;
+}
+
+fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pure contract {
+  requires width <= 8_u64;
+  requires padding <= 8_u64;
+  requires base <= 8_u64;
+} {
+  let stride = width + padding;
+  let cells = 6_u64 * stride;
+  let total = cells + base;
+  let values = box_array_filled::<u64>(count: total, value: 0_u64);
+  for (i in 0_u64..4_u64) {
+    let offset = i * stride;
+    let start = offset + base;
+    let end = start + stride;
+    invariant bounded: end <= total {
+      use stride times (i + 1_u64 <= 6_u64);
+    }
+    let row = &values.inner[start..end];
+    let painted = paint(output: row);
+  }
+  return move values;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let values = partition(width: 3_u64, padding: 2_u64, base: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [MOD-8, PAR-1, PAR-2] an overlap lowering judges its permission table
+/// from the evidence a receipt retains: a compile through a cache, cold and
+/// then warm, emits the module and permission ledger a compile without one
+/// emits, and the warm compile analyzes nothing afresh. Each program rests on
+/// one kind of evidence, and each emits another module without overlap, so a
+/// receipt that lost its evidence would change what the warm compile emits.
+#[test]
+fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
+    for (name, source) in [
+        ("separated-calls", SEPARATED_CALLS),
+        ("affine-index-map", AFFINE_INDEX_MAP),
+        ("range-partition", RANGE_PARTITION),
+    ] {
+        let inputs = [SourceInput::new("program.wf", source.as_bytes())];
+        let emitted = |overlap, cache| {
+            let (module, ledger) = driver::compile_for_emission(
+                &inputs,
+                CompilerLimits::default(),
+                overlap,
+                cache,
+                false,
+            )
+            .unwrap_or_else(|failure| panic!("{name} compiles: {failure}"));
+            (module.into_string(), ledger)
+        };
+        let fresh = emitted(OverlapLowering::On, None);
+        assert_ne!(
+            fresh.0,
+            emitted(OverlapLowering::Off, None).0,
+            "{name}: the overlap lowering emits what its permission allows"
+        );
+        let directory = CacheDirectory::new(&format!("overlap-receipts-{name}"));
+        let cache = directory.open();
+        let cold = emitted(OverlapLowering::On, Some(&cache));
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "{name}: the cold compile analyzes afresh");
+        assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        assert_eq!(cold, fresh, "{name}: the cold compile");
+        let (reused, recorded) = cache.receipt_counts();
+        let warm = emitted(OverlapLowering::On, Some(&cache));
+        assert_eq!(
+            cache.receipt_misses(),
+            (missed, 0),
+            "{name}: the warm compile analyzes nothing afresh"
+        );
+        assert_eq!(
+            cache.receipt_counts(),
+            (reused + missed, recorded),
+            "{name}: the warm compile takes every analysis from a receipt"
+        );
+        assert_eq!(warm, fresh, "{name}: the warm compile");
+    }
+}
+
+/// The inputs of a module program whose records `sources` read, each with
+/// the bytes `bytes` holds in its place.
+fn module_program_inputs<'a>(
+    sources: &'a [crate::ModuleSourceFile],
+    bytes: &'a [Vec<u8>],
+) -> Vec<SourceInput<'a>> {
+    sources
+        .iter()
+        .zip(bytes)
+        .map(|(source, bytes)| {
+            SourceInput::from_host_path(&source.logical_path, &source.display_path, bytes)
+                .in_module(source.module, source.role)
+        })
+        .collect()
+}
+
+/// [MOD-8, PAR-1] the repository's `apps/firn`, built with the overlap
+/// lowering through one cache, analyzes afresh only what an edit changed:
+/// every analysis of the build from nothing builds a key, a one-line edit of
+/// one function's body runs that one analysis afresh and takes the rest from
+/// receipts, undoing the edit runs none afresh, and a build with nothing
+/// changed reuses the recorded module and analyzes nothing. A cached build
+/// takes its composition's analyses from the receipts its own module
+/// verdicts recorded, so the output is compared with a build through no
+/// cache, which reads no receipt.
+#[test]
+fn a_one_line_edit_of_firn_reanalyzes_one_function() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("apps")
+        .join("firn");
+    let limits = CompilerLimits::default();
+    let graph = crate::form_module_program_graph(&root.join("modules.wfg"), limits)
+        .unwrap_or_else(|failure| panic!("firn's graph forms: {failure:?}"));
+    let sources = crate::discover_module_sources(&root, &graph)
+        .unwrap_or_else(|failure| panic!("firn's records read: {failure}"));
+    let original = sources
+        .iter()
+        .map(|source| source.bytes.clone())
+        .collect::<Vec<_>>();
+    // One comparison in one function of `pkg::server`, its operands swapped.
+    let (line, swapped) = ("if idle != 0_u64 {", "if 0_u64 != idle {");
+    let edited = sources
+        .iter()
+        .map(|source| {
+            if source.logical_path != "server/server.wf" {
+                return source.bytes.clone();
+            }
+            let text = std::str::from_utf8(&source.bytes).expect("a record is UTF-8");
+            assert_eq!(
+                text.matches(line).count(),
+                1,
+                "`{line}` stands once in server/server.wf"
+            );
+            text.replacen(line, swapped, 1).into_bytes()
+        })
+        .collect::<Vec<_>>();
+    assert_ne!(edited, original, "the edit changes server/server.wf");
+    let unedited = module_program_inputs(&sources, &original);
+    let edited = module_program_inputs(&sources, &edited);
+    let entry = crate::ModuleEntry::Named("firn");
+    let oracle =
+        crate::compile_module_program(&graph, &unedited, entry, limits, OverlapLowering::On)
+            .unwrap_or_else(|failure| panic!("firn compiles: {failure}"))
+            .into_string();
+    let directory = CacheDirectory::new("firn-receipts");
+    let cache = directory.open();
+    // One build through the cache: its text, whether it reused the recorded
+    // module, and how many analyses it took from receipts, ran afresh with
+    // a key, and ran with none.
+    let build = |inputs: &[SourceInput<'_>]| {
+        let (reused, _) = cache.receipt_counts();
+        let (missed, keyless) = cache.receipt_misses();
+        let (module, recorded_module) = driver::build_module_entry(
+            &graph,
+            inputs,
+            entry,
+            limits,
+            OverlapLowering::On,
+            Some(&cache),
+        )
+        .unwrap_or_else(|failure| panic!("firn builds: {failure}"));
+        let (now_reused, _) = cache.receipt_counts();
+        let (now_missed, now_keyless) = cache.receipt_misses();
+        (
+            module.into_string(),
+            recorded_module,
+            now_reused - reused,
+            (now_missed - missed, now_keyless - keyless),
+        )
+    };
+    let (cold, recorded_module, _, (missed, keyless)) = build(&unedited);
+    assert!(!recorded_module, "the cache starts empty");
+    assert!(missed > 0, "the build from nothing analyzes afresh");
+    assert_eq!(keyless, 0, "every analysis builds a key");
+    assert!(
+        cold == oracle,
+        "the build from nothing emits what a build through no cache emits"
+    );
+    let (_, recorded_module, from_receipts, misses) = build(&edited);
+    assert!(!recorded_module, "the edit changes the composition");
+    assert_eq!(
+        misses,
+        (1, 0),
+        "only the edited function is analyzed afresh"
+    );
+    assert!(from_receipts > 0, "the other analyses come from receipts");
+    let (undone, recorded_module, from_receipts, misses) = build(&unedited);
+    assert!(
+        !recorded_module,
+        "the program's one module slot holds the edited build"
+    );
+    assert_eq!(misses, (0, 0), "undoing the edit analyzes nothing afresh");
+    assert!(from_receipts > 0, "every analysis comes from a receipt");
+    assert!(
+        undone == oracle,
+        "a build whose analyses come from receipts emits what a build through no cache emits"
+    );
+    let counts = cache.receipt_counts();
+    let (_, recorded_module, _, misses) = build(&unedited);
+    assert!(recorded_module, "nothing changed, so the module is reused");
+    assert_eq!(
+        (cache.receipt_counts(), misses),
+        (counts, (0, 0)),
+        "a reused module analyzes nothing"
+    );
+}
+
+/// The module text and permission ledger one single-file compile emits,
+/// through `cache` when one is given.
+fn emitted_program(
+    name: &str,
+    path: &str,
+    source: &str,
+    overlap: OverlapLowering,
+    cache: Option<&driver::BuildCache>,
+) -> (String, Vec<String>) {
+    let inputs = [SourceInput::new(path, source.as_bytes())];
+    let (module, ledger) =
+        driver::compile_for_emission(&inputs, CompilerLimits::default(), overlap, cache, false)
+            .unwrap_or_else(|failure| panic!("{name} compiles: {failure}"));
+    (module.into_string(), ledger)
+}
+
+/// [MOD-8, PAR-1, PAR-2] an analysis and its key do not depend on the
+/// overlap lowering, so receipts a compile without overlap recorded serve a
+/// compile with it: the overlap compile analyzes nothing afresh and emits
+/// the module and permission ledger a compile through no cache emits. The
+/// reference is the cacheless compile: cache state may change which
+/// computation is reused, never what a build concludes (decision
+/// one-safe-rust-crate-with-persistent-results), and permission is a
+/// property of the program, not of a build option (decision
+/// permission-is-apart-from-scheduling).
+#[test]
+fn receipts_recorded_without_overlap_serve_an_overlap_lowering() {
+    for (name, source) in [
+        ("separated-calls", SEPARATED_CALLS),
+        ("affine-index-map", AFFINE_INDEX_MAP),
+        ("range-partition", RANGE_PARTITION),
+    ] {
+        let fresh = emitted_program(name, "program.wf", source, OverlapLowering::On, None);
+        let directory = CacheDirectory::new(&format!("receipts-across-overlap-{name}"));
+        let cache = directory.open();
+        emitted_program(
+            name,
+            "program.wf",
+            source,
+            OverlapLowering::Off,
+            Some(&cache),
+        );
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "{name}: the compile without overlap analyzes");
+        assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        let (reused, recorded) = cache.receipt_counts();
+        let overlapped = emitted_program(
+            name,
+            "program.wf",
+            source,
+            OverlapLowering::On,
+            Some(&cache),
+        );
+        assert_eq!(
+            (cache.receipt_misses(), cache.receipt_counts()),
+            ((missed, 0), (reused + missed, recorded)),
+            "{name}: the overlap compile takes every analysis from a receipt"
+        );
+        assert_eq!(
+            overlapped, fresh,
+            "{name}: the overlap compile from receipts"
+        );
+    }
+}
+
+/// A function no other function names, put before every other item.
+const UNRELATED_FIRST: &str =
+    "fn unrelated(value: u64) -> result: u64 pure {\n  return value;\n}\n\n";
+
+/// [MOD-8, PAR-1, PAR-2] a receipt names the nodes its permission evidence
+/// stands at by their item and their path below it, so a compile in which
+/// an unrelated function comes first, from a file of another name, moves
+/// every item ordinal and node index the evidence held, yet takes every old
+/// analysis from its receipt and emits what a compile of the same source
+/// through no cache emits. The references are the cacheless compile, as in
+/// `receipts_recorded_without_overlap_serve_an_overlap_lowering`, and the
+/// decisions verdicts-and-analyses-are-recording-queries (row positions do
+/// not decide reuse) and cache-keys-carry-no-host-path.
+#[test]
+fn receipt_evidence_is_rebound_after_an_earlier_item_is_inserted() {
+    for (name, source) in [
+        ("separated-calls", SEPARATED_CALLS),
+        ("affine-index-map", AFFINE_INDEX_MAP),
+        ("range-partition", RANGE_PARTITION),
+    ] {
+        let moved = format!("{UNRELATED_FIRST}{source}");
+        let path = "elsewhere/moved-program.wf";
+        let fresh = emitted_program(name, path, &moved, OverlapLowering::On, None);
+        assert_ne!(
+            fresh.0,
+            emitted_program(name, path, &moved, OverlapLowering::Off, None).0,
+            "{name}: the moved program's overlap lowering rests on its evidence"
+        );
+        let directory = CacheDirectory::new(&format!("receipts-rebound-{name}"));
+        let cache = directory.open();
+        emitted_program(
+            name,
+            "program.wf",
+            source,
+            OverlapLowering::On,
+            Some(&cache),
+        );
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "{name}: the first compile analyzes");
+        assert_eq!(keyless, 0, "{name}: every analysis builds a key");
+        let rebound = emitted_program(name, path, &moved, OverlapLowering::On, Some(&cache));
+        assert_eq!(
+            cache.receipt_misses(),
+            (missed + 1, 0),
+            "{name}: only the inserted function is analyzed afresh"
+        );
+        assert_eq!(rebound, fresh, "{name}: the compile from rebound receipts");
+    }
+}
+
+/// A library module whose public function fills its array in a counted
+/// loop, which [PAR-2] may overlap on the [OP-4] bound's affine map.
+const GRID_GRAPH: &[u8] =
+    b"pkg::grid: [];\npkg: [pkg::grid, std::process];\n\nentry app = pkg::main;\n";
+const GRID_INTERFACE: &[u8] = b"public fn fill(cells: &Box<Array<u64>>) -> result: u64 writes(cells) doc \"Numbers every cell.\";\n";
+const GRID_BODY: &[u8] = b"fn fill(cells: &Box<Array<u64>>) -> result: u64 writes(cells) {
+  let count = cells^.inner.len;
+  for (x in 0_u64..count) {
+    set cells^.inner[x] = x;
+  }
+  return count;
+}
+";
+const GRID_ROOT_INTERFACE: &[u8] =
+    b"public fn main() -> status: std::process::ExitStatus pure doc \"Fills a grid.\";\n";
+const GRID_ROOT_BODY: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {
+  let cells = box_array_filled::<u64>(count: 64_u64, value: 0_u64);
+  let filled = pkg::grid::fill(cells: &cells);
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// [MOD-8, PAR-2] a library function's permission evidence travels in the
+/// receipt its module's check records beside the function's interface
+/// declaration, and an entry build whose composition takes that analysis
+/// from the receipt, after an edit elsewhere, emits what a build of the same
+/// inputs through no cache emits. The overlap builds take from receipts and
+/// analyze afresh exactly what the same builds without overlap do, since an
+/// analysis and its key do not depend on the overlap lowering. The reference
+/// is the cacheless build, as in
+/// `receipts_recorded_without_overlap_serve_an_overlap_lowering`.
+#[test]
+fn a_library_functions_permission_evidence_reaches_an_entry_build_from_its_receipt() {
+    let graph = crate::form_module_graph(
+        SourceInput::new("modules.wfg", GRID_GRAPH),
+        CompilerLimits::default(),
+    )
+    .expect("the graph forms");
+    let extra: &[u8] = b"fn extra() -> result: u64 pure {\n  return 1_u64;\n}\n";
+    let unedited: Vec<(&str, &[u8])> = vec![
+        ("grid/module.wfm", GRID_INTERFACE),
+        ("grid/fill.wf", GRID_BODY),
+        ("module.wfm", GRID_ROOT_INTERFACE),
+        ("main.wf", GRID_ROOT_BODY),
+    ];
+    let mut edited = unedited.clone();
+    edited.push(("extra.wf", extra));
+    let entry = crate::ModuleEntry::Named("app");
+    let uncached = |records: &[(&str, &[u8])], overlap| {
+        crate::compile_module_program(
+            &graph,
+            &super::module_inputs(&graph, records),
+            entry,
+            CompilerLimits::default(),
+            overlap,
+        )
+        .unwrap_or_else(|failure| panic!("the grid compiles: {failure}"))
+        .into_string()
+    };
+    let oracle = uncached(&edited, OverlapLowering::On);
+    assert_ne!(
+        oracle,
+        uncached(&edited, OverlapLowering::Off),
+        "the overlap lowering of `fill`'s loop rests on its evidence"
+    );
+    // The unedited and then the edited inputs, built through one fresh
+    // cache: the edited build's text, and for each build how many analyses
+    // it took from receipts and how many it ran afresh, with a key and with
+    // none.
+    let sequence = |overlap, label: &str| {
+        let directory = CacheDirectory::new(&format!("library-permission-evidence-{label}"));
+        let cache = directory.open();
+        let mut counts = Vec::new();
+        let mut text = String::new();
+        for records in [&unedited, &edited] {
+            let (reused, _) = cache.receipt_counts();
+            let (missed, keyless) = cache.receipt_misses();
+            text = driver::build_module_entry(
+                &graph,
+                &super::module_inputs(&graph, records),
+                entry,
+                CompilerLimits::default(),
+                overlap,
+                Some(&cache),
+            )
+            .unwrap_or_else(|failure| panic!("the grid builds: {failure}"))
+            .0
+            .into_string();
+            let (now_reused, _) = cache.receipt_counts();
+            let (now_missed, now_keyless) = cache.receipt_misses();
+            counts.push((
+                now_reused - reused,
+                now_missed - missed,
+                now_keyless - keyless,
+            ));
+        }
+        (text, counts)
+    };
+    let (_, without) = sequence(OverlapLowering::Off, "off");
+    assert_eq!(
+        (without[1].1, without[1].2),
+        (1, 0),
+        "without overlap, only the new function is analyzed afresh"
+    );
+    let (rebuilt, with) = sequence(OverlapLowering::On, "on");
+    assert_eq!(
+        with, without,
+        "the overlap builds take from receipts and analyze afresh what the builds without overlap do"
+    );
+    assert!(
+        rebuilt == oracle,
+        "the build from receipts emits what a build through no cache emits"
+    );
+}

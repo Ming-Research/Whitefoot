@@ -1711,7 +1711,7 @@ Elimination of an unused licensed call additionally requires a termination proof
 The source spelling `pure` excludes state reads and state writes; it does not promise termination.
 A call that exhibits `writes(path)` may remain observable even when its result is unused. A call on fresh local state retains that instantiated effect even though it frames out of the enclosing signature. No optimization may erase, duplicate, speculate, or reorder either call unless ordinary effect-path overlap, closed-state, escape, ownership, control, result, release, and surviving-observer proofs establish the exact transformation.
 
-[EFF-4] Accepted source has no writer-reachable abort effect, exception, unwinding edge, or hidden runtime proof fallback.
+[EFF-4] Accepted source has no writer-reachable abort effect, exception, unwinding edge, or hidden runtime proof fallback: the only endings of an execution that its source causes are its entry's return [PROG-3] and a call of `exit_now` [WAIT-2], and neither is taken because a proof or a check failed.
 Every proof failure rejects the source before lowering.
 Unavailable resources and a trusted-computing-base failure remain outside the source effect system under [SCOPE-3]; none creates a writer-visible effect spelling or an alternate successful source judgment.
 
@@ -2416,6 +2416,7 @@ The snapshot creation result, child termination, collection outcomes and unconst
 Where a context executes, and whether two contexts execute at the same time, are not observable.
 While every context, from every point of its execution, reaches in finitely many steps its completion or a wait, each context that does not wait, or waits for a host outcome that has been produced or for a context that has completed, eventually takes its next step, and each atomic statement that has begun, and that has no guard or whose guard is true in its targets' states at every point from some point on, eventually takes effect. The waiting cancellation-state update [PRE-2] has the same progress guarantee as an unguarded atomic statement; a firing that makes a guard persistently true is covered by this guarantee for guarded statements.
 An execution in which every context that has not completed waits for an atomic statement whose guard is false or for another context, and no host operation is outstanding, takes no further step and does not complete; an implementation may stop it with a report, which is not a program outcome [SCOPE-3].
+A call of `exit_now` [PRE-2] ends the execution with the status it is given, which the build reports as it reports a status the entry returns [PROG-3]: no context takes a further step after it, so no join [WAIT-3], release [STOR-3] or other scope exit executes, every host operation whose call has completed keeps the effect it took, and an outstanding host operation has taken effect wholly, in part or not at all. When several contexts call it, the first call to execute ends the execution, and which call executes first is an input of the execution.
 No overlapped statement or iteration contains a waiting call [PAR-1, PAR-2], so overlapped execution never waits for the host.
 
 [WAIT-3] Spawns.
@@ -2433,7 +2434,7 @@ The starting context joins the started one, waiting there until it has completed
 A value of either prelude type `Shared<T>` or `SharedRead<T>` [PRE-1] is a handle to a shared object, which holds one value of type `T`, its state.
 `shared_new` moves its argument into a new shared object and returns a handle to it, `shared_map_new` returns a handle to a new shared object whose state is a concurrent hash map whose every entry is `None`, sized for its argument's number of `Some` entries, and `shared_share` returns a further handle to the object its argument names.
 `shared_read` returns a `SharedRead<T>` retaining the same object as its `Shared<T>` argument, and `shared_read_share` returns a further `SharedRead<T>` retaining the object its argument names. There is no conversion from a `SharedRead<T>` handle to a `Shared<T>` handle.
-`shared_close` consumes its `Shared<T>` argument [OWN-1] and ends that handle. Releasing a handle [OWN-1, STOR-3] ends that handle. The handles of one object end in one total order [WAIT-2]. When the last to end is a close, that close returns `Some` holding the object's state, which then belongs to its caller, and every other close returns `None`. When the last to end is a release, the state is released once no atomic statement on the object is executing.
+`shared_close` consumes its `Shared<T>` argument [OWN-1] and ends that handle. Releasing a handle [OWN-1, STOR-3] ends that handle. Each atomic statement [SHARE-2] on the object counts as one of its handles from when the statement begins until it completes, and its completion ends it; a statement that names the object through several handles counts once. The handles of one object end in one total order [WAIT-2]. When the last to end is a close, that close returns `Some` holding the object's state, which then belongs to its caller, and every other close returns `None`. When the last to end is a release or a statement's completion, the state is released once.
 A `Shared<T>` whose `T` is linear is linear [PROV-6], so each of its handles ends in a close. A type argument for `T` that is linear has no part, at any depth of field, payload field, element, `Box` content or the state of a `Shared` handle, that is that `Shared<T>`, since a handle its own object held would keep the object's last close from being reached; a type argument with such a part is a hard error citing SHARE-1 at that `targ`, with a repair naming the first such part a depth-first walk of the type's parts in declaration order reaches, the walk visiting each type once [DIAG-1]. A type argument is judged at a generic function's symbolic instance, under the classes its type parameters have there [PROV-6], and again at each concrete instance [FN-2].
 The state of a shared object is storage of no binding and belongs to no context [WAIT-2]. Paths into it start at it [REF-1], and the targets of an atomic statement [SHARE-2] are the only forms that form one.
 A value of the prelude type `Frozen<T>` [PRE-1] is a handle to a frozen object, which holds one value of type `T`, read as the handle's readonly field `inner`. `frozen_new` moves its argument into a new frozen object and returns a handle to it, and `frozen_share` returns a further handle to the object its argument names; no operation writes a frozen object's value, so it is the value `frozen_new` moved in for as long as the object lives.
@@ -2812,6 +2813,7 @@ Which of the bytes `sync_file` and directory entries `sync_directory` hand to th
 A file open through a `WriteFile` or `ReadFile` keeps its bytes and remains usable through that handle after its name is changed or replaced by `rename_file` or `move_file`, or removed by `remove_file`.
 The name bytes of a sequence of host code units, a path component or the text of a `HostString`, are its bytes on a POSIX host, and on a Windows host the WTF-8 encoding of its UTF-16 code units: each surrogate pair is the UTF-8 encoding of the scalar value it denotes, and each other code unit, an unpaired surrogate included, is the one to three bytes of the UTF-8 encoding form applied to its value. A sequence that is text therefore has its UTF-8 encoding as its name bytes on both hosts, and distinct sequences have distinct name bytes; `host_copy_name_bytes` copies a `HostString`'s.
 A name given with a root to a `std::fs` operation is the name bytes of a path component, and denotes an entry directly below that root exactly when that component is nonempty and other than `.` and `..`; an operation given a name that denotes no such entry, on a Windows host one that is the name bytes of no component included, returns `InvalidPath`. `open_file`, `open_directory`, `open_append` and `open_directory_write` open the entry their name denotes only when that entry is not a symbolic link; for an entry that is one, each returns `Err` and opens no object, the link's target included.
+`create_new_file` tests whether an entry has its name and creates the file in one host operation, so no entry comes to have that name between the test and the creation, and a call returns `Ok` only when it created the entry itself: when no entry has that name it creates an empty file and returns it open for appending, and when an entry has that name, a directory or a symbolic link included, it returns `AlreadyExists`, opens no object and changes no entry, the link's target included.
 `directory_next` writes into the window of destination from start toward end one record for each of the next entries of source's directory, other than its `.` and `..` entries, in the order the host's enumeration reports them: the entry's kind byte by the table below, the byte count of its name bytes as two bytes, low byte first, and its name bytes. The records follow one another from start; next is the index after the last of them and entries counts them. A call that returns `Ok` over a nonempty window writes at least one record, `ListEnd` reports that no entry remains to be written, and a nonempty window shorter than the host's enumeration needs returns `ListFailed`. Over an empty window the call returns `Ok`, writes nothing and leaves the enumeration where it was.
 
 | Kind byte | Entry on a POSIX host, by its `d_type` | Entry on a Windows host, by its attributes |
@@ -2849,7 +2851,7 @@ The open-files limit is the host's per-process limit on the files a process may 
 | Every other host, Windows included | `Unsupported`, a runtime-synthesized condition | `Unsupported`, a runtime-synthesized condition, changing nothing |
 
 `TcpConnection`, `AcceptedConnection`, `Directory`, `Inputs` and `OpenFilesLimit` have ordinary public constructors, fields, partial-move and destructuring rules. Their linearity follows their fields. No relation between two fields is implied by constructing a struct.
-A `SocketAddress` is one IPv4 address or one IPv6 address together with a port. `socket_address_v4` gives the IPv4 address whose four octets in written order are `a` to `d`, `socket_address_v6` gives the IPv6 address whose eight 16-bit groups in written order are `a` to `h`, and each gives `port` as its port. The peer `tcp_accept` returns and the addresses `local_address` and `listener_address` return are the host's report of one endpoint in that same form: its family is the family the host reports, so an IPv4 peer that the host reports through an IPv6 listener as an IPv4-mapped address is an IPv6 address, and an IPv6 report keeps its address and port without its scope identifier or flow label. `socket_address_ip` returns `Ipv4` carrying the four octets of an IPv4 address, or `Ipv6` carrying the eight groups of an IPv6 address, in written order, and `socket_address_port` returns the port. For all arguments, `socket_address_ip` of `socket_address_v4(a: a, b: b, c: c, d: d, port: p)` returns `Ipv4(a: a, b: b, c: c, d: d)`, `socket_address_ip` of `socket_address_v6` returns `Ipv6` with that call's eight groups in the same order, and `socket_address_port` of either returns `p`. Reading an address reads only that value.
+A `SocketAddress` is one IPv4 address or one IPv6 address together with a port. `socket_address_v4` gives the IPv4 address whose four octets in written order are `a` to `d`, `socket_address_v6` gives the IPv6 address whose eight 16-bit groups in written order are `a` to `h`, and each gives `port` as its port. The peer `tcp_accept` returns and the addresses `local_address` and `listener_address` return are the host's report of one endpoint in that same form: its family is the family the host reports, so an IPv4 peer that the host reports through an IPv6 listener as an IPv4-mapped address is an IPv6 address, and an IPv6 report keeps its address and port without its scope identifier or flow label. `tcp_listen` and `tcp_connect` establish a socket from a `SocketAddress`, which is an IPv4 address or an IPv6 address, and a connection `tcp_accept` returns belongs to such a listening socket, so the host reports the endpoint of every socket a program holds as one of those two families. A host report of any other form, whether of a third family or too short to hold the address of its family, is a failure of the trusted base [SCOPE-3]: the runtime stops the program with a report, and none of `tcp_accept`, `local_address` and `listener_address` returns an address. `socket_address_ip` returns `Ipv4` carrying the four octets of an IPv4 address, or `Ipv6` carrying the eight groups of an IPv6 address, in written order, and `socket_address_port` returns the port. For all arguments, `socket_address_ip` of `socket_address_v4(a: a, b: b, c: c, d: d, port: p)` returns `Ipv4(a: a, b: b, c: c, d: d)`, `socket_address_ip` of `socket_address_v6` returns `Ipv6` with that call's eight groups in the same order, and `socket_address_port` of either returns `p`. Reading an address reads only that value.
 `local_address` returns the host's report of the local endpoint of the connection whose receiving half `receive` is: for a connection `tcp_accept` returned, the address and port its peer reached; for a connection `tcp_connect` opened, the address and port the host gave its own end. A receiving half denotes its connection until `close_receive` consumes it, whether or not the sending half has been closed. The query transfers no byte and leaves the connection's state unchanged.
 `listener_address` returns the host's report of the endpoint the listener `listener` is bound to, which for a listener opened on port 0 is the port the host chose. A listener denotes its endpoint until `close_listener` consumes it. The query accepts no connection and leaves the listener's state unchanged. A host refusal of either query returns `Err` carrying the host's code and origin 10.
 When the invocation [PROG-3] supplies `Inputs`, its `drivers` field holds the number of drivers the runtime uses to execute contexts [WAIT-2], after applying the runtime's configuration and host rules. That count is fixed before the entry runs, remains fixed for the whole execution, and is at least one. Driver threads may start on first need; their later start must establish that same number of drivers. A runtime unable to establish it stops with a report under [SCOPE-3]. These guarantees describe the invocation-supplied value; source construction and assignment retain the ordinary field rules [TYPE-2, SET-1].
@@ -3278,6 +3280,11 @@ public fn open_append(factory: &HandleFactory, root: &DirectoryWrite, name: &[u8
   requires end <= name^.len;
 } doc "Opens the file that the bytes of name from start to end name below root for appending, creating it empty when no entry has that name.";
 
+public fn create_new_file(factory: &HandleFactory, root: &DirectoryWrite, name: &[u8], start: u64, end: u64) -> result: Result<WriteFile, IoError> reads(name), writes(factory), writes(root) waits contract {
+  requires start <= end;
+  requires end <= name^.len;
+} doc "Creates the file that the bytes of name from start to end name below root, as open_append names a file, empty and opens it for appending; when an entry has that name it returns AlreadyExists and changes no entry [PRE-2].";
+
 public fn append_once(factory: &HandleFactory, file: &WriteFile, source: &[u8], start: u64, end: u64) -> result: Result<u64, IoError> reads(source), writes(factory), writes(file) waits contract {
   requires start <= end;
   requires end <= source^.len;
@@ -3398,6 +3405,8 @@ public fn close_send(factory: &HandleFactory, send: TcpSend) -> result: Result<u
 
 `StopSignals` is a capability of the invocation. While no `StopListener` is open, the host default applies; on POSIX, the signal's default action ends the program. POSIX SIGINT and Windows CTRL_C_EVENT produce `Interrupt`; POSIX SIGTERM and Windows CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT and CTRL_SHUTDOWN_EVENT produce `Terminate`. A stop request is an input of the execution [WAIT-2]. A termination the host imposes after its grace period ends the program then.
 
+`ProcessExit` is a capability of the invocation, which supplies it as the `exit` field of `Inputs`; `exit_share` returns a further capability for the same execution, so a spawned context can hold one [WAIT-3], and what a call of `exit_now` does is stated by [WAIT-2].
+
 `std::process`, the record `process/module.wfm`:
 
 ```
@@ -3430,6 +3439,9 @@ public enum StopKind {
 public opaque nocopy struct MemoryMeter {
 }
 
+public opaque nocopy struct ProcessExit {
+}
+
 public struct Inputs {
   public args: Args;
   public drivers: u64;
@@ -3444,9 +3456,14 @@ public struct Inputs {
   public memory_meter: MemoryMeter;
   public host_paths: Option<HostPaths>;
   public process_id: Option<u64>;
+  public exit: ProcessExit;
 }
 
-public fn exit_status(code: u8) -> result: ExitStatus pure doc "Returns the status that reports code when the entry returns it.";
+public fn exit_status(code: u8) -> result: ExitStatus pure doc "Returns the status that reports code when the entry returns it or exit_now ends the execution with it.";
+
+public fn exit_share(exit: &ProcessExit) -> result: ProcessExit reads(exit) doc "Returns an exit capability that ends the same execution as exit.";
+
+public fn exit_now(exit: &ProcessExit, status: ExitStatus) -> result: unit writes(exit) waits doc "Ends the execution with status as WAIT-2 states; the call does not complete.";
 
 public fn stop_listen(factory: &HandleFactory, stops: &StopSignals) -> result: Result<StopListener, IoError> reads(stops), writes(factory) doc "Spends one handle credit and starts intercepting stop requests; a second listener while one is open returns ResourceBusy.";
 

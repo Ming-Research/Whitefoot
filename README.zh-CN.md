@@ -1,5 +1,7 @@
 # Whitefoot
 
+> **`main` 正在换成重新设计的规范。** 重新设计直接在 `main` 上进行。换规范之前的 `main`（规范 v0.176）是 git 标签 `pre-spec-redesign`，`main` 可以重置到这个标签。下文描述的是该标签处的语言。
+
 本文译自 [README.md](README.md)，如有出入，以英文版为准。文中链接的文档均为英文。
 
 Whitefoot 是一门研究性质的系统编程语言，围绕三个特性设计：

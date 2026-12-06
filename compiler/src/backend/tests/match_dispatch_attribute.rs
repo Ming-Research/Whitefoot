@@ -171,7 +171,7 @@ fn host_assembly(module: &str) -> String {
     let input = directory.join("program.ll");
     std::fs::write(&input, module).expect("write the module");
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-    let output = std::process::Command::new(crate::clang_executable())
+    let output = super::clang()
         .arg("-x")
         .arg("ir")
         .arg(&input)
@@ -327,7 +327,7 @@ fn sanitized_host_assembly(module: &str) -> String {
     let input = directory.join("program.ll");
     std::fs::write(&input, admitted).expect("write the module");
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-    let output = std::process::Command::new(crate::clang_executable())
+    let output = super::clang()
         .arg("-x")
         .arg("ir")
         .arg(&input)

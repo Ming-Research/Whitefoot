@@ -4,43 +4,112 @@
 #
 #   fast-state.sh take WORK CHECKOUT
 #   fast-state.sh release
-#   fast-state.sh build
+#   fast-state.sh select NAMES CASES
+#   fast-state.sh build [SELECTION...]
+#   fast-state.sh box COMMAND...
 #   fast-state.sh refresh CHECKOUT
+#   fast-state.sh clear
 #   fast-state.sh clean
 #
 # A work's state is the directory $HOME/fast-state/Whitefoot/<work>/, or
 # .../manual/ where WORK is empty (a run a person asked for). It holds `src`,
 # a clone of the repository at the commit to test, and `target`, cargo's
-# target directory (CARGO_TARGET_DIR), which the `gate` profile builds
-# incrementally. The tests build and run in `src` and not in the runner's own
-# checkout, so a work's sources keep one path whichever runner takes its run:
-# rustc's incremental cache and cargo's fingerprints are kept for the path
-# they were made at. `src` moves to a new commit by git, which rewrites only
-# the files that changed, so cargo sees only those as newer than its build.
+# target directory. `src` moves to a new commit by git, which rewrites only the
+# files that changed, so cargo sees only those as newer than its build.
+#
+# Every build and every run of the tests happens in a box (bubblewrap), in
+# which the directory of the work, or main's, is seen at one path,
+# $HOME/fast-state/Whitefoot/box, whichever it is. rustc's cache of a crate
+# and cargo's records of a build are good only at the path they were made at,
+# and a compiled test reads the files of the checkout it was built in. Seen at
+# one path, a work's first run, which starts from a clone of main's directory,
+# compiles only what the work changed, and not the whole crate again. The box
+# is a mount of the directory over that path, seen only by the processes in
+# it; outside it the path is an empty directory. Where bubblewrap cannot make
+# the box, `take` and `refresh` stop and say why: a build outside the box would
+# throw away main's cache without a word.
+#
+# In the box the build keeps rustc's incremental cache (CARGO_INCREMENTAL=1,
+# which GitHub's CI=true would turn off) and leaves out the crate's own
+# ThinLTO (CARGO_PROFILE_GATE_LTO=off). The cache makes a one-line change
+# compile again only what it reaches; without the crate's own ThinLTO, a change
+# of two units of code generation stays two units, where ThinLTO made rustc
+# optimise and generate 169 of 256 units again. Both settings belong to the
+# fast workflow alone: the gate and every other check build the `gate` profile
+# as its file says. The measurements are in
+# research/investigations/test-economy/fast-check.md.
 #
 # `take` holds the lock <dir>.lock until `release` or the end of the job (the
 # runner ends a job's processes when the job ends), so two runs of one work
-# at once take turns; it makes the directory on a work's first run, as a copy
-# of .../main/, which `refresh` keeps at main's last commit; it moves `src` to
-# the commit CHECKOUT holds, marks the directory used, and gives the job
-# FAST_STATE and CARGO_TARGET_DIR. `build` builds the tests in FAST_STATE as
-# the fast workflow runs them. `refresh` does the same for .../main/ under
-# its lock. `clean` removes each work's directory that no run has used for 24
-# hours, where no run holds it.
+# at once take turns; it makes the directory on a work's first run, as a clone
+# (by the file system, copy on write) of .../main/, which `refresh` keeps at
+# main's last commit, and where the file system cannot clone it stops and says
+# so, leaving no directory, as it does where bubblewrap cannot make the box; it
+# moves `src` to the commit CHECKOUT holds, marks the directory used, and gives the job
+# FAST_STATE (the directory) and CARGO_TARGET_DIR (the target as the box shows
+# it). `select` names the test programs that hold the named tests (below).
+# `build` builds those programs in the box, and `box` runs a command there,
+# from the place in the work's directory the step stands in. `refresh` moves
+# .../main/ to main's commit under its lock and builds every test program
+# there, so that a work's first run finds main's build of every unit fresh but
+# those it changed. `clear` clears the runner's own checkout for the next job,
+# but for what the jobs keep in it. `clean` removes each work's directory that
+# no run has used for 24 hours, where no run holds it.
 #
 # Builds take at most CARGO_BUILD_JOBS jobs where the runner's service sets it:
 # cargo reads it, and nothing here names a number of jobs.
 set -euo pipefail
 
 root="$HOME/fast-state/Whitefoot"
+# The one path at which a build sees the directory it works in.
+box="$root/box"
 # A directory unused this long is removed, in minutes.
 unused_minutes=1440
 
-# The build of the tests, the same in every run and in main's, so that a
-# work's first run finds main's build of every unit fresh but those it changed.
+# Stops, saying why, where bubblewrap cannot make a box on this machine.
+can_box() {
+    local said
+    if ! said=$(bwrap --dev-bind / / -- true 2>&1); then
+        echo "::error::bubblewrap cannot make the box the fast builds run in on this machine (bwrap must be" \
+            "installed and allowed to make a user namespace): ${said:-bwrap failed and said nothing}"
+        return 1
+    fi
+}
+
+# Runs a command in the box of the directory $1, from the place in it the
+# caller stands in, with the fast builds' settings.
+in_box() {
+    local dir=$1 here
+    shift
+    case $PWD in
+    "$dir") here=$box ;;
+    "$dir"/*) here=$box${PWD#"$dir"} ;;
+    *) here=$PWD ;;
+    esac
+    mkdir -p "$box"
+    CARGO_TARGET_DIR="$box/target" CARGO_INCREMENTAL=1 CARGO_PROFILE_GATE_LTO=off \
+        bwrap --dev-bind / / --bind "$dir" "$box" --chdir "$here" -- "$@"
+}
+
+# The build of test programs in the box of the directory $1, from its `src`.
 build_tests() {
-    cargo test --manifest-path compiler/Cargo.toml --profile gate --lib --bins --test '*' \
-        --no-run --locked --offline
+    local dir=$1
+    shift
+    (cd "$dir/src" && in_box "$dir" cargo test --manifest-path compiler/Cargo.toml --profile gate "$@" \
+        --no-run --locked --offline)
+}
+
+# Whether the root file $1 of a test program can hold the test named $2. A
+# test in a module is named from a module declared at the top of the root
+# file; a test that stands in the root file itself is named by its function
+# alone, which the root file declares at its top.
+holds() {
+    local file=$1 name=$2
+    if [[ $name == *::* ]]; then
+        grep -qxF -- "${name%%::*}" <<< "$(sed -nE 's/^(pub(\([a-z]+\))? )?mod ([A-Za-z_][A-Za-z0-9_]*) *[;{].*$/\3/p' "$file")"
+    else
+        grep -qxF -- "$name" <<< "$(sed -nE 's/^(pub(\([a-z]+\))? )?(async )?fn ([A-Za-z_][A-Za-z0-9_]*) *[(<].*$/\4/p' "$file")"
+    fi
 }
 
 # Moves the clone in $1/src to the commit the checkout $2 holds.
@@ -72,8 +141,9 @@ take)
         echo "::error::The work's number is digits, not $work"
         exit 1
     fi
+    can_box
     dir="$root/$work"
-    mkdir -p "$root"
+    mkdir -p "$root" "$box"
     held="$RUNNER_TEMP/fast-state-held"
     rm -f "$held" "$RUNNER_TEMP/fast-state-release"
     echo "Waiting for $dir.lock"
@@ -85,7 +155,17 @@ take)
         rm -rf "$dir" "$dir.new"
         if [ -d "$root/main/src/.git" ]; then
             echo "Seeding $dir from $root/main"
-            flock -s "$root/main.lock" cp -a --reflink=auto "$root/main" "$dir.new"
+            # Every file is a clone of the file system's (copy on write): the
+            # two share the disk's blocks until one writes. Where the file
+            # system cannot clone, the run stops and says so: a plain copy
+            # would write main's whole directory, 1.8 GB, in the time and on
+            # the disk the clones are there to save, without a word.
+            if ! said=$(flock -s "$root/main.lock" cp -a --reflink=always "$root/main" "$dir.new" 2>&1); then
+                rm -rf "$dir.new"
+                echo "::error::$root/main could not be cloned to $dir.new (a work's directory is made by cloning" \
+                    "main's, so the file system must clone files, as Btrfs does): ${said:-cp failed and said nothing}"
+                exit 1
+            fi
         else
             echo "$root/main holds no build yet: this run builds from nothing"
             mkdir -p "$dir.new"
@@ -97,28 +177,85 @@ take)
     du -sh "$dir/target" 2>/dev/null || true
     {
         echo "FAST_STATE=$dir"
-        echo "CARGO_TARGET_DIR=$dir/target"
+        echo "CARGO_TARGET_DIR=$box/target"
     } >> "$GITHUB_ENV"
     ;;
 release)
     touch "$RUNNER_TEMP/fast-state-release"
     ;;
+select)
+    # The test programs that hold the named tests, one cargo argument a line,
+    # read from the sources in the current directory, the checkout at the
+    # commit to test. A program's root is the library (compiler/src/lib.rs), a
+    # binary (compiler/src/bin/<name>.rs) or a test program under
+    # compiler/tests/, and a test is in the program whose root declares, at
+    # its top, the module its name begins with, or the test's function where
+    # the test stands in the root itself (holds). A named conformance case is
+    # a case of the corpus test. A name that no root can hold is in no
+    # program: nothing is built for it, and the job says that no test has it.
+    [ $# -eq 3 ] || { echo "usage: fast-state.sh select NAMES CASES" >&2; exit 2; }
+    names=$2 cases=$3
+    want=()
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        found=
+        if holds compiler/src/lib.rs "$name"; then
+            want+=(--lib)
+            found=1
+        fi
+        for file in compiler/src/bin/*.rs compiler/tests/*.rs; do
+            [ -e "$file" ] || continue
+            if holds "$file" "$name"; then
+                stem=${file##*/}
+                stem=${stem%.rs}
+                case $file in compiler/src/bin/*) want+=("--bin=$stem") ;; *) want+=("--test=$stem") ;; esac
+                found=1
+            fi
+        done
+        [ -n "$found" ] || echo "No test program's root declares the module or the function $name begins with, so none holds it" >&2
+    done < "$names"
+    if [ -s "$cases" ]; then
+        want+=(--test=corpus)
+    fi
+    [ ${#want[@]} -eq 0 ] || printf '%s\n' "${want[@]}" | sort -u
+    ;;
 build)
-    cd "$FAST_STATE/src"
-    build_tests
+    shift
+    if [ $# -eq 0 ]; then
+        echo "No test program holds a named test: nothing is built"
+        exit 0
+    fi
+    build_tests "$FAST_STATE" "$@"
+    ;;
+box)
+    shift
+    [ $# -gt 0 ] || { echo "usage: fast-state.sh box COMMAND..." >&2; exit 2; }
+    [ -n "${FAST_STATE:-}" ] || { echo "::error::No work's directory was taken, so there is no box to run in" >&2; exit 1; }
+    in_box "$FAST_STATE" "$@"
     ;;
 refresh)
     [ $# -eq 2 ] || { echo "usage: fast-state.sh refresh CHECKOUT" >&2; exit 2; }
+    can_box
     dir="$root/main"
     mkdir -p "$dir"
     exec 9> "$root/main.lock"
     flock 9
     sync_source "$dir" "$2"
-    cd "$dir/src"
-    cargo fetch --locked --manifest-path compiler/Cargo.toml
-    CARGO_TARGET_DIR="$dir/target" build_tests
+    (cd "$dir/src" && cargo fetch --locked --manifest-path compiler/Cargo.toml)
+    build_tests "$dir" --lib --bins --test '*'
     touch "$dir/used"
     du -sh "$dir/target"
+    ;;
+clear)
+    # The runner's own checkout, which every job of the fast workflow on the
+    # runner shares, is cleared of what the last job left, but for the two
+    # builds the jobs keep in it: `compiler/target`, the job `static`'s, and
+    # `compiler/.scratch`, where the job `runtime` builds the runtime's test
+    # programs (COMPLETION_TMP in compiler/Makefile). Those programs belong to
+    # this checkout alone, and make builds again each one older than its
+    # sources, which git writes anew as it moves the checkout to a commit.
+    [ $# -eq 1 ] || { echo "usage: fast-state.sh clear" >&2; exit 2; }
+    git clean -ffdxq -e /compiler/target/ -e /compiler/.scratch/
     ;;
 clean)
     mkdir -p "$root"
@@ -126,7 +263,7 @@ clean)
         dir=${dir%/}
         [ -d "$dir" ] || continue
         name=${dir##*/}
-        [ "$name" != main ] || continue
+        [ "$name" != main ] && [ "$name" != box ] || continue
         lock="$dir.lock"
         case $name in *.new) lock="${dir%.new}.lock" ;; esac
         if [ -e "$dir/used" ] && [ -z "$(find "$dir/used" -mmin +"$unused_minutes")" ]; then
@@ -145,7 +282,8 @@ clean)
     df -h "$root"
     ;;
 *)
-    echo "usage: fast-state.sh take WORK CHECKOUT | release | build | refresh CHECKOUT | clean" >&2
+    echo "usage: fast-state.sh take WORK CHECKOUT | release | select NAMES CASES | build [SELECTION...]" \
+        "| box COMMAND... | refresh CHECKOUT | clear | clean" >&2
     exit 2
     ;;
 esac

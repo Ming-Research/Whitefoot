@@ -69,6 +69,37 @@ impl CapturedPlaceTable {
         }
     }
 
+    /// How many places and parameter-relative suffixes are interned.
+    pub(crate) fn counts(&self) -> (usize, usize) {
+        let entries = self.entries.lock().expect("offset-place table lock");
+        (
+            entries.retained.places.len(),
+            entries.retained.formal_offsets.len(),
+        )
+    }
+
+    /// The place `id` names, when it is interned.
+    pub(crate) fn place(&self, id: CapturedPlaceId) -> Option<ResolvedPlace> {
+        self.entries
+            .lock()
+            .expect("offset-place table lock")
+            .retained
+            .places
+            .get(id.0 as usize)
+            .cloned()
+    }
+
+    /// The parameter-relative suffix `id` names, when it is interned.
+    pub(crate) fn formal_offset(&self, id: FormalOffsetId) -> Option<Vec<PlaceStep>> {
+        self.entries
+            .lock()
+            .expect("offset-place table lock")
+            .retained
+            .formal_offsets
+            .get(id.0 as usize)
+            .cloned()
+    }
+
     pub(crate) fn get(&self, id: CapturedPlaceId) -> ResolvedPlace {
         self.entries
             .lock()

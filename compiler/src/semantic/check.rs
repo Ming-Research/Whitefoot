@@ -40,6 +40,8 @@ mod wait_report_sources;
 
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
+#[cfg(test)]
+pub(super) use nominal_instances::judged as object_judgments;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
@@ -603,6 +605,14 @@ struct TypeContext<'unit> {
     element_ids: HashMap<CheckedType, CheckedElement>,
     nominal_nodes: Vec<Option<NodeId>>,
     nominal_states: Vec<u8>,
+    /// The object instances whose [SHARE-1] judgment accepted them once
+    /// nothing it reads of them could change, so it is not made again: a
+    /// shared object's, judged while every nominal its state reaches was
+    /// complete and no postcondition context was active, since the judgment
+    /// reads a type parameter's bound through the context; and a frozen
+    /// object's, judged while every nominal its content reaches was complete,
+    /// since that judgment reads no context.
+    accepted_object_instances: HashSet<NominalId>,
     source_nominal_instances: Vec<Option<(usize, GenericSubstitution)>>,
     box_nominals: HashMap<CheckedType, NominalId>,
     /// The compiler-owned result-list nominal of a `fn_decl` that declares an
@@ -796,10 +806,11 @@ pub fn check_semantics(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
 /// analysis would read exactly what a recorded accepted analysis read takes
 /// that analysis's conclusions instead of running it again, and every
 /// function analyzed afresh and accepted is recorded. The judgments are the
-/// same; only the work differs. The checked program keeps no entailment
-/// detail for a reused function, so a caller that reads more than acceptance,
-/// publication, body dispositions and allocation ceilings, such as the
-/// permission table, checks without receipts.
+/// same; only the work differs. A reused function keeps what later stages
+/// read of its analysis: acceptance, publication, body dispositions,
+/// allocation ceilings, the operand intervals the range judgment reads and
+/// the permission evidence the permission table is judged from. So a check
+/// takes receipts whether the overlap lowering is on or off.
 #[must_use]
 pub(crate) fn check_semantics_with_receipts(
     resolved: &ResolvedSyntaxUnit,
@@ -3602,6 +3613,7 @@ impl<'unit> TypeContext<'unit> {
             nominal_templates_by_declaration: Default::default(),
             instance_requests: Default::default(),
             nominal_states: Default::default(),
+            accepted_object_instances: Default::default(),
             prelude_types: Default::default(),
             result_list_nominals: Default::default(),
             nominal_generation: Default::default(),

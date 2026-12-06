@@ -685,6 +685,7 @@ static void wf_factory_return(wf_value *factory) {
 #define WF_OPEN_APPEND_MODE 0u
 #define WF_OPEN_APPEND_HAS_MODE 0u
 #define WF_OPEN_APPEND_CLASS WF_WINDOWS_DESCRIPTOR_CLASS_WRITE_FILE
+#define WF_CREATE_NEW_FILE_FLAGS WF_WINDOWS_NO_FOLLOW_CREATE_NEW
 #elif defined(__APPLE__)
 #define WF_COMPONENT_BYTES 1023u
 #define WF_NAME_BYTES WF_COMPONENT_BYTES
@@ -706,6 +707,10 @@ static void wf_factory_return(wf_value *factory) {
 #define WF_OPEN_APPEND_MODE 0666u
 #define WF_OPEN_APPEND_HAS_MODE 1u
 #define WF_OPEN_APPEND_CLASS 0u
+/* An exclusive create [PRE-2] is the append open with O_EXCL: the host tests
+ * for an entry and creates the file in one call, and with O_CREAT | O_EXCL a
+ * symbolic link at the name is an existing entry, never followed. */
+#define WF_CREATE_NEW_FILE_FLAGS (WF_OPEN_APPEND_FLAGS | O_EXCL)
 #endif
 
 /* The block a waiting context keeps for its one pending host operation
@@ -1639,6 +1644,45 @@ void wf__body_open_append(wf_open_result *result, wf_value *factory, const wf_va
         wf__body_open_append_finish(result, factory, root, name, start, end, &operation);
 }
 
+/* [PRE-2] creates a file below a directory's write half only when no entry
+ * has the name, and opens it for appending; any entry there, a symbolic link
+ * included, is AlreadyExists with nothing opened or changed.  The row writes
+ * root, as rename_file's and remove_file's do. */
+int wf__body_create_new_file_start(wf_open_result *result, wf_value *factory,
+                                   wf_value *root, const wf_view *name,
+                                   uint64_t start, uint64_t end,
+                                   wf_host_operation *operation) {
+    wf_transition(root);
+    if (!wf_component(operation->component, name, start, end)) {
+        wf_transition(factory);
+        memset(result, 0, sizeof(*result));
+        result->tag = 1;
+        wf_error_class(&result->err.error, WF_IO_INVALID_PATH, 0, 0);
+        return 0;
+    }
+    return wf_open_start_mode(result, factory, root, operation->component,
+        WF_CREATE_NEW_FILE_FLAGS, WF_OPEN_APPEND_MODE, WF_OPEN_APPEND_HAS_MODE,
+        WF_FILE_EXPECT_REGULAR, WF_OPEN_APPEND_CLASS, operation);
+}
+
+void wf__body_create_new_file_finish(wf_open_result *result, wf_value *factory,
+                                     wf_value *root, const wf_view *name,
+                                     uint64_t start, uint64_t end,
+                                     wf_host_operation *operation) {
+    (void)root;
+    (void)name;
+    (void)start;
+    (void)end;
+    wf_open_finish(result, factory, operation);
+}
+
+void wf__body_create_new_file(wf_open_result *result, wf_value *factory, wf_value *root,
+                              const wf_view *name, uint64_t start, uint64_t end) {
+    wf_host_operation operation;
+    if (wf__body_create_new_file_start(result, factory, root, name, start, end, &operation))
+        wf__body_create_new_file_finish(result, factory, root, name, start, end, &operation);
+}
+
 /* [PRE-2] one host write at the end of a file opened for appending. */
 int wf__body_append_once_start(wf_write_result *result, wf_value *factory, wf_value *file,
                                const wf_view *source, uint64_t start, uint64_t end,
@@ -1979,6 +2023,66 @@ void wf__body_factory_share(wf_value *result, const wf_value *factory) {
 void wf__body_meter_share(wf_value *result, const wf_value *meter) {
     (void)meter;
     memset(result, 0, sizeof(*result));
+}
+
+/* The exit capability carries no state: every one ends the same process. */
+void wf__body_exit_share(wf_value *result, const wf_value *capability) {
+    (void)capability;
+    memset(result, 0, sizeof(*result));
+}
+
+/* The floor runtime's one latch for every record that ends the process, which
+ * every program link carries (`wf_floor.c`, `wf_floor_windows.c`). A runtime
+ * probe linked without the floor takes this latch of its own, as an emitted
+ * module linked without the floor does; the floor's definition replaces it. */
+static volatile int wf__exit_fallback_latch;
+
+__attribute__((weak)) volatile int *wf__floor_record_latch(void) {
+    return &wf__exit_fallback_latch;
+}
+
+/* Ends the process with the status at once, from whichever thread runs the
+ * calling context [WAIT-2]. The exit first takes the floor's record latch, so
+ * that it never cuts a resource record another thread has begun: a thread
+ * that finds the latch taken parks, and the latch's holder, a record writer
+ * or the first of several exits, ends the process with its own outcome.
+ *
+ * Neither `exit` nor `ExitProcess` would do: `exit` runs the runtime's atexit
+ * shutdown while other drivers may still submit, and `ExitProcess` runs DLL
+ * detach after the other threads are killed, where a lock one of them held
+ * can stop it. So the process skips every atexit handler, the completion
+ * runtime's shutdown and the `WF_REQUIRE_WINDOWS_IOCP` check among them; that
+ * check requires every submission to have completed, which an exit that
+ * leaves operations outstanding cannot meet. Stream writes reach the host
+ * before their calls complete, so none is lost here. */
+int wf__body_exit_now_start(uint8_t *result, const wf_value *capability,
+                            const wf_value *status, wf_host_operation *operation) {
+    uint8_t code = wf__ordinary_exit_code(status);
+    (void)result;
+    (void)capability;
+    (void)operation;
+    if (__sync_bool_compare_and_swap(wf__floor_record_latch(), 0, 1)) {
+#if defined(_WIN32)
+        (void)TerminateProcess(GetCurrentProcess(), code);
+#else
+        _exit(code);
+#endif
+    }
+    for (;;) {
+#if defined(_WIN32)
+        Sleep(INFINITE);
+#else
+        pause();
+#endif
+    }
+}
+
+void wf__body_exit_now_finish(uint8_t *result, const wf_value *capability,
+                              const wf_value *status, wf_host_operation *operation) {
+    (void)result;
+    (void)capability;
+    (void)status;
+    (void)operation;
 }
 
 uint64_t wf__body_heap_in_use(wf_value *meter) {

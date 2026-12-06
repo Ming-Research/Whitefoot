@@ -171,6 +171,15 @@ the work-branch and merge boundary.
   attribution, Q155 comparison of join reduction, affine-index reuse and
   backward proof queries, the lazy-index differentials, historical M5 reuse results, and the
   manual base/twin/head timing panel on the CI 14900K runner.
+- [SHARE-1 object judgments judged again](investigations/object-judgment-repeats/README.md):
+  how often the shared-state and frozen-content judgments ran in Firn's
+  rebuild after a one-line change, and the processor seconds and output of
+  keeping each accepted instance once its types are complete.
+- [Proof receipts for every function](investigations/proof-receipt-coverage/README.md):
+  why Firn's rebuild after a one-line change analyzed hundreds of functions
+  afresh, the key spelling and permission evidence that let every analysis
+  be taken from its receipt, the cause of keys that missed under another
+  path, and one run's reference figures for phase B, output and receipt size.
 - [Machine-checked soundness of the specification](investigations/spec-proof/DESIGN.md):
   the rule-level defects that motivate a proof, which rules carry each safety
   claim, three proof assistants and five modeling approaches compared, the
@@ -181,6 +190,11 @@ the work-branch and merge boundary.
   repaired the change log each time another merged (112 of 307 merges of main
   over 62 amendments), the alternatives compared, and what would reject the
   version derived from the log.
+- [Data placement and the regression comparison](investigations/data-placement/README.md):
+  why `stencil` runs 26 to 43 percent slower on Zen 3 and Zen 4 hosts when
+  its two grids lie 128 MiB less 4 KiB apart, how a program's startup order
+  decides how often that happens, which moves of data alone show it, and the
+  control `compute-regression` ran until the measurement replaced it, with its confirmation on 20 hosted jobs.
 - [Chunk building in the stable scatter](investigations/scatter-chunk-building/DESIGN.md):
   which whole-block clears and copies the scatter's optimized code still
   holds, the lowerings that would remove them and the criteria fixed before
