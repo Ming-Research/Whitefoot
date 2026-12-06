@@ -79,7 +79,7 @@ workflow = "fast.yml"
 # runs, and builds again only what changed, where a GitHub machine builds
 # everything from a fresh checkout each time. The workflow runs only by hand,
 # since the repository is public.
-runner = "14900k"
+runners = ["14900k"]
 checks = ["static", "runtime"]
 # The tests run under libtest, as the gate runs them, which on stable Rust
 # gives no test's time and cannot stop one test; so the workflow takes no
@@ -115,7 +115,7 @@ workflows = [
 # On GitHub's machines, as Whitefoot's checks run: `ubuntu-24.04`, and
 # `windows-latest` in io-hosts.yml and `macos-15` in map-sanitizers.yml beside
 # it.
-runner = "github"
+runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test.
 test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
