@@ -1448,11 +1448,11 @@ impl FunctionEmitter<'_, '_> {
     ///
     /// A call under the attribute tells its caller that every register, RBP
     /// included, is clobbered, so its caller saves RBP around it. Where the
-    /// enclosing function made that call itself, a sanitized build, which pads
-    /// and aligns the enclosing function's stack, crashed a program that ran
-    /// the loop with signal 11 (research/investigations/match-dispatch/
-    /// DESIGN.md, "Handler RBP preservation and tail targets on LLVM 22").
-    /// This function has the parts' convention without the attribute and
+    /// enclosing function made that call itself, a program test under
+    /// AddressSanitizer ended on signal 11, and with this function between
+    /// them it passes; the cause was not established (research/investigations/
+    /// match-dispatch/DESIGN.md, "Handler RBP preservation and tail targets on
+    /// LLVM 22"). This function has the parts' convention without the attribute and
     /// saves RBP in its own entry, and the enclosing function calls it as it
     /// called the chain before the attribute. It repeats the parts' parameters
     /// one for one and so moves no register. It is never inlined and never
