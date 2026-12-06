@@ -14,5 +14,5 @@ SHARE-1	11-11	merge	EXEC-2	S1	a frozen object's end of life at its last handle's
 SHARE-1	12-28	keep	SHARE-1	S9	the map and key-set function semantics (from the map's definition through the key-set key read) become part of PRE-1, which S11 splits off
 SHARE-2	all	keep	SHARE-2	S9	one target whose binding is the whole state (#111, PR 523); entry and key-set targets, two-handle aliasing and held requirements leave; the map entry and key-set reference forms become part of OP-4 and PRE-1, and the key-set length fact part of STATE-2, which S5, S11 and S8 split off
 SHARE-3	all	keep	SHARE-3	S9	decision cells and cancellation flags are one-word cells read and claimed at their own points
-RANGE-5	all	renumber	PAR-3	S9	an apart certificate makes PAR-2's two-iteration obligation required; one without steps is never redundant
+RANGE-5	all	renumber	PAR-3	S9	an apart certificate makes PAR-1's pairwise access condition over any two distinct iterations required; one without steps is never redundant
 -	-	new	PAR-4	S9	accumulation by values: the written value is the cell's previous value through a row with an accumulation identity, or one mark

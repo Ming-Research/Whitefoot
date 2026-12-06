@@ -411,7 +411,7 @@ Rejection: none.
 
 ## 12. Concurrency and overlap permission
 
-This chapter owns strands; shared objects, of which a map may be a field; atomic statements, each of which touches one shared object; the order of host effects; and the permission to overlap, judged by accesses and by values, where an author's `apart` over a ceiling is a certificate that fails and rejects, and a permission the implementation tries over a ceiling is only not granted.
+This chapter owns where a started strand begins and is joined; the types a shared object's state and a frozen object's value may have, and the read-only share; atomic statements, each of which touches one shared object; the order of host effects; and which members of a strand may be executed overlapped, judged by accesses and by values, where an author's `apart` over a ceiling is a certificate that fails and rejects, and a permission the implementation tries over a ceiling is only not granted.
 
 ### Overlap permission
 
@@ -433,7 +433,6 @@ Both iterations are judged in the loop's state after its endpoints are evaluated
 Every endpoint is still evaluated once, before any iteration, and the binder still takes each value of the range once; a permission changes only the order in which iterations execute and how each accumulated cell's contributions are combined [PAR-4].
 A counted loop inside an iteration is judged by this rule on its own; no rule joins two ranges into one iteration space.
 When one iteration does not reach its continuation, the overlapped execution has the observables the in-order execution has before that point and none after it.
-For this permission, a write through a call accumulates by values when the callee's body accumulates it under [PAR-4]'s judgment through calls.
 Rejection: none.
 
 [PAR-3] A counted loop that carries a separation certificate owes, as a required obligation that holds or rejects, that for any two distinct values of its binder within its range each pair of accesses of the two iterations of which at least one writes is disjoint or a pair of accumulating accesses of one cell [PAR-1].
@@ -451,7 +450,7 @@ A mark writes one value, which reads no storage, at every write of that cell in 
 Each cell has one row, or one marked value, across the members; a cell written by an operation accumulation and by a mark accumulates by neither.
 Every other access of a member to an accumulated cell is a read whose value reaches only that member's accumulating writes of the cell, as their old value.
 At each type at which a row has an accumulation identity, the row is total, has no domain obligation, and is associative and commutative with that identity on both sides; so the in-order value of each cell is the row applied over any tree whose leaves are the cell's value before the members and each member's contributions, each once, with any number of identity leaves; and the in-order value of a marked cell is its mark when any member wrote it and its previous value otherwise. So the members' private copies of each accumulated cell, combined at the join [WAIT-2], give every such cell its in-order value.
-Through a call, a write of a cell through a reference argument accumulates by values when the callee's body, read with that parameter's referent in place of the cell's root, writes that referent only by such accumulations with the same row, or the same mark, and reads it only as their old values, the chain of such calls being acyclic. This judgment reads the callee's body and serves only a permission the implementation tries [PAR-2], never an obligation that can reject [PAR-3].
+Through a call, a write of a cell through a reference argument accumulates by values when the callee's body, read with that parameter's referent in place of the cell's root, writes that referent only by such accumulations with the same row, or the same mark, and reads it only as their old values, the chain of such calls being acyclic. This judgment reads the callee's body and serves only the permission [PAR-2] gives.
 Rejection: none.
 
 ### Host effects, strands and shared objects
