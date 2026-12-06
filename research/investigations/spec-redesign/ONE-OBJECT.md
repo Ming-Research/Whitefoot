@@ -168,7 +168,7 @@ verdict was the same under both rule sets.
 | --- | --- | --- | --- | --- |
 | a map entry in a statement's block, `t^[key]` | the container read | OWN-1 at `t^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `bump` |
 | a map entry in a callee, `map^[key]` | the container read | OWN-1 at `map^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `peek` |
-| a window element, `window^[at]` | the container read | OWN-1 at `window^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `window_element`, and the loop whose body is the match, `window_total` |
+| a window element, `window^[at]` | the container read | OWN-1 at `window^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `window_element`, the counted loop whose body is the match, `window_total`, and the loop whose header is the match, `window_dispatch` |
 | a runtime window's element, `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `runtime_window_element` |
 | a runtime array's element, `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | compiled with `own13-pos-affine-element-matched-through-reference` (`runtime_array_element`) and not run: `box_array_filled` takes `T: copy`, and nothing else makes a runtime-capacity array, so no program holds one of a non-copy element |
 | an array element behind a reference, `values^[at]` | the container read | OWN-1 at `values^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `array_element` |
@@ -184,6 +184,16 @@ the scratch commit 4fcd04cbb (parent ea654c6df, not merged; run 47714348836).
 On ea654c6df both reach exit 42, with the walk, in run 47714346140, through
 main's lowering unchanged; the sanitizer workflow runs both before the
 merge.
+
+A loop whose header ends in a match is lowered by the dispatch split, one
+function per arm, a path of its own beside the match in straight-line code
+and in a counted loop. The case's `window_dispatch` is that loop over the
+window element. A scratch compiler test on the scratch commit 08f6947d7
+(parent b15da4c98, not merged) emitted the case and read the dispatch ledger
+in run 47717020506: `wf_window_dispatch` is split into 2 arms and carries the
+matched `Slot`'s address between the parts, while `wf_window_total`, whose
+header is the counter's test, is emitted whole. On b15da4c98 the case reaches
+exit 42, with the walk, in run 47717024222.
 
 An `if` condition, an atomic guard and a counted loop's endpoint also inspect
 a referent. There a non-copy element is still refused, now by the position's
@@ -251,8 +261,10 @@ subscripted element") were judged the same way on the scratch commit
 (manifest: run, exit 42) is refused OP-1 (`UnresolvedUse`) at its
 `shared_map_new` call, a case of the first group, so 155 cases differ.
 `own13-pos-affine-element-matched-through-reference` (manifest: run, exit 42)
-is accepted and does not differ. No other manifest case was added or changed
-between run a and this work's head.
+is accepted and does not differ; that run judged it before b15da4c98 added
+`window_dispatch`, which names no shared object and no map, the only places
+the two rule sets differ. No other manifest case was added or changed between
+run a and this work's head.
 
 This is item 487's worklist; the manifest verdicts of the first two groups
 follow.
