@@ -414,11 +414,13 @@ over the run's wall time and the server's CPU microseconds per request read
 from `/proc`, since redis-benchmark's own rate steps by its 250 ms tick; with
 `PERF` naming a perf executable it also records a flat profile of each image,
 with DWARF-unwound callers under `PERF_CALLERS` and instruction annotations
-of the symbols in `PERF_ANNOTATE`. The `compare-firn` job of
-`.github/workflows/io-bench.yml` builds each named revision's firn with its
-own compiler and runs this mode, on a GitHub runner or on the owner's
-i9-14900K machine (`compare_runner=14900k`); probe with two short passes
-first, the job's default. `mset-after-redesign.csv` holds the samples of the
+of the symbols in `PERF_ANNOTATE`. The measurement `compare-firn` of
+`wf-agents.toml` (`measure/compare-firn`) takes the rates of the images on the
+NUC; the `compare-firn` job of `.github/workflows/io-bench.yml` builds each
+named revision's firn with its own compiler and runs this mode with no pass,
+for the profile, on a GitHub runner or on the owner's
+i9-14900K machine (`compare_runner=14900k`, which needs the owner's nod: the
+job takes the whole machine). `mset-after-redesign.csv` holds the samples of the
 shared-state investigation's MSET measurements
 (`research/investigations/shared-state/DESIGN.md`, "MSET after the
 redesign").
