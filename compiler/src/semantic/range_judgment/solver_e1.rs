@@ -4,10 +4,66 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use std::cell::Cell;
+
 use super::{
     AtomId, AtomKind, Capacity, Inequality, Linear, Literal, Problem, Relation, Run,
     Tags, Unit, Verdict, combine_bounds, exclusion_cases, substituted, up_to_sign,
 };
+
+/// The chosen rule's view of a problem's choices: which are a join's (each
+/// alternative begins with `selector == arm`), the values that make each
+/// near, and the literals that reach no value (join bounds, type ranges).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct E1Joins {
+    pub(crate) join: Vec<bool>,
+    pub(crate) keys: Vec<Vec<AtomId>>,
+    pub(crate) nonseed: BTreeSet<Literal>,
+}
+
+thread_local! {
+    static COUNTING: Cell<bool> = const { Cell::new(false) };
+    static THEORY: Cell<(u64, u64, u64)> = const { Cell::new((0, 0, 0)) };
+}
+
+/// Turns the theory step's counters on or off on this thread.
+pub(crate) fn set_theory_counting(on: bool) {
+    COUNTING.with(|counting| counting.set(on));
+}
+
+/// Calls, literals and terms handed to the theory step on this thread.
+pub(crate) fn theory_counts() -> (u64, u64, u64) {
+    THEORY.with(Cell::get)
+}
+
+pub(super) fn theory_call(units: &[Unit]) {
+    if !COUNTING.with(Cell::get) {
+        return;
+    }
+    let terms: usize = units
+        .iter()
+        .map(|unit| unit.literal.left.terms.len() + unit.literal.right.terms.len())
+        .sum();
+    THEORY.with(|theory| {
+        let (calls, literals, total) = theory.get();
+        theory.set((calls + 1, literals + units.len() as u64, total + terms as u64));
+    });
+}
+
+impl Run {
+    pub(super) fn e1_probe(&self, depth: usize) {
+        let cell = if depth == 0 { &self.probes_root } else { &self.probes_below };
+        cell.set(cell.get() + 1);
+    }
+
+    pub(super) fn e1_decided(&self) {
+        self.decided.set(self.decided.get() + 1);
+    }
+
+    pub(super) fn e1_split(&self, kind: usize) {
+        self.splits[kind].set(self.splits[kind].get() + 1);
+    }
+}
 
 /// One problem's structural counts and search work.
 #[derive(Clone, Copy, Debug, Default)]
@@ -15,22 +71,28 @@ pub(crate) struct E1Measure {
     pub(crate) refuted_at_root: bool,
     /// Open items at the saturated root.
     pub(crate) n1: usize,
-    /// The same item kinds, counted syntactically before the theory.
-    pub(crate) n2: usize,
     /// Open items at the root connected to the goal's atoms.
     pub(crate) n3: usize,
     pub(crate) max_cases: usize,
     /// Product of the root open items' case counts, saturating.
     pub(crate) product: u128,
-    pub(crate) backjump_nodes: usize,
+    pub(crate) nodes: usize,
     pub(crate) max_depth: usize,
-    /// Nodes of the full case analysis, or `None` when not run.
-    pub(crate) full_nodes: Option<usize>,
-    pub(crate) full_capped: bool,
-    pub(crate) full_nanos: u128,
+    pub(crate) probes_root: usize,
+    pub(crate) probes_below: usize,
+    pub(crate) decided: usize,
+    /// Splits by kind: choice, read pair, exclusion or inclusion, disequality.
+    pub(crate) splits: [usize; 4],
+    /// Theory-step calls, literals and terms of this judgment.
+    pub(crate) theory: (u64, u64, u64),
+    /// Join choices undecided after the root's saturation, and near there.
+    pub(crate) open_joins: usize,
+    pub(crate) near_joins: usize,
+    /// The reference's verdict (refuted) on the same problem, when judged.
+    pub(crate) reference: Option<bool>,
+    pub(crate) reference_nodes: usize,
+    pub(crate) reference_nanos: u128,
 }
-
-const FULL_LIMIT: usize = 1 << 20;
 
 struct Item {
     cases: usize,
@@ -70,25 +132,92 @@ impl Components {
 }
 
 impl Problem {
-    /// The verdict with the compiler's search, and, apart from it, the
-    /// counts the experiment records. `full` also runs the full case
-    /// analysis, without backjumping, up to a node cap.
+    /// Whether the chosen rule never splits choice `index`.
+    pub(super) fn e1_frozen(&self, index: usize) -> bool {
+        self.e1.as_ref().is_some_and(|joins| joins.join[index])
+    }
+
+    /// Whether choice `index` takes part, given the reached values.
+    pub(super) fn e1_near(&self, index: usize, reached: &BTreeSet<AtomId>) -> bool {
+        let Some(joins) = &self.e1 else {
+            return true;
+        };
+        !joins.join[index] || joins.keys[index].iter().any(|atom| reached.contains(atom))
+    }
+
+    /// The values a node's literals reach, for the chosen rule; `None` for
+    /// today's judgment.
+    pub(super) fn e1_reached(&self, units: &[Unit]) -> Option<BTreeSet<AtomId>> {
+        let joins = self.e1.as_ref()?;
+        let mut reached = BTreeSet::new();
+        let mut add = |literal: &Literal| {
+            reached.extend(literal.left.terms.iter().map(|(atom, _)| *atom));
+            reached.extend(literal.right.terms.iter().map(|(atom, _)| *atom));
+        };
+        for unit in units {
+            if !joins.nonseed.contains(&unit.literal) {
+                add(&unit.literal);
+            }
+        }
+        for rule in &self.rules {
+            for literal in rule.guards.iter().chain(&rule.conclusions) {
+                add(literal);
+            }
+        }
+        for (index, choice) in self.choices.iter().enumerate() {
+            if !joins.join[index] {
+                for literal in choice.iter().flatten() {
+                    add(literal);
+                }
+            }
+        }
+        Some(reached)
+    }
+
+    /// The verdict with the compiler's search, the counts the experiment
+    /// records, and the reference's verdict on `reference`, the same
+    /// problem judged today's way.
     pub(crate) fn e1_judge(
         &self,
         goal: &BTreeSet<AtomId>,
-        full: bool,
+        reference: Option<&Problem>,
     ) -> Result<(Verdict, E1Measure), Capacity> {
         let run = Run::backjumping();
-        let verdict = self.judge_in(&run)?;
+        set_theory_counting(true);
+        let before = theory_counts();
+        let verdict = self.judge_in(&run);
+        let after = theory_counts();
+        set_theory_counting(false);
+        let verdict = verdict?;
         let mut measure = E1Measure {
-            backjump_nodes: run.nodes.get(),
+            nodes: run.nodes.get(),
             max_depth: run.max_depth.get(),
-            n2: self.e1_syntactic(),
+            probes_root: run.probes_root.get(),
+            probes_below: run.probes_below.get(),
+            decided: run.decided.get(),
+            splits: [
+                run.splits[0].get(),
+                run.splits[1].get(),
+                run.splits[2].get(),
+                run.splits[3].get(),
+            ],
+            theory: (after.0 - before.0, after.1 - before.1, after.2 - before.2),
             ..E1Measure::default()
         };
         match self.e1_root()? {
             None => measure.refuted_at_root = true,
-            Some(units) => {
+            Some((units, decided)) => {
+                if let Some(joins) = &self.e1 {
+                    let reached = self.e1_reached(&units).unwrap_or_default();
+                    for (index, done) in decided.iter().enumerate() {
+                        if joins.join[index] && !done {
+                            measure.open_joins += 1;
+                            if self.e1_near(index, &reached) {
+                                measure.near_joins += 1;
+                            }
+                        }
+                    }
+                }
                 let items = self.e1_open_items(&units)?;
                 let mut components = Components::new(self.atoms.len());
                 self.e1_connect(&mut components);
@@ -112,63 +241,21 @@ impl Problem {
                 }
             }
         }
-        if full {
+        if let Some(reference) = reference {
             let start = std::time::Instant::now();
-            let full_run = Run {
-                backjump: false,
-                limit: FULL_LIMIT,
-                ..Run::backjumping()
-            };
-            let _ = self.judge_in(&full_run)?;
-            measure.full_nodes = Some(full_run.nodes.get());
-            measure.full_capped = full_run.exhausted.get();
-            measure.full_nanos = start.elapsed().as_nanos();
+            let reference_run = Run::backjumping();
+            let answer = reference.judge_in(&reference_run)?;
+            measure.reference = Some(answer == Verdict::Refuted);
+            measure.reference_nodes = reference_run.nodes.get();
+            measure.reference_nanos = start.elapsed().as_nanos();
         }
         Ok((verdict, measure))
     }
 
-    /// Choices, exclusions, inclusions and disequalities anywhere in the
-    /// problem, and pairs of reads of one place with differently written
-    /// index tuples.
-    fn e1_syntactic(&self) -> usize {
-        let mut count = self.choices.len();
-        let literals = self
-            .units
-            .iter()
-            .chain(self.choices.iter().flatten().flatten())
-            .chain(
-                self.rules
-                    .iter()
-                    .flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)),
-            );
-        let mut seen = BTreeSet::new();
-        for literal in literals {
-            if matches!(
-                literal.relation,
-                Relation::NotEqual | Relation::Excluded | Relation::Included
-            ) && seen.insert(literal.clone())
-            {
-                count += 1;
-            }
-        }
-        let mut by_place: BTreeMap<u32, BTreeSet<&Vec<Linear>>> = BTreeMap::new();
-        for kind in &self.atoms {
-            if let AtomKind::Read { place, indices } = kind {
-                by_place.entry(*place).or_default().insert(indices);
-            }
-        }
-        for tuples in by_place.values() {
-            let n = tuples.len();
-            count += n * n.saturating_sub(1) / 2;
-        }
-        count
-    }
-
-    /// The root after the theory's saturation, as `search` saturates it at
-    /// depth 0, or `None` when the theory refutes it there.
-    fn e1_root(&self) -> Result<Option<Vec<Unit>>, Capacity> {
+    /// The root after saturation, as `search` saturates it at depth 0, with
+    /// the choices decided there, or `None` when it is refuted there.
+    fn e1_root(&self) -> Result<Option<(Vec<Unit>, Vec<bool>)>, Capacity> {
         let run = Run::backjumping();
-        let depth = 0;
         let mut units: Vec<Unit> = self
             .units
             .iter()
@@ -176,65 +263,24 @@ impl Problem {
             .collect();
         let mut decided = vec![false; self.choices.len()];
         let mut fired = vec![false; self.rules.len()];
-        loop {
-            if self.contradiction(&units)?.is_some() {
-                return Ok(None);
-            }
-            let mut changed = false;
-            for (index, choice) in self.choices.iter().enumerate() {
-                if decided[index] {
-                    continue;
-                }
-                let mut open = Vec::new();
-                for alternative in choice {
-                    let mut with = units.clone();
-                    with.extend(Unit::resting_on(alternative, &Tags::single(depth)));
-                    if self.contradiction(&with)?.is_none() {
-                        open.push(alternative);
-                    }
-                }
-                match open.as_slice() {
-                    [] => return Ok(None),
-                    [only] => {
-                        units.extend(Unit::resting_on(only, &Tags::default()));
-                        decided[index] = true;
-                        changed = true;
-                    }
-                    _ => {}
-                }
-            }
-            let mut index = 0;
-            while index < self.rules.len() {
-                if fired[index] {
-                    index += 1;
-                    continue;
-                }
-                let guards = &self.rules[index].guards;
-                let mut end = index + 1;
-                while end < self.rules.len() && self.rules[end].guards == *guards {
-                    end += 1;
-                }
-                if self.entailment(&units, guards, depth, &run)?.is_some() {
-                    for position in index..end {
-                        if !fired[position] {
-                            units.extend(Unit::resting_on(
-                                &self.rules[position].conclusions,
-                                &Tags::default(),
-                            ));
-                            fired[position] = true;
-                            changed = true;
-                        }
-                    }
-                }
-                index = end;
-            }
-            if !changed {
-                break;
-            }
+        if self
+            .saturate(&mut units, &mut decided, &mut fired, 0, &run)?
+            .is_some()
+        {
+            return Ok(None);
         }
-        let _ = decided;
-        let root = units;
-        Ok(Some(root))
+        Ok(Some((units, decided)))
+    }
+
+    /// Whether the theory step alone refutes the units, with no choice
+    /// probed and nothing split: the bounds alone.
+    pub(crate) fn e1_units_refuted(&self) -> Result<bool, Capacity> {
+        let units: Vec<Unit> = self
+            .units
+            .iter()
+            .map(|literal| Unit::given(literal.clone()))
+            .collect();
+        Ok(self.contradiction(&units)?.is_some())
     }
 
     /// The root's open items: undecided choices, unsettled read pairs,
@@ -618,7 +664,7 @@ mod tests {
         let y = Linear::atom(1);
         let open = problem(2, vec![unit(x.clone(), Relation::NotEqual, y.clone())]);
         let goal: BTreeSet<AtomId> = [0].into_iter().collect();
-        let (_, measure) = open.e1_judge(&goal, true).expect("judges");
+        let (_, measure) = open.e1_judge(&goal, None).expect("judges");
         assert!(!measure.refuted_at_root);
         assert_eq!((measure.n1, measure.n3, measure.max_cases), (1, 1, 2));
         // x != 2 and 2x == 4: the theory refutes the root; no item counts.
@@ -629,7 +675,7 @@ mod tests {
                 unit(x.scaled(2).expect("small"), Relation::Equal, Linear::constant(4)),
             ],
         );
-        let (verdict, measure) = refuted.e1_judge(&goal, true).expect("judges");
+        let (verdict, measure) = refuted.e1_judge(&goal, None).expect("judges");
         assert_eq!(verdict, Verdict::Refuted);
         assert!(measure.refuted_at_root);
         assert_eq!(measure.n1, 0);
@@ -643,7 +689,7 @@ mod tests {
                 unit(z, Relation::NotEqual, w),
             ],
         );
-        let (_, measure) = apart.e1_judge(&goal, true).expect("judges");
+        let (_, measure) = apart.e1_judge(&goal, None).expect("judges");
         assert_eq!((measure.n1, measure.n3), (2, 1));
     }
 }

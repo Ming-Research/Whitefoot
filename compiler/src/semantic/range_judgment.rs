@@ -431,6 +431,7 @@ fn e1_shadow<'p>(
             (walker.deferred, walker.imprecise.is_some())
             })
         };
+        let joins = e1::take_joins();
         if !e1::data() {
             continue;
         }
@@ -462,6 +463,7 @@ fn e1_shadow<'p>(
                     ordinary: "-",
                     route: "-".to_owned(),
                     shadow: e1_answer(acc, acc.queries > 0 && acc.refuted == acc.queries, false),
+                    reference: e1_reference(acc),
                     acc: Some(acc),
                     walk_nanos: nanos,
                 }),
@@ -475,11 +477,29 @@ fn e1_shadow<'p>(
                 }
             }
         }
+        let mut condition_references: std::collections::BTreeMap<usize, &'static str> =
+            std::collections::BTreeMap::new();
         for (index, (when_true, when_false)) in &conditions {
             let decided = |acc: &Option<e1::Acc>| {
                 acc.as_ref()
                     .is_some_and(|acc| acc.queries > 0 && acc.refuted == acc.queries)
             };
+            let reference_decided = |acc: &Option<e1::Acc>| {
+                acc.as_ref()
+                    .is_some_and(|acc| acc.ref_queries > 0 && acc.ref_refuted == acc.ref_queries)
+            };
+            let measured = |acc: &Option<e1::Acc>| acc.as_ref().is_some_and(|acc| acc.ref_queries > 0);
+            if measured(when_true) || measured(when_false) {
+                condition_references.insert(
+                    *index,
+                    match (reference_decided(when_true), reference_decided(when_false)) {
+                        (true, true) => "decided-both",
+                        (true, false) => "decided-true",
+                        (false, true) => "decided-false",
+                        (false, false) => "undecided",
+                    },
+                );
+            }
             let noted = |acc: &Option<e1::Acc>| acc.as_ref().is_some_and(|acc| !acc.notes.is_empty());
             let answer = match (decided(when_true), decided(when_false)) {
                 (true, true) => "decided-both",
@@ -527,6 +547,11 @@ fn e1_shadow<'p>(
                 (walk::DeferredAnswer::Pending, Some(_)) => "pending".to_owned(),
             };
             let route = e1_route(function, index);
+            let reference = match (condition_references.get(&index), acc) {
+                (Some(answer), _) => (*answer).to_owned(),
+                (None, Some(acc)) => e1_reference(acc),
+                (None, None) => "-".to_owned(),
+            };
             rows.push(e1::Row {
                 config,
                 scope: scope_name,
@@ -539,7 +564,39 @@ fn e1_shadow<'p>(
                 ordinary,
                 route,
                 shadow,
+                reference,
                 acc,
+                walk_nanos: nanos,
+            });
+        }
+        for (position, join) in joins.iter().enumerate() {
+            rows.push(e1::Row {
+                config,
+                scope: scope_name,
+                prelude: is_prelude,
+                function: &function.name,
+                record: position.to_string(),
+                rule: "-".to_owned(),
+                kind: "join".to_owned(),
+                site: format!(
+                    "arms={};places={};forms={};projections={};bounds={};offered={};max_literals={};max_atoms={};over_ceiling={};ns={};entry={}",
+                    join.arms,
+                    join.places,
+                    join.forms,
+                    join.projections,
+                    join.bounds,
+                    join.offered,
+                    join.max_literals,
+                    join.max_atoms,
+                    join.over_ceiling,
+                    join.nanos,
+                    u8::from(join.entry),
+                ),
+                ordinary: "-",
+                route: "-".to_owned(),
+                shadow: "-".to_owned(),
+                reference: "-".to_owned(),
+                acc: None,
                 walk_nanos: nanos,
             });
         }
@@ -557,10 +614,23 @@ fn e1_shadow<'p>(
             ordinary: "-",
             route: "-".to_owned(),
             shadow: "-".to_owned(),
+            reference: "-".to_owned(),
             acc: None,
             walk_nanos: nanos,
         });
         e1::write(&rows);
+    }
+}
+
+/// The reference's answer over a record's queries in the chosen walk.
+fn e1_reference(acc: &e1::Acc) -> String {
+    if acc.ref_queries == 0 {
+        return "-".to_owned();
+    }
+    if acc.ref_refuted == acc.ref_queries && acc.ref_queries == acc.queries {
+        "proved".to_owned()
+    } else {
+        "unproved".to_owned()
     }
 }
 

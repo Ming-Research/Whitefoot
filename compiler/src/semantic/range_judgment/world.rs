@@ -245,6 +245,22 @@ pub(super) struct World {
     next_generation: u32,
     /// What a dry walk records as written.
     pub(super) log: Option<Modified>,
+    /// E1 chosen rule: the state at the fork of the join about to form.
+    pub(super) e1_entry: Option<E1Entry>,
+    /// E1 chosen rule: every join bound recorded, and those offered to a
+    /// later join's state forms.
+    pub(super) e1_bounds: BTreeSet<Literal>,
+    pub(super) e1_offered: BTreeSet<Literal>,
+    e1_selector_joins: HashMap<AtomId, JoinId>,
+}
+
+/// E1 chosen rule: what a join needs of the state at its fork.
+#[derive(Clone, Debug)]
+pub(super) struct E1Entry {
+    /// Atoms below this number exist at the fork.
+    pub(super) mark: usize,
+    pub(super) values: BTreeMap<BindingId, Value>,
+    pub(super) generations: BTreeMap<ContainerId, u32>,
 }
 
 /// What a walk wrote: the summary a loop header havocs.
@@ -482,7 +498,9 @@ impl World {
     pub(super) fn new_join(&mut self, arms: Vec<Vec<Literal>>) -> JoinId {
         let id = JoinId::try_from(self.joins.len()).unwrap_or(JoinId::MAX);
         let count = u32::try_from(arms.len()).unwrap_or(u32::MAX);
-        let selector = Linear::atom(self.push(AtomDef::Selector { arms: count }, None));
+        let selector_atom = self.push(AtomDef::Selector { arms: count }, None);
+        self.e1_selector_joins.insert(selector_atom, id);
+        let selector = Linear::atom(selector_atom);
         let arms = arms
             .into_iter()
             .enumerate()
@@ -534,6 +552,24 @@ impl World {
             Relation::NotEqual,
             Linear::constant(arm as i128),
         )
+    }
+
+    /// E1: the join whose selector is `atom`.
+    pub(super) fn e1_selector_join(&self, atom: AtomId) -> Option<JoinId> {
+        self.e1_selector_joins.get(&atom).copied()
+    }
+
+    /// E1: the measures of `container` some arm's generation has named.
+    pub(super) fn e1_measures_named(
+        &self,
+        container: ContainerId,
+        generations: &[u32],
+    ) -> BTreeSet<CheckedMeasure> {
+        self.measures
+            .keys()
+            .filter(|(at, generation, _)| *at == container && generations.contains(generation))
+            .map(|(_, _, measure)| *measure)
+            .collect()
     }
 
     pub(super) fn new_origin(&mut self) -> u32 {
@@ -1274,8 +1310,9 @@ pub(super) fn join_states(
             .extend(arm.exposed.iter().map(|(binding, ty)| (*binding, *ty)));
     }
     join_routes(world, join, &arms, &mut out);
-    if super::e1::weakest_join() {
-        e1_weakest_bounds(world, &arms, &mut out);
+    if super::e1::chosen() {
+        let entry = world.e1_entry.take();
+        e1_join_bounds(world, fork_conds, entry, join, &arms, &mut out, &[]);
     }
     for (location, variant) in &first.variants {
         if arms
@@ -1668,112 +1705,326 @@ pub(super) fn shift_projection(
 #[cfg(test)]
 mod tests;
 
-/// E1 remedy+join: for each integer binding the arms hold different values
-/// of, the weakest bound on `v - w` that every non-contradictory arm proves
-/// by the derivation's projection, for `w` zero and each atom an arm's
-/// literal pairs with the arm's value, as an unconditional literal on the
-/// joined value. ENT-5's weakest-bound join, moved onto values.
-fn e1_weakest_bounds(world: &World, arms: &[State], out: &mut State) {
-    use super::solver::Projected;
-    let mut added = Vec::new();
-    for (binding, joined) in &out.values {
-        let Value::Int(joined) = joined else {
+/// E1 chosen rule: one place the arms of a join disagree on.
+struct E1Place {
+    joined: AtomId,
+    arms: Vec<Linear>,
+    entry: Option<Linear>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum E1Kind {
+    State,
+    Transition,
+    Interval,
+    ArmFact,
+}
+
+/// Candidate forms by their terms: the kind that offered each first, its
+/// form, and for a state form the largest constant it held under.
+type E1Forms = BTreeMap<Vec<(AtomId, i128)>, (E1Kind, Linear, Option<i128>)>;
+
+fn e1_offer(forms: &mut E1Forms, kind: E1Kind, form: Linear, original: Option<i128>) {
+    let key = form.terms.clone();
+    let entry = forms.entry(key).or_insert((kind, form.clone(), original));
+    if kind < entry.0 {
+        *entry = (kind, form, original);
+    } else if kind == entry.0 && kind == E1Kind::State {
+        entry.2 = match (entry.2, original) {
+            (Some(old), Some(new)) => Some(old.max(new)),
+            (old, new) => old.or(new),
+        };
+    }
+}
+
+/// `literal` as forms `F <= 0`, with each form's constant.
+fn e1_forms(literal: &Literal) -> Vec<Linear> {
+    let less = |left: &Linear, right: &Linear, strict: bool| {
+        left.minus(right)
+            .and_then(|form| if strict { form.plus_constant(1) } else { Some(form) })
+    };
+    let forms = match literal.relation {
+        Relation::LessEqual => vec![less(&literal.left, &literal.right, false)],
+        Relation::Less => vec![less(&literal.left, &literal.right, true)],
+        Relation::GreaterEqual => vec![less(&literal.right, &literal.left, false)],
+        Relation::Greater => vec![less(&literal.right, &literal.left, true)],
+        Relation::Equal => vec![
+            less(&literal.left, &literal.right, false),
+            less(&literal.right, &literal.left, false),
+        ],
+        _ => Vec::new(),
+    };
+    forms
+        .into_iter()
+        .flatten()
+        .filter(|form| !form.is_constant())
+        .collect()
+}
+
+fn e1_atoms(linear: &Linear) -> impl Iterator<Item = AtomId> + '_ {
+    linear.terms.iter().map(|(atom, _)| *atom)
+}
+
+/// Replaces each atom `substitution` solves.
+fn e1_substitute(linear: &Linear, substitution: &BTreeMap<AtomId, Linear>) -> Option<Linear> {
+    let mut out = Linear::constant(linear.constant);
+    for (atom, coefficient) in &linear.terms {
+        let term = match substitution.get(atom) {
+            Some(value) => value.scaled(*coefficient)?,
+            None => Linear {
+                terms: vec![(*atom, *coefficient)],
+                constant: 0,
+            },
+        };
+        out = out.plus(&term)?;
+    }
+    Some(out)
+}
+
+/// E1 chosen rule (`research/investigations/derivation-ceiling/DESIGN.md`,
+/// "The join rule in the walk"): the bounds every arm keeps, recorded on
+/// the joined state as unconditional literals. `extra` adds places that are
+/// not bindings or measures, such as a value `match`'s result.
+pub(super) fn e1_join_bounds(
+    world: &mut World,
+    fork_conds: usize,
+    entry: Option<E1Entry>,
+    join: JoinId,
+    arms: &[State],
+    out: &mut State,
+    extra: &[(Linear, Vec<Linear>)],
+) {
+    let start = std::time::Instant::now();
+    super::e1::join_start();
+    let mut places: Vec<E1Place> = Vec::new();
+    let joined_atom = |world: &World, value: &Linear| -> Option<AtomId> {
+        match value.terms.as_slice() {
+            [(atom, 1)] if value.constant == 0 => match &world.atoms[*atom as usize].def {
+                AtomDef::Joined { join: at, .. } if *at == join => Some(*atom),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let scalar = |value: Option<&Value>| -> Option<Linear> {
+        match value {
+            Some(Value::Int(value)) => Some(value.clone()),
+            Some(Value::Bool(_, tag)) => Some(tag.clone()),
+            _ => None,
+        }
+    };
+    let from_state = extra.is_empty();
+    for (binding, value) in out.values.iter().filter(|_| from_state) {
+        let Some(joined) = scalar(Some(value)) else {
             continue;
         };
-        let arm_values: Option<Vec<&Linear>> = arms
+        let Some(atom) = joined_atom(&*world, &joined) else {
+            continue;
+        };
+        let Some(arm_values) = arms
             .iter()
-            .map(|arm| match arm.values.get(binding) {
-                Some(Value::Int(value)) => Some(value),
-                _ => None,
-            })
-            .collect();
-        let Some(arm_values) = arm_values else {
+            .map(|arm| scalar(arm.values.get(binding)))
+            .collect::<Option<Vec<_>>>()
+        else {
             continue;
         };
-        if arm_values.iter().all(|value| *value == arm_values[0]) {
+        let at_fork = entry
+            .as_ref()
+            .and_then(|entry| scalar(entry.values.get(binding)));
+        places.push(E1Place {
+            joined: atom,
+            arms: arm_values,
+            entry: at_fork,
+        });
+    }
+    let containers: Vec<(ContainerId, u32)> = out
+        .generations
+        .iter()
+        .filter(|_| from_state)
+        .map(|(container, generation)| (*container, *generation))
+        .collect();
+    for (container, generation) in containers {
+        let generations: Vec<u32> = arms.iter().map(|arm| arm.generation(container)).collect();
+        if generations.iter().all(|value| *value == generations[0]) {
             continue;
         }
-        // Atoms an arm's literal relates to its value, and that every arm
-        // still names: a value all arms share, such as a parameter.
-        let mut partners: BTreeSet<AtomId> = BTreeSet::new();
-        for (arm, value) in arms.iter().zip(&arm_values) {
-            let own: BTreeSet<AtomId> = value.terms.iter().map(|(atom, _)| *atom).collect();
-            for literal in &arm.conds {
-                let atoms: Vec<AtomId> = literal
-                    .left
-                    .terms
-                    .iter()
-                    .chain(&literal.right.terms)
-                    .map(|(atom, _)| *atom)
-                    .collect();
-                if atoms.iter().any(|atom| own.contains(atom)) {
-                    partners.extend(atoms.iter().filter(|atom| !own.contains(atom)));
-                }
-            }
-        }
-        let shared: BTreeSet<AtomId> = out
-            .values
-            .values()
-            .filter_map(|value| match value {
-                Value::Int(value) => Some(value),
-                _ => None,
-            })
-            .flat_map(|value| value.terms.iter().map(|(atom, _)| *atom))
-            .collect();
-        let mut others = vec![Linear::constant(0)];
-        others.extend(
-            partners
-                .iter()
-                .filter(|atom| shared.contains(atom))
-                .map(|atom| Linear::atom(*atom)),
-        );
-        for other in others {
-            let mut low: Option<Option<i128>> = None;
-            let mut high: Option<Option<i128>> = None;
-            for (arm, value) in arms.iter().zip(&arm_values) {
-                let Some(difference) = value.minus(&other) else {
-                    low = Some(None);
-                    high = Some(None);
-                    break;
-                };
-                match super::facts::interval(world, &arm.conds, &difference) {
-                    Ok(Projected::Contradictory) => {}
-                    Ok(Projected::Bounds(arm_low, arm_high)) => {
-                        low = Some(match (low, arm_low) {
-                            (None, bound) => bound,
-                            (Some(Some(old)), Some(new)) => Some(old.min(new)),
-                            _ => None,
-                        });
-                        high = Some(match (high, arm_high) {
-                            (None, bound) => bound,
-                            (Some(Some(old)), Some(new)) => Some(old.max(new)),
-                            _ => None,
-                        });
-                    }
-                    Err(_) => {
-                        low = Some(None);
-                        high = Some(None);
-                    }
-                }
-            }
-            let Some(difference) = joined.minus(&other) else {
+        for measure in world.e1_measures_named(container, &generations) {
+            let joined = world.measure(container, generation, measure);
+            let Some(atom) = joined_atom(&*world, &joined) else {
                 continue;
             };
-            if let Some(Some(low)) = low {
-                added.push(Literal::new(
-                    difference.clone(),
-                    Relation::GreaterEqual,
-                    Linear::constant(low),
-                ));
+            let arm_values = generations
+                .iter()
+                .map(|at| world.measure(container, *at, measure))
+                .collect();
+            let at_fork = entry.as_ref().map(|entry| {
+                let at = entry.generations.get(&container).copied().unwrap_or(0);
+                world.measure(container, at, measure)
+            });
+            places.push(E1Place {
+                joined: atom,
+                arms: arm_values,
+                entry: at_fork,
+            });
+        }
+    }
+    for (joined, arm_values) in extra {
+        if let Some(atom) = joined_atom(&*world, joined) {
+            places.push(E1Place {
+                joined: atom,
+                arms: arm_values.clone(),
+                entry: None,
+            });
+        }
+    }
+    let mark = entry.as_ref().map(|entry| entry.mark);
+    let exists = |atom: AtomId| mark.is_some_and(|mark| (atom as usize) < mark);
+    // Candidate forms, keyed by their terms, state forms first; a state
+    // form keeps the largest constant of the literals it came from.
+    let mut forms: E1Forms = BTreeMap::new();
+    let offer = e1_offer;
+    // State forms: each fork value of one atom with coefficient 1 or -1 is
+    // replaced by its place's joined value.
+    let mut substitution: BTreeMap<AtomId, Linear> = BTreeMap::new();
+    let mut blocked: BTreeSet<AtomId> = BTreeSet::new();
+    for place in &places {
+        let Some(at_fork) = &place.entry else {
+            continue;
+        };
+        match at_fork.terms.as_slice() {
+            [(atom, coefficient)] if coefficient.abs() == 1 => {
+                let rest = at_fork.minus(&Linear {
+                    terms: vec![(*atom, *coefficient)],
+                    constant: 0,
+                });
+                let solved = rest.and_then(|rest| {
+                    Linear::atom(place.joined)
+                        .minus(&rest)
+                        .and_then(|value| value.scaled(*coefficient))
+                });
+                match solved {
+                    Some(solved) if !substitution.contains_key(atom) && !blocked.contains(atom) => {
+                        substitution.insert(*atom, solved);
+                    }
+                    _ => {
+                        substitution.remove(atom);
+                        blocked.insert(*atom);
+                    }
+                }
             }
-            if let Some(Some(high)) = high {
-                added.push(Literal::new(
-                    difference,
-                    Relation::LessEqual,
-                    Linear::constant(high),
-                ));
+            terms => blocked.extend(terms.iter().map(|(atom, _)| *atom)),
+        }
+    }
+    if !substitution.is_empty() {
+        for literal in &out.conds {
+            if world.e1_bounds.contains(literal) && !world.e1_offered.contains(literal) {
+                continue;
+            }
+            for form in e1_forms(literal) {
+                if !e1_atoms(&form).any(|atom| substitution.contains_key(&atom))
+                    || e1_atoms(&form).any(|atom| blocked.contains(&atom))
+                {
+                    continue;
+                }
+                if let Some(replaced) = e1_substitute(&form, &substitution) {
+                    // `terms + constant <= 0` held at the fork, of the fork
+                    // values: the original bound on the terms.
+                    let original = replaced.constant.checked_neg();
+                    let mut stripped = replaced;
+                    stripped.constant = 0;
+                    offer(&mut forms, E1Kind::State, stripped, original);
+                }
             }
         }
     }
-    out.conds.extend(added);
+    for place in &places {
+        let joined = Linear::atom(place.joined);
+        if let Some(at_fork) = place.entry.as_ref().filter(|value| !value.is_constant()) {
+            for value in std::iter::once(at_fork).chain(place.arms.iter().filter(|value| {
+                *value != at_fork
+                    && e1_atoms(value).all(exists)
+                    && e1_atoms(value).any(|atom| e1_atoms(at_fork).any(|named| named == atom))
+            })) {
+                if let (Some(up), Some(down)) = (joined.minus(value), value.minus(&joined)) {
+                    for form in [up, down] {
+                        let mut stripped = form;
+                        stripped.constant = 0;
+                        offer(&mut forms, E1Kind::Transition, stripped, None);
+                    }
+                }
+            }
+        }
+        offer(&mut forms, E1Kind::Interval, joined.clone(), None);
+        if let Some(down) = joined.scaled(-1) {
+            offer(&mut forms, E1Kind::Interval, down, None);
+        }
+    }
+    if mark.is_some() {
+        for arm in arms {
+            for literal in arm.conds.get(fork_conds..).unwrap_or_default() {
+                for form in e1_forms(literal) {
+                    if e1_atoms(&form).all(exists) {
+                        let mut stripped = form;
+                        stripped.constant = 0;
+                        offer(&mut forms, E1Kind::ArmFact, stripped, None);
+                    }
+                }
+            }
+        }
+    }
+    let mut stats = super::e1::JoinAcc {
+        arms: arms.len(),
+        places: places.len(),
+        forms: forms.len(),
+        entry: entry.is_some(),
+        ..super::e1::JoinAcc::default()
+    };
+    let arm_substitutions: Vec<BTreeMap<AtomId, Linear>> = (0..arms.len())
+        .map(|arm| {
+            places
+                .iter()
+                .map(|place| (place.joined, place.arms[arm].clone()))
+                .collect()
+        })
+        .collect();
+    let mut added = Vec::new();
+    for (kind, form, original) in forms.into_values() {
+        let mut highest: Option<i128> = None;
+        let mut finite = true;
+        let mut live = 0;
+        for (arm, substitution) in arms.iter().zip(&arm_substitutions) {
+            let Some(at_arm) = e1_substitute(&form, substitution) else {
+                finite = false;
+                break;
+            };
+            match super::facts::interval(world, &arm.conds, &at_arm) {
+                Ok(super::solver::Projected::Contradictory) => {}
+                Ok(super::solver::Projected::Bounds(_, Some(high))) => {
+                    live += 1;
+                    highest = Some(highest.map_or(high, |old| old.max(high)));
+                }
+                _ => {
+                    finite = false;
+                    break;
+                }
+            }
+        }
+        let (true, Some(highest)) = (finite && live > 0, highest) else {
+            continue;
+        };
+        let literal = Literal::new(form, Relation::LessEqual, Linear::constant(highest));
+        let offered = kind == E1Kind::State && original.is_some_and(|original| highest <= original);
+        added.push((literal, offered));
+    }
+    for (literal, offered) in added {
+        stats.bounds += 1;
+        if offered {
+            stats.offered += 1;
+            world.e1_offered.insert(literal.clone());
+        }
+        world.e1_bounds.insert(literal.clone());
+        out.conds.push(literal);
+    }
+    stats.nanos = start.elapsed().as_nanos();
+    super::e1::join_done(stats);
 }

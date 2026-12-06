@@ -26,7 +26,7 @@ use super::super::range_facts::{
     CheckedRangeRoot, CheckedRangeShape, CheckedRangeTerm, RangeComparison,
 };
 use super::solver::{
-    AtomId, AtomKind, Capacity, Linear, Literal, Problem, Relation, Rule, Verdict,
+    AtomId, AtomKind, Capacity, E1Joins, Linear, Literal, Problem, Relation, Rule, Verdict,
 };
 use super::world::{
     AtomDef, ContainerId, FactId, Guarded, RangeBarrier, RangeFrame, Stored, VersionDef, VersionId,
@@ -901,6 +901,8 @@ pub(super) struct Query {
     /// Constants and compound expressions need one structural slot, shared
     /// across their sets, plus their normally collected definition inputs.
     pub(super) exclusion_expressions: BTreeSet<Linear>,
+    /// E1: the value each definition choice defines, by choice index.
+    pub(super) e1_defined: BTreeMap<usize, AtomId>,
 }
 
 impl Query {
@@ -1230,6 +1232,7 @@ pub(super) fn judge(
     }
     expand(world, &mut atoms, &mut expanded, &mut query)?;
     // Each typed atom's range.
+    let typed_from = query.units.len();
     for atom in &atoms {
         if let Some(ty) = world.atoms[*atom as usize].ty {
             let (low, high) = super::walk::integer_range(ty);
@@ -1246,8 +1249,16 @@ pub(super) fn judge(
             ));
         }
     }
-    let Some(e1_start) = e1_start else {
+    let chosen = super::e1::chosen();
+    if e1_start.is_none() && !chosen {
         return localize(world, &atoms, query).judge();
+    }
+    let joins = chosen.then(|| e1_joins(world, &atoms, &query, typed_from));
+    let mut problem = localize(world, &atoms, query);
+    let Some(e1_start) = e1_start else {
+        // The timing mode: the chosen rule alone, uncounted.
+        problem.e1 = joins.map(std::sync::Arc::new);
+        return problem.judge();
     };
     let form_nanos = e1_start.elapsed().as_nanos();
     let goal: BTreeSet<AtomId> = super::e1::goal_atoms()
@@ -1257,10 +1268,16 @@ pub(super) fn judge(
         .collect();
     let atom_count = atoms.len();
     let instances: usize = counts.values().sum();
-    let problem = localize(world, &atoms, query);
+    // The reference judges the same problem today's way: every live join,
+    // every item split.
+    let reference = joins.is_some().then(|| problem.clone());
+    problem.e1 = joins.map(std::sync::Arc::new);
     let judge_start = std::time::Instant::now();
-    let (verdict, measure) = problem.e1_judge(&goal, true)?;
-    let judge_nanos = judge_start.elapsed().as_nanos().saturating_sub(measure.full_nanos);
+    let (verdict, measure) = problem.e1_judge(&goal, reference.as_ref())?;
+    let judge_nanos = judge_start
+        .elapsed()
+        .as_nanos()
+        .saturating_sub(measure.reference_nanos);
     super::e1::judged(
         atom_count,
         instances,
@@ -1272,23 +1289,105 @@ pub(super) fn judge(
     Ok(verdict)
 }
 
-/// E1: the value interval the theory step gives `target` over `units` and
-/// each typed atom's range, with no split.
-pub(super) fn interval(
-    world: &World,
-    units: &[Literal],
-    target: &Linear,
-) -> Result<super::solver::Projected, Capacity> {
+/// E1 chosen rule: which of the query's choices are a join's, each
+/// alternative beginning with `selector == arm`; the values that make each
+/// near: the defined value of a definition, the values a join's arms name
+/// past their selector, or else every value the choice names; and the
+/// literals that reach no value, join bounds and type ranges. In local
+/// atom numbering, as [`localize`] numbers them.
+fn e1_joins(world: &World, atoms: &BTreeSet<AtomId>, query: &Query, typed_from: usize) -> E1Joins {
+    let local: BTreeMap<AtomId, AtomId> = atoms
+        .iter()
+        .enumerate()
+        .map(|(index, atom)| (*atom, index as AtomId))
+        .collect();
+    let selector_of = |literal: &Literal| -> Option<AtomId> {
+        if literal.relation != Relation::Equal || !literal.right.is_constant() {
+            return None;
+        }
+        match literal.left.terms.as_slice() {
+            [(atom, 1)] if literal.left.constant == 0 => {
+                matches!(world.atoms[*atom as usize].def, AtomDef::Selector { .. }).then_some(*atom)
+            }
+            _ => None,
+        }
+    };
+    let mut joins = E1Joins::default();
+    for (index, choice) in query.choices.iter().enumerate() {
+        let first = choice
+            .iter()
+            .map(|alternative| alternative.first().and_then(selector_of))
+            .collect::<Option<Vec<_>>>();
+        let is_join = first.as_ref().is_some_and(|selectors| !selectors.is_empty());
+        let mut keys: BTreeSet<AtomId> = BTreeSet::new();
+        if let Some(defined) = query.e1_defined.get(&index) {
+            keys.insert(*defined);
+        } else if is_join
+            && let Some(join) = first
+                .as_ref()
+                .and_then(|selectors| selectors.first())
+                .and_then(|selector| world.e1_selector_join(*selector))
+            && world.joins.get(join as usize) == Some(choice)
+        {
+            for alternative in choice {
+                for literal in alternative.iter().skip(1) {
+                    collect_literal(literal, &mut keys);
+                }
+            }
+        } else {
+            for literal in choice.iter().flatten() {
+                collect_literal(literal, &mut keys);
+            }
+        }
+        joins.join.push(is_join);
+        joins.keys.push(keys.iter().filter_map(|atom| local.get(atom).copied()).collect());
+    }
+    let map_linear = |linear: &Linear| -> Linear {
+        let mut terms: Vec<(AtomId, i128)> = linear
+            .terms
+            .iter()
+            .map(|(atom, coefficient)| (local[atom], *coefficient))
+            .collect();
+        terms.sort_unstable();
+        Linear {
+            terms,
+            constant: linear.constant,
+        }
+    };
+    for (position, literal) in query.units.iter().enumerate() {
+        if position >= typed_from || world.e1_bounds.contains(literal) {
+            let mut mapped = literal.clone();
+            mapped.left = map_linear(&literal.left);
+            mapped.right = map_linear(&literal.right);
+            joins.nonseed.insert(mapped);
+        }
+    }
+    joins
+}
+
+/// E1: whether the theory step alone refutes `units`, with each typed
+/// atom's range and no definition opened, no choice probed and nothing
+/// split: the bounds alone.
+pub(super) fn units_refuted(world: &World, units: &[Literal]) -> Result<bool, Capacity> {
     let mut atoms: BTreeSet<AtomId> = BTreeSet::new();
     for literal in units {
         collect_literal(literal, &mut atoms);
     }
-    collect_linear(target, &mut atoms);
-    // A read's index tuple and a segment length's row name atoms of their
-    // own, which localization maps too; no definition is added.
+    close_over_indices(world, &mut atoms);
+    let mut query = Query {
+        units: units.to_vec(),
+        ..Query::default()
+    };
+    push_ranges(world, &atoms, &mut query);
+    localize(world, &atoms, query).e1_units_refuted()
+}
+
+/// A read's index tuple and a segment length's row name atoms of their own,
+/// which localization maps too; no definition is added.
+fn close_over_indices(world: &World, atoms: &mut BTreeSet<AtomId>) {
     loop {
         let mut more = BTreeSet::new();
-        for atom in &atoms {
+        for atom in atoms.iter() {
             match &world.atoms[*atom as usize].def {
                 AtomDef::Read { indices, .. } => {
                     for index in indices {
@@ -1305,11 +1404,10 @@ pub(super) fn interval(
             break;
         }
     }
-    let mut query = Query {
-        units: units.to_vec(),
-        ..Query::default()
-    };
-    for atom in &atoms {
+}
+
+fn push_ranges(world: &World, atoms: &BTreeSet<AtomId>, query: &mut Query) {
+    for atom in atoms {
         if let Some(ty) = world.atoms[*atom as usize].ty {
             let (low, high) = super::walk::integer_range(ty);
             let value = Linear::atom(*atom);
@@ -1325,6 +1423,60 @@ pub(super) fn interval(
             ));
         }
     }
+}
+
+/// E1: the units connected to `target`'s values through shared values, the
+/// only ones a projection onto `target` can use; a contradiction among the
+/// others leaves the projection's bound as it is.
+pub(super) fn connected(units: &[Literal], target: &Linear) -> Vec<Literal> {
+    let mut reached: BTreeSet<AtomId> = target.terms.iter().map(|(atom, _)| *atom).collect();
+    let mut taken = vec![false; units.len()];
+    loop {
+        let mut grew = false;
+        for (position, literal) in units.iter().enumerate() {
+            if taken[position] {
+                continue;
+            }
+            let mut atoms = BTreeSet::new();
+            collect_literal(literal, &mut atoms);
+            if atoms.is_empty() || atoms.iter().any(|atom| reached.contains(atom)) {
+                taken[position] = true;
+                reached.extend(atoms);
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    units
+        .iter()
+        .zip(taken)
+        .filter(|(_, taken)| *taken)
+        .map(|(literal, _)| literal.clone())
+        .collect()
+}
+
+/// E1: the value interval the theory step gives `target` over `units` and
+/// each typed atom's range, with no split.
+pub(super) fn interval(
+    world: &World,
+    units: &[Literal],
+    target: &Linear,
+) -> Result<super::solver::Projected, Capacity> {
+    let units = connected(units, target);
+    let mut atoms: BTreeSet<AtomId> = BTreeSet::new();
+    for literal in &units {
+        collect_literal(literal, &mut atoms);
+    }
+    collect_linear(target, &mut atoms);
+    close_over_indices(world, &mut atoms);
+    let mut query = Query {
+        units,
+        ..Query::default()
+    };
+    push_ranges(world, &atoms, &mut query);
+    super::e1::projection_size(query.units.len(), atoms.len());
     let mut terms: Vec<(AtomId, i128)> = target
         .terms
         .iter()
@@ -1740,6 +1892,7 @@ fn expand(
                 collect_literal(literal, atoms);
                 query.record_exclusion(literal);
             }
+            query.e1_defined.insert(query.choices.len(), atom);
             query.choices.push(alternatives);
         }
     }

@@ -369,6 +369,9 @@ pub(crate) struct Problem {
     /// Each choice: at least one alternative, a conjunction, holds.
     pub(crate) choices: Vec<Vec<Vec<Literal>>>,
     pub(crate) rules: Vec<Rule>,
+    /// E1 instrument: the chosen rule's join choices and their nearness;
+    /// `None` is today's judgment.
+    pub(crate) e1: Option<std::sync::Arc<E1Joins>>,
 }
 
 /// The judgment's answer for one problem.
@@ -420,70 +423,13 @@ impl Problem {
             return Ok(Outcome::Open);
         }
         // Saturation: decide what the units force, fire what they entail.
-        loop {
-            if let Some(core) = self.contradiction(&units)? {
-                return Ok(Outcome::Refuted(core));
-            }
-            let mut changed = false;
-            for (index, choice) in self.choices.iter().enumerate() {
-                if decided[index] {
-                    continue;
-                }
-                let mut open = Vec::new();
-                // Why the alternatives found contradictory are excluded.
-                let mut excluded = Tags::default();
-                for alternative in choice {
-                    let mut with = units.clone();
-                    with.extend(Unit::resting_on(alternative, &Tags::single(depth)));
-                    match self.contradiction(&with)? {
-                        Some(core) => excluded.union(&core.without(depth)),
-                        None => open.push(alternative),
-                    }
-                }
-                match open.as_slice() {
-                    [] => return Ok(Outcome::Refuted(excluded)),
-                    [only] => {
-                        units.extend(Unit::resting_on(only, &excluded));
-                        decided[index] = true;
-                        changed = true;
-                    }
-                    _ => {}
-                }
-            }
-            let mut index = 0;
-            while index < self.rules.len() {
-                if fired[index] {
-                    index += 1;
-                    continue;
-                }
-                let guards = &self.rules[index].guards;
-                let mut end = index + 1;
-                while end < self.rules.len() && self.rules[end].guards == *guards {
-                    end += 1;
-                }
-                // Adjacent rules with identical guards are one implication
-                // with all of their conclusions. Ask once against unchanged
-                // units and split tags, then apply every conclusion before
-                // the next distinct guard list: earlier conclusions can
-                // simplify that next probe's arithmetic as well as prove it.
-                if let Some(because) = self.entailment(&units, guards, depth, run)? {
-                    let batch = self.rules[index..end].iter().zip(&mut fired[index..end]);
-                    for (rule, fired) in batch {
-                        if !*fired {
-                            units.extend(Unit::resting_on(&rule.conclusions, &because));
-                            *fired = true;
-                            changed = true;
-                        }
-                    }
-                }
-                index = end;
-            }
-            if !changed {
-                break;
-            }
+        if let Some(core) = self.saturate(&mut units, &mut decided, &mut fired, depth, run)? {
+            return Ok(Outcome::Refuted(core));
         }
-        // Split on the first undecided choice.
-        if let Some(index) = decided.iter().position(|done| !done) {
+        // Split on the first undecided choice the configuration splits.
+        let first = (0..decided.len()).find(|&index| !decided[index] && !self.e1_frozen(index));
+        if let Some(index) = first {
+            run.e1_split(0);
             decided[index] = true;
             let branches: Vec<Vec<Unit>> = self.choices[index]
                 .iter()
@@ -505,6 +451,7 @@ impl Problem {
                 return self.search(units, decided, fired, depth, run);
             }
             ReadPair::Split { equal, apart } => {
+                run.e1_split(1);
                 let mut branches = Vec::with_capacity(apart.len() + 1);
                 let mut with = units.clone();
                 with.extend(Unit::resting_on(&equal, &Tags::single(depth)));
@@ -544,6 +491,7 @@ impl Problem {
                         })
                         .collect()
                 };
+                run.e1_split(2);
                 let branches = cases
                     .into_iter()
                     .map(|case| {
@@ -570,6 +518,7 @@ impl Problem {
             }
             let mut tags = unit.tags.clone();
             tags.insert(depth);
+            run.e1_split(3);
             let branches = [Relation::Less, Relation::Greater]
                 .into_iter()
                 .map(|relation| {
@@ -588,6 +537,96 @@ impl Problem {
             return self.split(branches, &decided, &fired, depth, run);
         }
         Ok(Outcome::Open)
+    }
+
+    /// Saturation at one node: decide what the units force, fire what they
+    /// entail; the splits a refutation rests on, or `None`.
+    fn saturate(
+        &self,
+        units: &mut Vec<Unit>,
+        decided: &mut [bool],
+        fired: &mut [bool],
+        depth: usize,
+        run: &Run,
+    ) -> Result<Option<Tags>, Capacity> {
+        let mut reached = self.e1_reached(units);
+        loop {
+            if let Some(core) = self.contradiction(units)? {
+                return Ok(Some(core));
+            }
+            let mut changed = false;
+            for (index, choice) in self.choices.iter().enumerate() {
+                if decided[index] {
+                    continue;
+                }
+                // E1 chosen rule: a join's choice takes part only while near.
+                if let Some(reached) = &reached
+                    && !self.e1_near(index, reached)
+                {
+                    continue;
+                }
+                let mut open = Vec::new();
+                // Why the alternatives found contradictory are excluded.
+                let mut excluded = Tags::default();
+                for alternative in choice {
+                    run.e1_probe(depth);
+                    let mut with = units.clone();
+                    with.extend(Unit::resting_on(alternative, &Tags::single(depth)));
+                    match self.contradiction(&with)? {
+                        Some(core) => excluded.union(&core.without(depth)),
+                        None => open.push(alternative),
+                    }
+                }
+                match open.as_slice() {
+                    [] => return Ok(Some(excluded)),
+                    [only] => {
+                        units.extend(Unit::resting_on(only, &excluded));
+                        decided[index] = true;
+                        changed = true;
+                        run.e1_decided();
+                        if let Some(reached) = &mut reached {
+                            for literal in *only {
+                                reached.extend(literal.left.terms.iter().map(|(atom, _)| *atom));
+                                reached.extend(literal.right.terms.iter().map(|(atom, _)| *atom));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut index = 0;
+            while index < self.rules.len() {
+                if fired[index] {
+                    index += 1;
+                    continue;
+                }
+                let guards = &self.rules[index].guards;
+                let mut end = index + 1;
+                while end < self.rules.len() && self.rules[end].guards == *guards {
+                    end += 1;
+                }
+                // Adjacent rules with identical guards are one implication
+                // with all of their conclusions. Ask once against unchanged
+                // units and split tags, then apply every conclusion before
+                // the next distinct guard list: earlier conclusions can
+                // simplify that next probe's arithmetic as well as prove it.
+                if let Some(because) = self.entailment(units, guards, depth, run)? {
+                    let batch = self.rules[index..end].iter().zip(&mut fired[index..end]);
+                    for (rule, fired) in batch {
+                        if !*fired {
+                            units.extend(Unit::resting_on(&rule.conclusions, &because));
+                            *fired = true;
+                            changed = true;
+                        }
+                    }
+                }
+                index = end;
+            }
+            if !changed {
+                break;
+            }
+        }
+        Ok(None)
     }
 
     /// Tries each branch of the split at `depth` in order. A branch refuted
@@ -846,6 +885,7 @@ impl Problem {
     /// The splits a contradiction among the units rests on, or `None` when
     /// the units are consistent in the theory.
     fn contradiction(&self, units: &[Unit]) -> Result<Option<Tags>, Capacity> {
+        e1::theory_call(units);
         let solved = self.solve(units)?;
         if let Some(why) = solved.contradiction {
             return Ok(Some(why));
@@ -1003,6 +1043,12 @@ struct Run {
     /// discarded.
     limit: usize,
     exhausted: Cell<bool>,
+    /// E1 instrument: probes at the root and below it, choices decided by
+    /// probes, and splits by kind (choice, read pair, exclusion, disequality).
+    probes_root: Cell<usize>,
+    probes_below: Cell<usize>,
+    decided: Cell<usize>,
+    splits: [Cell<usize>; 4],
 }
 
 impl Run {
@@ -1014,6 +1060,10 @@ impl Run {
             max_depth: Cell::new(0),
             limit: usize::MAX,
             exhausted: Cell::new(false),
+            probes_root: Cell::new(0),
+            probes_below: Cell::new(0),
+            decided: Cell::new(0),
+            splits: Default::default(),
         }
     }
 }
@@ -1319,7 +1369,7 @@ fn combine_bounds(
 
 #[path = "solver_e1.rs"]
 mod e1;
-pub(crate) use e1::{E1Measure, Projected, project};
+pub(crate) use e1::{E1Joins, E1Measure, Projected, project};
 
 #[cfg(test)]
 mod tests {

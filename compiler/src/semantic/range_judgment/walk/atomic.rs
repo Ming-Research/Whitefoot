@@ -139,6 +139,7 @@ impl Walker<'_> {
                 afters.push(after);
             }
         });
+        self.world.e1_entry = self.e1_fork(&state);
         join(&mut self.world, state.conds.len(), afters)
     }
 }

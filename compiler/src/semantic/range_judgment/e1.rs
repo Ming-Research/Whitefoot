@@ -3,14 +3,15 @@
 //! unmerged experiment branch.
 //!
 //! `WHITEFOOT_E1=<tsv>` (or [`open`]) makes the range walk run on every
-//! function in shadow, once per configuration, posing every obligation; the
-//! shadow's answers and counts go only to the file. `WHITEFOOT_E1_TIMING=1`
-//! runs one shadow walk per function, in the configuration
-//! `WHITEFOOT_E1_JOIN` names (`selector` or `weakest`), with no counters, and
-//! prints the phase totals at exit through [`timing_totals`]. With the file
-//! open and [`set_off`] on, no shadow walk runs and the extra interval
-//! capture stays off: the rows then carry today's ordinary answers alone, for
-//! comparison with the rows of a run with the shadow on.
+//! function in shadow, once per configuration (baseline and chosen), posing
+//! every obligation; in the chosen walk each problem is also judged the
+//! reference way. The shadow's answers and counts go only to the file.
+//! `WHITEFOOT_E1_TIMING=1` runs one chosen shadow walk per function, with no
+//! counters and no reference, and prints the phase totals at exit through
+//! [`timing_totals`]. With the file open and [`set_off`] on, no shadow walk
+//! runs and the extra interval capture stays off: the rows then carry
+//! today's ordinary answers alone, for comparison with the rows of a run
+//! with the shadow on.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,11 +27,10 @@ use super::solver::{AtomId, E1Measure, Literal};
 pub(crate) enum Config {
     /// Today's walk: operand intervals as ordinary S7 recorded them.
     Baseline,
-    /// Operand intervals by the derivation's projection, and each
-    /// nonlinear row's result range on its result.
-    Remedy,
-    /// `Remedy` and, at each join, the weakest common bound.
-    RemedyJoin,
+    /// The owner's rule: operand intervals by the derivation's projection
+    /// and each nonlinear row's result range on its result; join bounds;
+    /// joins probed while near and never split.
+    Chosen,
     /// No shadow walk: the ordinary answers alone.
     Off,
 }
@@ -39,8 +39,7 @@ impl Config {
     const fn name(self) -> &'static str {
         match self {
             Self::Baseline => "baseline",
-            Self::Remedy => "remedy",
-            Self::RemedyJoin => "remedy+join",
+            Self::Chosen => "chosen",
             Self::Off => "off",
         }
     }
@@ -124,12 +123,9 @@ pub(crate) fn configs() -> Vec<Config> {
     if data() && OFF.load(Ordering::Relaxed) {
         vec![Config::Off]
     } else if data() {
-        vec![Config::Baseline, Config::Remedy, Config::RemedyJoin]
+        vec![Config::Baseline, Config::Chosen]
     } else if timing() {
-        match std::env::var("WHITEFOOT_E1_JOIN").as_deref() {
-            Ok("weakest") => vec![Config::RemedyJoin],
-            _ => vec![Config::Remedy],
-        }
+        vec![Config::Chosen]
     } else {
         Vec::new()
     }
@@ -142,12 +138,12 @@ pub(crate) fn config() -> Option<Config> {
 
 /// Whether derivation intervals and result ranges are used.
 pub(crate) fn remedy() -> bool {
-    matches!(config(), Some(Config::Remedy | Config::RemedyJoin))
+    config() == Some(Config::Chosen)
 }
 
-/// Whether the weakest common bound is added at joins.
-pub(crate) fn weakest_join() -> bool {
-    config() == Some(Config::RemedyJoin)
+/// Whether the owner's join rule is in force on this thread.
+pub(crate) fn chosen() -> bool {
+    config() == Some(Config::Chosen)
 }
 
 /// Whether the next judgment on this thread is counted.
@@ -171,21 +167,28 @@ pub(crate) enum Key {
 pub(crate) struct Acc {
     pub(crate) queries: u64,
     pub(crate) refuted: u64,
+    pub(crate) ref_refuted: u64,
+    pub(crate) ref_queries: u64,
     pub(crate) atoms: usize,
     pub(crate) instances: usize,
     pub(crate) form_nanos: u128,
     pub(crate) judge_nanos: u128,
     pub(crate) n1: usize,
-    pub(crate) n2: usize,
     pub(crate) n3: usize,
     pub(crate) max_cases: usize,
     pub(crate) product: u128,
     pub(crate) root_refuted: u64,
-    pub(crate) backjump_nodes: usize,
+    pub(crate) nodes: usize,
     pub(crate) max_depth: usize,
-    pub(crate) full_nodes: usize,
-    pub(crate) full_capped: bool,
-    pub(crate) full_nanos: u128,
+    pub(crate) probes_root: usize,
+    pub(crate) probes_below: usize,
+    pub(crate) decided: usize,
+    pub(crate) splits: [usize; 4],
+    pub(crate) theory: (u64, u64, u64),
+    pub(crate) open_joins: usize,
+    pub(crate) near_joins: usize,
+    pub(crate) ref_nodes: usize,
+    pub(crate) ref_nanos: u128,
     pub(crate) notes: BTreeSet<&'static str>,
 }
 
@@ -194,24 +197,39 @@ impl Acc {
     pub(crate) fn merged(&self, other: &Self) -> Self {
         let mut notes = self.notes.clone();
         notes.extend(other.notes.iter().copied());
+        let mut splits = self.splits;
+        for (sum, more) in splits.iter_mut().zip(other.splits) {
+            *sum += more;
+        }
         Self {
             queries: self.queries + other.queries,
             refuted: self.refuted + other.refuted,
+            ref_refuted: self.ref_refuted + other.ref_refuted,
+            ref_queries: self.ref_queries + other.ref_queries,
             atoms: self.atoms.max(other.atoms),
             instances: self.instances.max(other.instances),
             form_nanos: self.form_nanos + other.form_nanos,
             judge_nanos: self.judge_nanos + other.judge_nanos,
             n1: self.n1.max(other.n1),
-            n2: self.n2.max(other.n2),
             n3: self.n3.max(other.n3),
             max_cases: self.max_cases.max(other.max_cases),
             product: self.product.max(other.product),
             root_refuted: self.root_refuted + other.root_refuted,
-            backjump_nodes: self.backjump_nodes + other.backjump_nodes,
+            nodes: self.nodes + other.nodes,
             max_depth: self.max_depth.max(other.max_depth),
-            full_nodes: self.full_nodes + other.full_nodes,
-            full_capped: self.full_capped || other.full_capped,
-            full_nanos: self.full_nanos + other.full_nanos,
+            probes_root: self.probes_root + other.probes_root,
+            probes_below: self.probes_below + other.probes_below,
+            decided: self.decided + other.decided,
+            splits,
+            theory: (
+                self.theory.0 + other.theory.0,
+                self.theory.1 + other.theory.1,
+                self.theory.2 + other.theory.2,
+            ),
+            open_joins: self.open_joins.max(other.open_joins),
+            near_joins: self.near_joins.max(other.near_joins),
+            ref_nodes: self.ref_nodes + other.ref_nodes,
+            ref_nanos: self.ref_nanos + other.ref_nanos,
             notes,
         }
     }
@@ -253,7 +271,6 @@ pub(crate) fn goal_atoms() -> BTreeSet<AtomId> {
 }
 
 /// Records one counted judgment of the current obligation.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn judged(
     atoms: usize,
     instances: usize,
@@ -271,21 +288,140 @@ pub(crate) fn judged(
         let entry = acc.entry(key).or_default();
         entry.queries += 1;
         entry.refuted += u64::from(refuted);
+        if let Some(reference) = measure.reference {
+            entry.ref_queries += 1;
+            entry.ref_refuted += u64::from(reference);
+        }
         entry.atoms = entry.atoms.max(atoms);
         entry.instances = entry.instances.max(instances);
         entry.form_nanos += form_nanos;
         entry.judge_nanos += judge_nanos;
         entry.n1 = entry.n1.max(measure.n1);
-        entry.n2 = entry.n2.max(measure.n2);
         entry.n3 = entry.n3.max(measure.n3);
         entry.max_cases = entry.max_cases.max(measure.max_cases);
         entry.product = entry.product.max(measure.product);
         entry.root_refuted += u64::from(measure.refuted_at_root);
-        entry.backjump_nodes += measure.backjump_nodes;
+        entry.nodes += measure.nodes;
         entry.max_depth = entry.max_depth.max(measure.max_depth);
-        entry.full_nodes += measure.full_nodes.unwrap_or_default();
-        entry.full_capped |= measure.full_capped;
-        entry.full_nanos += measure.full_nanos;
+        entry.probes_root += measure.probes_root;
+        entry.probes_below += measure.probes_below;
+        entry.decided += measure.decided;
+        for (sum, more) in entry.splits.iter_mut().zip(measure.splits) {
+            *sum += more;
+        }
+        entry.theory.0 += measure.theory.0;
+        entry.theory.1 += measure.theory.1;
+        entry.theory.2 += measure.theory.2;
+        entry.open_joins = entry.open_joins.max(measure.open_joins);
+        entry.near_joins = entry.near_joins.max(measure.near_joins);
+        entry.ref_nodes += measure.reference_nodes;
+        entry.ref_nanos += measure.reference_nanos;
+    });
+}
+
+/// One join of the chosen walk.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct JoinAcc {
+    pub(crate) arms: usize,
+    pub(crate) places: usize,
+    pub(crate) forms: usize,
+    pub(crate) projections: usize,
+    pub(crate) bounds: usize,
+    pub(crate) offered: usize,
+    pub(crate) max_literals: usize,
+    pub(crate) max_atoms: usize,
+    pub(crate) over_ceiling: usize,
+    pub(crate) nanos: u128,
+    pub(crate) entry: bool,
+}
+
+thread_local! {
+    static JOINS: RefCell<Vec<JoinAcc>> = const { RefCell::new(Vec::new()) };
+    static PROJECTION: Cell<(usize, usize, usize, usize)> = const { Cell::new((0, 0, 0, 0)) };
+}
+
+/// Counts one projection's size: its literals and atoms.
+pub(crate) fn projection_size(literals: usize, atoms: usize) {
+    PROJECTION.with(|cell| {
+        let (count, most_literals, most_atoms, over) = cell.get();
+        cell.set((
+            count + 1,
+            most_literals.max(literals),
+            most_atoms.max(atoms),
+            over + usize::from(atoms > 4096),
+        ));
+    });
+}
+
+/// Starts counting one join's projections.
+pub(crate) fn join_start() {
+    PROJECTION.with(|cell| cell.set((0, 0, 0, 0)));
+}
+
+/// Records one join of the chosen walk, with the projections counted since
+/// [`join_start`].
+pub(crate) fn join_done(mut join: JoinAcc) {
+    if !data() {
+        return;
+    }
+    let (count, most_literals, most_atoms, over) = PROJECTION.with(Cell::get);
+    join.projections = count;
+    join.max_literals = most_literals;
+    join.max_atoms = most_atoms;
+    join.over_ceiling = over;
+    JOINS.with(|joins| joins.borrow_mut().push(join));
+}
+
+/// The joins the current shadow walk recorded.
+pub(crate) fn take_joins() -> Vec<JoinAcc> {
+    JOINS.with(|joins| std::mem::take(&mut *joins.borrow_mut()))
+}
+
+/// Runs `judge` as today's judgment, outside the chosen rule.
+pub(crate) fn as_today<T>(judge: impl FnOnce() -> T) -> T {
+    let saved = CONFIG.with(Cell::get);
+    CONFIG.with(|cell| cell.set(Some(Config::Baseline)));
+    let value = judge();
+    CONFIG.with(|cell| cell.set(saved));
+    value
+}
+
+/// Records one [OP-5] question of the chosen walk: asked with the bounds
+/// alone, and the reference's full judgment of it.
+pub(crate) fn condition_judged(
+    key: &Key,
+    bounds: Result<bool, super::solver::Capacity>,
+    reference: Option<(Result<super::solver::Verdict, super::solver::Capacity>, u128)>,
+    nanos: u128,
+) {
+    if !data() {
+        return;
+    }
+    ACC.with(|acc| {
+        let mut acc = acc.borrow_mut();
+        let entry = acc.entry(key.clone()).or_default();
+        entry.judge_nanos += nanos;
+        match bounds {
+            Ok(refuted) => {
+                entry.queries += 1;
+                entry.refuted += u64::from(refuted);
+            }
+            Err(_) => {
+                entry.notes.insert("bounds-capacity");
+            }
+        }
+        if let Some((verdict, nanos)) = reference {
+            entry.ref_nanos += nanos;
+            match verdict {
+                Ok(verdict) => {
+                    entry.ref_queries += 1;
+                    entry.ref_refuted += u64::from(verdict == super::solver::Verdict::Refuted);
+                }
+                Err(_) => {
+                    entry.notes.insert("reference-capacity");
+                }
+            }
+        }
     });
 }
 
@@ -303,6 +439,7 @@ pub(crate) fn note(key: Key, reason: &'static str) {
 pub(crate) fn shadow<T>(config: Config, walk: impl FnOnce() -> T) -> (T, BTreeMap<Key, Acc>, u128) {
     CONFIG.with(|cell| cell.set(Some(config)));
     ACC.with(|acc| acc.borrow_mut().clear());
+    JOINS.with(|joins| joins.borrow_mut().clear());
     let start = Instant::now();
     let value = walk();
     let nanos = start.elapsed().as_nanos();
@@ -374,12 +511,14 @@ pub(crate) struct Row<'a> {
     pub(crate) ordinary: &'static str,
     pub(crate) route: String,
     pub(crate) shadow: String,
+    /// The reference's verdict on the same problems, in the chosen walk.
+    pub(crate) reference: String,
     pub(crate) acc: Option<&'a Acc>,
     pub(crate) walk_nanos: u128,
 }
 
 /// The header of the counter file's rows.
-pub const HEADER: &str = "label\tconfig\tscope\tprelude\tfunction\trecord\trule\tkind\tsite\tordinary\troute\tshadow\tqueries\trefuted\troot_refuted\tatoms\tinstances\tn1\tn2\tn3\tmax_cases\tproduct\tbackjump_nodes\tmax_depth\tfull_nodes\tfull_capped\tform_ns\tjudge_ns\tfull_ns\tnotes\twalk_ns\tbatch";
+pub const HEADER: &str = "label\tconfig\tscope\tprelude\tfunction\trecord\trule\tkind\tsite\tordinary\troute\tshadow\treference\tqueries\trefuted\troot_refuted\tatoms\tinstances\tn1\tn3\tmax_cases\tproduct\tnodes\tmax_depth\tprobes_root\tprobes_below\tdecided\tsplit_choice\tsplit_read\tsplit_excl\tsplit_diseq\ttheory_calls\ttheory_lits\ttheory_terms\topen_joins\tnear_joins\tref_nodes\tform_ns\tjudge_ns\tref_ns\tnotes\twalk_ns\tbatch";
 
 pub(crate) fn write(rows: &[Row<'_>]) {
     if rows.is_empty() || !data() {
@@ -394,39 +533,53 @@ pub(crate) fn write(rows: &[Row<'_>]) {
         let default = Acc::default();
         let acc = row.acc.unwrap_or(&default);
         let notes = acc.notes.iter().copied().collect::<Vec<_>>().join(",");
-        text.push_str(&format!(
-            "{label}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{batch}\n",
-            row.config.name(),
-            row.scope,
-            u8::from(row.prelude),
+        let columns: Vec<String> = vec![
+            label.clone(),
+            row.config.name().to_owned(),
+            row.scope.to_owned(),
+            u8::from(row.prelude).to_string(),
             clean(row.function),
-            row.record,
+            row.record.clone(),
             clean(&row.rule),
             clean(&row.kind),
             clean(&row.site),
-            row.ordinary,
-            row.route,
-            row.shadow,
-            acc.queries,
-            acc.refuted,
-            acc.root_refuted,
-            acc.atoms,
-            acc.instances,
-            acc.n1,
-            acc.n2,
-            acc.n3,
-            acc.max_cases,
-            acc.product,
-            acc.backjump_nodes,
-            acc.max_depth,
-            acc.full_nodes,
-            u8::from(acc.full_capped),
-            acc.form_nanos,
-            acc.judge_nanos,
-            acc.full_nanos,
+            row.ordinary.to_owned(),
+            row.route.clone(),
+            row.shadow.clone(),
+            row.reference.clone(),
+            acc.queries.to_string(),
+            acc.refuted.to_string(),
+            acc.root_refuted.to_string(),
+            acc.atoms.to_string(),
+            acc.instances.to_string(),
+            acc.n1.to_string(),
+            acc.n3.to_string(),
+            acc.max_cases.to_string(),
+            acc.product.to_string(),
+            acc.nodes.to_string(),
+            acc.max_depth.to_string(),
+            acc.probes_root.to_string(),
+            acc.probes_below.to_string(),
+            acc.decided.to_string(),
+            acc.splits[0].to_string(),
+            acc.splits[1].to_string(),
+            acc.splits[2].to_string(),
+            acc.splits[3].to_string(),
+            acc.theory.0.to_string(),
+            acc.theory.1.to_string(),
+            acc.theory.2.to_string(),
+            acc.open_joins.to_string(),
+            acc.near_joins.to_string(),
+            acc.ref_nodes.to_string(),
+            acc.form_nanos.to_string(),
+            acc.judge_nanos.to_string(),
+            acc.ref_nanos.to_string(),
             notes,
-            row.walk_nanos,
-        ));
+            row.walk_nanos.to_string(),
+            batch.to_string(),
+        ];
+        text.push_str(&columns.join("\t"));
+        text.push('\n');
     }
     let mut slot = output().lock().expect("E1 output lock");
     if let Some(file) = slot.as_mut() {

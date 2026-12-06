@@ -670,12 +670,40 @@ impl<'program> Walker<'program> {
             }
             let (mut units, choices) = state.premises(&self.world);
             units.extend(assumed.iter().cloned());
+            let key = super::e1::Key::Condition(index, truth);
+            if super::e1::chosen() {
+                // The owner's rule asks with the bounds alone; the reference
+                // judges the full problem today's way, uncounted.
+                let start = std::time::Instant::now();
+                let bounds = facts::units_refuted(&self.world, &units);
+                let nanos = start.elapsed().as_nanos();
+                let reference = super::e1::data().then(|| {
+                    let start = std::time::Instant::now();
+                    let query = Query {
+                        units: units.clone(),
+                        choices: choices.clone(),
+                        ..Query::default()
+                    };
+                    let verdict = super::e1::as_today(|| {
+                        facts::judge(
+                            &mut self.world,
+                            &self.facts,
+                            &state.facts,
+                            &state.guarded,
+                            &[],
+                            query,
+                        )
+                    });
+                    (verdict, start.elapsed().as_nanos())
+                });
+                super::e1::condition_judged(&key, bounds, reference, nanos);
+                continue;
+            }
             let query = Query {
                 units,
                 choices,
                 ..Query::default()
             };
-            let key = super::e1::Key::Condition(index, truth);
             let current = super::e1::current(key.clone(), &assumed);
             let verdict = facts::judge(
                 &mut self.world,
@@ -693,6 +721,50 @@ impl<'program> Walker<'program> {
                 Ok(_) => {}
             }
         }
+    }
+
+    /// E1 chosen rule: what the join about to form needs of its fork.
+    pub(super) fn e1_fork(&self, state: &State) -> Option<super::world::E1Entry> {
+        super::e1::chosen().then(|| super::world::E1Entry {
+            mark: self.world.atoms.len(),
+            values: state.values.clone(),
+            generations: state.generations.clone(),
+        })
+    }
+
+    /// E1 chosen rule: the interval of a value `match`'s result.
+    fn e1_result_bounds(
+        &mut self,
+        join: super::world::JoinId,
+        fork: usize,
+        states: &[State],
+        value: &Value,
+        values: &[Value],
+        joined: &mut State,
+    ) {
+        if !super::e1::chosen() {
+            return;
+        }
+        let scalar = |value: &Value| match value {
+            Value::Int(value) => Some(value.clone()),
+            Value::Bool(_, tag) => Some(tag.clone()),
+            _ => None,
+        };
+        let (Some(result), Some(arms)) = (
+            scalar(value),
+            values.iter().map(scalar).collect::<Option<Vec<_>>>(),
+        ) else {
+            return;
+        };
+        super::world::e1_join_bounds(
+            &mut self.world,
+            fork,
+            None,
+            join,
+            states,
+            joined,
+            &[(result, arms)],
+        );
     }
 
     fn require(
@@ -941,7 +1013,9 @@ impl<'program> Walker<'program> {
             } => {
                 let fork = state.conds.len();
                 self.e1_condition = condition.clone();
+                let e1_entry = self.e1_fork(&state);
                 let arms_out = self.arms(&mut state, scrutinee, *match_type, arms);
+                self.world.e1_entry = e1_entry;
                 join(&mut self.world, fork, arms_out)
             }
             CheckedStatement::ValueMatchLet {
@@ -958,6 +1032,7 @@ impl<'program> Walker<'program> {
                 self.cite = node_path.clone();
                 let fork = state.conds.len();
                 self.e1_condition = condition.clone();
+                let e1_entry = self.e1_fork(&state);
                 self.gives.push(Vec::new());
                 let _ = self.arms(&mut state, scrutinee, *match_type, arms);
                 let given = self.gives.pop().unwrap_or_default();
@@ -965,12 +1040,15 @@ impl<'program> Walker<'program> {
                     return None;
                 }
                 let (states, values): (Vec<State>, Vec<Value>) = given.into_iter().unzip();
+                self.world.e1_entry = e1_entry;
                 let (mut joined, join_id) = join_states(&mut self.world, fork, states.clone())?;
                 let value = match join_id {
                     None => values.into_iter().next().unwrap_or(Value::Unknown),
                     Some(join_id) => {
                         let all: Vec<&Value> = values.iter().collect();
-                        join_values(&mut self.world, join_id, &all, &states, &mut joined)
+                        let value = join_values(&mut self.world, join_id, &all, &states, &mut joined);
+                        self.e1_result_bounds(join_id, fork, &states, &value, &values, &mut joined);
+                        value
                     }
                 };
                 // [REF-1, GIVE-1] `result_type` is the referent's type; a
@@ -3002,6 +3080,7 @@ impl<'program> Walker<'program> {
             header.facts.push(fact);
         }
         let fork = header.conds.len();
+        let e1_entry = self.e1_fork(&header);
         let saved = self.breaks.remove(&id.0);
         let end = self.block(header, body);
         let mut backedges = self.continues.remove(&id.0).unwrap_or_default();
@@ -3020,6 +3099,7 @@ impl<'program> Walker<'program> {
         if let Some(saved) = saved {
             self.breaks.insert(id.0, saved);
         }
+        self.world.e1_entry = e1_entry;
         join(&mut self.world, fork, broke)
     }
 
@@ -3071,6 +3151,7 @@ impl<'program> Walker<'program> {
             .push(literal(index.clone(), Relation::GreaterEqual, low.clone()));
         self.assume_affine(&mut header, affine);
         let fork = header.conds.len();
+        let e1_entry = self.e1_fork(&header);
         let mut exit = header.clone();
         let mut facts_added = Vec::new();
         for clause in &invariants {
@@ -3120,6 +3201,7 @@ impl<'program> Walker<'program> {
         exit.values.remove(&binder);
         arms.push(exit);
         // Every arm but the exit holds the binder, so the join drops it.
+        self.world.e1_entry = e1_entry;
         join(&mut self.world, fork, arms)
     }
 
