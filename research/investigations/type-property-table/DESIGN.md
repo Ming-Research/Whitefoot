@@ -1,9 +1,12 @@
 # The type property table: what the active rules say of each type
 
 Status: research for item 459 (S3, chapter 6 of the redesigned specification
-in `spec/next/`). It is an inventory of the active specification and a
-proposal for the table; nothing here is an implemented capability or a rule.
-The owner's four decisions on the proposal are in sections 7, 8 and 13.
+in `spec/next/`). It is an inventory of the active specification and the
+grounds of the type property table; nothing here is an implemented capability
+or a rule. The table and the rules that read it are TYPE-12, TYPE-13, TYPE-9,
+MSR-1, OP-9, OP-16 and CONST-2 in `spec/next/kernel-spec.md`, and appendix B's
+rows in `spec/next/kernel-appendix.md`; that draft has no authority until the
+switch. The owner's four decisions are in sections 7, 8 and 13.
 Line numbers are of `spec/kernel-spec.md` at a8a50977f. A counted line, written
 `#n`, is a line of a rule's block as `spec/next/README.md` counts it. Verdicts
 marked *manifest* were read from `tests/conformance/manifest.jsonl`; verdicts
@@ -66,43 +69,67 @@ Each site is a sentence or table that decides something by naming types.
 
 ## 4. The cells as the active rules give them
 
-One row per type form, from the sites above. "111" marks a cell that item 111
-changes (one shared object per atomic statement, PR 523 at 0624cdfe4, which
-`SKELETON.md` adopts): its specification text makes a map an ordinary value.
+One row per type form, from the sites above, written with the header and the
+values of TYPE-12 in `spec/next/kernel-spec.md`, whose table of values gives
+each value's meaning; the last two rows are appendix B's. Each cell is what the
+active rules give, and the chapter's tables equal this one except in the three
+cells listed below it.
 
-| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript | Measures | Release | Layout ceiling | Reference origin |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| integers | none | yes | yes | yes | any place | inline | none | none | empty | (1,1) to (8,8) by width | none |
-| floats | none | yes | yes | no | any place | inline | none | none | empty | (4,4), (8,8) | none |
-| `unit` | none | yes | yes | yes | any place | inline | none | none | empty | (1,1) | none |
-| struct | fields, owned | every part, and no modifier | every part, and not `nodrop` | every part, and no modifier | any place | inline | none | none | its parts' | fields in sequence | none |
-| enum | payload fields, owned | as struct | as struct | as struct | any place but a const item | inline | none | none | the held variant's parts' | (1,1) for two tag-only variants, (4,4) for more, a (4,4) tag then every payload field | none |
-| opaque struct with fields | fields, owned | as struct | as struct | as struct | any place but a const item | inline | none | none | its parts' | fields in sequence | none |
-| fieldless opaque struct a host module declares (a host handle, line 2787) | a host object, through the handle | as struct | as struct | as struct; each removes a capability, so none has it | any place but a const item | inline | none | none | empty | (32,16) | none |
-| any other fieldless opaque struct outside the prelude | none | as struct | as struct | as struct | any place but a const item | inline | none | none | empty | (32,16) | none |
-| `Array<T, N>` | elements, owned | as T | as T | as T | any place | inline | u64 offset below `len`; injective; contiguous | `len` = N | elements', none for N zero | T's pair N times | `&[T]` |
-| `Array<T>` | elements, owned | as T | as T | no | the content of a cell | the heap | as above | `len` | elements' | (16,8) | `&[T]` |
-| `Slots<T, N>` | elements, owned | no | as T | no | any place but a const item | inline | as above | `len`, `cap` = N | elements', none for N zero | T's pair N times and one word | `&[T]` |
-| `Slots<T>` | elements, owned | no | as T | no | the content of a cell | the heap | as above | `len`, `cap` | elements' | (24,8) | `&[T]` |
-| `Ring<T, N>` | elements, owned | no | as T | no | any place but a const item | inline | u64 offset below `len`; injective; not contiguous | `len`, `cap` = N, `head` bounded | elements', none for N zero | T's pair N times and two words | none (REF-4 rejects) |
-| `Ring<T>` | elements, owned | no | as T | no | the content of a cell | the heap | as above | `len`, `cap`, `head` bounded | elements' | (32,8) | none (REF-4 rejects) |
-| `Segments<T>` | elements, owned | no | as T | no | the content of a cell | the heap | a segment by u64 below `len`, then an element; injective; contiguous | `len`, segments | elements' (no line in STOR-3) | (16,8) | `&[T]` for a segment and for `all` |
-| `Paged<T>` | elements, owned | no | as T | no | the content of a cell | the heap | u64 offset below `len`; injective; contiguous within a page | `len`, `cap`; `pages.len` derived | elements', then each page | (32,8) | `&Run<T>`; `&[T]` for a page |
-| `Box<T>` | `inner`, owned | no | as T | no | any place but a const item | the cell on the heap | none | none | content, then the cell | (8,8) | none |
-| `Shared<T>` | the state, through the handle; counted for Drop | no | as T | no | any place but a const item | the runtime | none | none | the handle's | (8,8) | none |
-| `SharedRead<T>` | the state, through the handle | no | yes | no | as `Shared` | the runtime | none | none | the handle's | (8,8) | none |
-| `Frozen<T>` | `inner`, through the handle, never written | no | yes | no | as `Shared` | the runtime | none | none | the handle's | (8,8) | none |
-| `ConcurrentHashMap<V>` | entry values, owned | no | yes | no | a shared state and a `swap`'s exchange; 111: any place but a const item | the runtime | a key of bytes or a key set, no obligation | none | entry values', then its storage | none; 111: (8,8) | none |
-| `KeySet` | none | no | yes | no | any place but a const item | the runtime | none | `len` bounded, `bytes` bounded | its storage | (16,8) | none |
-| `Entries<V>` | map entries, not owned | no | yes | no | a reference's referent only (no value is formed) | none of its own | u64 offset below `len`; not a run | `len` | none | (24,8) | none (REF-4 rejects) |
-| `DecisionCell` | its verdict, through the handle | no | yes | no | any place but a const item | the runtime | none | none | the handle's | (8,8) | none |
-| the referent of `&[T]` | elements | - | - | - | - | - | u64 offset below `len`; injective; contiguous | `len` | - | - | `&[T]` |
-| the referent of `&Run<T>` | elements | - | - | - | - | - | u64 offset below `len`; injective; not contiguous | `len` | - | - | `&Run<T>` |
-| a type parameter | - | by its bound | by its bound | bounded `Int` or `Eq` | the places it takes in the instance | - | none | none | not empty unless bounded `copy` | - | none |
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `i8`, `u8` | none | yes | yes | yes | any | inline | none | none | no | no | (1, 1) | none |
+| `i16`, `u16` | none | yes | yes | yes | any | inline | none | none | no | no | (2, 2) | none |
+| `i32`, `u32` | none | yes | yes | yes | any | inline | none | none | no | no | (4, 4) | none |
+| `i64`, `u64` | none | yes | yes | yes | any | inline | none | none | no | no | (8, 8) | none |
+| `f32` | none | yes | yes | no | any | inline | none | none | no | no | (4, 4) | none |
+| `f64` | none | yes | yes | no | any | inline | none | none | no | no | (8, 8) | none |
+| `unit` | none | yes | yes | yes | any | inline | none | none | no | no | (1, 1) | none |
+| a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | fields in sequence | none |
+| an enum | payload fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | tag then payloads | none |
+| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | fields in sequence | none |
+| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | (32, 16) | none |
+| `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | elements repeated | range |
+| `Array<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | (16, 8) | range |
+| `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | elements repeated, then a word | range |
+| `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | (24, 8) | range |
+| `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | elements repeated, then two words | none |
+| `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | (32, 8) | none |
+| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | (16, 8) | range |
+| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | (32, 8) | run; page range |
+| `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | (8, 8) | none |
+| `Shared<T>`, `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entry values owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | (32, 16) | none |
+| `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | (16, 8) | none |
+| `Entries<V>` | entry values reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | (24, 8) | none |
+| `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | range |
+| the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | run |
+| a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | none |
+| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | yes | (32, 16) | none |
+| `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | host object reached | by parts | by parts | by parts | any but const item | inline | none | none | no | no | (32, 16) | none |
 
-"Changes by itself" is yes for four fieldless host opaque structs,
-`std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter` and
-`std::io::HandleFactory` (site u), and no for every other row.
+The cells of the chapter that differ from the active rules:
+
+| Row | Column | Active rules | Chapter | Ground |
+| --- | --- | --- | --- | --- |
+| an enum | Placement | any but const item (CONST-2) | any | the owner's decision, section 7 row 1 |
+| `ConcurrentHashMap<V>` | Placement | the state of a shared object and an operand of an exchange (TYPE-9) | any but const item | item 111, which the skeleton adopts: a map is an ordinary value, and chapter 12 (SHARE-2's map row) states what an atomic statement does with one; section 7 row 3 |
+| `ConcurrentHashMap<V>` | Layout ceiling | (32, 16): no line of OP-9 names a map, so it takes the pair of "every other fieldless opaque struct" | (8, 8) | item 111: a map value is one word naming storage the runtime holds (PR 523 at 0624cdfe4) |
+
+Five cells read differently from this record's first version without changing
+what the active rules give. The integers and floats take one row per width,
+since their layout ceilings differ. `Entries<V>` takes any place but a const
+item: the first version described it as only a reference's referent, which is
+how it is formed, but no rule restricts its placement, as none restricts a
+program's own fieldless opaque struct. Its Subscript cell is `entry offset`,
+not `offset`: it selects an entry of type `Option<V>` through the target's key
+set, and no active rule states its slot map injective, though a key set's keys
+are distinct (line 2459). A type's element type and Copy, Drop and `==` read
+`by parts` for every declared nominal, so no cell restates `nocopy` or
+`nodrop`; for the prelude's opaque structs other than `Array<T, N>` the `==`
+cell is `no`, as OP-16 names the storage shapes, `Box` and the shared objects
+among the types that are not equality types.
 
 ## 5. The walks over parts
 
@@ -138,9 +165,9 @@ Each "no" is one of three kinds:
   form such a value inside a no-heap closure without an allocating call was
   found, and none was searched for exhaustively.
 
-Proposed, one definition in chapter 6: the parts of a type are the types its
+One definition in chapter 6, TYPE-13: the parts of a type are the types its
 Parts cell names, a part is owned when that cell says so, and otherwise it is
-reached through a handle. Every walk then cites one of two sets, and each set
+reached through a handle or a reference. Every walk then cites one of two sets, and each set
 holds the type itself: the type with its owned parts at any depth, or the type
 with all its parts at any depth. The type belongs to both because every reader
 asks about it too: a const item of a `Slots<T, N>` is refused by that type's
@@ -260,10 +287,12 @@ no decision or record grounds; the owner admitted both.
   keep of such a fact, from the window operations as changes of the store. The
   decision does not reach an `Entries`, which RANGE-1 refuses at every step of
   a projection: it too has an offset subscript owing `i < len`, and a key
-  set's keys are distinct (line 2459), so neither `offset` nor `injective`
-  separates it from a `Ring`. Its Parts cell does: an `Entries` selects entry
-  values reached through a reference, and a `Ring` elements it owns. So the
-  property is an offset subscript over a type whose parts are elements. T2
+  set's keys are distinct (line 2459), so the owner's words as first written
+  admit it. The chapter's cells separate them twice: an `Entries` has the
+  Subscript cell `entry offset`, which selects an entry of type `Option<V>`
+  through the key set, and the Parts cell `entry values reached`, while a
+  `Ring` has `offset; injective` and `elements owned`. So chapter 10 can state
+  the property as an offset subscript over a type whose parts are elements. T2
   adds the accepting and the refusing case; no case pins today's verdict.
 
 Row 15 is a third such cell. It stays refused: a range fact is about slots of
@@ -304,13 +333,17 @@ split for the table, no case becomes ambiguous by it, and README's sentence
 changes to say that a row is split only where a judgment moves. A case whose
 verdict a cell changes may still name TYPE-12 in its ledger entry's `rules`.
 
-TYPE-9 and MSR-1 merge whole into TYPE-12 in `06.tsv`, and TYPE-12 rejects
-nothing. TYPE-9 is the rejection rule of 25 manifest cases (a type in a place
-that is not its home, a move of a cell's runtime-capacity content) and MSR-1
-of 5 (a borrow of a measure no declaration states). Those judgments stay, so
-each needs a rule that owns its rejection.
+The skeleton merged TYPE-9 and MSR-1 whole into TYPE-12 in `06.tsv`, and
+TYPE-12 rejects nothing. TYPE-9 is the rejection rule of 25 manifest cases (a
+type in a place that is not its home, a move of a cell's runtime-capacity
+content) and MSR-1 of 5 (a borrow of a measure no declaration states). Those
+judgments stay, so each keeps its id and its rejection, reading the Placement
+and the Measures cells, and `06.tsv` reserves TYPE-13 beside TYPE-12. On the
+merge base with main, 838639d23, the draft's check reports 885 manifest cases
+owing a ledger entry, 302 of them citing a rule with several destinations; with
+this work's map, 856 and 302.
 
-## 9. Two notes for the chapter's text
+## 9. Notes for the chapter's text
 
 - Item 335: a generic struct's range type invariant is refused today by
   TYPE-11 #3 ("its struct declares no `generics`"). TYPE-11 merges into REL-1
@@ -324,6 +357,14 @@ each needs a rule that owns its rejection.
   not". The refused domain also covers the host declarations of the standard
   library (decision `host-declarations-live-in-std-interfaces`, first
   `replaced` line), so the ground should name both.
+- OP-9 #15 (line 1242) says that "the existing recursive-type rejection
+  remains", but no rule states one and no case pins one: the compiler refuses
+  a nominal whose layout holds itself other than through a `Box` as an
+  unsupported feature (`RecursiveNominalLayout`,
+  `compiler/src/semantic/check/nominals.rs`), not as a rejection. The
+  chapter's OP-9 keeps only that a pair cell expands none of the type's parts;
+  which rule refuses a type whose layout holds itself through no pair is still
+  to be stated.
 
 ## 10. Limits
 
@@ -332,8 +373,11 @@ each needs a rule that owns its rejection.
 - The cells of section 4 were read from the sites of section 3; a property a
   rule decides without naming a type (for example by a declaration's
   modifier) is not a site and was not inventoried.
-- The host modules' rows were not written out: section 4 gives the class row
-  and the four that change by themselves.
+- The cells were compared with the active rules by reading, and the
+  machine-readable columns (Measures, Layout ceiling, Changes by itself) also
+  by a one-off comparison with the active specification's tables, whose output
+  the pull request gives; the other columns rest on the reading of the sites
+  of section 3.
 - Section 11's destinations are proposals for the chapters named there; only
   chapter 6's are this investigation's to write.
 - Whether item 111's text for the map (placement, layout ceiling, subscript
@@ -406,33 +450,35 @@ projection once over the part kinds.
 Two tables of the active specification are compared with the compiler's own
 tables by tests that parse the specification's text: the `wf-measures` fence
 (`compiler/src/semantic/tests/operation_table.rs`) and the self-changing table
-(`compiler/src/library.rs`). Both fold into this table, so its cells should
-stay parseable. Proposed: each column has a closed set of values, a cell is
-one or more of them separated by `; `, and the draft's check refuses any other
-cell. TYPE-12 states the sets in a table of its own, one row per value with
-the value's meaning, and the check reads the sets from that table, so the sets
-have one home and the checker's test (C11) parses the same text. A first set,
-for the chapter to settle:
+(`compiler/src/library.rs`). Both fold into the property table, so its cells
+stay parseable: each column has a closed set of values, a cell is one or more
+of them joined by `; `, and TYPE-12's table of values is the one home of the
+sets and of each value's meaning. The draft's check reads the sets from that
+table and refuses any other cell, and the checker's test (C11) can parse the
+same text.
 
-| Column | Values |
-| --- | --- |
-| Parts | `none`, or one or more of `fields`, `payload fields`, `elements`, `entry values`, `content`, `state`, `value`, `verdict`, `host object`, each followed by `owned` or `reached` |
-| Copy, Drop | `yes`, `by parts` (every part has it and the declaration removes none), `by bound`, `-` |
-| `==` | `yes`, `no`, `by parts`, `by bound`, `-` |
-| Placement | `any`, `any but const item`, or a list of the places a value takes, `-` |
-| Storage | `inline`, `heap`, `runtime`, `-` |
-| Subscript | `none`, or `offset`, `key`, `segment` or `page`, then any of `injective`, `contiguous` |
-| Measures | `none`, or a list of a measure's name with `constant`, `exact`, `bounded` or `derived` |
-| Release does work | `no`, `parts`, `parts, then storage`, `storage`, `handle` |
-| Changes by itself | `yes`, `no` |
-| Layout ceiling | a pair `(size, alignment)`, or `sequence`, `repeat`, `repeat; word`, `repeat; word; word`, `tag`, `-` |
-| Reference origin | `none`, or a reference kind, with `page` before the kind a page gives |
+Writing the chapter changed the first set this section proposed:
 
-The places of Placement and the kinds of Parts are one vocabulary: a field, a
-payload field, an element, an entry value, the content of a cell, the state of
-a shared object; Placement adds a binding, a value parameter, a result, the
-exchange of a `swap` and a const item. With `by parts`, no cell restates a
-declaration's `nocopy` or `nodrop`.
+- Parts names each value with its kind, owned or reached, as one value, such
+  as `state reached`; a verdict and a host object are parts that are no type,
+  so TYPE-13's sets hold no type for them, while a reader of the cell sees
+  that the type reaches something another writer changes.
+- Storage separates a cell (`cell`), a value stored only as a cell's content
+  (`in a cell`), paged storage (`in a cell, with pages`) and the shared empty
+  header (`static at capacity 0`), since STOR-1's text, which merges into the
+  table, states each and chapter 8 cites the last.
+- Subscript gains `entry offset`, `segment offset` and `page`, since a
+  subscript's offset type and the type of the place it selects are the cell's
+  (chapter 8's OP-4), and `key` and `entry offset` select an `Option<V>`.
+- Measures names each measure with what it counts and its class, `len exact`
+  or `head bounded`; `run len` and `page count` are the two that no field
+  declares, which is MSR-1's rejection.
+- Reference origin and Layout ceiling take words, `range`, `run`,
+  `page range`, `elements repeated`, since a form such as `&Run<T>` in an
+  unquoted cell is read as markup.
+- `-` marks a column that does not apply to the referent of a reference kind,
+  which is no type, and `by argument` and `by bound` the cells of a type
+  parameter.
 
 ## 13. Two works
 
@@ -450,3 +496,26 @@ chapters that cite it:
 Until the second work merges, chapter 6 holds only the first work's rules, and
 the check that no rule of the chapter names a type outside the table holds of
 those.
+
+## 14. The chapter's three examples
+
+Item 352's conclusion (section 5) names three things chapter 6 should make
+possible. In the chapter's text:
+
+- Adding a shape is one row and its rows of the operation table, where adding
+  `Paged` in v0.108 changed 36 rules (the item's account). `Paged<T>` is the row `elements owned | by parts |
+  by parts | no | cell content | in a cell, with pages; static at capacity 0 |
+  offset; injective; page | len exact; cap exact; page count | parts, then
+  pages | no | (32, 8) | run; page range`. Its Release cell, `parts, then
+  pages`, is the kind of line the release list of v0.151 lacked for `KeySet`
+  and `ConcurrentHashMap` (the item's account): their `storage` and `parts,
+  then storage` are cells of their rows, and a row without a Release cell
+  fails the draft's check.
+- The walks over parts cite TYPE-13. A judgment that walked its own list of
+  fields, payloads, elements, `Box` content and handle states reads "a type
+  with its owned parts" or "a type with all its parts"; section 5 says which.
+- PAR-2 reads `injective`. An indexed accumulator or an affine element is
+  permitted over a base whose Subscript cell has `injective`, which
+  `Array`, `Slots`, `Ring`, `Segments`, `Paged` and both range referents
+  have, instead of a list that names some of them (section 7, rows 4 and 5).
+
