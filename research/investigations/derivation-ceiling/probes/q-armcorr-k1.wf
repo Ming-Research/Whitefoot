@@ -22,7 +22,8 @@ fn probe(y1: u64, z1: u64) -> result: unit pure contract {
       return unit;
     }
   }
-  at_least(value: y1 + z1, limit: 5_u64);
+  let sum = y1 + z1;
+  at_least(value: sum, limit: 5_u64);
   return unit;
 }
 

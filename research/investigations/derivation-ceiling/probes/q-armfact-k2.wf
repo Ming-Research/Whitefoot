@@ -18,7 +18,8 @@ fn probe(i1: u64, len1: u64, i2: u64, len2: u64) -> result: unit pure contract {
       return unit;
     }
   } else {
-    if i1 + 3_u64 >= len1 {
+    let far1 = i1 + 3_u64;
+    if far1 >= len1 {
       return unit;
     }
   }
@@ -27,7 +28,8 @@ fn probe(i1: u64, len1: u64, i2: u64, len2: u64) -> result: unit pure contract {
       return unit;
     }
   } else {
-    if i2 + 3_u64 >= len2 {
+    let far2 = i2 + 3_u64;
+    if far2 >= len2 {
       return unit;
     }
   }

@@ -19,7 +19,8 @@ fn probe() -> result: unit pure {
     set y1 = 1_u64;
     set z1 = 0_u64;
   }
-  at_most(value: y1 + z1, limit: 1_u64);
+  let sum = y1 + z1;
+  at_most(value: sum, limit: 1_u64);
   return unit;
 }
 

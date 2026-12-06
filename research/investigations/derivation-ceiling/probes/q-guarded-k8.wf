@@ -9,29 +9,37 @@ fn probe(i0: u64, n: u64) -> result: unit pure contract {
 } {
   doc "redundancy-basis: eight steps each guarded by i + 1 < n; no condition is decided by the bounds, and i < n holds at the end.";
   let i = i0;
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next1 = i + 1_u64;
+  if next1 < n {
+    set i = next1;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next2 = i + 1_u64;
+  if next2 < n {
+    set i = next2;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next3 = i + 1_u64;
+  if next3 < n {
+    set i = next3;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next4 = i + 1_u64;
+  if next4 < n {
+    set i = next4;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next5 = i + 1_u64;
+  if next5 < n {
+    set i = next5;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next6 = i + 1_u64;
+  if next6 < n {
+    set i = next6;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next7 = i + 1_u64;
+  if next7 < n {
+    set i = next7;
   }
-  if i + 1_u64 < n {
-    set i = i + 1_u64;
+  let next8 = i + 1_u64;
+  if next8 < n {
+    set i = next8;
   }
   below(value: i, limit: n);
   return unit;
