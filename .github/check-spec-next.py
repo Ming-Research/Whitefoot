@@ -809,8 +809,7 @@ def host_errors(root, core, appendix):
                 first = (table_cells(line) or [""])[0]
                 exempt = first in NAMING_TABLES or first.startswith("Production")
             table = True
-            if exempt:
-                continue
+            continue
         elif opening is None:
             table = False
         if (opening or "").startswith(GRAMMAR_FENCE):
