@@ -712,9 +712,10 @@ def host_errors(root, core, appendix):
     lib/std/modules.wfg. Each module of those rows, in their order, has its
     marker line, then its record's fence, which equals its lib/std record byte
     for byte, then a table with one row per opaque struct the record declares.
-    The core names none of the records' declarations outside table rows and
-    grammar fences: in prose inside backticks, in any other fence as an
-    identifier. Gives the errors and the number of records checked.
+    The core names none of the records' declarations outside the rows of the
+    naming tables name_errors exempts and grammar fences: in prose and in
+    another table's row inside backticks, in any other fence as an identifier.
+    Gives the errors and the number of records checked.
     """
     errors = []
     lines = appendix.split("\n")
