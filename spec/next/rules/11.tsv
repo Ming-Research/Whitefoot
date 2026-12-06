@@ -23,5 +23,6 @@ RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-2	S8	the sources of facts: each publishes facts about values at one instruction or edge
 -	-	new	DER-2	S8	the structural ceiling N, set after experiment E1
 DIAG-1	311-312	merge	PRF-1	S8	the certificate's rejection precedence; stage semantic; Rejection: [PRF-1] at the failed condition's site (the smallest source node), payload condition, goal, disposition, residual, with the conditions in the order of line 311
+DIAG-1	309-310	merge	STATE-2	S8	the order of one invariant's judgments: its name and formation (REL-5), then the base batch, each backedge batch and the exhaustion export at the loop header, an instance not derived being REL-6's rejection; stage semantic
 DIAG-1	313-313	merge	STATE-2	S8	no written invariant conclusion enters the state before its judgment succeeds, and no later invariant gives evidence to an earlier one
 DIAG-2	22-24	merge	STATE-2	S8	the induction hypotheses within one recursive component, and when a proved invariant enters the state

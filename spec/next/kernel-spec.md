@@ -514,9 +514,9 @@ A derived bound neither narrows nor authorizes narrowing the offset or its scale
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [OP-4] at the subscript's selector, or at its offset for a condition on the offset, payload the condition that fails: a base whose cell admits no subscript, a run selector in another use, an offset outside its cell's offset type or exact value mode, or the bounds obligation with its disposition [DER-1], with a repair [DIAG-5].
 
-[OP-5] Every branch condition and contract predicate has exact own value mode and the Result type of the operation table's comparison rows [OP-17], and a branch condition that the derivation already decides is redundant.
+[OP-5] Every branch condition has exact own value mode and the Result type of the operation table's comparison rows [OP-17], and a branch condition that the derivation already decides is redundant.
 No integer, other enum or implicit truthiness conversion is admitted [TYPE-4], and the implicit-read case is exclusive: a use of a reference binding where its referent's value is required is rejected by [TYPE-7], and this rule forms no candidate.
-A branch condition is executed control flow [GRAM-6], while a contract predicate, an invariant relation and a certificate are erased proof syntax [REL-1, PRF-1]; the type judgment alone creates no runtime check or effect.
+A branch condition is executed control flow [GRAM-6], and the type judgment alone creates no runtime check or effect.
 The redundancy judgment applies to the condition of every branch statement and branch value, each further conditional link included [GRAM-6, GRAM-7].
 Its query point is after the condition's own evaluation, obligations, effects and facts and before the facts its edges publish [STATE-2].
 A nongeneric body is judged at its own instance, and a generic body once at the symbolic instance of its own parameters under their written bounds [FN-2], which a concrete instance does not judge again.
@@ -598,7 +598,7 @@ Every caller, a recursive one included, reads the callee's boundary and never it
 A function returns owned values only [GRAM-3, REF-3]; a position found by a search is returned as an index with its bounds relation as a postcondition.
 A function writes one result or a list of two or more [GRAM-2]. Each result is one result ordinal, numbered from zero in written order, and the binder spellings of a list are distinct [TYPE-6]; every result judgment applies to each ordinal on its own. A binder's spelling is required, takes no part in the equality of callable signatures, and denotes no runtime storage.
 A list's ordinals are handed back together, and a caller names them only through a destructuring binding [GRAM-4]; no expression position produces a result list.
-The requirements and postconditions are interface propositions: a Whitefoot definition proves its postconditions [REL-1], and a definition the build supplies satisfies its boundary [SCOPE-3].
+The requirements and postconditions are interface propositions: a Whitefoot definition proves its postconditions [REL-6], and a definition the build supplies satisfies its boundary [SCOPE-3].
 The row states which state supplied through reference parameters the function observes or changes, and it is checked both ways against what the body exhibits [EFF-2].
 Strengthening a requirement or a postcondition changes the interface every caller sees.
 A generic function carries the same boundary over its written type, const and function parameters, and each concrete instance substitutes them before its calls and its body are checked again [FN-2].
@@ -606,7 +606,6 @@ A function parameter's signature carries the same parts; its formation and an ac
 The visibility of a function's signature is the [TYPE-6] table.
 A return statement writes one expression for each declared result, and expression i produces exactly result ordinal i's mode and type, with no conversion [TYPE-4].
 A use of a reference binding where its referent's value is required is [TYPE-7]'s judgment, and a returned reference is [REF-3]'s, so neither forms a return candidate here.
-A function that declares a postcondition takes the stricter result and return-expression shape of [REL-1]; one that declares none keeps every return form this rule admits.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [FN-1] at the return statement, or at the extent of its expression whose mode or type differs, payload the declared result list, the written one, and which of count, mode or type differs.
 
@@ -616,8 +615,8 @@ The body's normal exit has no successor. The edges are structural: no constant e
 A call with a normal result edge keeps that edge, so it never proves divergence and never stands for a return, even though whether an outside resource is available lies outside the guarantee [SCOPE-3].
 Every function completes by a written return whatever its result type; there is no implicit return.
 Of several unreachable statements, the one reported follows the deterministic traversal of [DIAG-4]; a statement after a value delivery in the same block is [GIVE-1]'s judgment and adds no rejection here.
-An unreachable statement is rejected before any invariant of the function is judged, and only a reachable loop header or invariant statement is judged as one [REL-1].
-The graph, its reachability, and every call and invariant identity of the source are kept for audit even when one concrete instance is proved uninhabited [REL-1]; that proof changes only the instance's checked disposition and lowering authority, and never erases a source node or narrows the written row.
+An unreachable statement is rejected before any invariant of the function is judged, and only a reachable loop header or invariant statement is judged as one [REL-6].
+The graph, its reachability, and every call and invariant identity of the source are kept for audit even when one concrete instance is proved uninhabited [STATE-1]; that proof changes only the instance's checked disposition and lowering authority, and never erases a source node or narrows the written row.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [FN-11] at the extent of the unreachable statement's production, or at the function declaration with the extent of its body's closing brace, payload which of the two conditions fails.
 
@@ -674,7 +673,7 @@ Rejection: [EFF-1] at the entry, payload which condition fails: a root that is n
 [EFF-2] A function declaration's effect row is exact: every declared entry is exhibited by its body, and every access its body exhibits lies under a declared entry.
 A concrete function declaration exhibits the union of what its body's constructs contribute by the Declared effect cells of the construct table [GRAM-13], attributed and projected as below.
 The contribution is syntactic over the whole body. Erased definitions, contracts and proofs contribute nothing, and neither do a counted loop's compiler-owned captures, comparison and update. The separation of a callee's contract reads at a call is [EFF-5]'s.
-Every source occurrence contributes, even in an uninhabited instance [REL-1]. No path condition, constant evaluation, proof, optimizer result or backend reachability narrows the structural graph [FN-11].
+Every source occurrence contributes, even in an uninhabited instance [STATE-1]. No path condition, constant evaluation, proof, optimizer result or backend reachability narrows the structural graph [FN-11].
 At a call through a function parameter or a named member [FN-5], the instantiated formal's written row is the boundary; its paths take the same projection as an ordinary callee's, and the selected actual's narrower row never stands in for it. Generic checking keeps formal-rooted contributions under the written bounds, an owned parameter that later has a copy instance included. Concrete checking verifies the containing declaration's row under the same formal interface and checks each actual on its own against [FN-4] and its own row. No adapter, dummy read, widened runtime access or law supplies an exhibited path.
 Every access is attributed after ordinary place resolution [REF-1]. A reference parameter's path names the path the reference names, not the reference variable. An access rooted in a formal contributes the most precise static path [EFF-1] admits for its resolved place; a dynamic element or range maps to its nearest statically nameable enclosing path.
 An unknown descendant cover maps to its nearest statically nameable containing prefix by the same rule, so no row writes a wildcard. Substitution keeps the actual's captured target and the declared finite suffix for [OWN-7], and does not treat the actual as equal to its anchor.
@@ -728,7 +727,7 @@ Rejection: [ERR-2] at the match, payload the values no arm selects, the value tw
 Operand evaluation follows [OWN-1]: an owned place takes that rule's copy or explicit-move spelling, and an operand that is not a place supplies its owned temporary.
 A place reached through a reference, a reference binding used without dereference, a dead root, and an outer affine root consumed inside a loop keep their [REF-2], [TYPE-7], [OWN-1] and [OWN-11] judgments; forwarding grants no read-through, move through a reference, revival, copy or loop escape.
 The operand is evaluated once before its variant is dispatched. On success the payload is bound and control goes on; on failure the function returns the failure, and the checked program attaches a derived context record, the function and the node path, to that edge, with nothing written at the site.
-That failure return takes the selected-return judgment of [REL-1].
+That failure return is an exit of the function, where its postconditions are owed as at every exit [REL-6].
 Forwarding is not an exception construct or a scope in which an exception may be thrown.
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [ERR-3] at the forwarding construct, payload the operand's type and the enclosing function's result type.
@@ -750,7 +749,7 @@ Rejection: none.
 
 [HOST-3] A host function, one an appendix B module declares, is called by the ordinary call rules through its declared boundary alone, its type parameters included [FN-1, FN-2], and no call inspects or classifies the definition the build supplies for it [SCOPE-3].
 It reads and writes only through its arguments, within its declared effect row [EFF-5].
-Its outcome and what it writes through its arguments are inputs of the execution, constrained only by its contract [REL-1] and by the histories appendix B permits [HOST-2], and it promises no type invariant.
+Its outcome and what it writes through its arguments are inputs of the execution, constrained only by its contract [REL-1] and by the histories appendix B permits [HOST-2], and it promises no type invariant [REL-3].
 A handle it returns is an ordinary owned value [OWN-1], and a handle that must be closed has a linear type [PROV-6].
 Rejection: none.
 
@@ -758,8 +757,100 @@ Rejection: none.
 
 This chapter owns the one relation language and the five places it is written: `requires`, `ensures`, type invariants, loop and local `invariant`s, and range clauses; the domain atom; and, for each read in a relation, its binding environment, its domain, the version it reads, at entry or at exit, and who proves that domain.
 
-[REL-1] A relation is a Boolean combination of atoms. An atom is a comparison between two affine integer expressions, or a domain atom: the domain predicate of one row of the operation table, the row's selected type arguments in order, the identities of its operand values in order, and a polarity. A range clause adds one bounded `forall` outside such a combination. Every place that states a relation uses this one language.
+[REL-1] A relation is a Boolean combination of atoms. An atom is a comparison between two affine integer expressions; a domain atom: the domain predicate of one row of the operation table, the row's selected type arguments in order, the identities of its operand values in order, and a polarity; a variant atom, which compares the variant a value holds with one named variant; a value equality between two values of one type that has `==` and is not an integer; or an `unchanged` atom, which compares two versions of one place. A range clause adds one bounded `forall` outside such a combination. Every place that states a relation uses this one language.
+
+```wf-ebnf REL-1
+contract_block   := "contract" "{" contract_define* requires_clause* ensures_clause* "}"
+contract_define  := "define" IDENT "=" relation ";"
+requires_clause  := "requires" (relation | range_clause) ";"
+ensures_clause   := "ensures" ("when" result_route ":")? (relation | range_clause) ";"
+result_route     := (IDENT "is")? TYPEID "(" fieldbind ("," fieldbind)* ")"
+type_invariant   := "invariant" (IDENT "(" IDENT ")" ":" relation | "(" IDENT ")" ":" range_clause) ";"
+header_invariant := "invariant" (IDENT ":" relation | range_clause)
+invariant_stmt   := "invariant" IDENT ":" relation (";" | "{" proof_use+ "}")
+relation         := truth_call
+                  | affine_expr (clause_op affine_expr | "is" "not"? TYPEID | "unchanged")?
+truth_call       := truth_row "(" relation ("," relation)? ")"
+truth_row        := "band" | "bor" | "bxor" | "bnot"
+clause_op        := "==" | "!=" | "<" | "<=" | ">" | ">="
+                  | "+defined" | "-defined" | "*defined" | "/defined" | "%defined"
+range_clause     := "forall" IDENT "(" range_binder ("," range_binder)* ")"
+                    ("when" relation ("," relation)*)? ":" relation ("," relation)*
+range_binder     := IDENT "in" affine_expr ".." affine_expr
+affine_expr      := affine_term (affine_add_op affine_term)*
+affine_term      := affine_factor ("*" affine_factor)?
+affine_factor    := atom | call | "(" affine_expr ")"
+affine_add_op    := "+" | "-"
+```
+
+The productions above are this chapter's; `atom`, `call`, `place`, `fieldbind`, `proof_use` and the terminals belong to chapter 4's grammar, which names the four `truth_row` spellings as terminals of their own and admits none of them as the callee of a `call`, so a relation that begins with a truth row is a `truth_call`.
+A comparison compares the mathematical values of its two sides. A domain atom is written as one infix `defined` row between two values, or as a value that is one domain query row [OP-17] applied to values; a domain atom written in a relation has positive polarity, and `bnot` of it has negative polarity.
+A variant atom `e is V` compares the variant tag of the value e, whose type has variants, with V's number in the declaration order of those variants, and `e is not V` holds where they differ. `==` between two values of a type whose TYPE-12 row has `==` and which is not an integer compares their corresponding integer parts and variant tags, each part through a payload of variant V compared where both values hold V, and `!=` is its negation. `P unchanged` is the comparison of versions [MSR-3] states.
+A truth row [OP-17] applied to relations combines them: `band`, `bor` and `bxor` take two relations and `bnot` one, and a combination nests to any depth.
+A definition names the relation or the value its right-hand side states; its name stands for that right-hand side, substituted before formation, in each later definition and clause of its block.
+A range clause `forall NAME(x in a..b, ...) when g1, ...: c1, ...` holds when, for every tuple of integers each within its half-open range, each conclusion c holds wherever every guard g holds and the reads that conclusion depends on are defined [REL-4].
 Rejection: none.
+
+[REL-2] A value in a relation is a constant, a read, or the result of an operation table row whose domain holds for every operand of its operand types, applied to values; an affine expression combines values with `+` and `-`, and with `*` where at least one of its two factors is a constant expression.
+- A constant is a typed integer literal, a named const [CONST-2] or an integer const generic [MSR-6]. A constant expression is an affine expression whose values are all constants; it folds to one mathematical integer, exactly, with no bound on its size.
+- Every integer value is its mathematical value, whatever its width and signedness, and the two sides of a comparison need not have one type. A row that converts between integer types is a row like any other.
+- A row whose domain does not hold for every operand [OP-17] enters a relation only through its domain atom; its result is no value of a relation.
+- `+`, `-` and `*` in a relation denote the mathematical operations and are no row of the operation table, so they owe no domain. `+` and `-` associate from left to right, and parentheses group.
+- A read is a root followed by steps: a field selection, a payload selection `.V.f` naming a variant V and one of its fields, a referent selection `^`, a subscript by a value, and, as the last step, a measure that the selected value's TYPE-12 row has. Each field selection is accessible where the relation is written [MOD-5]. The roots each place admits are REL-3's.
+- A read whose value is a truth value is a relation only as the operand of a variant atom.
+- A relation is formed over at most 4096 expression nodes once its definitions are substituted.
+- A relation evaluates nothing: it reads and writes no storage, moves and borrows nothing, adds no effect, and is erased before lowering, with no operation, branch or instruction of its own.
+Rejection: none.
+
+[REL-3] Each place a relation is written in has one row of the place table, which gives the roots its reads begin at, the version each root is read at, the state that proves each read's domain outside a range clause, what an instance substitutes for the roots, and the points where an instance is owed.
+
+| Place | Roots | Version read | Domain of a read proved in | An instance substitutes | Owed at |
+| --- | --- | --- | --- | --- | --- |
+| requirement | the parameters, named consts, const generics, the block's definitions | entry [MSR-3] | the function's entry state after its earlier requirements | the arguments' values before the call | each call of the function, in the caller's state before the call's transfer, each requirement on its own, in written order |
+| postcondition | the roots of a requirement, each result binder, and a route's field binders in place of its routed result binder | a parameter by [MSR-3]; a result binder at the exit | the selected exit's state; a read at the entry version in the function's entry state | at an exit, the body's values there; at a call, the arguments' values before the call, the result and the written referents after it | each exit of the body its route selects [REL-6]; each clause in written order, and for each clause its selected exits in source order |
+| type invariant | its binder, a value of the type that declares it | the value the site gives | the state of a function whose one parameter is the binder, after the declaring type's earlier invariants | the value at the site | each formation of a value of the declaring type; as a requirement after the written requirements, each parameter of that type or a reference to it; as a postcondition after the written postconditions, each result of that type and the exit version of each written reference to it; for an own parameter or result whose type has variants, each invariant with no bound variables over each variant field of that type, where the value holds that variant, after those above; and each edge leaving a block that holds a value of that type as a shared object's state [SHARE-2]; at a function's boundary in parameter or result order, then variant and field order, then the type's declaration order |
+| loop header invariant | the bindings live before the loop and a counted loop's binder | the header's current values | each input of the header: its entry and each next-header input | the input's values | the header's base input and each next-header input, all of its invariants as one batch [STATE-2]; the inputs in source order and the invariants in written order |
+| local invariant | the bindings live where it is written | the current values | the entering state | the current values | its point |
+
+- A definition reads the roots of the requirement row and the earlier definitions of its block.
+- A range clause's bound variables join the roots of the place it is written in; each is in scope in the ranges after its own, in the guards and in the conclusions. Its name is a fact's name: a requirement's or a postcondition's in the function's signature scope, a loop header invariant's in the header's scope, and a type invariant's among its declaring type's invariant names.
+- A type invariant's positions are those of the function instance after substitution [FN-2], so a position written as a type parameter bound to the declaring type is one of that type. A function whose definition the build supplies [SCOPE-3] owes its parameters' type invariants as requirements and gains none as postconditions.
+- In a generic function a relation is formed at its symbolic instance, a value whose type is a type parameter taken as an integer, and again at each concrete instance, where `==` over a type that is not an integer is REL-1's value equality. A concrete instance in which such a value's type is one its use does not admit is inactive: it is owed nowhere and holds nowhere.
+Rejection: none.
+
+[MSR-3] A relation reads a parameter at its version at the function's entry, and a postcondition reads the referent of a reference parameter whose declared row writes it at two versions: a read through the parameter at its version at the selected exit, and a read under the entry former `entry(p ...)` at its version at entry.
+- The entry former's IDENT is a reference parameter whose row writes it, and the former appears only in a postcondition. The steps inside the former apply before those after it, so `entry(buf^.len)` and `entry(buf)^.len` are one read; the former is no runtime value or copy.
+- A parameter passed by value is read as the value its caller passed, the places below it included.
+- `P unchanged` compares the version P selects at the exit with the version the same selection held at entry, each subscript read as written; it needs no `==` in the type's TYPE-12 row and admits any selected type.
+- The entry and exit versions are distinct values even where their contents are equal.
+- A declaration whose definition the build supplies [SCOPE-3] reads its parameters with the same spelling and the same versions.
+Rejection: none.
+
+[REL-4] A read is defined where each of its subscripts selects an existing slot of the subscripted value [TYPE-12], each payload selection selects the variant its value holds, and each referent selection follows a valid reference [REF-2].
+- Outside a range clause, and in a range clause's ranges, each read's definedness is owed in the state REL-3's row names for the read's place, before the relation's own instance [REL-6].
+- Inside a range clause, the guards' and conclusions' reads owe nothing. The reads a conclusion depends on are the reads its clause's ranges and guards form and the reads it forms itself; an instance of the clause states each conclusion where every read it depends on is defined, so two conclusions that read payloads of different variants each hold where their own variant is held. The reads of `P unchanged` include its entry selection.
+Rejection: none.
+
+[REL-5] A relation written at a place is formed exactly when every condition below holds:
+1. each form is one REL-1 and REL-2 admit, each read begins at a root the place's REL-3 row admits, and each field selection is accessible [MOD-5];
+2. a variant atom's operand is a read whose type has variants and V is one of them, a value equality's two sides have one type whose TYPE-12 row has `==`, and the entry former and `unchanged` read a referent with two versions [MSR-3];
+3. a route names one result of the function whose type after substitution has variants, one variant V of that type and distinct declared fields of V, each bound to a fresh name; it may leave out the result's binder exactly when one result has that type;
+4. a type invariant's declaring type declares no generic parameters, is not opaque, and has each field private or public and readonly [MOD-6]; its invariant names are distinct, and its relation reads its binder;
+5. a range clause has one or two bound variables and at least one conclusion, and no conclusion requires two variants at one key or a variant its guards exclude: a conclusion requires the variant of each payload selection in its own reads and its guards' reads and of each guard `e is V`, and excludes the variant of each guard `e is not V`, keyed by the read up to the value with variants, two keys being one exactly where they are written identically after formation;
+6. a contract block holds at least one requirement or postcondition;
+7. at an instance whose entry state is not contradictory [STATE-1], each written postcondition and each unrouted type invariant postcondition is selected by at least one exit of the body.
+Condition 6 is judged in the contract presence stage, the distinct invariant names of condition 4 in the inventory stage, a route of condition 3 in the resolution stage before the reads of its clause, and every other condition in the semantic stage [DIAG-4].
+Rejection: [REL-5] at the smallest node whose condition fails, payload the place, the condition it fails and the form.
+
+[REL-6] At each point where a place's REL-3 row owes a relation, its instance, with the row's substitution made, is an obligation derived in the state at that point [DER-1], and so is the definedness of each read REL-4 owes there.
+- A requirement derived at a call adds no fact for a later requirement; a call owes every requirement of its callee, a contradictory one included, and nothing reaches the callee's transfer before all of them are derived.
+- An unrouted postcondition is owed at every exit the caller continues from, error exits included. A routed postcondition is owed at each exit whose returned value may hold its variant, in the state where it holds that variant, and at no exit whose returned value holds another variant; a route whose variant is the error variant is owed at each error exit.
+- A function formal's contract binds each actual bound to it [FN-4]: each of the actual's requirements is derived from the formal's requirements, and each of the formal's postconditions from the actual's postconditions or, for a postcondition that an integer read ends equal to its entry value, from the actual's row writing nothing that overlaps that read [OWN-7].
+- An invariant's instance is derived by chapter 11, a written certificate included [PRF-1].
+- A function whose definition the build supplies has no exit that owes its postconditions [SCOPE-3]. Recursion, forward calls and every concrete generic instance owe and receive relations by this same rule, and where a derived instance holds as a fact is [STATE-2]'s.
+Where instances owed at one site are not derived, the rejection names the first in the order the place's REL-3 row gives, requirements before postconditions; among sites, the order of chapter 13 selects one [DIAG-4].
+This rule is judged in the semantic stage [DIAG-4].
+Rejection: [REL-6] at the site the place's REL-3 row names, payload the place, the relation's clause, the instance, its first atom not derived and its disposition [DIAG-1].
 
 ## 11. Proof
 
