@@ -127,3 +127,12 @@ candidate `2b6fc75e30329`, base `3aae02861258`, after the last change of
 | `firn-check-time` as it stands | Prepared and timed (`check`, 2 rounds): wall ratios to the base, twin 0.9996, candidate 1.0016. |
 | `firn-check-time`, the prepare phase's record of the compiler removed | The time phase exited 1: "the compiler the prepare phase used is gone (no record of it); the side must be prepared again". |
 | `firn-check-time`, the record kept and the compiler moved away | The time phase exited 1 with the same message and the path of the tree. With the compiler put back, it exited 0 and wrote its wall seconds (5.89). |
+
+### Sixth run: the layout reading of the placement study
+
+[Run 47585794825](https://github.com/Ming-Research/Whitefoot/actions/runs/47585794825),
+candidate `e524847b7597`: the steps of the `placement` experiment of
+`compute-bench.yml` as they stand (the images built and layout-checked with
+`placement.sh` at ROUNDS 0, then its `counters` mode), run by a temporary
+workflow on the 14900K. The build exited 0 and wrote 277 rows of `images.tsv`
+and no `raw.tsv`, so nothing was verified or timed; `counters` exited 0.
