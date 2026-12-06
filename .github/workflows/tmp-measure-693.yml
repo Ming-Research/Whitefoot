@@ -1,7 +1,8 @@
-# Temporary (item 693): the measurements `firn-build` and `firn-bytes` through their real scripts, on the 14900K, with
-# this branch's commit as the commit measured and main's commit 3aae02861 as the base, before main holds their
-# workflows, which the engine runs only from main. The scripts are .github/measure.py, .github/measure-firn.py and
-# .github/tmp-measure-693.sh; each request's result is an annotation of its step.
+# Temporary (item 693): the measurements `firn-build` and `firn-bytes` through their real scripts and the harness of main's
+# measure workflow (ci/measure.py), on the 14900K, with this branch's commit as the commit measured and main's commit
+# 3aae02861 as the base, before main holds the scripts, which the engine runs only from main. The scripts are
+# measure/firn-build, measure/firn-bytes, .github/measure-firn.py and .github/tmp-measure-693.sh; each request's result
+# is an annotation of its step.
 # Removed before the full check. The engine pushes each run_tests commit to a branch wf-try/<work branch>/call/<n>; the
 # job runs only for a head commit whose message holds the word measure-693.
 name: tmp-measure-693
@@ -55,10 +56,9 @@ jobs:
           fi
           [ -f "$HOME/.wf-agents-runner/measure-gate.sh" ] || { echo "::error::the machine has no measurement gate"; exit 1; }
           printf 'candidate %s\nbase %s\nrunner %s, %s processors\n' "$GITHUB_SHA" "$BASE" "$(uname -srm)" "$(nproc)"
-      - name: Test the tools
+      - name: Test the tool
         run: |
           set -euo pipefail -f
-          python3 -B -I .github/measure_test.py
           python3 -B -I .github/measure-firn.py --self-test
       - name: Make the checkouts of the base and the scratch directory
         run: |
@@ -66,70 +66,43 @@ jobs:
           git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null
           git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
           git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
-          for left in "$SCRATCH_ROOT"/whitefoot-measure-*; do
+          for left in "$SCRATCH_ROOT"/wf-agents-measure-*; do
             [ -e "$left" ] || continue
             rm -rf "$left"
           done
-          scratch="$SCRATCH_ROOT/whitefoot-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          scratch="$SCRATCH_ROOT/wf-agents-measure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -p "$scratch" "$RUNNER_TEMP/tm693"
           echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
           echo "TM_OUT=$RUNNER_TEMP/tm693" >> "$GITHUB_ENV"
+          echo "MEASURE_CORE=2" >> "$GITHUB_ENV"
 
-      # apps/firn, every scenario, three pairs: the machinery, the noise, and the twin of the compiler.
-      - name: Prepare apps-firn
-        id: prepare_apps
-        run: bash .github/tmp-measure-693.sh prepare apps-firn "program=apps-firn"
-      - name: Time apps-firn in the gate
-        id: time_apps
-        run: |
-          set -euo pipefail -f
-          source "$HOME/.wf-agents-runner/measure-gate.sh"
-          wait_for_a_quiet_machine
-          bash .github/tmp-measure-693.sh time apps-firn "program=apps-firn"
-      - name: Bytes of apps-firn
-        run: bash .github/tmp-measure-693.sh bytes apps-firn "program=apps-firn"
+      # apps/firn: the machinery, the noise, and the twin of the compiler.
+      - name: firn-build, apps-firn, with the build from nothing
+        run: bash .github/tmp-measure-693.sh apps-build firn-build "program=apps-firn scenarios=cold-build,cold-check,none,edit-line,edit-doc-interface,edit-doc-body,edit-function-body" gate
+      - name: firn-bytes, apps-firn
+        run: bash .github/tmp-measure-693.sh apps-bytes firn-bytes "program=apps-firn"
 
-      # Firn's firn-test, every scenario, three pairs: whether the compilers take it, and how long a pair takes.
-      - name: Prepare firn-test
-        id: prepare_firn
+      # Firn's firn-test and Halo's end-to-end program: whether the compilers take them, and how long they take.
+      - name: firn-build, firn-test, the default request
         continue-on-error: true
-        run: bash .github/tmp-measure-693.sh prepare firn-test "program=firn-test"
-      - name: Time firn-test in the gate
-        id: time_firn
-        if: steps.prepare_firn.outcome == 'success'
+        timeout-minutes: 90
+        run: bash .github/tmp-measure-693.sh firn-test-build firn-build "program=firn-test" gate
+      - name: firn-build, firn-test, the build from nothing alone
         continue-on-error: true
-        timeout-minutes: 60
-        run: |
-          set -euo pipefail -f
-          source "$HOME/.wf-agents-runner/measure-gate.sh"
-          wait_for_a_quiet_machine
-          bash .github/tmp-measure-693.sh time firn-test "program=firn-test"
-      - name: Bytes of firn-test
-        if: steps.time_firn.outcome == 'success'
+        timeout-minutes: 90
+        run: bash .github/tmp-measure-693.sh firn-test-cold firn-build "program=firn-test scenarios=cold-build" gate
+      - name: firn-bytes, firn-test
         continue-on-error: true
-        timeout-minutes: 60
-        run: bash .github/tmp-measure-693.sh bytes firn-test "program=firn-test"
-
-      # Halo's end-to-end program.
-      - name: Prepare halo-e2e
-        id: prepare_halo
+        timeout-minutes: 90
+        run: bash .github/tmp-measure-693.sh firn-test-bytes firn-bytes "program=firn-test"
+      - name: firn-build, halo-e2e, the default request
         continue-on-error: true
-        run: bash .github/tmp-measure-693.sh prepare halo-e2e "program=halo-e2e"
-      - name: Time halo-e2e in the gate
-        id: time_halo
-        if: steps.prepare_halo.outcome == 'success'
+        timeout-minutes: 90
+        run: bash .github/tmp-measure-693.sh halo-build firn-build "program=halo-e2e" gate
+      - name: firn-bytes, halo-e2e
         continue-on-error: true
-        timeout-minutes: 60
-        run: |
-          set -euo pipefail -f
-          source "$HOME/.wf-agents-runner/measure-gate.sh"
-          wait_for_a_quiet_machine
-          bash .github/tmp-measure-693.sh time halo-e2e "program=halo-e2e"
-      - name: Bytes of halo-e2e
-        if: steps.time_halo.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 60
-        run: bash .github/tmp-measure-693.sh bytes halo-e2e "program=halo-e2e"
+        timeout-minutes: 90
+        run: bash .github/tmp-measure-693.sh halo-bytes firn-bytes "program=halo-e2e"
 
       - name: Take the checkouts and the scratch directory away
         if: always()

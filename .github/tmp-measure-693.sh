@@ -1,92 +1,92 @@
 #!/usr/bin/env bash
-# Temporary (item 693): runs the measurements `firn-build` and `firn-bytes` through their real scripts, as their
-# workflows (.github/workflows/measure.yml and measure-bytes.yml) do, since a work's own workflow runs only from main.
-# It differs in what a workflow cannot say of itself: the commit and the base are fixed by the temporary workflow, the
-# harness is the branch's, and each request writes its result as an annotation, which a person without the run's logs
-# can read. Removed, with .github/workflows/tmp-measure-693.yml, before the full check.
+# Temporary (item 693): runs one request of the measurements `firn-build` or `firn-bytes` through the harness of
+# main's measure workflow (`ci/measure.py`), on the 14900K, and writes what it measured and how long each step took as an
+# annotation and a step summary; the engine runs a measurement only from main, so before the merge the branch's scripts
+# are run this way. The slice is the first one (6 rounds). Removed, with .github/workflows/tmp-measure-693.yml, before the
+# full check.
 #
-#   tmp-measure-693.sh prepare LABEL ARGUMENTS      the untimed step of a timing request
-#   tmp-measure-693.sh time LABEL ARGUMENTS         the timed step, in the machine's gate
-#   tmp-measure-693.sh bytes LABEL ARGUMENTS        the measurement of bytes
+#   tmp-measure-693.sh LABEL MEASURE ARGUMENTS [gate]
 #
 # The environment: TM_OUT (where logs and tables go), SCRATCH, RUNNER_TEMP (the base and the twin are its `base` and
-# `twin`), and GITHUB_STEP_SUMMARY. The working directory is the candidate's checkout.
+# `twin`), MEASURE_CORE, and GITHUB_STEP_SUMMARY. The working directory is the candidate's checkout. With `gate`, the
+# timed step takes the machine's gate, as a measurement of the NUC has the machine alone.
 set -uo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 out=${TM_OUT:?TM_OUT names the directory the logs go to}
 mkdir -p "$out"
-mode=${1:?mode}
-label=${2:?label}
+label=${1:?label}
+measure=${2:?measure}
 arguments=${3:-}
+gate=${4:-}
 
-# annotation TITLE: the standard input as one annotation, its lines kept.
 annotation() {
     printf '::notice title=%s::%s\n' "$1" "$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')"
 }
 
-tail_of() { tail -n "${2:-40}" "$1"; }
+harness=(python3 -I ci/measure.py)
+common=(--base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" --candidate . --scratch "$SCRATCH" --arguments="$arguments")
 
-case "$mode" in
-prepare)
-    started=$(date +%s)
-    python3 -I .github/measure.py prepare firn-build --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
-        --candidate . --scratch "$SCRATCH" --arguments="$arguments" >"$out/$label.prepare.log" 2>&1
-    status=$?
-    {
-        echo "request: $label, arguments: $arguments"
-        echo "prepare exit $status after $(( $(date +%s) - started )) s"
-        echo "compilers: $(cut -c1-240 "$out/$label.prepare.log" | grep 'compiler of the twin' || echo 'no line about the twin')"
-        if [ "$status" != 0 ]; then tail_of "$out/$label.prepare.log" 40; fi
-    } | annotation "prepare $label"
-    exit "$status"
-    ;;
-time)
-    pairs=$(python3 -I .github/measure-firn.py arguments firn-build "$arguments") || exit 1
-    started=$(date +%s)
-    python3 -I .github/measure.py time firn-build --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
-        --candidate . --scratch "$SCRATCH" --arguments="$arguments" --pairs "$pairs" \
-        --out "$out/$label.csv" >"$out/$label.log" 2>&1
-    status=$?
-    seconds=$(( $(date +%s) - started ))
-    {
-        echo "request: $label, arguments: $arguments, pairs: $pairs"
-        echo "timing exit $status after $seconds s (what the gate is held for, once it is taken)"
-        if [ "$status" = 0 ]; then
-            grep -E 'by the clock' "$out/$label.log" || true
-            grep -E ',median,' "$out/$label.csv" | grep -E ',(wall|cold-build|cold-check|none|edit-[a-z-]+|[a-z-]+-(front-end|split|compile|link)),' || true
-        else
-            tail_of "$out/$label.log" 60
-        fi
-    } | annotation "time $label"
-    {
-        echo "### time $label ($arguments), exit $status after $seconds s"
-        echo '```'
-        if [ -f "$out/$label.csv" ]; then cat "$out/$label.csv"; else tail_of "$out/$label.log" 80; fi
-        echo '```'
-    } >> "$GITHUB_STEP_SUMMARY"
-    exit "$status"
-    ;;
-bytes)
-    started=$(date +%s)
-    python3 -I .github/measure-firn.py bytes --base "$RUNNER_TEMP/base" --candidate . \
-        --scratch "$SCRATCH/firn-build" --arguments "$arguments" --out "$out/$label.csv" >"$out/$label.log" 2>&1
-    status=$?
-    seconds=$(( $(date +%s) - started ))
-    {
-        echo "request: $label, arguments: $arguments"
-        echo "bytes exit $status after $seconds s"
-        if [ "$status" = 0 ]; then cat "$out/$label.csv"; else tail_of "$out/$label.log" 60; fi
-    } | annotation "bytes $label"
-    {
-        echo "### bytes $label ($arguments), exit $status after $seconds s"
-        echo '```'
-        if [ -f "$out/$label.csv" ]; then cat "$out/$label.csv"; else tail_of "$out/$label.log" 80; fi
-        echo '```'
-    } >> "$GITHUB_STEP_SUMMARY"
-    exit "$status"
-    ;;
-*)
-    echo "unknown mode $mode" >&2
-    exit 2
-    ;;
-esac
+started=$(date +%s)
+"${harness[@]}" prepare "$measure" "${common[@]}" >"$out/$label.prepare.log" 2>&1
+status=$?
+prepared=$(( $(date +%s) - started ))
+{
+    echo "request: $label ($measure), arguments: $arguments"
+    echo "prepare exit $status after $prepared s"
+    grep -E 'measure-compiler|the compiler of the twin' "$out/$label.prepare.log" | cut -c1-200 || true
+    if [ "$status" != 0 ]; then tail -n 40 "$out/$label.prepare.log"; fi
+} | annotation "prepare $label"
+if [ "$status" != 0 ]; then exit "$status"; fi
+
+started=$(date +%s)
+if [ -n "$gate" ]; then
+    # shellcheck disable=SC1091
+    source "$HOME/.wf-agents-runner/measure-gate.sh"
+    wait_for_a_quiet_machine
+fi
+"${harness[@]}" time "$measure" "${common[@]}" --first 1 --rounds 6 --out "$out/$label.csv" >"$out/$label.log" 2>&1
+status=$?
+timed=$(( $(date +%s) - started ))
+summary=$(python3 -I - "$out/$label.csv" <<'PY' 2>&1
+import csv, statistics, sys
+try:
+    rows = list(csv.DictReader(open(sys.argv[1])))
+except OSError as why:
+    print("no table:", why); sys.exit(0)
+metrics = [c for c in rows[0] if c not in ("side", "round", "piece", "took")]
+pieces = list(dict.fromkeys(r["piece"] for r in rows))
+for piece in pieces:
+    for metric in metrics:
+        cell = {}
+        for r in rows:
+            if r["piece"] == piece:
+                cell.setdefault(r["side"], {})[int(r["round"])] = float(r[metric])
+        med = {side: statistics.median(v.values()) for side, v in cell.items()}
+        def ratios(side):
+            return [cell[side][k] / cell["base"][k] for k in cell["base"] if cell["base"][k] > 0 and k in cell[side]]
+        parts = []
+        for side in ("twin", "candidate"):
+            r = ratios(side)
+            parts.append(f"{side}/base {statistics.median(r):.4f} [{min(r):.4f}..{max(r):.4f}]" if r else f"{side}/base none")
+        print(f"{piece} {metric}: base {med['base']:.6g}, twin {med['twin']:.6g}, candidate {med['candidate']:.6g}; " + "; ".join(parts))
+PY
+)
+took_total=$(python3 -I - "$out/$label.csv" <<'PY' 2>/dev/null
+import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1])))
+rounds = max(int(r["round"]) for r in rows)
+print(f"{sum(float(r['took']) for r in rows):.1f} s of runs in {rounds} rounds, {sum(float(r['took']) for r in rows) / rounds:.1f} s a round")
+PY
+)
+{
+    echo "request: $label ($measure), arguments: $arguments"
+    echo "prepare took $prepared s; time exit $status after $timed s (${took_total:-no rows})"
+    if [ "$status" = 0 ]; then echo "$summary"; else tail -n 60 "$out/$label.log"; fi
+} | annotation "time $label"
+{
+    echo "### $label ($measure, $arguments): prepare $prepared s, time exit $status after $timed s"
+    echo '```'
+    if [ "$status" = 0 ]; then echo "$summary"; echo; cat "$out/$label.csv"; else tail -n 80 "$out/$label.log"; fi
+    echo '```'
+} >> "$GITHUB_STEP_SUMMARY"
+exit "$status"

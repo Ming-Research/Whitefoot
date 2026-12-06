@@ -1,37 +1,42 @@
 #!/usr/bin/env python3
-"""The compiler's build seconds and build bytes on a Whitefoot program: what the measurements `firn-build` and
-`firn-bytes` run (`wf-agents.toml`, `[ci.measure.firn-build]` and `[ci.measure.firn-bytes]`).
+"""What the measurements `firn-build` and `firn-bytes` run (`wf-agents.toml`, `[ci.measure.firn-build]` and
+`[ci.measure.firn-bytes]`): the compiler's build seconds and its build bytes on a Whitefoot program.
 
     measure-firn.py --self-test
-    measure-firn.py arguments MEASURE TEXT          checks a request's arguments, prints how many pairs it asks for
-    measure-firn.py prepare-side                    firn-build, prepare phase, in one side's checkout
-    measure-firn.py time-side                       firn-build, time phase, in one side's checkout
-    measure-firn.py bytes --base DIR --candidate DIR --scratch DIR --arguments TEXT --out FILE
+    measure-firn.py pieces MEASURE         the pieces the request names, one a line (the pieces phase)
+    measure-firn.py prepare MEASURE        the untimed step in one side's checkout (the prepare phase)
+    measure-firn.py time MEASURE           one run of one piece in one side's checkout (the time phase)
 
-The programs measured are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own
-repositories and are fetched at the commits `.github/measure/programs.pin` names, and `apps-firn`, the candidate's own
-`apps/firn`. Every side builds the same source, at one path, with the compiler of its own checkout.
+`measure/firn-build` and `measure/firn-bytes` call it, as the measure workflow runs them in the three checkouts
+(`.github/workflows/measure.yml`, `ci/measure.py`); the environment is what that harness gives a measurement. What a
+script gives it besides is the compiler of the side: `$MEASURE_SCRATCH/compiler-tree` names the tree
+`.github/measure-build-cache.sh` built for the side's commit.
 
-`firn-build` is a measurement of `.github/measure.py`'s harness: it runs in each of the three checkouts, and writes
-`piece,seconds` rows to the file `MEASURE_ROWS` names. The pieces are one total for each scenario the request names
-(`scenarios=`), and for a build the seconds `--report` gives for its front end, split, clang compile and link. The
-scenarios: a cold build, a cold check, a rebuild with no edit, and a rebuild after one edit of a constant (`edit-line`),
-of the `doc` string of an interface record (`edit-doc-interface`), of the `doc` string of a function (`edit-doc-body`)
-and of the body of a function called from many places (`edit-function-body`). A rebuild starts from a copy of the cache
-the cold build left; the copy and the edit are made outside the timing.
+The programs are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own repositories and
+are fetched at the commits `.github/measure-programs.pin` names, and `apps-firn`, the candidate's own `apps/firn`. Every
+side builds the same source, read at one path, with the compiler of its own commit.
 
-`firn-bytes` is no timing: it runs once, builds each scenario with the base's compiler, the candidate's and the base's
-again, in a process space of its own where the compiler's process id is the same every time, and writes
-`program,compare,scenario,artifact,value`, `value` in bytes: how many bytes of the LLVM text and of the linked program
-differ between two builds, the bytes a build writes, and the size of the cache after ten builds.
+`firn-build` times the compiler. A piece is a scenario: a build from nothing (`cold-build`), a check from nothing
+(`cold-check`), a rebuild with no edit (`none`) and a rebuild after one edit of a constant (`edit-line`), of the `doc`
+string of an interface record (`edit-doc-interface`), of the `doc` string of a function (`edit-doc-body`) and of the body
+of a function called from many places (`edit-function-body`). A rebuild starts from a copy of the cache a build from
+nothing left; the build from nothing is made once for the compiler, the program and the commit it reads, and kept on the
+machine, so that the slices of one request share it. Its metrics are the seconds of the compiler's process (`wall`) and,
+for a build, those `--report` gives for its front end, split, clang compile and link (`front_end`, `split`, `clang`,
+`link`); a check has no parts, and writes 0 for them.
+
+`firn-bytes` counts bytes and times nothing. A piece is a scenario and a quantity, `SCENARIO:QUANTITY`; a quantity that a
+scenario has no comparison for has no piece. Its one metric is `bytes`. The sides are built in a process space of their
+own where the compiler's process id is the same every time, which the compiler writes into the program. A side's
+quantities are worked out in the prepare phase and the time phase gives them back, so that every round holds the same
+numbers. The differences are those of the side's build from the base's, by places: the base's own are 0, the twin's are
+the compiler's own uncertainty, the candidate's are what its change did.
 
 An argument the request gives and this file does not know is refused with the words it knows.
 """
 
 import argparse
 import contextlib
-import csv
-import io
 import json
 import os
 import re
@@ -45,8 +50,7 @@ from unittest import mock
 from pathlib import Path
 from typing import NamedTuple
 
-# The fixed order of the scenarios `firn-build` times.
-SCENARIOS = (
+BUILD_SCENARIOS = (
     "cold-build",
     "cold-check",
     "none",
@@ -55,8 +59,31 @@ SCENARIOS = (
     "edit-doc-body",
     "edit-function-body",
 )
-# The scenarios a request that names none gets.
-DEFAULT_SCENARIOS = SCENARIOS
+# What a request that names no scenario of `firn-build` gets: a build from nothing builds the whole program in each side
+# and each round, and is asked for by name.
+DEFAULT_BUILD_SCENARIOS = BUILD_SCENARIOS[1:]
+BYTES_SCENARIOS = (
+    "cold-build",
+    "none",
+    "edit-line",
+    "edit-doc-interface",
+    "edit-doc-body",
+    "edit-function-body",
+    "ten-builds",
+)
+# The quantities of a scenario of `firn-bytes`, which are its pieces.
+COLD_QUANTITIES = ("llvm_bytes", "program_bytes", "fragment_text", "cache_written", "llvm_differs", "program_differs")
+REBUILD_QUANTITIES = ("fragment_text", "cache_written", "program_bytes")
+GROWTH_QUANTITIES = ("cache_bytes", "thinlto_bytes")
+# The metrics of `firn-build`, in the order it writes them.
+BUILD_METRICS = ("wall", "front_end", "split", "clang", "link")
+# What `--report` calls the seconds of a build's parts.
+REPORT_PARTS = (
+    ("front_end", "front_end_ms"),
+    ("split", "split_ms"),
+    ("clang", "compile_ms"),
+    ("link", "link_ms"),
+)
 # The edit each scenario that edits makes.
 EDIT_OF = {
     "edit-line": "line",
@@ -64,22 +91,15 @@ EDIT_OF = {
     "edit-doc-body": "doc-body",
     "edit-function-body": "function-body",
 }
-# What `--report` calls the seconds of a build's parts.
-REPORT_PARTS = (
-    ("front-end", "front_end_ms"),
-    ("split", "split_ms"),
-    ("compile", "compile_ms"),
-    ("link", "link_ms"),
-)
-# The builds `firn-bytes` compares, and how many it makes in a row to see the cache grow.
-BYTES_SCENARIOS = ("cold", "none", "line", "doc-interface", "doc-body", "function-body")
+# How many builds in a row make the cache grow, which `ten-builds` counts.
 GROWTH_BUILDS = 10
-# Pairs of timings come in threes: each side runs once in each place of the rotation (`.github/measure.py`).
-PAIRS_STEP = 3
-DEFAULT_PAIRS = 3
+# How many kept results of a kind stay on the machine.
+KEEP = 6
 TAIL = 50
 CHUNK = 1 << 20
 HEX40 = re.compile(r"[0-9a-f]{40}")
+DEFAULT_CORE = "2"
+FOUR_CPUS = "0-3"
 
 
 class Failure(Exception):
@@ -102,7 +122,7 @@ class Program(NamedTuple):
     edits: dict
     # The file, text and the values (as the text's `{value}`) of the edit that makes the cache grow, one a build.
     growth: tuple
-    # The downstream repository's pin name in `programs.pin`, or None for the candidate's own `apps/firn`.
+    # The downstream repository's pin name in `measure-programs.pin`, or None for the candidate's own `apps/firn`.
     pin: object
     submodules: tuple
 
@@ -166,29 +186,29 @@ PROGRAMS = {
     "halo-e2e": Program("tests/halo-e2e/modules.wfg", "test", (), _HALO[0], _HALO[1], "halo-e2e", ()),
 }
 DEFAULT_PROGRAM = "firn-test"
+MEASURES = ("firn-build", "firn-bytes")
 
 
 class Arguments(NamedTuple):
     program: str
     fragments: object
     scenarios: tuple
-    pairs: int
+    cpus: int
 
 
 def parse_arguments(text: str, measure: str) -> Arguments:
     """The words of a request to `firn-build` or `firn-bytes`, or the refusal that names the words each takes."""
-    allowed = {
-        "firn-build": ("program=", "fragments=", "scenarios=", "pairs="),
-        "firn-bytes": ("program=", "fragments="),
-    }
-    if measure not in allowed:
-        raise Failure(f"{measure} is no measurement of this file: it holds firn-build and firn-bytes")
-    known = "; ".join(f"{word}..." for word in allowed[measure])
-    program, fragments, scenarios, pairs = DEFAULT_PROGRAM, None, DEFAULT_SCENARIOS, DEFAULT_PAIRS
+    if measure not in MEASURES:
+        raise Failure(f"{measure} is no measurement of this file: it holds {' and '.join(MEASURES)}")
+    scenarios_of = BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
+    allowed = ("program=", "fragments=", "scenarios=") + (("cpus=",) if measure == "firn-build" else ())
+    known = "; ".join(f"{word}..." for word in allowed)
+    program, fragments, cpus = DEFAULT_PROGRAM, None, 1
+    scenarios = DEFAULT_BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
     seen = set()
     for word in text.split():
         key, equals, value = word.partition("=")
-        if not equals or key + "=" not in allowed[measure]:
+        if not equals or key + "=" not in allowed:
             raise Failure(f"{measure} takes no argument {word!r}: it takes {known}")
         if key in seen:
             raise Failure(f"{measure}: the argument {key}= is given twice")
@@ -204,23 +224,33 @@ def parse_arguments(text: str, measure: str) -> Arguments:
         elif key == "scenarios":
             names = value.split(",")
             for name in names:
-                if name not in SCENARIOS:
-                    raise Failure(f"{measure}: scenarios={name} is no scenario: it takes {', '.join(SCENARIOS)}")
+                if name not in scenarios_of:
+                    raise Failure(f"{measure}: scenarios={name} is no scenario: it takes {', '.join(scenarios_of)}")
             if len(set(names)) != len(names):
                 raise Failure(f"{measure}: scenarios= names a scenario twice")
-            scenarios = tuple(name for name in SCENARIOS if name in names)
+            scenarios = tuple(name for name in scenarios_of if name in names)
         else:
-            if not (value.isascii() and value.isdigit()) or int(value) % PAIRS_STEP != 0 or int(value) == 0:
-                raise Failure(
-                    f"{measure}: pairs={value} is not a multiple of {PAIRS_STEP}: the three sides take turns in "
-                    f"threes, so that each runs once in each place; fewer pairs would put one side always last"
-                )
-            pairs = int(value)
-    return Arguments(program, fragments, scenarios, pairs)
+            if value not in ("1", "4"):
+                raise Failure(f"{measure}: cpus={value} is neither 1 nor 4: the compiler is held to one CPU or to the CPUs 0 to 3")
+            cpus = int(value)
+    return Arguments(program, fragments, scenarios, cpus)
+
+
+def pieces_of(measure: str, arguments: Arguments) -> list:
+    """The pieces a request measures, in the order written. A scenario of `firn-bytes` has the quantities it has a
+    comparison or a count for, and no piece for one it has none for."""
+    if measure == "firn-build":
+        return list(arguments.scenarios)
+    pieces = []
+    for scenario in arguments.scenarios:
+        quantities = COLD_QUANTITIES if scenario == "cold-build" else GROWTH_QUANTITIES if scenario == "ten-builds" else REBUILD_QUANTITIES
+        pieces += [f"{scenario}:{quantity}" for quantity in quantities]
+    return pieces
 
 
 def parse_pins(text: str) -> dict:
-    """`name url commit` lines of `programs.pin`: the repository and the 40 hex digits of the commit of each program."""
+    """`name url commit` lines of `measure-programs.pin`: the repository and the 40 hex digits of the commit of each
+    program."""
     pins = {}
     for number, line in enumerate(text.splitlines(), 1):
         line = line.split("#", 1)[0].strip()
@@ -228,36 +258,50 @@ def parse_pins(text: str) -> dict:
             continue
         parts = line.split()
         if len(parts) != 3:
-            raise Failure(f"programs.pin, line {number}: {line!r} is not `name url commit`")
+            raise Failure(f"measure-programs.pin, line {number}: {line!r} is not `name url commit`")
         name, url, commit = parts
         if name not in PROGRAMS or PROGRAMS[name].pin is None:
-            raise Failure(f"programs.pin, line {number}: {name} is no downstream program")
+            raise Failure(f"measure-programs.pin, line {number}: {name} is no downstream program")
         if not url.startswith("https://"):
-            raise Failure(f"programs.pin, line {number}: {url} is not an https address")
+            raise Failure(f"measure-programs.pin, line {number}: {url} is not an https address")
         if not HEX40.fullmatch(commit):
-            raise Failure(f"programs.pin, line {number}: {commit} is not 40 hex digits")
+            raise Failure(f"measure-programs.pin, line {number}: {commit} is not 40 hex digits")
         if name in pins:
-            raise Failure(f"programs.pin, line {number}: {name} is pinned twice")
+            raise Failure(f"measure-programs.pin, line {number}: {name} is pinned twice")
         pins[name] = (url, commit)
     for name, program in PROGRAMS.items():
         if program.pin is not None and name not in pins:
-            raise Failure(f"programs.pin pins no commit for {name}")
+            raise Failure(f"measure-programs.pin pins no commit for {name}")
     return pins
 
 
-def apply_edit(root: Path, edit: Edit, program: str) -> str:
-    """Makes the edit in the source under `root` and returns the text of the file before it. The text must occur once."""
-    path = root / edit.file
-    if not path.is_file():
-        raise Failure(f"{program}: the source has no file {edit.file}, which an edit of the measurement changes")
-    before = path.read_text(encoding="utf-8")
-    found = before.count(edit.old)
+def read_pins(candidate: Path) -> dict:
+    return parse_pins((candidate / ".github" / "measure-programs.pin").read_text(encoding="utf-8"))
+
+
+def edit_text(text: str, edit: Edit, program: str) -> str:
+    """The text with the edit made. `edit.old` must occur once."""
+    found = text.count(edit.old)
     if found != 1:
         raise Failure(
             f"{program}: the text an edit of the measurement changes occurs {found} times in {edit.file}, not once: "
             f"{edit.old[:60]!r}; the measurement's edits must follow the source (`.github/measure-firn.py`)"
         )
-    path.write_text(before.replace(edit.old, edit.new), encoding="utf-8")
+    return text.replace(edit.old, edit.new)
+
+
+def edit_file(root: Path, edit: Edit, program: str) -> Path:
+    path = root / edit.file
+    if not path.is_file():
+        raise Failure(f"{program}: the source has no file {edit.file}, which an edit of the measurement changes")
+    return path
+
+
+def apply_edit(root: Path, edit: Edit, program: str) -> str:
+    """Makes the edit in the source under `root` and returns the text of the file before it."""
+    path = edit_file(root, edit, program)
+    before = path.read_text(encoding="utf-8")
+    path.write_text(edit_text(before, edit, program), encoding="utf-8")
     return before
 
 
@@ -278,6 +322,21 @@ def growth_edit(program: Program, number: int) -> Edit:
     """The edit of the number-th build (from 1) of the series that makes the cache grow."""
     file, old, template, values = program.growth
     return Edit(file, old, template.replace("{value}", str(values[number - 1])))
+
+
+def edits_of(program: Program, scenarios) -> list:
+    """The edits the scenarios make, those that edit."""
+    return [program.edits[EDIT_OF[scenario]] for scenario in scenarios if scenario in EDIT_OF]
+
+
+def check_edits(source: Path, program_name: str, scenarios) -> None:
+    """Refuses a source the edits of the scenarios do not fit, before anything is built."""
+    program = PROGRAMS[program_name]
+    for edit in edits_of(program, scenarios):
+        edit_text(edit_file(source, edit, program_name).read_text(encoding="utf-8"), edit, program_name)
+    if "ten-builds" in scenarios:
+        edit = growth_edit(program, 1)
+        edit_text(edit_file(source, edit, program_name).read_text(encoding="utf-8"), edit, program_name)
 
 
 def differing_bytes(a: Path, b: Path) -> int:
@@ -313,6 +372,11 @@ def tree_bytes(root: Path) -> int:
     return sum(size for size, _ in tree_files(root).values())
 
 
+def thinlto_bytes(root: Path) -> int:
+    """The size of the files under `root` that lie in a directory named `thinlto`, however deep."""
+    return sum(size for path, (size, _) in tree_files(root).items() if "thinlto" in Path(path).parts[:-1])
+
+
 def parse_report(stdout: str) -> dict:
     """The `build` object of the `--report` line of a build."""
     for line in stdout.splitlines():
@@ -321,11 +385,23 @@ def parse_report(stdout: str) -> dict:
     raise Failure("the compiler printed no build report: " + "\n".join(stdout.splitlines()[-5:]))
 
 
+def clean_environment() -> dict:
+    """The environment the compiler runs in: no instrumentation of the gate's own and no wrapper reaches it."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(("WHITEFOOT_", "CARGO_PROFILE_", "MEASURE_"))
+        and key not in {"RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_TARGET_DIR", "CCC_OVERRIDE_OPTIONS"}
+    }
+    env["LC_ALL"] = "C"
+    return env
+
+
 def run(argv: list, where: str, cwd=None) -> tuple:
     """Runs the compiler and returns its seconds and standard output; fails, with the end of its output, when it does
     not exit with 0. `where` says which side, program and scenario it was."""
     started = time.monotonic()
-    done = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    done = subprocess.run(argv, cwd=cwd, env=clean_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     seconds = time.monotonic() - started
     out = done.stdout.decode("utf-8", "replace")
     if done.returncode != 0:
@@ -336,7 +412,17 @@ def run(argv: list, where: str, cwd=None) -> tuple:
 
 def in_own_pid_space(argv: list) -> list:
     """The command, run where its process id is the same every time: the compiler writes it into the program."""
+    if shutil.which("bwrap") is None:
+        raise Failure(
+            "the machine has no bwrap, which firn-bytes runs the compiler under, so that its process id, which it writes "
+            "into the program, is the same in every build; install bubblewrap on the machine"
+        )
     return ["bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--"] + argv
+
+
+def pinned(cpus: int) -> list:
+    """What starts a command held to the CPUs a request asks for: one, the harness's `MEASURE_CORE`, or 0 to 3."""
+    return ["taskset", "-c", os.environ.get("MEASURE_CORE", DEFAULT_CORE) if cpus == 1 else FOUR_CPUS]
 
 
 def copy_tree(source: Path, dest: Path) -> None:
@@ -345,12 +431,25 @@ def copy_tree(source: Path, dest: Path) -> None:
     shutil.copytree(source, dest, symlinks=True, ignore=shutil.ignore_patterns(".git"))
 
 
-def fetch_program(name: str, dest: Path, candidate: Path, pins: dict) -> None:
-    """The source of the program at `dest`: the candidate's `apps/firn`, or the pinned commit of a downstream."""
+def cache_root() -> Path:
+    """Where the machine keeps what a measurement keeps from one slice to the next (`.github/measure-build-cache.sh`)."""
+    return Path(os.environ.get("MEASURE_CACHE_ROOT") or Path.home() / ".cache" / "whitefoot-measure")
+
+
+def trim(directory: Path, keep: int) -> None:
+    """Removes the entries of `directory` beyond the `keep` newest by their `done` file; an entry without one is gone."""
+    entries = sorted(
+        (entry for entry in directory.iterdir() if entry.is_dir()),
+        key=lambda entry: (entry / "done").stat().st_mtime_ns if (entry / "done").exists() else -1,
+        reverse=True,
+    )
+    for entry in entries[keep:]:
+        shutil.rmtree(entry, ignore_errors=True)
+
+
+def fetch_program(name: str, dest: Path, pins: dict) -> None:
+    """The source of a downstream program at `dest`: the pinned commit, as files."""
     program = PROGRAMS[name]
-    if program.pin is None:
-        copy_tree(candidate / "apps" / "firn", dest)
-        return
     url, commit = pins[name]
     if dest.exists():
         shutil.rmtree(dest)
@@ -377,249 +476,278 @@ def fetch_program(name: str, dest: Path, candidate: Path, pins: dict) -> None:
             (Path(here) / ".git").unlink()
 
 
-def build_compiler(checkout: Path, box: Path, out: Path) -> None:
-    """Builds the compiler of `checkout` as the gate does, with the checkout seen at the one path `box`, so that the
-    same commit built in two checkouts is the same bytes; and copies it to `out`."""
-    box.mkdir(parents=True, exist_ok=True)
-    # The timing workflows of the repository build the compiler without incremental compilation, whose code is slower.
-    env = dict(os.environ, CARGO_INCREMENTAL="0")
-    done = subprocess.run(
-        ["cargo", "fetch", "--locked", "--manifest-path", str(checkout / "compiler" / "Cargo.toml")],
-        stdin=subprocess.DEVNULL, capture_output=True, env=env,
-    )
-    if done.returncode != 0:
-        raise Failure("cargo fetch failed:\n" + "\n".join(done.stderr.decode("utf-8", "replace").splitlines()[-TAIL:]))
-    # The gate's build (`make -C compiler build`) without its time-budget wrapper, which takes the machine's one lock
-    # for heavy commands.
-    done = subprocess.run(
-        ["bwrap", "--dev-bind", "/", "/", "--bind", str(checkout), str(box), "--chdir", str(box / "compiler"), "--",
-         "cargo", "build", "--profile", "gate", "--bin", "whitefootc", "--locked", "--offline"],
-        stdin=subprocess.DEVNULL, capture_output=True, env=env,
-    )
-    if done.returncode != 0:
-        tail = "\n".join((done.stdout + done.stderr).decode("utf-8", "replace").splitlines()[-TAIL:])
-        raise Failure(f"building the compiler of {checkout} failed with {done.returncode}:\n{tail}")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(checkout / "compiler" / "target" / "gate" / "whitefootc", out)
+class Source(NamedTuple):
+    """The source of the program a request builds, and what names it: the commit of the downstream's pin, or the
+    candidate's commit for its own `apps/firn`."""
+
+    root: Path
+    ident: str
 
 
-def compile_argv(compiler: Path, program: Program, src: Path, cache: Path, fragments, *, check=False, llvm=None, out=None, report=True) -> list:
+def program_source(name: str, candidate: Path, pins: dict, root: Path) -> Source:
+    """Where the program's source is: a kept copy of the pinned commit, fetched once for the machine, or the candidate's
+    `apps/firn`."""
+    program = PROGRAMS[name]
+    if program.pin is None:
+        done = subprocess.run(["git", "-C", str(candidate), "rev-parse", "HEAD"], capture_output=True, text=True)
+        ident = done.stdout.strip() if done.returncode == 0 and HEX40.fullmatch(done.stdout.strip()) else "unknown"
+        return Source(candidate / "apps" / "firn", ident)
+    commit = pins[name][1]
+    kept = root / "downstream"
+    kept.mkdir(parents=True, exist_ok=True)
+    entry = kept / f"{name}-{commit[:12]}"
+    if not (entry / "done").exists():
+        shutil.rmtree(entry, ignore_errors=True)
+        building = kept / f".{name}-{commit[:12]}-{os.getpid()}"
+        fetch_program(name, building / "source", pins)
+        (building / "done").touch()
+        os.rename(building, entry)
+    (entry / "done").touch()
+    trim(kept, KEEP)
+    return Source(entry / "source", commit)
+
+
+def compile_argv(compiler: Path, program: Program, src: Path, fragments, *, cache=None, check=False, llvm=None, out=None, report=True) -> list:
+    """The compiler's command line: a build of the program into `out` with a cache, a check, or its LLVM text in `llvm`."""
     argv = [str(compiler)]
-    if not check:
-        argv += list(program.flags)
-        if fragments and llvm is None:
-            argv += ["--fragments", fragments]
     if check:
         argv += ["--check"]
-    argv += ["--graph", str(src / program.graph), "--entry", program.entry, "--cache", str(cache)]
+    else:
+        argv += list(program.flags)
+        if fragments and cache is not None and llvm is None:
+            argv += ["--fragments", fragments]
+    argv += ["--graph", str(src / program.graph), "--entry", program.entry]
+    if cache is not None:
+        argv += ["--cache", str(cache)]
     if llvm is not None:
         argv += ["--emit-llvm", "-o", str(llvm)]
     elif not check:
         argv += ["-o", str(out)]
-    if report and llvm is None:
+    if report and not check and llvm is None:
         argv += ["--report"]
     return argv
 
 
-# ----------------------------------------------------------------------------------------------------------------
-# firn-build
+class Place(NamedTuple):
+    """Where one side of a request works: the paths the harness gives it and the compiler of its commit."""
+
+    side: str
+    scratch: Path
+    shared: Path
+    compiler: Path
+    tree: Path
+    candidate: Path
 
 
-def prepare_side(env: dict) -> None:
+def place_of(env: dict) -> Place:
     scratch = Path(env["MEASURE_SCRATCH"])
-    shared = scratch.parent
-    side = env["MEASURE_SIDE"]
-    args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-build")
-    candidate = Path(env["MEASURE_CANDIDATE"])
-    pins = parse_pins((candidate / ".github" / "measure" / "programs.pin").read_text(encoding="utf-8"))
-    program_dir = shared / "program"
-    if side == "base" or not program_dir.exists():
-        fetch_program(args.program, program_dir, candidate, pins)
-    build_compiler(Path.cwd(), shared / "box", scratch / "whitefootc")
-    if side == "twin":
-        same = (scratch / "whitefootc").read_bytes() == (shared / "base" / "whitefootc").read_bytes()
-        print(f"the compiler of the twin is {'the same bytes as' if same else 'other bytes than'} the base's", flush=True)
+    tree = Path((scratch / "compiler-tree").read_text(encoding="utf-8").strip()) if (scratch / "compiler-tree").exists() else None
+    if tree is None or not (tree / "compiler" / "target" / "gate" / "whitefootc").exists():
+        raise Failure(
+            f"the compiler the prepare phase used is gone ({tree or 'no record of it'}); the side must be prepared again"
+        )
+    return Place(env["MEASURE_SIDE"], scratch, scratch.parent, tree / "compiler" / "target" / "gate" / "whitefootc", tree, Path(env["MEASURE_CANDIDATE"]))
 
 
-def timed_build(compiler: Path, program: Program, src: Path, cache: Path, out: Path, fragments, where: str) -> tuple:
-    seconds, stdout = run(compile_argv(compiler, program, src, cache, fragments, out=out), where)
-    return seconds, parse_report(stdout)
+def side_source(place: Place, args: Arguments) -> Source:
+    return program_source(args.program, place.candidate, read_pins(place.candidate), cache_root())
 
 
-def time_side(env: dict) -> list:
-    """The rows of one timing of `firn-build` in one side: the (piece, seconds) pairs."""
-    scratch = Path(env["MEASURE_SCRATCH"])
-    shared = scratch.parent
-    side = env["MEASURE_SIDE"]
-    args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-build")
+def warm_key(place: Place, args: Arguments, source: Source) -> str:
+    """What names the kept result of a build from nothing: the compiler's tree (which holds its commit and what it was
+    built with), the program, the commit its source is, and how the cache is split."""
+    return f"{place.tree.parent.name}-{args.program}-{source.ident[:12]}-{args.fragments or 'default'}"
+
+
+def warm_cache(place: Place, args: Arguments, source: Source, work_src: Path) -> Path:
+    """The cache a build from nothing left, built once for the compiler, program and commit and kept on the machine."""
+    kept = cache_root() / "warm"
+    kept.mkdir(parents=True, exist_ok=True)
+    entry = kept / warm_key(place, args, source)
+    if (entry / "done").exists():
+        (entry / "done").touch()
+        return entry / "cache"
+    shutil.rmtree(entry, ignore_errors=True)
+    entry.mkdir(parents=True)
     program = PROGRAMS[args.program]
-    compiler = scratch / "whitefootc"
-    src = shared / "src"
-    copy_tree(shared / "program", src)
-    rows = []
-    selected = set(args.scenarios)
+    out = entry / "program"
+    run(
+        compile_argv(place.compiler, program, work_src, args.fragments, cache=entry / "cache", out=out),
+        f"{place.side}, {args.program}, the build from nothing that the rebuilds start from",
+    )
+    out.unlink()
+    (entry / "done").touch()
+    trim(kept, KEEP)
+    return entry / "cache"
 
-    def add_build(scenario: str, seconds: float, report: dict) -> None:
-        rows.append((scenario, seconds))
+
+# ----------------------------------------------------------------------------------------------------------------
+# the phases of firn-build
+
+
+def stage_source(place: Place, source: Source) -> Path:
+    """A copy of the program's source at the one path every side and every build reads it at."""
+    src = place.shared / "src"
+    copy_tree(source.root, src)
+    return src
+
+
+def prepare_build(env: dict) -> None:
+    args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-build")
+    place = place_of(env)
+    pieces = (env.get("MEASURE_PIECES") or "").split() or pieces_of("firn-build", args)
+    source = side_source(place, args)
+    check_edits(source.root, args.program, pieces)
+    src = stage_source(place, source)
+    program = PROGRAMS[args.program]
+    # The side's compiler is its own: one trial check shows at once that it accepts the source.
+    run(compile_argv(place.compiler, program, src, None, check=True), f"{place.side}, {args.program}, a trial check")
+    if any(piece == "none" or piece in EDIT_OF for piece in pieces):
+        warm_cache(place, args, source, src)
+    base_tree = place.shared / "base" / "compiler-tree"
+    if place.side == "twin" and base_tree.exists():
+        same = base_tree.read_text() == (place.scratch / "compiler-tree").read_text()
+        print(f"the compiler of the twin is {'the same tree as' if same else 'another tree than'} the base's", flush=True)
+
+
+def time_build(env: dict) -> dict:
+    """The metrics of one run of one scenario in one side."""
+    args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-build")
+    place = place_of(env)
+    scenario = env["MEASURE_PIECE"]
+    if scenario not in args.scenarios:
+        raise Failure(f"{scenario} is no piece of this request")
+    source = side_source(place, args)
+    src = stage_source(place, source)
+    program = PROGRAMS[args.program]
+    where = f"{place.side}, {args.program}, {scenario}"
+    pin = pinned(args.cpus)
+    cache = place.shared / "cache"
+    shutil.rmtree(cache, ignore_errors=True)
+    out = place.shared / "program-out"
+    try:
+        if scenario == "cold-check":
+            seconds, _ = run(pin + compile_argv(place.compiler, program, src, None, check=True), where)
+            return {"wall": seconds, **{part: 0.0 for part, _ in REPORT_PARTS}}
+        if scenario != "cold-build":
+            shutil.copytree(warm_cache(place, args, source, src), cache, symlinks=True)
+        edits = edits_of(program, [scenario])
+        context = Edited(src, edits[0], args.program) if edits else contextlib.nullcontext()
+        with context:
+            seconds, stdout = run(pin + compile_argv(place.compiler, program, src, args.fragments, cache=cache, out=out), where)
+        report = parse_report(stdout)
+        metrics = {"wall": seconds}
         for part, key in REPORT_PARTS:
             if key not in report:
-                raise Failure(f"{side}, {args.program}, {scenario}: the build report has no {key}")
-            rows.append((f"{scenario}-{part}", report[key] / 1000.0))
-
-    out = scratch / "program-out"
-    warm = scratch / "cache-warm"
-    needs_warm = any(s == "none" or s in EDIT_OF for s in selected)
-    if "cold-build" in selected or needs_warm:
-        if warm.exists():
-            shutil.rmtree(warm)
-        seconds, report = timed_build(compiler, program, src, warm, out, args.fragments, f"{side}, {args.program}, cold-build")
-        if "cold-build" in selected:
-            add_build("cold-build", seconds, report)
-    if "cold-check" in selected:
-        cache = scratch / "cache-check"
-        if cache.exists():
-            shutil.rmtree(cache)
-        seconds, _ = run(compile_argv(compiler, program, src, cache, None, check=True), f"{side}, {args.program}, cold-check")
-        rows.append(("cold-check", seconds))
-        shutil.rmtree(cache)
-    for scenario in SCENARIOS[2:]:
-        if scenario not in selected:
-            continue
-        cache = scratch / "cache-run"
-        if cache.exists():
-            shutil.rmtree(cache)
-        shutil.copytree(warm, cache, symlinks=True)
-        where = f"{side}, {args.program}, {scenario}"
-        if scenario in EDIT_OF:
-            with Edited(src, program.edits[EDIT_OF[scenario]], args.program):
-                seconds, report = timed_build(compiler, program, src, cache, out, args.fragments, where)
-        else:
-            seconds, report = timed_build(compiler, program, src, cache, out, args.fragments, where)
-        add_build(scenario, seconds, report)
-        shutil.rmtree(cache)
-    if needs_warm or "cold-build" in selected:
-        shutil.rmtree(warm)
-    if out.exists():
-        out.unlink()
-    return rows
+                raise Failure(f"{where}: the build report has no {key}")
+            metrics[part] = report[key] / 1000.0
+        return metrics
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+        if out.exists():
+            out.unlink()
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# firn-bytes
+# the phases of firn-bytes
 
 
-def bytes_for_compiler(label: str, compiler: Path, args: Arguments, shared: Path, work: Path, namespace) -> dict:
-    """What one compiler builds, for each of the `firn-bytes` scenarios, kept as files under `work/label`:
-    {scenario: {'llvm': path, 'program': path, 'written': {...}}}. Every build of every compiler reads the source at
-    the one path `shared/src`, which the program quotes in its positions."""
-    program = PROGRAMS[args.program]
-    src = shared / "src"
-    copy_tree(shared / "program", src)
-    mine = work / label
-    mine.mkdir(parents=True)
-    results = {}
-    cold = mine / "cache-cold"
-    llvm_cache = mine / "cache-llvm"
-
-    def program_build(scenario: str, cache: Path, label_where: str) -> dict:
-        out = mine / f"{scenario}.prog"
-        before = tree_files(cache) if cache.exists() else {}
-        _, stdout = run(namespace(compile_argv(compiler, program, src, cache, args.fragments, out=out)), label_where)
-        report = parse_report(stdout)
-        return {
-            "fragment-text": report.get("fragment_text_bytes", 0),
-            "cache-written": written_bytes(before, tree_files(cache)),
-            "program": out.stat().st_size,
-        }, out
-
-    def llvm_build(scenario: str, cache: Path, label_where: str) -> Path:
-        out = mine / f"{scenario}.ll"
-        run(namespace(compile_argv(compiler, program, src, cache, None, llvm=out, report=False)), label_where)
-        return out
-
-    written, prog = program_build("cold", cold, f"{label}, {args.program}, cold")
-    results["cold"] = {"program": prog, "written": written, "llvm": llvm_build("cold", llvm_cache, f"{label}, {args.program}, cold llvm")}
-    for scenario in BYTES_SCENARIOS[1:]:
-        entry = {}
-        for kind in ("program", "llvm"):
-            cache = mine / f"cache-{scenario}-{kind}"
-            shutil.copytree(cold, cache, symlinks=True)
-            where = f"{label}, {args.program}, {scenario} {kind}"
-            edited = Edited(src, program.edits[scenario], args.program) if scenario != "none" else contextlib.nullcontext()
-            with edited:
-                if kind == "program":
-                    entry["written"], entry["program"] = program_build(scenario, cache, where)
-                else:
-                    entry["llvm"] = llvm_build(scenario, cache, where)
-            shutil.rmtree(cache)
-        results[scenario] = entry
-    return results
-
-
-def growth_for_compiler(label: str, compiler: Path, args: Arguments, shared: Path, work: Path, namespace) -> list:
-    """The size of the cache after each of a series of builds, each with another value in the one edited place."""
-    program = PROGRAMS[args.program]
-    src = shared / "src"
-    copy_tree(shared / "program", src)
-    cache = work / f"cache-growth-{label}"
-    sizes = []
-    for number in range(1, GROWTH_BUILDS + 1):
-        with Edited(src, growth_edit(program, number), args.program):
-            run(
-                namespace(compile_argv(compiler, program, src, cache, args.fragments, out=work / f"growth-{label}.prog")),
-                f"{label}, {args.program}, build {number} of the cache growth",
-            )
-        sizes.append(tree_bytes(cache))
-    shutil.rmtree(cache)
-    return sizes
-
-
-def bytes_rows(args: Arguments, runs: dict, growth: dict) -> list:
-    rows = []
-    name = args.program
-
-    def row(compare, scenario, artifact, value):
-        rows.append([name, compare, scenario, artifact, value])
-
-    for scenario in BYTES_SCENARIOS:
-        for artifact in ("llvm", "program"):
-            row("noise", scenario, artifact, differing_bytes(runs["base"][scenario][artifact], runs["base2"][scenario][artifact]))
-            row("candidate-vs-base", scenario, artifact, differing_bytes(runs["candidate"][scenario][artifact], runs["base"][scenario][artifact]))
-    for compiler in ("base", "candidate"):
-        for scenario in BYTES_SCENARIOS[2:]:
-            row(f"{compiler}-vs-none", scenario, "llvm", differing_bytes(runs[compiler][scenario]["llvm"], runs[compiler]["none"]["llvm"]))
-        for scenario in BYTES_SCENARIOS:
-            for artifact, value in runs[compiler][scenario]["written"].items():
-                row(f"written-{compiler}", scenario, artifact, value)
-        for number, size in enumerate(growth[compiler], 1):
-            row(f"cache-{compiler}", f"after-{number}", "cache-bytes", size)
-    return rows
-
-
-def bytes_measure(args: Arguments, base_compiler: Path, candidate_compiler: Path, candidate: Path, scratch: Path, namespace) -> list:
-    pins = parse_pins((candidate / ".github" / "measure" / "programs.pin").read_text(encoding="utf-8"))
-    shared = scratch / "shared"
-    fetch_program(args.program, shared / "program", candidate, pins)
-    work = scratch / "work"
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
-    runs = {}
-    for label, compiler in (("base", base_compiler), ("candidate", candidate_compiler), ("base2", base_compiler)):
-        runs[label] = bytes_for_compiler(label, compiler, args, shared, work, namespace)
-    growth = {
-        label: growth_for_compiler(label, compiler, args, shared, work, namespace)
-        for label, compiler in (("base", base_compiler), ("candidate", candidate_compiler))
+def build_in_cache(place: Place, program: Program, src: Path, fragments, cache: Path, out: Path, where: str, sandbox) -> dict:
+    """One build with a cache, and the bytes it wrote: the fragment text, the cache's new files and the program."""
+    before = tree_files(cache) if cache.exists() else {}
+    _, stdout = run(sandbox(compile_argv(place.compiler, program, src, fragments, cache=cache, out=out)), where)
+    report = parse_report(stdout)
+    return {
+        "fragment_text": report.get("fragment_text_bytes", 0),
+        "cache_written": written_bytes(before, tree_files(cache)),
+        "program_bytes": out.stat().st_size,
     }
-    return bytes_rows(args, runs, growth)
 
 
-def write_bytes_csv(rows: list, out: Path) -> None:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\n")
-    writer.writerow(["program", "compare", "scenario", "artifact", "value"])
-    writer.writerows(rows)
-    out.write_text(buffer.getvalue(), encoding="utf-8")
+def prepare_bytes(env: dict, sandbox=in_own_pid_space) -> None:
+    args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-bytes")
+    place = place_of(env)
+    wanted = (env.get("MEASURE_PIECES") or "").split() or pieces_of("firn-bytes", args)
+    scenarios = {piece.partition(":")[0] for piece in wanted}
+    source = side_source(place, args)
+    check_edits(source.root, args.program, scenarios)
+    src = stage_source(place, source)
+    program = PROGRAMS[args.program]
+    work = place.scratch / "work"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    values = {}
+    base_work = place.shared / "base" / "kept"
+
+    def keep(scenario: str, quantity_values: dict) -> None:
+        for quantity, value in quantity_values.items():
+            if f"{scenario}:{quantity}" in wanted:
+                values[f"{scenario}:{quantity}"] = int(value)
+
+    needs_cold = scenarios - {"ten-builds"}
+    cold_cache = work / "cache-cold"
+    if needs_cold:
+        prog = work / "cold.prog"
+        written = build_in_cache(place, program, src, args.fragments, cold_cache, prog, f"{place.side}, {args.program}, cold-build", sandbox)
+        quantities = dict(written)
+        if any(piece.startswith("cold-build:llvm") for piece in wanted):
+            llvm = work / "cold.ll"
+            run(sandbox(compile_argv(place.compiler, program, src, None, llvm=llvm)), f"{place.side}, {args.program}, cold-build llvm")
+            quantities["llvm_bytes"] = llvm.stat().st_size
+        else:
+            llvm = None
+        if place.side == "base":
+            kept = place.scratch / "kept"
+            shutil.rmtree(kept, ignore_errors=True)
+            kept.mkdir()
+            shutil.copy(prog, kept / "cold.prog")
+            if llvm is not None:
+                shutil.copy(llvm, kept / "cold.ll")
+            quantities["llvm_differs"] = 0
+            quantities["program_differs"] = 0
+        else:
+            for kind, path, quantity in (("cold.prog", prog, "program_differs"), ("cold.ll", llvm, "llvm_differs")):
+                if path is None or f"cold-build:{quantity}" not in wanted:
+                    continue
+                if not (base_work / kind).exists():
+                    raise Failure(f"{place.side}, {args.program}: the base's {kind} is not where the prepare phase of the base keeps it ({base_work})")
+                quantities[quantity] = differing_bytes(path, base_work / kind)
+        if "cold-build" in scenarios:
+            keep("cold-build", quantities)
+        for scenario in BYTES_SCENARIOS:
+            if scenario in ("cold-build", "ten-builds") or scenario not in scenarios:
+                continue
+            cache = work / f"cache-{scenario}"
+            shutil.copytree(cold_cache, cache, symlinks=True)
+            edits = edits_of(program, [scenario])
+            context = Edited(src, edits[0], args.program) if edits else contextlib.nullcontext()
+            with context:
+                made = build_in_cache(place, program, src, args.fragments, cache, work / f"{scenario}.prog", f"{place.side}, {args.program}, {scenario}", sandbox)
+            keep(scenario, made)
+            shutil.rmtree(cache)
+    if "ten-builds" in scenarios:
+        cache = work / "cache-growth"
+        for number in range(1, GROWTH_BUILDS + 1):
+            with Edited(src, growth_edit(program, number), args.program):
+                run(
+                    sandbox(compile_argv(place.compiler, program, src, args.fragments, cache=cache, out=work / "growth.prog")),
+                    f"{place.side}, {args.program}, build {number} of the cache growth",
+                )
+        keep("ten-builds", {"cache_bytes": tree_bytes(cache), "thinlto_bytes": thinlto_bytes(cache)})
+        shutil.rmtree(cache)
+    shutil.rmtree(work, ignore_errors=True)
+    missing = [piece for piece in wanted if piece not in values]
+    if missing:
+        raise Failure(f"{place.side}: no value was worked out for {', '.join(missing)}")
+    (place.scratch / "bytes.json").write_text(json.dumps(values), encoding="utf-8")
+
+
+def time_bytes(env: dict) -> dict:
+    values = json.loads((Path(env["MEASURE_SCRATCH"]) / "bytes.json").read_text(encoding="utf-8"))
+    piece = env["MEASURE_PIECE"]
+    if piece not in values:
+        raise Failure(f"{env['MEASURE_SIDE']}: the prepare phase worked out no value for {piece}")
+    return {"bytes": values[piece]}
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -630,42 +758,27 @@ def command_line(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--self-test", action="store_true")
-    sub = parser.add_subparsers(dest="command")
-    p = sub.add_parser("arguments")
-    p.add_argument("measure")
-    p.add_argument("text", nargs="?", default="")
-    sub.add_parser("prepare-side")
-    sub.add_parser("time-side")
-    p = sub.add_parser("bytes")
-    for name in ("base", "candidate", "scratch", "arguments", "out"):
-        p.add_argument(f"--{name}", required=True)
+    parser.add_argument("phase", nargs="?", choices=("pieces", "prepare", "time"))
+    parser.add_argument("measure", nargs="?", choices=MEASURES)
     options = parser.parse_args(argv)
     try:
         if options.self_test:
             return self_test()
-        if options.command == "arguments":
-            print(parse_arguments(options.text, options.measure).pairs)
-        elif options.command == "prepare-side":
-            prepare_side(dict(os.environ))
-        elif options.command == "time-side":
-            rows = time_side(dict(os.environ))
-            with open(os.environ["MEASURE_ROWS"], "a", encoding="utf-8") as handle:
-                for piece, seconds in rows:
-                    handle.write(f"{piece},{seconds:.6f}\n")
-        elif options.command == "bytes":
-            args = parse_arguments(options.arguments, "firn-bytes")
-            scratch = Path(options.scratch).resolve()
-            compilers = {}
-            for label, checkout in (("base", options.base), ("candidate", options.candidate)):
-                compilers[label] = scratch / label / "whitefootc"
-                build_compiler(Path(checkout).resolve(), scratch / "box", compilers[label])
-            rows = bytes_measure(
-                args, compilers["base"], compilers["candidate"], Path(options.candidate).resolve(), scratch, in_own_pid_space
-            )
-            write_bytes_csv(rows, Path(options.out))
-        else:
+        if options.phase is None or options.measure is None:
             parser.print_usage(sys.stderr)
             return 2
+        env = dict(os.environ)
+        measure = options.measure
+        if options.phase == "pieces":
+            for piece in pieces_of(measure, parse_arguments(env.get("MEASURE_ARGUMENTS", ""), measure)):
+                print(piece)
+        elif options.phase == "prepare":
+            (prepare_build if measure == "firn-build" else prepare_bytes)(env)
+        else:
+            metrics = (time_build if measure == "firn-build" else time_bytes)(env)
+            with open(env["MEASURE_ROWS"], "a", encoding="utf-8") as handle:
+                for metric, value in metrics.items():
+                    handle.write(f"{metric},{value!r}\n")
         return 0
     except Failure as why:
         print(f"measure-firn.py: {why}", file=sys.stderr)
@@ -696,10 +809,13 @@ done
 src=$(dirname "$graph")
 if grep -rq REJECTME "$src"; then echo "rejected: REJECTME" >&2; exit 1; fi
 sum=$(find "$src" -type f | sort | xargs cat | cksum | cut -d' ' -f1)
-mkdir -p "$cache"
-[ -e "$cache/record-$sum" ] || echo "$sum" > "$cache/record-$sum"
+if [ -n "$cache" ]; then
+  mkdir -p "$cache/thinlto"
+  [ -e "$cache/record-$sum" ] || echo "$sum" > "$cache/record-$sum"
+  [ -e "$cache/thinlto/object-$sum" ] || echo "$sum" > "$cache/thinlto/object-$sum"
+fi
 if [ $emit = 1 ]; then echo "llvm $sum $graph" > "$out"; exit 0; fi
-if [ $check = 1 ]; then [ $report = 1 ] && echo '{"verdict":"accepted"}'; exit 0; fi
+if [ $check = 1 ]; then [ $report = 1 ] && echo '{"verdict":"accepted"}'; echo "accepted"; exit 0; fi
 echo "program $sum $graph" > "$out"
 [ $report = 1 ] && echo '{"build":{"front_end_ms":10.0,"split_ms":1.5,"compile_ms":20.0,"link_ms":5.0,"fragment_text_bytes":7},"toolchain_facts":null}'
 exit 0
@@ -711,13 +827,21 @@ class SelfTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        patch = mock.patch.dict(os.environ, {"MEASURE_CACHE_ROOT": str(self.tmp / "kept")})
+        patch.start()
+        self.addCleanup(patch.stop)
+        # The machine the tests run on may have no `taskset`.
+        pin = mock.patch.object(sys.modules[__name__], "pinned", lambda cpus: [])
+        pin.start()
+        self.addCleanup(pin.stop)
 
     def candidate(self) -> Path:
         """A candidate checkout holding the repository's own `apps/firn` and a pin file."""
         root = self.tmp / "candidate"
-        shutil.copytree(REPO / "apps" / "firn", root / "apps" / "firn")
-        (root / ".github" / "measure").mkdir(parents=True)
-        shutil.copy(REPO / ".github" / "measure" / "programs.pin", root / ".github" / "measure" / "programs.pin")
+        if not root.exists():
+            shutil.copytree(REPO / "apps" / "firn", root / "apps" / "firn")
+            (root / ".github").mkdir(parents=True)
+            shutil.copy(REPO / ".github" / "measure-programs.pin", root / ".github" / "measure-programs.pin")
         return root
 
     def stand_in(self, where: Path) -> Path:
@@ -726,24 +850,61 @@ class SelfTest(unittest.TestCase):
         where.chmod(0o755)
         return where
 
-    # arguments
+    def side(self, name: str, arguments: str, pieces: str = "", compiler_text: str = STAND_IN_COMPILER, program: str = "apps-firn") -> dict:
+        """The environment of one side of a run, whose compiler tree holds the stand-in compiler."""
+        scratch = self.tmp / "scratch" / "m" / name
+        scratch.mkdir(parents=True, exist_ok=True)
+        tree = self.tmp / "trees" / f"tree-{name}-{abs(hash(compiler_text)) % 1000}" / "tree"
+        compiler = tree / "compiler" / "target" / "gate" / "whitefootc"
+        compiler.parent.mkdir(parents=True, exist_ok=True)
+        compiler.write_text(compiler_text)
+        compiler.chmod(0o755)
+        (scratch / "compiler-tree").write_text(str(tree))
+        return {
+            "MEASURE_SIDE": name,
+            "MEASURE_SCRATCH": str(scratch),
+            "MEASURE_ARGUMENTS": arguments,
+            "MEASURE_CANDIDATE": str(self.candidate()),
+            "MEASURE_PIECES": pieces,
+        }
+
+    # arguments and pieces
     def test_arguments_default_and_accepted(self):
         got = parse_arguments("", "firn-build")
-        self.assertEqual((got.program, got.pairs, got.scenarios), ("firn-test", 3, SCENARIOS))
-        got = parse_arguments("program=halo-e2e fragments=function scenarios=edit-line,none pairs=6", "firn-build")
-        self.assertEqual((got.program, got.fragments, got.scenarios, got.pairs), ("halo-e2e", "function", ("none", "edit-line"), 6))
+        self.assertEqual((got.program, got.cpus, got.scenarios), ("firn-test", 1, DEFAULT_BUILD_SCENARIOS))
+        self.assertNotIn("cold-build", got.scenarios)
+        got = parse_arguments("program=halo-e2e fragments=function scenarios=edit-line,none cpus=4", "firn-build")
+        self.assertEqual((got.program, got.fragments, got.scenarios, got.cpus), ("halo-e2e", "function", ("none", "edit-line"), 4))
         self.assertEqual(parse_arguments("program=apps-firn", "firn-bytes").program, "apps-firn")
+        self.assertEqual(parse_arguments("", "firn-bytes").scenarios, BYTES_SCENARIOS)
+        self.assertEqual(parse_arguments("scenarios=ten-builds", "firn-bytes").scenarios, ("ten-builds",))
 
     def test_arguments_refused(self):
-        for text in ("pairs=1", "pairs=2", "pairs=4", "pairs=5", "pairs=0", "pairs=x", "pairs=3 pairs=6", "scenarios=nothing",
-                     "scenarios=none,none", "program=other", "fragments=all", "stray", "par"):
+        for text in ("cpus=2", "cpus=0", "cpus=x", "cpus=1 cpus=4", "scenarios=nothing", "scenarios=none,none", "scenarios=ten-builds",
+                     "program=other", "program=", "fragments=all", "stray", "par", "pairs=3"):
             with self.assertRaises(Failure, msg=text):
                 parse_arguments(text, "firn-build")
-        for text in ("pairs=3", "scenarios=none"):
+        for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3"):
             with self.assertRaises(Failure, msg=text):
                 parse_arguments(text, "firn-bytes")
         with self.assertRaises(Failure):
             parse_arguments("", "rust-build")
+
+    def test_pieces_of_firn_build_are_its_scenarios(self):
+        self.assertEqual(pieces_of("firn-build", parse_arguments("scenarios=cold-build,none", "firn-build")), ["cold-build", "none"])
+
+    def test_pieces_of_firn_bytes_have_only_the_quantities_a_scenario_has(self):
+        pieces = pieces_of("firn-bytes", parse_arguments("", "firn-bytes"))
+        self.assertEqual(len(pieces), len(set(pieces)))
+        self.assertIn("cold-build:llvm_differs", pieces)
+        self.assertIn("ten-builds:thinlto_bytes", pieces)
+        for piece in pieces:
+            scenario, _, quantity = piece.partition(":")
+            if scenario != "cold-build":
+                self.assertNotIn("differs", quantity, piece)
+                self.assertNotIn("llvm", quantity, piece)
+            if scenario != "ten-builds":
+                self.assertNotIn("cache_bytes", quantity, piece)
 
     # the pins
     def test_pins(self):
@@ -755,7 +916,7 @@ class SelfTest(unittest.TestCase):
                 parse_pins(bad)
 
     def test_the_pin_file_of_the_repository_is_well_formed(self):
-        parse_pins((REPO / ".github" / "measure" / "programs.pin").read_text())
+        parse_pins((REPO / ".github" / "measure-programs.pin").read_text())
 
     # the edits
     def test_edit_needs_one_match(self):
@@ -788,6 +949,16 @@ class SelfTest(unittest.TestCase):
             texts = {growth_edit(program, n).new for n in range(1, GROWTH_BUILDS + 1)}
             self.assertEqual(len(texts), GROWTH_BUILDS, name)
 
+    def test_check_edits_refuses_a_source_the_edits_do_not_fit(self):
+        root = self.tmp / "firn"
+        copy_tree(REPO / "apps" / "firn", root)
+        check_edits(root, "apps-firn", BUILD_SCENARIOS + ("ten-builds",))
+        path = root / "bytes" / "bytes.wf"
+        path.write_text(path.read_text().replace("if length <= 24_u64 {", "if length <= 25_u64 {"))
+        with self.assertRaisesRegex(Failure, "0 times in bytes/bytes.wf"):
+            check_edits(root, "apps-firn", ("edit-line",))
+        check_edits(root, "apps-firn", ("none", "cold-check"))
+
     # bytes
     def test_differing_bytes(self):
         a, b = self.tmp / "a", self.tmp / "b"
@@ -817,6 +988,14 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(written_bytes(before, tree_files(root)), 21 + 7)
         self.assertEqual(tree_bytes(root), 10 + 21 + 7)
 
+    def test_thinlto_bytes_counts_files_in_a_thinlto_directory_only(self):
+        root = self.tmp / "cache"
+        (root / "a" / "thinlto").mkdir(parents=True)
+        (root / "thinlto-ish").write_bytes(b"1" * 100)
+        (root / "a" / "thinlto" / "x").write_bytes(b"2" * 5)
+        (root / "a" / "y").write_bytes(b"3" * 9)
+        self.assertEqual(thinlto_bytes(root), 5)
+
     def test_report(self):
         self.assertEqual(parse_report('x\n{"build":{"link_ms":1.5},"toolchain_facts":null}\n')["link_ms"], 1.5)
         with self.assertRaises(Failure):
@@ -842,93 +1021,191 @@ class SelfTest(unittest.TestCase):
         dest = self.tmp / "program"
         # The sandbox of some machines allows no transport; a local path is the `file` one.
         with mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}):
-            fetch_program("halo-e2e", dest, self.tmp, {"halo-e2e": (str(origin), first)})
+            fetch_program("halo-e2e", dest, {"halo-e2e": (str(origin), first)})
             self.assertEqual(sorted(path.name for path in dest.iterdir()), ["one"])
             with self.assertRaisesRegex(Failure, "halo-e2e: git fetch"):
-                fetch_program("halo-e2e", dest, self.tmp, {"halo-e2e": (str(origin), "0" * 40)})
+                fetch_program("halo-e2e", dest, {"halo-e2e": (str(origin), "0" * 40)})
+            # The kept copy is fetched once for the machine and found again.
+            pins = {"halo-e2e": (str(origin), first)}
+            one = program_source("halo-e2e", self.tmp, pins, self.tmp / "kept")
+            self.assertEqual(sorted(path.name for path in one.root.iterdir()), ["one"])
+            (one.root / "one").write_text("changed in place")
+            again = program_source("halo-e2e", self.tmp, pins, self.tmp / "kept")
+            self.assertEqual(again.root, one.root)
+            self.assertEqual((again.root / "one").read_text(), "changed in place")
 
-    # a whole firn-build timing, with the stand-in compiler
-    def side_env(self, scratch: Path, candidate: Path, arguments: str = "program=apps-firn") -> dict:
-        return {"MEASURE_SCRATCH": str(scratch), "MEASURE_SIDE": "base", "MEASURE_ARGUMENTS": arguments, "MEASURE_CANDIDATE": str(candidate)}
+    # the kept build from nothing
+    def test_the_kept_build_is_named_by_compiler_program_commit_and_split(self):
+        env = self.side("base", "program=apps-firn")
+        args = parse_arguments("program=apps-firn", "firn-build")
+        place = place_of(env)
+        key = warm_key(place, args, Source(Path("."), "a" * 40))
+        self.assertNotEqual(key, warm_key(place, args, Source(Path("."), "b" * 40)))
+        self.assertNotEqual(key, warm_key(place, args._replace(fragments="function"), Source(Path("."), "a" * 40)))
+        self.assertNotEqual(key, warm_key(place, args._replace(program="halo-e2e"), Source(Path("."), "a" * 40)))
+        other = place_of(self.side("base", "program=apps-firn", compiler_text=STAND_IN_COMPILER + "# other\n"))
+        self.assertNotEqual(key, warm_key(other, args, Source(Path("."), "a" * 40)))
+        # base and twin hold one compiler tree, so they share the kept build.
+        self.assertEqual(key, warm_key(place._replace(side="twin"), args, Source(Path("."), "a" * 40)))
 
-    def prepared(self, arguments: str = "program=apps-firn") -> dict:
-        candidate = self.candidate()
-        scratch = self.tmp / "scratch" / "firn-build" / "base"
-        self.stand_in(scratch / "whitefootc")
-        copy_tree(candidate / "apps" / "firn", scratch.parent / "program")
-        return self.side_env(scratch, candidate, arguments)
+    def test_trim_keeps_the_newest_finished_entries(self):
+        directory = self.tmp / "entries"
+        for number in range(5):
+            entry = directory / str(number)
+            entry.mkdir(parents=True)
+            (entry / "done").touch()
+            os.utime(entry / "done", ns=(number + 1, number + 1))
+        (directory / "unfinished").mkdir()
+        trim(directory, 2)
+        self.assertEqual(sorted(path.name for path in directory.iterdir()), ["3", "4"])
 
-    def test_time_side_writes_one_fixed_set_of_pieces(self):
-        env = self.prepared()
-        rows = time_side(env)
-        pieces = [piece for piece, _ in rows]
-        parts = [f"{s}-{p}" for s in SCENARIOS if s != "cold-check" for p in ("front-end", "split", "compile", "link")]
-        self.assertEqual(sorted(pieces), sorted(list(SCENARIOS) + parts))
-        self.assertEqual(len(set(pieces)), len(pieces))
-        self.assertAlmostEqual(dict(rows)["edit-line-link"], 0.005)
-        self.assertEqual(sorted(p for p, _ in time_side(env)), sorted(pieces))
+    # a whole firn-build, with the stand-in compiler
+    def test_prepare_and_time_give_one_fixed_set_of_metrics(self):
+        env = self.side("base", "program=apps-firn", pieces=" ".join(DEFAULT_BUILD_SCENARIOS))
+        prepare_build(env)
+        for scenario in DEFAULT_BUILD_SCENARIOS:
+            metrics = time_build(dict(env, MEASURE_PIECE=scenario))
+            self.assertEqual(tuple(metrics), BUILD_METRICS, scenario)
+            self.assertGreater(metrics["wall"], 0)
+        edited = time_build(dict(env, MEASURE_PIECE="edit-line"))
+        self.assertAlmostEqual(edited["link"], 0.005)
+        self.assertAlmostEqual(edited["clang"], 0.02)
+        self.assertEqual(time_build(dict(env, MEASURE_PIECE="cold-check"))["clang"], 0.0)
 
-    def test_time_side_takes_the_scenarios_it_is_asked_for(self):
-        rows = time_side(self.prepared("program=apps-firn scenarios=cold-check,edit-doc-body"))
-        self.assertEqual(sorted(p for p, _ in rows), sorted(["cold-check", "edit-doc-body"] + [f"edit-doc-body-{p}" for p in ("front-end", "split", "compile", "link")]))
+    def test_time_build_writes_the_cold_build_only_when_asked(self):
+        env = self.side("base", "program=apps-firn scenarios=cold-build,edit-doc-body", pieces="cold-build edit-doc-body")
+        prepare_build(env)
+        self.assertEqual(tuple(time_build(dict(env, MEASURE_PIECE="cold-build"))), BUILD_METRICS)
+        self.assertEqual(tuple(time_build(dict(env, MEASURE_PIECE="edit-doc-body"))), BUILD_METRICS)
+        with self.assertRaisesRegex(Failure, "no piece of this request"):
+            time_build(dict(env, MEASURE_PIECE="none"))
 
-    def test_time_side_leaves_the_source_as_it_found_it(self):
-        env = self.prepared()
-        time_side(env)
+    def test_time_build_leaves_the_source_and_the_kept_build_as_it_found_them(self):
+        env = self.side("base", "program=apps-firn", pieces="edit-line none")
+        prepare_build(env)
+        warm = next((self.tmp / "kept" / "warm").iterdir()) / "cache"
+        before = tree_files(warm)
+        for scenario in ("edit-line", "none"):
+            time_build(dict(env, MEASURE_PIECE=scenario))
+        self.assertEqual(tree_files(warm), before)
         shared = Path(env["MEASURE_SCRATCH"]).parent
-        self.assertEqual(tree_bytes(shared / "src"), tree_bytes(shared / "program"))
+        self.assertEqual(tree_bytes(shared / "src"), tree_bytes(REPO / "apps" / "firn"))
 
-    def test_time_side_says_which_build_the_compiler_refused(self):
-        env = self.prepared("program=apps-firn scenarios=none")
-        (Path(env["MEASURE_SCRATCH"]).parent / "program" / "bytes" / "bytes.wf").write_text("REJECTME")
-        with self.assertRaisesRegex(Failure, r"(?s)base, apps-firn, cold-build: the compiler exited with 1.*REJECTME"):
-            time_side(env)
+    def test_the_second_slice_uses_the_kept_build_and_builds_nothing_from_nothing(self):
+        env = self.side("base", "program=apps-firn", pieces="none")
+        prepare_build(env)
+        warm = next((self.tmp / "kept" / "warm").iterdir())
+        stamp = (warm / "done").stat().st_mtime_ns
+        shutil.rmtree(Path(env["MEASURE_SCRATCH"]).parent / "src")
+        compiler = place_of(env).compiler
+        # A compiler that makes no build at all: the prepare phase of a later slice only checks, and takes the kept
+        # build from nothing, so it builds nothing from nothing.
+        compiler.write_text("#!/usr/bin/env bash\ncase \" $* \" in *' --check '*) echo accepted; exit 0;; esac\necho 'a build was made' >&2\nexit 1\n")
+        prepare_build(env)
+        self.assertGreaterEqual((warm / "done").stat().st_mtime_ns, stamp)
 
-    def test_time_side_refuses_a_source_the_edits_do_not_fit(self):
-        env = self.prepared("program=apps-firn scenarios=edit-line")
-        path = Path(env["MEASURE_SCRATCH"]).parent / "program" / "bytes" / "bytes.wf"
+    def test_prepare_says_which_side_the_compiler_refused(self):
+        env = self.side("candidate", "program=apps-firn scenarios=none", pieces="none")
+        (Path(env["MEASURE_CANDIDATE"]) / "apps" / "firn" / "bytes" / "bytes.wf").write_text("REJECTME")
+        with self.assertRaisesRegex(Failure, r"(?s)candidate, apps-firn, a trial check: the compiler exited with 1.*REJECTME"):
+            prepare_build(env)
+
+    def test_prepare_refuses_a_source_the_edits_do_not_fit(self):
+        env = self.side("base", "program=apps-firn scenarios=edit-line", pieces="edit-line")
+        path = Path(env["MEASURE_CANDIDATE"]) / "apps" / "firn" / "bytes" / "bytes.wf"
         path.write_text(path.read_text().replace("if length <= 24_u64 {", "if length <= 25_u64 {"))
         with self.assertRaisesRegex(Failure, "0 times in bytes/bytes.wf"):
-            time_side(env)
+            prepare_build(env)
 
-    # a whole firn-bytes measurement, with the stand-in compiler
-    def test_bytes_measure_rows(self):
-        candidate = self.candidate()
-        compiler = self.stand_in(self.tmp / "bin" / "whitefootc")
-        args = parse_arguments("program=apps-firn", "firn-bytes")
-        rows = bytes_measure(args, compiler, compiler, candidate, self.tmp / "scratch", lambda argv: argv)
-        by = {(r[1], r[2], r[3]): r[4] for r in rows}
-        self.assertTrue(all(r[0] == "apps-firn" for r in rows))
-        self.assertTrue(all(isinstance(r[4], int) and r[4] >= 0 for r in rows))
-        for scenario in BYTES_SCENARIOS:
-            self.assertEqual(by[("noise", scenario, "llvm")], 0)
-            self.assertEqual(by[("candidate-vs-base", scenario, "program")], 0)
-        # The stand-in's bytes follow the source text: an edit changes them, and the compare says so.
-        self.assertGreater(by[("base-vs-none", "line", "llvm")], 0)
-        self.assertEqual(by[("written-base", "none", "fragment-text")], 7)
-        self.assertGreater(by[("written-base", "cold", "cache-written")], 0)
-        self.assertGreater(by[("written-base", "none", "program")], 0)
-        sizes = [by[("cache-base", f"after-{n}", "cache-bytes")] for n in range(1, GROWTH_BUILDS + 1)]
-        self.assertEqual(sizes, sorted(sizes))
-        self.assertGreater(sizes[-1], sizes[0])
-        out = self.tmp / "m.csv"
-        write_bytes_csv(rows, out)
-        self.assertEqual(out.read_text().splitlines()[0], "program,compare,scenario,artifact,value")
-        self.assertNotIn(",s", "".join(out.read_text().splitlines()[0:1]).replace("scenario", ""))
+    def test_time_build_says_which_build_the_compiler_refused(self):
+        env = self.side("base", "program=apps-firn scenarios=cold-build", pieces="cold-build")
+        prepare_build(env)
+        (Path(env["MEASURE_CANDIDATE"]) / "apps" / "firn" / "bytes" / "bytes.wf").write_text("REJECTME")
+        with self.assertRaisesRegex(Failure, r"(?s)base, apps-firn, cold-build: the compiler exited with 1.*REJECTME"):
+            time_build(dict(env, MEASURE_PIECE="cold-build"))
 
-    def test_bytes_measure_sees_two_compilers_that_write_other_bytes(self):
-        candidate = self.candidate()
-        base = self.stand_in(self.tmp / "base" / "whitefootc")
-        other = self.tmp / "other" / "whitefootc"
-        other.parent.mkdir()
-        other.write_text(STAND_IN_COMPILER.replace('echo "program $sum $graph"', 'echo "program changed $sum $graph"'))
-        other.chmod(0o755)
-        args = parse_arguments("program=apps-firn", "firn-bytes")
-        rows = bytes_measure(args, base, other, candidate, self.tmp / "scratch", lambda argv: argv)
-        by = {(r[1], r[2], r[3]): r[4] for r in rows}
-        self.assertEqual(by[("candidate-vs-base", "none", "llvm")], 0)
-        self.assertGreater(by[("candidate-vs-base", "none", "program")], 0)
-        self.assertEqual(by[("noise", "none", "program")], 0)
+    def test_the_compiler_a_side_lost_stops_the_time_phase(self):
+        env = self.side("base", "program=apps-firn scenarios=none", pieces="none")
+        prepare_build(env)
+        shutil.rmtree(place_of(env).tree)
+        with self.assertRaisesRegex(Failure, "is gone"):
+            time_build(dict(env, MEASURE_PIECE="none"))
+
+    # a whole firn-bytes, with the stand-in compiler
+    def bytes_of(self, side: str, arguments: str = "program=apps-firn", compiler_text: str = STAND_IN_COMPILER) -> dict:
+        args = parse_arguments(arguments, "firn-bytes")
+        env = self.side(side, arguments, pieces=" ".join(pieces_of("firn-bytes", args)), compiler_text=compiler_text)
+        prepare_bytes(env, sandbox=lambda argv: argv)
+        values = {}
+        for piece in pieces_of("firn-bytes", args):
+            values[piece] = time_bytes(dict(env, MEASURE_PIECE=piece))["bytes"]
+        return values
+
+    def test_bytes_of_one_side_are_the_pieces_and_nothing_else(self):
+        values = self.bytes_of("base")
+        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments("program=apps-firn", "firn-bytes"))))
+        self.assertTrue(all(isinstance(value, int) and value >= 0 for value in values.values()))
+        # The stand-in reports 7 bytes of fragment text for each build, which `none` too counts.
+        self.assertEqual(values["none:fragment_text"], 7)
+        self.assertGreater(values["cold-build:cache_written"], 0)
+        self.assertGreater(values["none:program_bytes"], 0)
+        self.assertGreater(values["cold-build:llvm_bytes"], 0)
+        self.assertEqual(values["cold-build:llvm_differs"], 0)
+        self.assertEqual(values["cold-build:program_differs"], 0)
+        self.assertGreater(values["ten-builds:cache_bytes"], values["cold-build:cache_written"])
+        self.assertGreater(values["ten-builds:thinlto_bytes"], 0)
+
+    def test_bytes_a_side_with_the_same_compiler_does_not_differ_from_the_base(self):
+        self.bytes_of("base")
+        twin = self.bytes_of("twin")
+        self.assertEqual(twin["cold-build:llvm_differs"], 0)
+        self.assertEqual(twin["cold-build:program_differs"], 0)
+
+    def test_bytes_a_side_with_another_compiler_differs_where_it_writes_other_bytes(self):
+        self.bytes_of("base")
+        other = STAND_IN_COMPILER.replace('echo "program $sum $graph"', 'echo "program changed $sum $graph"')
+        candidate = self.bytes_of("candidate", compiler_text=other)
+        self.assertEqual(candidate["cold-build:llvm_differs"], 0)
+        self.assertGreater(candidate["cold-build:program_differs"], 0)
+        other = STAND_IN_COMPILER.replace('echo "llvm $sum $graph"', 'echo "llvm other $sum $graph"')
+        candidate = self.bytes_of("candidate", compiler_text=other)
+        self.assertGreater(candidate["cold-build:llvm_differs"], 0)
+
+    def test_bytes_without_a_base_say_so(self):
+        with self.assertRaisesRegex(Failure, "the base's cold.prog is not where"):
+            self.bytes_of("candidate")
+
+    def test_bytes_take_only_the_scenarios_asked_for(self):
+        values = self.bytes_of("base", "program=apps-firn scenarios=edit-doc-body,ten-builds")
+        self.assertEqual(sorted(values), sorted(["edit-doc-body:fragment_text", "edit-doc-body:cache_written", "edit-doc-body:program_bytes",
+                                                  "ten-builds:cache_bytes", "ten-builds:thinlto_bytes"]))
+
+    def test_bytes_without_bwrap_say_what_to_install(self):
+        with mock.patch.object(shutil, "which", return_value=None):
+            with self.assertRaisesRegex(Failure, "no bwrap"):
+                in_own_pid_space(["x"])
+
+    def test_the_time_phase_of_bytes_refuses_a_piece_it_has_no_value_for(self):
+        env = self.side("base", "program=apps-firn")
+        (Path(env["MEASURE_SCRATCH"]) / "bytes.json").write_text(json.dumps({"none:program_bytes": 3}))
+        self.assertEqual(time_bytes(dict(env, MEASURE_PIECE="none:program_bytes")), {"bytes": 3})
+        with self.assertRaisesRegex(Failure, "no value"):
+            time_bytes(dict(env, MEASURE_PIECE="none:fragment_text"))
+
+    def test_the_command_line_writes_metrics_and_pieces(self):
+        env = self.side("base", "program=apps-firn scenarios=none", pieces="none")
+        with mock.patch.dict(os.environ, env):
+            buffer = self.tmp / "rows"
+            buffer.touch()
+            self.assertEqual(command_line(["prepare", "firn-build"]), 0)
+            with mock.patch.dict(os.environ, {"MEASURE_PIECE": "none", "MEASURE_ROWS": str(buffer)}):
+                self.assertEqual(command_line(["time", "firn-build"]), 0)
+            self.assertEqual([line.split(",")[0] for line in buffer.read_text().splitlines()], list(BUILD_METRICS))
+            with open(self.tmp / "pieces", "w") as written, contextlib.redirect_stdout(written):
+                self.assertEqual(command_line(["pieces", "firn-build"]), 0)
+            self.assertEqual((self.tmp / "pieces").read_text().split(), ["none"])
+            with mock.patch.dict(os.environ, {"MEASURE_ARGUMENTS": "pairs=3"}), open(self.tmp / "err", "w") as written, contextlib.redirect_stderr(written):
+                self.assertEqual(command_line(["pieces", "firn-build"]), 1)
 
 
 def self_test() -> int:
