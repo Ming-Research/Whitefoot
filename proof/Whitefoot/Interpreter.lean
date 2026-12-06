@@ -172,9 +172,12 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .ok m => .next (m.setStrand { st with frames := here next, creations := st.creations + 1 }) eff
     | .error e => .stop (.stuck e)
   | .share o dest next =>
-    match share m s st.holding o dest with
-    | .ok m => .next (m.setStrand { st with frames := here next }) eff
-    | .error e => .stop (.stuck e)
+    match m.store.get? ⟨.state o, []⟩ with
+    | some (.owned v) =>
+      match create m s st.holding (s, st.creations) .shared v dest with
+      | .ok m => .next (m.setStrand { st with frames := here next, creations := st.creations + 1 }) eff
+      | .error e => .stop (.stuck e)
+    | _ => .stop (.stuck "a share of no shared object")
   | .close handle dest next =>
     let o := match m.store.get? handle with
       | some (.owned (.handle o)) => [Effect.handleEnd o]
