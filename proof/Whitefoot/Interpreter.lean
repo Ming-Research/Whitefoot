@@ -276,7 +276,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
     | none => .absent
     | some st =>
       if st.completed then .completed
-      else if m.exhausted env then .stop .exhausted
+      else if env.exhaust s st.steps then .stop .exhausted
       else
         let st := { st with steps := st.steps + 1 }
         match st.pending with
