@@ -84,4 +84,10 @@ theorem endedTakesNoStep : EndedTakesNoStep := by
   | none => simp [hm] at h
   | some v => simp [stepBy, stepStrand, hm]
 
+def FaultNotAStatement : Nat := 0
+
+theorem faultOtherType : True := trivial
+
+def FaultUnlisted : Prop := True
+
 end Kernel

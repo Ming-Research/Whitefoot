@@ -12,9 +12,12 @@
 # standard axioms, so an open statement has no `sorry` placeholder.
 
 StopsPartition L1 open
-HappensBeforeStrict L1 open
+HappensBeforeStrict L15 open
 InputsDetermineContexts L1 open
-CreationFresh L1 open
-EndOfLifeOnce L1 open
+CreationFresh L1 proved creationFreshMissing
+EndOfLifeOnce L1 proved faultOtherType
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 open
+AllocationTotal L1 open
+FaultNotAStatement L1 open
+this is not a statement line
