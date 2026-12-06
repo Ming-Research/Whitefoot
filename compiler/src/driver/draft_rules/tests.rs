@@ -155,10 +155,13 @@ fn draft_rules_place_a_map_as_an_ordinary_value() {
     // The stopped branch's program of maps in every position: an array field
     // of a shared state, a local, an Option payload, a Box, another map's
     // entry and a frozen object.
+    // The active rules stop it at its first `map_new`, a name their prelude
+    // does not have, before any placement is judged.
     let every_position = include_str!("map_values.wf");
     assert_accepted(every_position, RuleSet::Draft);
-    let (failure, _) = rejected(every_position, RuleSet::Active);
-    assert_eq!(failure.rule_id(), Some("TYPE-9"), "{failure}");
+    let (failure, at) = rejected(every_position, RuleSet::Active);
+    assert_eq!(failure.kind_name(), Some("UnresolvedUse"), "{failure}");
+    assert!(at.starts_with("map_new"), "{failure}");
 }
 
 /// [SHARE-1, PRE-1] the draft's prelude makes a map with `map_new` and has
@@ -309,4 +312,68 @@ fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
         .expect("the draft's rules compile the program")
         .into_string();
     assert!(active == draft, "the two modules differ");
+}
+
+const ENTRY_MATCHED_THROUGH_A_REFERENCE: &str = "const names: Array<u8, 1> =[97_u8];
+
+fn peek(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(map), reads(key) {
+  match map^[key] {
+    Some(value: kept) => {
+      return kept^.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn bump(store: Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 pure waits {
+  let key = &names[0_u64..1_u64];
+  let seen = 0_u64;
+  atomic t = &store {
+    match t^[key] {
+      Some(value: kept) => {
+        set kept^.inner = kept^.inner +wrap 1_u64;
+      }
+      None() => {
+      }
+    }
+    set seen = peek(map: t, key: key);
+  }
+  return seen;
+}
+";
+
+const ENTRY_MATCHED_AS_AN_OWN_PLACE: &str = "const names: Array<u8, 1> =[97_u8];
+
+fn main() -> status: std::process::ExitStatus pure {
+  let table = map_new::<Box<u64>>(capacity: 1_u64);
+  let a = &names[0_u64..1_u64];
+  let first = box_new::<u64>(value: 7_u64);
+  set table[a] = Some<Box<u64>>(value: move first);
+  let code = 0_u8;
+  match table[a] {
+    Some(value: held) => {
+      set code = 1_u8;
+    }
+    None() => {
+    }
+  }
+  return std::process::exit_status(code: code);
+}
+";
+
+/// [OWN-13] a match through a reference reads a map entry whose value is not
+/// copy in place and binds its payload as a reference, in a statement's
+/// block and in a callee, under either rule set; a match on a local map's
+/// entry is an own-mode place, which [OWN-1] refuses since it would take the
+/// value out of the map.
+#[test]
+fn a_match_through_a_reference_reads_an_entry_in_place() {
+    let source = format!("{ENTRY_MATCHED_THROUGH_A_REFERENCE}{MAIN}");
+    assert_accepted(&source, RuleSet::Active);
+    assert_accepted(&source, RuleSet::Draft);
+    let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
+    assert!(at.starts_with("table[a]"), "{failure}");
 }

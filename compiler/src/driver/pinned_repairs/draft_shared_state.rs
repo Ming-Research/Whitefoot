@@ -1,8 +1,12 @@
 //! The repairs the draft's shared-state rules print [`crate::RuleSet::Draft`],
 //! pinned with the programs they produce and judged under those rules by a
 //! run of their own: an atomic statement names one target, a handle place
-//! alone, and a map is an ordinary value. The active pairs and their run stay
-//! as they are.
+//! alone, and a map is an ordinary value. The first pairs pin the repairs
+//! those rules add or reword; the pairs whose comment names an active pair
+//! pin that pair's repair, which prints unchanged under the draft's rules,
+//! with its sources in the draft's forms: a map made by `map_new`, and
+//! entries borrowed in the block. The active pairs and their run stay as
+//! they are.
 
 use super::RepairPair;
 
@@ -341,6 +345,433 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: code);
 }
 "#],
+    },
+    // [OP-4] the pair `map-subscript-offset-not-a-key.wf` with its map made by `map_new`.
+    RepairPair {
+        name: "draft-map-subscript-offset-not-a-key.wf",
+        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let name = &names[0_u64..1_u64];
+  let second = &names[1_u64..2_u64];
+  let n = 0_u64;
+  atomic t = &store {
+    set t^[3_u64] = Some<u8>(value: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-4",
+        sentences: &[
+            "]: TableOffsetNotKey\n",
+            "\n  mechanical_fix: index a map by a key, a `&[u8]` range such as `&bytes[start..end]`, or borrow the entries under a `KeySet` as `&t^[keys]`\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let name = &names[0_u64..1_u64];
+  let second = &names[1_u64..2_u64];
+  let n = 0_u64;
+  atomic t = &store {
+    set t^[name] = Some<u8>(value: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let counted = 0_u64;
+  atomic t = &store {
+    let keys = key_set_new(capacity: 3_u64);
+    for @each (i in 0_u64..3_u64) {
+      let end = i + 1_u64;
+      let at = key_set_insert(keys: &keys, key: &names[i..end]);
+    }
+    let entries = &t^[keys];
+    for @each (i in 0_u64..keys.len) {
+      set entries^[i] = Some<u8>(value: 1_u8);
+    }
+    set counted = map_count::<u8>(map: t);
+  }
+  let code = cvt.wrap::<u64, u8>(counted);
+  return std::process::exit_status(code: code);
+}
+"#,
+        ],
+    },
+    // [OP-4] the pair `map-entries-place-not-borrowed.wf` with its map made by `map_new`.
+    RepairPair {
+        name: "draft-map-entries-place-not-borrowed.wf",
+        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let name = &names[0_u64..1_u64];
+  let second = &names[1_u64..2_u64];
+  let n = 0_u64;
+  let keys = key_set_new(capacity: 0_u64);
+  atomic t = &store {
+    let x = t^[keys];
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OP-4",
+        sentences: &[
+            "]: TableEntriesNotBorrowed\n",
+            "\n  mechanical_fix: write `&t^[keys]`: the entries under a key set are reached only as a reference of kind `&Entries<V>`\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let name = &names[0_u64..1_u64];
+  let second = &names[1_u64..2_u64];
+  let n = 0_u64;
+  let keys = key_set_new(capacity: 0_u64);
+  atomic t = &store {
+    let x = &t^[keys];
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [REF-4] the pair `share-neg-map-entries-as-a-range.wf` with the entries borrowed in the block.
+    RepairPair {
+        name: "draft-map-entries-as-a-range.wf",
+        rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let name = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: name);
+  atomic t = &store {
+    let entries = &t^[keys];
+    let all = &entries^[0_u64..1_u64];
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REF-4",
+        sentences: &[
+            "\n  mechanical_fix: keyed entries are entries of a table, not a run of storage; reach them one at a time as `entries^[i]`\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
+  let name = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: name);
+  atomic t = &store {
+    let entries = &t^[keys];
+    for @each (i in 0_u64..keys.len) {
+      set entries^[i] = Some<u8>(value: 1_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [EFF-5] the pair `call-separation-entries-run-payload.wf` with its map made by `map_new`.
+    RepairPair {
+        name: "draft-call-separation-entries-run-payload.wf",
+        rejected: br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
+
+struct Pair {
+  a: u8;
+  b: u8;
+}
+
+fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
+  let v = source^;
+  set destination^ = v;
+  return unit;
+}
+
+fn work(t: &ConcurrentHashMap<Pair>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(keys), writes(t) {
+  let entries = &t^[keys^];
+  if i < entries^.len {
+    if j < entries^.len {
+      match &entries^[i] {
+        Some(value: x) => {
+          match &entries^[j] {
+            Some(value: y) => {
+              copy_across(source: &x^.a, destination: &y^.a);
+            }
+            None() => {
+            }
+          }
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
+  let keys = key_set_new(capacity: 3_u64);
+  for @each (i in 0_u64..3_u64) {
+    let end = i + 1_u64;
+    let at = key_set_insert(keys: &keys, key: &names[i..end]);
+  }
+  atomic t = &store {
+    work(t: t, keys: &keys, i: 0_u64, j: 1_u64);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &[
+            "\n  residual: t^[‹a computed value with no source spelling›][i].Some.value.a and t^[‹a computed value with no source spelling›][j].Some.value.a require their captured indices to be distinct\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
+
+struct Pair {
+  a: u8;
+  b: u8;
+}
+
+fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
+  let v = source^;
+  set destination^ = v;
+  return unit;
+}
+
+fn work(t: &ConcurrentHashMap<Pair>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(keys), writes(t) {
+  let entries = &t^[keys^];
+  if i == j {
+    return unit;
+  }
+  if i < entries^.len {
+    if j < entries^.len {
+      match &entries^[i] {
+        Some(value: x) => {
+          match &entries^[j] {
+            Some(value: y) => {
+              copy_across(source: &x^.a, destination: &y^.a);
+            }
+            None() => {
+            }
+          }
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
+  let keys = key_set_new(capacity: 3_u64);
+  for @each (i in 0_u64..3_u64) {
+    let end = i + 1_u64;
+    let at = key_set_insert(keys: &keys, key: &names[i..end]);
+  }
+  atomic t = &store {
+    work(t: t, keys: &keys, i: 0_u64, j: 1_u64);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [EFF-5] the pair `call-separation-atomic-entries-binder.wf` with the entries borrowed in the block, since a target names no entries.
+    RepairPair {
+        name: "draft-call-separation-atomic-entries-borrow.wf",
+        rejected: br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
+
+struct Pair {
+  a: u8;
+  b: u8;
+}
+
+fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
+  let v = source^;
+  set destination^ = v;
+  return unit;
+}
+
+fn run(store: &Shared<ConcurrentHashMap<Pair>>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(store), reads(keys) waits {
+  if i == 7_u64 {
+    return unit;
+  }
+  atomic t = &store^ {
+    let es = &t^[keys^];
+    if i < es^.len {
+      if j < es^.len {
+        match &es^[i] {
+          Some(value: x) => {
+            match &es^[j] {
+              Some(value: y) => {
+                copy_across(source: &x^.a, destination: &y^.a);
+              }
+              None() => {
+              }
+            }
+          }
+          None() => {
+          }
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
+  let keys = key_set_new(capacity: 3_u64);
+  for @each (i in 0_u64..3_u64) {
+    let end = i + 1_u64;
+    let at = key_set_insert(keys: &keys, key: &names[i..end]);
+  }
+  run(store: &store, keys: &keys, i: 0_u64, j: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-5",
+        sentences: &[
+            "\n  residual: t^[‹a computed value with no source spelling›][i].Some.value.a and t^[‹a computed value with no source spelling›][j].Some.value.a require their captured indices to be distinct\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+        ],
+        repaired: &[
+            br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
+
+struct Pair {
+  a: u8;
+  b: u8;
+}
+
+fn copy_across(source: &u8, destination: &u8) -> result: unit reads(source), writes(destination) {
+  let v = source^;
+  set destination^ = v;
+  return unit;
+}
+
+fn run(store: &Shared<ConcurrentHashMap<Pair>>, keys: &KeySet, i: u64, j: u64) -> result: unit reads(store), reads(keys) waits {
+  if i == j {
+    return unit;
+  }
+  atomic t = &store^ {
+    let es = &t^[keys^];
+    if i < es^.len {
+      if j < es^.len {
+        match &es^[i] {
+          Some(value: x) => {
+            match &es^[j] {
+              Some(value: y) => {
+                copy_across(source: &x^.a, destination: &y^.a);
+              }
+              None() => {
+              }
+            }
+          }
+          None() => {
+          }
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
+  let keys = key_set_new(capacity: 3_u64);
+  for @each (i in 0_u64..3_u64) {
+    let end = i + 1_u64;
+    let at = key_set_insert(keys: &keys, key: &names[i..end]);
+  }
+  run(store: &store, keys: &keys, i: 0_u64, j: 1_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [SNAP-1] the pair `snapshot-neg-shared.wf` with the map and the cut fields of one state.
+    RepairPair {
+        name: "draft-snapshot-neg-shared.wf",
+        rejected: br#"alias Reserve = std::snapshot::Reserve;
+alias Job = std::snapshot::Job;
+alias CreateError = std::snapshot::CreateError;
+
+struct Inner {
+  state: Shared<u8>;
+}
+
+struct Entry {
+  inner: Box<Inner>;
+}
+
+struct Store {
+  table: ConcurrentHashMap<Entry>;
+  sequence: u64;
+}
+
+fn capture(reserve: Reserve, store: &Shared<Store>) -> result: Result<Job, CreateError> reads(store) waits {
+  atomic current = &store^ {
+    return std::snapshot::capture_export::<Entry>(reserve: move reserve, map: &current^.table, cut: &current^.sequence);
+  }
+}
+"#,
+        rule: "SNAP-1",
+        sentences: &[
+            "\n  mechanical_fix: select a value type whose complete owned graph contains only primitives, declared structs and enums, storage shapes and owned Box contents\n",
+        ],
+        repaired: &[
+            br#"alias Reserve = std::snapshot::Reserve;
+alias Job = std::snapshot::Job;
+alias CreateError = std::snapshot::CreateError;
+
+struct Inner {
+  state: u8;
+}
+
+struct Entry {
+  inner: Box<Inner>;
+}
+
+struct Store {
+  table: ConcurrentHashMap<Entry>;
+  sequence: u64;
+}
+
+fn capture(reserve: Reserve, store: &Shared<Store>) -> result: Result<Job, CreateError> reads(store) waits {
+  atomic current = &store^ {
+    return std::snapshot::capture_export::<Entry>(reserve: move reserve, map: &current^.table, cut: &current^.sequence);
+  }
+}
+"#,
+        ],
     },
 ];
 
