@@ -5,7 +5,18 @@ mod checker_work;
 mod doc_examples;
 #[cfg(windows)]
 mod native_windows;
+mod receipt_coverage;
 mod support;
+
+/// The compiler under test: the test-only `WHITEFOOT_TEST_COMPILER` names a
+/// compiler other than the one Cargo built, as the one inside an installed
+/// package, and none selects the built one.
+pub(crate) fn compiler_under_test() -> std::path::PathBuf {
+    std::env::var_os("WHITEFOOT_TEST_COMPILER").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_BIN_EXE_whitefootc")),
+        std::path::PathBuf::from,
+    )
+}
 
 #[cfg_attr(windows, allow(dead_code))]
 mod conformance {
@@ -19,6 +30,10 @@ mod conformance {
 mod programs {
     #[cfg(unix)]
     mod binary;
+    #[cfg(unix)]
+    mod cache_slot_corners;
+    #[cfg(unix)]
+    mod cache_slots;
     mod containers;
     mod driver_count;
     #[cfg(unix)]
@@ -52,6 +67,7 @@ mod programs {
     mod package_fixtures;
     #[cfg(unix)]
     mod parallel;
+    mod process_exit;
     #[cfg(unix)]
     mod raw_deflate;
     #[cfg(unix)]

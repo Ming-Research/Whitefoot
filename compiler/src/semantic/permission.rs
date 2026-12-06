@@ -762,13 +762,20 @@ impl<'check> Program<'check> {
             loops: Vec::new(),
             context_awaits: Vec::new(),
         };
+        // [PAR-1] the planned pair range separations the analysis proved.
+        let proved = function
+            .permission_separation_queries
+            .iter()
+            .zip(&function.entailment.permission_evidence.separations)
+            .filter_map(|(query, proved)| proved.then_some(query))
+            .collect::<Vec<_>>();
         let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
         while let Some(block) = blocks.pop() {
             self.analyze_block(
                 &places,
                 &function.waiting.calls,
                 block,
-                &function.entailment.permission_separations,
+                &proved,
                 &mut permissions,
             );
             self.plan_context_awaits(
@@ -822,7 +829,7 @@ impl<'check> Program<'check> {
         places: &PlaceMap,
         waiting: &[NodePath],
         block: &'check [CheckedStatement],
-        proofs: &[PermissionSeparationProof],
+        proved: &[&PermissionSeparationQuery],
         permissions: &mut FunctionPermissions,
     ) {
         if block.len() < 2 {
@@ -855,7 +862,7 @@ impl<'check> Program<'check> {
                     let oracle = PairSeparationOracle {
                         first: &first_site.statement,
                         second: &second_site.statement,
-                        proofs,
+                        proved,
                         before_second,
                     };
                     first_site
@@ -893,10 +900,10 @@ impl<'check> Program<'check> {
             permissions.pairs.push(PermissionPair {
                 first: first_site.clone(),
                 second: second_site.clone(),
-                verdict: self.judge(first, second, proofs),
+                verdict: self.judge(first, second, proved),
             });
         }
-        self.collect_runs(&classified, proofs, permissions);
+        self.collect_runs(&classified, proved, permissions);
     }
 
     /// [WAIT-3] where each bound spawn of one block is joined: before the
@@ -1043,7 +1050,7 @@ impl<'check> Program<'check> {
         &self,
         first: &Classified,
         second: &Classified,
-        proofs: &[PermissionSeparationProof],
+        proved: &[&PermissionSeparationQuery],
     ) -> PermissionVerdict {
         for (side, classified) in [(PairSide::First, first), (PairSide::Second, second)] {
             match &classified.footprint {
@@ -1096,7 +1103,7 @@ impl<'check> Program<'check> {
         let oracle = PairSeparationOracle {
             first: &first_site.statement,
             second: &second_site.statement,
-            proofs,
+            proved,
             before_second: vec![left],
         };
         match footprint_conflict(&oracle, left, right) {
@@ -1114,7 +1121,7 @@ impl<'check> Program<'check> {
     fn collect_runs(
         &self,
         classified: &[Classified],
-        proofs: &[PermissionSeparationProof],
+        proved: &[&PermissionSeparationQuery],
         permissions: &mut FunctionPermissions,
     ) {
         let mut run: Vec<usize> = Vec::new();
@@ -1160,7 +1167,7 @@ impl<'check> Program<'check> {
                 let oracle = PairSeparationOracle {
                     first: &first_site.statement,
                     second: &second_site.statement,
-                    proofs,
+                    proved,
                     before_second: classified[*earlier..index]
                         .iter()
                         .filter_map(|member| member.footprint.as_ref().ok())
@@ -2046,7 +2053,8 @@ fn formations_before_first<'formation>(
 struct PairSeparationOracle<'proof> {
     first: &'proof NodePath,
     second: &'proof NodePath,
-    proofs: &'proof [PermissionSeparationProof],
+    /// The pair range separations the flow proved [PAR-1].
+    proved: &'proof [&'proof PermissionSeparationQuery],
     /// The footprints of the first statement and of every statement between
     /// the two: what runs from the state both paths are interpreted in up to
     /// the second statement's own entry [PAR-1].
@@ -2081,12 +2089,11 @@ impl SeparationOracle for PairSeparationOracle<'_> {
 
     fn ranges_disjoint(&self, left: CapturedRange, right: CapturedRange) -> bool {
         let (left, right) = canonical_range_pair(left, right);
-        self.proofs.iter().any(|proof| {
-            proof.discharged
-                && proof.query.first == *self.first
-                && proof.query.second == *self.second
-                && proof.query.left == left
-                && proof.query.right == right
+        self.proved.iter().any(|query| {
+            query.first == *self.first
+                && query.second == *self.second
+                && query.left == left
+                && query.right == right
         })
     }
 

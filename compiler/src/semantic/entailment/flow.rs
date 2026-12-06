@@ -1436,6 +1436,8 @@ fn analyze_candidate_inner(
 }
 
 fn entailment_from_run(function: &CheckedFunction, run: AnalysisRun) -> FunctionEntailment {
+    let permission_evidence =
+        super::PermissionEvidence::of(&run.obligations, &run.permission_separations);
     let mut entailment = FunctionEntailment {
         conditions: run.conditions,
         body_disposition: run.body_disposition,
@@ -1449,6 +1451,7 @@ fn entailment_from_run(function: &CheckedFunction, run: AnalysisRun) -> Function
         joined_source_proofs: run.joined_source_proofs,
         postconditions: run.postconditions,
         boolean_decompositions: run.boolean_decompositions,
+        permission_evidence,
         permission_separations: run.permission_separations,
         answers: Vec::new(),
         unrecorded: Vec::new(),

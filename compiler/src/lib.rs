@@ -34,10 +34,10 @@ mod syntax;
 mod target;
 mod toolchain;
 
-pub use toolchain::clang_executable;
 #[doc(hidden)]
 pub use toolchain::{
-    Toolchain, prepare_toolchain, resolved_toolchain, runtime_stack_probe_arguments,
+    Toolchain, ToolchainFactsReport, prepare_toolchain, resolved_toolchain,
+    runtime_stack_probe_arguments, toolchain_facts_report, toolchain_probe_note,
 };
 
 /// The stack each worker of [`in_parallel`] runs on, as large as the
@@ -161,7 +161,9 @@ pub use backend::{
     SNAPSHOT_EXPORT_HEADER, SNAPSHOT_EXPORT_SOURCE, WINDOWS_RUNTIME_HEADER, WINDOWS_RUNTIME_SOURCE,
     module_requires_heap_runtime, module_requires_parallel_runtime, stack_ledger,
 };
-pub use backend::{FragmentGranularity, LlvmModule, Sanitizer, SplitFailure, split_module};
+pub use backend::{
+    FragmentGranularity, LlvmModule, Sanitizer, SplitFailure, split_module, split_module_named,
+};
 pub use driver::*;
 pub use graph::*;
 /// Where one call into an actualized recursive component starts counting the

@@ -1,6 +1,7 @@
 //! Owned native test processes with byte-preserving output and deadlines.
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long a test lets a program run before it stops the program and fails:
@@ -14,11 +15,64 @@ pub(crate) const PROGRAM_DEADLINE: Duration = Duration::from_secs(60);
 pub struct ProgramChild {
     child: Child,
     output: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
+    seen: Arc<Seen>,
     errors: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
     deadline: Instant,
 }
 
+/// What a child's standard output has shown so far, shared between the thread
+/// that drains it and the test that waits for a line while the child runs.
+#[derive(Default)]
+pub(crate) struct Seen {
+    state: Mutex<(Vec<u8>, bool)>,
+    changed: Condvar,
+}
+
+impl Seen {
+    pub(crate) fn push(&self, chunk: &[u8]) {
+        let mut state = self.state.lock().expect("the output record");
+        state.0.extend_from_slice(chunk);
+        self.changed.notify_all();
+    }
+
+    /// Records that the output ended: nothing more will arrive.
+    pub(crate) fn finish(&self) {
+        let mut state = self.state.lock().expect("the output record");
+        state.1 = true;
+        self.changed.notify_all();
+    }
+
+    /// The first line of the output without its line feed, waiting at most
+    /// `within` for it. An output that ended or a wait that ran out without a
+    /// complete line gives what the output held, so the failure can say it.
+    pub(crate) fn first_line(&self, within: Duration) -> Result<Vec<u8>, Vec<u8>> {
+        let deadline = Instant::now() + within;
+        let mut state = self.state.lock().expect("the output record");
+        loop {
+            if let Some(end) = state.0.iter().position(|byte| *byte == b'\n') {
+                return Ok(state.0[..end].to_vec());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if state.1 || remaining.is_zero() {
+                return Err(state.0.clone());
+            }
+            state = self
+                .changed
+                .wait_timeout(state, remaining)
+                .expect("the output record")
+                .0;
+        }
+    }
+}
+
 impl ProgramChild {
+    /// The first line the child has written to its standard output, waiting
+    /// at most `within` while the child keeps running; the error holds what
+    /// the output held when no complete line came.
+    pub(crate) fn first_stdout_line(&self, within: Duration) -> Result<Vec<u8>, Vec<u8>> {
+        self.seen.first_line(within)
+    }
+
     pub(crate) fn spawn(command: &mut Command) -> std::io::Result<Self> {
         Self::spawn_with_limit(command, PROGRAM_DEADLINE)
     }
@@ -62,29 +116,49 @@ impl ProgramChild {
         fn drain(
             reader: impl Read + Send + 'static,
             mut first: Option<std::sync::mpsc::Sender<()>>,
+            seen: Option<Arc<Seen>>,
         ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
             std::thread::spawn(move || {
                 let mut reader = reader;
                 let mut bytes = Vec::new();
                 let mut chunk = [0_u8; 4096];
                 loop {
-                    let read = reader.read(&mut chunk)?;
+                    let read = match reader.read(&mut chunk) {
+                        Ok(read) => read,
+                        Err(error) => {
+                            if let Some(seen) = &seen {
+                                seen.finish();
+                            }
+                            return Err(error);
+                        }
+                    };
                     if read == 0 {
+                        if let Some(seen) = &seen {
+                            seen.finish();
+                        }
                         return Ok(bytes);
                     }
                     bytes.extend_from_slice(&chunk[..read]);
+                    if let Some(seen) = &seen {
+                        seen.push(&chunk[..read]);
+                    }
                     if let Some(sender) = first.take() {
                         let _ = sender.send(());
                     }
                 }
             })
         }
+        let seen = Arc::new(Seen::default());
         Ok(Self {
             output: child
                 .stdout
                 .take()
-                .map(|stdout| drain(stdout, first_output)),
-            errors: child.stderr.take().map(|stderr| drain(stderr, None)),
+                .map(|stdout| drain(stdout, first_output, Some(Arc::clone(&seen)))),
+            seen,
+            errors: child
+                .stderr
+                .take()
+                .map(|stderr| drain(stderr, None, None)),
             child,
             deadline: Instant::now() + limit,
         })

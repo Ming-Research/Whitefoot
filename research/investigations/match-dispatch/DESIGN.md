@@ -1825,8 +1825,11 @@ the minimal semantic witness and the refusal (rule and span) are recorded
 here and reported, the interpreter source stays as it is, and no workaround
 and no failing test case is added.
 
-**Comparison fixed before measuring.** `.github/workflows/interpreter-compare.yml`
-builds the base interpreter source (the candidate's merge base with main)
+**Comparison fixed before measuring.** The `time` mode of
+`.github/workflows/interpreter-compare.yml` (since moved, with its rounds,
+floor and residual limit, to the measurement `interpreter-compare` of
+`wf-agents.toml`, run by the engine on the NUC; the workflow keeps only the
+profile mode) builds the base interpreter source (the candidate's merge base with main)
 and the candidate's with the candidate commit's one compiler, and times the
 base, a byte copy of the base (the twin) and the candidate in interleaved
 rounds pinned to CPU 2 of the 14900K, 10 rounds per size, at 2000 and at

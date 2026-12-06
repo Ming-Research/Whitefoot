@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod cache;
 mod diagnostic;
+mod entry_records;
 mod module_syntax;
 mod packages;
 mod reads;
@@ -27,7 +28,9 @@ use cache::Fields;
 pub use cache::{BuildCache, content_digest, running_compiler_identity};
 pub(crate) use diagnostic::Place;
 use diagnostic::{Anchor, Head, Record};
-pub use diagnostic::{DiagnosticFormat, render_driver_failure};
+pub use diagnostic::{
+    DiagnosticFormat, rejection_kinds, render_driver_failure, render_driver_note,
+};
 pub use packages::{
     FormattedFile, ModuleProgramFailure, form_module_program_graph, format_module_program,
 };
@@ -693,6 +696,23 @@ impl CompilationFailure {
         self.record.location()
     }
 
+    /// Returns the kind name this record's summary line prints, such as
+    /// `UndischargedBoundsObligation`: absent for a stop that prints none.
+    #[must_use]
+    pub fn kind_name(&self) -> Option<&str> {
+        self.record.kind()
+    }
+
+    /// Returns what is wrong with the words of this record, one sentence per
+    /// defect and none when its payload text is sound: a `?` standing for a
+    /// value the text does not write, and a stretch the text marks as source
+    /// with backticks that is not source text. The writer's own source bytes
+    /// the record quotes are not read.
+    #[must_use]
+    pub fn text_defects(&self) -> Vec<String> {
+        self.record.text_defects()
+    }
+
     /// Returns the exact numbered source rule the first rejection cites.
     ///
     /// Present for every [`CompilationFailureKind::Source`] stop, at whichever
@@ -769,8 +789,8 @@ pub fn check_with_cache(
 }
 
 /// [`compile_with_overlap`] reusing and recording proof receipts in `cache`
-/// [MOD-8]. An overlap lowering reads the permission table, which a receipt
-/// does not retain, so it analyzes every function afresh.
+/// [MOD-8], whatever the overlap lowering: a receipt retains the permission
+/// evidence the permission table is judged from.
 ///
 /// # Errors
 ///
@@ -811,18 +831,9 @@ pub fn compile_for_emission(
             written: None,
             fragments,
         },
-        receipts_for(overlap, cache),
+        cache,
     )
     .map(|reported| (reported.module, reported.ledger))
-}
-
-/// The proof receipts a compilation may use: none for an overlap lowering,
-/// whose permission table a receipt does not retain [MOD-8].
-fn receipts_for(
-    overlap: crate::OverlapLowering,
-    cache: Option<&BuildCache>,
-) -> Option<&BuildCache> {
-    cache.filter(|_| overlap == crate::OverlapLowering::Off)
 }
 
 /// [`compile_with_overlap`] plus the non-normative permission ledger for the
@@ -1607,7 +1618,7 @@ impl<'input> ModuleCheck<'input> {
         push_graph_facts(&mut facts, graph, &modules);
         let mut material = b"module-verdict 2\n".to_vec();
         material.extend_from_slice(&facts);
-        push_records(&mut material, graph, &selected, RecordOrder::Sorted);
+        push_records(&mut material, graph, &selected);
         let mut own = b"module-acceptance 1\n".to_vec();
         own.extend_from_slice(&facts);
         let own_records = selected
@@ -1615,7 +1626,7 @@ impl<'input> ModuleCheck<'input> {
             .copied()
             .filter(|input| input.module() == target)
             .collect::<Vec<_>>();
-        push_records(&mut own, graph, &own_records, RecordOrder::Sorted);
+        push_records(&mut own, graph, &own_records);
         let reading = rejection_reading(graph, &selected);
         Self {
             target,
@@ -2063,18 +2074,25 @@ fn composition_inputs<'input>(
     (modules, selected)
 }
 
-/// The key material of one entry's composition: the selection and its
+/// The key material of one entry's composition verdict: the selection and its
 /// requirement, the graph facts its modules read, and every record of them,
-/// sorted or in the order the composition reads them.
+/// sorted.
 fn composition_material(
     family: &str,
     graph: &crate::ModuleGraph,
     selection: &Selection<'_>,
     (modules, selected): (&[crate::ModuleId], &[SourceInput<'_>]),
-    order: RecordOrder,
 ) -> Vec<u8> {
     let mut material = format!("{family} 2\n").into_bytes();
-    push_module_line(&mut material, "entry-module", graph, selection.module);
+    push_selection(&mut material, graph, selection);
+    push_graph_facts(&mut material, graph, modules);
+    push_records(&mut material, graph, selected);
+    material
+}
+
+/// The lines that name which entry a composition builds.
+fn push_selection(material: &mut Vec<u8>, graph: &crate::ModuleGraph, selection: &Selection<'_>) {
+    push_module_line(material, "entry-module", graph, selection.module);
     material.extend_from_slice(
         format!(
             "function {}\nno_heap {}\nnamed {}\n",
@@ -2082,15 +2100,90 @@ fn composition_material(
         )
         .as_bytes(),
     );
-    push_graph_facts(&mut material, graph, modules);
-    push_records(&mut material, graph, selected, order);
+}
+
+/// The lowering options a module is emitted under.
+fn push_emission_options(
+    material: &mut Vec<u8>,
+    overlap: crate::OverlapLowering,
+    selection: &Selection<'_>,
+) {
+    material.extend_from_slice(
+        format!("overlap {overlap:?}\nfragments {}\n", selection.fragments).as_bytes(),
+    );
+}
+
+/// The host toolchain's forms the emitted text depends on.
+fn push_toolchain_forms(material: &mut Vec<u8>, toolchain: &crate::toolchain::ToolchainFacts) {
+    material.extend_from_slice(
+        format!(
+            "preserve-none {}\nno-capture {}\ncoro-end {}\ndarwin-stack-probe-helper {}\n",
+            toolchain.preserve_none,
+            toolchain.no_capture_attribute,
+            toolchain.coro_end_result,
+            toolchain.darwin_stack_probe_helper,
+        )
+        .as_bytes(),
+    );
+}
+
+/// Which program a build of one entry produces, apart from its sources and
+/// its host: the entry and the lowering options. The graph's path is no part
+/// of it, so one program is the same wherever its graph is read from.
+fn entry_program_material(
+    graph: &crate::ModuleGraph,
+    selection: &Selection<'_>,
+    overlap: crate::OverlapLowering,
+) -> Vec<u8> {
+    let mut material = b"entry-program 1\n".to_vec();
+    push_selection(&mut material, graph, selection);
+    push_emission_options(&mut material, overlap, selection);
     material
+}
+
+/// The identity of the program a module build produces, for the cache slots
+/// of its whole-program output and objects: the same for every edit of its
+/// sources, and different for another entry or other lowering options.
+///
+/// # Errors
+///
+/// Returns the failure [`build_module_entry`] gives for an entry the graph
+/// does not have.
+pub fn module_program_identity(
+    graph: &crate::ModuleGraph,
+    entry: ModuleEntry<'_>,
+    overlap: crate::OverlapLowering,
+    fragments: bool,
+) -> Result<[u8; 32], CompilationFailure> {
+    let mut selection = entry_selection(graph, entry)?;
+    selection.fragments = fragments;
+    Ok(content_digest(&entry_program_material(
+        graph, &selection, overlap,
+    )))
+}
+
+/// The identity of the program a source bundle build produces, as
+/// [`module_program_identity`] gives it for a module program: the bundle's
+/// logical source names and the lowering options.
+#[must_use]
+pub fn source_bundle_identity(
+    logical_paths: &[&str],
+    overlap: crate::OverlapLowering,
+    fragments: bool,
+) -> [u8; 32] {
+    let mut material = b"bundle-program 1\n".to_vec();
+    for path in logical_paths {
+        material.extend_from_slice(path.as_bytes());
+        material.push(b'\n');
+    }
+    material.extend_from_slice(format!("overlap {overlap:?}\nfragments {fragments}\n").as_bytes());
+    content_digest(&material)
 }
 
 /// The cache family of entry composition verdicts.
 const COMPOSITION_VERDICTS: &str = "composition-verdicts";
 
-/// The cache family of entry builds' emitted modules.
+/// The cache family of entry builds' emitted modules, one record to a slot.
 const ENTRY_MODULES: &str = "entry-modules";
 
 /// [MOD-8, MOD-9] checks one entry's composition, stopping before lowering,
@@ -2125,7 +2218,6 @@ pub fn entry_verdict(
         graph,
         &selection,
         (&modules, &selected),
-        RecordOrder::Sorted,
     );
     // Program-wide syntax diagnostics retain the input unit's source ordinals,
     // so even records outside this entry fix their mapping in a cached rejection.
@@ -2421,27 +2513,12 @@ fn rejection_reading(graph: &crate::ModuleGraph, inputs: &[SourceInput<'_>]) -> 
     reading
 }
 
-/// The order in which key material lists records.
-#[derive(Clone, Copy)]
-enum RecordOrder {
-    /// Sorted by their encoding, for a verdict, which a read order changes
-    /// only through a rejection's reading.
-    Sorted,
-    /// The order the check reads them, for an emitted module, whose symbols
-    /// and type names follow it.
-    Read,
-}
-
-/// Each record a check reads: its module, role, logical name and bytes. The
-/// name a diagnostic prints for a record follows the invocation's spelling of
-/// its path, so it is no part of a record's identity; a rejection's reading
-/// carries it [`rejection_reading`].
-fn push_records(
-    material: &mut Vec<u8>,
-    graph: &crate::ModuleGraph,
-    inputs: &[SourceInput<'_>],
-    order: RecordOrder,
-) {
+/// Each record a check reads, sorted by its encoding, which a read order
+/// changes only through a rejection's reading: its module, role, logical name
+/// and bytes. The name a diagnostic prints for a record follows the
+/// invocation's spelling of its path, so it is no part of a record's
+/// identity; a rejection's reading carries it [`rejection_reading`].
+fn push_records(material: &mut Vec<u8>, graph: &crate::ModuleGraph, inputs: &[SourceInput<'_>]) {
     let mut records = inputs
         .iter()
         .map(|input| {
@@ -2462,9 +2539,7 @@ fn push_records(
             fields.into_bytes()
         })
         .collect::<Vec<_>>();
-    if let RecordOrder::Sorted = order {
-        records.sort();
-    }
+    records.sort();
     for record in records {
         material.extend_from_slice(b"record ");
         material.extend_from_slice(&record);
@@ -2766,6 +2841,15 @@ pub fn build_module_entry(
 /// Builds one composition with the emission mode selected before layout.
 /// Fragment builds use tag-and-table dispatch; the mode enters the module key.
 ///
+/// A recorded module is reused when every record of the composition is the
+/// record it was built from, byte for byte, and then no module verdict runs:
+/// only a build that composed is recorded. A record whose bytes differ keeps
+/// the module only after every module verdict holds and the record means what
+/// the recorded one meant, which is its text with every `doc` string emptied
+/// [`entry_records`]; a reworded `doc` string leaves the emitted module as it
+/// was, since lowering reads no documentation and a documentation entry ends
+/// its line [FORM-2].
+///
 /// # Errors
 /// Returns the same compilation failures as [`build_module_entry`].
 pub fn build_module_entry_for_emission(
@@ -2785,31 +2869,80 @@ pub fn build_module_entry_for_emission(
     let material = entry_module_material(
         graph,
         &selection,
-        (&modules, &selected),
+        &modules,
         overlap,
         crate::toolchain::facts(),
     );
-    // Only a build that composed is recorded, so a recorded module implies
-    // that every module verdict of its closure held for these inputs.
-    if let Some(mut module) = cache
-        .and_then(|cache| cache.load(ENTRY_MODULES, &material))
-        .and_then(|payload| LlvmModule::decode(&payload))
-        && module.rebind_sources(&selected, Some(graph.modules())).is_some()
-    {
-        return Ok((module, Vec::new(), true));
+    let slot = entry_module_slot(graph, &selection, overlap, crate::toolchain::facts());
+    let current = entry_records::read(graph, &selected);
+    let recorded = cache
+        .and_then(|cache| cache.load_slot(ENTRY_MODULES, &slot, &material))
+        .and_then(entry_records::Recorded::decode);
+    let mut verdicts_held = false;
+    if let Some(recorded) = &recorded {
+        match recorded.table().compare(&current) {
+            entry_records::Comparison::Same => {
+                if let Some(module) = recorded.module(&selected, graph.modules()) {
+                    return Ok((module, Vec::new(), true));
+                }
+            }
+            entry_records::Comparison::Changed(changed) => {
+                require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+                verdicts_held = true;
+                if let Some(cache) = cache
+                    && recorded
+                        .table()
+                        .means_the_same(&changed, &selected, cache)
+                    && let Some(module) = recorded.module(&selected, graph.modules())
+                {
+                    // The next build of these records takes the first branch.
+                    let table = entry_records::RecordTable::build(
+                        &current,
+                        &selected,
+                        Some(recorded.table()),
+                        Some(cache),
+                        false,
+                    );
+                    let _ = entry_records::Recorded::store(
+                        cache,
+                        &slot,
+                        &material,
+                        &table,
+                        recorded.module_bytes(),
+                    );
+                    return Ok((module, Vec::new(), true));
+                }
+            }
+            entry_records::Comparison::Different => {}
+        }
     }
-    require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+    if !verdicts_held {
+        require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+    }
     let reported = compile_selected(
         &selected,
         Some(graph.modules()),
         limits,
         overlap,
         &selection,
-        receipts_for(overlap, cache),
+        cache,
     )?;
     if let Some(cache) = cache {
+        let table = entry_records::RecordTable::build(
+            &current,
+            &selected,
+            recorded.as_ref().map(entry_records::Recorded::table),
+            Some(cache),
+            reported.commented,
+        );
         // A failed publication costs only a later rebuild.
-        let _ = cache.store(ENTRY_MODULES, &material, &reported.module.encode());
+        let _ = entry_records::Recorded::store(
+            cache,
+            &slot,
+            &material,
+            &table,
+            &reported.module.encode(),
+        );
     }
     Ok((reported.module, reported.ledger, false))
 }
@@ -2822,33 +2955,47 @@ pub fn build_module_entry_for_emission(
 /// composition, compiler, target/host facts and emission mode; no separately
 /// supplied plan exists yet. Fragment plan inputs must join this key when
 /// cross-fragment handler binding is added.
+///
+/// The key holds no source record: the module's record carries the table of
+/// records it was built from [`entry_records`], which tells an unchanged
+/// composition from an edited one.
 fn entry_module_material(
     graph: &crate::ModuleGraph,
     selection: &Selection<'_>,
-    inputs: (&[crate::ModuleId], &[SourceInput<'_>]),
+    modules: &[crate::ModuleId],
     overlap: crate::OverlapLowering,
     toolchain: &crate::toolchain::ToolchainFacts,
 ) -> Vec<u8> {
-    let mut material =
-        composition_material(ENTRY_MODULES, graph, selection, inputs, RecordOrder::Read);
-    material.extend_from_slice(
-        format!(
-            "overlap {overlap:?}\nfragments {}\npreserve-none {}\nno-capture {}\ncoro-end {}\ndarwin-stack-probe-helper {}\n",
-            selection.fragments,
-            toolchain.preserve_none,
-            toolchain.no_capture_attribute,
-            toolchain.coro_end_result,
-            toolchain.darwin_stack_probe_helper,
-        )
-        .as_bytes(),
-    );
+    let mut material = format!("{ENTRY_MODULES} 3\n").into_bytes();
+    push_selection(&mut material, graph, selection);
+    push_graph_facts(&mut material, graph, modules);
+    push_emission_options(&mut material, overlap, selection);
+    push_toolchain_forms(&mut material, toolchain);
     material
+}
+
+/// The cache slot of an entry's emitted module: everything its key material
+/// holds except the graph facts the composition read, so every edit of one
+/// program, built the same way, addresses the same slot.
+fn entry_module_slot(
+    graph: &crate::ModuleGraph,
+    selection: &Selection<'_>,
+    overlap: crate::OverlapLowering,
+    toolchain: &crate::toolchain::ToolchainFacts,
+) -> Vec<u8> {
+    let mut slot = entry_program_material(graph, selection, overlap);
+    push_toolchain_forms(&mut slot, toolchain);
+    slot
 }
 
 /// One compilation's module and the developer-channel text it produced.
 struct Reported {
     module: LlvmModule,
     ledger: Vec<String>,
+    /// The module quotes a rejection of the executable caller in a comment,
+    /// with byte offsets and a line of source, so it holds for exactly the
+    /// bytes it was built from.
+    commented: bool,
 }
 
 /// The one compilation path, returning the module and the developer-channel
@@ -3294,9 +3441,10 @@ where
 }
 
 /// [`with_checked_program`] whose checker takes and keeps proof receipts in
-/// `receipts` [MOD-8]. The checked program is the same one, apart from the
-/// entailment detail a reused analysis does not retain, which only the
-/// permission table reads.
+/// `receipts` [MOD-8]. A reused analysis keeps what later stages read of it,
+/// the permission evidence the permission table is judged from included
+/// (`check_semantics_with_receipts`), so the checked program is the same one
+/// whether the overlap lowering is on or off.
 fn with_checked_program_using<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
@@ -3497,6 +3645,7 @@ fn lower_selected(
         .map(|line| line.text)
         .collect();
     ledger.extend_from_slice(ir.actualization_ledger());
+    let commented = caller_failure.is_some();
     prepare_dispatch_layout(&ir, target, selection.fragments)
         .and_then(|ir| {
             let mut module = emit_prepared_llvm(&ir, target)?;
@@ -3517,7 +3666,11 @@ fn lower_selected(
                 ));
                 module.append(comment)?;
             }
-            Ok(Reported { module, ledger })
+            Ok(Reported {
+                module,
+                ledger,
+                commented,
+            })
         })
         .map_err(|failure: BackendFailure| match failure {
             BackendFailure::TargetLayout(layout) => {
