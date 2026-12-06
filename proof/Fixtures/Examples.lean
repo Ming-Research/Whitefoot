@@ -113,6 +113,7 @@ def s1 : Script := ⟨[[
 -- A machine that merged the two creations would read 5 from `second` and
 -- exit 10; one that made the share a creation would read 0 through `alias`
 -- and exit 0.
+#eval exitOf (run s1)
 #guard exitOf (run s1) == some 5
 
 /-- A second release of one place: the first consumed it, so it holds no

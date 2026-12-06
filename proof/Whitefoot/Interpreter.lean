@@ -169,7 +169,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     .next (m'.setStrand { st' with mode := .joining ids cells next }) eff
   | .create kind value dest next =>
     match create m s st.holding (s, st.creations) kind value dest with
-    | .ok m => .next (m.setStrand { st with frames := here next, creations := st.creations + 1 }) eff
+    | .ok m => .next (m.setStrand { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
   | .share o dest next =>
     match share m s st.holding o dest with
