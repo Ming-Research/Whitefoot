@@ -594,7 +594,7 @@ fn retarget() -> result: u64 pure {
   return a.x +wrap b.x;
 }
 
-fn chosen(flag: bool) -> result: u64 pure {
+fn chosen(flag: Bool) -> result: u64 pure {
   let a = Inner(x: 1_u64);
   let b = Inner(x: 2_u64);
   let c = Inner(x: 3_u64);
