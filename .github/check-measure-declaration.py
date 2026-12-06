@@ -173,9 +173,10 @@ on:
     inputs:
       runner:
         required: false
+        default: '14900k'
 jobs:
   fast:
-    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
 """
 
 

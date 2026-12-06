@@ -73,13 +73,12 @@ expected = ["tests/conformance/manifest.jsonl"]
 # name; runs the gate's groups `static` and `runtime` only when they are named
 # as checks.
 workflow = "fast.yml"
-# On the owner's own machine, the self-hosted runner `14900k`: the engine picks
-# the machine of each run from this list and gives it to the workflow as the
-# input `runner`. An agent waits for this workflow each time it asks for tests,
-# so it must be quick: the machine keeps each work's build of the tests and the
-# fetched crates between runs, and builds again only what changed, where a
-# GitHub machine builds everything from a fresh checkout each time. The workflow
-# runs only by hand, since the repository is public.
+# On the owner's own machine, the self-hosted runner `14900k`. An agent waits
+# for this workflow each time it asks for tests, so it must be quick: the
+# machine keeps each work's build of the tests and the fetched crates between
+# runs, and builds again only what changed, where a GitHub machine builds
+# everything from a fresh checkout each time. The workflow runs only by hand,
+# since the repository is public.
 runners = ["14900k"]
 checks = ["static", "runtime"]
 # The tests run under libtest, as the gate runs them, which on stable Rust
@@ -115,8 +114,7 @@ workflows = [
 ]
 # On GitHub's machines, as Whitefoot's checks run: `ubuntu-24.04`, and
 # `windows-latest` in io-hosts.yml and `macos-15` in map-sanitizers.yml beside
-# it. The workflows take the input `runner` the engine gives and keep their own
-# `runs-on`, which names the hosted images.
+# it.
 runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test.
 test_stop_input = ""

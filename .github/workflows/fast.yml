@@ -49,12 +49,11 @@
 # values a run of the engine takes.
 #
 # Every job that builds or tests runs on the owner's own machine, the
-# self-hosted runner `14900k` (the engine gives it as the input `runner`; a run
-# asked for by hand takes it by default), and not on GitHub's machines. An
-# agent waits for this workflow each time it asks for tests, so a run builds
-# again only what changed. The machine runs several runners at once, all as one
-# user with one home, so the crates cargo fetched stay there. The job `tests`
-# keeps its build for each work of the engine (`work`), not for each runner: in
+# self-hosted runner `14900k`, and not on GitHub's machines. An agent waits for
+# this workflow each time it asks for tests, so a run builds again only what
+# changed. The machine runs several runners at once, all as one user with one
+# home, so the crates cargo fetched stay there. The job `tests` keeps its build
+# for each work of the engine (`work`), not for each runner: in
 # $HOME/fast-state/Whitefoot/<work>/, the commit's sources and cargo's target
 # directory. A work's first run starts from a copy of main's build, which
 # fast-state.yml keeps after each push to main, and a directory no run has used
@@ -113,7 +112,7 @@
 # for.
 name: fast
 
-run-name: fast ${{ inputs.call }}${{ inputs.runner && format(' on {0}', inputs.runner) || '' }}
+run-name: fast ${{ inputs.call }} on ${{ inputs.runner }}
 
 on:
   workflow_dispatch:
@@ -125,11 +124,10 @@ on:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
       runner:
-        description: >-
-          The machine the engine picked for the run, the label of the runner its jobs run on, which the
-          run's name holds; empty for a run asked for by a person, which runs on the 14900k
+        description: The machine the engine picked for the run, the label of the runners its self-hosted jobs run on, which the run's name holds
+        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
         required: false
-        default: ''
+        default: '14900k'
       tests:
         description: >-
           The tests to run, each name followed by a line break. Empty for none
@@ -176,7 +174,7 @@ jobs:
   # The tests named, in one job, so that the test binaries are built once.
   tests:
     if: ${{ inputs.tests != '' }}
-    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
       # The whole history, as the job `static` fetches it: the runners keep
@@ -403,7 +401,7 @@ jobs:
   # setting is this job's alone; the gate's static group builds as before.
   static:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
-    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
     timeout-minutes: 15
     env:
       CARGO_INCREMENTAL: 1
@@ -485,7 +483,7 @@ jobs:
   # that checkout alone, so no program another checkout built counts here.
   runtime:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'runtime') }}
-    runs-on: [self-hosted, "${{ inputs.runner || '14900k' }}"]
+    runs-on: [self-hosted, "${{ inputs.runner }}"]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
