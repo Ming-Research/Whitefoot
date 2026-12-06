@@ -200,7 +200,9 @@ rotates and alternates direction from round to round. Every process is
 pinned to vCPUs 0–3. [`summarize.py`](summarize.py) reduces the rounds.
 
 The runs use the `placement` experiment of
-[`compute-bench.yml`](../../../.github/workflows/compute-bench.yml) on the
+[`compute-bench.yml`](../../../.github/workflows/compute-bench.yml) (which now
+builds and checks the images and counts their hardware events without timing
+them; the measurement `compute-placement` times them) on the
 owner's i9-14900K, a Hyper-V machine with 32 vCPUs whose mapping onto
 performance and efficiency cores the guest cannot see, and on a hosted
 `ubuntu-24.04` runner. A first run of three rounds on each host sizes the
