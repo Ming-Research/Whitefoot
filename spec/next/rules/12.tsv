@@ -3,7 +3,11 @@ PAR-1	all	keep	PAR-1	S9
 PAR-2	all	keep	PAR-2	S9	permission by accesses and by values replaces its list of written forms
 HOST-1	all	keep	HOST-1	S9	the ordering of host effects; the host module text that cites it moves to appendix B and keeps citing it
 WAIT-3	all	keep	WAIT-3	S9	
-SHARE-1	all	keep	SHARE-1	S9	its sentence on `release_map_reserve` is stated in PRE-2 (appendix B)
+SHARE-1	1-4	keep	SHARE-1	S9	
+SHARE-1	5-5	merge	EXEC-2	S1	a handle's end, the executing atomic statement counted as a handle (#348), the handle end order and the object's end of life are the machine's; the close's results, Some holding the state for the last close and None otherwise, stay with the closing operation's row in appendix A (PRE-1)
+SHARE-1	6-10	keep	SHARE-1	S9	
+SHARE-1	11-11	merge	EXEC-2	S1	a frozen object's end of life at its last handle's end is the machine's
+SHARE-1	12-28	keep	SHARE-1	S9	line 22's sentence on `release_map_reserve` is stated in PRE-2 (appendix B)
 SHARE-2	all	keep	SHARE-2	S9	an atomic statement touches one shared object, and a map may be a field of a shared state (#111); S9 rewrites it
 SHARE-3	all	keep	SHARE-3	S9	
 RANGE-5	all	renumber	PAR-3	S9	the `apart` certificate
