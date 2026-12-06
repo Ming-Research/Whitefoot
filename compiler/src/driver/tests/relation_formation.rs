@@ -1030,10 +1030,10 @@ fn a_range_binder_has_its_endpoints_type() {
 fn a_range_disequality_of_payload_values_is_not_formed() {
     let slots = "a: &Slots<Option<u32>, 4>, b: &Slots<Option<u32>, 4>";
     for clause in [
-        "forall apart(k in 0_u64..a^.len): a^[k] != b^[k]",
-        "forall apart(k in 0_u64..a^.len) when a^[k] != b^[k]: a^.len <= 4_u64",
+        "forall unlike(k in 0_u64..a^.len): a^[k] != b^[k]",
+        "forall unlike(k in 0_u64..a^.len) when a^[k] != b^[k]: a^.len <= 4_u64",
     ] {
-        let record = record_in(&contract(slots, &format!("  requires {clause};\n")), "forall apart(k in 0_u64..a^.len)");
+        let record = record_in(&contract(slots, &format!("  requires {clause};\n")), "forall unlike(k in 0_u64..a^.len)");
         assert_eq!(refusal(&record.new), Refusal::NoSiteAdmits, "{clause}");
     }
     let plain = record_in(&contract("a: Option<u32>, b: Option<u32>", "  requires a != b;\n"), "a != b");
