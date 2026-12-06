@@ -232,7 +232,7 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
     | .stuck why => .stop (.stuck why)
     | .ok store accs ctl =>
       let m1 := ({ m with store } : Machine P).emit st.id (accs.map EvKind.access)
-      applyControl env m1 st f callers ctl (if accs.any Access.shared then [.shared] else [])
+      applyControl env m1 st f callers ctl ((accs.filter Access.shared).map fun _ => Effect.shared)
 
 /-- A step the strand owes: a release, or an end of life. -/
 def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → StrandStep P
@@ -335,16 +335,16 @@ counting from 0, the `k`th after the places already taken. -/
 def stepInTurn (env : Env) (m : Machine P) (s : StrandId) (e : List Effect) : Bool :=
   (List.range e.length).all fun i =>
     match e[i]? with
-    | some x => inTurn env m s 0 x
+    | some x => inTurn env m s ((e.take i).count x) x
     | none => true
 
 /-- The machine after a step, its counts of ordered effects advanced by the
 effects of each kind the step took. The count of an object's handle ends is
 the object's own, which the end of each handle advances (`endHandle`). -/
 def commit (m : Machine P) (e : List Effect) : Machine P :=
-  { m with shared := m.shared + (if e.contains .shared then 1 else 0),
-           hostDone := m.hostDone + (if e.contains .host then 1 else 0),
-           ends := m.ends + (if e.contains .ending then 1 else 0) }
+  { m with shared := m.shared + e.count .shared,
+           hostDone := m.hostDone + e.count .host,
+           ends := m.ends + e.count .ending }
 
 -- spec EXEC-7 b51b8fe0166e0ac8
 /-- A step of strand `s` that the inputs allow. An execution may take any
