@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # The code-placement experiment of research/investigations/code-placement/DESIGN.md
-# ("The next runs"), dispatched by .github/workflows/compute-bench.yml with
-# `experiment: placement`. Explicit research only: no gate runs it.
+# ("The next runs"). Its images are built and timed by the measurement
+# `compute-placement` of wf-agents.toml (`measure/compute-placement`, which calls
+# this script with ROUNDS 0 and times each image itself). The layout reading
+# (ROUNDS 0, then the `counters` mode, no seconds) is dispatched by
+# .github/workflows/compute-bench.yml with `experiment: placement`; the rounds
+# below and the `sample` mode, which needs their timings, run from a temporary
+# workflow on a work branch. Explicit research only: no gate runs it.
 #
 # usage: placement.sh TREE WFC WORK ROUNDS [CPUS]
 #        placement.sh sample WORK [CPUS]
@@ -54,6 +59,10 @@
 # at p0, U at each code placement and each rule at p0, at each width, into
 # WORK/counters/ and WORK/counters.txt; on a host without them it says so and
 # counts nothing.
+#
+# ROUNDS 0 builds the images and checks their layouts and verifies and times none
+# of them: `measure/compute-placement` takes its images from WORK/images.tsv and
+# verifies and times each by itself.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 layout() { python3 -I "$here/layout.py" "$@"; }
@@ -128,7 +137,7 @@ if [[ $# != 4 && $# != 5 ]]; then
 fi
 tree=$(cd -- "$1" && pwd); wfc=$(realpath -- "$2")
 work=$3; rounds=$4; cpus=${5:-0-3}
-[[ $rounds =~ ^[1-9][0-9]*$ ]] || { echo 'ROUNDS must be a positive integer' >&2; exit 2; }
+[[ $rounds =~ ^(0|[1-9][0-9]*)$ ]] || { echo 'ROUNDS must be a non-negative integer' >&2; exit 2; }
 [[ ! -e $work ]] || { echo 'WORK must be a fresh directory' >&2; exit 2; }
 mkdir -p "$work"; work=$(realpath -- "$work")
 clang=/usr/bin/clang
@@ -313,6 +322,7 @@ while IFS=$'\t' read -r kernel arm placement path _; do
     nm -n "$path" > "$work/nm/$kernel-$arm-$placement.txt"
 done < "$work/images.tsv"
 
+((rounds > 0)) || exit 0
 for kernel in "${kernels[@]}"; do
     for entry in ${names[$kernel]}; do
         for width in "${widths[@]}"; do

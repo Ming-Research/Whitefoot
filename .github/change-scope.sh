@@ -81,9 +81,11 @@ AGENTS.md                                 -           -
 LICENSE                                   -           -
 Makefile                                  -           -
 archive                                   -           -
+ci                                        -           -
 design                                    -           -
 docs                                      -           -
 governance                                -           -
+measure                                   -           -
 proof                                     -           -
 research                                  -           -
 spec                                      -           -
