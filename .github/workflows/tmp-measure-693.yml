@@ -1,5 +1,5 @@
 # Temporary (item 693): the measurements `firn-build` and `firn-bytes` through their real scripts and the harness of main's
-# measure workflow (ci/measure.py), on the 14900K, with this branch's commit as the commit measured and main's commit
+# measure workflow (ci/measure.py), on the NUC, with this branch's commit as the commit measured and main's commit
 # 3aae02861 as the base, before main holds the scripts, which the engine runs only from main. The scripts are
 # measure/firn-build, measure/firn-bytes, .github/measure-firn.py and .github/tmp-measure-693.sh; each request's result
 # is an annotation of its step.
@@ -25,7 +25,7 @@ env:
 jobs:
   measure:
     if: contains(github.event.head_commit.message, 'measure-693-run')
-    runs-on: [self-hosted, 14900k]
+    runs-on: [self-hosted, nuc]
     timeout-minutes: 330
     env:
       SCRATCH_ROOT: /dev/shm
@@ -41,20 +41,23 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.cargo/bin:$PATH"
           missing=
-          for tool in /usr/bin/clang ld.lld cargo rustc python3 git bwrap; do
+          for tool in /usr/bin/clang ld.lld cargo rustc python3 git; do
             command -v "$tool" >/dev/null || missing="$missing $tool"
           done
           if [ -n "$missing" ]; then
             echo "::error::The machine lacks:$missing"
             exit 1
           fi
+          # Without bwrap only the requests of firn-bytes fail, saying so; the seconds are still measured.
+          for tool in bwrap taskset; do
+            command -v "$tool" >/dev/null || echo "::warning::The machine has no $tool"
+          done
           version=$(tr -d '[:space:]' < .github/llvm-major)
           /usr/bin/clang --version | head -1
           if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
             echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
             exit 1
           fi
-          [ -f "$HOME/.wf-agents-runner/measure-gate.sh" ] || { echo "::error::the machine has no measurement gate"; exit 1; }
           printf 'candidate %s\nbase %s\nrunner %s, %s processors\n' "$GITHUB_SHA" "$BASE" "$(uname -srm)" "$(nproc)"
       - name: Test the tool
         run: |
@@ -81,11 +84,11 @@ jobs:
       - name: firn-build, firn-test, the default request
         continue-on-error: true
         timeout-minutes: 90
-        run: bash .github/tmp-measure-693.sh firn-test-build firn-build "program=firn-test" gate
+        run: bash .github/tmp-measure-693.sh firn-test-build firn-build "program=firn-test"
       - name: firn-build, firn-test, the build from nothing alone
         continue-on-error: true
         timeout-minutes: 90
-        run: bash .github/tmp-measure-693.sh firn-test-cold firn-build "program=firn-test scenarios=cold-build" gate
+        run: bash .github/tmp-measure-693.sh firn-test-cold firn-build "program=firn-test scenarios=cold-build"
       - name: firn-bytes, firn-test
         continue-on-error: true
         timeout-minutes: 90
@@ -96,7 +99,7 @@ jobs:
       - name: firn-build, apps-firn, fragments=function
         continue-on-error: true
         timeout-minutes: 60
-        run: bash .github/tmp-measure-693.sh apps-split-build firn-build "program=apps-firn fragments=function scenarios=cold-build,none,edit-function-body" gate
+        run: bash .github/tmp-measure-693.sh apps-split-build firn-build "program=apps-firn fragments=function scenarios=cold-build,none,edit-function-body"
       - name: firn-bytes, apps-firn, fragments=function
         continue-on-error: true
         timeout-minutes: 60

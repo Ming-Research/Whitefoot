@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # Temporary (item 693): runs one request of the measurements `firn-build` or `firn-bytes` through the harness of
-# main's measure workflow (`ci/measure.py`), on the 14900K, and writes what it measured and how long each step took as an
+# main's measure workflow (`ci/measure.py`), on the NUC, and writes what it measured and how long each step took as an
 # annotation and a step summary; the engine runs a measurement only from main, so before the merge the branch's scripts
 # are run this way. The slice is the first one (6 rounds). Removed, with .github/workflows/tmp-measure-693.yml, before the
 # full check.
 #
-#   tmp-measure-693.sh LABEL MEASURE ARGUMENTS [gate]
+#   tmp-measure-693.sh LABEL MEASURE ARGUMENTS
 #
 # The environment: TM_OUT (where logs and tables go), SCRATCH, RUNNER_TEMP (the base and the twin are its `base` and
 # `twin`), MEASURE_CORE, and GITHUB_STEP_SUMMARY, and CANDIDATE_DIR, the candidate's checkout where it is not the working
-# directory. With `gate`, the
-# timed step takes the machine's gate, as a measurement of the NUC has the machine alone.
+# directory. It runs on the NUC, which only measurements use, and takes no gate.
 set -uo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 out=${TM_OUT:?TM_OUT names the directory the logs go to}
@@ -18,7 +17,6 @@ mkdir -p "$out"
 label=${1:?label}
 measure=${2:?measure}
 arguments=${3:-}
-gate=${4:-}
 
 # One annotation of 18 lines each, so that a long table is not cut off: GitHub keeps 10 of a kind to a step.
 annotation() {
@@ -52,11 +50,6 @@ prepared=$(( $(date +%s) - started ))
 if [ "$status" != 0 ]; then exit "$status"; fi
 
 started=$(date +%s)
-if [ -n "$gate" ]; then
-    # shellcheck disable=SC1091
-    source "$HOME/.wf-agents-runner/measure-gate.sh"
-    wait_for_a_quiet_machine
-fi
 "${harness[@]}" time "$measure" "${common[@]}" --first 1 --rounds 6 --out "$out/$label.csv" >"$out/$label.log" 2>&1
 status=$?
 timed=$(( $(date +%s) - started ))
