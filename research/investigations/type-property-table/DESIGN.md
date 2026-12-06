@@ -78,7 +78,8 @@ changes (one shared object per atomic statement, PR 523 at 0624cdfe4, which
 | struct | fields, owned | every part, and no modifier | every part, and not `nodrop` | every part, and no modifier | any place | inline | none | none | its parts' | fields in sequence | none |
 | enum | payload fields, owned | as struct | as struct | as struct | any place but a const item | inline | none | none | the held variant's parts' | (1,1) for two tag-only variants, (4,4) for more, a (4,4) tag then every payload field | none |
 | opaque struct with fields | fields, owned | as struct | as struct | as struct | any place but a const item | inline | none | none | its parts' | fields in sequence | none |
-| fieldless opaque struct outside the prelude | a host object, through the handle | by its modifier | by its modifier | no | any place but a const item | inline | none | none | empty | (32,16) | none |
+| fieldless opaque struct a host module declares (a host handle, line 2787) | a host object, through the handle | as struct | as struct | as struct; each removes a capability, so none has it | any place but a const item | inline | none | none | empty | (32,16) | none |
+| any other fieldless opaque struct outside the prelude | none | as struct | as struct | as struct | any place but a const item | inline | none | none | empty | (32,16) | none |
 | `Array<T, N>` | elements, owned | as T | as T | as T | any place | inline | u64 offset below `len`; injective; contiguous | `len` = N | elements', none for N zero | T's pair N times | `&[T]` |
 | `Array<T>` | elements, owned | as T | as T | no | the content of a cell | the heap | as above | `len` | elements' | (16,8) | `&[T]` |
 | `Slots<T, N>` | elements, owned | no | as T | no | any place but a const item | inline | as above | `len`, `cap` = N | elements', none for N zero | T's pair N times and one word | `&[T]` |
@@ -199,6 +200,18 @@ of which there are four, `Instant`, `CancelState`, `CancelSource` and
 it is named by none. A fieldless one has no part to read anything from, so
 each is named.
 
+Naming the host modules' fieldless opaque structs does not remove the class
+row. A program may declare a fieldless opaque struct of its own (decision
+`a-program-may-declare-an-opaque-struct`); it never has a value, but it is a
+type a program writes, as a field or a type argument, so it needs a layout
+ceiling for the sequence it stands in, capabilities for the struct that holds
+it, and every other cell. Chapter 6 therefore keeps a class row for a
+fieldless opaque struct that no row names, as it keeps one for an opaque
+struct with fields that no row names, and a type a row names takes that row,
+so every type has exactly one. The check, not the absence of a class row, is
+what stops a host handle from being read as one that does not change: it
+requires a named row for each fieldless opaque struct a host module declares.
+
 ## 7. Differences, each grounded or not done
 
 | # | Cell | Today | Ground | Outcome |
@@ -221,6 +234,8 @@ each is named.
 | 16 | a const item of a `Slots<T, N>` or a `Ring<T, N>` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-generic-struct-window`) | grounded: a const item is never `set` or moved (line 693), so a window const could move no boundary and would be an `Array<T, N>` with capacity nothing can use; the array is the const form of an inline run (`const2-pos-a-fixed-vector-const-run`), and `cvalue` has no form that builds a window | kept |
 | 17 | a const item of an opaque struct with fields, or of a fieldless one such as `ExitStatus` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-fielded-opaque-zero-array`; *inferred* for the fieldless one) | grounded: only a definition the build supplies forms an opaque struct's value (TYPE-2, line 455; decisions `opaque-structs-have-no-usable-constructor` and `host-scalars-are-opaque-with-constructors`), a const's evaluation "is substitution and layout only" (line 692) and calls nothing, and a fieldless one's layout is the host's (decision `host-opaque-structs-share-one-layout-ceiling`) | kept; admitting it needs calls evaluated before the program runs, a mechanism of its own |
 | 18 | a const item of a `Box`, a handle, a `KeySet` or a map (site h) | rejected, CONST-2 (*manifest*: `const2-neg-a-cell-is-not-const-eligible`, `const2-neg-noneligible`) | grounded: the text's "no allocation, no drop"; each holds heap or runtime storage (the Storage cell) | kept |
+| 19 | frozen content holding a fieldless opaque struct no host module declares, against one a host module declares (site r) | the first admitted, the second refused (*inferred* from SHARE-1 #9, which names "a host handle", and line 2787, which defines one as declared by a host module; no case) | grounded: only a definition the build supplies forms an opaque struct's value, and none forms a program's own (TYPE-2, line 455), so a type that holds one holds nothing that could change | kept: the class row's Parts cell is `none`, the named rows' is a host object |
+| 20 | `==` on a fieldless opaque struct (site o) | admitted where the declaration removes no capability (*manifest*: `op16-pos-fieldless-opaque-struct`); each of the 23 a host module declares is `nocopy` or `nodrop` (counted), so OP-16's "a host handle" among the types that are not equality types follows from the structural clause | grounded: decision `equality-types-follow-structure` | kept: `==` is by parts in the class row and the named rows alike, and no cell says `no` for a host handle |
 
 Rows 1 and 2 are the cells whose change would widen what is accepted and that
 no decision or record grounds; the owner admitted both.
