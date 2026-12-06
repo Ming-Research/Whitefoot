@@ -764,6 +764,14 @@ it merges makes the change:
   of the unsigned division row's result facts; and no walk reads recorded
   intervals. It also rewrites decision `window-transfer-length-facts`, since
   the window rows give the exact lengths of both windows;
+- it writes a decision for the host call model, HOST-3 in chapter 9: a host
+  function is called by the ordinary call rules, reads and writes only through
+  its arguments within its row, has an outcome that is an input of the
+  execution constrained only by its contract and appendix B's histories, and
+  returns handles that are ordinary owned values. Its rejected lines are the
+  two options for snapshot export that 352 turned down: a type property cell
+  with a built-in bound, and a capability that stands apart outside the safety
+  guarantee;
 - for chapter 10 (`CHAPTER-10.md`), it rewrites or removes the decisions the
   one relation language replaces: `readonly-subscripted-terms` (a read takes
   every subscript), `requirement-entry-projection` and
