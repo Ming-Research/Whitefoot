@@ -677,7 +677,7 @@ impl<'program> Walker<'program> {
                 let start = std::time::Instant::now();
                 let bounds = facts::units_refuted(&self.world, &units);
                 let nanos = start.elapsed().as_nanos();
-                let reference = super::e1::data().then(|| {
+                let reference = super::e1::reference().then(|| {
                     let start = std::time::Instant::now();
                     let query = Query {
                         units: units.clone(),

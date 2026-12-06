@@ -1268,7 +1268,7 @@ fn e1_chain(family: &str, k: usize) -> String {
             for i in 1..=k {
                 text.push_str(&format!("  if coin(seed: {i}_u64) {{\n    set x = x + 1_u64;\n  }}\n"));
             }
-            text.push_str(&format!("  at_most(value: x, limit: n + {k}_u64);\n"));
+            text.push_str(&format!("  let bound = n + {k}_u64;\n  at_most(value: x, limit: bound);\n"));
         }
         "flagchain" => {
             text.push_str("fn probe(y: u64) -> result: unit pure {\n  let ok1 = if y >= 5_u64 {\n    give 1_u64;\n  } else {\n    give 0_u64;\n  }\n");
@@ -1282,8 +1282,10 @@ fn e1_chain(family: &str, k: usize) -> String {
         }
         "guarded" => {
             text.push_str("fn probe(i0: u64, n: u64) -> result: unit pure contract {\n  requires i0 < n;\n} {\n  let i = i0;\n");
-            for _ in 0..k {
-                text.push_str("  if i + 1_u64 < n {\n    set i = i + 1_u64;\n  }\n");
+            for j in 1..=k {
+                text.push_str(&format!(
+                    "  let next{j} = i + 1_u64;\n  if next{j} < n {{\n    set i = next{j};\n  }}\n"
+                ));
             }
             text.push_str("  below(value: i, limit: n);\n");
         }
