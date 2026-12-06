@@ -909,10 +909,27 @@ fn e1_collect(step: usize, programs: bool) {
         String::from_utf8_lossy(&analysis.stderr),
     );
     report.push('\n');
-    let _ = std::io::stderr().write_all(report.as_bytes());
-    assert!(failures.is_empty(), "E1 changed verdicts: {failures:?}");
-    assert!(refused, "the E1 analysis accepted a file missing a record row");
-    assert!(analysis.status.success(), "E1 analysis failed");
+    let mut problems = Vec::new();
+    if !failures.is_empty() {
+        problems.push(format!("E1 changed {} verdicts", failures.len()));
+    }
+    if !refused {
+        problems.push("the E1 analysis accepted a file missing a record row".to_owned());
+    }
+    if !analysis.status.success() {
+        problems.push("E1 analysis failed".to_owned());
+    }
+    e1_deliver(&report, &problems);
+}
+
+/// E1: hands a report to the engine. The engine reads a run's results from
+/// the JUnit file the fast workflow writes, where only a failed test keeps
+/// what it printed, and the job log needs a signed-in reader. So a report
+/// test always fails, its message the report, and the checks it makes are
+/// stated on the message's first line: `problems: none` is a pass.
+fn e1_deliver(report: &str, problems: &[String]) -> ! {
+    let stated = if problems.is_empty() { "none".to_owned() } else { problems.join("; ") };
+    panic!("E1 REPORT problems: {stated}\n{report}");
 }
 
 /// E1: `apps/firn` checked as `--graph apps/firn/modules.wfg --entry firn`,
@@ -1021,20 +1038,27 @@ fn e1_onoff() {
     let caught = e1_answer_differences(&changed, off).len();
     let differences = e1_answer_differences(off, on);
     let records: usize = off.values().map(Vec::len).sum();
-    let _ = std::io::stderr().write_all(
-        format!(
-            "E1 ONOFF cases {sampled} firn {firn_off}/{firn_on} records off {records} on {} \
-             differences {} changed-copy differences {caught}\n{}",
-            on.values().map(Vec::len).sum::<usize>(),
-            differences.len(),
-            differences.iter().take(20).map(|line| format!("DIFF {line}\n")).collect::<String>(),
-        )
-        .as_bytes(),
+    let report = format!(
+        "E1 ONOFF cases {sampled} firn {firn_off}/{firn_on} records off {records} on {} \
+         differences {} changed-copy differences {caught}\n{}",
+        on.values().map(Vec::len).sum::<usize>(),
+        differences.len(),
+        differences.iter().take(20).map(|line| format!("DIFF {line}\n")).collect::<String>(),
     );
-    assert_eq!(caught, 1, "the comparison missed a changed answer");
-    assert!(records > 0, "the sample wrote no record");
-    assert!(*firn_off && *firn_on, "firn must be accepted both ways");
-    assert!(differences.is_empty(), "the shadow changed ordinary answers");
+    let mut problems = Vec::new();
+    if caught != 1 {
+        problems.push("the comparison missed a changed answer".to_owned());
+    }
+    if records == 0 {
+        problems.push("the sample wrote no record".to_owned());
+    }
+    if !(*firn_off && *firn_on) {
+        problems.push("firn must be accepted both ways".to_owned());
+    }
+    if !differences.is_empty() {
+        problems.push("the shadow changed ordinary answers".to_owned());
+    }
+    e1_deliver(&report, &problems);
 }
 
 /// The source verdict alone: the check path of `build` for every case.
@@ -1188,27 +1212,46 @@ fn e1_probes() {
     for (label, verdict) in &verdicts {
         report.push_str(&format!("{label} ordinary-check {verdict}\n"));
     }
-    report.push_str("label\tconfig\tfunction\trecord\tkind\tordinary\tshadow\treference\tprobes_root\tprobes_below\tdecided\tsplits\ttheory_terms\topen_joins\tnear_joins\tjudge_ns\tnotes\n");
-    for row in e1_rows(&rows) {
-        if row["function"] != "probe" || row["kind"] == "records-total" {
+    // One line per record of the chosen configuration, with the baseline's
+    // answer beside it; joins of the chosen walk only.
+    let all = e1_rows(&rows);
+    let key = |row: &BTreeMap<String, String>| {
+        (row["label"].clone(), row["record"].clone(), row["kind"].clone())
+    };
+    let baseline: BTreeMap<_, _> = all
+        .iter()
+        .filter(|row| row["config"] == "baseline")
+        .map(|row| (key(row), row["shadow"].clone()))
+        .collect();
+    report.push_str("label record kind | ordinary baseline chosen reference | probes root/below decided | splits choice/read/excl/diseq | theory_terms open/near joins | judge_us | notes\n");
+    for row in &all {
+        if row["config"] != "chosen" || row["kind"] == "records-total" {
             continue;
         }
+        let label = row["label"].trim_start_matches("probe:");
         if row["kind"] == "join" {
-            report.push_str(&format!("{}\t{}\tjoin {}\t{}\n", row["label"], row["config"], row["record"], row["site"]));
+            if row["function"] == "probe" {
+                report.push_str(&format!("{label} join {} {}\n", row["record"], row["site"]));
+            }
+            continue;
+        }
+        if row["function"] != "probe" {
             continue;
         }
         report.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}/{}/{}/{}\t{}\t{}\t{}\t{}\t{}\n",
-            row["label"], row["config"], row["function"], row["record"], row["kind"],
-            row["ordinary"], row["shadow"], row["reference"], row["probes_root"],
-            row["probes_below"], row["decided"], row["split_choice"], row["split_read"],
-            row["split_excl"], row["split_diseq"], row["theory_terms"], row["open_joins"],
-            row["near_joins"], row["judge_ns"], row["notes"],
+            "{label} {} {} | {} {} {} {} | {}/{} {} | {}/{}/{}/{} | {} {}/{} | {} | {}\n",
+            row["record"], row["kind"], row["ordinary"],
+            baseline.get(&key(row)).map_or("-", String::as_str), row["shadow"],
+            row["reference"], row["probes_root"], row["probes_below"], row["decided"],
+            row["split_choice"], row["split_read"], row["split_excl"], row["split_diseq"],
+            row["theory_terms"], row["open_joins"], row["near_joins"],
+            row["judge_ns"].parse::<u128>().unwrap_or(0) / 1000, row["notes"],
         ));
     }
     report.push_str("E1 PROBES END\n");
-    let _ = std::io::stderr().write_all(report.as_bytes());
-    assert!(!verdicts.is_empty(), "no probe was found");
+    let problems =
+        if verdicts.is_empty() { vec!["no probe was found".to_owned()] } else { Vec::new() };
+    e1_deliver(&report, &problems);
 }
 
 /// E1 v2: the chain families of criterion (3) at k, as Whitefoot sources.
@@ -1317,10 +1360,16 @@ fn e1_chains() {
                 last.map_or("-", |row| row["reference"].as_str()),
             ));
             report.push_str(&format!("# {label} {}\n", verdicts[0].1));
+            // The fast workflow stops a test with no report after its step's
+            // minutes; a size whose check ran past a minute ends the family.
+            if seconds > 60.0 && k < largest {
+                report.push_str(&format!("# {family}: stopped after k = {k}, {seconds:.1} s\n"));
+                break;
+            }
             k *= 2;
         }
     }
     whitefoot::e1::set_chosen_only(false);
     report.push_str("E1 CHAINS END\n");
-    let _ = std::io::stderr().write_all(report.as_bytes());
+    e1_deliver(&report, &[]);
 }
