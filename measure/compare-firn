@@ -1,0 +1,168 @@
+# research-boundary: manual-only
+# The measurement `compare-firn`: Firn, the Redis-compatible server, built from
+# each side's own commit with that commit's compiler, against redis-benchmark
+# (research/experiments/io-completion-bench/redis-bench.sh, mode compare). The
+# twin's commit is the base's, so its image is the base's and its ratio to the
+# base is this run's noise. The sides run one after the other on the machine the
+# engine has emptied, and the server and the client use the CPUs `place` of
+# placement.sh gives them: the server's on distinct physical cores other than
+# CPU 0's, the client's four on the rest, so a run uses the server's CPUs and
+# four more (six at most, which the declaration's `cores` says).
+#
+# The pieces are `TEST-dDEPTH-cCPUS`: a redis-benchmark test at a pipeline depth
+# against a server on that many CPUs. A run starts a fresh server pinned to its
+# CPUs, answers a short untimed run of the same test, then times one run of
+# REQUESTS requests, one redis-benchmark process per client CPU; the metrics are
+# `rps`, the requests per second over the run's wall time, and `us_per_request`,
+# the server's CPU microseconds per request. redis-benchmark's own rate is not
+# used: its clock ticks every 250 ms. The profile of `perf record` and the
+# comparison against the other servers (redis-bench.sh scale) are not carried.
+#
+# What the request may say (`arguments`): `tests=a,b` (default mset,set,get),
+# `depths=16,1` (default 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or
+# both; default 1,2).
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+
+tests=mset,set,get
+depths=16,1
+cpus=1,2
+for word in ${MEASURE_ARGUMENTS:-}; do
+  case "$word" in
+    tests=[a-z]*) tests=${word#tests=} ;;
+    depths=[0-9]*) depths=${word#depths=} ;;
+    cpus=[0-9]*) cpus=${word#cpus=} ;;
+    *)
+      echo "compare-firn: the request may say tests=, depths= or cpus= only, not $word" >&2
+      exit 1
+      ;;
+  esac
+done
+for n in ${cpus//,/ }; do
+  case "$n" in
+    1 | 2) ;;
+    *)
+      echo "compare-firn: cpus= names 1 or 2 server CPUs, not $n" >&2
+      exit 1
+      ;;
+  esac
+done
+for list in "$tests" "$depths" "$cpus"; do
+  case "$list" in
+    *[!a-z0-9,]* | ,* | *, | *,,*)
+      echo "compare-firn: $list is not a comma-separated list of words or numbers" >&2
+      exit 1
+      ;;
+  esac
+done
+
+case "$MEASURE_PHASE" in
+  pieces)
+    : > "$MEASURE_ROWS"
+    for n in ${cpus//,/ }; do
+      for depth in ${depths//,/ }; do
+        for test in ${tests//,/ }; do
+          echo "$test-d$depth-c$n" >> "$MEASURE_ROWS"
+        done
+      done
+    done
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    for tool in redis-benchmark redis-cli taskset python3; do
+      command -v "$tool" > /dev/null || {
+        echo "compare-firn: the machine has no $tool" >&2
+        exit 1
+      }
+    done
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    mkdir -p "$MEASURE_SCRATCH/images"
+    "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$tree/apps/firn/modules.wfg" --entry firn \
+      -o "$MEASURE_SCRATCH/images/firn"
+    echo "measure-image side=$MEASURE_SIDE image=$(measure_image_digest "$MEASURE_SCRATCH/images/firn")"
+    ;;
+
+  time)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/placement.sh"
+    image=$MEASURE_SCRATCH/images/firn
+    piece=$MEASURE_PIECE
+    test=${piece%%-d*}
+    rest=${piece#*-d}
+    depth=${rest%%-c*}
+    n=${rest#*-c}
+    if [ "$depth" = 1 ]; then requests=400000; else requests=3000000; fi
+
+    # The server's CPUs and the client's, by the rule the comparison uses.
+    status=0
+    place "$n" 4 || status=$?
+    if [ "$status" -ne 0 ] || [ "$CLIENT_THREADS" != 4 ]; then
+      echo "compare-firn: the machine has too few physical cores for $n server CPUs and four client CPUs (place: $status, client CPUs: ${CLIENT_THREADS:-none})" >&2
+      exit 1
+    fi
+
+    port=$((20000 + $$ % 3000))
+    server_cpu_count=$(echo "$SERVER_CPUS" | tr ',' '\n' | wc -l)
+    WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" "$port" 0 - 0 > "$MEASURE_SCRATCH/server.log" 2>&1 &
+    server=$!
+    trap 'kill "$server" 2> /dev/null || true; wait "$server" 2> /dev/null || true' EXIT
+    tries=0
+    until redis-cli -p "$port" PING 2> /dev/null | grep -q PONG; do
+      tries=$((tries + 1))
+      if [ "$tries" -gt 400 ]; then
+        echo "compare-firn: the server never answered on $port" >&2
+        exit 1
+      fi
+      sleep 0.05
+    done
+    # A server that answers wrongly is no measurement.
+    replies=$(printf 'SET a 1\nGET a\nINCR a\n' | redis-cli -p "$port" | tr '\n' ' ')
+    if [ "$replies" != "OK 1 2 " ]; then
+      echo "compare-firn: the server's replies to a mixed run were '$replies'" >&2
+      exit 1
+    fi
+
+    client_threads=$CLIENT_THREADS
+    # One redis-benchmark process per client CPU, three connections each, as the
+    # comparison runs them; prints its requests.
+    run_client() {
+      local count=$1 index=0 pids=
+      for cpu in ${CLIENT_CPUS//,/ }; do
+        taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
+          -r 100000 -d 3 -P "$depth" -t "$test" --csv > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err" &
+        pids="$pids $!"
+        index=$((index + 1))
+      done
+      for pid in $pids; do
+        wait "$pid" || {
+          echo "compare-firn: a redis-benchmark client failed:" >&2
+          tail -n 5 "$MEASURE_SCRATCH"/client-*.err >&2
+          exit 1
+        }
+      done
+    }
+    # The keys the test reads exist, as in the comparison's one server, where
+    # the sets come before the gets.
+    taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n 300000 -r 100000 -d 3 -P 16 -t set --csv > /dev/null 2>&1
+    run_client $((requests / 5))
+    ticks_before=$(sed 's/^.*) //' "/proc/$server/stat" | awk '{print $12 + $13}')
+    began=$(date +%s%N)
+    run_client "$requests"
+    ended=$(date +%s%N)
+    ticks_after=$(sed 's/^.*) //' "/proc/$server/stat" | awk '{print $12 + $13}')
+    done_requests=$((requests / client_threads * client_threads))
+    awk -v n="$done_requests" -v ns=$((ended - began)) -v ticks=$((ticks_after - ticks_before)) \
+      -v hz="$(getconf CLK_TCK)" 'BEGIN {
+        printf "rps,%.3f\nus_per_request,%.6f\n", n / (ns / 1e9), ticks / hz * 1e6 / n
+      }' > "$MEASURE_ROWS"
+    ;;
+
+  *)
+    echo "compare-firn: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac
