@@ -151,7 +151,7 @@ A write entry is exhibited by a write at or below its path, and a read entry by 
 A declaration that exhibits nothing writes the empty row [EFF-1], whether or not it carries erased contracts.
 Rejection: [EFF-2] at the exhibited access no entry covers, or at the declared entry no access exhibits, payload which of the two directions fails and the path.
 
-[EFF-3] A call licenses deduplication with, and reordering past, an equal call with equal arguments when its row is empty, it is not a waiting call [WAIT-1], no type its boundary reaches changes by itself [TYPE-12], and it creates no new storage identity, neither an allocation nor an object [EXEC-2].
+[EFF-3] A call licenses deduplication with, and reordering past, an equal call with equal arguments when its row is empty, it is not a waiting call [WAIT-1], no parameter or result type of its boundary in its concrete instance [FN-2] changes by itself [TYPE-12], the same holds of each callable boundary among its function parameters and named interface members [FN-3, FN-5], and it creates no new storage identity, neither an allocation nor an object [EXEC-2].
 The ground is that the heap a call takes from is finite and a duplicated take is a different program [STOR-8], that two creations give two objects, each with storage of its own that a write to it or its release reaches apart from the other [SHARE-1], and that a waiting call's changes to shared objects take effect in the execution's order and appear in no row [SHARE-3].
 Eliminating an unused licensed call also needs a proof of termination, and the language has no termination checker, so an unused call is not eliminated.
 The empty row excludes state reads and state writes and does not promise termination.

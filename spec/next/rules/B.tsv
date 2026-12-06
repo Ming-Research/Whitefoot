@@ -1,4 +1,4 @@
 old	part	disposition	new	item	note
-PRE-2	1-8	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table
+PRE-2	1-8	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table; line 9's row is in 09.tsv, but its first sentence, that a host module has no implementation record and its interface record is exactly the text appendix B gives, is appendix B's normative text to write, not HOST-3's
 PRE-2	11-12	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table
 PRE-2	14-602	keep	PRE-2	S11	std::snapshot leaves; the list of host handles that change by themselves becomes a column of the type property table
