@@ -61,6 +61,7 @@ def shared (e : Event) : Bool :=
   match e.kind with
   | .access a => a.shared
   | .atomicEffect _ => true
+  | .close _ => true
   | _ => false
 
 /-- Whether the event is a host execution event. -/
