@@ -20,8 +20,6 @@ ERR-1	all	keep	ERR-1	S6
 ERR-2	1-9	keep	ERR-2	S6	one general coverage rule over the values of the scrutinee's type
 ERR-2	12-12	keep	ERR-2	S6	the site list becomes part of ERR-2's payload
 ERR-3	all	keep	ERR-3	S6	
-WAIT-2	3-3	merge	HOST-2	S6	a waiting host call completes once its outcome is produced: the resume event
-WAIT-2	10-10	merge	HOST-2	S6	the end of the execution by a host call, and what follows it
 PRE-2	9-10	merge	HOST-3	S6	a host function is an ordinary callable boundary, generic or not; that a host module's interface record is the text appendix B gives stays the form of appendix B itself
 PRE-2	13-13	merge	HOST-2	S6	when a host call completes; the snapshot capture sentence leaves with SNAP-1
 -	-	new	HOST-2	S6	host execution events: a call starts, the host produces, a context resumes, a context ends the execution, the host terminates it; HOST-1's ordering fact stays in chapter 12
