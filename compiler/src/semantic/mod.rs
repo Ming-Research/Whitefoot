@@ -10,6 +10,7 @@ mod check;
 mod entailment;
 mod entry;
 mod goal;
+pub(crate) mod kernel;
 mod loop_permission;
 pub(crate) mod model;
 mod obligations;

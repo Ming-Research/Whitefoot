@@ -205,6 +205,10 @@ the work-branch and merge boundary.
   downstream programs, the run that shows it can fail there, and the time
   building and validating the form add to a downstream check, against a
   criterion fixed before timing.
+- [One relation formation for the five sites](investigations/relation-formation/README.md):
+  the shared formation of the draft's REL-1 compared with the active checker's over the
+  conformance corpus, the relations each refuses, the three compiler limits,
+  and notes for chapter 10 on the shapes the shared formation takes.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

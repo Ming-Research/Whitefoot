@@ -37,6 +37,8 @@ use super::super::range_facts::{
     CheckedRangeRoute, CheckedRangeShape, CheckedRangeStep, CheckedRangeTerm, CheckedRangeUse,
     RangeComparison,
 };
+use super::super::kernel::relation::recording::Site;
+use super::relation_shadow::{RelationSite, recorded_optional};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -264,7 +266,18 @@ impl Checker<'_, '_> {
                 .tree
                 .first_child_with(clause, Production::RangeClause)?
             {
-                if let Some(clause) = self.check_range_clause(context, range, bindings)? {
+                let shadow = self.shadow_relation(
+                    RelationSite {
+                        site: Site::Ensures,
+                        check_context,
+                        function: Some(function),
+                        bindings: Some(bindings),
+                        binder: None,
+                    },
+                    range,
+                );
+                let formed = self.check_range_clause(context, range, bindings);
+                if let Some(clause) = recorded_optional(shadow, formed)? {
                     out.push(CheckedRangePostcondition {
                         clause,
                         route,
