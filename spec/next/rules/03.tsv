@@ -1,7 +1,7 @@
 old	part	disposition	new	item	note
 FORM-1	all	keep	FORM-1	S2	unknown bytes and unknown constructs; it receives DIAG-1's lines that cite it
 FORM-2	1-1	merge	FORM-8	S2	UTF-8 and the control bytes become FORM-8's judgment
-FORM-2	2-60	keep	FORM-2	S2	the per-production layout sentences become the layout table; line 5's formatting-request clause is stated in BUILD-1; it receives DIAG-1's gap location
+FORM-2	2-60	keep	FORM-2	S2	the per-production layout sentences become the layout table; line 5's formatting-request clause is stated in BUILD-1; it receives DIAG-1's gap location, which becomes the gap's bytes in every position where DIAG-1 gave a SourceNode or a SourceBytes location by the gap's position; no manifest case pins a location kind
 FORM-3	all	keep	FORM-3	S2	it receives GRAM-1's raw formation and terminal membership, as a token table, and DIAG-1's name-slot attribution; line 2 restates the IDENT exclusion and is dropped
 FORM-4	all	keep	FORM-4	S2	
 FORM-5	all	keep	FORM-5	S2	the suffixes and examples become the literal table; line 9 (unit) and line 14 (Bool) are restatements, dropped; it receives DIAG-1's quoted-interior cites
