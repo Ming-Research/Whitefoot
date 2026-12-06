@@ -101,18 +101,35 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
     }
 }
 
+/// `read` at one version, and so every read in its subscripts.
+fn unversioned(read: &Read) -> Read {
+    Read {
+        steps: read
+            .steps
+            .iter()
+            .map(|step| match step {
+                Step::Index(offset) => Step::Index(Linear {
+                    terms: offset
+                        .terms
+                        .iter()
+                        .map(|(read, coefficient)| (unversioned(read), *coefficient))
+                        .collect(),
+                    constant: offset.constant,
+                }),
+                other => other.clone(),
+            })
+            .collect(),
+        version: Version::AtPoint,
+        ..read.clone()
+    }
+}
+
 /// `formed` with every read at one version, so the formations of two sites
 /// compare by shape.
 fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
     formed
         .map_keys(&mut |read: &Read| Linear {
-            terms: vec![(
-                Read {
-                    version: Version::AtPoint,
-                    ..read.clone()
-                },
-                1,
-            )],
+            terms: vec![(unversioned(read), 1)],
             constant: 0,
         })
         .expect("fits")
@@ -161,7 +178,7 @@ fn one_relation_forms_alike_at_every_site() {
         ),
         (
             Site::HeaderInvariant,
-            format!("{SPAN}\nfn total(s: Trio) -> r: u64 pure {{\n  for (\n    at in 0_u64..1_u64,\n    invariant held: {relation}\n  ) {{\n  }}\n  return s.c;\n}}\n"),
+            format!("{SPAN}\nfn total(s: Trio) -> r: u64 pure {{\n  for (\n    at in 0_u64..1_u64,\n    invariant kept: {relation}\n  ) {{\n  }}\n  return s.c;\n}}\n"),
         ),
     ];
     let mut formed = Vec::new();
@@ -209,7 +226,7 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
     assert!(matches!(three.old, OldOutcome::Refused(_)), "{:?}", three.old);
     assert_eq!(reads(plain(&three.new)).len(), 3);
     let append = record_in(
-        "fn append(d: &Slots<u8, 8>, s: &Slots<u8, 8>) -> r: unit writes(d.len), writes(s.len) contract {\n  ensures d^.len == entry(d)^.len + entry(s)^.len;\n} {\n  return unit;\n}\n",
+        "fn join_lengths(d: &Slots<u8, 8>, s: &Slots<u8, 8>) -> r: unit writes(d.len), writes(s.len) contract {\n  ensures d^.len == entry(d)^.len + entry(s)^.len;\n} {\n  return unit;\n}\n",
         "d^.len == entry(d)^.len + entry(s)^.len",
     );
     assert!(matches!(append.old, OldOutcome::Refused(_)), "{:?}", append.old);
@@ -264,7 +281,7 @@ fn a_domain_atom_keeps_its_row_type_arguments_and_operand_order() {
 #[test]
 fn a_form_the_environment_lacks_or_a_product_is_refused_with_its_reason() {
     let entry = record_in(
-        "fn grow(cell: &Box<Slots<u64>>) -> pushed: Bool writes(cell) contract {\n  ensures cell^.inner.len >= entry(cell)^.inner.len;\n} {\n  return False();\n}\n",
+        "fn extend_cell(cell: &Box<Slots<u64>>) -> pushed: Bool writes(cell) contract {\n  ensures cell^.inner.len >= entry(cell)^.inner.len;\n} {\n  return False();\n}\n",
         "cell^.inner.len >= entry(cell)^.inner.len",
     );
     assert!(entry.new.is_ok(), "{:?}", entry.new);
@@ -427,15 +444,25 @@ fn case_records(path: &Path) -> Vec<FormationRecord> {
     recording.finish()
 }
 
+/// A formation's outcome in a few words.
+fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
+    match formed {
+        Ok(_) => "formed".to_owned(),
+        Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
+        Err(FormationFailure::Unsupported { .. }) => "unsupported".to_owned(),
+        Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
+    }
+}
+
 /// One relation of one case, for the lists below.
 fn line(case: &Path, record: &FormationRecord) -> String {
     format!(
-        "{}\t{:?}{}\t{:?}\t{:?}\t{}",
+        "{}\t{:?}{}\told {:?}\tnew {}\t{}",
         case.file_name().and_then(|name| name.to_str()).unwrap_or("?"),
         record.site,
         if record.range { " range clause" } else { "" },
         record.old,
-        record.new.as_ref().err(),
+        outcome(&record.new),
         record.spelling.replace('\n', " ")
     )
 }
@@ -486,7 +513,11 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
             if let Ok(here) = &record.new {
                 for (site, elsewhere) in &record.elsewhere {
                     if !alike_or_unbound(here, elsewhere) {
-                        unlike.push(format!("{}\tunder {site:?}: {elsewhere:?}", line(case, record)));
+                        unlike.push(format!(
+                            "{}\tunder {site:?}: {}",
+                            line(case, record),
+                            outcome(elsewhere)
+                        ));
                     }
                 }
             }
@@ -518,13 +549,14 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     unlike.dedup();
     lost.sort();
     lost.dedup();
+    // The lost relations come last: a long failure keeps its end.
     assert!(
         lost.is_empty() && unlike.is_empty(),
-        "{} relations the active checker forms the new formation refuses ({formed} formed by both):\n{}\n{} relations form otherwise under another site's environment:\n{}",
-        lost.len(),
-        lost.join("\n"),
+        "{} relations form otherwise under another site's environment, the first 20:\n{}\n{} relations the active checker forms the new formation refuses ({formed} formed by both):\n{}",
         unlike.len(),
-        unlike.join("\n")
+        unlike.iter().take(20).cloned().collect::<Vec<_>>().join("\n"),
+        lost.len(),
+        lost.join("\n")
     );
     assert!(formed > 1000, "the corpus reaches relations: {formed}");
 }
