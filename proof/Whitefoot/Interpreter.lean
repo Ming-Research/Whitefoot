@@ -151,9 +151,9 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else if s.isEmpty && callers.isEmpty then
       .next (({ m with ended := some (result.getD (.owned .unit)) } : Machine P).emit s [.ended])
         (eff ++ [.host, .ending])
-    else if !callers.isEmpty && (m.store.activation f.act).any Held.releaseWork then
+    else if (m.store.activation f.act).any Held.releaseWork then
       .stop (.stuck "a return while a binding of the activation holds a value whose release does work")
-    else if false && !received && (result.map Held.releaseWork).getD false then
+    else if !received && (result.map Held.releaseWork).getD false then
       .stop (.stuck "a return of a value whose release does work to no destination")
     else
       match callers with
