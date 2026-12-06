@@ -318,6 +318,61 @@ mod tests {
         assert!(time.is_at(crate::Package::Standard, &["time".to_owned()]));
     }
 
+    /// [PRE-2] Every host module's interface record passes the ordinary
+    /// checks: its signatures name source types, each function writes its
+    /// effect row, and its contracts are admitted. A conformance case checks
+    /// a host record only when it names that module, so a host module or
+    /// record that no case names yet would otherwise be judged by nothing.
+    /// The witness names one declaration of each module of [`HOST_MODULES`],
+    /// so a module added there is checked here before any case names it.
+    #[test]
+    fn every_host_module_record_passes_the_ordinary_checks() {
+        let mut aliases = Vec::new();
+        for module in HOST_MODULES {
+            let path = format!("std/{module}/module.wfm");
+            let (_, text) = RECORDS
+                .iter()
+                .find(|(record, _)| *record == path)
+                .expect("every host module is carried");
+            let name = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("public "))
+                .find_map(|declaration| {
+                    let mut words = declaration.split_whitespace();
+                    words.find(|word| matches!(*word, "struct" | "enum" | "fn"))?;
+                    let word = words.next()?;
+                    let end = word
+                        .find(|character: char| {
+                            !(character.is_ascii_alphanumeric() || character == '_')
+                        })
+                        .unwrap_or(word.len());
+                    Some(word[..end].to_owned())
+                })
+                .unwrap_or_else(|| panic!("{path} declares a public struct, enum or function"));
+            aliases.push(format!("alias {name} = std::{module}::{name};\n"));
+        }
+        aliases.sort();
+        let count = aliases.len();
+        aliases.dedup_by(|later, earlier| later.split(' ').nth(1) == earlier.split(' ').nth(1));
+        assert_eq!(aliases.len(), count, "each module's first declaration has its own name");
+        let source = format!(
+            "{}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n",
+            aliases.concat()
+        );
+        let inputs = [crate::SourceInput::new("host-modules.wf", source.as_bytes())];
+        let (records, _) = super::bundle_part(&inputs).expect("a library selection");
+        for module in HOST_MODULES {
+            let path = format!("std/{module}/module.wfm");
+            assert!(
+                records.iter().any(|record| record.display_path() == path),
+                "the witness selects {path}"
+            );
+        }
+        if let Err(failure) = crate::check(&inputs, crate::CompilerLimits::default()) {
+            panic!("the host module records are refused:\n{failure}\nwitness:\n{source}");
+        }
+    }
+
     fn library_root() -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../lib/std")
     }
