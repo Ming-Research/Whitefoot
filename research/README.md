@@ -194,7 +194,7 @@ the work-branch and merge boundary.
   why `stencil` runs 26 to 43 percent slower on Zen 3 and Zen 4 hosts when
   its two grids lie 128 MiB less 4 KiB apart, how a program's startup order
   decides how often that happens, which moves of data alone show it, and the
-  control `compute-regression` runs, with its confirmation on 20 hosted jobs.
+  control `compute-regression` ran until the measurement replaced it, with its confirmation on 20 hosted jobs.
 - [Chunk building in the stable scatter](investigations/scatter-chunk-building/DESIGN.md):
   which whole-block clears and copies the scatter's optimized code still
   holds, the lowerings that would remove them and the criteria fixed before

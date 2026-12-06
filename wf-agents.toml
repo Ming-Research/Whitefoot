@@ -28,8 +28,8 @@ path = "design/constitution.md"
 research = "research/"
 # How an agent names a test to `run_tests`: one phrase, which the words of the
 # tool follow with the name of this setting. Only the compiler's Rust tests
-# have names. Whitefoot has no workflow that times measurements the way the
-# engine asks, so it declares no `measure_names` and no [ci.measure].
+# have names. The measurements ([ci.measure.<name>] below) are named to
+# `run_tests` by their own names, and have no test names.
 test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, while `conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path` runs every case, which takes some minutes; the C runtime's tests and the static checks have no names and run as the checks `runtime` and `static`"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
@@ -121,6 +121,153 @@ test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
+
+# The measurements an agent may name to `run_tests`, each a table
+# `[ci.measure.<name>]` named by the name the agent gives it. The engine runs a
+# measurement by hand on main's `measure.yml` (`ci/measure.py` there), on the
+# engine-only machine `nuc`: the file `measure/<name>` of the commit measured,
+# run by bash in a checkout of the commit the change began from (`base`), in a
+# second checkout of it (`twin`, whose ratio to the base is the run's own noise)
+# and in the commit measured (`candidate`), in slices of rounds until each piece
+# is told apart or found within its resolution, or `too_long` is used. A
+# measurement runs the whole machine alone: the engine empties it, so the
+# scripts pin what they time themselves, one core by `MEASURE_CORE` or the
+# CPUs `cores` counts. The workflow, the declaration and the scripts are read
+# from main, so a change to one of them is first measured by a request after it
+# merges.
+#
+# The values of `resolution` and `too_long` below are provisional: they are the
+# ones the engine's own `rust-build` declaration carries (2 in a hundred, from
+# the five rounds of one run, and an hour) and no run of these measurements on
+# the NUC has set them. The first request that names a measurement reads the
+# time of its cold preparation and of a round and the ratios of its twin, and
+# the values change after it (`research/experiments/measure-declaration/`).
+# Each compiler a script builds is kept on the NUC under
+# `$HOME/.cache/whitefoot-measure` by `.github/measure-build-cache.sh`, so only
+# the first slice that needs a commit pays for building it.
+#
+# The timing workflows that are none of these stay as the owner starts them
+# (`par-suite` and the competitor comparison of `io-bench` and `scale-echo`, on
+# the whole 14900K), and the scoreboard of `compute-bench` runs on hosted
+# machines.
+
+[ci.measure.compute-regression]
+about = """whether a change makes one of the five compute kernels (`tests/programs/compute`) slower or faster: the piece `KERNEL-wWIDTH`, a kernel's image at 1, 2 and (on four CPUs) 4 workers, each side built from its own commit with its own compiler (`measure/compute-regression`); `arguments`: `kernels=a,b`, and `control=slow`, the known-slowdown control, whose candidate repeats real work in each call and so must read slower than the base"""
+workflow = "measure.yml"
+runners = ["nuc"]
+# The widest piece runs four workers.
+cores = 4
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-regression", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+# The median over the five recorded calls of one launch: its wall seconds and the CPU seconds of every thread.
+metrics = { wall = "s", cpu = "s" }
+
+[ci.measure.compute-placement]
+about = """whether a change moves one of the five compute kernels in one of the code layouts of `research/investigations/code-placement`: the piece `KERNEL-ARM-PLACEMENT-wWIDTH`, one image of the layout arm at the code placement, launched at 1, 2 or 4 workers on CPUs 0-3, each side built from its own commit; `arguments`: `kernels=`, `arms=` (default U,FR), `placements=` (default p0,m16,m32,m48), `widths=`, `cpus=` (`measure/compute-placement`)"""
+workflow = "measure.yml"
+runners = ["nuc"]
+# The CPUs 0-3 of the pieces' default.
+cores = 4
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compute-placement", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { wall = "s", cpu = "s" }
+
+[ci.measure.compiler-compare]
+about = """single-thread seconds of what each side's compiler produces: the hash-map cells (`OPERATION-SIZE`), `fib` and `coremark` of the compiler comparison, the pinned Halo interpreter for `fib`, each side built from its own commit (`measure/compiler-compare`); `arguments`: `sizes=1000,10000`, `halo=<40 hex digits>`"""
+workflow = "measure.yml"
+runners = ["nuc"]
+cores = 1
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compiler-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { wall = "s" }
+
+[ci.measure.hash-map-bench]
+about = """single-thread seconds per operation of the hash map's cells (`OPERATION-SIZE`), the candidate's compiler building the candidate's benchmark over each side's `lib/std/collections/hash_map` (`measure/hash-map-bench`); `arguments`: `sizes=1000,10000,1000000`"""
+workflow = "measure.yml"
+runners = ["nuc"]
+cores = 1
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "hash-map-bench", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { wall = "s" }
+
+[ci.measure.interpreter-compare]
+about = """single-thread seconds of CoreMark on the wasm interpreter written in Whitefoot (the piece `coremark`), built from each side's source by the candidate's compiler, so that only the interpreter's source differs (`measure/interpreter-compare`); `arguments`: `iterations=2000`"""
+workflow = "measure.yml"
+runners = ["nuc"]
+cores = 1
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "interpreter-compare", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+# The launch's wall seconds, and the CPU seconds (user and system) the kernel accounted to it.
+metrics = { wall = "s", cpu = "s" }
+
+[ci.measure.firn-check-time]
+about = """single-thread seconds of the whole check of the Firn server (`apps/firn`) by each side's own compiler, on the candidate's source; the piece `check`; the measurement fails, saying why, where the base's compiler does not accept the candidate's Firn (`measure/firn-check-time`)"""
+workflow = "measure.yml"
+runners = ["nuc"]
+cores = 1
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-check-time", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { wall = "s" }
+
+[ci.measure.compare-firn]
+about = """requests per second and server CPU microseconds per request of the Firn server, built from each side's commit, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test (mset, set, get) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`); `arguments`: `tests=`, `depths=`, `cpus=`"""
+workflow = "measure.yml"
+runners = ["nuc"]
+# Two server CPUs and four client CPUs at most.
+cores = 6
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+# The rate decides; the server's CPU time per request is reported.
+resolution = { rps = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "compare-firn", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+metrics = { rps = "requests/s", us_per_request = "us" }
 
 # How a pull request is merged: Whitefoot merges with a merge commit, and
 # keeps a branch once it is merged.
