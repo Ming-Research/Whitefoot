@@ -504,8 +504,11 @@ Writing the chapter changed the first set this section proposed:
   have Parts `none`, true of them, as no step is below a place of either.
 - Drop gains `as state` for `Shared<T>`, which OWN-15 gives no owned part.
 - Shared access, chapter 12's column, takes `none`, `shared handle`,
-  `one-word cell` and `host handle`, and a cell is filled when it holds a value
-  other than `none`, as chapter 12 reads it. Who writes what a handle names is
+  `one-word cell` and `host handle`, and a cell is filled when it holds one of
+  the last three, as chapter 12 reads it; a type parameter's `by argument` is
+  read at each instance, so a generic body over `Frozen<T>` is judged at its
+  arguments (`share1-neg-frozen-generic-function-part` refuses only the
+  instance at `Shared<u8>`). Who writes what a handle names is
   stated there once, so the Parts values say only what a handle reaches. Its
   filled rows are exactly the four kinds SHARE-1 #9 keeps out of frozen
   content: `Shared`, `SharedRead`, `DecisionCell` and the host handles;

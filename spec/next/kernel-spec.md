@@ -139,7 +139,7 @@ This chapter owns types, the type property table, name resolution, generics and 
 A row's Type form cell names type forms, each written in code with its arguments, or names a class of types in words, and a row may name several forms whose other cells are the same.
 A type a row names takes that row, and a type no row names takes the row of its class, so every type has exactly one row; the fieldless opaque structs of the host modules are named by the rows of appendix B, whose table has this table's header.
 In a form, `T` and `V` stand for its type arguments and `N` for its const argument; a form written with `N` has constant capacity, and the same form written without it has the capacity its construction gives it [OP-13].
-Each other cell is one value of its column or several joined by `; `, and the table of values gives each column's values and the one meaning of each; in a value, `N` stands for a decimal number. A cell holds a value when it is that value or has it among its values, and a shared-access cell is filled when it holds a value other than `none`.
+Each other cell is one value of its column or several joined by `; `, and the table of values gives each column's values and the one meaning of each; in a value, `N` stands for a decimal number. A cell holds a value when it is that value or has it among its values, and a shared-access cell is filled when it holds `shared handle`, `one-word cell` or `host handle`.
 A cell of a generic form is read at the form's arguments, so each instance takes the cells its own arguments give it.
 A type's element type is the type its Parts cell names as elements, and a cell is a type whose Parts cell is `content owned`.
 
@@ -279,7 +279,7 @@ Rejection: [MSR-1] at the complete `place` of the borrow, payload the measure, w
 
 [OP-9] An allocation's size is computed at run time, and a size the target cannot allocate is heap exhaustion; a stored type has fixed language layout ceilings, which its Layout ceiling cell gives [TYPE-12].
 A construction and a growth whose rows compute a size [OP-13, OP-10] compute the byte size of their storage from their own count, or from the sum of their lengths and their number, with the checked arithmetic [STOR-6] fixes, and a size the selected target cannot allocate, a sum of lengths that wraps included, is a request the heap cannot serve, which is heap exhaustion [STOR-8].
-No count or length carries a static obligation, and every value of its `u64` type is admitted.
+No count or length carries a static obligation, and every value of its type is admitted.
 All layout-ceiling arithmetic is over unbounded mathematical integers.
 Let `round_up(x,a) = ceil(x/a) * a`.
 For a sequence of `(size, alignment)` pairs, start at offset zero, round each current offset up to the next field's alignment, add that field's size, take aggregate alignment as the maximum of one and the field alignments, and round the final offset to that aggregate alignment.
@@ -969,7 +969,7 @@ Rejection: none.
 [MSR-3] A relation reads a parameter at its version at the function's entry, and a postcondition reads the referent of a reference parameter whose declared row writes it at two versions: a read through the parameter at its version at the selected exit, and a read under the entry former `entry(p ...)` at its version at entry.
 - The entry former's IDENT is a reference parameter whose row writes it, and the former appears only in a postcondition. The steps inside the former apply before those after it, so `entry(buf^.len)` and `entry(buf)^.len` are one read; the former is no runtime value or copy.
 - A parameter passed by value is read as the value its caller passed, the places below it included.
-- `P unchanged` compares the version P selects at the exit with the version the same selection held at entry, each subscript read as written; it needs no `==` in the type's TYPE-12 row and admits any selected type.
+- `P unchanged` compares the version P selects at the exit with the version the same selection held at entry, each subscript read as written; it admits any selected type, an equality type [OP-16] or not.
 - The entry and exit versions are distinct values even where their contents are equal.
 - A declaration whose definition the build supplies [SCOPE-3] reads its parameters with the same spelling and the same versions.
 Rejection: none.
@@ -1080,7 +1080,7 @@ The binding's path is the state [REF-1], so every place the guard and the block 
 Every path formed through the binding of a statement whose handle is read-only is read-only, its root and every selected descendant included; reads, and calls whose substituted rows only read those paths, are admitted, while writing, whole-value replacement, exchange and consumption through them are refused. This authority follows reference aliases, projections and call substitution [EFF-5].
 The statement reads its handle when it begins, before it holds the state, so the handle forms no path through the binding. The object stays live until the statement completes, whatever the block does with the handle's place [EXEC-2]. The binding is in scope in the guard and the block, and its root leaves scope when the block ends by any edge [REF-2].
 An atomic statement is a waiting step [WAIT-1]. Its guard and block contain no call that may wait and no atomic statement.
-The guard has the condition judgment of a branch, writes no path, and reaches no path any owned part of whose type [OWN-15], the type itself among them, has a changes-by-itself cell that holds [TYPE-12]. The guard and the block may read one-word cells, each read taking effect on its own [SHARE-3].
+The guard has the condition judgment of a branch, writes no path, and reaches no path any owned part of whose type [OWN-15], the type itself among them, has a changes-by-itself cell that holds `yes` [TYPE-12]. The guard and the block may read one-word cells, each read taking effect on its own [SHARE-3].
 The guard and the block together name the binding.
 The statement's accesses are its handle, read, and the accesses of its guard and block from which every path that starts at its state is removed.
 Rejection: [SHARE-2] at the statement, handle, guard or place, payload the failed condition and its repair.
