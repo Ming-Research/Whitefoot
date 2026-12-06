@@ -249,7 +249,7 @@ The stages, in order, are:
 13. target, which begins after the checked program is published [DIAG-2] and whose failures are non-language failures [DIAG-1].
 
 Each rule that rejects states in its text the stage that judges it, and a rule with conditions in several stages states the stage of each.
-Every segment passes stage 2 by itself, and each segment whose judgment rejects contributes one rejection; once every segment is judged, their rejections are reported together, ordered by source ordinal and then byte offset, and a non-language failure while judging a segment is the only reported stop.
+Every segment passes stage 2 by itself, and each segment whose judgment rejects contributes one rejection; once every segment is judged, their rejections are reported together, ordered by source ordinal and then byte offset, and a non-language failure while judging a segment is the only failure reported, in place of every segment rejection.
 Every other stage reports one rejection, and a rejection of an earlier stage outranks every rejection of a later one, whatever their source positions.
 Within a segment in stage 2, and within stages 3 to 7, 10 and 11, the reported rejection is the first in source order, by source ordinal and then byte offset, of the site that its Rejection line names.
 Within stages 8 and 9 it is the rejection at the least event key, where an event key is a source ordinal, a byte start, a byte end, a `NodePath`, a role ordinal and a subtoken ordinal: the numbers compare ascending, a `NodePath` compares lexicographically by child ordinal with a proper prefix first, and the two ordinals are compared only when the paths are equal.
@@ -314,7 +314,7 @@ Every byte count an allocator receives has one exact value-preserving target rep
 Every emitted address computation is proved valid for every runtime value that reaches it: each runtime index and each scaled byte offset it uses has an exact value-preserving representation in the target's address-index domain, and scaling and offset addition do not wrap.
 A bounds judgment [OP-4] together with an established complete-object-layout or successful-allocation invariant may discharge these obligations, and a backend's implicit narrowing does not.
 When target qualification cannot establish one of these facts, target compilation stops before emitting the governed allocation or address operation.
-Each such stop is a target-layout failure [DIAG-1], not a source rejection, a bounds failure, a runtime proof outcome or a resource-availability failure; it cites no rule, and no runtime guard takes its place.
+Each such end of target compilation is a target-layout failure [DIAG-1], not a source rejection, a bounds failure, a runtime proof outcome or a resource-availability failure; it cites no rule, and no runtime guard takes its place.
 The representability judgment covers complete generated frames but predicts no available stack capacity, which depends on call depth, recursion, the caller and the environment, so the language defines no numeric frame ceiling per array, per object or per function.
 A tool or a selected target may stop compilation at a frame-capacity or resource limit of its own as a non-language failure [DIAG-1], which does not replace the representability judgment.
 Exhaustion during execution is inside the trusted base [SCOPE-3]: it adds no source effect or proof fact and authorizes no hidden promotion to the heap.
