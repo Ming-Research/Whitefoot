@@ -20,9 +20,8 @@ use super::{
     RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, compare,
 };
 
-/// The most parts one value equality expands into, and the most aggregates
-/// it descends through; a larger equality is a compiler limit, as a final
-/// value outside `i128` is.
+/// The most parts one value equality expands into; a larger equality is a
+/// compiler limit, as a final value outside `i128` is.
 const MAX_EQUALITY_PARTS: usize = 4096;
 
 /// What a site supplies to formation.
@@ -243,14 +242,13 @@ impl Value {
     }
 }
 
-/// A value equality's expansion so far: its parts, and the aggregates it has
-/// descended through. Both count against [`MAX_EQUALITY_PARTS`], so an
-/// expansion ends however few parts its aggregates hold, as through a `Box`
-/// that holds its own type.
+/// A value equality's expansion so far: its parts, and the types of the
+/// values it is inside. A type met again inside itself holds itself through
+/// a `Box`, so expanding it has no end, with parts on the way or none.
 #[derive(Default)]
 struct Expansion {
     parts: Vec<Part>,
-    aggregates: usize,
+    within: Vec<CheckedType>,
 }
 
 /// One part of a value equality, and the variant a payload part needs.
@@ -612,12 +610,15 @@ impl Former<'_> {
         guards: &[Relation<Read>],
         expansion: &mut Expansion,
     ) -> Formation<()> {
-        if expansion.parts.len() >= MAX_EQUALITY_PARTS
-            || expansion.aggregates >= MAX_EQUALITY_PARTS
-        {
+        if expansion.parts.len() >= MAX_EQUALITY_PARTS || expansion.within.contains(&ty) {
             return Err(Failure::unsupported(node, Limit::EqualityParts));
         }
-        match self.env.parts(ty) {
+        let parts = self.env.parts(ty);
+        let aggregate = !matches!(parts, Parts::Integer);
+        if aggregate {
+            expansion.within.push(ty);
+        }
+        match parts {
             Parts::Integer => {
                 let left = self.integer_of(node, left)?;
                 let right = self.integer_of(node, right)?;
@@ -627,7 +628,6 @@ impl Former<'_> {
                 });
             }
             Parts::Struct(fields) => {
-                expansion.aggregates += 1;
                 for (field, field_type) in fields {
                     let left = self.field_of(node, &left, field, field_type)?;
                     let right = self.field_of(node, &right, field, field_type)?;
@@ -635,7 +635,6 @@ impl Former<'_> {
                 }
             }
             Parts::Array(length, element) => {
-                expansion.aggregates += 1;
                 for index in 0..length {
                     let before = expansion.parts.len();
                     let offset = Linear::constant(i128::from(index));
@@ -675,6 +674,9 @@ impl Former<'_> {
                 }
             }
             Parts::Opaque => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+        }
+        if aggregate {
+            expansion.within.pop();
         }
         Ok(())
     }

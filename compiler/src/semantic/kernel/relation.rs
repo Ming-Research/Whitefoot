@@ -508,7 +508,8 @@ pub(crate) enum FormationFailure {
 pub(crate) enum Limit {
     /// A final coefficient or constant lies outside `i128`.
     BeyondI128,
-    /// A value equality expands into more parts than one relation holds.
+    /// A value equality expands into more parts than one relation holds,
+    /// or, over a type that holds itself through a `Box`, without end.
     EqualityParts,
 }
 

@@ -553,25 +553,34 @@ fn an_array_of_part_free_elements_has_no_parts() {
 }
 
 /// [RANGE-1] the value equality of a type that holds itself through a `Box`
-/// adds no part at any depth, so its expansion stops at the compiler limit
-/// on the aggregates it descends through instead of descending without end.
+/// expands without end, with no part on the way (`Endless`) or a part at
+/// every level (`Node`, a list), so it stops at the compiler limit as soon
+/// as the expansion meets that type inside itself.
 #[test]
 fn a_type_that_holds_itself_stops_at_the_equality_limit() {
-    let endless = record_in(
-        "struct Endless {\n  next: Box<Endless>;\n}\n\nfn same(a: &Endless, b: &Endless) -> r: unit pure contract {\n  requires a^ == b^;\n} {\n  return unit;\n}\n",
-        "a^ == b^",
-    );
-    assert!(
-        matches!(
-            endless.new,
-            Err(FormationFailure::Unsupported {
-                limit: Limit::EqualityParts,
-                ..
-            })
+    for (items, spelling) in [
+        (
+            "struct Endless {\n  next: Box<Endless>;\n}\n\nfn same(a: &Endless, b: &Endless) -> r: unit pure contract {\n  requires a^ == b^;\n} {\n  return unit;\n}\n",
+            "a^ == b^",
         ),
-        "{:?}",
-        endless.new
-    );
+        (
+            "struct Node {\n  value: u64;\n  next: Option<Box<Node>>;\n}\n\nfn same(a: &Node, b: &Node) -> r: unit pure contract {\n  requires a^ == b^;\n} {\n  return unit;\n}\n",
+            "a^ == b^",
+        ),
+    ] {
+        let record = record_in(items, spelling);
+        assert!(
+            matches!(
+                record.new,
+                Err(FormationFailure::Unsupported {
+                    limit: Limit::EqualityParts,
+                    ..
+                })
+            ),
+            "{items}: {:?}",
+            record.new
+        );
+    }
 }
 
 /// [REL-1] a generic function's relation at an instance whose const
