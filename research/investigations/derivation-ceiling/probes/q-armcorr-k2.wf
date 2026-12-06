@@ -19,19 +19,15 @@ fn probe(y1: u64, z1: u64, y2: u64, z2: u64) -> result: unit pure contract {
     if y1 < 5_u64 {
       return unit;
     }
-  } else {
-    if z1 < 5_u64 {
-      return unit;
-    }
+  } else if z1 < 5_u64 {
+    return unit;
   }
   if coin(seed: 2_u64) {
     if y2 < 5_u64 {
       return unit;
     }
-  } else {
-    if z2 < 5_u64 {
-      return unit;
-    }
+  } else if z2 < 5_u64 {
+    return unit;
   }
   let sum1 = y1 + z1;
   let sum2 = y2 + z2;
