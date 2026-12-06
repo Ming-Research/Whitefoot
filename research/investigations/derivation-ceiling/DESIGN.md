@@ -312,3 +312,280 @@ writes it from the owner's answers.
   the compiler. Their distribution of N is not evidence of what real programs
   need (decision `language-choices-are-made-on-merits`). `apps/firn` is the one
   real program here; the downstream programs come later.
+
+## Version 2: the owner's join rule
+
+Status: criteria of the second experiment, committed before any of its
+numbers. Everything above is version 1 as it was measured; its results move
+to `RESULTS-v1.md`, and version 2's go to `RESULTS.md`. Nothing in this
+section changes once a version-2 number is measured, except to correct a
+fact about the instrument, which `RESULTS.md` then states.
+
+### What the owner chose
+
+The join rule comes from the join-derivation study, version 3 (commit
+`d4b01a3c7` on the branch `join-derivation-study`: its `DESIGN.md`, section
+"Version 3", and its `RESULTS.md`). Version 4 of that branch is not used.
+The owner answered the study's seven choices and two questions of this work
+on 2026-12-06, each with the recommended option:
+
+| Question | The rule measured |
+| --- | --- |
+| `join-split` | No combined case split of `if` and `match` arms: a join records the bounds every arm keeps, and each near join is probed on its own |
+| `limit-outcome` | What is out of reach is unproved, naming the join; no ceiling on joins; only an obligation's own problem keeps [RANGE-3]'s 4,096 atoms and 256 instances of one fact |
+| `invariant-meaning` | A local invariant adds a fact and cuts nothing |
+| `join-reach` | A join bound is computed over nearby literals only; an obligation reads everything |
+| `forced-cases` | Obligations: probes repeated until nothing changes. [OP-5] questions: the bounds alone |
+| `redundancy-basis` | The redundancy rule asks with the bounds alone, fixed apart from the derivation |
+| `join-remedies` | Remedies (a) to (f) of the study, no free first split; a wide `match` records a transition bound only for an arm value that names the place's entry value |
+| `fold-into-470` | This work measures the rule on today's range walk; #470 builds on the data |
+| `downstream-numbers` | Firn is measured here from `apps/firn`; Halo and the downstream repositories in a later item |
+
+There is no N: no structural count selects a verdict. Version 1's
+criterion (2) is retired; its quantities N1 and N3 are still recorded, as
+work data.
+
+The study ran each option alone. It ran no candidate that combines no split
+(`v3-ps-d`), the strict transition rule (`v3-ps-strict`) and questions asked
+with the bounds alone (`v3-ps-q0`), so its numbers predict this rule only
+where the other options do not bear on a program (criterion (3) below).
+
+### Configurations, judged in one compilation
+
+| Configuration | Operand intervals and nonlinear results | Joins | Splits |
+| --- | --- | --- | --- |
+| baseline | version 1's baseline: as ordinary S7 recorded them | today's selector definitions | every open item, as today |
+| chosen | version 1's remedy: the derivation's projection, and each nonlinear row's result range on its result | the join rule below | the policy below |
+| reference | as chosen, on the chosen walk's own state | today's selector definitions, every live join | every open item, as today |
+
+- The reference is judged inside the chosen walk, at every record, on the
+  same query: the chosen walk forms the problem once, and the reference
+  judges it with every join kept and every item split, by today's search
+  with backjumping, whose verdict is the full case analysis's (decision
+  `range-solver-backjumps`). The chosen rule's join bounds are consequences
+  of the joins' selector definitions, so they change no reference verdict.
+- The timing mode runs the chosen configuration alone, with no reference
+  and no counters.
+
+### The join rule in the walk
+
+At each join of the walk (an `if` or `match`, a value `match`, the join of
+a loop's exits, an atomic block), the places whose arms hold different
+values are the scalar bindings (integer values and Boolean tags) and each
+measure of a container whose descriptor generation the arms change, for a
+measure some arm has already named. For each such place, with `x0` its value
+at the fork, `v` its joined value and `E_i` its value at the end of arm `i`,
+the join forms candidate forms `F`:
+
+- **State forms.** Each literal of the state at the fork that names the
+  fork value of a place the arms disagree on, other than a join bound that
+  is not offered, with the fork value of every such place replaced by the
+  place's joined value. A fork value is replaced only where it is one value
+  with coefficient 1 or -1; a literal naming any other fork value of a
+  disagreeing place gives no candidate.
+- **Transition forms.** `v - x0` and `x0 - v`; and `v - E_i` and `E_i - v`
+  for each arm value `E_i` that names `x0` and is formed only of values that
+  exist at the fork. An arm value that does not name `x0` gives no
+  transition form (the wide-`match` rule of `join-remedies`).
+- **Interval** (remedy d). `v` and `-v`.
+- **Arm facts** (remedy a). Each inequality an arm's literals state over
+  values that all exist at the fork. A nested join's bounds are literals of
+  the outer arm, so they are arm facts of the outer join (nested arm facts).
+
+For each form, each arm's supremum is the tightest constant upper bound the
+theory step gives the form, with that arm's values in place of the joined
+values, over the arm's literals connected to the form's values, with no
+split and no definition of a joined value opened (`join-reach`). This is
+version 1's projection. An arm whose literals are contradictory is left out.
+When every other arm's supremum is finite, the join records `F <= c`, `c`
+the largest supremum, as an unconditional literal.
+
+- **A form that is both** a state form and a transition form is a state form
+  (remedy f).
+- **Weakened state bounds** (remedy c). A state bound whose `c` exceeds the
+  constant of the literal it came from is recorded but not offered to a
+  later join. Transition, interval and arm-fact bounds are never offered.
+- **Live arms** (remedy e) count arms a split multiplies; with no join split
+  there is nothing to count, and it is not implemented.
+- No first split is free.
+
+### What is split and what is probed
+
+| Open item | Chosen | Why |
+| --- | --- | --- |
+| a join's arms (the state's live joins), the definition of a joined value or of a read through a joined version, the bare selector split, and the not-reached alternatives inside them | probed, never split | the if and match combinations `join-split` is about |
+| the goal's counterexamples, conditional instances of range facts, call-footprint alternatives, access choices, read pairs, exclusions and inclusions, disequalities | split, as today | [RANGE-3]'s own case analysis over range facts and paths (decisions `split-on-any-open-item`, `match-exclusion-gaps`); no owner choice addressed it, and the study's model had none of it |
+
+- A choice is of the first kind when each of its alternatives begins with
+  `selector == arm` for a join's selector; the instrument recognizes it so.
+- **Probing.** Today's saturation runs at every node: each undecided choice
+  is tried one alternative at a time against the node's literals; an
+  alternative the theory step refutes is dropped, and the only one left is
+  added. It repeats until nothing changes (`forced-cases`). Below a split of
+  the second kind the same saturation runs again. The study's model probes at
+  the root only; this is a difference of the port.
+- **Nearness** (remedy b). A choice of the first kind takes part only while
+  it is near: the value it defines, or for a join's arms a value its arms'
+  literals name, has been reached. The reached values are those of the
+  node's literals other than join bounds and type ranges, of the range-fact
+  rules, and of the choices of the second kind; they grow by the literals of
+  each choice that saturation decides. An arm's condition counts as a stated
+  fact here, which the model does not do.
+- **Out of reach.** A record the chosen rule leaves open is unproved
+  (`limit-outcome`). Its row records how many choices of the first kind were
+  still undecided after the root's saturation: the joins it did not see.
+- **Ceilings.** An obligation's own problem keeps 4,096 atoms and 256
+  instances of one fact [RANGE-3], answered `ceiling`. A join bound's
+  projection is not subject to them; the instrument counts projections over
+  4,096 atoms.
+
+### [OP-5] conditions
+
+Each condition is asked both ways, as in version 1. The chosen
+configuration asks with the bounds alone: the state's literals (path
+conditions, definitions and join bounds) and type ranges, by the theory
+step, with no definition opened, no probe and no split (`forced-cases`,
+`redundancy-basis`). The reference judges the full problem, as version 1's
+baseline did. Both answers are recorded beside ordinary entailment's.
+
+### Local invariants
+
+The walk adds a local invariant's literals to the state after proving it
+(`CheckedStatement::Proof` in `range_judgment/walk.rs`); this is the fact
+reading `invariant-meaning` chose, and it is not changed.
+
+### Literal kinds the study's model lacks
+
+| Kind | In the chosen rule |
+| --- | --- |
+| element reads | atoms, as today. A read through a joined version is defined by a choice of the first kind (probed, near by the read). Read pairs split as today. No bound is recorded for a storage place other than a scalar binding or a measure: such places keep their probed definitions alone |
+| exclusions of an integer `match` | path literals, split into the gaps as today (decision `match-exclusion-gaps`); no candidate form comes from one |
+| disequalities | split as today; no candidate form comes from one |
+| nonlinear operation rows | version 1's remedy: the operands' intervals by projection and the row's result range on the result; the row's relations as today |
+
+These follow the study's principle that a join keeps the bounds every arm
+proves and splits nothing it did not choose to split; the second kind of
+item is [RANGE-3]'s own derivation, which the study did not model.
+
+### Counters
+
+Per record and configuration, beside version 1's columns:
+
+- the chosen verdict, the reference verdict, and whether the root's
+  saturation alone refutes the problem (split nothing);
+- probes at the root and below it, choices decided by probes, and splits by
+  kind: choice, read pair, exclusion or inclusion, disequality;
+- theory-step calls, and the literals and terms handed to them;
+- choices of the first kind undecided after the root's saturation, and those
+  near there;
+- the reference's nodes and time.
+
+Per join of the chosen walk: arms, disagreeing places, candidate forms,
+projections, bounds recorded, the largest projection's literals and atoms,
+projections over 4,096 atoms, and time.
+
+### Criteria, fixed before measuring
+
+#### (1) What the chosen rule loses, and why
+
+Every record that ordinary entailment proves and the chosen rule does not is
+classified, in this order:
+
+1. **Out of reach:** the reference proves it. These are what the owner's
+   choices lose on these programs; the population is the records of
+   functions the walk takes part in.
+2. **Lost under the remedy:** the baseline proves it.
+3. **Item 1 or 2, not recovered by the remedy:** route `s7-result-bound` or
+   interval product.
+4. **Items 3, 4, 5, 6 and 8 by route,** as version 1's table.
+5. **Walk implementation gap,** as version 1.
+6. **Not posed,** by kind.
+7. **Ninth kind:** anything else, grouped by version 1's routes
+   (callee postconditions, linear routes, other).
+
+`RESULTS.md` also gives the chosen and reference verdicts compared both
+ways, and the records the chosen rule proves and ordinary entailment does
+not.
+
+**Rejects the claim that the owner's choices lose nothing on these
+programs:** class 1 holds a record. **Rejects the instrument:** the classes
+do not sum to the population.
+
+#### (3) The chosen rule proves what the study predicts, at a cost no worse than quadratic
+
+The probes of the questions, in `probes/`, with the predicted verdict and
+its source. A source is a candidate the study measured whose options agree
+with the chosen rule's on everything that bears on that program, or
+"inferred", with the argument.
+
+| Probe | Question | Sizes | Predicted | Source |
+| --- | --- | --- | --- | --- |
+| `q-swaps` | `join-split` | 1, 2, 4 | proved at 1, unproved from 2 | `v3-ps-d` (SWAPS) |
+| `q-swaps-inv`, an invariant after each join | `join-split` | 4 | proved | `v3-ps-d` (SWAPSINV) |
+| `q-samecond` | `join-split` | 1, 2 | proved at 1, unproved at 2 | `v3-ps-d` (SAMECOND) |
+| `q-flagscut` | `invariant-meaning` | 2 | proved | `v3-ps-d` (FLAGSCUT) |
+| `q-chainsym` | `join-reach` | 8 | proved | `v3-ps-d` (CHAINSYM) |
+| `q-flagchain` | `forced-cases` | 8 | proved | `v3-ps-d` (FLAGCHAIN) |
+| `q-order-xy`, `q-order-yx` | `forced-cases` | 4 | proved in both orders | `v3-ps-d` (ORDERXY, ORDERYX) |
+| `q-guarded` | `redundancy-basis` | 8 | each condition undecided by the bounds; the final bound proved | `v3-ps-q0` (OP5) |
+| `q-armfact` | `join-remedies` (a) | 2 | proved | `v3-ps-d` (ARMFACT) |
+| `q-armcorr` | `join-remedies` (b) | 1, 2 | proved at 1, unproved at 2 | `v3-ps-d` (ARMCORR) |
+| `q-tie` | `join-remedies` (f) | 4 | proved | `v3-ps-d` (TIE) |
+| `q-matchshapes` | `join-remedies`, wide `match` | 16 | proved | `v3-ps-strict` and `v3-ps-d` (MATCHSHAPES) |
+| `q-minsel` | `join-remedies`, wide `match` | 1, 2, 8 | proved at 1, unproved at 2 and 8; with `invariant m <= a_j` after join j, proved | inferred, below |
+
+- **`q-minsel`, inferred.** Under the strict transition rule a join of
+  `m = if a < m { a } else { m }` records `m_new <= m_old` and no bound
+  against `a`. The obligation `m_k <= a_j` names `m_k` and `a_j`, and reaches
+  `m_j` only through join bounds, so with no split the join that set `m_j`
+  is not near and stays unprobed. At k = 1 the join is near and the probe
+  decides it. `v3-ps-strict`, which splits within 16 cases, was measured
+  unproved from 8 (MINSEL); without the split the loss starts at 2. The
+  invariant puts `m_j <= a_j` among the literals as a fact.
+- `q-matchshapes` is proved by the interval bound alone at any number of
+  arms; `q-chainsym`, `q-flagchain` and `q-guarded` are also run at k = 64,
+  128, 256 and 512, generated by the experiment's test.
+
+**Rejects "proves what the study predicts":** a probe predicted proved by a
+measured source is unproved after the port's faults are fixed. A difference
+from an inferred prediction is reported, not a rejection; a difference is
+explained as a fault of the port (fixed), a literal kind the model lacks, or
+a combination the study did not run.
+
+**Rejects "no worse than quadratic":** on the chains `q-chainsym`,
+`q-flagchain` and `q-guarded`, the probes, or the literals and terms handed
+to the theory step, summed over the function's records, at 2k exceed 5 times
+those at k, for some k from 64 to 256. Times are reported beside the counts;
+a time growing faster while the counts stay within the line is reported as
+the theory step's cost, not as a rejection of the rule.
+
+#### (4) A whole build stays within ten times a C build
+
+Version 1's criterion (4), with its runner, rounds, KLOC rule and verdict
+quantity `(Firn wall time - Firn ordinary-entailment time) / Firn KLOC`
+divided by `Redis wall time / Redis KLOC`, measured with the experiment
+compiler in its timing mode: the chosen configuration alone, no counter
+file, no reference. The derivation measured sees only [RANGE-2]'s fact
+sources, so alone it does not prove `apps/firn` (version 1, class "ninth
+kind"); the time is of that derivation, and `RESULTS.md` says so beside the
+verdict. The build holds the 14900K runner and starts only after the owner
+allows it.
+
+**Rejects "within ten times":** the verdict quantity is above 10; the owner
+is then asked, with the data.
+
+#### (5) Probes
+
+Version 1's probes run again under the baseline and chosen configurations,
+with ordinary entailment's verdict beside them.
+
+### Limitations
+
+- The rule runs on today's range walk, not on the redesign's value form.
+- Bounds are recorded for scalar bindings and measures only; other storage
+  places keep their probed definitions alone.
+- Arm conditions count as stated facts for nearness, and probes run at every
+  node, both more than the study's model does.
+- The reference shares the chosen walk's state. Where the chosen walk's own
+  judgments change that state (a loop exit literal the walk adds only when
+  it proves the range non-empty), the reference sees the chosen state.
