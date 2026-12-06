@@ -211,6 +211,14 @@ no decision or record grounds; the owner admitted both.
   `const2-neg-enum-not-const-eligible` becomes an accept, a `property-cell`
   entry of T4's ledger. The compiler gains an enum constant's evaluation and
   static layout with the checker's property table block (C11) and the switch.
+  The decision admits the item and no new use of it. A const of a copy enum
+  type is read as a whole value, as any const of a copy type is (decision
+  `const-read-as-whole-value`). It is not a `match` arm label, which for a
+  variant keeps its parentheses (decision `integer-arm-labels`), and not an
+  operand of a range clause, whose atoms admit only an integer-typed const and
+  whose variant test is `e is V` (RANGE-1; decision `bool-guard-is-true`
+  refused payload-free variants as named constants there). Which ordinary
+  relations may name an enum const is chapter 10's to state.
 - Row 2. Chapter 10 writes the condition of a range clause's first element
   projection as a property, and chapter 11 what a window's head operations
   keep of such a fact, from the window operations as changes of the store. The
