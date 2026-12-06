@@ -7,6 +7,7 @@
 use std::os::unix::process::ExitStatusExt;
 
 use super::support::{compile_and_run, compile_sources, output_within};
+use crate::support::write_executable;
 
 const WAITING: &[u8] = include_bytes!("../../../tests/package-fixtures/waiting.wf");
 const STACK_EXHAUSTION: &[u8] =
@@ -45,39 +46,72 @@ fn the_stack_exhaustion_witness_ends_in_the_floor_abort_and_its_record() {
     );
 }
 
-/// Runs `command` within `limit`, starting it again while the kernel refuses
-/// the start as busy. A file this test wrote or copied stays open for writing
-/// in any child another test thread forked during the write, and Linux refuses
-/// to start a file open for writing.
-fn output_once_startable(
-    command: &mut std::process::Command,
-    limit: std::time::Duration,
-) -> std::process::Output {
-    use std::io::ErrorKind;
-    use std::time::{Duration, Instant};
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        match output_within(command, limit) {
-            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
-                assert!(Instant::now() < deadline, "{command:?} stayed busy");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(error) => panic!("cannot start {command:?}: {error}"),
-            Ok(output) => return output,
-        }
-    }
+/// Linux refuses to start a file that any process holds open for writing and
+/// macOS does not, so the waits below have something to wait for only on
+/// Linux. The helper opens `path` for writing, hands the start to
+/// `start`, and gives back whether the write end was gone when `start`
+/// returned.
+#[cfg(target_os = "linux")]
+fn write_end_was_released_when_started(path: &std::path::Path, start: impl FnOnce()) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let writer = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("open the file for writing");
+    let released = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            released.store(true, Ordering::SeqCst);
+            drop(writer);
+        });
+        start();
+        released.load(Ordering::SeqCst)
+    })
 }
 
-/// Writes an executable script and starts it once, so that a later start
-/// finds it startable.
-fn write_script(path: &std::path::Path, text: &str) {
+/// A start of a file that another handle still has open for writing is
+/// refused by the kernel as busy; the managed start tries again until the
+/// write end is gone, as a child forked by another thread lets go of its copy
+/// when it execs.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_start_of_a_file_open_for_writing_waits_for_the_writer() {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use std::time::Duration;
-    std::fs::write(path, text).expect("write a script");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+    let root = std::env::temp_dir().join(format!("whitefoot-busy-start-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("scratch directory");
+    let script = root.join("script");
+    std::fs::write(&script, "#!/bin/sh\nexit 0\n").expect("write the script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
         .expect("make the script executable");
-    output_once_startable(Command::new(path).arg("--version"), Duration::from_secs(30));
+    let released = write_end_was_released_when_started(&script, || {
+        let output = output_within(&mut Command::new(&script), Duration::from_secs(30))
+            .expect("start the script");
+        assert!(output.status.success(), "{output:?}");
+    });
+    assert!(released, "the script started while a writer still held it");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The helper that writes a script for the compiler under test to start
+/// returns only once the file can be started, though another handle still has
+/// it open for writing.
+#[cfg(target_os = "linux")]
+#[test]
+fn writing_an_executable_returns_once_nothing_holds_it_open() {
+    let root = std::env::temp_dir().join(format!("whitefoot-write-exec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("scratch directory");
+    let script = root.join("script");
+    let released = write_end_was_released_when_started(&script, || {
+        write_executable(&script, "#!/bin/sh\nexit 0\n");
+    });
+    assert!(released, "the script was reported startable while a writer held it");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A command that never builds natively settles no toolchain, so the package
@@ -96,7 +130,7 @@ fn a_check_starts_no_clang_of_the_package_beside_the_compiler() {
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).expect("create the package's bin directory");
     let log = root.join("clang-calls.log");
-    write_script(
+    write_executable(
         &bin.join("clang"),
         &format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = --version ]; then printf '%s\\n' 'clang version 22.1.8'; fi\nexit 0\n",
@@ -106,7 +140,7 @@ fn a_check_starts_no_clang_of_the_package_beside_the_compiler() {
     // A Linux package names its linker beside the clang; a macOS one finds the
     // system's.
     #[cfg(target_os = "linux")]
-    write_script(&bin.join("ld.lld"), "#!/bin/sh\nexit 0\n");
+    write_executable(&bin.join("ld.lld"), "#!/bin/sh\nexit 0\n");
     // The package marker, recording no clang answers.
     std::fs::write(root.join("toolchain-manifest.json"), "{}").expect("write the manifest");
     std::fs::copy(crate::compiler_under_test(), bin.join("whitefootc"))
@@ -116,12 +150,13 @@ fn a_check_starts_no_clang_of_the_package_beside_the_compiler() {
     let _ = std::fs::remove_file(&log);
 
     let compiler = bin.join("whitefootc");
-    let checked = output_once_startable(
+    let checked = output_within(
         Command::new(&compiler)
             .arg("--check")
             .arg(root.join("waiting.wf")),
         Duration::from_secs(120),
-    );
+    )
+    .expect("run the check");
     assert!(checked.status.success(), "{checked:?}");
     assert!(
         !log.exists(),
@@ -136,13 +171,14 @@ fn a_check_starts_no_clang_of_the_package_beside_the_compiler() {
     // The control: a build prepares the toolchain, so the package's clang is
     // asked, first for its version. (The stand-in clang makes no object, so the
     // build itself fails, which this test does not ask about.)
-    output_once_startable(
+    let _ = output_within(
         Command::new(&compiler)
             .arg("-o")
             .arg(root.join("program"))
             .arg(root.join("waiting.wf")),
         Duration::from_secs(120),
-    );
+    )
+    .expect("run the build");
     let calls = std::fs::read_to_string(&log).expect("a build starts the package's clang");
     assert_eq!(calls.lines().next(), Some("--version"), "{calls}");
     let _ = std::fs::remove_dir_all(&root);
@@ -182,7 +218,7 @@ impl StandInPackage {
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).expect("create the package's bin directory");
         let log = root.join("clang-calls.log");
-        write_script(
+        write_executable(
             &bin.join("clang"),
             &format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \" $* \" in *\" - \"*) cat > /dev/null ;; esac\nif [ \"$1\" = --version ]; then printf '{version_printf}'; fi\nexit 0\n",
@@ -190,7 +226,7 @@ impl StandInPackage {
             ),
         );
         #[cfg(target_os = "linux")]
-        write_script(&bin.join("ld.lld"), "#!/bin/sh\nexit 0\n");
+        write_executable(&bin.join("ld.lld"), "#!/bin/sh\nexit 0\n");
         if let Some(text) = manifest {
             std::fs::write(root.join("toolchain-manifest.json"), text).expect("write the manifest");
         }
@@ -206,7 +242,7 @@ impl StandInPackage {
     fn build(&self, extra: &[&str]) -> std::process::Output {
         use std::process::Command;
         use std::time::Duration;
-        output_once_startable(
+        output_within(
             Command::new(self.root.join("bin").join("whitefootc"))
                 .args(extra)
                 .arg("-o")
@@ -214,6 +250,7 @@ impl StandInPackage {
                 .arg(self.root.join("waiting.wf")),
             Duration::from_secs(120),
         )
+        .expect("run the build")
     }
 
     fn calls(&self) -> Vec<String> {
