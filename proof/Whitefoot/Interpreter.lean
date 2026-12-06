@@ -56,7 +56,7 @@ def Strand.goto (st : Strand P) (next : P) : Strand P :=
   | f :: rest => { st with frames := { f with point := next } :: rest }
   | [] => st
 
--- spec WAIT-2 568d73c3f3013c1a
+-- spec WAIT-2 b9f9ca221f21ee68
 /-- Start the members of an overlapped run, each a new strand in a new
 activation, with a copy of its own of each cell of `cells`, a binding of
 that activation: an operation's copy starts at its identity, a mark's copy
@@ -98,7 +98,9 @@ def reduceCell (m : Machine P) (s : StrandId) (holding : List ObjId) (acts : Lis
     | _ => .error "a reduced cell that holds no value"
   | .mark constant =>
     let marked := acts.any fun a =>
-      m.store.get? (Place.binding a c.copy) == some (.owned (Owned.bool true))
+      match m.store.get? (Place.binding a c.copy) with
+      | some (.owned w) => w.isTrue
+      | _ => false
     let m := m.emit s reads
     if marked then lifecycleWrite m s holding c.cell (.owned constant) else .ok m
 
@@ -341,7 +343,7 @@ inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → P
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ s, stepBy c env m s = none
 
--- spec WAIT-2 b0410c7403147029
+-- spec WAIT-2 595bf723476d9bff
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the strand that tries to step, is fair when each strand that can step
 at some turn either steps or stops being able to at some later turn. This is
@@ -358,8 +360,8 @@ def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat �
 inductive Outcome (P : Type) where
   /-- The execution ended with a status. -/
   | ended (status : Held) (m : Machine P)
-  /-- No strand takes a further step; each strand that has not completed is
-  in its stop. -/
+  /-- No strand takes a further step that the inputs allow; `stops` gives the
+  stop of each strand that has not completed and takes no step at all. -/
   | stopped (stops : List (StrandId × Stop)) (m : Machine P)
   /-- The run took the number of steps it was given. -/
   | outOfFuel (m : Machine P)
@@ -371,9 +373,10 @@ def stopsOf [Code C P] (c : C) (env : Env) (m : Machine P) : List (StrandId × S
     | .stop x => some (st.id, x)
     | _ => none
 
-/-- The step the interpreter takes: the first strand whose step the inputs do
-not order; else the first whose ordered effects are in turn; else the first
-that can step at all. -/
+/-- The step the interpreter takes, one that `stepBy` allows: the first
+strand whose step the inputs do not order, else the first whose ordered
+effects are in turn. When the inputs allow no strand's step, the run takes
+none. -/
 def pick [Code C P] (c : C) (env : Env) (m : Machine P) : Option (Machine P) :=
   let cs := m.strands.filterMap fun st =>
     match stepStrand c env m st.id with
@@ -384,7 +387,7 @@ def pick [Code C P] (c : C) (env : Env) (m : Machine P) : Option (Machine P) :=
   | none =>
     match cs.find? (fun (s, _, e) => e.all (inTurn env m s)) with
     | some (_, m', e) => some (commit m' e)
-    | none => cs.head?.map fun (_, m', e) => commit m' e
+    | none => none
 
 -- spec EXEC-8 cf5cf92e6d642f49
 /-- Run from a machine for at most `fuel` steps. When no strand can step, the

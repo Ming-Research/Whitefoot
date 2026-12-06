@@ -1,13 +1,16 @@
 # Temporary, for work 489 only, removed before its full check: on each push of
-# the work's branch it runs the steps of proof.yml's job as the branch has them,
-# then each reverted fault commit of the branch (subject `Fault <n> [<tool>]:`)
-# with the tool the fault is for, and reports each output as a check
-# annotation, which the work reads without the job's log.
+# the work's branch, or of the refs the wf-agents engine pushes its commits to
+# (`wf-try/<branch>/call/<n>`), it runs the steps of proof.yml's job as the
+# branch has them, then each reverted fault commit of the branch (subject
+# `Fault <n> [<tool>]:`) with the tool the fault is for, and reports each
+# output as a check annotation, which the work reads without the job's log.
 name: tmp-proof-l1
 
 on:
   push:
-    branches: [work-489-26e0fade]
+    branches:
+      - work-489-26e0fade
+      - wf-try/work-489-26e0fade/**
 
 jobs:
   proof:

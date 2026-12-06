@@ -111,9 +111,42 @@ pending OP-12 L5
 pending OP-13 L5
 pending OP-14 L5
 
+# Chapter 9, functions, calls, effects and host execution events: part L6.
+pending FN-1 L6
+pending FN-11 L6
+pending FN-7 L6
+pending FN-10 L6
+pending WAIT-1 L6
+pending EFF-1 L6
+pending EFF-2 L6
+pending EFF-3 L6
+pending EFF-5 L6
+pending ERR-1 L6
+pending ERR-2 L6
+pending ERR-3 L6
+pending HOST-2 L6
+pending HOST-3 L6
+
 # Chapter 10, relations: part L7.
 pending REL-1 L7
+pending REL-2 L7
+pending REL-3 L7
+pending MSR-3 L7
+pending REL-4 L7
+pending REL-5 L7
+pending REL-6 L7
 
 # Chapter 11, proof: the state, part L8, and the one derivation, part L9.
 pending STATE-1 L8
 pending DER-1 L9
+
+# Chapter 12, concurrency and overlap permission: part L12.
+pending PAR-1 L12
+pending PAR-2 L12
+pending PAR-3 L12
+pending PAR-4 L12
+pending HOST-1 L12
+pending WAIT-3 L12
+pending SHARE-1 L12
+pending SHARE-2 L12
+pending SHARE-3 L12

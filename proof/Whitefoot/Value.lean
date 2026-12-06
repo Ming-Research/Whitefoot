@@ -35,6 +35,7 @@ abbrev Path := List Nat
 
 mutual
 -- spec EXEC-1 8839b646d2b318e4
+-- spec EXEC-1 095cbe38de2d13e3
 -- spec EXEC-1 91f0720c26467680
 -- spec STOR-8 bd2ff8b943a038a2
 -- spec STOR-8 67373b1a5b52bb89
@@ -44,7 +45,11 @@ signedness (the types are chapter 6's); `agg` is an aggregate node with its
 tag, a struct's 0 or an enum's variant, and `heap` when it is an allocation
 of the one heap, which the trusted base provides: no value names a store, an
 allocator or an address, so where an allocation lies is not observable. There
-is no reference constructor, so an aggregate holds no reference [TYPE-8]. -/
+is no reference constructor, so an aggregate holds no reference [TYPE-8].
+Two values are equal exactly when their trees are, Lean's equality of
+`Owned`: no constructor holds a storage identity, so equality compares
+contents only. A row is a function of the values its accesses give (`Row` in
+`Step.lean`), so equal operands give equal results. -/
 inductive Owned where
   | int (bits : Nat) (signed : Bool) (value : Int)
   | unit
@@ -58,12 +63,6 @@ inductive Parts where
   | vacant (rest : Parts)
   | full (v : Owned) (rest : Parts)
 end
-
--- spec EXEC-1 095cbe38de2d13e3
-/- Two values are equal exactly when their contents are: the same tree. A
-row is a function of the values its accesses give (`Row` in `Step.lean`), so
-equal operands give equal results. -/
-deriving instance DecidableEq for Owned, Parts
 
 namespace Parts
 
@@ -105,6 +104,11 @@ namespace Owned
 /-- The value `false` or `true` of the prelude's `Bool`, a variant with no
 part. -/
 def bool (b : Bool) : Owned := Owned.agg false (if b then 1 else 0) .nil
+
+/-- Whether the value is `true` of the prelude's `Bool`. -/
+def isTrue : Owned → Bool
+  | .agg false 1 .nil => true
+  | _ => false
 
 /-- The value at a path under this value. -/
 def at? : Owned → Path → Option Owned

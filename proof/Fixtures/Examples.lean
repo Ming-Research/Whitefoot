@@ -214,6 +214,12 @@ def bReleasesFirst : Env :=
 #guard endsOfLife (run frozenLastHandle bReleasesFirst) == [false]
 #guard !races (traceOf (run frozenLastHandle bReleasesFirst))
 
+/-- A probe claim of a word: it writes `n` when the word holds 0, the open
+verdict, and writes nothing otherwise. -/
+def claimWith (n : Int) : Held → Option Held
+  | .owned (.int _ _ 0) => some (.owned (u8 n))
+  | _ => none
+
 /-- Two contexts claim one decision cell; the claims are shared effects, so
 the one total order of shared effects orders them, and which wins is an
 input. -/
@@ -221,13 +227,15 @@ def twoClaims : Script := ⟨[
   [ fun a => .finish (.create .word (u8 0) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
     fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
-    fun a => .read (v a "a") (handleOf fun o => .claim ⟨.word o, []⟩ (u8 1) fun _ => .finish (.goto (0, 4))),
+    fun a => .read (v a "a") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (0, 4))),
     fun _ => .finish (.join (0, 5)),
     fun a => .read (v a "a") (handleOf fun o => .read ⟨.word o, []⟩ fun x =>
       match x with
       | .owned (.int _ _ c) => .finish (.ret (some (status c)))
       | _ => .outside "not a u8") ],
-  [ fun a => .read (v a "h") (handleOf fun o => .claim ⟨.word o, []⟩ (u8 2) fun _ => .finish (.goto (1, 1))),
+  [ fun a => .read (v a "h") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
     fun a => .finish (.release [v a "h"] (1, 2)),
     fun _ => .finish (.ret none) ]
 ]⟩
@@ -275,7 +283,7 @@ def reduction : Script := ⟨[
     fun a => .read ⟨.binding a "C", [0]⟩ fun x => .read ⟨.binding a "M", [0]⟩ fun y =>
       match x, y with
       | .owned (.int _ _ c), .owned m =>
-        .finish (.ret (some (status (c + (if m == Owned.bool true then 100 else 0)))))
+        .finish (.ret (some (status (c + (if m.isTrue then 100 else 0)))))
       | _, _ => .outside "not a cell" ],
   [ fun a => .read (v a "c") fun x =>
       match x with

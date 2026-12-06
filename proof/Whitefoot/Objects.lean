@@ -103,7 +103,7 @@ def share (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (des
     else .error "a share of an object whose life has ended"
   | none => .error "a share of no object"
 
--- spec EXEC-2 a50f6f65f6be452d
+-- spec EXEC-2 bcf213e81883a221
 /-- The end of one handle of `o`: by its consumption, by a close (`receiver`,
 the place the close's result goes to), by its release, or by the completion
 of an atomic statement, which counted as one handle from the step that began

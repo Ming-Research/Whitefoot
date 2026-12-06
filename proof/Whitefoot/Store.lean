@@ -71,7 +71,6 @@ variable, the place of its one target, a path [REF-1]. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
-  deriving DecidableEq
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write

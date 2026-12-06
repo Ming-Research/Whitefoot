@@ -94,7 +94,7 @@ def enter (body : List Whitefoot.Stmt) (q : Whitefoot.Pos) (k : Nat) : Option Wh
 def enclosingLoop (body : List Whitefoot.Stmt) (pos : Whitefoot.Pos) (label : Option String) :
     Option Whitefoot.Pos :=
   let ns := ((List.range pos.length).filter fun n => n % 2 == 1).reverse
-  (ns.map pos.take).find? fun q =>
+  (ns.map fun n => pos.take n).find? fun q =>
     match stmtAt body q with
     | some (.loop l _ _) => label.isNone || label == l
     | _ => false

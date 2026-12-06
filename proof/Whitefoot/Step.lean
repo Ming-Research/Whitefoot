@@ -77,15 +77,18 @@ inductive Control (P : Type) where
 -- spec EXEC-5 37d029fb801eee2f
 /-- One step of a construct table row: its reads and consumptions in order,
 each going on from the value it gives, its writes, and the control it ends
-with. A claim writes a one-word cell's word and goes on from the value it
-held. `outside` ends a row whose operation table row's domain does not hold
-at the values the step read, so that the step is not defined; the value a row
-computes is that row's result value, a function of what it read. -/
+with. A claim is one access of a one-word cell's word that reads the value
+the word holds and, when `update` gives a value for it, writes that value,
+and goes on from the value the word held; which values a claim writes is the
+cell's row [SHARE-3]. `outside` ends a row whose operation table row's domain
+does not hold at the values the step read, so that the step is not defined;
+the value a row computes is that row's result value, a function of what it
+read. -/
 inductive Row (P : Type) where
   | read (p : Place) (k : Held → Row P)
   | consume (p : Place) (k : Held → Row P)
   | write (p : Place) (v : Held) (next : Row P)
-  | claim (p : Place) (v : Owned) (k : Held → Row P)
+  | claim (p : Place) (update : Held → Option Held) (k : Held → Row P)
   | outside (why : String)
   | finish (c : Control P)
 
@@ -130,16 +133,17 @@ def execRow {P : Type} (holding : List ObjId) : Row P → Store → List Access 
     match a.defined s holding, s.put p (some v) with
     | true, some s' => execRow holding next s' (acc ++ [a])
     | _, _ => .stuck "a write of a place that does not exist or does not admit it"
-  | .claim p v k, s, acc =>
+  | .claim p update k, s, acc =>
     let a : Access := { kind := .write, place := p, claim := true }
     match a.defined s holding, s.get? p with
     | true, some old =>
-      let won := old == .owned (.int 8 false 0)
-      let s' := if won then s.put p (some (.owned v)) else some s
-      match s' with
-      | some s' => execRow holding (k old) s' (acc ++ [a])
-      | none => .stuck "a claim of a place that names no part"
-    | _, _ => .stuck "a claim of a place that does not exist or does not admit it"
+      match update old with
+      | none => execRow holding (k old) s (acc ++ [a])
+      | some new =>
+        match s.put p (some new) with
+        | some s' => execRow holding (k old) s' (acc ++ [a])
+        | none => .stuck "a claim of a place that names no part"
+    | _, _ => .stuck "a claim of a place that does not exist, holds no value or does not admit it"
   | .outside why, _, _ => .stuck why
   | .finish c, s, acc => .ok s acc c
 
