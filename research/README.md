@@ -204,6 +204,11 @@ the work-branch and merge boundary.
   the shared formation of the draft's REL-1 compared with the active checker's over the
   conformance corpus, the relations each refuses, the three compiler limits,
   and notes for chapter 10 on the shapes the shared formation takes.
+- [One derivation for every obligation](investigations/derivation-ceiling/DESIGN.md):
+  today's range derivation posed at every obligation record, what it fails
+  to prove and why, the owner's join rule for the redesign measured on the
+  corpus, `apps/firn` and chains of joins against the study's predictions,
+  and the build time against Redis.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the
