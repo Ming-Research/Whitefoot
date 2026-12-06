@@ -206,9 +206,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .atomicBegin targets next =>
     if !st.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
-      match beginStatement m s targets.eraseDups with
-      | .ok m => .next (m.setStrand { st with mode := .atomic targets.eraseDups next }) eff
-      | .error e => .stop (.stuck e)
+      .next (m.setStrand { st with mode := .atomic targets.eraseDups next }) eff
   | .atomicEnd next =>
     match completeStatement m s st.holding with
     | .ok (m, pend) =>
@@ -309,8 +307,9 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
             match busy with
             | some o => .stop (.waits (.atomic o))
             | none =>
-              .next ((m.emit s (targets.map EvKind.atomicEffect)).setStrand
-                (Strand.goto { st with mode := .run, holding := targets } next)) [.shared]
+              match beginStatement (m.emit s (targets.map EvKind.atomicEffect)) s targets with
+              | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run, holding := targets } next)) [.shared]
+              | .error e => .stop (.stuck e)
 
 /-- Whether an order's place gives strand `s` its turn: it names `s`, or the
 order's list is used up. -/
