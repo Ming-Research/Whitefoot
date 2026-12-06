@@ -254,6 +254,11 @@ fault of the port, which commit a0b2576bd fixes by bringing e8209da89's
 change. No difference came from a change main made to a case or a rule since
 94f1eb6f8, and no `run` case differed for being compared as acceptance.
 
+The scratch commit 0943f4787 (parent a0b2576bd, not merged) ran both lists
+again, in the fast workflow's run 47708778480: run a gave the same 154 cases
+with the same verdicts, and run b the 17 differences above without the three
+the port had lacked.
+
 ### Run c: the existing repair pairs under the draft's rules
 
 The same scratch commit runs the pinned repairs harness's check of each active

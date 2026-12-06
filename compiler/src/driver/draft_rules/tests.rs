@@ -95,7 +95,9 @@ fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
     }
 }
 
-const MAP_IN_A_FIELD: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
+/// A shared state with a map field, whose entries a block selects by key set
+/// and by key.
+const STORE_WITH_A_MAP_FIELD: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
 
 struct Store {
   table: ConcurrentHashMap<u64>;
@@ -126,7 +128,10 @@ fn read(store: &Shared<Store>, key: &[u8]) -> found: u64 reads(store), reads(key
   }
   return seen;
 }
+";
 
+/// A `main` that makes the store's map as a local with `map_new`.
+const MAIN_MAKING_THE_STORE: &str = "
 fn main() -> status: std::process::ExitStatus pure waits {
   let table = map_new::<u64>(capacity: 2_u64);
   let state = Store(table: move table, updates: 0_u64);
@@ -146,17 +151,21 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /// [TYPE-9, OP-4] under the draft's rules a map is an ordinary value: a
 /// field of a shared state, whose entries the block selects by key and by
 /// key set, and a local made by `map_new`. The active rules place a map only
-/// as a shared object's state.
+/// as a shared object's state; a source that calls `map_new` stops at that
+/// name in their resolution, before any placement is judged, so their TYPE-9
+/// refusal is shown on the store without it.
 #[test]
 fn draft_rules_place_a_map_as_an_ordinary_value() {
-    assert_accepted(MAP_IN_A_FIELD, RuleSet::Draft);
-    let (failure, _) = rejected(MAP_IN_A_FIELD, RuleSet::Active);
+    assert_accepted(
+        &format!("{STORE_WITH_A_MAP_FIELD}{MAIN_MAKING_THE_STORE}"),
+        RuleSet::Draft,
+    );
+    let (failure, _) = rejected(&format!("{STORE_WITH_A_MAP_FIELD}{MAIN}"), RuleSet::Active);
     assert_eq!(failure.rule_id(), Some("TYPE-9"), "{failure}");
     // The stopped branch's program of maps in every position: an array field
     // of a shared state, a local, an Option payload, a Box, another map's
-    // entry and a frozen object.
-    // The active rules stop it at its first `map_new`, a name their prelude
-    // does not have, before any placement is judged.
+    // entry and a frozen object. The active rules stop it at its first
+    // `map_new`.
     let every_position = include_str!("map_values.wf");
     assert_accepted(every_position, RuleSet::Draft);
     let (failure, at) = rejected(every_position, RuleSet::Active);
@@ -280,7 +289,10 @@ fn a_draft_check_leaves_the_active_cache_alone() {
 fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
     let limits = CompilerLimits::default();
     let failure = compile_under(
-        &[SourceInput::new("draft.wf", MAP_IN_A_FIELD.as_bytes())],
+        &[SourceInput::new(
+            "draft.wf",
+            format!("{STORE_WITH_A_MAP_FIELD}{MAIN_MAKING_THE_STORE}").as_bytes(),
+        )],
         limits,
         RuleSet::Draft,
     )
@@ -353,7 +365,7 @@ fn main() -> status: std::process::ExitStatus pure {
   set table[a] = Some<Box<u64>>(value: move first);
   let code = 0_u8;
   match table[a] {
-    Some(value: held) => {
+    Some(value: kept) => {
       set code = 1_u8;
     }
     None() => {
