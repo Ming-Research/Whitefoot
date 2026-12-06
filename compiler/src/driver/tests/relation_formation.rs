@@ -11,39 +11,45 @@ use super::{CompilerLimits, check};
 use crate::SourceInput;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
-    Atom, CompareOp, DomainSide, FormationFailure, Formed, Read, Refusal, Relation, Root, Step,
-    Version,
+    Atom, CompareOp, DomainSide, FormationFailure, Formed, Linear, Read, Refusal, Relation, Root,
+    Step, Version,
 };
 
-/// Every relation the active checker reached in `source`, as both
-/// formations formed it.
-fn records(source: &str) -> Vec<FormationRecord> {
+/// Every relation the active checker reached in a program of `items`, as
+/// both formations formed it, and how the check ended.
+fn records(items: &str) -> (Vec<FormationRecord>, String) {
+    let source = format!(
+        "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\n{items}\nfn main() -> status: ExitStatus pure {{\n  return exit_status(code: 0_u8);\n}}\n"
+    );
     let recording = Recording::start();
-    let _ = check(
+    let outcome = match check(
         &[SourceInput::new("relations.wf", source.as_bytes())],
         CompilerLimits::default(),
-    );
-    recording.finish()
+    ) {
+        Ok(()) => "accepted".to_owned(),
+        Err(failure) => failure.to_string(),
+    };
+    (recording.finish(), outcome)
 }
 
-/// The new formation of the relation whose source spelling is `spelling`.
-fn formed<'a>(
-    records: &'a [FormationRecord],
-    spelling: &str,
-) -> &'a Result<Formed<Read>, FormationFailure> {
-    &records
+/// The record of the relation `spelling` in a program of `items`. The
+/// active checker stops at its first refusal, so each program writes the
+/// relation it is asked about first.
+fn record_in(items: &str, spelling: &str) -> FormationRecord {
+    let (records, outcome) = records(items);
+    records
         .iter()
         .find(|record| record.spelling.contains(spelling))
+        .cloned()
         .unwrap_or_else(|| {
             panic!(
-                "no relation `{spelling}` was reached; reached: {:?}",
+                "no relation `{spelling}` was reached in:\n{items}\nthe check: {outcome}\nreached: {:?}",
                 records
                     .iter()
                     .map(|record| &record.spelling)
                     .collect::<Vec<_>>()
             )
         })
-        .new
 }
 
 fn plain(formed: &Result<Formed<Read>, FormationFailure>) -> &Relation<Read> {
@@ -67,6 +73,19 @@ fn refusal(formed: &Result<Formed<Read>, FormationFailure>) -> Refusal {
     }
 }
 
+/// The formation of `record`'s relation under the environment of `site`.
+fn at_site(record: &FormationRecord, site: Site) -> &Result<Formed<Read>, FormationFailure> {
+    if record.site == site {
+        return &record.new;
+    }
+    &record
+        .elsewhere
+        .iter()
+        .find(|(other, _)| *other == site)
+        .unwrap_or_else(|| panic!("no formation under {site:?}"))
+        .1
+}
+
 /// The reads of a relation, in order.
 fn reads(relation: &Relation<Read>) -> Vec<&Read> {
     match relation {
@@ -82,15 +101,14 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
     }
 }
 
-/// `relation` with every read at one version and one domain side, so two
-/// sites' formations compare by shape.
-fn at_one_version(relation: &Relation<Read>) -> Relation<Read> {
-    relation
-        .map_keys(&mut |read: &Read| crate::semantic::kernel::relation::Linear {
+/// `formed` with every read at one version, so the formations of two sites
+/// compare by shape.
+fn at_one_version(formed: &Formed<Read>) -> Formed<Read> {
+    formed
+        .map_keys(&mut |read: &Read| Linear {
             terms: vec![(
                 Read {
                     version: Version::AtPoint,
-                    domain: DomainSide::ProvedBefore,
                     ..read.clone()
                 },
                 1,
@@ -100,55 +118,59 @@ fn at_one_version(relation: &Relation<Read>) -> Relation<Read> {
         .expect("fits")
 }
 
-const SITES: &str = r#"
-alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
-struct Span {
-  a: u64;
-  b: u64;
-  c: u64;
-  invariant ordered(s): s.a + s.b <= s.c;
+/// Whether `elsewhere`, the formation of a relation under another site's
+/// environment, is the formation `here` up to versions, or a refusal for a
+/// name or version that environment does not bind.
+fn alike_or_unbound(
+    here: &Formed<Read>,
+    elsewhere: &Result<Formed<Read>, FormationFailure>,
+) -> bool {
+    match elsewhere {
+        Ok(formed) => at_one_version(formed) == at_one_version(here),
+        Err(FormationFailure::Refused { reason, .. }) => *reason == Refusal::Unbound,
+        Err(_) => false,
+    }
 }
 
-fn total(s: Span) -> r: u64 pure contract {
-  requires s.a + s.b <= s.c;
-  ensures s.a + s.b <= s.c;
-} {
-  invariant still: s.a + s.b <= s.c;
-  for (
-    at in 0_u64..1_u64,
-    invariant held: s.a + s.b <= s.c
-  ) {
-  }
-  return s.c;
-}
-
-fn main() -> status: ExitStatus pure {
-  return exit_status(code: 0_u8);
-}
-"#;
+const SPAN: &str = "struct Trio {\n  a: u64;\n  b: u64;\n  c: u64;\n}\n";
 
 /// [REL-1] one relation written at each of the five sites forms one
 /// relation: the sites differ only in the version each read takes, and a
 /// type invariant's binder is the one parameter of the requirement it is
-/// judged as.
+/// judged as. At each site it also forms alike under every other site's
+/// environment over the same scope.
 #[test]
 fn one_relation_forms_alike_at_every_site() {
-    let records = records(SITES);
-    let first = records
-        .iter()
-        .find(|record| record.spelling.contains("s.a + s.b <= s.c"))
-        .expect("the relation is reached");
-    let mut seen = Vec::new();
-    for record in &records {
-        if !record.spelling.contains("s.a + s.b <= s.c") {
-            continue;
-        }
-        seen.push(record.site);
-        let relation = plain(&record.new);
-        let Relation::Atom(Atom::Compare(atom)) = relation else {
-            panic!("{:?}: not one comparison: {relation:?}", record.site);
+    let relation = "s.a + s.b <= s.c";
+    let programs = [
+        (
+            Site::TypeInvariant,
+            "struct Trio {\n  a: u64;\n  b: u64;\n  c: u64;\n  invariant ordered(s): s.a + s.b <= s.c;\n}\n".to_owned(),
+        ),
+        (
+            Site::Requires,
+            format!("{SPAN}\nfn total(s: Trio) -> r: u64 pure contract {{\n  requires {relation};\n}} {{\n  return s.c;\n}}\n"),
+        ),
+        (
+            Site::Ensures,
+            format!("{SPAN}\nfn total(s: Trio) -> r: u64 pure contract {{\n  ensures {relation};\n}} {{\n  return s.c;\n}}\n"),
+        ),
+        (
+            Site::LocalInvariant,
+            format!("{SPAN}\nfn total(s: Trio) -> r: u64 pure {{\n  invariant still: {relation};\n  return s.c;\n}}\n"),
+        ),
+        (
+            Site::HeaderInvariant,
+            format!("{SPAN}\nfn total(s: Trio) -> r: u64 pure {{\n  for (\n    at in 0_u64..1_u64,\n    invariant held: {relation}\n  ) {{\n  }}\n  return s.c;\n}}\n"),
+        ),
+    ];
+    let mut formed = Vec::new();
+    for (site, items) in &programs {
+        let record = record_in(items, relation);
+        assert_eq!(record.site, *site, "{items}");
+        let here = record.new.as_ref().expect("the relation forms");
+        let Relation::Atom(Atom::Compare(atom)) = plain(&record.new) else {
+            panic!("{site:?}: not one comparison: {here:?}");
         };
         assert_eq!(atom.op(), CompareOp::Le);
         assert_eq!(atom.terms().len(), 3);
@@ -156,73 +178,42 @@ fn one_relation_forms_alike_at_every_site() {
             atom.terms()
                 .iter()
                 .all(|(read, _)| read.root == Root::Parameter(0)),
-            "{:?}: every read is of the one parameter: {atom:?}",
-            record.site
+            "{site:?}: every read is of the one parameter: {atom:?}"
         );
-        assert_eq!(
-            at_one_version(relation),
-            at_one_version(plain(&first.new)),
-            "{:?} and {:?} form one relation",
-            record.site,
-            first.site
-        );
+        for (other, elsewhere) in &record.elsewhere {
+            assert!(
+                alike_or_unbound(here, elsewhere),
+                "{site:?} and {other:?}: {here:?} against {elsewhere:?}"
+            );
+        }
+        let version = |site| reads(plain(at_site(&record, site)))[0].version;
+        assert_eq!(version(Site::Requires), Version::Entry);
+        assert_eq!(version(Site::HeaderInvariant), Version::AtPoint);
+        formed.push((*site, at_one_version(here)));
     }
-    for site in [
-        Site::TypeInvariant,
-        Site::Requires,
-        Site::Ensures,
-        Site::HeaderInvariant,
-        Site::LocalInvariant,
-    ] {
-        assert!(seen.contains(&site), "the relation is formed at {site:?}: {seen:?}");
+    for (site, relation) in &formed {
+        assert_eq!(*relation, formed[0].1, "{site:?} and {:?} form one relation", formed[0].0);
     }
-    let versions = |site| {
-        records
-            .iter()
-            .filter(|record| record.site == site && record.spelling.contains("s.a + s.b"))
-            .flat_map(|record| reads(plain(&record.new)).into_iter().map(|read| read.version))
-            .collect::<Vec<_>>()
-    };
-    assert!(versions(Site::Requires).iter().all(|version| *version == Version::Entry));
-    assert!(versions(Site::HeaderInvariant).iter().all(|version| *version == Version::AtPoint));
-}
-
-/// A program declaring `items` before `main`.
-fn program(items: &str) -> String {
-    format!(
-        "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\n{items}\nfn main() -> status: ExitStatus pure {{\n  return exit_status(code: 0_u8);\n}}\n"
-    )
-}
-
-/// The new formation of the relation `spelling` in a program of `items`.
-/// A program holds at most one relation the active checker refuses, since
-/// its refusal ends the check.
-fn formed_in(items: &str, spelling: &str) -> (OldOutcome, Result<Formed<Read>, FormationFailure>) {
-    let records = records(&program(items));
-    let record = records
-        .iter()
-        .find(|record| record.spelling.contains(spelling))
-        .unwrap_or_else(|| panic!("no relation `{spelling}` was reached in:\n{items}"));
-    (record.old.clone(), record.new.clone())
 }
 
 /// [REL-1] shapes the active checker refuses at one site form at every
-/// site whose environment binds their names: two entry lengths on one side
-/// (refused by FN-9 today), a three-term type invariant (TYPE-11), a domain
-/// atom in a postcondition (FN-9).
+/// site whose environment binds their names: a three-term type invariant
+/// (refused by TYPE-11 today), two entry lengths on one side (FN-9), a
+/// domain atom in a postcondition (FN-9).
 #[test]
 fn shapes_one_site_refuses_form_where_their_names_bind() {
-    let (_, three) = formed_in(
+    let three = record_in(
         "struct Three {\n  a: u64;\n  b: u64;\n  c: u64;\n  invariant sum(t): t.a + t.b + t.c <= 10_u64;\n}\n",
         "t.a + t.b + t.c <= 10_u64",
     );
-    assert_eq!(reads(plain(&three)).len(), 3);
-    let (old, append) = formed_in(
-        "fn append(d: &Slots<u8, 8>, s: &Slots<u8, 8>) -> r: unit writes(d), writes(s) contract {\n  ensures d^.len == entry(d)^.len + entry(s)^.len;\n} {\n  return unit;\n}\n",
+    assert!(matches!(three.old, OldOutcome::Refused(_)), "{:?}", three.old);
+    assert_eq!(reads(plain(&three.new)).len(), 3);
+    let append = record_in(
+        "fn append(d: &Slots<u8, 8>, s: &Slots<u8, 8>) -> r: unit writes(d.len), writes(s.len) contract {\n  ensures d^.len == entry(d)^.len + entry(s)^.len;\n} {\n  return unit;\n}\n",
         "d^.len == entry(d)^.len + entry(s)^.len",
     );
-    assert!(matches!(old, OldOutcome::Refused(_)), "the active checker refuses it: {old:?}");
-    let versions = reads(plain(&append))
+    assert!(matches!(append.old, OldOutcome::Refused(_)), "{:?}", append.old);
+    let versions = reads(plain(&append.new))
         .into_iter()
         .map(|read| (read.root.clone(), read.version))
         .collect::<Vec<_>>();
@@ -234,63 +225,68 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
             (Root::Parameter(1), Version::Entry),
         ]
     );
-    let (_, defined) = formed_in(
+    let defined = record_in(
         "fn sum(x: u64, y: u64) -> r: unit pure contract {\n  ensures x +defined y;\n} {\n  return unit;\n}\n",
         "x +defined y",
     );
-    let Relation::Atom(Atom::Domain(defined)) = plain(&defined) else {
-        panic!("a domain query forms a domain atom in a postcondition: {defined:?}");
+    let Relation::Atom(Atom::Domain(domain)) = plain(&defined.new) else {
+        panic!("a domain query forms a domain atom in a postcondition: {:?}", defined.new);
     };
-    assert_eq!(defined.row.0, "+defined");
-    assert_eq!(defined.operands.len(), 2);
+    assert_eq!(domain.row.0, "+defined");
+    assert_eq!(domain.operands.len(), 2);
 }
 
 /// [REL-1] a domain atom keeps its row, its type arguments and its operand
 /// order.
 #[test]
 fn a_domain_atom_keeps_its_row_type_arguments_and_operand_order() {
-    let records = records(&program(
-        "fn narrow(a: u32, b: u64) -> r: unit pure contract {\n  requires cvt.defined::<u32, u8>(a);\n  requires cvt.defined::<u64, u8>(b);\n  requires a +defined 1_u32;\n  requires 1_u32 +defined a;\n} {\n  return unit;\n}\n",
-    ));
-    let domain = |spelling| match plain(formed(&records, spelling)) {
+    let domain = |items: &str, spelling: &str| match plain(&record_in(items, spelling).new) {
         Relation::Atom(Atom::Domain(atom)) => atom.clone(),
         other => panic!("`{spelling}` is not a domain atom: {other:?}"),
     };
-    let narrow_u32 = domain("cvt.defined::<u32, u8>(a)");
-    let narrow_u64 = domain("cvt.defined::<u64, u8>(b)");
+    let requirement = |clause: &str| {
+        format!("fn narrow(a: u32, b: u64) -> r: unit pure contract {{\n  requires {clause};\n}} {{\n  return unit;\n}}\n")
+    };
+    let narrow_u32 = domain(&requirement("cvt.defined::<u32, u8>(a)"), "cvt.defined::<u32, u8>(a)");
+    let narrow_u64 = domain(&requirement("cvt.defined::<u64, u8>(b)"), "cvt.defined::<u64, u8>(b)");
     assert_eq!(narrow_u32.row, narrow_u64.row);
     assert_ne!(narrow_u32.type_args, narrow_u64.type_args);
-    let forward = domain("a +defined 1_u32");
-    let backward = domain("1_u32 +defined a");
+    let forward = domain(&requirement("a +defined 1_u32"), "a +defined 1_u32");
+    let backward = domain(&requirement("1_u32 +defined a"), "1_u32 +defined a");
     assert_eq!(forward.row, backward.row);
     assert_ne!(forward.operands, backward.operands, "operand order is kept");
 }
 
-/// [REL-1] a form whose name or version the environment does not bind is
-/// refused as not in the environment, and a product of two non-constant
-/// factors as not affine, each in a requirement.
+/// [REL-1] a form whose name or version an environment does not bind is
+/// refused there as unbound: an entry version or a result under a
+/// requirement's environment, `unchanged` under a local invariant's. A
+/// product of two non-constant factors is refused as not affine.
 #[test]
 fn a_form_the_environment_lacks_or_a_product_is_refused_with_its_reason() {
-    for (items, spelling, reason) in [
-        (
-            "fn early(d: &Slots<u8, 8>) -> r: unit reads(d) contract {\n  requires entry(d)^.len == 0_u64;\n} {\n  return unit;\n}\n",
-            "entry(d)^.len == 0_u64",
-            Refusal::Unbound,
-        ),
-        (
-            "fn early(d: &Slots<u8, 8>) -> r: unit reads(d) contract {\n  requires d^[0_u64] unchanged;\n} {\n  return unit;\n}\n",
-            "d^[0_u64] unchanged",
-            Refusal::Unbound,
-        ),
-        (
-            "fn square(x: u64, y: u64) -> r: unit pure contract {\n  requires x * y <= x;\n} {\n  return unit;\n}\n",
-            "x * y <= x",
-            Refusal::NonAffine,
-        ),
-    ] {
-        let (_, formed) = formed_in(items, spelling);
-        assert_eq!(refusal(&formed), reason, "`{spelling}`");
-    }
+    let entry = record_in(
+        "fn grow(cell: &Box<Slots<u64>>) -> pushed: Bool writes(cell) contract {\n  ensures cell^.inner.len >= entry(cell)^.inner.len;\n} {\n  return False();\n}\n",
+        "cell^.inner.len >= entry(cell)^.inner.len",
+    );
+    assert!(entry.new.is_ok(), "{:?}", entry.new);
+    assert_eq!(refusal(at_site(&entry, Site::Requires)), Refusal::Unbound);
+    assert_eq!(refusal(at_site(&entry, Site::LocalInvariant)), Refusal::Unbound);
+    let result = record_in(
+        "fn same(x: u64) -> r: u64 pure contract {\n  ensures r == x;\n} {\n  return x;\n}\n",
+        "r == x",
+    );
+    assert!(result.new.is_ok(), "{:?}", result.new);
+    assert_eq!(refusal(at_site(&result, Site::Requires)), Refusal::Unbound);
+    let unchanged = record_in(
+        "fn keep(cell: &Box<Slots<u64>>) -> pushed: Bool writes(cell) contract {\n  ensures forall preserved(k in 0_u64..cell^.inner.len): cell^.inner[k] unchanged;\n} {\n  return False();\n}\n",
+        "cell^.inner[k] unchanged",
+    );
+    assert!(unchanged.new.is_ok(), "{:?}", unchanged.new);
+    assert_eq!(refusal(at_site(&unchanged, Site::LocalInvariant)), Refusal::Unbound);
+    let product = record_in(
+        "fn square(x: u64, y: u64) -> r: unit pure contract {\n  requires x * y <= x;\n} {\n  return unit;\n}\n",
+        "x * y <= x",
+    );
+    assert_eq!(refusal(&product.new), Refusal::NonAffine);
 }
 
 const PAIRS: &str = "struct Pair {\n  x: u64;\n  y: u64;\n}\n";
@@ -300,16 +296,16 @@ const SHAPES: &str = "enum Shape {\n  Dot();\n  Line(length: u64);\n  Rect(width
 /// [RANGE-1] value equality in a range conclusion is one conclusion per
 /// integer part and per tag pair; a payload part reads through its variant's
 /// payload step, so no conclusion needs two variants of one element. Its
-/// reads hold where defined. Disequality of two aggregates is no range
-/// relation. At a generic function's symbolic instance a type parameter's
-/// value is one integer.
+/// reads hold where defined. Disequality of two aggregates is no relation.
+/// At a generic function's symbolic instance a type parameter's value is
+/// one integer.
 #[test]
 fn value_equality_forms_one_conclusion_per_part() {
-    let (_, pairs) = formed_in(
+    let pairs = record_in(
         &format!("{PAIRS}\nfn keep(d: &Slots<Pair, 4>) -> r: unit writes(d) contract {{\n  ensures forall same(k in 0_u64..d^.len): d^[k] == entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall same(k in 0_u64..d^.len)",
     );
-    let pairs = conclusions(&pairs);
+    let pairs = conclusions(&pairs.new);
     assert_eq!(pairs.len(), 2, "one conclusion per field: {pairs:?}");
     assert!(
         pairs
@@ -317,11 +313,11 @@ fn value_equality_forms_one_conclusion_per_part() {
             .flat_map(reads)
             .all(|read| read.domain == DomainSide::HoldsWhereDefined)
     );
-    let (_, shapes) = formed_in(
+    let shapes = record_in(
         &format!("{SHAPES}\nfn keep(d: &Slots<Shape, 4>) -> r: unit writes(d) contract {{\n  ensures forall kept(k in 0_u64..d^.len): d^[k] == entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall kept(k in 0_u64..d^.len)",
     );
-    let shapes = conclusions(&shapes);
+    let shapes = conclusions(&shapes.new);
     // The tags, Line.length, Rect.width and Rect.height.
     assert_eq!(shapes.len(), 4, "{shapes:?}");
     for conclusion in shapes {
@@ -335,14 +331,14 @@ fn value_equality_forms_one_conclusion_per_part() {
             .collect::<std::collections::BTreeSet<_>>();
         assert!(variants.len() <= 1, "one variant per conclusion: {conclusion:?}");
     }
-    let (_, unequal) = formed_in(
+    let unequal = record_in(
         &format!("{PAIRS}\nfn keep(d: &Slots<Pair, 4>) -> r: unit writes(d) contract {{\n  ensures forall other(k in 0_u64..d^.len): d^[k] != entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall other(k in 0_u64..d^.len)",
     );
-    assert_eq!(refusal(&unequal), Refusal::NoSiteAdmits);
-    let records = records(&program(
+    assert_eq!(refusal(&unequal.new), Refusal::NoSiteAdmits);
+    let (records, outcome) = records(
         "fn keep_any<T: copy>(d: &Slots<T, 4>, value: T) -> r: unit reads(d) contract {\n  requires forall live(k in 0_u64..d^.len): d^[k] == value;\n} {\n  return unit;\n}\n",
-    ));
+    );
     let symbolic = records
         .iter()
         .filter(|record| record.spelling.contains("forall live(k in 0_u64..d^.len)"))
@@ -354,7 +350,7 @@ fn value_equality_forms_one_conclusion_per_part() {
             Formed::Forall(clause) if clause.conclusions.len() == 1
                 && matches!(clause.conclusions[0], Relation::Atom(Atom::Compare(_)))
         )),
-        "the symbolic instance compares one integer with another: {symbolic:?}"
+        "the symbolic instance compares one integer with another: {symbolic:?}; the check: {outcome}"
     );
 }
 
@@ -446,9 +442,12 @@ fn line(case: &Path, record: &FormationRecord) -> String {
 
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the
-/// new formation forms too. The test prints the relations the active
-/// checker refuses and the new formation forms, those both refuse, and the
-/// new formation's compiler-limit stops, for the research record.
+/// new formation forms too. Every relation the new formation forms also
+/// forms alike under each other site's environment over the same scope, or
+/// is refused there for a name or version that environment does not bind.
+/// The test prints the relations the active checker refuses and the new
+/// formation forms, those both refuse, and the new formation's
+/// compiler-limit stops, for the research record.
 #[test]
 fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let cases = relation_cases();
@@ -480,9 +479,17 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
     let mut unsupported = Vec::new();
+    let mut unlike = Vec::new();
     let mut formed = 0_usize;
     for (case, records) in &results {
         for record in records {
+            if let Ok(here) = &record.new {
+                for (site, elsewhere) in &record.elsewhere {
+                    if !alike_or_unbound(here, elsewhere) {
+                        unlike.push(format!("{}\tunder {site:?}: {elsewhere:?}", line(case, record)));
+                    }
+                }
+            }
             match (&record.old, &record.new) {
                 (OldOutcome::Formed, Ok(_)) => formed += 1,
                 (OldOutcome::Formed, Err(_)) => lost.push(line(case, record)),
@@ -507,13 +514,17 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
             println!("{entry}");
         }
     }
+    unlike.sort();
+    unlike.dedup();
     lost.sort();
     lost.dedup();
     assert!(
-        lost.is_empty(),
-        "{} relations the active checker forms the new formation refuses ({formed} formed by both):\n{}",
+        lost.is_empty() && unlike.is_empty(),
+        "{} relations the active checker forms the new formation refuses ({formed} formed by both):\n{}\n{} relations form otherwise under another site's environment:\n{}",
         lost.len(),
-        lost.join("\n")
+        lost.join("\n"),
+        unlike.len(),
+        unlike.join("\n")
     );
     assert!(formed > 1000, "the corpus reaches relations: {formed}");
 }

@@ -38,8 +38,13 @@ pub(crate) trait Env {
     fn used_declaration(&self, pbase: NodeId) -> Option<DeclarationId>;
     /// What a place base names, other than a range binder.
     fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Refusal>;
-    /// An integer literal's value and type.
-    fn integer_literal(&self, atom: NodeId, token: usize) -> Result<(i128, IntegerType), Refusal>;
+    /// An integer literal's value, and its type where this instance fixes
+    /// it: a generic numeric identity at a symbolic instance has none.
+    fn integer_literal(
+        &self,
+        atom: NodeId,
+        token: usize,
+    ) -> Result<(i128, Option<IntegerType>), Refusal>;
     /// One step below `selected`: the suffix `suffix`, followed by `next`.
     fn step(
         &self,
@@ -72,6 +77,8 @@ pub(crate) enum Selected {
     Holder { ty: CheckedType, range: bool },
     /// The run a range reference or a segment names, of this element type.
     Run(CheckedType),
+    /// The pages of a paged window, each a run of this element type.
+    Pages(CheckedType),
 }
 
 /// One step an environment types.
@@ -90,6 +97,11 @@ pub(crate) enum StepForm {
     },
     /// One element, the one after a subscript.
     Element(Selected),
+    /// A paged window's pages, which a subscript selects one of.
+    Pages(CheckedType),
+    /// The content of a `Box`, which the same suffix then applies to: a
+    /// measure written on a boxed window reads the window inside.
+    Content(CheckedType),
 }
 
 /// The parts of a value value equality compares [RANGE-1].
@@ -113,6 +125,20 @@ pub(crate) enum CallForm {
         type_args: Vec<CheckedType>,
         operands: Vec<NodeId>,
     },
+    /// A Boolean operation over Bool operand atoms.
+    Connective {
+        connective: Connective,
+        operands: Vec<NodeId>,
+    },
+}
+
+/// The Boolean operations a relation combines its atoms with [REL-1].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Connective {
+    And,
+    Or,
+    Xor,
+    Not,
 }
 
 /// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
@@ -799,7 +825,7 @@ impl Former<'_> {
                 .env
                 .integer_literal(node, literal)
                 .map_err(|reason| Failure::refused(node, reason))?;
-            return Ok(Value::Integer(Sum::constant(Exact::from(value)), Some(ty)));
+            return Ok(Value::Integer(Sum::constant(Exact::from(value)), ty));
         }
         if self.tree().has_fixed(node, FixedTerminal::Move)? {
             return Err(Failure::refused(node, Refusal::NoSiteAdmits));
@@ -824,8 +850,8 @@ impl Former<'_> {
             } => {
                 let mut formed = Vec::new();
                 for operand in operands {
-                    let sum = self.integer_atom(operand)?;
-                    formed.push(self.linear(operand, &sum)?);
+                    let value = self.atom(operand)?;
+                    formed.push(self.operand(operand, value)?);
                 }
                 Ok(Value::Relation(Relation::Atom(Atom::Domain(DomainAtom {
                     row,
@@ -834,6 +860,42 @@ impl Former<'_> {
                     positive: true,
                 }))))
             }
+            CallForm::Connective {
+                connective,
+                operands,
+            } => {
+                let mut formed = Vec::new();
+                for operand in operands {
+                    let value = self.atom(operand)?;
+                    formed.push(self.truth(operand, value)?);
+                }
+                let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
+                    (Connective::And, Ok(both)) => Relation::And(both.into()),
+                    (Connective::Or, Ok(both)) => Relation::Or(both.into()),
+                    (Connective::Xor, Ok([left, right])) => Relation::Or(vec![
+                        Relation::And(vec![left.clone(), Relation::Not(Box::new(right.clone()))]),
+                        Relation::And(vec![Relation::Not(Box::new(left)), right]),
+                    ]),
+                    (Connective::Not, Err(mut one)) if one.len() == 1 => {
+                        Relation::Not(Box::new(one.remove(0)))
+                    }
+                    _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
+                };
+                Ok(Value::Relation(relation))
+            }
+        }
+    }
+
+    /// A domain atom's operand: an affine integer sum, or a non-integer
+    /// value as the one term of its read.
+    fn operand(&self, node: NodeId, value: Value) -> Formation<Linear<Read>> {
+        match value {
+            Value::Integer(sum, _) => self.linear(node, &sum),
+            Value::Place(read, _) => Ok(Linear {
+                terms: vec![(read, 1)],
+                constant: 0,
+            }),
+            Value::Relation(_) => Err(Failure::refused(node, Refusal::NonAffine)),
         }
     }
 
@@ -1029,9 +1091,19 @@ impl Former<'_> {
                 .step(selected, suffix, next)
                 .map_err(|reason| Failure::refused(suffix, reason))?;
             match (step, offset) {
+                (StepForm::Content(content), _) => {
+                    // The same suffix applies again, to the content.
+                    read.steps.push(Step::Field(0));
+                    selected = Selected::Value(content);
+                    continue;
+                }
                 (StepForm::Element(element), Some(offset)) => {
                     read.steps.push(Step::Index(offset));
                     selected = element;
+                }
+                (StepForm::Pages(element), None) => {
+                    read.steps.push(Step::Pages);
+                    selected = Selected::Pages(element);
                 }
                 (StepForm::Referent(referent), None) => {
                     read.steps.push(Step::Referent);
@@ -1068,7 +1140,7 @@ impl Former<'_> {
                 Parts::Integer(integer) => Ok(Value::Integer(Sum::term(read), integer)),
                 _ => Ok(Value::Place(read, ty)),
             },
-            Selected::Holder { .. } | Selected::Run(_) => {
+            Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
                 Err(Failure::refused(place, Refusal::NoSiteAdmits))
             }
         }

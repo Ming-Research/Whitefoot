@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use crate::syntax::NodeId;
+use crate::syntax::terminal::{FixedTerminal, is_generic_numeric_literal};
 use crate::syntax::views::{PlaceSuffix, SyntaxView};
 use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
@@ -17,12 +18,12 @@ use crate::{
 use super::super::entailment::integer_value;
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::relation::{
-    CallForm, DomainRow, DomainSide, Env, FormationFailure, Formed, Name, Parts, Read, Refusal,
-    Root, Selected, StepForm, Version, form,
+    CallForm, Connective, DomainRow, DomainSide, Env, FormationFailure, Formed, Name, Parts, Read,
+    Refusal, Root, Selected, StepForm, Version, form,
 };
 use super::super::model::{
     CheckedConst, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue,
-    IntegerType, MeasureCell, WindowShape,
+    FloatType, IntegerType, MeasureCell, WindowShape,
 };
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
@@ -36,6 +37,7 @@ pub(super) struct Shadow {
     range: bool,
     spelling: String,
     new: Result<Formed<Read>, FormationFailure>,
+    elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
 impl Shadow {
@@ -60,6 +62,7 @@ impl Shadow {
             spelling: self.spelling,
             old,
             new: self.new,
+            elsewhere: self.elsewhere,
         });
     }
 }
@@ -92,6 +95,7 @@ pub(super) fn recorded_optional<T>(
 }
 
 /// What the site of one relation binds.
+#[derive(Clone, Copy)]
 pub(super) struct RelationSite<'site> {
     pub(super) site: Site,
     pub(super) check_context: &'site CheckContext<'site>,
@@ -115,15 +119,28 @@ impl Checker<'_, '_> {
                 .first_child_with(node, Production::RangeClause)
                 .ok()?
                 .is_some();
-        let environment = Environment {
-            types: &*self.types,
-            site: &site,
+        let formed_at = |site: &RelationSite<'_>| {
+            form(
+                node,
+                &Environment {
+                    types: &*self.types,
+                    site,
+                },
+            )
         };
+        // The same scope under every other site's environment, which
+        // differs only in the versions and results it binds.
+        let elsewhere = Site::ALL
+            .into_iter()
+            .filter(|other| *other != site.site)
+            .map(|other| (other, formed_at(&RelationSite { site: other, ..site })))
+            .collect();
         Some(Shadow {
             site: site.site,
             range,
             spelling: tree.source_spelling(node).unwrap_or_default(),
-            new: form(node, &environment),
+            new: formed_at(&site),
+            elsewhere,
         })
     }
 }
@@ -233,6 +250,14 @@ impl Environment<'_, '_> {
         if let Some(integer) = self.types.declarations.integer_type(ty).ok()? {
             return Some(CheckedType::Integer(integer));
         }
+        for (terminal, float) in [
+            (FixedTerminal::F32, FloatType::F32),
+            (FixedTerminal::F64, FloatType::F64),
+        ] {
+            if tree.has_fixed(ty, terminal).ok()? {
+                return Some(CheckedType::Float(float));
+            }
+        }
         let (declaration, _) = self.used(ty, &[LexicalUseRole::Type, LexicalUseRole::TypeArgument])?;
         Some(
             self.site
@@ -301,6 +326,17 @@ impl Environment<'_, '_> {
         })
     }
 
+    /// The content type of a `Box`.
+    fn box_content(&self, ty: CheckedType) -> Option<CheckedType> {
+        let CheckedType::Nominal(nominal) = ty else {
+            return None;
+        };
+        match self.types.nominal(nominal).ok()?.kind {
+            CheckedNominalKind::Box { referent, .. } => Some(referent),
+            _ => None,
+        }
+    }
+
     fn element(&self, ty: CheckedType) -> Result<Selected, Refusal> {
         let element = ty.storage_element().ok_or(Refusal::NoSiteAdmits)?;
         let element = self
@@ -325,7 +361,9 @@ impl Env for Environment<'_, '_> {
 
     fn version(&self, root: &Root, entry: bool) -> Option<Version> {
         match (self.site.site, root) {
-            (_, Root::Bound(_) | Root::ConstGeneric(_)) => (!entry).then_some(Version::AtPoint),
+            (_, Root::Bound(_) | Root::ConstGeneric(_) | Root::Const(_)) => {
+                (!entry).then_some(Version::AtPoint)
+            }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
             (Site::Ensures, Root::Result(_)) => (!entry).then_some(Version::Exit),
             (Site::Ensures, Root::Parameter(ordinal)) => {
@@ -365,6 +403,10 @@ impl Env for Environment<'_, '_> {
             .declarations
             .postcondition_selector_spelling(self.site.check_context, place)
         {
+            // Only a postcondition binds the results.
+            if self.site.site != Site::Ensures {
+                return Err(Refusal::Unbound);
+            }
             let (ordinal, ty) = Checker::active_result_datum(self.site.check_context, &spelling)
                 .ok_or(Refusal::Unbound)?;
             return Ok(Name::Value {
@@ -425,7 +467,10 @@ impl Env for Environment<'_, '_> {
                     CheckedValue::Integer { ty, bits } => {
                         Ok(Name::Constant(integer_value(*ty, *bits), *ty))
                     }
-                    _ => Err(Refusal::NonAffine),
+                    value => Ok(Name::Value {
+                        root: Root::Const(declaration),
+                        selected: Selected::Value(value.ty()),
+                    }),
                 }
             }
             DeclarationClass::Value => {
@@ -450,9 +495,35 @@ impl Env for Environment<'_, '_> {
         }
     }
 
-    fn integer_literal(&self, atom: NodeId, token: usize) -> Result<(i128, IntegerType), Refusal> {
+    fn integer_literal(
+        &self,
+        atom: NodeId,
+        token: usize,
+    ) -> Result<(i128, Option<IntegerType>), Refusal> {
+        let bytes = self
+            .tree_view()
+            .token_bytes(token)
+            .map_err(|_| Refusal::NonAffine)?;
+        if is_generic_numeric_literal(bytes) {
+            // `0_T` or `1_T`: the numeric identity of a type parameter.
+            let (declaration, _) = self
+                .used(atom, &[LexicalUseRole::GenericNumericSuffix])
+                .ok_or(Refusal::Unbound)?;
+            let value = i128::from(bytes.first() == Some(&b'1'));
+            return match self
+                .site
+                .function
+                .and_then(|function| function.substitution.type_argument(declaration))
+            {
+                Some(CheckedType::Integer(integer)) => Ok((value, Some(integer))),
+                None | Some(CheckedType::Generic(_) | CheckedType::GenericInt(_)) => {
+                    Ok((value, None))
+                }
+                Some(_) => Err(Refusal::NonAffine),
+            };
+        }
         match self.types.declarations.parse_literal(atom, token) {
-            Ok(CheckedValue::Integer { ty, bits }) => Ok((integer_value(ty, bits), ty)),
+            Ok(CheckedValue::Integer { ty, bits }) => Ok((integer_value(ty, bits), Some(ty))),
             _ => Err(Refusal::NonAffine),
         }
     }
@@ -474,6 +545,7 @@ impl Env for Environment<'_, '_> {
             },
             PlaceSuffix::Index { .. } => match selected {
                 Selected::Run(element) => Ok(StepForm::Element(Selected::Value(element))),
+                Selected::Pages(element) => Ok(StepForm::Element(Selected::Run(element))),
                 Selected::Value(ty) => self.element(ty).map(StepForm::Element),
                 Selected::Holder { .. } => Err(Refusal::NoSiteAdmits),
             },
@@ -506,20 +578,40 @@ impl Env for Environment<'_, '_> {
                             consumed: 2,
                         })
                     }
+                    Selected::Value(
+                        ty @ CheckedType::Window {
+                            shape: WindowShape::Paged,
+                            ..
+                        },
+                    ) if name == "pages" => match self.element(ty)? {
+                        Selected::Value(element) | Selected::Run(element) => {
+                            Ok(StepForm::Pages(element))
+                        }
+                        _ => Err(Refusal::NoSiteAdmits),
+                    },
                     Selected::Run(_) if name == "len" => Ok(StepForm::Measure {
                         measure: CheckedMeasure::Length,
                         consumed: 1,
                     }),
                     Selected::Value(ty) => {
-                        if let Some(measure) = super::types::measure_named(&name)
-                            && ty
-                                .measured()
-                                .is_some_and(|kind| measure.cell(kind) != MeasureCell::Absent)
-                        {
-                            return Ok(StepForm::Measure {
-                                measure,
-                                consumed: 1,
-                            });
+                        if let Some(measure) = super::types::measure_named(&name) {
+                            let present = |ty: CheckedType| {
+                                ty.measured()
+                                    .is_some_and(|kind| measure.cell(kind) != MeasureCell::Absent)
+                            };
+                            if present(ty) {
+                                return Ok(StepForm::Measure {
+                                    measure,
+                                    consumed: 1,
+                                });
+                            }
+                            // [OP-14] a measure written on a boxed window
+                            // reads the window inside.
+                            if let Some(content) = self.box_content(ty)
+                                && present(content)
+                            {
+                                return Ok(StepForm::Content(content));
+                            }
                         }
                         self.field(ty, &name)
                     }
@@ -648,14 +740,24 @@ impl Env for Environment<'_, '_> {
         };
         match spelling {
             "cvt" => match (type_args.as_slice(), atoms.as_slice()) {
+                ([source, destination], [operand]) if source == destination => {
+                    Ok(CallForm::Widening(*operand))
+                }
                 (
                     [CheckedType::Integer(source), CheckedType::Integer(destination)],
                     [operand],
-                ) if source == destination || source.converts_totally_to(*destination) => {
-                    Ok(CallForm::Widening(*operand))
-                }
+                ) if source.converts_totally_to(*destination) => Ok(CallForm::Widening(*operand)),
                 _ => Err(Refusal::NonAffine),
             },
+            "band" | "bor" | "bxor" | "bnot" => Ok(CallForm::Connective {
+                connective: match spelling {
+                    "band" => Connective::And,
+                    "bor" => Connective::Or,
+                    "bxor" => Connective::Xor,
+                    _ => Connective::Not,
+                },
+                operands: atoms,
+            }),
             "cvt.defined" | "iabs.defined" | "ineg.defined" | "ishl.defined"
             | "ishr.defined" => Ok(CallForm::Domain {
                 row: DomainRow(spelling),

@@ -29,7 +29,7 @@ use crate::{DeclarationId, NodePath};
 use super::super::model::{BindingId, CheckedMeasure, CheckedType};
 
 pub(crate) use exact::Exact;
-pub(crate) use form::{CallForm, Env, Name, Parts, Selected, StepForm, form};
+pub(crate) use form::{CallForm, Connective, Env, Name, Parts, Selected, StepForm, form};
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -66,7 +66,8 @@ pub(crate) enum Atom<K> {
 }
 
 /// The domain predicate of one operation-table row over its operands, kept
-/// in written order, with a polarity.
+/// in written order, with a polarity. An operand is an affine integer sum, or
+/// a non-integer value as the one term of its read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DomainAtom<K> {
     pub(crate) row: DomainRow,
@@ -152,7 +153,9 @@ impl<K: Ord + Clone> Linear<K> {
         sum
     }
 
-    fn map_keys<L: Ord + Clone>(
+    /// The sum over other keys, each key standing for an affine value over
+    /// them.
+    pub(crate) fn map_keys<L: Ord + Clone>(
         &self,
         map: &mut impl FnMut(&K) -> Linear<L>,
     ) -> Result<Linear<L>, OverI128> {
@@ -325,6 +328,36 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, 
     })))
 }
 
+impl<K: Ord + Clone> Formed<K> {
+    /// The formed relation over other keys, as [`Relation::map_keys`] maps
+    /// each relation and [`Linear::map_keys`] each bound.
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Result<Formed<L>, OverI128> {
+        Ok(match self {
+            Self::Plain(relation) => Formed::Plain(relation.map_keys(map)?),
+            Self::Forall(clause) => Formed::Forall(RangeClause {
+                binders: clause
+                    .binders
+                    .iter()
+                    .map(|(start, end)| Ok((start.map_keys(map)?, end.map_keys(map)?)))
+                    .collect::<Result<_, OverI128>>()?,
+                guards: clause
+                    .guards
+                    .iter()
+                    .map(|guard| guard.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+                conclusions: clause
+                    .conclusions
+                    .iter()
+                    .map(|conclusion| conclusion.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+            }),
+        })
+    }
+}
+
 impl<K: Ord + Clone> Relation<K> {
     /// The relation over other keys, each key standing for an affine value
     /// over them: every comparison is formed again through [`compare`].
@@ -384,6 +417,8 @@ pub(crate) enum Root {
     Bound(u32),
     /// A const generic whose value this instance does not fix.
     ConstGeneric(DeclarationId),
+    /// A named const of a non-integer type, such as an array.
+    Const(DeclarationId),
 }
 
 /// One step below a read's root.
@@ -397,6 +432,8 @@ pub(crate) enum Step {
     Payload { variant: u32, field: u32 },
     /// One element, at an affine offset.
     Index(Linear<Read>),
+    /// A paged window's pages, whose elements are its pages.
+    Pages,
     Measure(CheckedMeasure),
     /// The number of the variant an enum value holds.
     Tag,

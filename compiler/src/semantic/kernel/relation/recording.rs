@@ -24,6 +24,16 @@ pub(crate) enum Site {
     LocalInvariant,
 }
 
+impl Site {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Requires,
+        Self::Ensures,
+        Self::TypeInvariant,
+        Self::HeaderInvariant,
+        Self::LocalInvariant,
+    ];
+}
+
 /// What the active checker's formation did with one relation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum OldOutcome {
@@ -45,6 +55,9 @@ pub(crate) struct FormationRecord {
     pub(crate) spelling: String,
     pub(crate) old: OldOutcome,
     pub(crate) new: Result<Formed<Read>, FormationFailure>,
+    /// The same relation, in the same scope, under each other site's
+    /// environment.
+    pub(crate) elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
 /// The records of one recording, shared by the threads that record into it.
