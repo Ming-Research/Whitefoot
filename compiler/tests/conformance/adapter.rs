@@ -799,11 +799,14 @@ fn e1_collect(step: usize, programs: bool) {
             Ok(()) => "accepted".to_owned(),
             Err(failure) => {
                 let text = format!("rejected {failure}").replace('\n', " ");
-                text.chars().take(600).collect()
+                text.chars().take(90).collect()
             }
         };
         program_report.push_str(&format!("probe {name} {shown}\n"));
     }
+    // Programs are listed only when rejected; the report must stay within
+    // the 64 KiB the engine keeps of a failure.
+    let mut accepted_programs = 0;
     if programs {
         // Each program as its own tests compile it: a single file, except
         // the raw_deflate drivers, which compile with the three library
@@ -859,11 +862,16 @@ fn e1_collect(step: usize, programs: bool) {
                 Ok(()) => "accepted".to_owned(),
                 Err(failure) => {
                     let text = format!("rejected {failure}").replace('\n', " ");
-                    text.chars().take(300).collect()
+                    text.chars().take(200).collect()
                 }
             };
-            program_report.push_str(&format!("program {name} {shown}\n"));
+            if verdict.is_ok() {
+                accepted_programs += 1;
+            } else {
+                program_report.push_str(&format!("program {name} {shown}\n"));
+            }
         }
+        program_report.push_str(&format!("programs accepted {accepted_programs}\n"));
         program_report.push_str(&format!("app firn {}\n", e1_firn()));
     }
     let total_seconds = started.elapsed().as_secs_f64();
@@ -1210,6 +1218,7 @@ fn e1_probes() {
     let verdicts = e1_check_sources(&rows, &sources);
     let mut report = String::from("E1 PROBES BEGIN\n");
     for (label, verdict) in &verdicts {
+        let verdict: String = verdict.chars().take(100).collect();
         report.push_str(&format!("{label} ordinary-check {verdict}\n"));
     }
     // One line per record of the chosen configuration, with the baseline's
@@ -1223,6 +1232,7 @@ fn e1_probes() {
         .filter(|row| row["config"] == "baseline")
         .map(|row| (key(row), row["shadow"].clone()))
         .collect();
+    let mut undecided_conditions = 0;
     report.push_str("label record kind | ordinary baseline chosen reference | probes root/below decided | splits choice/read/excl/diseq | theory_terms open/near joins | judge_us | notes\n");
     for row in &all {
         if row["config"] != "chosen" || row["kind"] == "records-total" {
@@ -1238,6 +1248,16 @@ fn e1_probes() {
         if row["function"] != "probe" {
             continue;
         }
+        // A condition no configuration decides says nothing; it is counted.
+        if row["kind"] == "condition"
+            && row["ordinary"] == "undecided"
+            && row["shadow"] == "undecided"
+            && row["reference"] == "undecided"
+            && baseline.get(&key(row)).is_some_and(|answer| answer == "undecided")
+        {
+            undecided_conditions += 1;
+            continue;
+        }
         report.push_str(&format!(
             "{label} {} {} | {} {} {} {} | {}/{} {} | {}/{}/{}/{} | {} {}/{} | {} | {}\n",
             row["record"], row["kind"], row["ordinary"],
@@ -1248,6 +1268,7 @@ fn e1_probes() {
             row["judge_ns"].parse::<u128>().unwrap_or(0) / 1000, row["notes"],
         ));
     }
+    report.push_str(&format!("conditions undecided by every configuration: {undecided_conditions}\n"));
     report.push_str("E1 PROBES END\n");
     let problems =
         if verdicts.is_empty() { vec!["no probe was found".to_owned()] } else { Vec::new() };
@@ -1295,83 +1316,108 @@ fn e1_chain(family: &str, k: usize) -> String {
     text
 }
 
-/// E1 v2 criterion (3): each chain at k = 64 to 512, with the chosen rule's
-/// probes, theory-step input and time summed over the function's records,
-/// and the last record's chosen and reference answers. `WHITEFOOT_E1_CHAIN_MAX`
-/// lowers the largest k.
-#[test]
-#[ignore = "E1 experiment: run by name"]
-fn e1_chains() {
+/// E1 v2 criterion (3): one chain family at k = 8, 16, ... 512, with the
+/// chosen rule's probes, theory-step input and time summed over the
+/// function's records, its walk time, and the last record's answer. Each size
+/// is checked on its own thread: a size with no answer within four minutes,
+/// or one that took more than 40 s, ends the family, so that the report
+/// reaches the engine within the fast workflow's time.
+fn e1_chain_family(family: &'static str) {
     let _serial = E1_SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let largest: usize = std::env::var("WHITEFOOT_E1_CHAIN_MAX")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(512);
     let mut report = String::from(
-        "E1 CHAINS BEGIN\nfamily\tk\tcheck_s\trecords\tchosen_proved\treference_proved\tprobes\ttheory_calls\ttheory_lits\ttheory_terms\tjudge_ns\tref_ns\tjoin_ns\tbounds\tlast_kind\tlast_chosen\tlast_reference\n",
+        "E1 CHAINS BEGIN\nfamily\tk\tcheck_s\trecords\tchosen_proved\tprobes\ttheory_calls\ttheory_lits\ttheory_terms\tjudge_ns\twalk_ns\tjoin_ns\tbounds\tlast_kind\tlast_chosen\n",
     );
     whitefoot::e1::set_chosen_only(true);
-    for family in ["chainsym", "flagchain", "guarded"] {
-        let mut k = 64;
-        while k <= largest {
-            let rows = e1_scratch(&format!("chain-{family}-{k}"));
-            let label = format!("chain:{family}-k{k}");
-            let started = std::time::Instant::now();
-            let verdicts = e1_check_sources(&rows, &[(label.clone(), e1_chain(family, k))]);
-            let seconds = started.elapsed().as_secs_f64();
-            let all = e1_rows(&rows);
-            let chosen: Vec<_> = all
+    let mut k = 8;
+    while k <= 512 {
+        let rows = e1_scratch(&format!("chain-{family}-{k}"));
+        let label = format!("chain:{family}-k{k}");
+        let source = e1_chain(family, k);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let (thread_rows, thread_label) = (rows.clone(), label.clone());
+        let started = std::time::Instant::now();
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let verdicts = e1_check_sources(&thread_rows, &[(thread_label, source)]);
+                let _ = sender.send(verdicts);
+            })
+            .expect("E1 chain thread");
+        let Ok(verdicts) = receiver.recv_timeout(std::time::Duration::from_secs(240)) else {
+            report.push_str(&format!("# {label}: no answer within 240 s; the family stops\n"));
+            break;
+        };
+        let seconds = started.elapsed().as_secs_f64();
+        let all = e1_rows(&rows);
+        let chosen: Vec<_> = all
+            .iter()
+            .filter(|row| {
+                row["config"] == "chosen"
+                    && row["function"] == "probe"
+                    && row["kind"] != "records-total"
+            })
+            .collect();
+        let records: Vec<_> = chosen.iter().filter(|row| row["kind"] != "join").collect();
+        let sum = |name: &str| -> u128 {
+            records.iter().map(|row| row[name].parse::<u128>().unwrap_or(0)).sum()
+        };
+        let joins: Vec<_> = chosen.iter().filter(|row| row["kind"] == "join").collect();
+        let join_field = |row: &BTreeMap<String, String>, name: &str| -> u128 {
+            row["site"]
+                .split(';')
+                .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0)
+        };
+        let last = records
+            .iter()
+            .filter(|row| row["kind"] != "condition")
+            .max_by_key(|row| row["record"].parse::<usize>().unwrap_or(0));
+        report.push_str(&format!(
+            "{family}\t{k}\t{seconds:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            records.len(),
+            records
                 .iter()
-                .filter(|row| {
-                    row["config"] == "chosen"
-                        && row["function"] == "probe"
-                        && row["kind"] != "records-total"
-                })
-                .collect();
-            let records: Vec<_> = chosen.iter().filter(|row| row["kind"] != "join").collect();
-            let sum = |name: &str| -> u128 {
-                records.iter().map(|row| row[name].parse::<u128>().unwrap_or(0)).sum()
-            };
-            let joins: Vec<_> = chosen.iter().filter(|row| row["kind"] == "join").collect();
-            let join_field = |row: &BTreeMap<String, String>, name: &str| -> u128 {
-                row["site"]
-                    .split(';')
-                    .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
-                    .and_then(|value| value.parse().ok())
-                    .unwrap_or(0)
-            };
-            let last = records
-                .iter()
-                .filter(|row| row["kind"] != "condition")
-                .max_by_key(|row| row["record"].parse::<usize>().unwrap_or(0));
-            report.push_str(&format!(
-                "{family}\t{k}\t{seconds:.2}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
-                records.len(),
-                records.iter().filter(|row| matches!(row["shadow"].as_str(), "proved" | "undecided")).count(),
-                records.iter().filter(|row| matches!(row["reference"].as_str(), "proved" | "undecided")).count(),
-                sum("probes_root") + sum("probes_below"),
-                sum("theory_calls"),
-                sum("theory_lits"),
-                sum("theory_terms"),
-                sum("judge_ns"),
-                sum("ref_ns"),
-                joins.iter().map(|row| join_field(row, "ns")).sum::<u128>(),
-                joins.iter().map(|row| join_field(row, "bounds")).sum::<u128>(),
-                last.map_or("-", |row| row["kind"].as_str()),
-                last.map_or("-", |row| row["shadow"].as_str()),
-                last.map_or("-", |row| row["reference"].as_str()),
-            ));
-            report.push_str(&format!("# {label} {}\n", verdicts[0].1));
-            // The fast workflow stops a test with no report after its step's
-            // minutes; a size whose check ran past a minute ends the family.
-            if seconds > 60.0 && k < largest {
-                report.push_str(&format!("# {family}: stopped after k = {k}, {seconds:.1} s\n"));
-                break;
-            }
-            k *= 2;
+                .filter(|row| matches!(row["shadow"].as_str(), "proved" | "undecided"))
+                .count(),
+            sum("probes_root") + sum("probes_below"),
+            sum("theory_calls"),
+            sum("theory_lits"),
+            sum("theory_terms"),
+            sum("judge_ns"),
+            records.first().map_or("0", |row| row["walk_ns"].as_str()),
+            joins.iter().map(|row| join_field(row, "ns")).sum::<u128>(),
+            joins.iter().map(|row| join_field(row, "bounds")).sum::<u128>(),
+            last.map_or("-", |row| row["kind"].as_str()),
+            last.map_or("-", |row| row["shadow"].as_str()),
+        ));
+        let verdict: String = verdicts[0].1.chars().take(100).collect();
+        report.push_str(&format!("# {label} {verdict}\n"));
+        if seconds > 40.0 && k < 512 {
+            report.push_str(&format!("# {family}: stopped after k = {k}, {seconds:.1} s\n"));
+            break;
         }
+        k *= 2;
     }
     whitefoot::e1::set_chosen_only(false);
     report.push_str("E1 CHAINS END\n");
     e1_deliver(&report, &[]);
+}
+
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_chainsym() {
+    e1_chain_family("chainsym");
+}
+
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_flagchain() {
+    e1_chain_family("flagchain");
+}
+
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_guarded() {
+    e1_chain_family("guarded");
 }

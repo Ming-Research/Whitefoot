@@ -216,11 +216,11 @@ def criterion_one(base, chosen):
     for label in sorted(members):
         if label.startswith(("class 1", "class 2", "class 3", "class 4", "class 5")):
             print(f"  -- {label}")
-            for row in members[label][:40]:
+            for row in members[label][:12]:
                 print(f"    {short(row)} reference={row['reference']}"
                       f" open/near={row['open_joins']}/{row['near_joins']}"
                       f" probes={row['probes_root']}/{row['probes_below']}"
-                      f" route={row['route'][:80]} notes={row['notes'][:60]}")
+                      f" route={row['route'][:50]} notes={row['notes'][:40]}")
     grouped = collections.Counter()
     for label in members:
         if label.startswith("ninth"):
@@ -255,7 +255,7 @@ def both_ways(base, chosen):
                if row["kind"] not in ("range-clause", "condition")
                and row["ordinary"] == "unproved" and proved(row)]
     print(f"  chosen proves, ordinary entailment does not: {len(flagged)}")
-    for row in sorted(flagged, key=lambda row: (row["label"], row["function"]))[:60]:
+    for row in sorted(flagged, key=lambda row: (row["label"], row["function"]))[:25]:
         print(f"    MORE {short(row)} rule={row['rule']}")
     base_more = [row for k, row in base.items()
                  if row["kind"] not in ("range-clause", "condition")
@@ -274,7 +274,7 @@ def conditions(chosen):
     shown = [row for row in chosen.values() if row["kind"] == "condition"
              and (row["ordinary"] == "decided") != row["shadow"].startswith("decided")]
     print(f"  differing from today: {len(shown)}")
-    for row in shown[:30]:
+    for row in shown[:20]:
         print(f"    COND {short(row)} today={row['ordinary']} bounds={row['shadow']}"
               f" reference={row['reference']}")
 
@@ -402,12 +402,13 @@ def verdicts(chosen):
     for (verdict, want, got), count in sorted(table.items()):
         print(f"  {verdict:20} declared={want:7} reached={got:7} {count}")
     for name, labels in sorted(changed.items()):
-        print(f"  {name}: {len(labels)}: {' '.join(sorted(labels)[:30])}")
+        print(f"  {name}: {len(labels)}: {' '.join(sorted(labels)[:25])}")
 
 
 def probes(base, chosen):
-    print("\n== criterion (5) and the question probes")
-    for k in sorted(k for k in chosen if k[0].startswith("probe:")):
+    print("\n== criterion (5): version 1's probes (the question probes: e1_probes)")
+    for k in sorted(k for k in chosen if k[0].startswith("probe:")
+                    and not k[0].startswith("probe:q-") and k[4] != "condition"):
         row = chosen[k]
         print(f"  {k[0][6:]:32} #{k[3]:3} {k[4][:22]:22} ordinary={row['ordinary']:9}"
               f" baseline={(base.get(k) or {}).get('shadow', '-')[:14]:14}"
