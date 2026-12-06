@@ -97,6 +97,7 @@ pending OWN-9 L4
 pending OWN-8 L4
 
 # Chapter 8, operations and the operation table: part L5.
+pending TABLE.operation L5
 pending OP-17 L5
 pending OP-18 L5
 pending OP-7 L5
