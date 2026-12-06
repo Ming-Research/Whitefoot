@@ -11,6 +11,13 @@
 # an emitter edit does not need a half-hour storage experiment. Every table
 # a batch relies on is copied into `research/investigations/io-model/RESULTS.md`
 # with its run id, because job logs and artifacts expire.
+#
+# The seconds of a firn image against another revision's, with the noise of a
+# twin, are the measurement `compare-firn` of wf-agents.toml (`measure/compare-firn`,
+# run by the engine on the NUC); the profile and the competitor scale run here
+# stay for a person to ask for. A run on the owner's i9-14900K needs the owner's
+# nod, since it takes the whole machine, and its timing step holds the machine's
+# other jobs off while it runs.
 name: io-bench
 
 on:
@@ -21,7 +28,7 @@ on:
         type: boolean
         default: false
       compare_firn:
-        description: Compare firn images built from the revisions compare_revisions names on one Linux host
+        description: Profile firn images built from the revisions compare_revisions names, under perf, on one Linux host; their seconds are the measurement compare-firn
         type: boolean
         default: false
       compare_revisions:
@@ -29,34 +36,30 @@ on:
         type: string
         default: "base=cea9188d4 main=HEAD main-twin=HEAD"
       compare_runner:
-        description: Where the firn comparison runs, a GitHub runner or the owner's i9-14900K, a self-hosted Hyper-V virtual machine labelled 14900k
+        description: Where the firn profile and the competitor scale run, a GitHub runner or the owner's i9-14900K, a self-hosted Hyper-V virtual machine labelled 14900k
         type: choice
         options: [github, 14900k]
         default: github
       compare_cpus:
-        description: Server CPUs for the firn comparison
+        description: Server CPUs for the firn profile and the competitor scale run
         type: string
         default: "1 2"
       compare_tests:
-        description: redis-benchmark tests for the firn comparison
+        description: redis-benchmark tests for the firn profile and the competitor scale run
         type: string
         default: "mset set get"
       compare_depths:
-        description: Pipeline depths for the firn comparison
+        description: Pipeline depths for the firn profile
         type: string
         default: "16 1"
       compare_passes:
-        description: Passes for the firn comparison; probe with 2 first
+        description: Passes of the competitor scale run (compare_competitors); probe with 2 first
         type: string
         default: "2"
       compare_seconds:
-        description: Seconds per measured run; probe with 5 first
+        description: Seconds of the run that sizes each profile and each scale run; probe with 5 first
         type: string
         default: "5"
-      compare_profile:
-        description: Record a perf profile of each image under MSET at depth 16
-        type: boolean
-        default: true
       compare_annotate:
         description: Symbols whose instructions each profile annotates, space-separated
         type: string
@@ -112,10 +115,10 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # firn images of several revisions, each built by its own compiler, measured
-  # interleaved on one runner by redis-bench.sh's compare mode, with a flat
-  # profile of each. An investigation names its revisions and copies the
-  # tables it relies on into its record.
+  # firn images of several revisions, each built by its own compiler, with a
+  # flat profile of each under perf, by redis-bench.sh's compare mode at no
+  # passes; or the comparators' scale run. An investigation names its revisions
+  # and copies the tables it relies on into its record.
   compare-firn:
     if: ${{ inputs.compare_firn }}
     name: compare-firn (${{ inputs.compare_runner }})
@@ -216,6 +219,15 @@ jobs:
           SECONDS_PER_RUN: ${{ inputs.compare_seconds }}
           WHITEFOOT_CHECK_TIMEOUT: "7200"
         run: |
+          # On the owner's own machine this run takes it whole: the gate of the
+          # wf-agents engine holds the machine's other jobs off until this step
+          # ends.
+          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
+            gate="$HOME/.wf-agents-runner/measure-gate.sh"
+            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
+            source "$gate"
+            wait_for_a_quiet_machine
+          fi
           make -C compiler build
           export FIRN_BASELINE="$OUT/base"
           {
@@ -232,16 +244,19 @@ jobs:
             sh research/experiments/io-completion-bench/redis-bench.sh scale \
             2>&1 | tee "$OUT/scale.txt"
 
-      - name: Measure the images interleaved
+      # No pass is timed: the seconds of the images are the measurement
+      # compare-firn. The mode still sizes each run to COMPARE_SECONDS of the
+      # fastest image's rate, and records the profile.
+      - name: Profile the images
         if: ${{ !inputs.compare_competitors }}
         env:
           OUT: ${{ runner.temp }}/compare
           COMPARE_CPUS: ${{ inputs.compare_cpus }}
           COMPARE_TESTS: ${{ inputs.compare_tests }}
           COMPARE_DEPTHS: ${{ inputs.compare_depths }}
-          COMPARE_PASSES: ${{ inputs.compare_passes }}
+          COMPARE_PASSES: "0"
           COMPARE_SECONDS: ${{ inputs.compare_seconds }}
-          PROFILE: ${{ inputs.compare_profile }}
+          PROFILE: "true"
           COMPARE_PROFILE: ${{ inputs.compare_profile_test }}
           PERF_ANNOTATE: ${{ inputs.compare_annotate }}
           PERF_CALLERS: ${{ inputs.compare_callers && '1' || '' }}
@@ -287,7 +302,8 @@ jobs:
   # scale mode; its summary judges each doubling against the criteria of
   # research/investigations/echo-scaling/DESIGN.md. It runs on the owner's
   # i9-14900K when compare_runner names it, where the server's performance
-  # cores and the client's efficiency cores are separate CPUs.
+  # cores and the client's efficiency cores are separate CPUs, and then needs
+  # the owner's nod: the sweep takes the whole machine.
   scale-echo:
     if: ${{ inputs.scale_echo }}
     name: scale-echo (${{ inputs.compare_runner }})
@@ -349,6 +365,15 @@ jobs:
           SCALE_ROUNDTRIPS: ${{ inputs.scale_roundtrips }}
           WHITEFOOT_CHECK_TIMEOUT: "7200"
         run: |
+          # On the owner's own machine this run takes it whole: the gate of the
+          # wf-agents engine holds the machine's other jobs off until this step
+          # ends.
+          if [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
+            gate="$HOME/.wf-agents-runner/measure-gate.sh"
+            [ -f "$gate" ] || { echo "::error::the machine has no measurement gate: the wf-agents engine's docs/installing.md, 'The gate on a machine that measurements run on', says how to install it"; exit 1; }
+            source "$gate"
+            wait_for_a_quiet_machine
+          fi
           export OUT="$RUNNER_TEMP/echo-scale"
           export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/compiler/target"
           {
