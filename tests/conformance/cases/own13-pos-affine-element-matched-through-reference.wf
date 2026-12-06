@@ -11,7 +11,7 @@ struct Cell {
   spare: Slot;
 }
 
-fn held(value: u64) -> result: Slot pure {
+fn holding(value: u64) -> result: Slot pure {
   let owner = box_new::<u64>(value: value);
   return Slot::Held(owner: move owner);
 }
@@ -55,6 +55,22 @@ fn runtime_window_element(cell: &Box<Slots<Slot>>, at: u64) -> result: u64 write
     match cell^.inner[at] {
       Held(owner: kept) => {
         set kept^.inner = kept^.inner +wrap 2_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn runtime_array_element(cell: &Box<Array<Slot>>, at: u64) -> result: u64 writes(cell) {
+  doc "An element of a runtime-capacity array matched through a reference. The function is compiled with the program and called by no one: box_array_filled fills only a copy element type, and nothing else makes a runtime-capacity array, so no program holds such an array of Slot values.";
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 3_u64;
         return kept^.inner;
       }
       Empty() => {
@@ -132,7 +148,7 @@ fn measure_named_field(cells: &Slots<Cell, 1>, at: u64) -> result: u64 writes(ce
 fn main() -> status: ExitStatus pure {
   doc "Each kind of subscripted storage is matched through a reference on an affine element; every write through a payload binder is read back, so each kind's value is checked with an exit code of its own, and every box is released once with its storage.";
   let window = slots_new::<Slot, 2>();
-  let one = held(value: 1_u64);
+  let one = holding(value: 1_u64);
   let empty = Slot::Empty();
   place_back(window: &window, value: move one);
   place_back(window: &window, value: move empty);
@@ -153,15 +169,15 @@ fn main() -> status: ExitStatus pure {
     return exit_status(code: 4_u8);
   }
   let boxed = box_slots_new::<Slot>(capacity: 1_u64);
-  let three = held(value: 3_u64);
+  let three = holding(value: 3_u64);
   place_back(window: &boxed.inner, value: move three);
   let boxed_held = runtime_window_element(cell: &boxed, at: 0_u64);
   if boxed_held != 5_u64 {
     return exit_status(code: 5_u8);
   }
   let pair = slots_new::<Slot, 2>();
-  let five = held(value: 5_u64);
-  let seven = held(value: 7_u64);
+  let five = holding(value: 5_u64);
+  let seven = holding(value: 7_u64);
   place_back(window: &pair, value: move five);
   place_back(window: &pair, value: move seven);
   let values = slots_into_array::<Slot, 2>(values: move pair);
@@ -178,8 +194,8 @@ fn main() -> status: ExitStatus pure {
     return exit_status(code: 8_u8);
   }
   let cells = slots_new::<Cell, 1>();
-  let nine = held(value: 9_u64);
-  let eleven = held(value: 11_u64);
+  let nine = holding(value: 9_u64);
+  let eleven = holding(value: 11_u64);
   let cell = Cell(len: move nine, spare: move eleven);
   place_back(window: &cells, value: move cell);
   let field_held = element_field(cells: &cells, at: 0_u64);
