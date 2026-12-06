@@ -35,9 +35,6 @@ def HappensBeforeStrict : Prop :=
   ∀ (t : Array Event) (i j k : Nat),
     ¬ HappensBefore t i i ∧ (HappensBefore t i j → HappensBefore t j k → HappensBefore t i k)
 
-/-- Whether one list of events begins the other. -/
-def BeginsWith (pre whole : List Event) : Prop := ∃ rest, pre ++ rest = whole
-
 /-- Whether strand `s` of a machine is a context: a strand that is not a
 member of an overlapped run. -/
 def IsContext {P : Type} (m : Machine P) (s : StrandId) : Prop :=
@@ -76,8 +73,8 @@ def InputsDetermineContexts : Prop :=
     OrdersCover env m₁ → OrdersCover env m₂ →
     ¬ Race m₁.trace → ¬ Race m₂.trace →
     (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
-      (BeginsWith (strandEvents m₁.trace s) (strandEvents m₂.trace s) ∨
-        BeginsWith (strandEvents m₂.trace s) (strandEvents m₁.trace s)) ∧
+      (strandEvents m₁.trace s <+: strandEvents m₂.trace s ∨
+        strandEvents m₂.trace s <+: strandEvents m₁.trace s) ∧
       (CompletedIn m₁ s → CompletedIn m₂ s →
         strandEvents m₁.trace s = strandEvents m₂.trace s)) ∧
     observable m₁ = observable m₂

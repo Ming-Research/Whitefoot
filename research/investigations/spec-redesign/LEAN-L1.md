@@ -71,11 +71,11 @@ line is a counted line of a block as `Coverage.lean` cuts it.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of the library | 883 |
+| Lean lines of the library | 882 |
 | counted lines of chapter 2 (10 rules) | 51, of which 10 are `Rejection: none.` |
 | Lean lines per counted line of chapter 2 | 17.3 (21.5 per line that states behavior) |
 | Lean lines per rule of chapter 2 | 88 |
-| statements of part L1 | 7, 58 lines with their one proof and the definitions they use |
+| statements of part L1 | 7, 57 lines with their one proof and the definitions they use |
 | fixture and tool lines beside the library (`Fixtures/`, `Theorems.lean`, `Runs.lean`) | 630 |
 
 For comparison, the older model formalizes 679 lines of 34 rules (1,183
