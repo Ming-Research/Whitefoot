@@ -26,7 +26,6 @@ OP-14	all	keep	OP-14	S5
 OP-15	all	keep	OP-15	S5	
 -	-	new	OP-17	S5	the operation table
 -	-	new	OP-18	S5	the interval of a value
-DIAG-1	278-282	merge	OP-7	S5	argument and operand locations: a missing, wrong-kind, wrong-count or wrong-domain argument or a missing operand at the construct (the call or the infix), an extra or wrongly typed operand at a named part (the first offending operand atom); FN-2's for a user-generic call, OP-7's otherwise; stage semantic; OP-7 as written locates every failed resolution at the call or infix node, so the first offending operand atom for an extra or wrongly typed operand is still to be stated there
+DIAG-1	278-282	merge	OP-7	S5	argument and operand locations: a missing, wrong-kind, wrong-count or wrong-domain argument or a missing operand at the construct (the call or the infix), an extra or wrongly typed operand at a named part (the first offending operand atom); FN-2's for a user-generic call, OP-7's otherwise; stage semantic; OP-7's Rejection line states these locations, the first offending operand included
 DIAG-1	284-284	merge	OP-7	S5	a result mismatch is located by the consuming construct, which OP-7 already states
-DIAG-1	314-314	merge	OP-12	S5	an atomic update whose callee row writes, moves out of or frees a prefix of its target: stage semantic, at the construct (the call)
-STOR-6	15-15	merge	OP-13	S5	the lowered allocation size check: the complete size by checked arithmetic, compared with the runtime-allocation maximum before any allocator call
+DIAG-1	314-314	merge	OP-12	S5	an atomic update whose callee row writes, moves out of or frees a prefix of its target: stage semantic, at the construct (the call), as OP-12's Rejection line states

@@ -24,4 +24,4 @@ PRE-2	9-10	merge	HOST-3	S6	a host function is an ordinary callable boundary, gen
 PRE-2	13-13	merge	HOST-2	S6	when a host call completes; the snapshot capture sentence leaves with SNAP-1
 -	-	new	HOST-2	S6	host execution events: a call starts, the host produces, a context resumes, a context ends the execution, the host terminates it; HOST-1's ordering fact stays in chapter 12
 -	-	new	HOST-3	S6	the host call model
-DIAG-1	308-308	merge	FN-11	S6	a structurally unreachable statement rejects before any invariant judgment; stage semantic, at the unreachable statement, as FN-11's Rejection line already locates it
+DIAG-1	308-308	merge	FN-11	S6	a structurally unreachable statement rejects before any invariant judgment; stage semantic, at the unreachable statement, as FN-11's Rejection line locates it; FN-11 states that it comes before any invariant judgment
