@@ -1448,6 +1448,30 @@ fn e1_chain_guarded_rules_first() {
     }
 }
 
+/// Exploratory: the guarded and flag chains with the newest choice probed
+/// first.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_guarded_newest_first() {
+    whitefoot::e1::set_newest_first(true);
+    let outcome = std::panic::catch_unwind(|| e1_chain_family("guarded", 8, 240));
+    whitefoot::e1::set_newest_first(false);
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_flagchain_newest_first() {
+    whitefoot::e1::set_newest_first(true);
+    let outcome = std::panic::catch_unwind(|| e1_chain_family("flagchain", 8, 240));
+    whitefoot::e1::set_newest_first(false);
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 /// The flag chain at k = 512.
 #[test]
 #[ignore = "E1 experiment: run by name"]

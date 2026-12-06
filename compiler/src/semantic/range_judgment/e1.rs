@@ -139,6 +139,18 @@ pub fn set_rules_first(on: bool) {
     RULES_FIRST.store(on, Ordering::Relaxed);
 }
 
+static NEWEST_FIRST: AtomicBool = AtomicBool::new(false);
+
+/// Exploratory: saturation probes the choices newest first. The fixed point
+/// is the same; only the work to reach it, or to refute early, changes.
+pub fn set_newest_first(on: bool) {
+    NEWEST_FIRST.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn newest_first() -> bool {
+    NEWEST_FIRST.load(Ordering::Relaxed)
+}
+
 pub(crate) fn rules_first() -> bool {
     RULES_FIRST.load(Ordering::Relaxed)
 }

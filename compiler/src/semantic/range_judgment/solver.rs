@@ -560,7 +560,14 @@ impl Problem {
             if super::e1::rules_first() && self.fire_rules(units, fired, depth, run)? {
                 continue;
             }
-            for (index, choice) in self.choices.iter().enumerate() {
+            // Exploratory instrument switch: probe the newest choice first.
+            let order: Vec<usize> = if super::e1::newest_first() {
+                (0..self.choices.len()).rev().collect()
+            } else {
+                (0..self.choices.len()).collect()
+            };
+            for index in order {
+                let choice = &self.choices[index];
                 if decided[index] {
                     continue;
                 }
