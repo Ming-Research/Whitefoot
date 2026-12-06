@@ -759,7 +759,7 @@ def table_line(cells):
 # appendix B the fieldless `Widget`, which its own table's row names, and
 # `Stamp`, which has fields and needs no row.
 FIXTURE_VALUES = [
-    ("Parts", "none"), ("Parts", "elements owned"), ("Parts", "host object reached"),
+    ("Parts", "none"), ("Parts", "elements owned"),
     ("Copy", "by parts"), ("Drop", "by parts"), ("`==`", "by parts"), ("`==`", "no"),
     ("Placement", "any"), ("Placement", "cell content"), ("Storage", "inline"),
     (PROPERTY_HEADER[7], "none"), (PROPERTY_HEADER[7], "offset"), (PROPERTY_HEADER[7], "injective"),
@@ -775,7 +775,7 @@ THING = ["`Thing<T>`", "elements owned", "by parts", "by parts", "no", "cell con
          "offset; injective", "len exact", "parts", "no", "none", "(16, 8)", "none"]
 CLASS = ["a fieldless opaque struct that no row names", "none", "by parts", "by parts", "by parts",
          "any", "inline", "none", "none", "no", "no", "none", "(32, 16)", "none"]
-WIDGET = ["`std::fixture::Widget`", "host object reached", "by parts", "by parts", "by parts", "any",
+WIDGET = ["`std::fixture::Widget`", "none", "by parts", "by parts", "by parts", "any",
           "inline", "none", "none", "no", "yes", "host handle", "(32, 16)", "none"]
 PROPERTY_LINES = [table_line(PROPERTY_HEADER), table_line(["---"] * len(PROPERTY_HEADER))]
 FIXTURE_TABLE = "\n".join(

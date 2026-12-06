@@ -155,8 +155,6 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Parts | `value reached` | The handle names a frozen object, whose value of type `T`, read as the readonly field `inner`, is a root of its own and no owned part, and which nothing writes [SHARE-1]. |
 | Parts | `entries reached` | Each index step selects an entry, of type `Option<V>`, of the keyed collection in the state its target names [SHARE-2], a root of its own, so no owned part. |
 | Parts | `elements reached` | Each index step selects an element of type `T` of the storage the reference names [REF-1], which is no owned part of the reference. |
-| Parts | `verdict reached` | The handle names a one-word cell, whose verdict is a root of its own, no type and no owned part. |
-| Parts | `host object reached` | The handle names an object of the host, which is no type and no owned part. |
 | Parts | `by argument` | Its argument's, in each instance [FN-2]. |
 | Copy | `yes` | The type has copy. |
 | Copy | `by parts` | The type has copy exactly when its declaration carries neither `nocopy` nor `nodrop` [TYPE-2] and each of its proper owned parts [OWN-15] has copy. |
