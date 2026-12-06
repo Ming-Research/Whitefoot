@@ -13,8 +13,8 @@ ends each handle the value is or holds.
 namespace Kernel
 
 /-- An object: its kind, the number of its handles that have not ended, an
-atomic statement on it that has begun and not completed counting as one, how
-many have ended, and whether its life has not ended. -/
+executing atomic statement on it counting as one, how many have ended, and
+whether its life has not ended. -/
 structure Obj where
   kind : ObjKind
   handles : Nat
@@ -184,21 +184,18 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
       endHandles m s (walk v)
   | _, _ => .error "a release of a place that holds no value"
 
-/-- A close, a shared effect [SHARE-3]: it consumes the handle a place holds,
-and that end of the handle may be the last, whose end of life gives the state
-to `dest`. -/
+/-- A close: it consumes the handle a place holds, and that end of the
+handle may be the last, whose end of life gives the state to `dest`. -/
 def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : Place) :
     Except String (Machine P × List Pending) :=
   let a : Access := { kind := .consume, place := handle }
   match a.defined m.store holding, m.store.get? handle, m.store.put handle none with
   | true, some (.owned (.handle o)), some store =>
-    endHandle (({ m with store } : Machine P).emit s [.access a, .close o]) s o (some dest)
+    endHandle (({ m with store } : Machine P).emit s [.access a]) s o (some dest)
   | _, _, _ => .error "a close of a place that holds no handle"
 
-/-- An atomic statement begins, having read its handle: from this step it
-counts as one handle of each object its targets name, once however many
-targets name it, until it completes [EXEC-2]; it takes effect at a later
-step [SHARE-3]. -/
+/-- An atomic statement takes effect: it counts as one handle of each object
+its targets name, once however many targets name it. -/
 def beginStatement (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
   | [] => .ok m
   | o :: os =>
@@ -210,7 +207,7 @@ def beginStatement (m : Machine P) (s : StrandId) : List ObjId → Except String
     | none => .error "an atomic statement on no object"
 
 /-- An atomic statement completes, ending the handle it counted as for each
-object it holds; its completion is no shared effect. -/
+object it holds. -/
 def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
     Except String (Machine P × List Pending)
   | [] => .ok (m, [])

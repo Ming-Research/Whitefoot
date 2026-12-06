@@ -103,13 +103,11 @@ def writes (a : Access) : Bool := a.kind != .read
 /-- Two accesses overlap when their places do [EXEC-3]. -/
 def overlaps (a b : Access) : Bool := a.place.overlaps b.place
 
-/-- Whether the access is a shared effect: a read or a claim of a one-word
-cell's word [SHARE-3]. The write that moves a value into the word when the
-cell is created, and the consumption that releases it at the end of its life,
-are steps of EXEC-2's own and no shared effect. -/
+/-- Whether the access is a shared effect: every access of a one-word cell's
+word is one [SHARE-3]. -/
 def shared (a : Access) : Bool :=
   match a.place.root with
-  | .word _ => a.kind == .read || a.claim
+  | .word _ => true
   | _ => false
 
 -- spec EXEC-2 1c7bb2d57269b72a

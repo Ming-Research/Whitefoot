@@ -30,8 +30,7 @@ inductive Mode (P : Type) where
   /-- At a host call, until the host produces the outcome, written to
   `dest`. -/
   | host (dest : Place) (next : P)
-  /-- At an atomic statement on `targets` that has begun, until it takes
-  effect. -/
+  /-- At an atomic statement on `targets`, until it takes effect. -/
   | atomic (targets : List ObjId) (next : P)
 
 /-- A step a strand owes before its next row: a release [EXEC-6], or the end
@@ -60,8 +59,7 @@ structure Strand (P : Type) where
   frames : List (Frame P)
   mode : Mode P := .run
   pending : List Pending := []
-  /-- The objects its atomic statement holds, from the step at which the
-  statement takes effect until it completes. -/
+  /-- The objects of its executing atomic statement. -/
   holding : List ObjId := []
   completed : Bool := false
   /-- Whether it is a member of an overlapped run. -/
