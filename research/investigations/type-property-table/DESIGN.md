@@ -3,6 +3,7 @@
 Status: research for item 459 (S3, chapter 6 of the redesigned specification
 in `spec/next/`). It is an inventory of the active specification and a
 proposal for the table; nothing here is an implemented capability or a rule.
+The owner's four decisions on the proposal are in sections 7, 8 and 13.
 Line numbers are of `spec/kernel-spec.md` at a8a50977f. A counted line, written
 `#n`, is a line of a rule's block as `spec/next/README.md` counts it. Verdicts
 marked *manifest* were read from `tests/conformance/manifest.jsonl`; verdicts
@@ -183,10 +184,10 @@ rest.
 
 ## 7. Differences, each grounded or not done
 
-| # | Cell | Today | Ground | Proposed |
+| # | Cell | Today | Ground | Outcome |
 | --- | --- | --- | --- | --- |
-| 1 | a const item of an enum type (site h) | rejected, CONST-2 (*manifest*: `const2-neg-enum-not-const-eligible`) | none recorded: the text's "no allocation, no drop" does not apply to an enum of const-eligible payloads, and `cvalue` already has the variant construction form | not done; the owner decides |
-| 2 | a range clause whose first element projection is over a `Ring` (site w) | rejected at formation, RANGE-1 (*inferred*; no case pins it) | none recorded; a `Ring` is admitted as a later subscript step of the same projection | not done; the owner decides |
+| 1 | a const item of an enum type (site h) | rejected, CONST-2 (*manifest*: `const2-neg-enum-not-const-eligible`) | none recorded: the text's "no allocation, no drop" does not apply to an enum of const-eligible payloads, and `cvalue` already has the variant construction form | not done; the owner decided to admit it: the enum row's Placement cell admits a const item, and each payload field's type is held to the same condition as an owned part |
+| 2 | a range clause whose first element projection is over a `Ring` (site w) | rejected at formation, RANGE-1 (*inferred*; no case pins it) | none recorded; a `Ring` is admitted as a later subscript step of the same projection | not done; the owner decided to admit it: the first projection is over a type whose subscript is a u64 offset owing `i < len`, a `Ring` among them |
 | 3 | a map as a field, a cell's content, an entry value or a result (site e) | rejected, TYPE-9 (*manifest*: `type9-neg-map-field`, `-map-box-content`, `-map-entry-value`, `-map-type-argument-in-a-result`) | decision `concurrent-hash-map-is-only-a-shared-state` | already decided the other way by item 111, which the skeleton adopts; the cell follows chapter 12 |
 | 4 | an indexed accumulator over a `Paged`, a run or a `Segments` (site v #5 against #30) | permission denied | none recorded | permission only, no verdict; chapter 12 reads "slot map injective" |
 | 5 | a `Ring` element as an affine element (site v #38) | permission denied | the text's ground is that the map wraps; MSR-1 #32 states the same map injective | permission only; chapter 12 decides |
@@ -201,7 +202,27 @@ rest.
 | 14 | `Slots<T, N>` and `Ring<T, N>` are `nocopy` while `Array<T, N>` copies with its elements | declared | a declaration's choice; no reason is recorded | kept; a declaration is not a rule's list |
 
 Rows 1 and 2 are the cells whose change would widen what is accepted and that
-no decision or record grounds. Rows 6 and 7 are the place where the table does
+no decision or record grounds; the owner admitted both.
+
+- Row 1. A const item of an enum type takes the variant construction form of
+  `cvalue`, and its type is admitted when no owned part at any depth has a
+  Placement cell that excludes a const item, so an enum with a `Slots` payload
+  stays refused. The prelude's enums are enums, so the same holds for them.
+  `const2-neg-enum-not-const-eligible` becomes an accept, a `property-cell`
+  entry of T4's ledger. The compiler gains an enum constant's evaluation and
+  static layout with the checker's property table block (C11) and the switch.
+- Row 2. Chapter 10 writes the condition of a range clause's first element
+  projection as a property, and chapter 11 what a window's head operations
+  keep of such a fact, from the window operations as changes of the store. The
+  decision does not reach an `Entries`, which RANGE-1 refuses at every step of
+  a projection: it too has an offset subscript owing `i < len`, and a key
+  set's keys are distinct (line 2459), so neither `offset` nor `injective`
+  separates it from a `Ring`. Its Parts cell does: an `Entries` selects entry
+  values reached through a reference, and a `Ring` elements it owns. So the
+  property is an offset subscript over a type whose parts are elements. T2
+  adds the accepting and the refusing case; no case pins today's verdict.
+
+Rows 6 and 7 are the place where the table does
 not remove a list: the window operations keep naming their operand types, in
 the operation table, since no property separates a `Paged` from the other
 windows for the middle operations. Row 10 is the other: frozen content keeps
@@ -223,6 +244,13 @@ rule. Two facts bear on that:
   needs a ledger entry naming its rules. 979 of the 3,216 manifest cases cite
   one of PROV-6, STOR-3, REF-4, OP-4, PRE-2, OP-9 and OP-16 (counted from the
   manifest); the check reports 0 ambiguous cases today.
+
+The owner decided that such a rule's row stays whole: its judgment and its
+rejection stay in the rule, the list becomes cells, and section 3 records
+which counted lines held the list. No row of another chapter's map file is
+split for the table, no case becomes ambiguous by it, and README's sentence
+changes to say that a row is split only where a judgment moves. A case whose
+verdict a cell changes may still name TYPE-12 in its ledger entry's `rules`.
 
 TYPE-9 and MSR-1 merge whole into TYPE-12 in `06.tsv`, and TYPE-12 rejects
 nothing. TYPE-9 is the rejection rule of 25 manifest cases (a type in a place
@@ -350,3 +378,20 @@ payload field, an element, an entry value, the content of a cell, the state of
 a shared object; Placement adds a binding, a value parameter, a result, the
 exchange of a `swap` and a const item. With `by parts`, no cell restates a
 declaration's `nocopy` or `nodrop`.
+
+## 13. Two works
+
+The owner split chapter 6 into two works, so that the table merges before the
+chapters that cite it:
+
+1. Item 459: the table and appendix B's rows for the host modules' fieldless
+   opaque structs; TYPE-12, TYPE-13, TYPE-9, MSR-1, OP-9, OP-16 and CONST-2;
+   `06.tsv`; the draft's check of the table; this record.
+2. A second item, after the first: TYPE-1 to TYPE-8, TYPE-10, MSR-6, SET-1,
+   CONST-1 and FN-2 to FN-6, each with its type lists replaced by the
+   properties section 11 names, and the generics section's sentence for item
+   335 (section 9).
+
+Until the second work merges, chapter 6 holds only the first work's rules, and
+the check that no rule of the chapter names a type outside the table holds of
+those.
