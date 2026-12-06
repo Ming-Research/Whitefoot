@@ -1,0 +1,255 @@
+# One relation formation for the five sites
+
+The draft specification's [REL-1](../../../spec/next/kernel-spec.md#10-relations-and-contracts)
+states one relation language for `requires`, `ensures`, type invariants, loop
+header and local `invariant`s, and range clauses. The active checker forms a
+relation at each site by its own shape list (FN-8, FN-9, TYPE-11, INV-1,
+RANGE-1, MSR-5). Item #472 builds one formation,
+`compiler/src/semantic/kernel/relation`, that every site calls with an
+environment of names, versions and results only, and compares it with the
+active checker's formation. The active checker stays the acceptance path; the
+new formation decides no verdict.
+
+## Question
+
+Does one formation, given only each site's environment, form every relation
+the active checker forms, and form each relation alike under every site's
+environment wherever that environment binds its names?
+
+A relation the active checker forms and the new formation refuses answers no.
+A relation formed differently under two sites' environments over the same
+scope, other than in the versions its reads take, answers no as well: it is a
+site keeping a shape list of its own.
+
+## Method
+
+While a compiler test records, each site of the active checker
+(`compiler/src/semantic/check/relation_shadow.rs`) forms the relation it is
+about to form a second time through `kernel::relation::form`, under its own
+environment and under the other four sites' environments over the same scope,
+and records both formations' outcomes. Nothing runs outside the compiler's
+own tests.
+
+The test
+`driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms`
+checks every conformance case that writes `requires`, `ensures` or
+`invariant`, at every instance the active checker reaches, and fails when
+
+- the active checker forms a relation that the new formation refuses or stops
+  at, other than the three compiler limits it names (below); or
+- a relation forms otherwise under another site's environment, up to the
+  versions of its reads, other than a refusal for a name or version that
+  environment does not bind.
+
+The site tests in the same file form one relation at each of the five sites,
+shapes one site refuses today at the others, operation results, domain atoms
+and value equality.
+
+## Result on 2026-12-06
+
+At commit `8635dddca`, the test passed
+([run 47663591880](https://github.com/Ming-Research/Whitefoot/actions/runs/47663591880)).
+341,492 relations were formed by both formations, no relation formed
+otherwise under another site's environment, and exactly the three expected
+limits stopped.
+
+The lists below come from side commit `98cd8b322`, which is `8635dddca` with
+one final assertion that prints them
+([run 47663588487](https://github.com/Ming-Research/Whitefoot/actions/runs/47663588487)).
+Each line gives the case, the site, the active checker's outcome (a rule id
+for a refusal), the new formation's outcome, and the relation.
+
+### Active checker refused, new formation formed: 30
+
+```
+ent5-neg-grow-page-reference-supported-fact.wf	LocalInvariant	old Refused("REF-2")	new formed	invariant stale: page^.len == 1_u64;
+ent5-neg-grow-reference-supported-fact.wf	LocalInvariant	old Refused("REF-2")	new formed	invariant stale: selected^.len == 1_u64;
+fn8-neg-element-offset-in-clause-place.wf	Requires	old Refused("FN-8")	new formed	k < table^[idx^[0_u64]].len
+fn8-neg-writable-field-below-subscript-requirement	Requires	old Refused("FN-8")	new formed	entries^[i].head <= n
+fn9-neg-affine-composite-unit-coefficient.wf	Ensures	old Refused("FN-9")	new formed	after <= base +(1_u64 + 0_u64) * limit
+fn9-neg-affine-parameter-coefficient.wf	Ensures	old Refused("FN-9")	new formed	after <= base + 2_u64 * limit
+fn9-neg-affine-two-parameter-terms.wf	Ensures	old Refused("FN-9")	new formed	after <= base + limit + spare
+fn9-neg-readonly-field-below-subscript-relation	Ensures	old Refused("FN-9")	new formed	result <= entries^[i].width
+fn9-neg-scaled-result-field-relation.wf	Ensures	old Refused("FN-9")	new formed	result.stride == 4_u64 * result.width
+inv1-neg-an-affine-factor-is-not-a-measure-former.wf	HeaderInvariant	old Refused("INV-1")	new formed	invariant bounded: seen <= imin(limit, limit)
+inv1-neg-box-content-field-factor.wf	LocalInvariant	old Refused("INV-1")	new formed	invariant bounded: 0_u32 <= made.inner.count;
+inv1-neg-head-field-factor.wf	LocalInvariant	old Refused("INV-1")	new formed	invariant bounded: limits[1_u64].head <= 255_u8;
+inv1-neg-len-field-factor.wf	HeaderInvariant	old Refused("INV-1")	new formed	invariant bounded: 0_u64 <= limits.len
+mod5-neg-private-field-in-contract	Requires	old Refused("MOD-5")	new formed	pair.right > 0_u8
+mod6-neg-private-field-in-public-contract	Requires	old Refused("MOD-6")	new formed	counter^.limit > counter^.count
+range1-neg-payload-binder-written-clause.wf	HeaderInvariant range clause	old Refused("RANGE-1")	new formed	forall below(k in 0_u64..1_u64): jump_to^ < n
+range1-neg-postcondition-consumed-parameter.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall same(k in 0_u64..result.inner.len): result.inner[k] == cells.inner[k]
+range1-neg-three-binders.wf	Requires range clause	old Refused("RANGE-1")	new formed	forall all(a in 0_u64..cells^.len, b in 0_u64..cells^.len, c in 0_u64..cells^.len): cells^[a] + cells^[b] >= cells^[c]
+range1-neg-unchanged-entry-rooted.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): entry(cell)^[k] unchanged
+range1-neg-unchanged-guard.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len) when cell^[k] unchanged: cell^[k] == 0_u64
+range1-neg-unchanged-measure.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): cell^.len unchanged
+range1-neg-unchanged-readonly-parameter.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged
+range1-neg-unchanged-whole-window.wf	Ensures range clause	old Refused("RANGE-1")	new formed	forall preserved(k in 0_u64..cell^.len): cell^ unchanged
+range1-neg-vacuous-guard-variant.wf	Requires range clause	old Refused("RANGE-1")	new formed	forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is Jump: code^.inner[j].Branch.t < code^.inner.len
+range1-neg-vacuous-not-guard-variant.wf	Requires range clause	old Refused("RANGE-1")	new formed	forall targets(j in 0_u64..code^.inner.len) when code^.inner[j] is not Jump: code^.inner[j].Jump.t < code^.inner.len
+range1-neg-vacuous-two-variants.wf	Requires range clause	old Refused("RANGE-1")	new formed	forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner[j].Branch.t
+range2-neg-bool-guard-undefined-payload.wf	Requires range clause	old Refused("RANGE-1")	new formed	forall observed(k in 0_u64..nodes^.len) when nodes^[k].Open.live is True: nodes^[k].Closed.slot == 0_u64
+type11-neg-no-binder-datum.wf	TypeInvariant	old Refused("TYPE-11")	new formed	invariant trivial(pair): 1_u64 <= 2_u64;
+type11-neg-not-a-comparison.wf	TypeInvariant	old Refused("TYPE-11")	new formed	invariant sums(pair): pair.first +defined pair.second;
+type11-neg-two-datums-on-a-side.wf	TypeInvariant	old Refused("TYPE-11")	new formed	invariant bounded(pair): pair.first + pair.second <= 10_u64;
+```
+
+### Both refused: 27
+
+The new formation's reason is `NonAffine` (a product of two non-constant
+factors, or a value no affine expression denotes), `Unbound` (a name, an entry
+version or a result the environment does not bind) or `NoSiteAdmits` (a form
+no site writes today, the same in every environment).
+
+```
+call4-neg-type-parameter-step.wf	Ensures	old Refused("FN-9")	new NoSiteAdmits	result.item.count == 0_u64
+fn8-neg-requires-non-bool-check.wf	Requires	old Refused("OP-5")	new NonAffine	x
+fn9-neg-range-routed-whole-result.wf	Ensures range clause	old Refused("FN-9")	new Unbound	forall up(k in 0_u64..result.inner.len): cells.inner[k] == k
+op5-neg-unused-formal-formation-3.wf	Requires	old Refused("OP-5")	new NonAffine	value
+range1-neg-call-in-term.wf	Requires range clause	old Refused("RANGE-1")	new NonAffine	forall small(k in 0_u64..cells^.len): cells^[k] < twice(value: k)
+range1-neg-define-nonlinear-postcondition-index.wf	Ensures range clause	old Refused("RANGE-1")	new NonAffine	forall small(k in 0_u64..1_u64): source^[next] <= 7_u64
+range1-neg-define-nonlinear-requirement-index.wf	Requires range clause	old Refused("RANGE-1")	new NonAffine	forall small(k in 0_u64..1_u64): source^[next] <= 7_u64
+range1-neg-equality-bool-disequality.wf	Requires range clause	old Refused("RANGE-1")	new NoSiteAdmits	forall observed(k in 0_u64..rows^.len): rows^[k].first != rows^[k].second
+range1-neg-equality-float-struct.wf	Requires range clause	old Refused("RANGE-1")	new NoSiteAdmits	forall same(k in 0_u64..xs^.len): xs^[k] == v
+range1-neg-index-below-element.wf	Requires range clause	old Refused("RANGE-1")	new NoSiteAdmits	forall observed(k in 0_u64..rows^.len): rows^[k][0_u64] == 0_u64
+range1-neg-noninteger-field.wf	Requires range clause	old Refused("RANGE-1")	new NoSiteAdmits	forall observed(k in 0_u64..rows^.len): rows^[k].flag == rows^[k].flag
+range1-neg-unchanged-loop-invariant.wf	HeaderInvariant range clause	old Refused("RANGE-1")	new Unbound	forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged
+range1-neg-unchanged-requirement.wf	Requires range clause	old Refused("RANGE-1")	new Unbound	forall preserved(k in 0_u64..cell^.len): cell^[k] unchanged
+range1-neg-unchanged-result-rooted.wf	Ensures range clause	old Refused("RANGE-1")	new Unbound	forall preserved(k in 0_u64..1_u64): result[k] unchanged
+range1-neg-unchanged-type-invariant.wf	TypeInvariant range clause	old Refused("RANGE-1")	new Unbound	invariant(h): forall preserved(k in 0_u64..h^.cells.len): h^.cells[k] unchanged;
+range1-neg-variant-integer-operand.wf	Requires range clause	old Refused("RANGE-1")	new NoSiteAdmits	forall ends(j in 0_u64..values^.len): values^[j] is Stop
+range1-neg-variant-undeclared.wf	Requires range clause	old Refused("RANGE-1")	new Unbound	forall ends(j in 0_u64..steps^.len): steps^[j] is Halt
+type11-neg-clause-judged-as-requirement.wf	TypeInvariant	old Refused("FN-8")	new NoSiteAdmits	invariant i(p): p.flag == True();
+type5-neg-absent-array-measure-in-factor.wf	LocalInvariant	old Refused("TYPE-5")	new NoSiteAdmits	invariant same: values.cap == values.cap;
+type5-neg-absent-runtime-array-measure-in-factor.wf	LocalInvariant	old Refused("TYPE-5")	new NoSiteAdmits	invariant same: values^.inner.head == values^.inner.head;
+type7-neg-atomic-entries-implicit-header-measure.wf	HeaderInvariant	old Refused("TYPE-7")	new NoSiteAdmits	invariant nonnegative: 0_u64 <= es.len
+type7-neg-range-referent-contract-indexed-field.wf	Requires	old Refused("TYPE-7")	new NoSiteAdmits	r^.field[0_u64] == 0_u64
+type7-neg-range-referent-contract.wf	Requires	old Refused("TYPE-7")	new NoSiteAdmits	r^ == 0_u32
+type7-neg-range-referent-invariant.wf	LocalInvariant	old Refused("TYPE-7")	new NoSiteAdmits	invariant same: r^ == 0_u64;
+type7-neg-range-referent-range-borrow.wf	Requires range clause	old Refused("TYPE-7")	new NonAffine	forall same(k in 0_u64..r^.len): &r^ == 0_u64
+type7-neg-range-referent-range-clause.wf	Requires range clause	old Refused("TYPE-7")	new NoSiteAdmits	forall same(k in 0_u64..r^.len): r^ == 0_u64
+type7-neg-range-referent-range-move.wf	Requires range clause	old Refused("TYPE-7")	new NoSiteAdmits	forall same(k in 0_u64..r^.len): move r^ == 0_u64
+```
+
+### New formation stopped at a compiler limit where the active checker refused: 0
+
+### Active checker formed, new formation stopped at a compiler limit: 3
+
+These are the three stops the test expects by case, spelling and limit; one
+more or one fewer fails it.
+
+```
+ent4-pos-offset-mathematical-minimum.wf	Requires	old Formed	new unsupported BeyondI128	x != offset_limit_low * offset_limit_high + offset_limit_low * offset_limit_high + offset_limit_low + offset_limit_low
+range3-neg-aggregate-atom-ceiling.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..targets^.len): targets^[k] == value
+range3-pos-vacuous-aggregate-expansion.wf	Requires range clause	old Formed	new unsupported EqualityParts	forall same(k in 0_u64..0_u64): targets^[k] == value
+```
+
+The first folds to `x + 2^127 != 0`, whose constant lies outside `i128`; how a
+value beyond `i128` is judged waits for #463. The other two compare values of
+`Array<u32, 1000000000>` and of `Array<u8, 4097>`, which expand into more than
+4,096 parts; the second is accepted today because its range is empty.
+
+## What the comparison does not reach
+
+- The active checker stops at a case's first rejection, so a relation after
+  it is never formed and never compared. `fn8-neg-requires-partial-op` is in
+  no list for this reason: its `define halved = x / 2_u64` is refused before
+  any requirement is formed.
+- Only relations the active checker reaches at its sites are compared. A form
+  no conformance case writes is covered only by the site tests.
+- The comparison is of formation. Whether a formed relation is proved, and
+  the verdicts of the change ledger, wait for the first new checker item that
+  gives a verdict (the owner's answer to `c5-side-by-side`).
+
+## Checks seen failing
+
+| Commit | Change | Run | Outcome |
+| --- | --- | --- | --- |
+| `1f73455ac` | struct field reads refused | [47650804003](https://github.com/Ming-Research/Whitefoot/actions/runs/47650804003) | the corpus test failed with relations the active checker forms listed as lost |
+| `9f497e7a2` | the type invariant environment refuses element reads, a shape list of one site | [47654253976](https://github.com/Ming-Research/Whitefoot/actions/runs/47654253976) | failed with 498 relations formed otherwise under another site's environment |
+| `57543abf9` | the expected stops swap the `ent4` case for one that does not stop | [47657185343](https://github.com/Ming-Research/Whitefoot/actions/runs/47657185343) | failed listing the `ent4` stop as unexpected and the swapped entry as no longer stopping |
+| `4b711f185` | the branch before operation results and limit kinds | [47654257022](https://github.com/Ming-Research/Whitefoot/actions/runs/47654257022) | failed with 14 relations lost: 11 operation goals, one beyond `i128`, two aggregate expansions |
+
+None of these commits but `4b711f185` is on the branch.
+
+## Notes for chapter 10 (S7) and the derivation (C3)
+
+Each note is an observation of what the formation does; whether the language
+keeps it is the chapter's decision.
+
+1. REL-1 says "Rejection: none". The formation refuses with a reason and no
+   rule id: `NonAffine`, `Unbound`, `NoSiteAdmits`. Chapter 10 owes the
+   sentence that rejects each.
+2. Every comparison is built by one constructor that merges terms, divides by
+   the coefficients' greatest common divisor (rounding a bound toward the
+   stronger integer bound) and orients `==` and `!=`, so `a == b` and
+   `b == a` are one atom. Decision `requires-proved-at-call` records that
+   matching goals by an algebraic normal form was refused.
+3. `d^.len == entry(d)^.len + entry(s)^.len` forms under the `ensures`
+   environment (site test
+   `shapes_one_site_refuses_form_where_their_names_bind`); FN-9 refuses it
+   today, and decision `window-transfer-length-facts` refused two entry
+   measures on one side.
+4. Struct field reads form in header and local invariants
+   (`inv1-neg-box-content-field-factor`, `inv1-neg-head-field-factor`);
+   decision `result-field-postconditions` refused struct field atoms in loop
+   invariants.
+5. Element reads with affine offsets form in every plain relation, an offset
+   that is itself an element read included
+   (`fn8-neg-element-offset-in-clause-place`), and so do writable fields
+   below a subscript (`fn8-neg-writable-field-below-subscript-requirement`).
+   Decision `readonly-subscripted-terms` refused both every subscripted
+   integer place and any offset.
+6. In a plain relation a disequality of two non-integer values forms as the
+   complement of the whole value equality, one relation however many parts
+   the equality has (OP-16 makes `!=` the exact Boolean complement of `==`).
+   A requirement forms it today, an enum's, a Bool's and a struct's alike
+   (site test `a_non_integer_disequality_the_active_checker_forms_is_formed`),
+   so every site forms it. In a range clause's guard or conclusion it is
+   `NoSiteAdmits`, as RANGE-1 refuses it today
+   (`range1-neg-equality-bool-disequality`): each conclusion holds where its
+   own reads are defined, so the payload reads under a negated equality
+   would narrow where it is claimed, and over `Option<u32>` it would not hold
+   where one side is `None` and the other `Some` (site test
+   `a_range_disequality_of_payload_values_is_not_formed`). Chapter 10 owes a
+   reading of a negated value equality under per-part definedness before a
+   range relation can state it.
+7. A plain relation forms `==` of two non-integer values as the conjunction of
+   their parts, each payload part required only where both sides hold its
+   variant. No conformance relation depends on it. A Bool formed as a
+   relation, such as a `define` of a comparison, has no tag to read, so its
+   equality with a Bool value holds where both hold or neither does: `define
+   lt = x < y; requires lt == flag;` forms so, and the active checker forms it
+   too (site test `a_bool_equality_with_a_relation_is_their_equivalence`).
+8. A pure, total operation applied in a relation is a term of its own, keyed
+   by the row's spelling, the types its selection fixed and its operands, so
+   `inot(0_u8)` and `inot(0_u64)` are two terms and a Bool result holds where
+   its tag is `True`'s. REL-1 speaks of affine integer expressions without
+   saying what their terms are; it needs to say that they range over reads
+   and such applications. `seen <= imin(limit, limit)`
+   (`inv1-neg-an-affine-factor-is-not-a-measure-former`) forms this way. C2
+   maps both kinds of term to values.
+9. Partial and impure rows, such as `/`, `%`, the exact `iabs`, `ineg` and
+   shifts, and a narrowing bare `cvt`, are `NoSiteAdmits`. The judgment is
+   the active checker's own FN-8 admission, `Checker::clause_admits_row`.
+   A range binder takes its endpoints' integer type, so a pure, total row
+   over it selects its row there: `d^[k] == iand(k, 1_u64)` forms over the
+   `iand` term at `u64` (site test `a_range_binder_has_its_endpoints_type`),
+   where RANGE-1 refuses any call in a range term today. No conformance case
+   writes one; `range1-neg-call-in-term` calls a function, which is no
+   relation term.
+10. A final coefficient or constant beyond `i128` stops as a compiler limit
+    and waits for #463.
+11. A value equality of more than 4,096 parts could stay one unexpanded
+    conclusion that C3 expands per instance under RANGE-3's ceiling; REL-1
+    would then need a value-equality form. A third bound variable per array
+    is not an option under decision `range-fact-two-binders`.
+12. Further rules the active checker applies at formation leave the new
+    formation's result unchanged, as the first list shows: three bound
+    variables (decision `range-fact-two-binders`), `unchanged` in a guard, on
+    a measure, on a whole window, on a read-only or entry-rooted place, the
+    vacuous variant conclusions of decisions `conclusions-own-definedness`
+    and `impossible-conclusion-error`, a consumed parameter's storage
+    (decision `own-parameters-at-entry-value`), private fields (MOD-5,
+    MOD-6) and REF-2's reference support. Each is a judgment over a formed
+    relation; chapter 10 or the later judgments state where it lives.
