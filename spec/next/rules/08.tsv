@@ -6,7 +6,7 @@ OP-8	all	merge	OP-17	S5	edge semantics become rows of the operation table
 ENT-3.S7	all	merge	OP-17	S5	the operation facts become the result facts of the operation table's rows
 OP-3	all	keep	OP-3	S5	
 OP-4	all	keep	OP-4	S5	its list of subscriptable bases becomes a column of the type property table
-OP-5	all	keep	OP-5	S5	one of the three redundancy rules that chapter 11 judges by the one derivation
+OP-5	all	keep	OP-5	S5	one of the three redundancy rules that chapter 11 judges by the one derivation; its decided-condition rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the test and its dead branch, keeping the selected branch
 OP-7	all	keep	OP-7	S5	the parts that restate other rules are dropped (#352 section 6)
 OP-10	all	keep	OP-10	S5	
 OP-11	all	keep	OP-11	S5	
@@ -14,4 +14,8 @@ OP-12	all	keep	OP-12	S5
 OP-13	all	keep	OP-13	S5	
 OP-14	all	keep	OP-14	S5	
 OP-15	all	keep	OP-15	S5	
--	-	new	OP-17	S5	the operation table
+-	-	new	OP-17	S5	the operation table; TYPE-6's role table selects its callee lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
+DIAG-1	278-282	merge	OP-17	S5	argument and operand locations: a missing, wrong-kind, wrong-count or wrong-domain argument or a missing operand at the construct (the call or the infix), an extra or wrongly typed operand at a named part (the first offending operand atom); FN-2's for a user-generic call, the operation table's otherwise; stage semantic
+DIAG-1	284-284	merge	OP-17	S5	a result mismatch is located by the consuming construct
+DIAG-1	314-314	merge	OP-12	S5	an atomic update whose callee row writes, moves out of or frees a prefix of its target: stage semantic, at the construct (the call)
+STOR-6	15-15	merge	OP-13	S5	the lowered allocation size check: the complete size by checked arithmetic, compared with the runtime-allocation maximum before any allocator call

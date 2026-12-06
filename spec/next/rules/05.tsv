@@ -5,11 +5,12 @@ PROG-3	all	keep	PROG-3	S2
 MOD-1	all	keep	MOD-1	S2	
 MOD-2	all	keep	MOD-2	S2	
 MOD-3	all	keep	MOD-3	S2	
-MOD-4	all	keep	MOD-4	S2	
-MOD-5	all	keep	MOD-5	S2	
-MOD-6	all	keep	MOD-6	S2	
-MOD-7	all	keep	MOD-7	S2	
+MOD-4	all	keep	MOD-4	S2	alias placement: stage module forms, first in source order; a refused alias target: stage inventory, at the least event key
+MOD-5	all	keep	MOD-5	S2	a refused alias target: stage inventory; qualified references: stage resolution; a qualified path that continues no call is GRAM-1's attribution row 2, derivation stages, at the bytes, payload expected terminals
+MOD-6	all	keep	MOD-6	S2	public and readonly placement: stage module forms, first in source order; the closure of public signatures: stage signature closure, sited at the offending use
+MOD-7	all	keep	MOD-7	S2	function item forms: stage module forms, first in source order; correspondence with the interface declaration: stage interface correspondence, sited at the definition; EFF-2's unexhibited-entry deletion also deletes the entry in the corresponding declaration
 MOD-8	all	keep	MOD-8	S2	
-MOD-9	all	keep	MOD-9	S2	
+MOD-9	all	keep	MOD-9	S2	the heap declaration of a module program: stage module forms, first in source order
 MOD-10	all	keep	MOD-10	S2	
 MOD-11	all	keep	MOD-11	S2	
+DIAG-1	135-135	merge	MOD-1	S2	graph formation's order: each record's own stages, the walk of bindings in written order, each graph's rows and entries in package order, then module records in MOD-2's order; stage graph formation, the first rejection in this order

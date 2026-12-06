@@ -1,15 +1,20 @@
 old	part	disposition	new	item	note
 GRAM-1	all	keep	GRAM-1	S2	
-GRAM-2	all	keep	GRAM-2	S2	
+GRAM-2	all	keep	GRAM-2	S2	stage declaration placement for the heap-declaration position of a source bundle, first in source order; as owner of the start production it takes GRAM-1's attribution row 5 (a leftover token), at the bytes, payload expected terminals
 GRAM-3	all	keep	GRAM-3	S2	
 GRAM-4	all	keep	GRAM-4	S2	
 GRAM-5	all	keep	GRAM-5	S2	
 GRAM-6	all	keep	GRAM-6	S2	
 GRAM-7	all	keep	GRAM-7	S2	
 GRAM-8	all	keep	GRAM-8	S2	
-GRAM-9	all	keep	GRAM-9	S2	
-GRAM-10	all	keep	GRAM-10	S2	
+GRAM-9	all	keep	GRAM-9	S2	GRAM-1's attribution row 2 selects its atom-only rejections: derivation stages, at the bytes (the forbidden start's first two tokens), payload expected terminals
+GRAM-10	all	keep	GRAM-10	S2	TYPE-6's inventory rank 2 selects its binder-freshness rejection: stage inventory, at the declaration, payload spelling, origins (the paired field, the earlier binder, the competing arm-entry names)
 GRAM-11	all	keep	GRAM-11	S2	
-GRAM-12	all	keep	GRAM-12	S2	
+GRAM-12	all	keep	GRAM-12	S2	TYPE-6's role table selects its arm-label lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
 GIVE-1	all	keep	GIVE-1	S2	the carrier part retires; the move it describes is a change of the state table
 -	-	new	GRAM-13	S2	the construct table
+DIAG-1	18-25	merge	GRAM-2	S2	the diagnostic segments: declaration starts, graph-record starts and the segments they bound
+DIAG-1	36-36	merge	GRAM-1	S2	within one grammar decision, productions rank by first definition and alternatives left to right
+DIAG-1	52-53	merge	GRAM-1	S2	terminal membership and the rule a failed token cites; the lexical, terminal and derivation stages reject at the bytes
+DIAG-1	54-120	merge	GRAM-1	S2	the grammar diagnostic machine with its five attribution rows, whole, each row naming the rule it cites; stages segment derivation and complete derivation; Rejection: [GRAM-1] at the bytes (the failure boundary), payload expected terminals; each rule a row cites rejects at the bytes with payload expected terminals
+DIAG-1	283-283	merge	GRAM-11	S2	a table operation written with named fields: stage semantic, at the construct (the call)

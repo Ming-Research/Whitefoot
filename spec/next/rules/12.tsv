@@ -7,3 +7,4 @@ SHARE-1	all	keep	SHARE-1	S9
 SHARE-2	all	keep	SHARE-2	S9	an atomic statement touches one shared object, and a map may be a field of a shared state (#111); S9 rewrites it
 SHARE-3	all	keep	SHARE-3	S9	
 RANGE-5	all	renumber	PAR-3	S9	the `apart` certificate
+DIAG-1	315-315	merge	PAR-1	S9	a failed permission selects sequential lowering or an explicit unsupported target lowering, never a source rejection

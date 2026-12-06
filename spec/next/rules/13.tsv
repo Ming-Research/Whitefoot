@@ -1,5 +1,23 @@
 old	part	disposition	new	item	note
-DIAG-1	all	keep	DIAG-1	S10	its per-rule lines return to the rules' own Rejection lines
-DIAG-2	all	keep	DIAG-2	S10	the checked program's bodies are the analysis phase of the one IR with its proof record
-STOR-6	all	keep	STOR-6	S10	
--	-	new	DIAG-3	S10	the toolchain command that deletes redundant tests, certificates and effect row entries
+DIAG-1	1-17	keep	DIAG-1	S10	the location encodings, now with the designators a Rejection line names, and the payload fields every rule shares
+DIAG-1	26-35	merge	DIAG-4	S10	the stage order of the segments, the complete derivation and the canonical rendering, and segment rejections reported together
+DIAG-1	37-37	merge	DIAG-4	S10	precedence at one node by first definition, now the new document's order: some rejections at one node cite another rule than today, which T8 records in the ledger and C12 compares
+DIAG-1	130-130	keep	DIAG-1	S10	the non-language failures
+DIAG-1	134-134	merge	DIAG-4	S10	the stages from contract presence to interface correspondence by name; which rule each judges, and its site, is handed to the notes of GRAM-2 (04.tsv) and MOD-4, MOD-5, MOD-6, MOD-7 and MOD-9 (05.tsv)
+DIAG-1	137-138	merge	DIAG-4	S10	no poison declaration or partial resolution; an earlier stage outranks a later one whatever the source positions
+DIAG-1	150-153	merge	DIAG-4	S10	the event key and how it compares
+DIAG-1	156-156	merge	DIAG-4	S10	what never takes part in selection
+DIAG-1	250-252	merge	DIAG-4	S10	the semantic stage after resolution and before the target stage; no guessed rejection of a parent
+DIAG-1	253-258	keep	DIAG-1	S10	a non-language failure establishes no source violation; the premise-node designator replaces the default location; only the early stages reject at the bytes
+DIAG-1	259-268	merge	DIAG-4	S10	precedence at one node (see the row for line 37), the stable order at distinct nodes, failure-atomic publication
+DIAG-1	316-316	keep	DIAG-1	S10	an unavailable judgment or inconsistent derivation is a non-language failure
+DIAG-1	317-322	merge	DIAG-5	S10	the properties of a repair, unchanged
+DIAG-1	323-324	keep	DIAG-1	S10	the determinism of every rejection
+DIAG-2	1-21	keep	DIAG-2	S10	the checked program is the analysis phase of the one IR with its proof record; the terminal-root identity; no runtime check; what may reach the backend
+DIAG-2	25-30	keep	DIAG-2	S10	one walk, no second route, no masked re-run
+DIAG-2	59-64	keep	DIAG-2	S10	the checked program is private; no runtime proof-failure report
+STOR-6	1-13	keep	STOR-6	S10	the target-stage layout calculation and its stop, with no type named
+STOR-6	19-28	keep	STOR-6	S10	allocator byte counts, the address-computation obligation and its discharge, frames
+-	-	new	DIAG-3	S10	the toolchain request that deletes every form whose rejection has disposition redundant (DIAG-1): OP-5's decided tests, PRF-1's redundant certificates, EFF-1's covered and EFF-2's unexhibited effect row entries, whose rows say what each rule owes it
+-	-	new	DIAG-4	S10	the order across rules: named stages, each rule stating its own stage, selection within a stage, precedence at one node, atomic publication
+-	-	new	DIAG-5	S10	the properties every repair has

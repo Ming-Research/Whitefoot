@@ -7,4 +7,9 @@ RANGE-1	all	merge	REL-1	S7	a range clause is the bounded forall of the one relat
 MSR-5	all	merge	REL-1	S7	
 CALL-4	all	merge	REL-1	S7	the contract vocabulary becomes the one relation language
 MSR-3	all	keep	MSR-3	S7	what `entry(...)` means stays; the placement table and the three datum kinds follow from the state
--	-	new	REL-1	S7	the relation definition
+-	-	new	REL-1	S7	the relation definition; TYPE-6's tables select the invariant-name collision and lookup rejections (old INV-1): stages inventory and resolution, at the declaration or the use, payload spelling, origins and TYPE-6's classes
+DIAG-1	131-133	merge	REL-1	S7	contract presence: an empty or define-only contract block; stage contract presence; Rejection line content: at the construct (the contract block), payload condition
+DIAG-1	136-136	merge	REL-1	S7	a routed postcondition's route admission is judged in the resolution stage, before the clause's own lookups
+DIAG-1	285-306	merge	REL-1	S7	FN-8's call requirement: stage semantic; Rejection line content: at the construct (the call), payload instance, origins (the requirement), goal, disposition, an argument value spelled argument #N pre-transfer value. FN-9's result admission and postcondition: stage semantic, admission in resolution; Rejection line content: at the failed condition's site (the clause, its route, the field binding, the candidate name, or the return or let whose exit is selected), payload condition, instance, origins (the postcondition occurrence and route), goal, disposition, residual, with the conditions in the order of these lines
+DIAG-1	307-307	merge	REL-1	S7	invariant and certificate rejections are judged in the semantic stage
+DIAG-1	309-310	merge	REL-1	S7	an invariant's name, then its affine formation, base batch, backedge batches and exhaustion export, in that order; stage semantic; Rejection line content: at the failed condition's site, payload condition, goal, disposition

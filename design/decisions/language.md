@@ -54,3 +54,15 @@ The redesigned specification is drafted in `spec/next/` beside the active one, w
 - rejected: an agent proposed drafting it on a long-lived integration branch; the owner rejected it, because main is tagged first and downstreams pin a release, so main can change in place.
 - rejected: an agent proposed drafting it in a separate repository; the owner rejected it, because main is tagged first and downstreams pin a release, so main can change in place.
 - rejected: an agent proposed revising the active specification on main in stages, each merging its specification, compiler, conformance and coverage changes together; the owner rejected it, because a new specification written whole is not bound by the old structure and comes out cleanest.
+
+### decision each-rejecting-rule-states-its-stage
+In the redesigned specification each rule that rejects states the stage that judges it, and the rejection chapter only names the stages and orders them.
+- rejected: an agent proposed a table in the rejection chapter that maps each stage to the rules it judges; the owner rejected it, because the chapter would cite rules other chapters have not written and may renumber, and each renumbering or split would have to revisit the table or let it drift.
+
+### decision one-node-rejections-cite-the-first-defined-rule
+In the redesigned specification rejections at one node cite the established rule that the new document defines first, so its chapter order decides the citation.
+- rejected: an agent proposed a separate precedence list that keeps the active specification's citations; the owner rejected it, because a second order beside the chapter order must follow every added or moved rule and drifts, and it states one fact twice.
+
+### decision a-rule-lists-its-rejection-conditions
+In the redesigned specification a rule with several rejection conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
+- rejected: an agent proposed splitting each such rule into one rule per condition; the owner rejected it, because it multiplies rule ids and scatters one ordered table of conditions over several rules, so that no rule states their order.
