@@ -504,7 +504,8 @@ fn sites(values: &Array<u64, 4>, limit: u64) -> result: u64 reads(values) {
       let v = values^[i];
       let next = i + 1_u64;
       if v < 10_u64 {
-        set total = need(x: v) +wrap next;
+        let got = need(x: v);
+        set total = got +wrap next;
       }
     }
   }
