@@ -141,34 +141,35 @@ A type a row names takes that row, and a type no row names takes the row of its 
 In a form, `T` and `V` stand for its type arguments and `N` for its const argument; a form written with `N` has constant capacity, and the same form written without it has the capacity its construction gives it [OP-13].
 Each other cell is one value of its column or several joined by `; `, and the table of values gives each column's values and the one meaning of each; in a value, `N` stands for a decimal number.
 A cell of a generic form is read at the form's arguments, so each instance takes the cells its own arguments give it.
-A window is a type whose Measures cell has a `cap` value, a type's element type is the part its Parts cell names as elements, and a cell is a type whose Parts cell is `content owned`.
+A type's element type is the type its Parts cell names as elements, and a cell is a type whose Parts cell is `content owned`.
 
 | Column | Value | Meaning |
 | --- | --- | --- |
-| Parts | `none` | The type has no parts. |
-| Parts | `fields owned` | The type of each of its fields, each an owned part. |
-| Parts | `payload fields owned` | The type of each payload field of each of its variants, each an owned part. |
-| Parts | `elements owned` | Its element type `T`, an owned part: each element a value holds is a value of it. |
-| Parts | `content owned` | Its content type `T`, an owned part: the value of its field `inner`, held in its cell's storage. |
-| Parts | `entry values owned` | Its entry value type `V`, an owned part: the value of each entry that holds one. |
-| Parts | `state reached` | Its state type `T`, a part reached through the handle: the state of the shared object the handle names [EXEC-2], which the atomic statements on that object write [SHARE-2]. |
-| Parts | `value reached` | Its value type `T`, a part reached through the handle: the value of the frozen object the handle names, read as the readonly field `inner`, which nothing writes [SHARE-1]. |
-| Parts | `entry values reached` | Its entry value type `V`, a part reached through the target that names the entries, whose atomic statement writes them [SHARE-2]. |
-| Parts | `elements reached` | Its element type `T`, a part reached through the reference: the elements of the storage the run names [REF-4]. |
-| Parts | `verdict reached` | The verdict of the one-word cell the handle names, reached through the handle and written by its claims [SHARE-3]; it is no type. |
-| Parts | `host object reached` | An object of the host that the handle names, reached through the handle and read and written by the host functions given it [HOST-2]; it is no type. |
-| Parts | `by argument` | The parts of its argument, in each instance [FN-2]. |
+| Parts | `none` | No step is below a place of the type, so the type is its one owned part [OWN-15]. |
+| Parts | `fields owned` | Each field step selects that field's type, an owned part [OWN-15]. |
+| Parts | `payload fields owned` | Each payload step selects the type of that payload field of its variant, an owned part [OWN-15]. |
+| Parts | `elements owned` | Each index step selects its element type `T`, an owned part [OWN-15]. |
+| Parts | `content owned` | The field step `inner` selects its content type `T`, an owned part [OWN-15], held in its cell's storage. |
+| Parts | `entries owned` | Each index step selects the entry under one key, of type `Option<V>`, an owned part [OWN-15]. |
+| Parts | `state reached` | The handle names a shared object, whose state of type `T` is a root of its own [EXEC-2] and no owned part; the atomic statements on that object write it [SHARE-2]. |
+| Parts | `value reached` | The handle names a frozen object, whose value of type `T`, read as the readonly field `inner`, is a root of its own and no owned part; nothing writes it [SHARE-1]. |
+| Parts | `entries reached` | Each index step selects an entry, of type `Option<V>`, of the map in the state its target names, a root of its own, so no owned part; the target's atomic statement writes it [SHARE-2]. |
+| Parts | `elements reached` | Each index step selects an element of type `T` of the storage the reference names [REF-1], which is no owned part of the reference. |
+| Parts | `verdict reached` | The handle names a one-word cell, whose verdict is a root of its own, no type and no owned part; its claims write it [SHARE-3]. |
+| Parts | `host object reached` | The handle names an object of the host, which is no type and no owned part, and which the host functions given the handle read and write [HOST-2]. |
+| Parts | `by argument` | Its argument's, in each instance [FN-2]. |
 | Copy | `yes` | The type has copy. |
-| Copy | `by parts` | Its parts and its declaration decide it [OWN-1]. |
-| Copy | `by bound` | Its bound decides it [OWN-1]. |
+| Copy | `by parts` | The type has copy exactly when its declaration carries neither `nocopy` nor `nodrop` [TYPE-2] and each of its proper owned parts [OWN-15] has copy. |
+| Copy | `by bound` | Its bound decides it [FN-2]. |
 | Copy | `-` | The column does not apply: the form is the referent of a reference kind, which is no type [TYPE-8]. |
 | Drop | `yes` | The type has drop. |
-| Drop | `by parts` | Its parts and its declaration decide it [OWN-1]. |
-| Drop | `by bound` | Its bound decides it [OWN-1]. |
+| Drop | `by parts` | The type has drop exactly when its declaration does not carry `nodrop` [TYPE-2] and each of its proper owned parts [OWN-15] has drop, the element type of a form of constant capacity zero among them. |
+| Drop | `as state` | The type has drop exactly when its state type has drop, so that a handle to a state that lacks drop ends only by a close [SHARE-1]; no owned part decides it. |
+| Drop | `by bound` | Its bound decides it [FN-2]. |
 | Drop | `-` | The column does not apply, as for Copy. |
 | `==` | `yes` | The type is an equality type [OP-16]. |
 | `==` | `no` | The type is not an equality type. |
-| `==` | `by parts` | Its declaration and its owned parts decide whether it is an equality type [OP-16]. |
+| `==` | `by parts` | Its declaration and its proper owned parts decide whether it is an equality type [OP-16]. |
 | `==` | `by bound` | Its bound decides whether it is an equality type [OP-16]. |
 | `==` | `-` | The column does not apply, as for Copy. |
 | Placement | `any` | A value of the type takes every place [TYPE-9]. |
@@ -185,11 +186,11 @@ A window is a type whose Measures cell has a `cap` value, a type's element type 
 | Storage | `by argument` | Its argument's, in each instance. |
 | Storage | `-` | The column does not apply, as for Copy. |
 | Subscript (slot map injective; contiguous) | `none` | No subscript selects a place of the type [OP-4]. |
-| Subscript (slot map injective; contiguous) | `offset` | A subscript takes a `u64` offset, owes that it is below the base's `len` [OP-4], and selects the element at that logical offset [WIN-1], a place of its element type. |
+| Subscript (slot map injective; contiguous) | `offset` | A subscript takes a `u64` offset i, owes that i is below the base's `len` [OP-4], and selects the element at logical offset i, a place of its element type: the element in slot (`head` + i) mod `cap` of a window [WIN-1], `head` being zero where the row gives no `head` measure; in slot i where the row gives no `cap`; and, in the run a reference names, the element i places after the run's start. |
 | Subscript (slot map injective; contiguous) | `entry offset` | A subscript takes a `u64` offset, owes that it is below the base's `len`, and selects the entry under the key at that offset of the key set its target names [SHARE-2], a place of type `Option<V>`. |
 | Subscript (slot map injective; contiguous) | `key` | The type holds an entry under every key: a subscript takes as its offset a byte-run reference `&[u8]` or a key-set place [SHARE-2], owes nothing, and selects the entry under that key, a place of type `Option<V>`. |
 | Subscript (slot map injective; contiguous) | `segment offset` | A subscript takes a `u64` offset, owes that it is below the base's `len`, and selects one segment, a run of its elements [REF-4]. |
-| Subscript (slot map injective; contiguous) | `page` | The selector `pages` and a `u64` offset, which owes that it is below the page count, select one page, a run of its elements [REF-4]. |
+| Subscript (slot map injective; contiguous) | `page` | Its slots are kept in pages of B slots, B being the page length of [OP-13]: slot i is slot i mod B of page i div B. The selector `pages` and a `u64` offset, which owes that it is below the page count, select one page, a run of its elements [REF-4]. |
 | Subscript (slot map injective; contiguous) | `injective` | Distinct offsets below `len` select distinct slots: the slot map [WIN-1] is injective there, a definition proved from `len` being at most the capacity, which holds in every state [STATE-1], so disjoint ranges of offsets select disjoint storage and no occurrence owes it. |
 | Subscript (slot map injective; contiguous) | `contiguous` | Consecutive offsets select adjacent slots, so a range of offsets selects one contiguous extent of storage. |
 | Measures | `none` | The type has no measure. |
@@ -203,13 +204,13 @@ A window is a type whose Measures cell has a `cap` value, a type's element type 
 | Measures | `run len` | The length of the run, the number of its elements; exact, and declared by no field. |
 | Measures | `page count` | `pages.len`, the number of its pages that hold an element: `len` divided by the page length B of [OP-13], rounded up; declared by no field. |
 | Release does work | `no` | Its release does no work [EXEC-6]. |
-| Release does work | `parts` | Its release releases each owned part the value holds, by the walk of [PROV-6], and does work exactly when the release of an owned part's type does and the type can hold such a part: a form of constant capacity zero holds no element. |
-| Release does work | `parts, then cell` | Its release releases its content, then frees its cell unless the content is in static storage; it does work. |
-| Release does work | `parts, then pages` | Its release releases its elements, then frees each allocated page; it does work. |
-| Release does work | `parts, then storage` | Its release releases each entry value it holds, then gives back the storage the runtime holds for it; it does work. |
-| Release does work | `storage` | Its release gives back the storage the runtime holds for it; it does work. |
-| Release does work | `handle` | Its release ends the handle [EXEC-2]; it does work. |
-| Release does work | `by bound` | It does work unless its bound grants copy [FN-2]. |
+| Release does work | `parts` | Its release does work exactly when that of one of its proper owned parts' types does and a value of it can hold that part, a form of constant capacity zero holding no element; the walk of [STOR-3] releases its parts, and it has no action of its own. |
+| Release does work | `parts, then cell` | Its release does work: after the walk of [STOR-3] has released its content, its action frees its cell unless the content is in static storage. |
+| Release does work | `parts, then pages` | Its release does work: after the walk has released its elements, its action frees each allocated page. |
+| Release does work | `parts, then storage` | Its release does work: after the walk has released the value each entry holds, its action gives back the storage the runtime holds for it. |
+| Release does work | `storage` | Its release does work: its action gives back the storage the runtime holds for it. |
+| Release does work | `handle` | Its release does work: its action ends the handle [EXEC-2], and the walk never enters the object the handle names. |
+| Release does work | `by bound` | Its release does work unless its bound grants copy [FN-2]. |
 | Release does work | `-` | The column does not apply, as for Copy. |
 | Changes by itself | `yes` | A host function given the value observes a value that the host changes with no write by the program, so an atomic statement's guard reaches none [SHARE-2]. |
 | Changes by itself | `no` | Nothing but a write by the program changes what a value of the type names. |
@@ -224,9 +225,8 @@ A window is a type whose Measures cell has a `cap` value, a type's element type 
 | Layout ceiling | `by argument` | Its argument's, in each instance. |
 | Layout ceiling | `-` | The column does not apply, as for Copy. |
 | Reference origin | `none` | No range step forms a reference over a place of the type [REF-4]. |
-| Reference origin | `range` | A range step over a place of the type forms a range reference `&[T]` [REF-4]. |
-| Reference origin | `run` | A range step over a place of the type forms a run reference `&Run<T>` [REF-4]. |
-| Reference origin | `page range` | A page that its selector `pages` selects forms a range reference `&[T]` [REF-4]. |
+| Reference origin | `range` | A range step over a place of the type forms a contiguous range reference `&[T]` [REF-4]. |
+| Reference origin | `run` | A range step over a place of the type forms a run reference `&Run<T>`, which may cross page boundaries [REF-4]. |
 
 | Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Layout ceiling | Reference origin |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -247,14 +247,15 @@ A window is a type whose Measures cell has a `cap` value, a type's element type 
 | `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | (24, 8) | range |
 | `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | elements repeated, then two words | none |
 | `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | (32, 8) | none |
-| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | (16, 8) | range |
-| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | (32, 8) | run; page range |
+| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | (16, 8) | none |
+| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | (32, 8) | run |
 | `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | (8, 8) | none |
-| `Shared<T>`, `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
 | `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entry values owned | by parts | by parts | no | any but const item | runtime | key | none | parts, then storage | no | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | any but const item | runtime | key | none | parts, then storage | no | (8, 8) | none |
 | `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | (16, 8) | none |
-| `Entries<V>` | entry values reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | (24, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | (24, 8) | none |
 | `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | run |
@@ -262,14 +263,8 @@ A window is a type whose Measures cell has a `cap` value, a type's element type 
 
 Rejection: none.
 
-[TYPE-13] The parts of a type are what its Parts cell names [TYPE-12] at the type's arguments, each owned or reached as the cell's value says; a verdict and a host object are parts that are no type.
-Two sets are read from them, and each holds the type itself: a type with its owned parts is the least set that holds the type and, for each type in it, the type of each of its owned parts; a type with all its parts is the least set that holds the type and, for each type in it, the type of each of its parts, owned or reached.
-Each set holds a type once, so it is finite for a recursive type, and a walk of either visits a type and then the parts of each type it holds, depth first and in declaration order, reaching each type once.
-The parts a value owns are the values it holds of its type's owned parts: each of its fields, each payload field of the variant it holds, each element it holds, its content, and each entry value it holds.
-Rejection: none.
-
 [TYPE-9] A value takes only a place its type's Placement cell admits [TYPE-12], and a type argument takes, in each instance, every place its parameter takes in the instantiated declaration's signature and body [FN-2].
-The places are a binding, a value parameter, a result, a field, a payload field, an element, an entry value, the content of a cell, the state of a shared object, the value of a frozen object, an operand of an exchange [OP-11] and a const item [CONST-2], and a form's type parameter takes the place of the part its Parts cell makes of it [TYPE-13]: a field, a payload field, an element, an entry value, the content of a cell, the state of a shared object or the value of a frozen object.
+The places are a binding, a value parameter, a result, a field, a payload field, an element, an entry, the content of a cell, the state of a shared object, the value of a frozen object, an operand of an exchange [OP-11] and a const item [CONST-2], and a form's type parameter takes the place its Parts cell gives the part of that type [OWN-15]: a field, a payload field, an element, an entry, the content of a cell, the state of a shared object or the value of a frozen object.
 A reference kind takes no place [TYPE-8], so a reference may name a referent of any type.
 A move of a value whose type takes only the content of a cell is refused at the consumed place, since the moved value would take a place that is not a cell's content.
 Rejection: [TYPE-9] at the complete `type`, at the complete `targ` for a written type argument, at the complete `call` for a type argument its operand supplies, or at the complete consumed `place` for a move, payload the type, the place it would take and the places its Placement cell admits, with a repair [DIAG-1].
@@ -293,11 +288,11 @@ A constant capacity is fixed at monomorphization [FN-2], so a type of constant c
 The language defines no numeric frame limit, and target-layout and resource failure are not program execution.
 Rejection: none.
 
-[OP-16] A type is an equality type when its `==` cell [TYPE-12] is `yes`; when the cell is `by parts`, its declaration removes no capability [TYPE-2] and the type of each of its owned parts [TYPE-13] is an equality type; or when the cell is `by bound` and its bound is `Int` or `Eq` [FN-2]. A generic form's instance is judged with its arguments substituted, and every equality type is copy [OWN-1].
-For two values a and b of one equality type, `a == b` is `True()` exactly when a and b are the same value [EXEC-1]: two integers that are equal as mathematical integers, or any two values of a type with one value, where the cell is `yes`; and, where the cell is `by parts`, two values that hold the same variant when the type's parts are payload fields, and whose corresponding owned parts are pairwise equal. `a != b` is its exact Boolean complement. The relation is therefore reflexive, symmetric and transitive at every equality type.
-Both operands have one exact type, the operand-derived type the operation table's agreement selects [OP-7], which for a nominal type is that nominal type and never another of equal representation, and for a type parameter is that one live parameter; a pair whose type is not an equality type has no row [OP-7], and the repair [DIAG-1] names the first owned part, in declaration order, whose type is not one. A place operand is read without being consumed, as every equality type is copy.
+[OP-16] A type is an equality type when its `==` cell [TYPE-12] is `yes`; when the cell is `by parts`, its declaration removes no capability [TYPE-2] and each of its proper owned parts [OWN-15] is an equality type; or when the cell is `by bound` and its bound is `Int` or `Eq` [FN-2]. A generic form's instance is judged with its arguments substituted, and every equality type is copy [OWN-1].
+For two values a and b of one equality type, `a == b` is `True()` exactly when a and b are the same value [EXEC-1]: two integers that are equal as mathematical integers, or any two values of a type with one value, where the cell is `yes`; and, where the cell is `by parts`, two values that hold the same variant, where the type's parts are payload fields, and whose corresponding fields, payload fields or elements are pairwise equal. `a != b` is its exact Boolean complement. The relation is therefore reflexive, symmetric and transitive at every equality type.
+Both operands have one exact type, the operand-derived type the operation table's agreement selects [OP-7], which for a nominal type is that nominal type and never another of equal representation, and for a type parameter is that one live parameter; a pair whose type is not an equality type has no row [OP-7], and the repair [DIAG-1] names the first field, payload field or element type, in declaration order, that is not one. A place operand is read without being consumed, as every equality type is copy.
 Both operations are pure and total: after normal operand evaluation they read only the two values, evaluate no function, trap never and convert nothing. The order in which the parts of the two values are compared is not specified and is not observable.
-Lowering compares the held variant and then the owned parts this rule names. It never reads padding or storage no variant of the held value owns [STOR-6]. A comparison of whole representations is a lowering of a type only where it gives this rule's answer on every value of that type.
+Lowering compares the held variant and then the fields, payload fields or elements this rule names. It never reads padding or storage no variant of the held value owns [STOR-6]. A comparison of whole representations is a lowering of a type only where it gives this rule's answer on every value of that type.
 The ordering operations compare integers only [OP-17].
 Rejection: none.
 
@@ -310,7 +305,7 @@ cvalue := literal | STRING | IDENT | "[" cvalue ("," cvalue)* "]"
         | (TYPEID | type_path) targs? ("::" TYPEID)? "(" (IDENT ":" cvalue ("," IDENT ":" cvalue)*)? ")"
 ```
 
-Its type is admitted exactly when no type among it with its owned parts [TYPE-13] has a Placement cell that excludes a const item [TYPE-12], and its value is immutable static storage, which no release frees [STOR-3].
+Its type is admitted exactly when none of its owned parts [OWN-15], the type itself among them, has a Placement cell that excludes a const item [TYPE-12], and its value is immutable static storage, which no release frees [STOR-3].
 The `cvalue` totally defines the value: a const of a type whose Parts cell is `none` takes a numeric or unit literal [FORM-5] or an IDENT naming a const of that exact type; a const of a type whose Measures cell is `len constant` takes `[cvalue, ..., cvalue]` with exactly `len` entries, each a cvalue of its element type, or, where its element type is the unsigned integer type of width 8 [TYPE-1], a STRING [FORM-5] whose value is the UTF-8 encoding of its scalar values in order, one entry per byte, and whose byte length must equal `len`; a const of a type whose Parts cell is `fields owned` takes the construction form `TYPEID(field: cvalue, ...)` naming its exact type and writing every declared field in declared order [GRAM-8], each field value a cvalue of the declared field type; and a const of a type whose Parts cell is `payload fields owned` takes the variant construction [TYPE-6] naming its exact enum instance and one of its variants, writing every payload field of that variant in declared order, each field value a cvalue of the declared field type.
 The const-dependency graph is acyclic: consts are visible throughout their module [MOD-3], and a const whose value depends on itself through any chain of consts is refused at the first const in item order on that cycle. Evaluation follows the dependencies and is substitution and layout only.
 A const item is never moved or set, and no declared row may write a path rooted at one [EFF-1, EFF-5].

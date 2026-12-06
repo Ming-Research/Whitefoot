@@ -3,8 +3,8 @@
 Status: research for item 459 (S3, chapter 6 of the redesigned specification
 in `spec/next/`). It is an inventory of the active specification and the
 grounds of the type property table; nothing here is an implemented capability
-or a rule. The table and the rules that read it are TYPE-12, TYPE-13, TYPE-9,
-MSR-1, OP-9, OP-16 and CONST-2 in `spec/next/kernel-spec.md`, and appendix B's
+or a rule. The table and the rules that read it are TYPE-12, TYPE-9, MSR-1,
+OP-9, OP-16 and CONST-2 in `spec/next/kernel-spec.md`, and appendix B's
 rows in `spec/next/kernel-appendix.md`; that draft has no authority until the
 switch. The owner's four decisions are in sections 7, 8 and 13.
 Line numbers are of `spec/kernel-spec.md` at a8a50977f. A counted line, written
@@ -94,14 +94,15 @@ cells listed below it.
 | `Slots<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact; cap exact | parts | no | (24, 8) | range |
 | `Ring<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective | len exact; cap constant; head bounded | parts | no | elements repeated, then two words | none |
 | `Ring<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective | len exact; cap exact; head bounded | parts | no | (32, 8) | none |
-| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | (16, 8) | range |
-| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | (32, 8) | run; page range |
+| `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | (16, 8) | none |
+| `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | (32, 8) | run |
 | `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | (8, 8) | none |
-| `Shared<T>`, `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
 | `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entry values owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | (32, 16) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | (32, 16) | none |
 | `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | (16, 8) | none |
-| `Entries<V>` | entry values reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | (24, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | (24, 8) | none |
 | `DecisionCell` | verdict reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | run |
@@ -117,9 +118,12 @@ The cells of the chapter that differ from the active rules:
 | `ConcurrentHashMap<V>` | Placement | the state of a shared object and an operand of an exchange (TYPE-9) | any but const item | item 111, which the skeleton adopts: a map is an ordinary value, and chapter 12 (SHARE-2's map row) states what an atomic statement does with one; section 7 row 3 |
 | `ConcurrentHashMap<V>` | Layout ceiling | (32, 16): no line of OP-9 names a map, so it takes the pair of "every other fieldless opaque struct" | (8, 8) | item 111: a map value is one word naming storage the runtime holds (PR 523 at 0624cdfe4) |
 
-Five cells read differently from this record's first version without changing
+Some cells read differently from this record's first version without changing
 what the active rules give. The integers and floats take one row per width,
-since their layout ceilings differ. `Entries<V>` takes any place but a const
+since their layout ceilings differ. `Shared<T>` and `SharedRead<T>` take two
+rows, as their Drop cells differ. `Segments<T>` has the Reference origin
+`none`: the active REF-4's origin table has no row for it, and a segment and
+`all` form ranges by REF-4's own sentences, as a page of a `Paged<T>` does. `Entries<V>` takes any place but a const
 item: the first version described it as only a reference's referent, which is
 how it is formed, but no rule restricts its placement, as none restricts a
 program's own fieldless opaque struct. Its Subscript cell is `entry offset`,
@@ -165,22 +169,34 @@ Each "no" is one of three kinds:
   form such a value inside a no-heap closure without an allocating call was
   found, and none was searched for exhaustively.
 
-One definition in chapter 6, TYPE-13: the parts of a type are the types its
-Parts cell names, a part is owned when that cell says so, and otherwise it is
-reached through a handle or a reference. Every walk then cites one of two sets, and each set
-holds the type itself: the type with its owned parts at any depth, or the type
-with all its parts at any depth. The type belongs to both because every reader
-asks about it too: a const item of a `Slots<T, N>` is refused by that type's
-own Placement cell, whose parts are all admitted; `Frozen<Shared<U>>` by its
-content type itself; a guard path by a type that "is or holds" a self-changing
-handle. Stated once in the definition, no reader adds "the type and". In the
-table below "owned parts" and "all parts" name those two sets:
+Chapter 7 (item 460, merged at 19b3582e7) defines owned parts once, OWN-15:
+the owned parts of a type are the type and the types the steps below a place
+of it select, and a step that reaches a root of its own, as a shared object's
+state and a frozen object's value are, selects none. The Parts cell gives, for
+each row, the steps a place of the type has and what they select, and what a
+handle or a reference reaches without owning it, so OWN-15 reads the cells.
+The second set, a type with everything its handles reach, is chapter 12's to
+define over OWN-15 (`../spec-redesign/S4-HANDOFFS.md`, the section for #465);
+its edges are the `reached` values of the Parts cells. Both sets hold the type
+itself, since every reader asks about it too: a const item of a `Slots<T, N>`
+is refused by that type's own Placement cell, whose parts are all admitted;
+`Frozen<Shared<U>>` by its content type itself; a guard path by a type that
+"is or holds" a self-changing handle. OWN-15 says so of its set.
+
+This work therefore writes no TYPE-13, which its first plan reserved for both
+sets: chapter 7 merged first with the owned set, and S4's hand-off gives the
+other to chapter 12. The capability cells read no set of their own: Copy and
+Drop `by parts` read the declaration and the proper owned parts, and
+`Shared<T>`'s Drop is `as state`, since under OWN-15 a handle owns nothing of
+its object's state while a handle to a state that lacks drop must be closed
+(S4-HANDOFFS.md, the section for #459). Which set each judgment reads:
 
 | Judgment | Set | Change of verdict |
 | --- | --- | --- |
-| a capability holds; walk q; storage holds no reference; a boundary reaches no decision cell | all parts | none by the bounds above; site t gains entry values, which narrows if the checker leaves them out today (not checked) |
-| release graph; an equality type; a const item's type; frozen content; a guard path | owned parts | none today; frozen content gains entry values, which matters only under 111 |
-| a function uses the heap | all parts (chapter 2 decides) | narrows only for a state behind a handle, for which no program was found |
+| a capability holds | the Copy and Drop cells: the declaration and the proper owned parts, and `as state` for `Shared<T>` | none by the bounds above |
+| walk q; storage holds no reference; a boundary reaches no decision cell | chapter 12's reach | none by the bounds above; site t gains entry values, which narrows if the checker leaves them out today (not checked) |
+| release graph; an equality type; a const item's type; frozen content; a guard path | owned parts [OWN-15] | none today; frozen content gains entry values, which matters only under 111 |
+| a function uses the heap | reach (chapter 2 decides) | narrows only for a state behind a handle, for which no program was found |
 
 The three flags of `first_part` in `frozen.rs` (`map_entries`, `object_states`)
 are today's three member lists in code; the two sets replace them.
@@ -290,7 +306,7 @@ no decision or record grounds; the owner admitted both.
   set's keys are distinct (line 2459), so the owner's words as first written
   admit it. The chapter's cells separate them twice: an `Entries` has the
   Subscript cell `entry offset`, which selects an entry of type `Option<V>`
-  through the key set, and the Parts cell `entry values reached`, while a
+  through the key set, and the Parts cell `entries reached`, while a
   `Ring` has `offset; injective` and `elements owned`. So chapter 10 can state
   the property as an offset subscript over a type whose parts are elements. T2
   adds the accepting and the refusing case; no case pins today's verdict.
@@ -338,10 +354,9 @@ TYPE-12 rejects nothing. TYPE-9 is the rejection rule of 25 manifest cases (a
 type in a place that is not its home, a move of a cell's runtime-capacity
 content) and MSR-1 of 5 (a borrow of a measure no declaration states). Those
 judgments stay, so each keeps its id and its rejection, reading the Placement
-and the Measures cells, and `06.tsv` reserves TYPE-13 beside TYPE-12. On the
-merge base with main, 838639d23, the draft's check reports 885 manifest cases
-owing a ledger entry, 302 of them citing a rule with several destinations; with
-this work's map, 856 and 302.
+and the Measures cells. On the merge base with main, 19b3582e7, the draft's
+check reports 1,615 manifest cases owing a ledger entry, 1,077 of them citing a
+rule with several destinations; with this work's map, 1,591 and 1,077.
 
 ## 9. Notes for the chapter's text
 
@@ -460,22 +475,30 @@ same text.
 Writing the chapter changed the first set this section proposed:
 
 - Parts names each value with its kind, owned or reached, as one value, such
-  as `state reached`; a verdict and a host object are parts that are no type,
-  so TYPE-13's sets hold no type for them, while a reader of the cell sees
-  that the type reaches something another writer changes.
+  as `state reached`, and says which step selects it, which is what OWN-15
+  reads; a map's and a target's entries are of type `Option<V>`, as their
+  subscripts select. A verdict and a host object are reached and are no type,
+  so no set holds a type for them, while a reader of the cell sees that the
+  type reaches something another writer changes.
+- Drop gains `as state` for `Shared<T>`, which OWN-15 gives no owned part.
 - Storage separates a cell (`cell`), a value stored only as a cell's content
   (`in a cell`), paged storage (`in a cell, with pages`) and the shared empty
   header (`static at capacity 0`), since STOR-1's text, which merges into the
   table, states each and chapter 8 cites the last.
 - Subscript gains `entry offset`, `segment offset` and `page`, since a
   subscript's offset type and the type of the place it selects are the cell's
-  (chapter 8's OP-4), and `key` and `entry offset` select an `Option<V>`.
+  (chapter 8's OP-4), and `key` and `entry offset` select an `Option<V>`;
+  `offset` and `page` state the slot an offset selects, which chapter 7's
+  WIN-1 reads from the cell.
 - Measures names each measure with what it counts and its class, `len exact`
   or `head bounded`; `run len` and `page count` are the two that no field
   declares, which is MSR-1's rejection.
 - Reference origin and Layout ceiling take words, `range`, `run`,
-  `page range`, `elements repeated`, since a form such as `&Run<T>` in an
-  unquoted cell is read as markup.
+  `elements repeated`, since a form such as `&Run<T>` in an unquoted cell is
+  read as markup. Reference origin says only what a range step `[lo..hi]`
+  forms, as chapter 7's REF-4 reads it: a segment, `all` and a page form a
+  range by REF-4's own sentences, so `Segments<T>` has `none`, as the active
+  REF-4's origin table gives it, and `Paged<T>` has `run`.
 - `-` marks a column that does not apply to the referent of a reference kind,
   which is no type, and `by argument` and `by bound` the cells of a type
   parameter.
@@ -486,7 +509,7 @@ The owner split chapter 6 into two works, so that the table merges before the
 chapters that cite it:
 
 1. Item 459: the table and appendix B's rows for the host modules' fieldless
-   opaque structs; TYPE-12, TYPE-13, TYPE-9, MSR-1, OP-9, OP-16 and CONST-2;
+   opaque structs; TYPE-12, TYPE-9, MSR-1, OP-9, OP-16 and CONST-2;
    `06.tsv`; the draft's check of the table; this record.
 2. A second item, after the first: TYPE-1 to TYPE-8, TYPE-10, MSR-6, SET-1,
    CONST-1 and FN-2 to FN-6, each with its type lists replaced by the
@@ -503,17 +526,19 @@ Item 352's conclusion (section 5) names three things chapter 6 should make
 possible. In the chapter's text:
 
 - Adding a shape is one row and its rows of the operation table, where adding
-  `Paged` in v0.108 changed 36 rules (the item's account). `Paged<T>` is the row `elements owned | by parts |
+  `Paged` in v0.108 changed 36 rules (the item's account). `Paged<T>` is the
+  row `elements owned | by parts |
   by parts | no | cell content | in a cell, with pages; static at capacity 0 |
   offset; injective; page | len exact; cap exact; page count | parts, then
-  pages | no | (32, 8) | run; page range`. Its Release cell, `parts, then
+  pages | no | (32, 8) | run`. Its Release cell, `parts, then
   pages`, is the kind of line the release list of v0.151 lacked for `KeySet`
   and `ConcurrentHashMap` (the item's account): their `storage` and `parts,
   then storage` are cells of their rows, and a row without a Release cell
   fails the draft's check.
-- The walks over parts cite TYPE-13. A judgment that walked its own list of
-  fields, payloads, elements, `Box` content and handle states reads "a type
-  with its owned parts" or "a type with all its parts"; section 5 says which.
+- The walks over parts cite one definition. A judgment that walked its own
+  list of fields, payloads, elements, `Box` content and handle states reads
+  the owned parts of OWN-15 or chapter 12's reach, whose edges are the Parts
+  cells' `reached` values; section 5 says which.
 - PAR-2 reads `injective`. An indexed accumulator or an affine element is
   permitted over a base whose Subscript cell has `injective`, which
   `Array`, `Slots`, `Ring`, `Segments`, `Paged` and both range referents

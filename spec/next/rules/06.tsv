@@ -23,4 +23,3 @@ FN-6	all	keep	FN-6	S3
 OP-9	all	keep	OP-9	S3	the layout ceilings become a column of the type property table
 OP-16	all	keep	OP-16	S3	its list of types with `==` becomes a column of the type property table
 -	-	new	TYPE-12	S3	the type property table
--	-	new	TYPE-13	S3	the parts of a type and the two sets the walks over parts read
