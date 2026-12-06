@@ -1,0 +1,28 @@
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn coin(seed: u64) -> result: Bool pure {
+  return True();
+}
+
+fn probe() -> result: unit pure {
+  doc "join-split: 1 swaps; the sum of every y + z is at most 1 only when the arms of all the swaps are told apart together.";
+  let y1 = 0_u64;
+  let z1 = 0_u64;
+  if coin(seed: 1_u64) {
+    set y1 = 0_u64;
+    set z1 = 1_u64;
+  } else {
+    set y1 = 1_u64;
+    set z1 = 0_u64;
+  }
+  at_most(value: y1 + z1, limit: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
