@@ -162,7 +162,7 @@ Between two consecutive terminals on one line the gap is zero bytes when the lef
 | `move` | — | generic, so one space after it: `move b^` and `move p` |
 
 A source-local trivia gap is the complete interval between two adjacent terminal leaves after their terminal bytes are excluded, between source start and the first terminal, or between the last terminal and source end; it holds every intervening trivia item and may be zero-width, and a source with no terminal leaf is its single gap. The rendering defines the required bytes of each gap. The first differing gap is selected by the first byte offset at which the source and its complete forest rendering differ, the end of either byte sequence counting as a boundary; because terminal bytes have already passed lexical formation, terminal membership and grammar derivation, that offset selects exactly one gap. Its location is `SourceNode` for the deepest common production node of its two terminals when both lie in one top-level item, and `SourceBytes` for a source-leading, source-final, inter-item or zero-item gap [DIAG-1]; its coordinate is the complete actual gap interval, or the zero-width terminal boundary when required trivia is missing. No renderer-authored owner, parser stack position or implementation emission order takes part in this choice.
-Rejection: [FORM-2] at the first differing gap, payload the bytes the rendering requires there.
+Rejection: [FORM-2] at the bytes, the first differing gap, payload the bytes the rendering requires there.
 
 [FORM-3] Every token of a source has one raw shape and satisfies at least one terminal predicate of the grammar, and a name occupies only a slot whose name class its shape and bytes satisfy.
 The name classes are: IDENT `[a-z][a-z0-9_]*`, excluding every lowercase spelling that an exact fixed atom of the complete grammar [GRAM-1] produces; TYPEID `[A-Z][A-Za-z0-9]*`; LABEL `@[a-z][a-z0-9_]*`; and OPNAME `[a-z][a-z0-9_]*\.(wrap|defined|checked|sat|strict|nearest)`, one token whose base has the raw lowercase-word shape and whose mode suffix is a closed word set, so an OPNAME never maximal-munches a field place `p.field`: the six suffix words are reserved from field binding [OP-17, GRAM-5], as in `ineg.checked`.
@@ -296,7 +296,7 @@ entry_decl   := "entry" IDENT "=" module_path (";" | "{" "no_heap" ";" "}")
 `contract_block`, `type_invariant` and the productions under them are chapter 10's; `effects` is the row grammar [EFF-1], and `cvalue` and `const` are [CONST-2]'s and [CONST-1]'s.
 Diagnostic segments partition each source record [PROG-2, MOD-2] and each graph record [MOD-1] by their raw bytes; prelude records follow [PRE-1]. A line begins at byte offset zero or immediately after LF. A declaration start is a line whose column-zero maximal lower word is a fixed terminal in the FIRST set of `item`, and a graph-record start is a line whose column-zero maximal lower word satisfies a first-terminal predicate of `package_decl`, `module_row` or `entry_decl`; the maximal lower word is the complete `[a-z][a-z0-9_]*` byte sequence at that position, ending at the next byte outside that set or at source end. A source record's segment boundaries are source start, each declaration start and source end, and a graph record's are source start, each graph-record start and source end; each distinct pair of adjacent boundaries delimits one segment, an empty source has one empty segment, and so bytes before the first start form a segment of their own. The end of a segment acts as `SOURCE_END` within it, with the zero-width coordinate at its source-local ending offset.
 At the item repetition of `program`, after any complete item prefix, an actual first token that matches no consuming `item` row is a leftover token, whose expected terminals are only `SOURCE_END`.
-Rejection: [GRAM-2] at the failure boundary [GRAM-1], payload the expected terminals.
+Rejection: [GRAM-2] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-3] Every type, type path, result type and type argument derives by the productions below.
 
@@ -311,7 +311,7 @@ targ   := type | const | function_arg
 
 A parameter written `name: T` has value mode; `name: &T`, `name: &[T]` and the reference kinds written through the `"&" type` alternative are the reference kinds of [TYPE-8, REF-1, REF-4], whose admission is [TYPE-8]'s, so no reference kind adds a type or a terminal.
 Results follow [FN-1]'s value-only rule. In these rules `own T` denotes a semantic mode and type pair, not a source annotation; `own` is an ordinary IDENT [FORM-3].
-Rejection: [GRAM-3] at the failure boundary [GRAM-1], payload the expected terminals.
+Rejection: [GRAM-3] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-4] Every statement derives by the productions below.
 
@@ -353,7 +353,7 @@ apart_clause   := "apart" "(" IDENT "," IDENT ")" "{" proof_use* "}"
 ```
 
 `invariant_stmt`, `header_invariant` and `affine_expr` are chapter 10's.
-Rejection: [GRAM-4] at the failure boundary [GRAM-1], payload the expected terminals.
+Rejection: [GRAM-4] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-5] Every expression and place derives by the productions below.
 
@@ -385,7 +385,7 @@ The enum payload step is `"." TYPEID "." IDENT`, the variant name and then that 
 A field step and a payload step are told apart by the shape kind of the token after the `.`, never by grammar position or context [GRAM-1].
 The range step is factored into `"[" atom range_tail? "]"` with `range_tail` a production of its own, because `"[" atom "]"` and `"[" atom ".." atom "]"` as two alternatives would share a `SELECT_2` language; `range_tail` maps 1:1 to its own node kind, so [GRAM-1]'s mapping holds for the factored form.
 The relation and range clause productions are chapter 10's.
-Rejection: [GRAM-5] at the failure boundary [GRAM-1], payload the expected terminals.
+Rejection: [GRAM-5] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-6] Every construct's written operands and parts meet the form obligations that this rule owns in its construct-table row [GRAM-13].
 There is no general operator syntax and no precedence: an infix expression is exactly one operation over two atoms [GRAM-5, GRAM-9], composition is by binding, and no precedence, associativity or parenthesization surface exists.

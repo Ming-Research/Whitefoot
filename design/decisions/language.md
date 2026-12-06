@@ -56,5 +56,5 @@ The redesigned specification is drafted in `spec/next/` beside the active one, w
 - rejected: an agent proposed revising the active specification on main in stages, each merging its specification, compiler, conformance and coverage changes together; the owner rejected it, because a new specification written whole is not bound by the old structure and comes out cleanest.
 
 ### decision each-rule-states-one-judgment
-Each rule of the redesigned specification states one judgment, and its one rejection line names one kind of location; a rule that held two judgments is split.
+Each rule of the redesigned specification states one judgment, and its one rejection line names one kind of location.
 - rejected: an agent proposed keeping such a rule whole with its several rejections written as one rejection line; the owner rejected it, because a line that hides several judgments keeps the fixed rule form only in form, and a review cannot tell whether a rule has one rejection.
