@@ -845,3 +845,101 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     );
     assert!(formed > 1000, "the corpus reaches relations: {formed}");
 }
+
+/// [OP-16, FN-8] `!=` between two values of one non-integer equality type
+/// is value equality's exact Boolean complement, a pure and total row, so a
+/// requirement may state it as `fn8-pos-requires-enum-equality` states its
+/// `==`. Where the active checker forms such a requirement the new formation
+/// forms it too, and not as the equality it complements.
+#[test]
+fn a_non_integer_disequality_the_active_checker_forms_is_formed() {
+    let programs = [
+        (
+            "enum ClauseEq {\n  ClauseFirst();\n  ClauseSecond();\n}\n\nfn need(left: ClauseEq, right: ClauseEq) -> r: unit pure contract {\n  define differ = left != right;\n  requires differ;\n} {\n  return unit;\n}\n".to_owned(),
+            "differ",
+        ),
+        (contract("a: Bool, b: Bool", "  requires a != b;\n"), "a != b"),
+        (format!("{PAIRS}\n{}", contract("p: Pair, q: Pair", "  requires p != q;\n")), "p != q"),
+    ];
+    for (items, spelling) in &programs {
+        let record = record_in(items, spelling);
+        assert_eq!(record.old, OldOutcome::Formed, "the active checker forms `{spelling}`");
+        assert!(record.new.is_ok(), "`{spelling}` forms: {:?}", record.new);
+    }
+    let (records, outcome) = records(&contract("a: Bool, b: Bool", "  requires a == b;\n  requires a != b;\n"));
+    let formed = |spelling: &str| {
+        records
+            .iter()
+            .find(|record| record.spelling.contains(spelling))
+            .unwrap_or_else(|| panic!("`{spelling}` is reached; the check: {outcome}"))
+            .new
+            .clone()
+    };
+    let (equal, unequal) = (formed("a == b"), formed("a != b"));
+    assert!(equal.is_ok(), "{equal:?}");
+    assert_ne!(equal, unequal, "`!=` is the complement of `==`");
+}
+
+/// [OP-16, PRE-1] the value equality of two `Option<u64>` values is the
+/// equality of their tags and, where the left holds `Some`, the second
+/// variant `Option` declares, the equality of the two payloads: a payload
+/// part is guarded by the tag of the variant it reads.
+#[test]
+fn an_option_equality_guards_its_payload_by_the_some_tag() {
+    let record = record_in(&contract("o: Option<u64>, p: Option<u64>", "  requires o == p;\n"), "o == p");
+    assert_eq!(record.old, OldOutcome::Formed);
+    let Relation::And(parts) = plain(&record.new) else {
+        panic!("the parts hold together: {:?}", record.new);
+    };
+    let [tags, payload] = parts.as_slice() else {
+        panic!("a tag part and a payload part: {parts:?}");
+    };
+    let Relation::Atom(Atom::Compare(tags)) = tags else {
+        panic!("the tags compare: {tags:?}");
+    };
+    assert_eq!(tags.op(), CompareOp::Eq);
+    assert!(tags.terms().iter().all(|(read, _)| read.steps == [Step::Tag]), "{tags:?}");
+    let Relation::Or(alternatives) = payload else {
+        panic!("the payload part is guarded: {payload:?}");
+    };
+    let [Relation::Not(guard), Relation::Atom(Atom::Compare(values))] = alternatives.as_slice() else {
+        panic!("not the guard, or the payloads: {alternatives:?}");
+    };
+    let Relation::Atom(Atom::Compare(guard)) = &**guard else {
+        panic!("the guard compares a tag: {guard:?}");
+    };
+    let [(tag, 1)] = guard.terms() else {
+        panic!("the guard reads one tag: {guard:?}");
+    };
+    assert_eq!(tag.root, Root::Parameter(0));
+    assert_eq!(tag.steps, [Step::Tag]);
+    assert_eq!((guard.op(), guard.constant()), (CompareOp::Eq, -1), "Some is variant 1: {guard:?}");
+    assert!(
+        values
+            .terms()
+            .iter()
+            .all(|(read, _)| read.steps == [Step::Payload { variant: 1, field: 0 }]),
+        "{values:?}"
+    );
+}
+
+/// [OP-2] a relation compares mathematical integers, so a negative literal
+/// denotes its negative value: `x >= -5_i64` and `x + 5_i64 >= 0_i64` are
+/// one atom, and so are `x <= -1_i64` and `x < 0_i64`.
+#[test]
+fn a_negative_literal_denotes_its_value() {
+    let (records, outcome) = records(&contract(
+        "x: i64",
+        "  requires x >= -5_i64;\n  requires x + 5_i64 >= 0_i64;\n  requires x <= -1_i64;\n  requires x < 0_i64;\n",
+    ));
+    let formed = |spelling: &str| {
+        let record = records
+            .iter()
+            .find(|record| record.spelling.contains(spelling))
+            .unwrap_or_else(|| panic!("`{spelling}` is reached; the check: {outcome}"));
+        assert_eq!(record.old, OldOutcome::Formed, "`{spelling}`");
+        plain(&record.new).clone()
+    };
+    assert_eq!(formed("x >= -5_i64"), formed("x + 5_i64 >= 0_i64"));
+    assert_eq!(formed("x <= -1_i64"), formed("x < 0_i64"));
+}
