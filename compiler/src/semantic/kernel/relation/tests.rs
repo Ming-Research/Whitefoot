@@ -35,7 +35,9 @@ fn formed(left: &Sum<&'static str>, written: Written, right: &Sum<&'static str>)
     compare(left, written, right).expect("fits i128")
 }
 
-fn atom(relation: &Relation<&'static str>) -> &CompareAtom<&'static str> {
+fn atom<'relation>(
+    relation: &'relation Relation<&'static str>,
+) -> &'relation CompareAtom<&'static str> {
     match relation {
         Relation::Atom(Atom::Compare(atom)) => atom,
         other => panic!("not a comparison atom: {other:?}"),

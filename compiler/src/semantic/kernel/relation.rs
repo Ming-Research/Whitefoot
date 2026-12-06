@@ -289,7 +289,7 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, 
         .terms
         .values()
         .fold(Exact::default(), |divisor, coefficient| divisor.gcd(coefficient));
-    let constant = match op {
+    let mut constant = match op {
         CompareOp::Le => sum.constant.div_ceil(&divisor).ok_or(OverI128)?,
         CompareOp::Eq | CompareOp::Ne => match sum.constant.div_exact(&divisor) {
             Some(constant) => constant,
@@ -309,7 +309,6 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, 
             )
         })
         .collect::<Vec<_>>();
-    let mut constant = constant;
     if op != CompareOp::Le && terms.first().is_some_and(|(_, first)| first.is_negative()) {
         for (_, coefficient) in &mut terms {
             *coefficient = coefficient.neg();
@@ -455,9 +454,9 @@ pub(crate) enum FormationFailure {
 pub(crate) enum Refusal {
     /// A product of two non-constant factors, or a value no affine
     /// expression denotes.
-    NotAffine,
+    NonAffine,
     /// A name, an entry version or a result the environment does not bind.
-    NotInEnvironment,
+    Unbound,
     /// A form no site admits today, the same in every environment.
-    NotAdmitted,
+    NoSiteAdmits,
 }

@@ -34,7 +34,6 @@ use super::{
 pub(super) struct Shadow {
     site: Site,
     range: bool,
-    node: crate::NodePath,
     spelling: String,
     new: Result<Formed<Read>, FormationFailure>,
 }
@@ -58,7 +57,6 @@ impl Shadow {
         recording::record(FormationRecord {
             site: self.site,
             range: self.range,
-            node: self.node,
             spelling: self.spelling,
             old,
             new: self.new,
@@ -112,7 +110,6 @@ impl Checker<'_, '_> {
             return None;
         }
         let tree = &self.types.declarations.tree;
-        let node_path = tree.path(node).ok()?.clone();
         let range = tree.production(node).ok()? == Production::RangeClause
             || tree
                 .first_child_with(node, Production::RangeClause)
@@ -125,7 +122,6 @@ impl Checker<'_, '_> {
         Some(Shadow {
             site: site.site,
             range,
-            node: node_path,
             spelling: tree.source_spelling(node).unwrap_or_default(),
             new: form(node, &environment),
         })
@@ -252,12 +248,12 @@ impl Environment<'_, '_> {
 
     fn field(&self, ty: CheckedType, name: &str) -> Result<StepForm, Refusal> {
         let CheckedType::Nominal(nominal) = ty else {
-            return Err(Refusal::NotAdmitted);
+            return Err(Refusal::NoSiteAdmits);
         };
         match &self
             .types
             .nominal(nominal)
-            .map_err(|_| Refusal::NotAdmitted)?
+            .map_err(|_| Refusal::NoSiteAdmits)?
             .kind
         {
             CheckedNominalKind::Box { referent, .. } if name == "inner" => {
@@ -272,32 +268,32 @@ impl Environment<'_, '_> {
                         fields[ordinal].ty,
                     )
                 })
-                .ok_or(Refusal::NotInEnvironment),
-            _ => Err(Refusal::NotInEnvironment),
+                .ok_or(Refusal::Unbound),
+            _ => Err(Refusal::Unbound),
         }
     }
 
     fn payload(&self, ty: CheckedType, variant: &str, name: &str) -> Result<StepForm, Refusal> {
         let CheckedType::Nominal(nominal) = ty else {
-            return Err(Refusal::NotAdmitted);
+            return Err(Refusal::NoSiteAdmits);
         };
         let CheckedNominalKind::Enum { variants } = &self
             .types
             .nominal(nominal)
-            .map_err(|_| Refusal::NotAdmitted)?
+            .map_err(|_| Refusal::NoSiteAdmits)?
             .kind
         else {
-            return Err(Refusal::NotAdmitted);
+            return Err(Refusal::NoSiteAdmits);
         };
         let variant = variants
             .iter()
             .find(|candidate| candidate.name == variant)
-            .ok_or(Refusal::NotInEnvironment)?;
+            .ok_or(Refusal::Unbound)?;
         let ordinal = variant
             .fields
             .iter()
             .position(|field| field.name == name)
-            .ok_or(Refusal::NotInEnvironment)?;
+            .ok_or(Refusal::Unbound)?;
         Ok(StepForm::Payload {
             variant: variant.tag,
             field: u32::try_from(ordinal).unwrap_or(u32::MAX),
@@ -306,11 +302,11 @@ impl Environment<'_, '_> {
     }
 
     fn element(&self, ty: CheckedType) -> Result<Selected, Refusal> {
-        let element = ty.storage_element().ok_or(Refusal::NotAdmitted)?;
+        let element = ty.storage_element().ok_or(Refusal::NoSiteAdmits)?;
         let element = self
             .types
             .element_type(element)
-            .map_err(|_| Refusal::NotAdmitted)?;
+            .map_err(|_| Refusal::NoSiteAdmits)?;
         Ok(match ty {
             CheckedType::Segments { .. } => Selected::Run(element),
             _ => Selected::Value(element),
@@ -356,7 +352,6 @@ impl Env for Environment<'_, '_> {
             .declarations
             .declaration_at(binder, DeclarationRole::RangeBinder)
             .ok()
-            .flatten()
             .map(|declaration| declaration.id())
     }
 
@@ -371,7 +366,7 @@ impl Env for Environment<'_, '_> {
             .postcondition_selector_spelling(self.site.check_context, place)
         {
             let (ordinal, ty) = Checker::active_result_datum(self.site.check_context, &spelling)
-                .ok_or(Refusal::NotInEnvironment)?;
+                .ok_or(Refusal::Unbound)?;
             return Ok(Name::Value {
                 root: Root::Result(ordinal),
                 selected: Selected::Value(ty),
@@ -379,7 +374,7 @@ impl Env for Environment<'_, '_> {
         }
         let (declaration, class) = self
             .used(pbase, &VALUE_ROLES)
-            .ok_or(Refusal::NotInEnvironment)?;
+            .ok_or(Refusal::Unbound)?;
         if let Some(expression) = self.definition(declaration) {
             return Ok(Name::Define(expression));
         }
@@ -396,7 +391,7 @@ impl Env for Environment<'_, '_> {
                 let ty = self
                     .types
                     .const_generic_type(declaration)
-                    .map_err(|_| Refusal::NotInEnvironment)?;
+                    .map_err(|_| Refusal::Unbound)?;
                 let argument = self
                     .site
                     .function
@@ -421,16 +416,16 @@ impl Env for Environment<'_, '_> {
                     .constants
                     .get(&declaration)
                     .copied()
-                    .ok_or(Refusal::NotInEnvironment)?;
+                    .ok_or(Refusal::Unbound)?;
                 let constant = self
                     .types
                     .constant(constant)
-                    .map_err(|_| Refusal::NotInEnvironment)?;
+                    .map_err(|_| Refusal::Unbound)?;
                 match &constant.value {
                     CheckedValue::Integer { ty, bits } => {
                         Ok(Name::Constant(integer_value(*ty, *bits), *ty))
                     }
-                    _ => Err(Refusal::NotAffine),
+                    _ => Err(Refusal::NonAffine),
                 }
             }
             DeclarationClass::Value => {
@@ -438,7 +433,7 @@ impl Env for Environment<'_, '_> {
                     .site
                     .bindings
                     .and_then(|bindings| bindings.get(&declaration))
-                    .ok_or(Refusal::NotInEnvironment)?;
+                    .ok_or(Refusal::Unbound)?;
                 let root = self
                     .parameter_root(declaration)
                     .unwrap_or(Root::Local(local.binding));
@@ -451,14 +446,14 @@ impl Env for Environment<'_, '_> {
                 };
                 Ok(Name::Value { root, selected })
             }
-            _ => Err(Refusal::NotAffine),
+            _ => Err(Refusal::NonAffine),
         }
     }
 
     fn integer_literal(&self, atom: NodeId, token: usize) -> Result<(i128, IntegerType), Refusal> {
         match self.types.declarations.parse_literal(atom, token) {
             Ok(CheckedValue::Integer { ty, bits }) => Ok((integer_value(ty, bits), ty)),
-            _ => Err(Refusal::NotAffine),
+            _ => Err(Refusal::NonAffine),
         }
     }
 
@@ -469,26 +464,26 @@ impl Env for Environment<'_, '_> {
         next: Option<NodeId>,
     ) -> Result<StepForm, Refusal> {
         let tree = self.tree_view();
-        match tree.place_suffix(suffix).map_err(|_| Refusal::NotAdmitted)? {
+        match tree.place_suffix(suffix).map_err(|_| Refusal::NoSiteAdmits)? {
             PlaceSuffix::Dereference => match selected {
                 Selected::Holder { ty, range: true } => Ok(StepForm::Referent(Selected::Run(ty))),
                 Selected::Holder { ty, range: false } => {
                     Ok(StepForm::Referent(Selected::Value(ty)))
                 }
-                _ => Err(Refusal::NotAdmitted),
+                _ => Err(Refusal::NoSiteAdmits),
             },
             PlaceSuffix::Index { .. } => match selected {
                 Selected::Run(element) => Ok(StepForm::Element(Selected::Value(element))),
                 Selected::Value(ty) => self.element(ty).map(StepForm::Element),
-                Selected::Holder { .. } => Err(Refusal::NotAdmitted),
+                Selected::Holder { .. } => Err(Refusal::NoSiteAdmits),
             },
-            PlaceSuffix::Range { .. } => Err(Refusal::NotAdmitted),
+            PlaceSuffix::Range { .. } => Err(Refusal::NoSiteAdmits),
             PlaceSuffix::Member(member) => {
-                let name = self.member_name(member.field).ok_or(Refusal::NotAdmitted)?;
+                let name = self.member_name(member.field).ok_or(Refusal::NoSiteAdmits)?;
                 if let Some(variant) = member.variant {
-                    let variant = self.member_name(variant).ok_or(Refusal::NotAdmitted)?;
+                    let variant = self.member_name(variant).ok_or(Refusal::NoSiteAdmits)?;
                     let Selected::Value(ty) = selected else {
-                        return Err(Refusal::NotAdmitted);
+                        return Err(Refusal::NoSiteAdmits);
                     };
                     return self.payload(ty, &variant, &name);
                 }
@@ -528,7 +523,7 @@ impl Env for Environment<'_, '_> {
                         }
                         self.field(ty, &name)
                     }
-                    _ => Err(Refusal::NotAdmitted),
+                    _ => Err(Refusal::NoSiteAdmits),
                 }
             }
         }
@@ -590,29 +585,29 @@ impl Env for Environment<'_, '_> {
             .types
             .declarations
             .deferred_use_at(variant, crate::DeferredUseRole::TestedVariant)
-            .map_err(|_| Refusal::NotInEnvironment)?
+            .map_err(|_| Refusal::Unbound)?
             .spelling()
             .to_owned();
         match ty {
             CheckedType::Bool => match name.as_str() {
                 "True" => Ok(0),
                 "False" => Ok(1),
-                _ => Err(Refusal::NotInEnvironment),
+                _ => Err(Refusal::Unbound),
             },
             CheckedType::Nominal(nominal) => match &self
                 .types
                 .nominal(nominal)
-                .map_err(|_| Refusal::NotAdmitted)?
+                .map_err(|_| Refusal::NoSiteAdmits)?
                 .kind
             {
                 CheckedNominalKind::Enum { variants } => variants
                     .iter()
                     .find(|candidate| candidate.name == name)
                     .map(|candidate| candidate.tag)
-                    .ok_or(Refusal::NotInEnvironment),
-                _ => Err(Refusal::NotAdmitted),
+                    .ok_or(Refusal::Unbound),
+                _ => Err(Refusal::NoSiteAdmits),
             },
-            _ => Err(Refusal::NotAdmitted),
+            _ => Err(Refusal::NoSiteAdmits),
         }
     }
 
@@ -622,7 +617,7 @@ impl Env for Environment<'_, '_> {
             .first_child_with(call, Production::Callee)
             .ok()
             .flatten()
-            .ok_or(Refusal::NotAdmitted)?;
+            .ok_or(Refusal::NoSiteAdmits)?;
         let usage = self
             .types
             .declarations
@@ -631,23 +626,23 @@ impl Env for Environment<'_, '_> {
                 callee,
                 &[LexicalUseRole::IdentifierCallee, LexicalUseRole::OperationCallee],
             )
-            .map_err(|_| Refusal::NotAdmitted)?;
+            .map_err(|_| Refusal::NoSiteAdmits)?;
         let ResolvedTarget::Operation(operation) = usage.target() else {
-            return Err(Refusal::NotAffine);
+            return Err(Refusal::NonAffine);
         };
-        let spelling = crate::operation_family_spelling(operation).ok_or(Refusal::NotAdmitted)?;
+        let spelling = crate::operation_family_spelling(operation).ok_or(Refusal::NoSiteAdmits)?;
         let atoms = match tree.first_child_with(call, Production::AtomList).ok().flatten() {
             Some(list) => tree
                 .children_with(list, Production::Atom)
-                .map_err(|_| Refusal::NotAdmitted)?,
+                .map_err(|_| Refusal::NoSiteAdmits)?,
             None => Vec::new(),
         };
         let type_args = match tree.argument_list(call).ok().flatten() {
             Some(targs) => tree
                 .children_with(targs, Production::Targ)
-                .map_err(|_| Refusal::NotAdmitted)?
+                .map_err(|_| Refusal::NoSiteAdmits)?
                 .into_iter()
-                .map(|targ| self.type_argument(targ).ok_or(Refusal::NotAdmitted))
+                .map(|targ| self.type_argument(targ).ok_or(Refusal::NoSiteAdmits))
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
@@ -659,7 +654,7 @@ impl Env for Environment<'_, '_> {
                 ) if source == destination || source.converts_totally_to(*destination) => {
                     Ok(CallForm::Widening(*operand))
                 }
-                _ => Err(Refusal::NotAffine),
+                _ => Err(Refusal::NonAffine),
             },
             "cvt.defined" | "iabs.defined" | "ineg.defined" | "ishl.defined"
             | "ishr.defined" => Ok(CallForm::Domain {
@@ -667,7 +662,7 @@ impl Env for Environment<'_, '_> {
                 type_args,
                 operands: atoms,
             }),
-            _ => Err(Refusal::NotAffine),
+            _ => Err(Refusal::NonAffine),
         }
     }
 }

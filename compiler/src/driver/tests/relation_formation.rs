@@ -275,17 +275,17 @@ fn a_form_the_environment_lacks_or_a_product_is_refused_with_its_reason() {
         (
             "fn early(d: &Slots<u8, 8>) -> r: unit reads(d) contract {\n  requires entry(d)^.len == 0_u64;\n} {\n  return unit;\n}\n",
             "entry(d)^.len == 0_u64",
-            Refusal::NotInEnvironment,
+            Refusal::Unbound,
         ),
         (
             "fn early(d: &Slots<u8, 8>) -> r: unit reads(d) contract {\n  requires d^[0_u64] unchanged;\n} {\n  return unit;\n}\n",
             "d^[0_u64] unchanged",
-            Refusal::NotInEnvironment,
+            Refusal::Unbound,
         ),
         (
             "fn square(x: u64, y: u64) -> r: unit pure contract {\n  requires x * y <= x;\n} {\n  return unit;\n}\n",
             "x * y <= x",
-            Refusal::NotAffine,
+            Refusal::NonAffine,
         ),
     ] {
         let (_, formed) = formed_in(items, spelling);
@@ -339,7 +339,7 @@ fn value_equality_forms_one_conclusion_per_part() {
         &format!("{PAIRS}\nfn keep(d: &Slots<Pair, 4>) -> r: unit writes(d) contract {{\n  ensures forall other(k in 0_u64..d^.len): d^[k] != entry(d)^[k];\n}} {{\n  return unit;\n}}\n"),
         "forall other(k in 0_u64..d^.len)",
     );
-    assert_eq!(refusal(&unequal), Refusal::NotAdmitted);
+    assert_eq!(refusal(&unequal), Refusal::NoSiteAdmits);
     let records = records(&program(
         "fn keep_any<T: copy>(d: &Slots<T, 4>, value: T) -> r: unit reads(d) contract {\n  requires forall live(k in 0_u64..d^.len): d^[k] == value;\n} {\n  return unit;\n}\n",
     ));
@@ -434,9 +434,10 @@ fn case_records(path: &Path) -> Vec<FormationRecord> {
 /// One relation of one case, for the lists below.
 fn line(case: &Path, record: &FormationRecord) -> String {
     format!(
-        "{}\t{:?}\t{:?}\t{:?}\t{}",
+        "{}\t{:?}{}\t{:?}\t{:?}\t{}",
         case.file_name().and_then(|name| name.to_str()).unwrap_or("?"),
         record.site,
+        if record.range { " range clause" } else { "" },
         record.old,
         record.new.as_ref().err(),
         record.spelling.replace('\n', " ")
@@ -458,12 +459,17 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
         cases
             .chunks(chunk)
             .map(|chunk| {
-                scope.spawn(move || {
-                    chunk
-                        .iter()
-                        .map(|case| (case.clone(), case_records(case)))
-                        .collect::<Vec<_>>()
-                })
+                // As deep as the compiler driver's own stack: each thread
+                // runs the same recursive checks.
+                std::thread::Builder::new()
+                    .stack_size(crate::WORKER_STACK_BYTES)
+                    .spawn_scoped(scope, move || {
+                        chunk
+                            .iter()
+                            .map(|case| (case.clone(), case_records(case)))
+                            .collect::<Vec<_>>()
+                    })
+                    .expect("the host starts a checking thread")
             })
             .collect::<Vec<_>>()
             .into_iter()

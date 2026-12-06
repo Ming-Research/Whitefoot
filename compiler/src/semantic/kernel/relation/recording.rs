@@ -3,12 +3,14 @@
 //! the two over the conformance corpus.
 //!
 //! Recording is off unless a test starts it on its thread; the checker then
-//! forms each relation a second time and changes no verdict. It is deleted
-//! with the active checker's formation when the new checker becomes active.
+//! forms each relation a second time and changes no verdict. A worker that
+//! [`crate::in_parallel`] starts records into the recording of the thread
+//! that started it, so a module program's modules, checked on workers, are
+//! recorded too. It is deleted with the active checker's formation when the
+//! new checker becomes active.
 
 use std::cell::RefCell;
-
-use crate::NodePath;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FormationFailure, Formed, Read};
 
@@ -40,46 +42,70 @@ pub(crate) struct FormationRecord {
     pub(crate) site: Site,
     /// Whether the relation is a range clause.
     pub(crate) range: bool,
-    pub(crate) node: NodePath,
     pub(crate) spelling: String,
     pub(crate) old: OldOutcome,
     pub(crate) new: Result<Formed<Read>, FormationFailure>,
 }
 
+/// The records of one recording, shared by the threads that record into it.
+#[derive(Clone)]
+pub(crate) struct Sink(Arc<Mutex<Vec<FormationRecord>>>);
+
 thread_local! {
-    static RECORDS: RefCell<Option<Vec<FormationRecord>>> = const { RefCell::new(None) };
+    static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
 }
 
-/// Recording on this thread from `start` until `finish`.
-pub(crate) struct Recording(());
+/// Recording on this thread, and on the workers it starts, from `start`
+/// until `finish`.
+pub(crate) struct Recording(Sink);
 
 impl Recording {
     pub(crate) fn start() -> Self {
-        RECORDS.with(|records| *records.borrow_mut() = Some(Vec::new()));
-        Self(())
+        let sink = Sink(Arc::new(Mutex::new(Vec::new())));
+        join(Some(sink.clone()));
+        Self(sink)
     }
 
     pub(crate) fn finish(self) -> Vec<FormationRecord> {
-        RECORDS.with(|records| records.borrow_mut().take().unwrap_or_default())
+        let mut records = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *records)
     }
 }
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        RECORDS.with(|records| records.borrow_mut().take());
+        join(None);
     }
 }
 
-/// Whether a test records on this thread; never outside the compiler's own
-/// tests.
+/// The recording of this thread, for a worker it starts.
+pub(crate) fn current() -> Option<Sink> {
+    SINK.with(|sink| sink.borrow().clone())
+}
+
+/// Records on this thread into `sink` from now on: a worker joins the
+/// recording of the thread that started it.
+pub(crate) fn join(sink: Option<Sink>) {
+    SINK.with(|current| *current.borrow_mut() = sink);
+}
+
+/// Whether a test records on this thread.
+#[cfg(test)]
 pub(crate) fn active() -> bool {
-    cfg!(test) && RECORDS.with(|records| records.borrow().is_some())
+    SINK.with(|sink| sink.borrow().is_some())
+}
+
+/// Never outside the compiler's own tests.
+#[cfg(not(test))]
+pub(crate) const fn active() -> bool {
+    false
 }
 
 pub(crate) fn record(record: FormationRecord) {
-    RECORDS.with(|records| {
-        if let Some(records) = records.borrow_mut().as_mut() {
-            records.push(record);
-        }
-    });
+    if let Some(Sink(records)) = current() {
+        records
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(record);
+    }
 }

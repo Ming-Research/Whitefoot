@@ -113,13 +113,6 @@ pub(crate) enum CallForm {
         type_args: Vec<CheckedType>,
         operands: Vec<NodeId>,
     },
-    /// A constructor: its type, its variant's number for an enum, and its
-    /// field atoms by ordinal.
-    Constructor {
-        ty: CheckedType,
-        variant: Option<u32>,
-        fields: Vec<(u32, NodeId)>,
-    },
 }
 
 /// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
@@ -192,12 +185,6 @@ enum Value {
     Integer(Sum<Read>, Option<IntegerType>),
     /// A non-integer place, read through its projections.
     Place(Read, CheckedType),
-    /// A constructed value: its variant's number for an enum, its fields.
-    Constructed {
-        ty: CheckedType,
-        variant: Option<u32>,
-        fields: Vec<(u32, Value)>,
-    },
     /// A Bool-valued domain query.
     Relation(Relation<Read>),
 }
@@ -237,7 +224,7 @@ impl Former<'_> {
                 Ok(Formed::Plain(self.comparison_node(node)?))
             }
             Production::InvariantStmt => Ok(Formed::Plain(self.comparison_node(node)?)),
-            _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
+            _ => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
         }
     }
 
@@ -342,10 +329,10 @@ impl Former<'_> {
         match value {
             Value::Relation(relation) => Ok(relation),
             Value::Place(read, CheckedType::Bool) => {
-                let tag = self.projected(read, Step::Tag);
-                self.compare(node, &Sum::term(tag), Written::Equal, &bool_tag(true))
+                let tag = projected(read, Step::Tag);
+                self.compare(node, &Sum::term(tag), Written::Equal, &true_tag())
             }
-            _ => Err(Failure::refused(node, Refusal::NotAffine)),
+            _ => Err(Failure::refused(node, Refusal::NonAffine)),
         }
     }
 
@@ -374,7 +361,7 @@ impl Former<'_> {
     ) -> Formation<Relation<Read>> {
         let (Value::Integer(left, left_type), Value::Integer(right, right_type)) = (left, right)
         else {
-            return Err(Failure::refused(node, Refusal::NotAffine));
+            return Err(Failure::refused(node, Refusal::NonAffine));
         };
         let ty = left_type.or(right_type);
         Ok(Relation::Atom(Atom::Domain(DomainAtom {
@@ -404,21 +391,21 @@ impl Former<'_> {
     fn unchanged(&mut self, node: NodeId, expression: NodeId) -> Formation<Relation<Read>> {
         let place = self.sole_place(expression)?;
         let Some(place) = place else {
-            return Err(Failure::refused(node, Refusal::NotAdmitted));
+            return Err(Failure::refused(node, Refusal::NoSiteAdmits));
         };
         let exit = match self.place(place, &[])? {
             Value::Place(read, _) => read,
             Value::Integer(sum, _) => match sum.as_single_term() {
                 Some(read) => read,
-                None => return Err(Failure::refused(node, Refusal::NotAdmitted)),
+                None => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
             },
-            _ => return Err(Failure::refused(node, Refusal::NotAdmitted)),
+            _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
         };
         let version = self
             .env
             .version(&exit.root, true)
-            .ok_or_else(|| Failure::refused(node, Refusal::NotInEnvironment))?;
-        let exit = self.projected(exit, Step::WholeSelection);
+            .ok_or_else(|| Failure::refused(node, Refusal::Unbound))?;
+        let exit = projected(exit, Step::WholeSelection);
         let mut entry = exit.clone();
         entry.version = version;
         self.compare(node, &Sum::term(exit), Written::Equal, &Sum::term(entry))
@@ -536,13 +523,13 @@ impl Former<'_> {
     ) -> Formation<Relation<Read>> {
         let (read, ty) = match value {
             Value::Place(read, ty) => (read, ty),
-            _ => return Err(Failure::refused(node, Refusal::NotAdmitted)),
+            _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
         };
         let number = self
             .env
             .variant(ty, variant)
             .map_err(|reason| Failure::refused(node, reason))?;
-        let tag = self.projected(read, Step::Tag);
+        let tag = projected(read, Step::Tag);
         self.compare(
             node,
             &Sum::term(tag),
@@ -571,27 +558,17 @@ impl Former<'_> {
             }]),
             (left, right) => {
                 let ty = match (&left, &right) {
-                    (Value::Place(_, ty), _)
-                    | (_, Value::Place(_, ty))
-                    | (Value::Constructed { ty, .. }, _) => *ty,
-                    _ => return Err(Failure::refused(node, Refusal::NotAdmitted)),
+                    (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => *ty,
+                    _ => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
                 };
-                match written {
-                    Written::Equal => {
-                        let mut parts = Vec::new();
-                        self.equality(node, left, right, ty, &[], &mut parts)?;
-                        Ok(parts)
-                    }
-                    Written::NotEqual if self.domain == DomainSide::ProvedBefore => {
-                        let mut parts = Vec::new();
-                        self.equality(node, left, right, ty, &[], &mut parts)?;
-                        Ok(vec![Part {
-                            relation: Relation::Not(Box::new(self.joined(parts))),
-                            guards: Vec::new(),
-                        }])
-                    }
-                    _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
+                // Value equality is the one relation between non-integer
+                // values [RANGE-1]; no site writes their disequality today.
+                if written != Written::Equal {
+                    return Err(Failure::refused(node, Refusal::NoSiteAdmits));
                 }
+                let mut parts = Vec::new();
+                self.equality(node, left, right, ty, &[], &mut parts)?;
+                Ok(parts)
             }
         }
     }
@@ -646,10 +623,7 @@ impl Former<'_> {
                     guards: guards.to_vec(),
                 });
                 for (variant, fields) in variants {
-                    if fields.is_empty()
-                        || !self.may_hold(&left, variant)
-                        || !self.may_hold(&right, variant)
-                    {
+                    if fields.is_empty() {
                         continue;
                     }
                     let mut guarded = guards.to_vec();
@@ -666,38 +640,21 @@ impl Former<'_> {
                     }
                 }
             }
-            Parts::Opaque => return Err(Failure::refused(node, Refusal::NotAdmitted)),
+            Parts::Opaque => return Err(Failure::refused(node, Refusal::NoSiteAdmits)),
         }
         Ok(())
-    }
-
-    fn may_hold(&self, value: &Value, variant: u32) -> bool {
-        match value {
-            Value::Constructed {
-                variant: Some(held),
-                ..
-            } => *held == variant,
-            _ => true,
-        }
     }
 
     fn integer_of(&self, node: NodeId, value: Value) -> Formation<Sum<Read>> {
         match value {
             Value::Integer(sum, _) => Ok(sum),
             Value::Place(read, _) => Ok(Sum::term(read)),
-            _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
+            Value::Relation(_) => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
         }
     }
 
     fn tag_of(&self, node: NodeId, value: &Value) -> Formation<Sum<Read>> {
-        match value {
-            Value::Place(read, _) => Ok(Sum::term(self.projected(read.clone(), Step::Tag))),
-            Value::Constructed {
-                variant: Some(variant),
-                ..
-            } => Ok(Sum::constant(Exact::from(i128::from(*variant)))),
-            _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
-        }
+        Ok(Sum::term(projected(self.place_read(node, value)?, Step::Tag)))
     }
 
     fn field_of(
@@ -707,22 +664,10 @@ impl Former<'_> {
         field: u32,
         ty: CheckedType,
     ) -> Formation<Value> {
-        match value {
-            Value::Place(read, _) => Ok(Value::Place(
-                self.projected(read.clone(), Step::Field(field)),
-                ty,
-            )),
-            Value::Constructed {
-                variant: None,
-                fields,
-                ..
-            } => fields
-                .iter()
-                .find(|(ordinal, _)| *ordinal == field)
-                .map(|(_, value)| value.clone())
-                .ok_or_else(|| Failure::refused(node, Refusal::NotAdmitted)),
-            _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
-        }
+        Ok(Value::Place(
+            projected(self.place_read(node, value)?, Step::Field(field)),
+            ty,
+        ))
     }
 
     fn payload_of(
@@ -733,22 +678,13 @@ impl Former<'_> {
         field: u32,
         ty: CheckedType,
     ) -> Formation<Value> {
-        match value {
-            Value::Place(read, _) => Ok(Value::Place(
-                self.projected(read.clone(), Step::Payload { variant, field }),
-                ty,
-            )),
-            Value::Constructed {
-                variant: Some(held),
-                fields,
-                ..
-            } if *held == variant => fields
-                .iter()
-                .find(|(ordinal, _)| *ordinal == field)
-                .map(|(_, value)| value.clone())
-                .ok_or_else(|| Failure::refused(node, Refusal::NotAdmitted)),
-            _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
-        }
+        Ok(Value::Place(
+            projected(
+                self.place_read(node, value)?,
+                Step::Payload { variant, field },
+            ),
+            ty,
+        ))
     }
 
     fn element_of(
@@ -758,20 +694,18 @@ impl Former<'_> {
         offset: &Linear<Read>,
         ty: CheckedType,
     ) -> Formation<Value> {
-        match value {
-            Value::Place(read, _) => Ok(Value::Place(
-                self.projected(read.clone(), Step::Index(offset.clone())),
-                ty,
-            )),
-            _ => Err(Failure::refused(node, Refusal::NotAdmitted)),
-        }
+        Ok(Value::Place(
+            projected(self.place_read(node, value)?, Step::Index(offset.clone())),
+            ty,
+        ))
     }
 
-    /// `read` with one more step; a value read at a leaf stays an integer
-    /// term of its own.
-    fn projected(&self, mut read: Read, step: Step) -> Read {
-        read.steps.push(step);
-        read
+    /// The read of a non-integer side of a value equality.
+    fn place_read(&self, node: NodeId, value: &Value) -> Formation<Read> {
+        match value {
+            Value::Place(read, _) => Ok(read.clone()),
+            _ => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
+        }
     }
 
     /// An `affine_expr`.
@@ -812,7 +746,7 @@ impl Former<'_> {
     ) -> Formation<(Sum<Read>, Option<IntegerType>)> {
         match value {
             Value::Integer(sum, ty) => Ok((sum, ty)),
-            _ => Err(Failure::refused(node, Refusal::NotAffine)),
+            _ => Err(Failure::refused(node, Refusal::NonAffine)),
         }
     }
 
@@ -830,7 +764,7 @@ impl Former<'_> {
                 let product = match (left.as_constant(), right.as_constant()) {
                     (Some(scale), _) => right.scaled(scale),
                     (_, Some(scale)) => left.scaled(scale),
-                    (None, None) => return Err(Failure::refused(node, Refusal::NotAffine)),
+                    (None, None) => return Err(Failure::refused(node, Refusal::NonAffine)),
                 };
                 Ok(Value::Integer(product, left_type.or(right_type)))
             }
@@ -868,10 +802,10 @@ impl Former<'_> {
             return Ok(Value::Integer(Sum::constant(Exact::from(value)), Some(ty)));
         }
         if self.tree().has_fixed(node, FixedTerminal::Move)? {
-            return Err(Failure::refused(node, Refusal::NotAdmitted));
+            return Err(Failure::refused(node, Refusal::NoSiteAdmits));
         }
         let Some(place) = self.tree().first_child_with(node, Production::Place)? else {
-            return Err(Failure::refused(node, Refusal::NotAffine));
+            return Err(Failure::refused(node, Refusal::NonAffine));
         };
         self.place(place, &[])
     }
@@ -900,21 +834,6 @@ impl Former<'_> {
                     positive: true,
                 }))))
             }
-            CallForm::Constructor {
-                ty,
-                variant,
-                fields,
-            } => {
-                let mut formed = Vec::new();
-                for (field, atom) in fields {
-                    formed.push((field, self.atom(atom)?));
-                }
-                Ok(Value::Constructed {
-                    ty,
-                    variant,
-                    fields: formed,
-                })
-            }
         }
     }
 
@@ -932,7 +851,7 @@ impl Former<'_> {
             && let Some(position) = self.binders.get(&declaration)
         {
             if !suffixes.is_empty() || entry {
-                return Err(Failure::refused(place, Refusal::NotAdmitted));
+                return Err(Failure::refused(place, Refusal::NoSiteAdmits));
             }
             let read = Read {
                 root: Root::Bound(*position),
@@ -949,7 +868,7 @@ impl Former<'_> {
         {
             Name::Constant(value, ty) => {
                 if !suffixes.is_empty() {
-                    return Err(Failure::refused(place, Refusal::NotAdmitted));
+                    return Err(Failure::refused(place, Refusal::NoSiteAdmits));
                 }
                 Ok(Value::Integer(Sum::constant(Exact::from(value)), Some(ty)))
             }
@@ -966,7 +885,7 @@ impl Former<'_> {
                 let version = self
                     .env
                     .version(&root, entry)
-                    .ok_or_else(|| Failure::refused(place, Refusal::NotInEnvironment))?;
+                    .ok_or_else(|| Failure::refused(place, Refusal::Unbound))?;
                 let read = Read {
                     root,
                     steps: Vec::new(),
@@ -987,13 +906,13 @@ impl Former<'_> {
                 }
                 match self.sole_place(expression)? {
                     Some(place) => self.place(place, suffixes),
-                    None => Err(Failure::refused(expression, Refusal::NotAdmitted)),
+                    None => Err(Failure::refused(expression, Refusal::NoSiteAdmits)),
                 }
             }
             Production::Expr => {
                 if let Some(tail) = self.tree().first_child_with(expression, Production::InfixTail)? {
                     if !suffixes.is_empty() {
-                        return Err(Failure::refused(expression, Refusal::NotAdmitted));
+                        return Err(Failure::refused(expression, Refusal::NoSiteAdmits));
                     }
                     return self.infix(expression, tail);
                 }
@@ -1007,14 +926,14 @@ impl Former<'_> {
                             Some(place) if !self.tree().has_fixed(child, FixedTerminal::Move)? => {
                                 self.place(place, suffixes)
                             }
-                            _ => Err(Failure::refused(expression, Refusal::NotAdmitted)),
+                            _ => Err(Failure::refused(expression, Refusal::NoSiteAdmits)),
                         }
                     }
                     Production::Call if suffixes.is_empty() => self.call(child),
-                    _ => Err(Failure::refused(expression, Refusal::NotAffine)),
+                    _ => Err(Failure::refused(expression, Refusal::NonAffine)),
                 }
             }
-            _ => Err(Failure::refused(expression, Refusal::NotAffine)),
+            _ => Err(Failure::refused(expression, Refusal::NonAffine)),
         }
     }
 
@@ -1076,9 +995,9 @@ impl Former<'_> {
             b"*" => match (left.as_constant(), right.as_constant()) {
                 (Some(scale), _) => right.scaled(scale),
                 (_, Some(scale)) => left.scaled(scale),
-                (None, None) => return Err(Failure::refused(expression, Refusal::NotAffine)),
+                (None, None) => return Err(Failure::refused(expression, Refusal::NonAffine)),
             },
-            _ => return Err(Failure::refused(expression, Refusal::NotAffine)),
+            _ => return Err(Failure::refused(expression, Refusal::NonAffine)),
         };
         Ok(Value::Integer(sum, ty))
     }
@@ -1097,7 +1016,7 @@ impl Former<'_> {
             let next = suffixes.get(position + 1).copied();
             let offset = match self.tree().place_suffix(suffix)? {
                 PlaceSuffix::Range { .. } => {
-                    return Err(Failure::refused(suffix, Refusal::NotAdmitted));
+                    return Err(Failure::refused(suffix, Refusal::NoSiteAdmits));
                 }
                 PlaceSuffix::Index { offset } => {
                     let sum = self.integer_atom(offset)?;
@@ -1135,7 +1054,7 @@ impl Former<'_> {
                 }
                 (StepForm::Measure { measure, consumed }, None) => {
                     if position + consumed != suffixes.len() {
-                        return Err(Failure::refused(suffix, Refusal::NotAdmitted));
+                        return Err(Failure::refused(suffix, Refusal::NoSiteAdmits));
                     }
                     read.steps.push(Step::Measure(measure));
                     return Ok(Value::Integer(Sum::term(read), Some(IntegerType::U64)));
@@ -1150,15 +1069,21 @@ impl Former<'_> {
                 _ => Ok(Value::Place(read, ty)),
             },
             Selected::Holder { .. } | Selected::Run(_) => {
-                Err(Failure::refused(place, Refusal::NotAdmitted))
+                Err(Failure::refused(place, Refusal::NoSiteAdmits))
             }
         }
     }
 }
 
-/// The tag of Bool's variant: `True` is declared first [PRE-1].
-fn bool_tag(truth: bool) -> Sum<Read> {
-    Sum::constant(Exact::from(if truth { 0_i128 } else { 1 }))
+/// The number of Bool's `True`, its first variant [PRE-1].
+fn true_tag() -> Sum<Read> {
+    Sum::constant(Exact::default())
+}
+
+/// `read` with one more step.
+fn projected(mut read: Read, step: Step) -> Read {
+    read.steps.push(step);
+    read
 }
 
 impl<K: Ord + Clone> Sum<K> {

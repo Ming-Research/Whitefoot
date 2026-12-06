@@ -158,7 +158,6 @@ impl<'unit> Checker<'_, 'unit> {
                     .declarations
                     .declaration_at(invariant, DeclarationRole::InvariantBinder)
                     .ok()
-                    .flatten()
                     .map(|binder| binder.id());
                 let shadow = self.shadow_relation(
                     RelationSite {
