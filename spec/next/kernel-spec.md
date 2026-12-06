@@ -254,13 +254,13 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | none | (16, 8) | none |
 | `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | none | (32, 8) | run |
 | `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | none | (8, 8) | none |
-| `Shared<T>` | state reached | by parts | as state | no | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
-| `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
-| `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | any but const item | runtime | key | none | parts, then storage | no | none | (8, 8) | none |
-| `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
-| `DecisionCell` | none | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | any but const item | runtime | key | none | parts, then storage | no | none | (8, 8) | none |
+| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
+| `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
 | a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | by argument | none |
@@ -933,7 +933,7 @@ affine_add_op    := "+" | "-"
 
 The productions above are this chapter's; `atom`, `call`, `place`, `fieldbind`, `proof_use` and the terminals belong to chapter 4's grammar, which names the four `truth_row` spellings as terminals of their own and admits none of them as the callee of a `call`, so a relation that begins with a truth row is a `truth_call`.
 A comparison compares the mathematical values of its two sides. A domain atom is written as one infix `defined` row between two values, or as a value that is one domain query row [OP-17] applied to values; a domain atom written in a relation has positive polarity, and `bnot` of it has negative polarity.
-A variant atom `e is V` compares the variant tag of the value e, whose type has variants, with V's number in the declaration order of those variants, and `e is not V` holds where they differ. `==` between two values of a type whose TYPE-12 row has `==` and which is not an integer compares their corresponding integer parts and variant tags, each part through a payload of variant V compared where both values hold V, and `!=` is its negation. `P unchanged` is the comparison of versions [MSR-3] states.
+A variant atom `e is V` compares the variant tag of the value e, whose type has variants, with V's number in the declaration order of those variants, and `e is not V` holds where they differ. `==` between two values of an equality type [OP-16] that is not an integer compares their corresponding integer parts and variant tags, each part through a payload of variant V compared where both values hold V, and `!=` is its negation. `P unchanged` is the comparison of versions [MSR-3] states.
 A truth row [OP-17] applied to relations combines them: `band`, `bor` and `bxor` take two relations and `bnot` one, and a combination nests to any depth.
 A definition names the relation or the value its right-hand side states; its name stands for that right-hand side, substituted before formation, in each later definition and clause of its block.
 A range clause `forall NAME(x in a..b, ...) when g1, ...: c1, ...` holds when, for every tuple of integers each within its half-open range, each conclusion c holds wherever every guard g holds and the reads that conclusion depends on are defined [REL-4].
@@ -981,7 +981,7 @@ Rejection: none.
 
 [REL-5] A relation written at a place is formed exactly when every condition below holds:
 1. each form is one REL-1 and REL-2 admit, each read begins at a root the place's REL-3 row admits, and each field selection is accessible [MOD-5];
-2. a variant atom's operand is a read whose type has variants and V is one of them, a value equality's two sides have one type whose TYPE-12 row has `==`, and the entry former and `unchanged` read a referent with two versions [MSR-3];
+2. a variant atom's operand is a read whose type has variants and V is one of them, a value equality's two sides have one type, an equality type [OP-16], and the entry former and `unchanged` read a referent with two versions [MSR-3];
 3. a route names one result of the function whose type after substitution has variants, one variant V of that type and distinct declared fields of V, each bound to a fresh name; it may leave out the result's binder exactly when one result has that type;
 4. a type invariant's declaring type declares no generic parameters, is not opaque, and has each field private or public and readonly [MOD-6]; its invariant names are distinct, and its relation reads its binder;
 5. a range clause has one or two bound variables and at least one conclusion, and no conclusion requires two variants at one key or a variant its guards exclude: a conclusion requires the variant of each payload selection in its own reads and its guards' reads and of each guard `e is V`, and excludes the variant of each guard `e is not V`, keyed by the read up to the value with variants, two keys being one exactly where they are written identically after formation;

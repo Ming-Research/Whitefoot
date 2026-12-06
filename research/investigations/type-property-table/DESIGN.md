@@ -97,13 +97,13 @@ cells listed below it.
 | `Segments<T>` | elements owned | by parts | by parts | no | cell content | in a cell | segment offset; injective; contiguous | len exact | parts | no | none | (16, 8) | none |
 | `Paged<T>` | elements owned | by parts | by parts | no | cell content | in a cell, with pages; static at capacity 0 | offset; injective; page | len exact; cap exact; page count | parts, then pages | no | none | (32, 8) | run |
 | `Box<T>` | content owned | by parts | by parts | no | any but const item | cell | none | none | parts, then cell | no | none | (8, 8) | none |
-| `Shared<T>` | state reached | by parts | as state | no | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
-| `SharedRead<T>` | state reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
-| `Frozen<T>` | value reached | by parts | by parts | no | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
-| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | no | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | none | (32, 16) | none |
-| `KeySet` | none | by parts | by parts | no | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
-| `Entries<V>` | entries reached | by parts | by parts | no | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
-| `DecisionCell` | none | by parts | by parts | no | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
+| `Shared<T>` | state reached | by parts | as state | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `SharedRead<T>` | state reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | shared handle | (8, 8) | none |
+| `Frozen<T>` | value reached | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | none | (8, 8) | none |
+| `ConcurrentHashMap<V>` | entries owned | by parts | by parts | by parts | the state of a shared object; an operand of an exchange | runtime | key | none | parts, then storage | no | none | (32, 16) | none |
+| `KeySet` | none | by parts | by parts | by parts | any but const item | runtime | none | len bounded; bytes bounded | storage | no | none | (16, 8) | none |
+| `Entries<V>` | entries reached | by parts | by parts | by parts | any but const item | runtime | entry offset | len exact | no | no | none | (24, 8) | none |
+| `DecisionCell` | none | by parts | by parts | by parts | any but const item | runtime | none | none | handle | no | one-word cell | (8, 8) | none |
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
 | a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | by argument | none |
@@ -131,9 +131,14 @@ not `offset`: it selects an entry of type `Option<V>` through the target's key
 set, and no active rule states its slot map injective, though a key set's keys
 are distinct (line 2459). A type's element type and Copy, Drop and `==` read
 `by parts` for every declared nominal, so no cell restates `nocopy` or
-`nodrop`; for the prelude's opaque structs other than `Array<T, N>` the `==`
-cell is `no`, as OP-16 names the storage shapes, `Box` and the shared objects
-among the types that are not equality types.
+`nodrop`. The `==` cell is `no` for `Box` and the storage shapes other than
+`Array<T, N>`, which OP-16 leaves out of its structural clause by name. The
+other prelude opaque structs, `Shared<T>`, `SharedRead<T>`, `Frozen<T>`,
+`ConcurrentHashMap<V>`, `KeySet`, `Entries<V>` and `DecisionCell`, are each
+declared `nocopy` (lines 2542 to 2564), as each host handle is `nocopy` or
+`nodrop` (row 20 of section 7), so the structural clause already refuses the
+shared objects and host handles OP-16 also names among the types that are not
+equality types; their `==` cells are `by parts`, as their Copy cells are.
 
 ## 5. The walks over parts
 
