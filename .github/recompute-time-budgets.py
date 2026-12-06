@@ -651,18 +651,18 @@ def self_test():
         ("check/runtime", 2185, 0, 25), ("check/corpus", 36320, 0, 360), ("compiler/lint", 500, 101, None)], found
     assert parse_log("no stages here") == (None, [])
 
-    # compute-regression logs the model as lscpu prints it ("Model name:" with
-    # a capital and padding after the colon), not as /proc/cpuinfo does; a
+    # A log may give the model as lscpu prints it ("Model name:" with a capital
+    # and padding after the colon), not as /proc/cpuinfo does; a
     # BIOS line of a full lscpu listing is not the CPU's model.
     lscpu = "\n".join([
         stamp % 0 + " CPU(s):                                  4",
         stamp % 0 + " Model name:                              AMD EPYC 7763 64-Core Processor",
         stamp % 1 + " BIOS Model name:                          Standard PC",
-        stamp % 2 + " == END performance-candidate-compiler: 93.20 s, exit 0 ==",
+        stamp % 2 + " == END repository-invariants: 93.20 s, exit 0 ==",
     ])
     model, found = parse_log(lscpu)
     assert model == "AMD EPYC 7763 64-Core Processor", model
-    assert [(r["label"], r["cs"]) for r in found] == [("performance-candidate-compiler", 9320)], found
+    assert [(r["label"], r["cs"]) for r in found] == [("repository-invariants", 9320)], found
 
     # The rules, exactly, on windows of stage times in hundredths of a second.
     # A window of equal times has no spread: 110.00 s is 110 s, not 115 s;
