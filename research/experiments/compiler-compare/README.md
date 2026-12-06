@@ -2,12 +2,17 @@
 
 This manual experiment answers one question for a change to the compiler:
 does it make programs slower or faster, and by how much, on the owner's
-i9-14900K? `.github/workflows/compiler-compare.yml` runs it on request, on that
-runner or on a hosted one; it is never a gate. `hash-map-bench.yml` compares
-two library revisions under one compiler; this compares two whole compilers
-(each with the standard library and runtime of its own commit) on the same
-programs. Keep these files while a compiler change still needs this
-comparison; remove them with the workflow when none does.
+i9-14900K? The measurement `compiler-compare` of `wf-agents.toml`
+(`measure/compiler-compare`, run by the engine on the NUC: `measure_run.py`
+here gives it each run's launch and checks) answers it with the seconds of the
+cells, the base and a twin of it, paired round by round and judged by the
+engine. The stages of `run.sh` below, which the retired workflow ran with its
+own rounds, floors and `perf stat` counts, remain callable from a temporary
+workflow on a work branch; it is never a gate. The measurement `hash-map-bench`
+compares two library revisions under one compiler; this compares two whole
+compilers (each with the standard library and runtime of its own commit) on the
+same programs. Keep these files while a compiler change still needs this
+comparison; remove them with the measurement when none does.
 
 ## What is compared
 
@@ -171,6 +176,18 @@ sensitivity is what the synthetic rows and the stand-in images show.
 `run.sh selftest` also checks the `groups` list.
 
 ## Running and outputs
+
+The measurement is named to `run_tests` as `compiler-compare` (its `arguments`
+are `sizes=` and `halo=`); the engine runs it in slices of rounds on the NUC and
+reports each piece's ratio to the base with the twin's. `fib` builds the Halo-wf
+commit the script pins (`555dac4f`, 2026-11-25), the newest commit of its main
+line that the compilers of 2026-11-25 to 2026-12-05 accept; the commit the retired
+workflow pinned (`df3eb9ec`) is no longer in a clone of the repository. Halo-wf
+follows the language, so a request names another with `halo=` when a side's
+compiler refuses the pin, and the measurement then fails and says so. The retired workflow's
+inputs (`groups`, `floor`, `interp_floor`, `min_rounds`, `max_rounds`, `cpu`,
+`residual_limit`) and its commands, as they stood at the commit that retired it
+(`git log -- .github/workflows/compiler-compare.yml`), were:
 
 ```sh
 # the wall clock probe, the null run, then a comparison, on the 14900K

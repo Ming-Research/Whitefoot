@@ -1,15 +1,12 @@
 /* Linux paired regression process. Only call() is timed; preparation,
  * checking, final release, printing and shutdown are outside the interval.
- * The explicit slowdown control is used only to calibrate the instrument.
- * `layout` and WF_PERFORMANCE_POSITION serve the data-placement control
- * (data-placement.sh). */
+ * The explicit slowdown control is used only to calibrate the instrument. */
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 #include "../programs/compute/oracle.h"
 #include <inttypes.h>
 #include <stdint.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <time.h>
 
 extern int wf__floor_run(int, char **);
@@ -29,22 +26,8 @@ int wf__main_body(int argc, char **argv) {
         printf("%s oracle PASS: compared=%zu\n", wf_oracle_name, wf_oracle_verify());
         return 0;
     }
-    if (argc == 3 && !strcmp(argv[1], "layout")) {
-        /* The mapping calls of a measured process, for a trace: the same
-         * preparation and six calls with their checks, then an exit that maps
-         * and unmaps nothing more, so the trace ends before any teardown. */
-        const char *workers = getenv("WF_WORKERS");
-        if (!known_width(argv[2]) || !workers || strcmp(workers, argv[2]))
-            wf_oracle_fail("invalid layout width or worker identity mismatch");
-        wf_oracle_prepare();
-        for (unsigned sample = 0; sample <= 5; ++sample) {
-            size_t count = wf_oracle_call();
-            if (!count || wf_oracle_check() != count) wf_oracle_fail("output comparison extent");
-        }
-        _Exit(0);
-    }
     if (argc != 5 && argc != 6)
-        wf_oracle_fail("usage: image verify | layout WIDTH | measure baseline|candidate WIDTH PASS [slow]");
+        wf_oracle_fail("usage: image verify | measure baseline|candidate WIDTH PASS [slow]");
     if (strcmp(argv[1], "measure") ||
         (strcmp(argv[2], "baseline") && strcmp(argv[2], "candidate")) ||
         !known_width(argv[3]) ||
@@ -76,23 +59,6 @@ int wf__main_body(int argc, char **argv) {
     return 0;
 }
 
-/* WF_PERFORMANCE_POSITION=k, 0 to 31, maps k times 2 MiB of inaccessible
- * memory before the entry thread exists, so every later mapping lies that much
- * lower. With address randomization off, the 32 positions walk the entry's
- * stack and heap through the C library's 64 MiB heap alignment. */
 int main(int argc, char **argv) {
-    const char *position = getenv("WF_PERFORMANCE_POSITION");
-    if (position) {
-        size_t length = strlen(position), k = 0;
-        int valid = length >= 1 && length <= 2;
-        for (size_t i = 0; valid && i < length; ++i) {
-            valid = position[i] >= '0' && position[i] <= '9';
-            k = k * 10 + (size_t)(position[i] - '0');
-        }
-        if (!valid || k > 31) wf_oracle_fail("WF_PERFORMANCE_POSITION must be 0 to 31");
-        if (k && mmap(NULL, k << 21, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0) ==
-                     MAP_FAILED)
-            wf_oracle_fail("WF_PERFORMANCE_POSITION mapping failed");
-    }
     return wf__floor_run(argc, argv);
 }
