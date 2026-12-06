@@ -1,9 +1,23 @@
 old	part	disposition	new	item	note
-WAIT-2	all	keep	WAIT-2	S1	contexts become the strands of the machine and their interleaving
-STOR-8	all	keep	STOR-8	S1	
-STOR-5	all	merge	EXEC-1	S1	an aggregate value holds no reference
+WAIT-2	1-2	keep	WAIT-2	S1	contexts and overlapped members become the strands of the machine and their interleaving
+WAIT-2	3-3	merge	EXEC-7	S1	a host outcome is an input; the call's completion once the outcome is produced is HOST-2's resume event
+WAIT-2	4-4	keep	WAIT-2	S1	the legal waits
+WAIT-2	5-5	merge	EXEC-7	S1	the inputs, stated without names: the byte-sequence positions, map scan extents, released reserve bytes and key set byte reports become inputs stated by their declarations in appendix A (SHARE-1, PRE-1), and the driver count and process identifier by theirs in appendix B (PRE-2)
+WAIT-2	7-7	merge	EXEC-7	S1	where and whether strands execute at the same time is not observable
+WAIT-2	8-8	keep	WAIT-2	S1	progress, stated for strands
+WAIT-2	9-10	merge	EXEC-8	S1	the execution that makes no progress, and the end of an execution; the context-end event itself is HOST-2's
+WAIT-2	11-11	keep	WAIT-2	S1	
+STOR-8	1-6	keep	STOR-8	S1	the machine's one heap; an allocation's outcome is stated without naming its type
+STOR-8	7-11	merge	MOD-9	S2	the no-heap declaration, its entry closure and both rejections are judgments of a program entry
+STOR-5	1-1	merge	EXEC-1	S1	an aggregate value holds no reference
+STOR-5	2-4	merge	TYPE-8	S3	where a reference kind may not stand, and its rejection, are judgments of type formation
+STOR-5	5-6	merge	EXEC-1	S1	line 6 restates REF-3 and is dropped
 STOR-7	all	merge	EXEC-1	S1	relocation by copying bytes follows from the value definition
 -	-	new	EXEC-1	S1	the value definition
--	-	new	EXEC-2	S1	roots, places and the store
+-	-	new	EXEC-2	S1	roots, the accesses each admits, places, the store, handles and the lifecycle of objects
 -	-	new	EXEC-3	S1	the access definition
--	-	new	EXEC-4	S1	the race definition
+-	-	new	EXEC-4	S1	the race definition and happens-before
+-	-	new	EXEC-5	S1	a step of a construct table row, and when a step is defined
+-	-	new	EXEC-6	S1	release as a step
+-	-	new	EXEC-7	S1	the inputs of an execution and its observable behavior
+-	-	new	EXEC-8	S1	the four stops and the end of an execution
