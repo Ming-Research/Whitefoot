@@ -67,8 +67,55 @@ pending ERR-4 L14
 pending EFF-4 L14
 pending META-2 L14
 
-# Chapter 4, the construct table: part L2.
+# Chapter 3, lexical structure and canonical form, and chapter 4, the grammar
+# and the construct table: part L2.
+pending FORM-1 L2
+pending FORM-2 L2
+pending FORM-3 L2
+pending FORM-4 L2
+pending FORM-5 L2
+pending FORM-6 L2
+pending FORM-7 L2
+pending FORM-8 L2
+pending GRAM-1 L2
+pending GRAM-2 L2
+pending GRAM-3 L2
+pending GRAM-4 L2
+pending GRAM-5 L2
+pending GRAM-6 L2
+pending GRAM-7 L2
+pending GIVE-1 L2
+pending GIVE-2 L2
+pending GRAM-8 L2
+pending GRAM-9 L2
+pending GRAM-12 L2
+pending GRAM-14 L2
+pending GRAM-13 L2
 pending TABLE.construct L2
+
+# Chapter 5, modules, packages and programs: part L13.
+pending PROG-1 L13
+pending PROG-2 L13
+pending PROG-3 L13
+pending PROG-4 L13
+pending PROG-5 L13
+pending MOD-1 L13
+pending MOD-2 L13
+pending MOD-3 L13
+pending MOD-12 L13
+pending MOD-4 L13
+pending MOD-5 L13
+pending MOD-13 L13
+pending MOD-6 L13
+pending MOD-14 L13
+pending MOD-7 L13
+pending MOD-15 L13
+pending MOD-8 L13
+pending MOD-9 L13
+pending MOD-17 L13
+pending MOD-10 L13
+pending MOD-11 L13
+pending MOD-16 L13
 
 # Chapter 6, types and the type property table: part L3.
 pending TYPE-12 L3
@@ -150,3 +197,7 @@ pending WAIT-3 L12
 pending SHARE-1 L12
 pending SHARE-2 L12
 pending SHARE-3 L12
+
+# Chapter 13, rejections, diagnostics and checked compilation: part L14,
+# whose check reads that BUILD-1 changes no verdict and no run.
+pending BUILD-1 L14

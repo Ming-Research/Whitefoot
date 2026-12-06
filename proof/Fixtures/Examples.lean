@@ -310,4 +310,43 @@ def exhaustAtThirdStep : Env := { exhaust := fun s n => s.isEmpty && n == 2 }
   | .stopped ss _ => ss == [([], Stop.exhausted)]
   | _ => false)
 
+/-- The root context starts context `[0]` and then ends the execution, a
+context's end event, while `[0]` has steps left: a host call, then a write of
+a binding of its own. The end is a host execution event, so the order of host
+effects places it among `[0]`'s host call, and the external history follows
+the inputs; how far `[0]` has got when the execution ends is all that differs
+in its own steps. -/
+def endCutsShort : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+    fun _ => .finish (.endExecution (status 7)) ],
+  [ fun a => .finish (.host (v a "got") (1, 1)),
+    fun a => .write (v a "seen") (.owned (u8 1)) (.finish (.goto (1, 2))),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- The context's host call takes effect before the end. -/
+def hostCallFirst : Env := { inputs := { hostOrder := [[0], []] } }
+
+/-- The end takes effect before the context's host call. -/
+def endFirst : Env := { inputs := { hostOrder := [[], [0]] } }
+
+/-- Whether strand `s` has completed when a run stops. -/
+def completedAt (o : Outcome Pt) (s : StrandId) : Bool :=
+  let m := match o with
+    | .ended _ m => m
+    | .stopped _ m => m
+    | .outOfFuel m => m
+  match m.strand? s with
+  | some st => st.completed
+  | none => false
+
+#guard history (traceOf (run endCutsShort hostCallFirst)) == [Event.mk [0] .hostCall, Event.mk [] .ended]
+#guard history (traceOf (run endCutsShort endFirst)) == [Event.mk [] .ended]
+#guard exitOf (run endCutsShort hostCallFirst) == some 7
+#guard exitOf (run endCutsShort endFirst) == some 7
+#guard !completedAt (run endCutsShort hostCallFirst) [0]
+#guard !completedAt (run endCutsShort endFirst) [0]
+#guard (strandEvents (traceOf (run endCutsShort endFirst)) [0]).isPrefixOf
+  (strandEvents (traceOf (run endCutsShort hostCallFirst)) [0])
+
 end Probe

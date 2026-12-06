@@ -63,19 +63,20 @@ grammar they need, as `SKELETON.md` plans.
 
 ## Density
 
-Measured on 2026-12-06 at the work's commit 96342aeab. A Lean line is a line of
+Measured on 2026-12-06 over the library as the work's head has it. A Lean
+line is a line of
 `proof/Whitefoot.lean` and `proof/Whitefoot/*.lean` that is neither blank
 nor only comment, doc comments included in the comments; a specification
 line is a counted line of a block as `Coverage.lean` cuts it.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of the library | 870 |
+| Lean lines of the library | 883 |
 | counted lines of chapter 2 (10 rules) | 51, of which 10 are `Rejection: none.` |
-| Lean lines per counted line of chapter 2 | 17.1 (21.2 per line that states behavior) |
-| Lean lines per rule of chapter 2 | 87 |
-| statements of part L1 | 7, 45 lines with their one proof |
-| fixture and tool lines beside the library (`Fixtures/`, `Theorems.lean`, `Runs.lean`) | 605 |
+| Lean lines per counted line of chapter 2 | 17.3 (21.5 per line that states behavior) |
+| Lean lines per rule of chapter 2 | 88 |
+| statements of part L1 | 7, 58 lines with their one proof and the definitions they use |
+| fixture and tool lines beside the library (`Fixtures/`, `Theorems.lean`, `Runs.lean`) | 630 |
 
 For comparison, the older model formalizes 679 lines of 34 rules (1,183
 counted, 504 listed outside) in 13,053 Lean lines counted the same way, about
@@ -86,19 +87,36 @@ machine every later part reuses (the store, strands, scheduler and
 interpreter), so its density is an upper figure for the definitions of the
 other chapters; the older model's definitions, about 8 Lean lines per
 formalized line, are a lower one. The active specification has 4,068 counted
-lines in 165 blocks; the draft has 721 in 88 blocks today. If the redesigned
+lines in 165 blocks; the draft has 1,157 in 133 blocks today. If the redesigned
 specification ends near the active one's size, its definitions take between
 about 33,000 and 70,000 Lean lines, and the proofs come on top: in the older
 model they were about 1.4 times its definitions.
 
-## A premise chapter 2 leaves out
+## What EXEC-7 line 3 leaves out
 
 EXEC-7 line 3 says that two executions that receive the same inputs in the
-same order execute every context identically. Of an execution with a race
-this is false, since two writes of one place by different strands are
-ordered by no input; for an accepted program SAFE-3 excludes races. The
-statement `InputsDetermineContexts` therefore takes the absence of a race in
-both executions as a premise, and one and the same trusted base, whose
-exhaustion EXEC-7 does not list among the inputs. Whether the sentence should
-state these premises is for the item that owns chapter 2; this work changes
-no rule.
+same order execute every context identically. As written it is false in
+three ways, and the statement `InputsDetermineContexts` states it with each
+gap closed:
+
+- Of an execution with a race it is false, since two writes of one place by
+  different strands are ordered by no input; for an accepted program SAFE-3
+  excludes races. The statement takes the absence of a race in both
+  executions as a premise.
+- Exhaustion is not among EXEC-7's inputs (SCOPE-3). The statement takes one
+  and the same trusted base for both.
+- When one context ends the execution while another has steps left, how far
+  the other has got is fixed by no input (EXEC-7 line 2, EXEC-8 line 2). The
+  statement concludes that each context's steps in one execution are a prefix
+  of its steps in the other, the same where it completed in both, and that
+  the observable behavior is the same.
+
+That last part holds because the step that ends the execution is a host
+execution event: it takes its turn in the order of host effects, so the
+inputs fix where the end falls among other contexts' host calls (the script
+`endCutsShort` shows both orders). The model's orders are finite lists that
+the interpreter may run past, so the statement also takes as a premise that
+the inputs name every ordered effect of both executions (`OrdersCover`).
+
+Whether the sentence should state these premises and the prefix is for the
+item that owns chapter 2; this work changes no rule.

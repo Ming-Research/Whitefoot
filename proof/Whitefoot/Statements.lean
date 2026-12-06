@@ -35,18 +35,51 @@ def HappensBeforeStrict : Prop :=
   ∀ (t : Array Event) (i j k : Nat),
     ¬ HappensBefore t i i ∧ (HappensBefore t i j → HappensBefore t j k → HappensBefore t i k)
 
+/-- Whether one list of events begins the other. -/
+def BeginsWith (pre whole : List Event) : Prop := ∃ rest, pre ++ rest = whole
+
+/-- Whether strand `s` of a machine is a context: a strand that is not a
+member of an overlapped run. -/
+def IsContext {P : Type} (m : Machine P) (s : StrandId) : Prop :=
+  ∃ st : Strand P, m.strand? s = some st ∧ st.member = false
+
+/-- Whether strand `s` of a machine has completed. -/
+def CompletedIn {P : Type} (m : Machine P) (s : StrandId) : Prop :=
+  ∃ st : Strand P, m.strand? s = some st ∧ st.completed = true
+
+/-- The inputs name every ordered effect a machine has taken: each order of
+`env.inputs` is at least as long as the effects of its kind the machine took,
+the shared effects, the host effects, the ends of the execution and the ends
+of each object's handles. The inputs of an execution are exactly these orders
+[EXEC-7]; the model's orders are finite lists that the interpreter may run
+past (`inTurn`), so a statement about the inputs of an execution takes this
+as its premise. -/
+def OrdersCover {P : Type} (env : Env) (m : Machine P) : Prop :=
+  m.shared ≤ env.inputs.sharedOrder.length ∧ m.hostDone ≤ env.inputs.hostOrder.length ∧
+    m.ends ≤ env.inputs.firstEnd.length ∧
+    ∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → ob.ended ≤ (env.inputs.handleEndOrder o).length
+
 /-- EXEC-7, line 3: two executions of the same code that receive the same
-inputs in the same order and one and the same trusted base, and that have no
-race, execute every context identically and have the same observable
-behavior. Without the premise that neither has a race the sentence is false
-of a racing execution; for an accepted program SAFE-3 supplies it. -/
+inputs in the same order, whose orders name every ordered effect each took,
+and one and the same trusted base, and that have no race, have the same
+observable behavior, and execute every context alike: each context's steps in
+one are a prefix of its steps in the other, and the same where the context
+completed in both. A prefix is all that holds of a context that an end cuts
+short: how far it has got when another context ends the execution is fixed by
+no input [EXEC-7, line 2; EXEC-8, line 2]. Without the premise that neither
+has a race the sentence is false of a racing execution; for an accepted
+program SAFE-3 supplies it. -/
 def InputsDetermineContexts : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
     Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
     Final c env m₁ → Final c env m₂ →
+    OrdersCover env m₁ → OrdersCover env m₂ →
     ¬ Race m₁.trace → ¬ Race m₂.trace →
-    (∀ s st, m₁.strand? s = some st → st.member = false →
-      strandEvents m₁.trace s = strandEvents m₂.trace s) ∧
+    (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
+      (BeginsWith (strandEvents m₁.trace s) (strandEvents m₂.trace s) ∨
+        BeginsWith (strandEvents m₂.trace s) (strandEvents m₁.trace s)) ∧
+      (CompletedIn m₁ s → CompletedIn m₂ s →
+        strandEvents m₁.trace s = strandEvents m₂.trace s)) ∧
     observable m₁ = observable m₂
 
 /-- EXEC-2, line 6: each creation makes an object distinct from every object

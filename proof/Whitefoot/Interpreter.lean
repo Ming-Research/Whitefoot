@@ -22,7 +22,11 @@ structure Env where
 
 /-- What a step is, as far as the inputs order it: a step that is neither a
 host effect nor a shared effect nor the end of a handle nor an end of the
-execution is `inner`, and its interleaving is not an input. -/
+execution is `inner`, and its interleaving is not an input. A step that ends
+the execution is a host execution event of the external history as well as an
+end, so it carries both `host` and `ending`: the order of host effects places
+it among the host effects of every strand, and the order of ends among the
+other ends. -/
 inductive Effect where
   | inner
   | shared
@@ -150,7 +154,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       | [] =>
         if s.isEmpty then
           .next (({ m with ended := some (result.getD (.owned .unit)) } : Machine P).emit s [.ended])
-            (eff ++ [.ending])
+            (eff ++ [.host, .ending])
         else .next (m.setStrand { st with completed := true, frames := [] }) eff
   | .start entry args next =>
     let child := s ++ [st.started]
@@ -205,7 +209,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .ok m => .next (m.setStrand { st with frames := here next, inputs := st.inputs + 1 }) eff
     | .error e => .stop (.stuck e)
   | .endExecution status =>
-    .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.ending])
+    .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.host, .ending])
 
 -- spec EXEC-5 37d029fb801eee2f
 /-- Execute the row at the running frame's point: its accesses, then its
@@ -287,8 +291,16 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
               | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run, holding := os } next)) [.shared]
               | .error e => .stop (.stuck e)
 
+-- spec EXEC-7 2a11fc496c29c216
 /-- Whether the inputs give strand `s` its turn for an effect: the order of
-that kind of effect names `s` next, or names no strand any more. -/
+that kind of effect names `s` next. Host effects, the steps that end the
+execution among them, follow the order of host effects; shared effects the
+one total order of shared effects; the ends of an object's handles that
+object's order; and the ends of the execution the order of ends. An order
+whose list is used up gives every strand a turn, so the interpreter can run
+code under orders that name only a prefix of its effects; a run past the end
+of an order is not determined by its inputs (`OrdersCover` in
+`Statements.lean`). -/
 def inTurn (env : Env) (m : Machine P) (s : StrandId) : Effect → Bool
   | .inner => true
   | .shared =>
