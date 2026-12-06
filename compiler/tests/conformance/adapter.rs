@@ -1396,7 +1396,11 @@ fn e1_chain_family(family: &'static str, first: usize, deadline_seconds: u64) {
         ));
         let verdict: String = verdicts[0].1.chars().take(100).collect();
         report.push_str(&format!("# {label} {verdict}\n"));
-        if seconds > 40.0 && k < 512 && first == 8 {
+        // A long test measures its one size.
+        if first > 8 {
+            break;
+        }
+        if seconds > 40.0 && k < 512 {
             report.push_str(&format!("# {family}: stopped after k = {k}, {seconds:.1} s\n"));
             break;
         }
@@ -1425,8 +1429,7 @@ fn e1_chain_guarded() {
     e1_chain_family("guarded", 8, 240);
 }
 
-/// The guarded chain from k = 128, whose check takes minutes: one size per
-/// doubling until one has no answer within eleven minutes.
+/// The guarded chain at k = 128, whose check takes minutes.
 #[test]
 #[ignore = "E1 experiment: run by name"]
 fn e1_chain_guarded_long() {

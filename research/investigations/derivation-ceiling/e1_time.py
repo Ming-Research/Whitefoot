@@ -267,6 +267,10 @@ def profile():
         if not match:
             continue
         share, comm, dso, symbol = float(match[1]), match[2], match[3], match[5]
+        # perf prints the `taskset` process, which runs only until it execs
+        # the compiler, as one line of 100%; it is not a share of the run.
+        if comm == "taskset":
+            continue
         categories[profile_category(comm, dso, symbol)] += share
         top.append(f"{share:6.2f}% {comm} {dso} {symbol[:160]}")
     lines = ["PROFILE CATEGORIES (self time, share of all samples)"]
