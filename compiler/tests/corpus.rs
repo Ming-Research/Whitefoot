@@ -5,6 +5,7 @@ mod checker_work;
 mod doc_examples;
 #[cfg(windows)]
 mod native_windows;
+mod receipt_coverage;
 mod support;
 
 /// The compiler under test: the test-only `WHITEFOOT_TEST_COMPILER` names a
@@ -29,6 +30,10 @@ mod conformance {
 mod programs {
     #[cfg(unix)]
     mod binary;
+    #[cfg(unix)]
+    mod cache_slot_corners;
+    #[cfg(unix)]
+    mod cache_slots;
     mod containers;
     mod driver_count;
     #[cfg(unix)]
@@ -62,6 +67,7 @@ mod programs {
     mod package_fixtures;
     #[cfg(unix)]
     mod parallel;
+    mod process_exit;
     #[cfg(unix)]
     mod raw_deflate;
     #[cfg(unix)]

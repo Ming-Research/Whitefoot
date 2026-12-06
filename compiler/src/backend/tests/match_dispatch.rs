@@ -1256,6 +1256,26 @@ fn main() -> status: ExitStatus pure {{
     )
 }
 
+/// The dispatch ledger's lines are in the complete text and not in the text
+/// the host compiler reads. Nothing else checks what text reaches it.
+#[test]
+fn the_host_text_leaves_out_the_dispatch_ledger() {
+    let source = thirty_values(false);
+    let module = crate::compile(
+        &[crate::SourceInput::new("test.wf", source.as_bytes())],
+        crate::CompilerLimits::default(),
+    )
+    .expect("the loop compiles");
+    let ledger = super::assert_host_text_omits_only_ledger_lines(&module);
+    assert!(
+        module.as_str().contains(&format!("{}wf_run: keeps ", crate::DISPATCH_LEDGER_PREFIX)),
+        "the complete text keeps the dispatch ledger: {}",
+        module.as_str()
+    );
+    assert!(ledger >= 1);
+    assert!(!module.host_text().contains(crate::DISPATCH_LEDGER_PREFIX));
+}
+
 #[test]
 fn a_loop_whose_changing_values_exceed_the_argument_registers_is_emitted_whole() {
     // Thirty values that change on every dispatch exceed every convention's
@@ -2205,7 +2225,7 @@ fn continue_edges_to_a_header_match_split_into_handlers() {
 /// An 8-byte union inside an unchanged 28-byte product ceiling: one word
 /// makes 16, two words make 24, three cannot fit. Tags deliberately differ from arm
 /// order. Copying Add, then replacing that copy with Sub must compute 18.
-const HANDLER_CELLS: &[u8] = br#"alias ExitStatus = std::process::ExitStatus;
+pub(super) const HANDLER_CELLS: &[u8] = br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 enum Cell {

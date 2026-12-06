@@ -45,6 +45,11 @@ A class's margin grows with its own spread above its median: the unit group's qu
 - rejected: an agent proposed a fixed 25% over the maximum; the owner rejected it, because it sees that slowdown in 118 of 756 replayed jobs against 362, with the same single red job with no slowdown (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed keeping 10% and rerunning an overrun stage once; the owner rejected it, because a stale table fails reruns too (6 of 18 red again) and a real slowdown goes red a gate later (data: `research/investigations/test-economy/time-budgets.md`).
 
+### decision new-budget-rows-are-set-from-the-runs-they-have
+A budget row new to the table sets each Linux class once by the budget rule from the runs it has, a class with no run taking the row's largest, and keeps it until 20 runs.
+- rejected: an agent proposed setting a new row at 1.5 times its longest run, as the proof and sanitizer rows are; the owner rejected it, because it reports growth only past half, wider than the budget rule's 26% to 74% headroom (decision a-class-budget-margin-follows-its-own-spread).
+- rejected: an agent proposed sampling a new row until each class has 20 runs before writing it; the owner rejected it, because that needs about 80 more cold builds, 3 hours of shared runner time, for a stage that never fails a job (data: `research/investigations/test-economy/time-budgets.md`).
+
 ### decision owner-added-columns-take-the-larger-value
 A Linux column the owner adds for a model with fewer than 20 runs of a stage takes the larger of the row's largest recomputed class budget and the model's own runs by the budget rule.
 - rejected: an agent proposed that the recompute script leave such columns untouched for hand edits; the owner rejected it, because those cells would fall behind as other models rise, bringing back false overruns unless someone remembered to edit them.
@@ -81,6 +86,14 @@ A Windows budget raise the owner approves adds 10 s to the stage over its budget
 Builds of the `gate` profile compile incrementally, except on GitHub's hosted runners, where CI turns incremental compilation off.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
+### decision fast-builds-reuse-mains-cache
+The fast workflow builds a work's tests at one path shared with main's copy, with rustc's cache and no ThinLTO of the crate, and only the test programs that hold the named tests.
+- replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
+
+### decision fast-state-seeds-are-clones
+A work's fast-check directory is made only by the file system's clone of main's directory, and a run on a file system that cannot clone stops and says so.
+- replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
+
 ### decision one-make-inventory-drives-local-and-ci
 Local correctness checks and the hosted correctness jobs use one Makefile group inventory and its recipes; CI derives its matrix from it and keeps only host setup and scheduling.
 - replaced: A CI command list written apart from the local one was on main; the owner changed it, because separately written workflow commands can drop a local check or add an unreported extra even when both call Make targets (data: `research/investigations/test-economy/redesign.md`).
@@ -115,6 +128,10 @@ A verification assertion lives with the contract it checks: specification requir
 ### decision new-compile-tests-name-their-gap
 A new test that compiles WF or runs its output names the missing coverage and the extra build or run it needs, and prefers an existing case or a more direct assertion with the same evidence.
 - rejected: an agent proposed treating every WF fragment as grounds for another compile-and-run case; the owner rejected it, because repeated end-to-end construction adds up across the suite, and future compiler speedups do not justify redundant cases now.
+
+### decision receipt-keys-are-checked-across-the-corpus
+A compiler test checks every accepted conformance case twice, the second time under other display paths with only the first check's proof receipts, and requires no analysis to run afresh.
+- rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
 
 ### decision paired-timing-builds-each-revisions-workload
 Paired performance compiles each revision's own formal version of the same workload with that revision's compiler, after checking that workload names, fixtures and oracle interfaces match.
@@ -166,7 +183,8 @@ The gate and the I/O host checks run for a push to main, a push to a branch with
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision io-hosts-and-sanitizers-check-what-a-change-touches
-The I/O host checks and the sanitizers check a revision on main whole, main's head again each night, and any other revision only where its change from main touches a path their jobs read.
+The I/O host checks and the sanitizers check a revision on main whole and any other revision only where its change from main touches a path their jobs read.
+- replaced: Running both again each night, whole on main's head, was on main; the owner changed it, because what runs each night beside the work is to be kept small, and each push to main already checks main whole.
 - replaced: Checking every revision the gate checks, whatever its change touched, was on main; the owner changed it, because in 38 merge checks the sanitizers never failed, each check spent 6 to 7 minutes on each of the two workflows, and two of three merges changed no compiler code.
 
 ### decision pull-request-openings-run-in-their-own-group
@@ -191,6 +209,14 @@ Every gate run that checks a revision runs every group on Linux; a manual run st
 - rejected: an agent proposed releasing from a gate run without macOS jobs; the owner rejected it, because the released macOS compiler would have run only one smoke program on macOS and none of the gate's groups.
 - rejected: an agent proposed a release workflow that runs the gate's groups on macOS itself; the owner rejected it, because the result would sit in the release run, not a gate run of the commit, so the release lookup and the final job would read different records.
 - rejected: an agent proposed a daily scheduled macOS run of the main line as well; the owner rejected it, because the scheduled commit is seldom the one a downstream needs, so it cannot replace the release run, and its failures need someone to watch them.
+
+### decision slowest-gate-groups-run-in-parts-on-linux
+On Linux the gate runs the unit group as four parts and the corpus group as five, each building for itself; macOS and local runs run groups whole, and the final job requires every matrix job.
+- replaced: Running each group whole on Linux was on main; the owner changed it, because the corpus group took 438 s and the unit group 402 s in a recorded gate run, so the slowest group kept the push-to-result time over six minutes (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed building once and sharing the test binaries as an artifact that the part jobs download; the owner rejected it, because the build job, the upload and the download would all lie on the critical path, and the build is most of a part's time.
+- rejected: an agent proposed caching the Cargo dependencies, the build directory and LLVM between pushes; the owner rejected it, because a cold run took 228 s and a warm one 225 s, which saves nothing (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: an agent proposed cargo-nextest to divide the unit tests; the owner rejected it, because it adds a tool and runs each test in a process of its own, which changes how the existing tests share process state.
+- rejected: an agent proposed hashing test names into parts; the owner rejected it, because hashing can leave uneven test counts, while round robin over sorted names balances them.
 
 ### decision final-gate-job-retries-github-queries
 When its own run's groups did not all succeed, the final job "Gate on both platforms" retries a failed GitHub query five times and lists again up to four times while an expected job is missing.

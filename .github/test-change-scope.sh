@@ -253,8 +253,6 @@ for workflow in $workflows; do
     reads "$workflow" "a file $file runs or reads" < "$work/siblings"
     grep -qE "change-scope\\.sh $workflow([^a-z-]|\$)" "$file" ||
         fail "$file does not decide by its own column of the table, change-scope.sh $workflow"
-    grep -q '^  schedule:$' "$file" ||
-        fail "$file has no nightly run on main"
 done
 
 # What the compiler package names outside itself.

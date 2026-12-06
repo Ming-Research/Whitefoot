@@ -72,9 +72,11 @@ COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Characters XML 1.0 cannot hold.
 NOT_XML = re.compile("[^\x09\x0a\x0d\x20-퟿-�\U00010000-\U0010ffff]")
 # Cargo's lines for a test binary it built and one it runs, each with the
-# binary's path under the target directory's `deps/`.
-RUNNING = re.compile(r"^\s+Running (\S.*) \(([^()]*deps[/\\][^()]*)\)$")
-EXECUTABLE = re.compile(r"^\s+Executable (\S.*) \(([^()]*deps[/\\][^()]*)\)$")
+# binary's path under the target directory's `deps/` or, in Cargo's
+# build-directory layout, its `build/<package>/<hash>/out/`.
+BINARY_PATH = r"[^()]*(?:deps|build[/\\][^()/\\]+[/\\][^()/\\]+[/\\]out)[/\\][^()]*"
+RUNNING = re.compile(r"^\s+Running (\S.*) \((" + BINARY_PATH + r")\)$")
+EXECUTABLE = re.compile(r"^\s+Executable (\S.*) \((" + BINARY_PATH + r")\)$")
 RESULT = re.compile(r"(?:^|\s)test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored(?:, .*)?)$")
 OUTPUT = re.compile(r"^---- (\S+)(?: - should panic)? stdout ----$")
 LISTED = re.compile(r"^    (\S+)(?: - should panic)?$")
@@ -583,6 +585,17 @@ programs::a: test
         self.assertIsNone(cases["conformance/one"].find("*"))
         self.assertTrue(cases["conformance/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["conformance/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_a_binary_under_the_build_directory_layout_is_read(self):
+        # Cargo's build-directory layout puts each test binary under
+        # `build/<package>/<hash>/out/` rather than `deps/`.
+        log = ("  Executable unittests src/lib.rs (target/gate/build/whitefoot/4d53a794b74de38a/out/whitefoot-4d53a794b74de38a)\n"
+               "     Running unittests src/lib.rs (target/gate/build/whitefoot/4d53a794b74de38a/out/whitefoot-4d53a794b74de38a)\n"
+               "\nrunning 1 test\ntest driver::tests::reads_a_receipt ... ok\n\n"
+               "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3176 filtered out\n")
+        built, ran, _ = parse(lines_of([self.log(log)], False))
+        self.assertEqual([name for name, _ in built], ["unittests src/lib.rs"])
+        self.assertEqual([binary.cases for binary in ran], [{"driver::tests::reads_a_receipt": "passed"}])
 
 
 if __name__ == "__main__":

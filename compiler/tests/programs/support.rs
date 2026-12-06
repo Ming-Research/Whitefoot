@@ -358,6 +358,19 @@ pub fn build_app(name: &str, entry: &str) -> CompiledProgram {
 /// cases use.
 #[cfg(target_os = "linux")]
 fn compile_app(root: &Path, name: &str, entry: &str) -> whitefoot::LlvmModule {
+    compile_module_program_at(root, name, entry)
+}
+
+/// Compiles the named entry of the module program whose graph lies in the
+/// program corpus directory `name` [MOD-1, MOD-2, MOD-9], on every host.
+pub fn compile_corpus_module_program(name: &str, entry: &str) -> whitefoot::LlvmModule {
+    compile_module_program_at(&corpus_directory().join(name), name, entry)
+}
+
+/// Compiles the named entry of the module program rooted at `root`
+/// in-process, reading its graph and every record the graph registers, with
+/// the overlap lowering the program cases use.
+fn compile_module_program_at(root: &Path, name: &str, entry: &str) -> whitefoot::LlvmModule {
     let graph =
         whitefoot::form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default())
             .unwrap_or_else(|failure| panic!("{name}'s graph must form: {failure:?}"));
@@ -768,9 +781,21 @@ impl CompiledProgram {
         settings: &[(&str, &str)],
         arguments: &[&[u8]],
     ) -> ProgramChild {
+        self.spawn_in(&self.directory, native_ring, settings, arguments)
+    }
+
+    /// Starts the program as [`Self::spawn_on_route_with`] does, in the working
+    /// directory named, for a case whose program reads or writes files there.
+    pub fn spawn_in(
+        &self,
+        working_directory: &Path,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+        arguments: &[&[u8]],
+    ) -> ProgramChild {
         let mut command = Command::new(&self.executable);
         command
-            .current_dir(&self.directory)
+            .current_dir(working_directory)
             .args(arguments.iter().map(|bytes| invocation_argument(bytes)))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

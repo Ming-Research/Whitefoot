@@ -90,8 +90,8 @@ Whitefoot's extra merge preconditions:
    and a run whose change touches none passes saying so. The sanitizers
    report nothing on an accepted program
    ([sanitized builds](design/decisions/compiler/command-line/sanitized-builds.md), decision
-   `sanitizers-run-in-their-own-workflow`). Both run whole on `main` every
-   night, and a red nightly run is a red `main`. The owner decided this on
+   `sanitizers-run-in-their-own-workflow`). Both run whole on each push to
+   `main`. The owner decided this on
    2026-11-26, because the sanitizers had failed in none of 38 merge checks,
    each check spent 6 to 7 minutes on each of the two workflows, and two of
    every three merges changed no compiler code.
@@ -134,6 +134,12 @@ read.
   `make design-ready` requires the new entry. A spec/compiler discrepancy is
   a technical defect; implementation convenience never selects language
   behavior.
+- `spec/next/` drafts the redesigned specification beside the active one and
+  has no authority until the one merge that makes it active
+  ([its README](spec/next/README.md)). A change to it needs no `spec/log.md`
+  entry; that merge's entry records every rule's change. `tests/conformance/next/`
+  holds the draft's verdict ledger and new cases, and a change to it states
+  its selection ground, as conformance evidence does.
 - State each normative fact once; use rule-ID cross-references elsewhere.
   Rule IDs have one definition and bracketed references resolve. Express
   conditions as total positive rules or table data, without exception clauses.
@@ -225,7 +231,8 @@ program execution.
 - `make static`, run by the static group of `gate.yml`, which adds the
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
-  archives, the README and its translation changed together, prose
+  archives, the draft specification's form, its rule map and its verdict
+  ledger, the README and its translation changed together, prose
   integrity, guidance references, Rust sources under `compiler/src/` over
   4,000 lines listed in `.github/oversized-sources.txt`, the safety claims
   page against the specification and the conformance manifest, and the
@@ -249,8 +256,8 @@ program execution.
   exists in the checked head, and while it fails the correctness groups and
   `Gate on both platforms` do not run. The success of `Gate on both platforms`
   on the exact revision to be merged, a head current with `main`, is that
-  revision's `make check`. It needs `python3`, `jq`, LLD on Linux (`ld.lld`)
-  and the `time` utility.
+  revision's `make check`. It needs `python3`, `jq` and LLD on Linux
+  (`ld.lld`).
 - Writing and the full check: a push to a draft pull request starts no gate,
   so the result for what a change touches comes from a temporary workflow
   (below). Once the review has passed, delete the `tmp-` file, merge `main`
@@ -269,7 +276,7 @@ program execution.
   cases, the cases also with `--par`, under AddressSanitizer with
   UndefinedBehaviorSanitizer and under ThreadSanitizer; any report fails it),
   each on the same revisions as the gate where the change touches a path its
-  jobs read (`.github/change-scope.sh`), and whole on `main` every night,
+  jobs read (`.github/change-scope.sh`), and whole on each push to `main`,
   `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
@@ -298,10 +305,12 @@ program execution.
   `wf-<12 hex digits>-bundled`, which carries clang and lld, or an unmerged
   commit's as experiment release `wf-exp-<12 hex digits>`, and
   `compiler-release-cleanup.yml` removes releases older than 30 days each
-  week, keeping the newest lightweight release of main and every bundled
-  release of main; each file's header gives the commands and contents
+  week, keeping the newest lightweight release of main, every bundled
+  release of main and each release `.github/compiler-release-keep.txt` names;
+  each file's header gives the commands and contents
   ([downstream releases](design/decisions/development/releases.md), decisions
-  `releases-are-made-by-hand-and-expire` and `bundled-main-releases-never-expire`).
+  `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
+  and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
 contributor's workstation. A focused result the existing workflows do not
 give, such as one test filter or a compiler probe over a set of cases, comes
@@ -314,8 +323,9 @@ compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
 CI runs heavy commands under `perl .github/run-check.pl <label> <command> ...`,
 as the `make` targets do. It holds one host-wide lock,
 leaves Cargo and the test harness at every available processor unless
-`CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints wall, user and
-system time every 30 seconds, and stops a command after 30 minutes unless
+`CARGO_BUILD_JOBS` or `RUST_TEST_THREADS` names fewer, prints the wall time
+every 30 seconds and when the command ends, with the command's user and system
+time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds. It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
 the command's status. Linux budgets are per CPU model: 1.1 times the maximum of

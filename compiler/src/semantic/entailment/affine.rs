@@ -109,6 +109,20 @@ impl AffineForm {
         }
     }
 
+    /// The form with these terms and this constant, when the terms are
+    /// canonical: strictly ordered by term, each coefficient nonzero.
+    pub(crate) fn from_parts(terms: Vec<(AffineTermId, i128)>, constant: i128) -> Option<Self> {
+        let canonical = terms.iter().all(|(_, coefficient)| *coefficient != 0)
+            && terms.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        canonical.then(|| Self {
+            terms: terms
+                .into_iter()
+                .map(|(term, coefficient)| AffineCoefficient { term, coefficient })
+                .collect(),
+            constant,
+        })
+    }
+
     pub(crate) fn terms(&self) -> &[AffineCoefficient] {
         &self.terms
     }

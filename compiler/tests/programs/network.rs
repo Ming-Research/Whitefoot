@@ -8,6 +8,11 @@
 //! cases. The remaining POSIX scenarios keep their existing collection;
 //! porting a harness does not silently add another host matrix for every
 //! historical case.
+//!
+//! No test reserves a port and hands it to a program. A program that serves
+//! a peer listens on the port the host chooses and reports it as `port=<port>`
+//! on its standard output; a program that connects to itself reads its own
+//! listener's address.
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -25,18 +30,77 @@ use super::support::{build_app, fixture_directory};
 use super::support::{
     compile_and_run, compile_program_without_overlap, emitted_function, program_permission_ledger,
 };
+use crate::support::Seen;
 
-/// One port the host is not using, released before the program binds it.
+/// The port a program reports on its standard output once it listens.
 ///
-/// A listening socket that never accepted leaves no connection in `TIME_WAIT`,
-/// so the port is free the moment this drops, and the program's own `bind`
-/// would take it even on a host where the runtime set no `SO_REUSEADDR`.
-fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("reserve a loopback port");
-    listener
-        .local_addr()
-        .expect("the reserved port's address")
-        .port()
+/// The program listens on the port the host chooses (it is invoked with port
+/// 0) and writes `port=<port>` and a line feed to its standard output after it
+/// reads the address its listener is bound to, so this side never reserves a
+/// port and hands it over. The wait is bounded; a program that never reports
+/// fails the case with what it did write.
+fn reported_port(child: &ProgramChild) -> u16 {
+    let line = child
+        .first_stdout_line(Duration::from_secs(30))
+        .unwrap_or_else(|seen| {
+            panic!("the program reported no port line; its output so far: {seen:?}")
+        });
+    parse_port_line(&line)
+}
+
+/// The port a `port=<port>` line names; the one place that reads the line.
+fn parse_port_line(line: &[u8]) -> u16 {
+    let text = std::str::from_utf8(line).expect("the port line is text");
+    let digits = text
+        .strip_prefix("port=")
+        .unwrap_or_else(|| panic!("the first output line is not a port line: {text:?}"));
+    let port: u16 = digits
+        .parse()
+        .unwrap_or_else(|_| panic!("the port line names no port: {text:?}"));
+    assert_ne!(port, 0, "the program reported the unchosen port: {text:?}");
+    port
+}
+
+/// A program's first output line reaches the test while the program keeps
+/// running and keeps writing: the line is given from the bytes seen so far,
+/// before the output ends.
+#[test]
+fn the_first_output_line_is_given_while_the_output_is_open() {
+    let seen = std::sync::Arc::new(Seen::default());
+    let writer = std::sync::Arc::clone(&seen);
+    let thread = std::thread::spawn(move || {
+        writer.push(b"po");
+        std::thread::sleep(Duration::from_millis(20));
+        writer.push(b"rt=41\nand more that is no part of the line");
+    });
+    assert_eq!(
+        seen.first_line(Duration::from_secs(20)),
+        Ok(b"port=41".to_vec())
+    );
+    thread.join().expect("the writer thread");
+    assert_eq!(parse_port_line(b"port=41"), 41);
+}
+
+/// An output that ends before a line feed, and a wait that runs out, both fail
+/// at once with what was written, so a program that never reports its port
+/// fails its case rather than hanging it.
+#[test]
+fn a_missing_first_output_line_fails_with_what_was_written() {
+    let ended = Seen::default();
+    ended.push(b"por");
+    ended.finish();
+    assert_eq!(
+        ended.first_line(Duration::from_secs(20)),
+        Err(b"por".to_vec())
+    );
+    let silent = Seen::default();
+    silent.push(b"x");
+    let started = Instant::now();
+    assert_eq!(
+        silent.first_line(Duration::from_millis(50)),
+        Err(b"x".to_vec())
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 /// Connects to a program that is still starting.
@@ -173,9 +237,8 @@ fn payload() -> Vec<u8> {
 /// Runs one echo exchange against `tcp_echo.wf` and returns what came back
 /// beside the program's own status.
 fn echo_exchange(program: &CompiledProgram, native_ring: bool, bytes: &[u8]) -> (Vec<u8>, i32) {
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+    let child = program.spawn_on_route(native_ring, &[b"0"]);
+    let port = reported_port(&child);
     let mut stream = connect_when_ready(port);
     stream.write_all(bytes).expect("send the payload");
     // The connection's receiving direction ends where this peer stops sending,
@@ -291,9 +354,8 @@ fn an_accepted_connection_reports_its_peer_and_its_own_end_on_both_routes() {
     let llvm = compile_program("tcp_addresses.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0"]);
+        let port = reported_port(&child);
         let mut stream = connect_when_ready(port);
         let local = stream.local_addr().expect("this side's own address");
         let peer = stream.peer_addr().expect("the program's address");
@@ -398,7 +460,7 @@ fn a_listener_reports_the_port_the_host_chose_on_both_routes() {
 /// skips the case, since the program could not listen there.
 #[test]
 fn an_ipv6_listener_reports_the_port_the_host_chose_on_both_routes() {
-    if free_port_v6().is_none() {
+    if !has_ipv6_loopback() {
         eprintln!("skipped: this host has no IPv6 loopback to bind");
         return;
     }
@@ -444,11 +506,11 @@ fn an_ipv6_listener_reports_the_port_the_host_chose_on_both_routes() {
     }
 }
 
-/// One port the host is not using on the IPv6 loopback, or `None` when the
-/// host has no IPv6 loopback to bind.
-fn free_port_v6() -> Option<u16> {
-    let listener = TcpListener::bind("[::1]:0").ok()?;
-    Some(listener.local_addr().ok()?.port())
+/// Whether this host has an IPv6 loopback a program can listen on. Nothing
+/// learned here reaches a program: the probe's listener closes at once, and
+/// the program chooses its own port.
+fn has_ipv6_loopback() -> bool {
+    TcpListener::bind("[::1]:0").is_ok()
 }
 
 /// One endpoint spelled as `tcp_addresses_v6.wf` spells it: the eight groups
@@ -477,16 +539,15 @@ fn v6_endpoint_line(address: SocketAddr) -> String {
 /// not listen there.
 #[test]
 fn an_accepted_ipv6_connection_reports_its_peer_and_its_own_end_on_both_routes() {
-    if free_port_v6().is_none() {
+    if !has_ipv6_loopback() {
         eprintln!("skipped: this host has no IPv6 loopback to bind");
         return;
     }
     let llvm = compile_program("tcp_addresses_v6.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let port = free_port_v6().expect("reserve an IPv6 loopback port");
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0"]);
+        let port = reported_port(&child);
         let expected = SocketAddr::new(std::net::Ipv6Addr::LOCALHOST.into(), port);
         let mut stream = connect_to_when_ready(expected);
         let local = stream.local_addr().expect("this side's own address");
@@ -518,9 +579,8 @@ fn a_peer_that_resets_reaches_the_program_as_its_own_outcome_on_both_routes() {
     let llvm = compile_program("tcp_echo.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0"]);
+        let port = reported_port(&child);
         let mut stream = connect_when_ready(port);
         // Small enough that this peer's own send completes without waiting
         // for anything, and never read back: the program echoes it into this
@@ -594,9 +654,8 @@ fn four_connections_reach_one_listener_on_both_routes() {
     let llvm = compile_program("tcp_fanout.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0"]);
+        let port = reported_port(&child);
         for peer in 0..4_u8 {
             let mut stream = connect_when_ready(port);
             let sent = [peer, peer + 1, peer + 2];
@@ -646,26 +705,23 @@ fn the_fanout_loop_has_only_ordinary_counted_permission() {
     );
 }
 
+/// `tcp_refused.wf` listens on a port the host chooses, reads the address,
+/// closes the listener and connects twice to that address: nothing listens
+/// there, so the host answers each connect with its own refusal. Both attempts
+/// must report ConnectionRefused; failed construction leaves the same factory
+/// available for the second ordinary call. The program takes no argument and
+/// no port passes through this side.
 #[test]
 fn two_refused_connects_leave_the_factory_usable_on_both_routes() {
     let llvm = compile_program("tcp_refused.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        // A port this process reserved and released: nothing is listening on
-        // it, so the host answers the connect with its own refusal.
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[]);
         let (status, _) = finished(child);
-        // Both attempts must report ConnectionRefused; failed construction
-        // leaves the same factory available for the second ordinary call.
-        let reservation = TcpListener::bind(("127.0.0.1", port))
-            .expect("refusal fixture's released port was claimed by another process");
         assert_eq!(
             status, 0,
-            "native ring: {native_ring}; this is a released-port fixture, not a credit-count assertion"
+            "native ring: {native_ring}; this is a refusal fixture, not a credit-count assertion"
         );
-        drop(reservation);
     }
 }
 
@@ -680,10 +736,9 @@ fn four_peers_are_served_in_order_under_par_on_both_routes() {
     let llvm = compile_program_with_overlap("tcp_fanout.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let port = free_port();
-        let text = port.to_string();
         let child =
-            program.spawn_on_route_with(native_ring, &[("WF_WORKERS", "3")], &[text.as_bytes()]);
+            program.spawn_on_route_with(native_ring, &[("WF_WORKERS", "3")], &[b"0"]);
+        let port = reported_port(&child);
         let mut streams = (0..4_u8)
             .map(|_| connect_when_ready(port))
             .collect::<Vec<_>>();
@@ -738,10 +793,8 @@ fn a_passed_deadline_ends_a_wait_and_loses_nothing_on_both_routes() {
         &[true, false]
     };
     for &native_ring in routes {
-        let port = free_port();
-        let text = port.to_string();
         let started = Instant::now();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[]);
         let (status, _) = finished(child);
         assert_eq!(status, 0, "native ring: {native_ring}");
         // Three deadlines of 50, 50 and 60 milliseconds passed in turn.
@@ -763,10 +816,7 @@ fn a_passed_deadline_ends_a_wait_and_loses_nothing_on_both_routes() {
 fn cancellation_ends_waits_without_losing_bytes_on_both_routes() {
     let program = build_program(&compile_program("cancellation.wf"));
     for native_ring in [true, false] {
-        let port = free_port();
-        let text = port.to_string();
-        let child =
-            program.spawn_on_route_with(native_ring, &[("WF_DRIVERS", "1")], &[text.as_bytes()]);
+        let child = program.spawn_on_route_with(native_ring, &[("WF_DRIVERS", "1")], &[]);
         let (status, _) = finished(child);
         assert_eq!(status, 0, "native ring: {native_ring}");
     }
@@ -787,10 +837,9 @@ fn every_connection_is_served_in_its_own_context_on_both_routes() {
         &[true, false]
     };
     for &native_ring in routes {
-        let port = free_port();
-        let text = port.to_string();
         let count = PEERS.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), count.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0", count.as_bytes()]);
+        let port = reported_port(&child);
         let mut streams = (0..PEERS)
             .map(|_| connect_when_ready(port))
             .collect::<Vec<_>>();
@@ -833,14 +882,13 @@ fn contexts_on_four_drivers_serve_every_peer_and_finish_before_the_entry() {
     const PEERS: usize = 64;
     let program = build_program(&compile_program("tcp_contexts.wf"));
     for round in 0..6 {
-        let port = free_port();
-        let text = port.to_string();
         let count = PEERS.to_string();
         let child = program.spawn_on_route_with(
             true,
             &[("WF_DRIVERS", "4")],
-            &[text.as_bytes(), count.as_bytes()],
+            &[b"0", count.as_bytes()],
         );
+        let port = reported_port(&child);
         let mut streams = (0..PEERS)
             .map(|_| connect_when_ready(port))
             .collect::<Vec<_>>();
@@ -1113,7 +1161,7 @@ fn exercise(factory: &std::io::HandleFactory, address: &std::net::SocketAddress)
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: err, handles: handles, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id) = move inputs;
+  let std::process::Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: err, handles: handles, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
   let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
   std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
   let address = std::net::socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: 49151_u16);
@@ -1418,14 +1466,13 @@ fn firn_serves_every_client_over_one_keyspace() {
     const CLIENTS: usize = 8;
     const INCREMENTS: usize = 250;
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
     let count = (CLIENTS + 1).to_string();
     let child = program.spawn_on_route_with(
         true,
         &[("WF_DRIVERS", "4")],
-        &[text.as_bytes(), count.as_bytes()],
+        &[b"0", count.as_bytes()],
     );
+    let port = reported_port(&child);
     let mut first = connect_when_ready(port);
     first
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -1540,9 +1587,8 @@ fn firn_expires_keys_on_both_routes() {
     let program = firn();
     for native_ring in [true, false] {
         let what = format!("native ring: {native_ring}");
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1"]);
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1"]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -1704,9 +1750,8 @@ fn firn_removes_expired_keys_no_command_reads_on_both_routes() {
     let program = firn();
     for native_ring in [true, false] {
         let what = format!("native ring: {native_ring}");
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1"]);
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1"]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -1781,9 +1826,8 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes() {
     for native_ring in [true, false] {
         let what = format!("native ring: {native_ring}");
         let name = format!("replay-{native_ring}.aof");
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1", name.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1", name.as_bytes()]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -1917,9 +1961,8 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes() {
         let (status, _) = finished(child);
         assert_eq!(status, 0, "{what}: the first run");
         std::thread::sleep(Duration::from_millis(400));
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1", name.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1", name.as_bytes()]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2015,9 +2058,8 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes_with_lists_a
     for native_ring in [true, false] {
         let what = format!("native ring: {native_ring}");
         let name = format!("replay-lists-sets-{native_ring}.aof");
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1", name.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1", name.as_bytes()]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2155,9 +2197,8 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes_with_lists_a
         let (status, _) = finished(child);
         assert_eq!(status, 0, "{what}: the first run");
         std::thread::sleep(Duration::from_millis(400));
-        let port = free_port();
-        let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1", name.as_bytes()]);
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1", name.as_bytes()]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         client
             .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2245,8 +2286,8 @@ fn firn_replays_its_append_only_file_after_a_restart_on_both_routes_with_lists_a
 fn firn_records_its_writes_as_redis_propagates_them() {
     let program = firn();
     let fixture = fixture_directory();
-    let port = free_port();
-    let text = port.to_string();
+    let child = program.spawn_in(fixture.path(), true, &[], &[b"0", b"1", b"forms.aof"]);
+    let port = reported_port(&child);
     let client = std::thread::spawn(move || {
         let mut client = connect_when_ready(port);
         let mut batch = Vec::new();
@@ -2296,9 +2337,9 @@ fn firn_records_its_writes_as_redis_propagates_them() {
             "the writes",
         );
     });
-    let output = program.run(fixture.path(), &[text.as_bytes(), b"1", b"forms.aof"]);
     client.join().expect("the client's exchange");
-    assert!(output.status.success(), "firn: {:?}", output.status);
+    let (status, _) = finished(child);
+    assert_eq!(status, 0, "firn");
     let file = std::fs::read(fixture.path().join("forms.aof")).expect("read firn's file");
     assert_eq!(
         String::from_utf8_lossy(&file),
@@ -2331,10 +2372,9 @@ fn firn_closes_a_client_silent_past_its_idle_limit_on_both_routes() {
     let program = firn();
     for native_ring in [true, false] {
         let what = format!("native ring: {native_ring}");
-        let port = free_port();
-        let text = port.to_string();
         let clients: &[u8] = if native_ring { b"5" } else { b"3" };
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), clients, b"-", b"1"]);
+        let child = program.spawn_on_route(native_ring, &[b"0", clients, b"-", b"1"]);
+        let port = reported_port(&child);
         let mut client = connect_when_ready(port);
         let ready = Instant::now();
         client
@@ -2469,9 +2509,8 @@ fn read_replies_late(port: u16, what: &str) {
 #[test]
 fn firn_answers_the_value_types_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2541,9 +2580,8 @@ fn firn_answers_the_value_types_as_redis_does() {
 #[test]
 fn firn_answers_the_value_types_as_redis_does_with_lists_and_sets() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2691,9 +2729,8 @@ fn firn_answers_the_value_types_as_redis_does_with_lists_and_sets() {
 #[test]
 fn firn_copies_and_renames_the_value_types_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -2997,9 +3034,8 @@ fn firn_reads_and_writes_scores_as_redis_does() {
         ("007", Some("7")),
     ];
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3078,9 +3114,8 @@ fn firn_reads_and_writes_scores_as_redis_does() {
 #[test]
 fn firn_keeps_strings_at_and_past_the_inline_length_apart() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3211,9 +3246,8 @@ fn firn_keeps_strings_at_and_past_the_inline_length_apart() {
 #[test]
 fn firn_answers_string_commands_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3417,9 +3451,8 @@ fn firn_answers_string_commands_as_redis_does() {
 #[test]
 fn firn_answers_commands_naming_a_key_twice_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3533,9 +3566,9 @@ fn firn_answers_commands_naming_a_key_twice_as_redis_does() {
 #[test]
 fn firn_answers_config_and_echoes_client_bytes_as_redis_does() {
     let program = firn();
-    let port = free_port();
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3712,9 +3745,8 @@ fn firn_answers_config_and_echoes_client_bytes_as_redis_does() {
 fn firn_carries_requests_and_replies_larger_than_its_windows() {
     const ELEMENTS: usize = 2_000;
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3775,9 +3807,8 @@ fn firn_carries_requests_and_replies_larger_than_its_windows() {
 fn firn_replays_the_value_types_from_its_append_only_file() {
     let program = firn();
     let name = "replay-types.aof";
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1", name.as_bytes()]);
+    let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3848,9 +3879,8 @@ fn firn_replays_the_value_types_from_its_append_only_file() {
         String::from_utf8_lossy(head),
         "the file's first commands"
     );
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1", name.as_bytes()]);
+    let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3903,9 +3933,8 @@ fn firn_replays_the_value_types_from_its_append_only_file() {
 fn firn_replays_the_value_types_from_its_append_only_file_with_lists_and_sets() {
     let program = firn();
     let name = "replay-list-set-types.aof";
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1", name.as_bytes()]);
+    let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -3940,9 +3969,8 @@ fn firn_replays_the_value_types_from_its_append_only_file_with_lists_and_sets() 
     drop(client);
     let (status, _) = finished(child);
     assert_eq!(status, 0, "the first run");
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1", name.as_bytes()]);
+    let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -4027,9 +4055,8 @@ fn expect_silence_for(stream: &mut TcpStream, wait: Duration, what: &str) {
 #[test]
 fn firn_splits_quoted_inline_arguments_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"3"]);
+    let child = program.spawn_on_route(true, &[b"0", b"3"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .write_all(b"ECHO \"hello world\"\r\nECHO \"a\\nb\\r\\t\\b\\a\\\\\\\"\\x41\\x4a\\xzz\\q\"\r\nECHO 'it\\'s'\r\nECHO 'a\\nb'\r\nECHO a\"b c\"\r\nECHO a\x0bb\r\nECHO \x0ba\r\nECHO \"a\"\x0bb\r\nECHO \"\"\r\n\"ECHO\" x\r\nECHO \"\\x4\"\r\nNOPE \"a b\" 'c\\'d' e\r\nECHO \"abc\"x\r\nPING\r\n")
@@ -4075,9 +4102,8 @@ fn firn_splits_quoted_inline_arguments_as_redis_does() {
 #[test]
 fn firn_reads_count_and_length_lines_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"9"]);
+    let child = program.spawn_on_route(true, &[b"0", b"9"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .write_all(b"*1\r\n$4\rXPING\r\n*1\rX$4\r\nPING\r\n*-1\r\n*2147483647\r\n")
@@ -4161,13 +4187,11 @@ fn firn_reads_count_and_length_lines_as_redis_does() {
 #[test]
 fn firn_matches_config_get_patterns_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
     let child = program.spawn_on_route(
         true,
         &[
             b"--port",
-            text.as_bytes(),
+            b"0",
             b"--clients",
             b"1",
             b"--timeout",
@@ -4176,6 +4200,8 @@ fn firn_matches_config_get_patterns_as_redis_does() {
             b"patterns.aof",
         ],
     );
+    let port = reported_port(&child);
+    let text = port.to_string();
     let mut client = connect_when_ready(port);
     let mut batch = Vec::new();
     for request in [
@@ -4237,8 +4263,6 @@ fn firn_matches_config_get_patterns_as_redis_does() {
 #[test]
 fn firn_listens_where_its_options_by_name_say() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
     let child = program.spawn_on_route(
         true,
         &[
@@ -4247,7 +4271,7 @@ fn firn_listens_where_its_options_by_name_say() {
             b"--bind",
             b"127.0.0.2",
             b"--PORT",
-            text.as_bytes(),
+            b"0",
             b"--Clients",
             b"1",
             b"--appendonly",
@@ -4258,6 +4282,8 @@ fn firn_listens_where_its_options_by_name_say() {
             b"9",
         ],
     );
+    let port = reported_port(&child);
+    let text = port.to_string();
     let mut client = connect_to_when_ready(SocketAddr::from(([127, 0, 0, 2], port)));
     let loopback = SocketAddr::from(([127, 0, 0, 1], port));
     assert!(
@@ -4305,8 +4331,8 @@ fn firn_listens_where_its_options_by_name_say() {
     }
 }
 
-/// A restarted firn listens on its port while the connection its first run
-/// closed waits out TIME_WAIT there, as Redis does, which takes SO_REUSEADDR
+/// A restarted firn listens on the port its first run reported while the
+/// connection that run closed waits out TIME_WAIT there, as Redis does, which takes SO_REUSEADDR
 /// on the runtime's listening socket: the first run answers QUIT with OK and
 /// closes the connection itself, leaving the server's side of it in TIME_WAIT
 /// on the port, and a second run started at once on the same port accepts a
@@ -4320,9 +4346,9 @@ fn firn_listens_again_on_its_port_after_a_restart() {
     let program = firn();
     for native_ring in [true, false] {
         let what = format!("native ring: {native_ring}");
-        let port = free_port();
+        let child = program.spawn_on_route(native_ring, &[b"0", b"1"]);
+        let port = reported_port(&child);
         let text = port.to_string();
-        let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1"]);
         let mut client = connect_when_ready(port);
         client.write_all(&resp(&["QUIT"])).expect("send QUIT");
         expect_replies(&mut client, b"+OK\r\n", &what);
@@ -4333,10 +4359,14 @@ fn firn_listens_again_on_its_port_after_a_restart() {
         let child = program.spawn_on_route(native_ring, &[text.as_bytes(), b"2"]);
         let mut client = connect_when_ready(port);
         let third = program.spawn_on_route(native_ring, &[text.as_bytes(), b"1"]);
-        let (status, _) = finished(third);
+        let (status, third_output) = finished(third);
         assert_eq!(
             status, 3,
             "{what}: a third run on a port the second listens on"
+        );
+        assert!(
+            third_output.is_empty(),
+            "{what}: a run whose listen failed reports no port: {third_output:?}"
         );
         client.write_all(&resp(&["PING"])).expect("send a ping");
         expect_replies(&mut client, b"+PONG\r\n", &what);
@@ -4371,9 +4401,8 @@ fn firn_listens_again_on_its_port_after_a_restart() {
 #[test]
 fn firn_requires_its_password_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"7", b"--requirepass", b"secret"]);
+    let child = program.spawn_on_route(true, &[b"0", b"7", b"--requirepass", b"secret"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     // Redis 7.0.15's src/commands/{mset,msetnx,lpop,rpop}.json admit
     // minimum counts of 3, 3, 2 and 2 before processCommand checks auth.
@@ -4609,10 +4638,10 @@ fn firn_requires_its_password_as_redis_does() {
 #[test]
 fn firn_answers_connection_commands_as_redis_does() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
     let spawned = Instant::now();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"3"]);
+    let child = program.spawn_on_route(true, &[b"0", b"3"]);
+    let port = reported_port(&child);
+    let text = port.to_string();
     let mut client = connect_when_ready(port);
     let mut batch = Vec::new();
     for request in [
@@ -4884,9 +4913,8 @@ fn aof_records(bytes: &[u8]) -> Vec<Vec<String>> {
 #[test]
 fn firn_answers_the_value_types_as_redis_does_with_hashes_and_sorted_sets() {
     let program = firn();
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1"]);
+    let child = program.spawn_on_route(true, &[b"0", b"1"]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -5305,9 +5333,8 @@ fn firn_answers_the_value_types_as_redis_does_with_hashes_and_sorted_sets() {
 fn firn_replays_the_value_types_from_its_append_only_file_with_hashes_and_sorted_sets() {
     let program = firn();
     let name = "replay-hash-zset-types.aof";
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1", name.as_bytes()]);
+    let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
@@ -5398,9 +5425,8 @@ fn firn_replays_the_value_types_from_its_append_only_file_with_hashes_and_sorted
     drop(client);
     let (status, _) = finished(child);
     assert_eq!(status, 0, "the first run");
-    let port = free_port();
-    let text = port.to_string();
-    let child = program.spawn_on_route(true, &[text.as_bytes(), b"1", name.as_bytes()]);
+    let child = program.spawn_on_route(true, &[b"0", b"1", name.as_bytes()]);
+    let port = reported_port(&child);
     let mut client = connect_when_ready(port);
     client
         .set_read_timeout(Some(Duration::from_secs(20)))
