@@ -19,13 +19,13 @@ use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::relation::{
-    CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name, Parts, Read,
-    Refusal, Root, Selected, SelectedRow, StepForm, Version, form,
+    CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Literal, Name, Parts,
+    Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Version, form,
 };
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
-    FloatType, MeasureCell, WindowShape,
+    ConstOperation, FloatType, IntegerType, MeasureCell, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::super::postcondition::CheckedPostconditionSelector;
@@ -468,6 +468,43 @@ impl Environment<'_, '_> {
         }
     }
 
+    /// The value of a const argument of type `ty` at this instance, as an
+    /// affine sum over the const generics it names. A derived argument, such
+    /// as `M + 1` passed on by a generic caller, is formed from the symbolic
+    /// const operation the checker interned for it; a product of two
+    /// symbolic consts, a quotient or a remainder is not affine.
+    fn const_value(&self, value: CheckedConst, ty: IntegerType) -> Result<Sum<Root>, Refusal> {
+        Ok(match value {
+            CheckedConst::Value(value) => Sum::constant(Exact::from(integer_value(ty, value))),
+            CheckedConst::Parameter(declaration) => Sum::term(Root::ConstGeneric(declaration)),
+            CheckedConst::Derived(id) => {
+                let derived = self.types.derived_const(id).map_err(|_| Refusal::Unbound)?;
+                let left = self.const_value(derived.left, ty)?;
+                let right = self.const_value(derived.right, ty)?;
+                match derived.operation {
+                    ConstOperation::Add | ConstOperation::Subtract => {
+                        let sign = if derived.operation == ConstOperation::Add {
+                            Exact::one()
+                        } else {
+                            Exact::from(-1_i128)
+                        };
+                        let mut sum = left;
+                        sum.add_scaled(&right, &sign);
+                        sum
+                    }
+                    ConstOperation::Multiply => match (left.as_constant(), right.as_constant()) {
+                        (Some(scale), _) => right.scaled(scale),
+                        (_, Some(scale)) => left.scaled(scale),
+                        (None, None) => return Err(Refusal::NonAffine),
+                    },
+                    ConstOperation::Divide | ConstOperation::Remainder => {
+                        return Err(Refusal::NonAffine);
+                    }
+                }
+            }
+        })
+    }
+
     /// The operation a named call applies, at the types [OP-2] selects: the
     /// first operand's for an integer or float row (a nullary float row's
     /// written type argument), the written pair for a conversion.
@@ -603,22 +640,16 @@ impl Env for Environment<'_, '_> {
                     .types
                     .const_generic_type(declaration)
                     .map_err(|_| Refusal::Unbound)?;
+                // A const generic this instance does not bind stands for
+                // itself, as at its function's symbolic instance.
                 let argument = self
                     .site
                     .function
-                    .and_then(|function| function.substitution.const_argument(declaration));
-                Ok(match argument {
-                    Some(CheckedConst::Value(value)) => {
-                        Name::Constant(integer_value(ty, value), ty)
-                    }
-                    Some(CheckedConst::Parameter(supplied)) => Name::Value {
-                        root: Root::ConstGeneric(supplied),
-                        selected: Selected::Value(CheckedType::Integer(ty)),
-                    },
-                    _ => Name::Value {
-                        root: Root::ConstGeneric(declaration),
-                        selected: Selected::Value(CheckedType::Integer(ty)),
-                    },
+                    .and_then(|function| function.substitution.const_argument(declaration))
+                    .unwrap_or(CheckedConst::Parameter(declaration));
+                Ok(Name::Integer {
+                    value: self.const_value(argument, ty)?,
+                    ty,
                 })
             }
             DeclarationClass::NamedConst => {
@@ -633,9 +664,10 @@ impl Env for Environment<'_, '_> {
                     .constant(constant)
                     .map_err(|_| Refusal::Unbound)?;
                 match &constant.value {
-                    CheckedValue::Integer { ty, bits } => {
-                        Ok(Name::Constant(integer_value(*ty, *bits), *ty))
-                    }
+                    CheckedValue::Integer { ty, bits } => Ok(Name::Integer {
+                        value: Sum::constant(Exact::from(integer_value(*ty, *bits))),
+                        ty: *ty,
+                    }),
                     value => Ok(Name::Value {
                         root: Root::Const(declaration),
                         selected: Selected::Value(value.ty()),

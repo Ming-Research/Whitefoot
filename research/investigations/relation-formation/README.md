@@ -146,8 +146,8 @@ range3-pos-vacuous-aggregate-expansion.wf	Requires range clause	old Formed	new u
 
 The first folds to `x + 2^127 != 0`, whose constant lies outside `i128`; how a
 value beyond `i128` is judged waits for #463. The other two compare values of
-`Array<u32, 1000000000>`, which expand into more than 4,096 parts; the second
-is accepted today because its range is empty.
+`Array<u32, 1000000000>` and of `Array<u8, 4097>`, which expand into more than
+4,096 parts; the second is accepted today because its range is empty.
 
 ## What the comparison does not reach
 

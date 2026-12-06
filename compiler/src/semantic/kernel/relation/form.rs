@@ -20,8 +20,9 @@ use super::{
     RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, compare,
 };
 
-/// The most parts one value equality expands into; a larger equality is a
-/// compiler limit, as a final value outside `i128` is.
+/// The most parts one value equality expands into, and the most aggregates
+/// it descends through; a larger equality is a compiler limit, as a final
+/// value outside `i128` is.
 const MAX_EQUALITY_PARTS: usize = 4096;
 
 /// What a site supplies to formation.
@@ -73,7 +74,9 @@ pub(crate) enum Literal {
 /// What a place base names.
 pub(crate) enum Name {
     Value { root: Root, selected: Selected },
-    Constant(i128, IntegerType),
+    /// An integer the instance fixes: a named const's value, or a const
+    /// generic's argument as an affine sum over the const generics it names.
+    Integer { value: Sum<Root>, ty: IntegerType },
     /// A `define`, by the expression it abbreviates.
     Define(NodeId),
 }
@@ -238,6 +241,16 @@ impl Value {
             Self::Relation(_) => Some(CheckedType::Bool),
         }
     }
+}
+
+/// A value equality's expansion so far: its parts, and the aggregates it has
+/// descended through. Both count against [`MAX_EQUALITY_PARTS`], so an
+/// expansion ends however few parts its aggregates hold, as through a `Box`
+/// that holds its own type.
+#[derive(Default)]
+struct Expansion {
+    parts: Vec<Part>,
+    aggregates: usize,
 }
 
 /// One part of a value equality, and the variant a payload part needs.
@@ -580,9 +593,9 @@ impl Former<'_> {
                 if written != Written::Equal {
                     return Err(Failure::refused(node, Refusal::NoSiteAdmits));
                 }
-                let mut parts = Vec::new();
-                self.equality(node, left, right, ty, &[], &mut parts)?;
-                Ok(parts)
+                let mut expansion = Expansion::default();
+                self.equality(node, left, right, ty, &[], &mut expansion)?;
+                Ok(expansion.parts)
             }
         }
     }
@@ -597,42 +610,49 @@ impl Former<'_> {
         right: Value,
         ty: CheckedType,
         guards: &[Relation<Read>],
-        parts: &mut Vec<Part>,
+        expansion: &mut Expansion,
     ) -> Formation<()> {
-        if parts.len() >= MAX_EQUALITY_PARTS {
+        if expansion.parts.len() >= MAX_EQUALITY_PARTS
+            || expansion.aggregates >= MAX_EQUALITY_PARTS
+        {
             return Err(Failure::unsupported(node, Limit::EqualityParts));
         }
         match self.env.parts(ty) {
             Parts::Integer => {
                 let left = self.integer_of(node, left)?;
                 let right = self.integer_of(node, right)?;
-                parts.push(Part {
+                expansion.parts.push(Part {
                     relation: self.compare(node, &left, Written::Equal, &right)?,
                     guards: guards.to_vec(),
                 });
             }
             Parts::Struct(fields) => {
+                expansion.aggregates += 1;
                 for (field, field_type) in fields {
                     let left = self.field_of(node, &left, field, field_type)?;
                     let right = self.field_of(node, &right, field, field_type)?;
-                    self.equality(node, left, right, field_type, guards, parts)?;
+                    self.equality(node, left, right, field_type, guards, expansion)?;
                 }
             }
             Parts::Array(length, element) => {
+                expansion.aggregates += 1;
                 for index in 0..length {
-                    if parts.len() >= MAX_EQUALITY_PARTS {
-                        return Err(Failure::unsupported(node, Limit::EqualityParts));
-                    }
+                    let before = expansion.parts.len();
                     let offset = Linear::constant(i128::from(index));
                     let left = self.element_of(node, &left, &offset, element)?;
                     let right = self.element_of(node, &right, &offset, element)?;
-                    self.equality(node, left, right, element, guards, parts)?;
+                    self.equality(node, left, right, element, guards, expansion)?;
+                    // Every element has the parts of the first, so an
+                    // element with none leaves the whole array with none.
+                    if expansion.parts.len() == before {
+                        break;
+                    }
                 }
             }
             Parts::Enum(variants) => {
                 let left_tag = self.tag_of(node, &left)?;
                 let right_tag = self.tag_of(node, &right)?;
-                parts.push(Part {
+                expansion.parts.push(Part {
                     relation: self.compare(node, &left_tag, Written::Equal, &right_tag)?,
                     guards: guards.to_vec(),
                 });
@@ -650,7 +670,7 @@ impl Former<'_> {
                     for (field, field_type) in fields {
                         let left = self.payload_of(node, &left, variant, field, field_type)?;
                         let right = self.payload_of(node, &right, variant, field, field_type)?;
-                        self.equality(node, left, right, field_type, &guarded, parts)?;
+                        self.equality(node, left, right, field_type, &guarded, expansion)?;
                     }
                 }
             }
@@ -959,14 +979,25 @@ impl Former<'_> {
             .name(place, pbase)
             .map_err(|reason| Failure::refused(place, reason))?
         {
-            Name::Constant(value, ty) => {
+            Name::Integer { value, ty } => {
                 if !suffixes.is_empty() {
                     return Err(Failure::refused(place, Refusal::NoSiteAdmits));
                 }
-                Ok(Value::Integer(
-                    Sum::constant(Exact::from(value)),
-                    Some(CheckedType::Integer(ty)),
-                ))
+                let mut sum = Sum::constant(value.constant.clone());
+                for (root, coefficient) in &value.terms {
+                    let version = self
+                        .env
+                        .version(root, entry)
+                        .ok_or_else(|| Failure::refused(place, Refusal::Unbound))?;
+                    let read = Read {
+                        root: root.clone(),
+                        steps: Vec::new(),
+                        version,
+                        domain: self.domain,
+                    };
+                    sum.add_term(read, coefficient);
+                }
+                Ok(Value::Integer(sum, Some(CheckedType::Integer(ty))))
             }
             Name::Define(expression) => {
                 if self.defines.contains(&expression) {

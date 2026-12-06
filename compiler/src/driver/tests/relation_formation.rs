@@ -530,6 +530,79 @@ fn value_equality_forms_one_conclusion_per_part() {
     );
 }
 
+/// [RANGE-1] an array whose elements hold no part has none, however long,
+/// so the concrete instance's value equality forms no conclusion, and its
+/// expansion visits one element rather than every one.
+#[test]
+fn an_array_of_part_free_elements_has_no_parts() {
+    let (records, outcome) = records(
+        "fn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {\n  requires forall same(k in 0_u64..0_u64): targets^[k] == value;\n} {\n  return unit;\n}\n\nfn forward(targets: &[Array<Array<u32, 0>, 1000000000000>], value: Array<Array<u32, 0>, 1000000000000>) -> result: unit pure {\n  same::<Array<Array<u32, 0>, 1000000000000>>(targets: targets, value: value);\n  return unit;\n}\n",
+    );
+    let formed = records
+        .iter()
+        .filter(|record| record.spelling.contains("targets^[k] == value"))
+        .map(|record| &record.new)
+        .collect::<Vec<_>>();
+    assert!(
+        formed.iter().any(|formed| matches!(
+            formed,
+            Ok(Formed::Forall(clause)) if clause.conclusions.is_empty()
+        )),
+        "the concrete instance forms no conclusion: {formed:?}; the check: {outcome}"
+    );
+}
+
+/// [RANGE-1] the value equality of a type that holds itself through a `Box`
+/// adds no part at any depth, so its expansion stops at the compiler limit
+/// on the aggregates it descends through instead of descending without end.
+#[test]
+fn a_type_that_holds_itself_stops_at_the_equality_limit() {
+    let endless = record_in(
+        "struct Endless {\n  next: Box<Endless>;\n}\n\nfn same(a: &Endless, b: &Endless) -> r: unit pure contract {\n  requires a^ == b^;\n} {\n  return unit;\n}\n",
+        "a^ == b^",
+    );
+    assert!(
+        matches!(
+            endless.new,
+            Err(FormationFailure::Unsupported {
+                limit: Limit::EqualityParts,
+                ..
+            })
+        ),
+        "{:?}",
+        endless.new
+    );
+}
+
+/// [REL-1] a generic function's relation at an instance whose const
+/// argument is a symbolic operation, `m * 2` passed on by a generic caller,
+/// reads that argument's value over the caller's const generic: `n <= 100`
+/// at `n = m * 2` is `m <= 50`.
+#[test]
+fn a_derived_const_argument_forms_its_value() {
+    let (records, outcome) = records(
+        "fn filled<const n: u64>() -> result: unit pure contract {\n  requires n <= 100_u64;\n} {\n  return unit;\n}\n\nfn doubled<const m: u64>() -> result: unit pure {\n  let made = filled::<m * 2>();\n  return made;\n}\n",
+    );
+    let atoms = records
+        .iter()
+        .filter(|record| record.spelling.contains("n <= 100_u64"))
+        .filter_map(|record| match &record.new {
+            Ok(Formed::Plain(Relation::Atom(Atom::Compare(atom)))) => Some(atom.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        atoms.iter().any(|atom| {
+            atom.constant() == -50
+                && matches!(
+                    atom.terms(),
+                    [(read, 1)] if matches!(read.root, Root::ConstGeneric(_))
+                )
+        }),
+        "the instance at n = m * 2 forms m - 50 <= 0: {atoms:?}; the check: {outcome}"
+    );
+}
+
 /// The conformance cases, each a single file or a module program's
 /// directory, with any relation written in them.
 fn relation_cases() -> Vec<PathBuf> {
