@@ -127,8 +127,10 @@ fn mapping_keys_to_values_forms_each_atom_again() {
     let relation = Relation::And(vec![
         formed(&x(), Written::LessEqual, &y()),
         Relation::Atom(Atom::Domain(DomainAtom {
-            row: DomainRow("+defined"),
-            type_args: vec![CheckedType::Integer(super::super::super::model::IntegerType::U64)],
+            row: SelectedRow {
+                family: "+defined",
+                types: vec![CheckedType::Integer(super::super::super::model::IntegerType::U64)],
+            },
             operands: vec![plus(&x(), &constant(1)).linear().expect("fits"), y().linear().expect("fits")],
             positive: true,
         })),

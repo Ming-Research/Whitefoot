@@ -11,9 +11,10 @@ use super::{CompilerLimits, check};
 use crate::SourceInput;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
 use crate::semantic::kernel::relation::{
-    Atom, CompareOp, DomainSide, FormationFailure, Formed, Linear, Read, Refusal, Relation, Root,
-    Step, Version,
+    Application, Atom, CompareAtom, CompareOp, DomainSide, FormationFailure, Formed, Limit, Linear, Read,
+    Refusal, Relation, Root, Step, Version,
 };
+use crate::semantic::model::{CheckedType, IntegerType};
 
 /// Every relation the active checker reached in a program of `items`, as
 /// both formations formed it, and how the check ended.
@@ -101,21 +102,30 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
     }
 }
 
-/// `read` at one version, and so every read in its subscripts.
+/// `read` at one version, and so every read in its subscripts and in the
+/// operands of an application it reads.
 fn unversioned(read: &Read) -> Read {
+    let linear = |sum: &Linear<Read>| Linear {
+        terms: sum
+            .terms
+            .iter()
+            .map(|(read, coefficient)| (unversioned(read), *coefficient))
+            .collect(),
+        constant: sum.constant,
+    };
     Read {
+        root: match &read.root {
+            Root::Apply(application) => Root::Apply(Box::new(Application {
+                row: application.row.clone(),
+                operands: application.operands.iter().map(linear).collect(),
+            })),
+            other => other.clone(),
+        },
         steps: read
             .steps
             .iter()
             .map(|step| match step {
-                Step::Index(offset) => Step::Index(Linear {
-                    terms: offset
-                        .terms
-                        .iter()
-                        .map(|(read, coefficient)| (unversioned(read), *coefficient))
-                        .collect(),
-                    constant: offset.constant,
-                }),
+                Step::Index(offset) => Step::Index(linear(offset)),
                 other => other.clone(),
             })
             .collect(),
@@ -252,7 +262,7 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
     let Relation::Atom(Atom::Domain(domain)) = plain(&defined.new) else {
         panic!("a domain query forms a domain atom: {:?}", defined.new);
     };
-    assert_eq!(domain.row.0, "+defined");
+    assert_eq!(domain.row.family, "+defined");
     assert_eq!(domain.operands.len(), 2);
     for site in [Site::HeaderInvariant, Site::LocalInvariant, Site::Ensures] {
         let formed = at_site(&defined, site).as_ref().expect("forms at every site");
@@ -264,10 +274,10 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
     }
 }
 
-/// [REL-1] a domain atom keeps its row, its type arguments and its operand
-/// order.
+/// [REL-1] a domain atom keeps its row at the types its selection fixed, and
+/// its operand order.
 #[test]
-fn a_domain_atom_keeps_its_row_type_arguments_and_operand_order() {
+fn a_domain_atom_keeps_its_row_selected_types_and_operand_order() {
     let domain = |items: &str, spelling: &str| match plain(&record_in(items, spelling).new) {
         Relation::Atom(Atom::Domain(atom)) => atom.clone(),
         other => panic!("`{spelling}` is not a domain atom: {other:?}"),
@@ -277,8 +287,8 @@ fn a_domain_atom_keeps_its_row_type_arguments_and_operand_order() {
     };
     let narrow_u32 = domain(&requirement("cvt.defined::<u32, u8>(a)"), "cvt.defined::<u32, u8>(a)");
     let narrow_u64 = domain(&requirement("cvt.defined::<u64, u8>(b)"), "cvt.defined::<u64, u8>(b)");
-    assert_eq!(narrow_u32.row, narrow_u64.row);
-    assert_ne!(narrow_u32.type_args, narrow_u64.type_args);
+    assert_eq!(narrow_u32.row.family, narrow_u64.row.family);
+    assert_ne!(narrow_u32.row.types, narrow_u64.row.types);
     let forward = domain(&requirement("a +defined 1_u32"), "a +defined 1_u32");
     let backward = domain(&requirement("1_u32 +defined a"), "1_u32 +defined a");
     assert_eq!(forward.row, backward.row);
@@ -313,6 +323,144 @@ fn a_form_the_environment_lacks_or_a_product_is_refused_with_its_reason() {
     let product = record_in(
         "fn square(x: u64, y: u64) -> r: unit pure contract {\n  requires x * y <= x;\n} {\n  return unit;\n}\n",
         "x * y <= x",
+    );
+    assert_eq!(refusal(&product.new), Refusal::NonAffine);
+}
+
+/// A function of `parameters` whose contract writes `contract`.
+fn contract(parameters: &str, contract: &str) -> String {
+    format!("fn need({parameters}) -> r: unit pure contract {{\n{contract}}} {{\n  return unit;\n}}\n")
+}
+
+/// The one comparison `spelling` forms in a function of `parameters` whose
+/// contract writes `contract`.
+fn comparison(parameters: &str, contract_text: &str, spelling: &str) -> CompareAtom<Read> {
+    match plain(&record_in(&contract(parameters, contract_text), spelling).new) {
+        Relation::Atom(Atom::Compare(atom)) => atom.clone(),
+        other => panic!("`{spelling}` is not one comparison: {other:?}"),
+    }
+}
+
+/// The application a read reads, where its root is one.
+fn applied(read: &Read) -> &Application {
+    match &read.root {
+        Root::Apply(application) => application,
+        other => panic!("not an application: {other:?}"),
+    }
+}
+
+/// [REL-1, FN-8] the result of a pure, total row is one term, named by the
+/// row at the types its selection fixed and by its operands: a `define` and
+/// the same call written inline form one comparison, a Bool result holds
+/// where its tag is `True`'s, and one family at two selected types is two
+/// terms, though the operands are the same.
+#[test]
+fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
+    let defined = comparison(
+        "x: u64",
+        "  define parity = iand(x, 1_u64);\n  requires parity == 0_u64;\n",
+        "parity == 0_u64",
+    );
+    let inline = comparison("x: u64", "  requires iand(x, 1_u64) == 0_u64;\n", "iand(x, 1_u64) == 0_u64");
+    assert_eq!(defined, inline, "a define reads as its expression");
+    let [(term, 1)] = defined.terms() else {
+        panic!("one term: {defined:?}");
+    };
+    let parity = applied(term);
+    assert_eq!(parity.row.family, "iand");
+    assert_eq!(parity.row.types, [CheckedType::Integer(IntegerType::U64)]);
+    assert_eq!(parity.operands[1], Linear::constant(1));
+    assert_eq!(term.version, Version::AtPoint);
+
+    let at_least = comparison("v: f64", "  requires fge(v, 0.0_f64);\n", "fge(v, 0.0_f64)");
+    let [(tag, 1)] = at_least.terms() else {
+        panic!("one tag: {at_least:?}");
+    };
+    assert_eq!(tag.steps, [Step::Tag], "a Bool result holds where it is True");
+    assert_eq!((at_least.op(), at_least.constant()), (CompareOp::Eq, 0));
+    assert_eq!(applied(tag).row.family, "fge");
+
+    let reduced = comparison(
+        "x: u16",
+        "  requires cvt.wrap::<u16, u8>(x) == 1_u8;\n",
+        "cvt.wrap::<u16, u8>(x) == 1_u8",
+    );
+    let [(term, 1)] = reduced.terms() else {
+        panic!("one term: {reduced:?}");
+    };
+    assert_eq!(
+        applied(term).row.types,
+        [CheckedType::Integer(IntegerType::U16), CheckedType::Integer(IntegerType::U8)]
+    );
+
+    let narrow = comparison("x: u8", "  requires inot(0_u8) == x;\n", "inot(0_u8) == x");
+    let wide = comparison("x: u64", "  requires inot(0_u64) == x;\n", "inot(0_u64) == x");
+    let not_of = |atom: &CompareAtom<Read>| {
+        atom.terms()
+            .iter()
+            .find_map(|(read, _)| match &read.root {
+                Root::Apply(application) => Some((**application).clone()),
+                _ => None,
+            })
+            .expect("an application term")
+    };
+    let (narrow, wide) = (not_of(&narrow), not_of(&wide));
+    assert_eq!(narrow.operands, wide.operands, "both negate the constant 0");
+    assert_ne!(narrow, wide, "inot at u8 and at u64 are two terms");
+
+    // `inot(x)` and `inot` of `x` widened to u64 read the one operand `x`.
+    let (records, outcome) = records(&contract(
+        "x: u8",
+        "  define wide = cvt::<u8, u64>(x);\n  requires inot(wide) == 0_u64;\n  requires inot(x) == 0_u8;\n",
+    ));
+    let formed = |spelling: &str| {
+        let record = records
+            .iter()
+            .find(|record| record.spelling.contains(spelling))
+            .unwrap_or_else(|| panic!("`{spelling}` is reached; the check: {outcome}"));
+        match plain(&record.new) {
+            Relation::Atom(Atom::Compare(atom)) => not_of(atom),
+            other => panic!("`{spelling}` is one comparison: {other:?}"),
+        }
+    };
+    let (widened, narrow) = (formed("inot(wide) == 0_u64"), formed("inot(x) == 0_u8"));
+    assert_eq!(widened.operands, narrow.operands, "a widening stands for its operand");
+    assert_ne!(widened.row, narrow.row);
+}
+
+/// [REL-1] a domain atom's row is selected at its operands' formed types: a
+/// widened operand selects the row at its destination type, and one family
+/// at two types is two atoms.
+#[test]
+fn a_domain_row_is_selected_at_its_operands_types() {
+    let domain = |parameters: &str, clause: &str| match plain(
+        &record_in(&contract(parameters, &format!("  requires {clause};\n")), clause).new,
+    ) {
+        Relation::Atom(Atom::Domain(atom)) => atom.clone(),
+        other => panic!("`{clause}` is not a domain atom: {other:?}"),
+    };
+    let sum = domain("a: u8, b: u64", "cvt::<u8, u64>(a) +defined b");
+    assert_eq!(sum.row.family, "+defined");
+    assert_eq!(sum.row.types, [CheckedType::Integer(IntegerType::U64)]);
+    let small = domain("x: i8", "iabs.defined(x)");
+    let large = domain("x: i64", "iabs.defined(x)");
+    assert_eq!(small.row.family, large.row.family);
+    assert_ne!(small, large, "iabs.defined at i8 and at i64 are two atoms");
+}
+
+/// [FN-8, REL-1] a row that is not total at its selected types, such as the
+/// exact `iabs`, is no relation term at any site, and a product of two
+/// non-constant factors through a `define` is not affine, as it is inline.
+#[test]
+fn a_partial_row_or_a_defined_product_is_refused() {
+    let partial = record_in(&contract("x: i64", "  requires iabs(x) <= 5_i64;\n"), "iabs(x) <= 5_i64");
+    assert_eq!(refusal(&partial.new), Refusal::NoSiteAdmits);
+    for (_, elsewhere) in &partial.elsewhere {
+        assert_eq!(refusal(elsewhere), Refusal::NoSiteAdmits);
+    }
+    let product = record_in(
+        &contract("a: u64, b: u64, c: u64", "  define p = a * b;\n  requires p <= c;\n"),
+        "p <= c",
     );
     assert_eq!(refusal(&product.new), Refusal::NonAffine);
 }
@@ -460,7 +608,7 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
     match formed {
         Ok(_) => "formed".to_owned(),
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
-        Err(FormationFailure::Unsupported { .. }) => "unsupported".to_owned(),
+        Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
 }
@@ -478,9 +626,33 @@ fn line(case: &Path, record: &FormationRecord) -> String {
     )
 }
 
+/// The relations the active checker forms that the new formation stops at
+/// a compiler limit: by case, a fragment of the relation's spelling, and the
+/// limit. Each waits for a decision outside this formation: a value beyond
+/// `i128` for #463, and a value equality of more parts than one relation
+/// holds for an unexpanded equality conclusion.
+const EXPECTED_LIMITS: [(&str, &str, Limit); 3] = [
+    (
+        "ent4-pos-offset-mathematical-minimum.wf",
+        "x != offset_limit_low * offset_limit_high",
+        Limit::BeyondI128,
+    ),
+    (
+        "range3-neg-aggregate-atom-ceiling.wf",
+        "targets^[k] == value",
+        Limit::EqualityParts,
+    ),
+    (
+        "range3-pos-vacuous-aggregate-expansion.wf",
+        "targets^[k] == value",
+        Limit::EqualityParts,
+    ),
+];
+
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the
-/// new formation forms too. Every relation the new formation forms also
+/// new formation forms too, except exactly the compiler limits
+/// [`EXPECTED_LIMITS`] names. Every relation the new formation forms also
 /// forms alike under each other site's environment over the same scope, or
 /// is refused there for a name or version that environment does not bind.
 /// The test prints the relations the active checker refuses and the new
@@ -517,6 +689,8 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
     let mut unsupported = Vec::new();
+    let mut stopped = Vec::new();
+    let mut limits_met = [false; EXPECTED_LIMITS.len()];
     let mut unlike = Vec::new();
     let mut formed = 0_usize;
     for (case, records) in &results {
@@ -534,6 +708,18 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
             }
             match (&record.old, &record.new) {
                 (OldOutcome::Formed, Ok(_)) => formed += 1,
+                (OldOutcome::Formed, Err(FormationFailure::Unsupported { limit, .. })) => {
+                    stopped.push(line(case, record));
+                    let name = case.file_name().and_then(|name| name.to_str());
+                    match EXPECTED_LIMITS.iter().position(|(expected, spelling, expected_limit)| {
+                        name == Some(*expected)
+                            && record.spelling.contains(spelling)
+                            && limit == expected_limit
+                    }) {
+                        Some(position) => limits_met[position] = true,
+                        None => lost.push(line(case, record)),
+                    }
+                }
                 (OldOutcome::Formed, Err(_)) => lost.push(line(case, record)),
                 (OldOutcome::Refused(_), Ok(_)) => widened.push(line(case, record)),
                 (_, Err(FormationFailure::Unsupported { .. })) => {
@@ -548,6 +734,7 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
         ("old refused, new formed", &mut widened),
         ("both refused", &mut both_refuse),
         ("new unsupported", &mut unsupported),
+        ("old formed, new unsupported", &mut stopped),
     ] {
         list.sort();
         list.dedup();
@@ -558,12 +745,17 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     }
     unlike.sort();
     unlike.dedup();
+    for ((case, spelling, limit), met) in EXPECTED_LIMITS.iter().zip(limits_met) {
+        if !met {
+            lost.push(format!("{case}\t{spelling}\tno longer stops at {limit:?}"));
+        }
+    }
     lost.sort();
     lost.dedup();
     // The lost relations come last: a long failure keeps its end.
     assert!(
         lost.is_empty() && unlike.is_empty(),
-        "{} relations form otherwise under another site's environment, the first 20:\n{}\n{} relations the active checker forms the new formation refuses ({formed} formed by both):\n{}",
+        "{} relations form otherwise under another site's environment, the first 20:\n{}\n{} relations the active checker forms the new formation does not, beyond the expected limits ({formed} formed by both):\n{}",
         unlike.len(),
         unlike.iter().take(20).cloned().collect::<Vec<_>>().join("\n"),
         lost.len(),

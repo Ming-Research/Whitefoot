@@ -4,17 +4,20 @@
 //!
 //! A formed relation is a Boolean combination of atoms. An atom is a
 //! comparison of an affine integer expression with zero, built only by
-//! [`compare`], or a domain atom: one row of the operation table, its type
-//! arguments and its operands in order, and a polarity. A range clause adds
-//! one bounded `forall` outside. The place a relation is written supplies
-//! only an environment, [`Env`]: which names resolve, whether an entry
-//! version exists, and whether a result is bound. No site selects the shapes
-//! it admits.
+//! [`compare`], or a domain atom: one row of the operation table at the types
+//! its selection fixed, its operands in order, and a polarity. A range clause
+//! adds one bounded `forall` outside. The place a relation is written
+//! supplies only an environment, [`Env`]: which names resolve, whether an
+//! entry version exists, and whether a result is bound. No site selects the
+//! shapes it admits.
 //!
 //! The atoms are generic over their term key. Formation keys them by
-//! [`Read`]; the state (C2) maps each read to a value with
-//! [`Relation::map_keys`], which forms every comparison again through
-//! [`compare`], so one relation is one atom wherever it is built.
+//! [`Read`]: a read of the state, or the result of one pure and total row
+//! applied to its operands, which [`Root::Apply`] names by the row and the
+//! types its selection fixed, so `inot(0_u8)` and `inot(0_u64)` are two
+//! terms. The state (C2) maps each key to a value with [`Relation::map_keys`],
+//! which forms every comparison again through [`compare`], so one relation is
+//! one atom wherever it is built.
 
 mod exact;
 mod form;
@@ -26,10 +29,10 @@ use std::collections::BTreeMap;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType};
+use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
 
 pub(crate) use exact::Exact;
-pub(crate) use form::{CallForm, Connective, Env, Name, Parts, Selected, StepForm, form};
+pub(crate) use form::{CallForm, Connective, Env, Literal, Name, Parts, Selected, StepForm, form};
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,16 +73,28 @@ pub(crate) enum Atom<K> {
 /// a non-integer value as the one term of its read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DomainAtom<K> {
-    pub(crate) row: DomainRow,
-    pub(crate) type_args: Vec<CheckedType>,
+    pub(crate) row: SelectedRow,
     pub(crate) operands: Vec<Linear<K>>,
     pub(crate) positive: bool,
 }
 
-/// The operation-table row whose domain a domain atom states: an infix
-/// `defined` query or a domain-query operation, by its spelling.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct DomainRow(pub(crate) &'static str);
+/// One operation-table row at the types its selection fixed [OP-2]: the
+/// row's spelling, and the operand type of an integer or float row or the
+/// source and destination of a conversion. The row's two spellings, such as
+/// `iadd.sat` and `+sat`, are one row.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct SelectedRow {
+    pub(crate) family: &'static str,
+    pub(crate) types: Vec<CheckedType>,
+}
+
+/// One pure, total row applied to its operands, each an affine integer sum
+/// or a non-integer value as the one term of its read.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Application {
+    pub(crate) row: SelectedRow,
+    pub(crate) operands: Vec<Linear<Read>>,
+}
 
 /// The comparison `terms + constant op 0` in its one canonical form: terms
 /// merged, sorted by key and nonzero, their coefficients divided by their
@@ -389,8 +404,7 @@ impl<K: Ord + Clone> Relation<K> {
                 canonical(sum, atom.op)?
             }
             Self::Atom(Atom::Domain(atom)) => Relation::Atom(Atom::Domain(DomainAtom {
-                row: atom.row,
-                type_args: atom.type_args.clone(),
+                row: atom.row.clone(),
                 operands: atom
                     .operands
                     .iter()
@@ -419,6 +433,11 @@ pub(crate) enum Root {
     ConstGeneric(DeclarationId),
     /// A named const of a non-integer type, such as an array.
     Const(DeclarationId),
+    /// The result of a pure, total row over its operands; read at the point
+    /// and defined wherever its operands are.
+    Apply(Box<Application>),
+    /// A float literal, by its bits.
+    Float { ty: FloatType, bits: u64 },
 }
 
 /// One step below a read's root.
@@ -477,12 +496,20 @@ pub(crate) struct Read {
 pub(crate) enum FormationFailure {
     /// The written form states no relation: the node and the reason.
     Refused { node: NodePath, reason: Refusal },
-    /// A compiler limit: a final value outside `i128`, or a value equality
-    /// with more parts than one relation holds.
-    Unsupported { node: NodePath },
+    /// A compiler limit, never a source verdict.
+    Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
     /// failure, never a source verdict.
     Malformed { node: NodePath },
+}
+
+/// The compiler limit a relation stops at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Limit {
+    /// A final coefficient or constant lies outside `i128`.
+    BeyondI128,
+    /// A value equality expands into more parts than one relation holds.
+    EqualityParts,
 }
 
 /// The reason a written form is refused. It carries no rule id: the draft's

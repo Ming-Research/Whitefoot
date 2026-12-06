@@ -16,18 +16,22 @@ use crate::{
 };
 
 use super::super::entailment::integer_value;
+use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::relation::{
-    CallForm, Connective, DomainRow, DomainSide, Env, FormationFailure, Formed, Name, Parts, Read,
-    Refusal, Root, Selected, StepForm, Version, form,
+    CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name, Parts, Read,
+    Refusal, Root, Selected, SelectedRow, StepForm, Version, form,
 };
 use super::super::model::{
-    CheckedConst, CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue,
-    FloatType, IntegerType, MeasureCell, WindowShape,
+    CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
+    CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
+    FloatType, MeasureCell, WindowShape,
 };
+use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
-    CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding, TypeContext,
+    CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
+    PreludeType, TypeContext,
 };
 
 /// One relation formed by the new formation, waiting for the active
@@ -350,6 +354,171 @@ impl Environment<'_, '_> {
     }
 }
 
+/// The key of a selected row: its spelling and the types its selection
+/// fixed.
+fn selected_row(row: &GoalOperation) -> Option<SelectedRow> {
+    let (family, types) = match row {
+        GoalOperation::Integer {
+            operation,
+            operand_type,
+        } => (operation.spelling(), vec![*operand_type]),
+        GoalOperation::Float {
+            operation,
+            operand_type,
+        } => (operation.spelling(), vec![*operand_type]),
+        GoalOperation::NumericConversion {
+            mode,
+            source,
+            destination,
+        } => (
+            match mode {
+                CheckedConversionMode::Exact => "cvt",
+                CheckedConversionMode::Checked => "cvt.checked",
+                CheckedConversionMode::Defined => "cvt.defined",
+                CheckedConversionMode::Wrap => "cvt.wrap",
+                CheckedConversionMode::Nearest => "cvt.nearest",
+            },
+            vec![source.ty(), destination.ty()],
+        ),
+        GoalOperation::Reinterpret {
+            source,
+            destination,
+        } => ("reinterpret", vec![source.ty(), destination.ty()]),
+        _ => return None,
+    };
+    Some(SelectedRow { family, types })
+}
+
+impl Environment<'_, '_> {
+    /// What a selected row denotes in a relation: a domain query's atom, a
+    /// conversion that keeps every value, or the application of a row
+    /// [FN-8] admits in a clause.
+    fn row_form(&self, row: &GoalOperation) -> Result<CallForm, Refusal> {
+        match row {
+            GoalOperation::NumericConversion {
+                mode: CheckedConversionMode::Exact,
+                source,
+                destination,
+            } if source == destination || widening_integer_conversion(row) => {
+                return Ok(CallForm::Widening(destination.ty()));
+            }
+            GoalOperation::Integer { operation, .. } if operation.is_defined_query() => {
+                return selected_row(row).map(CallForm::Domain).ok_or(Refusal::NoSiteAdmits);
+            }
+            GoalOperation::NumericConversion {
+                mode: CheckedConversionMode::Defined,
+                ..
+            } => return selected_row(row).map(CallForm::Domain).ok_or(Refusal::NoSiteAdmits),
+            _ => {}
+        }
+        if !Checker::clause_admits_row(row) {
+            return Err(Refusal::NoSiteAdmits);
+        }
+        Ok(CallForm::Apply {
+            row: selected_row(row).ok_or(Refusal::NoSiteAdmits)?,
+            result: self.result_type(row)?,
+        })
+    }
+
+    /// The type of a row's result at its selected types, as the active
+    /// checker types the call; a checked row's `Result` is the one it
+    /// interned.
+    fn result_type(&self, row: &GoalOperation) -> Result<CheckedType, Refusal> {
+        let checked = |ok: CheckedType, error: PreludeType| -> Result<CheckedType, Refusal> {
+            let error = self
+                .types
+                .prelude_nominals
+                .get(&error)
+                .copied()
+                .ok_or(Refusal::Unbound)?;
+            self.types
+                .prelude_nominals
+                .get(&PreludeType::Result(ok, CheckedType::Nominal(error)))
+                .copied()
+                .map(CheckedType::Nominal)
+                .ok_or(Refusal::Unbound)
+        };
+        match row {
+            GoalOperation::Integer {
+                operation,
+                operand_type,
+            } => match operation.checked_error() {
+                Some(CheckedIntegerErrorClass::Overflow) => {
+                    checked(*operand_type, PreludeType::Overflow)
+                }
+                Some(CheckedIntegerErrorClass::DivError) => {
+                    checked(*operand_type, PreludeType::DivError)
+                }
+                None => operation
+                    .scalar_result_type(*operand_type)
+                    .ok_or(Refusal::NoSiteAdmits),
+            },
+            GoalOperation::Float {
+                operation,
+                operand_type,
+            } => Ok(operation.result_type(*operand_type)),
+            GoalOperation::NumericConversion {
+                mode: CheckedConversionMode::Checked,
+                destination,
+                ..
+            } => checked(destination.ty(), PreludeType::NarrowError),
+            GoalOperation::NumericConversion { destination, .. }
+            | GoalOperation::Reinterpret { destination, .. } => Ok(destination.ty()),
+            _ => Err(Refusal::NoSiteAdmits),
+        }
+    }
+
+    /// The operation a named call applies, at the types [OP-2] selects: the
+    /// first operand's for an integer or float row (a nullary float row's
+    /// written type argument), the written pair for a conversion.
+    fn named_row(
+        &self,
+        spelling: &str,
+        type_args: &[CheckedType],
+        operands: &[Option<CheckedType>],
+    ) -> Result<GoalOperation, Refusal> {
+        let first = operands.first().copied().flatten();
+        if let Some(operation) = named_integer_operation(spelling) {
+            return Ok(GoalOperation::Integer {
+                operation,
+                operand_type: first.ok_or(Refusal::NoSiteAdmits)?,
+            });
+        }
+        if let Some(operation) = named_float_operation(spelling) {
+            return Ok(GoalOperation::Float {
+                operation,
+                operand_type: first
+                    .or_else(|| type_args.first().copied())
+                    .ok_or(Refusal::NoSiteAdmits)?,
+            });
+        }
+        let pair = || match type_args {
+            [source, destination] => Some((
+                CheckedNumericType::from_type(*source)?,
+                CheckedNumericType::from_type(*destination)?,
+            )),
+            _ => None,
+        };
+        if let Some(mode) = conversion_mode(spelling) {
+            let (source, destination) = pair().ok_or(Refusal::NoSiteAdmits)?;
+            return Ok(GoalOperation::NumericConversion {
+                mode,
+                source,
+                destination,
+            });
+        }
+        if spelling == "reinterpret" {
+            let (source, destination) = pair().ok_or(Refusal::NoSiteAdmits)?;
+            return Ok(GoalOperation::Reinterpret {
+                source,
+                destination,
+            });
+        }
+        // A row with no clause meaning, such as an allocation.
+        Err(Refusal::NoSiteAdmits)
+    }
+}
+
 impl Env for Environment<'_, '_> {
     fn tree(&self) -> &SyntaxView<'_> {
         self.tree_view()
@@ -495,11 +664,7 @@ impl Env for Environment<'_, '_> {
         }
     }
 
-    fn integer_literal(
-        &self,
-        atom: NodeId,
-        token: usize,
-    ) -> Result<(i128, Option<IntegerType>), Refusal> {
+    fn literal(&self, atom: NodeId, token: usize) -> Result<Literal, Refusal> {
         let bytes = self
             .tree_view()
             .token_bytes(token)
@@ -509,21 +674,32 @@ impl Env for Environment<'_, '_> {
             let (declaration, _) = self
                 .used(atom, &[LexicalUseRole::GenericNumericSuffix])
                 .ok_or(Refusal::Unbound)?;
-            let value = i128::from(bytes.first() == Some(&b'1'));
+            let one = bytes.first() == Some(&b'1');
+            let (single, double) = if one { (1.0_f32, 1.0_f64) } else { (0.0_f32, 0.0_f64) };
             return match self
                 .site
                 .function
                 .and_then(|function| function.substitution.type_argument(declaration))
+                .unwrap_or(CheckedType::Generic(declaration))
             {
-                Some(CheckedType::Integer(integer)) => Ok((value, Some(integer))),
-                None | Some(CheckedType::Generic(_) | CheckedType::GenericInt(_)) => {
-                    Ok((value, None))
+                CheckedType::Float(FloatType::F32) => {
+                    Ok(Literal::Float(FloatType::F32, u64::from(single.to_bits())))
                 }
-                Some(_) => Err(Refusal::NonAffine),
+                CheckedType::Float(FloatType::F64) => {
+                    Ok(Literal::Float(FloatType::F64, double.to_bits()))
+                }
+                ty @ (CheckedType::Integer(_)
+                | CheckedType::Generic(_)
+                | CheckedType::GenericInt(_)) => Ok(Literal::Integer(i128::from(one), ty)),
+                _ => Err(Refusal::NonAffine),
             };
         }
         match self.types.declarations.parse_literal(atom, token) {
-            Ok(CheckedValue::Integer { ty, bits }) => Ok((integer_value(ty, bits), Some(ty))),
+            Ok(CheckedValue::Integer { ty, bits }) => Ok(Literal::Integer(
+                integer_value(ty, bits),
+                CheckedType::Integer(ty),
+            )),
+            Ok(CheckedValue::Float { ty, bits }) => Ok(Literal::Float(ty, bits)),
             _ => Err(Refusal::NonAffine),
         }
     }
@@ -623,11 +799,8 @@ impl Env for Environment<'_, '_> {
 
     fn parts(&self, ty: CheckedType) -> Parts {
         match ty {
-            CheckedType::Integer(integer) => Parts::Integer(Some(integer)),
-            CheckedType::Generic(_) | CheckedType::GenericInt(_) if self.symbolic() => {
-                Parts::Integer(None)
-            }
-            CheckedType::GenericInt(_) => Parts::Integer(None),
+            CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
+            CheckedType::Generic(_) if self.symbolic() => Parts::Integer,
             CheckedType::Unit => Parts::Struct(Vec::new()),
             // [PRE-1] Bool is True first, False second.
             CheckedType::Bool => Parts::Enum(vec![(0, Vec::new()), (1, Vec::new())]),
@@ -703,7 +876,7 @@ impl Env for Environment<'_, '_> {
         }
     }
 
-    fn call(&self, call: NodeId) -> Result<CallForm, Refusal> {
+    fn call(&self, call: NodeId, operands: &[Option<CheckedType>]) -> Result<CallForm, Refusal> {
         let tree = self.tree_view();
         let callee = tree
             .first_child_with(call, Production::Callee)
@@ -720,15 +893,26 @@ impl Env for Environment<'_, '_> {
             )
             .map_err(|_| Refusal::NoSiteAdmits)?;
         let ResolvedTarget::Operation(operation) = usage.target() else {
+            // A function call's result is no relation term.
             return Err(Refusal::NonAffine);
         };
         let spelling = crate::operation_family_spelling(operation).ok_or(Refusal::NoSiteAdmits)?;
-        let atoms = match tree.first_child_with(call, Production::AtomList).ok().flatten() {
-            Some(list) => tree
-                .children_with(list, Production::Atom)
-                .map_err(|_| Refusal::NoSiteAdmits)?,
-            None => Vec::new(),
-        };
+        let boolean = [
+            CheckedBooleanOperation::And,
+            CheckedBooleanOperation::Or,
+            CheckedBooleanOperation::ExclusiveOr,
+            CheckedBooleanOperation::Not,
+        ]
+        .into_iter()
+        .find(|operation| operation.spelling() == spelling);
+        if let Some(operation) = boolean {
+            return Ok(CallForm::Connective(match operation {
+                CheckedBooleanOperation::And => Connective::And,
+                CheckedBooleanOperation::Or => Connective::Or,
+                CheckedBooleanOperation::ExclusiveOr => Connective::Xor,
+                CheckedBooleanOperation::Not => Connective::Not,
+            }));
+        }
         let type_args = match tree.argument_list(call).ok().flatten() {
             Some(targs) => tree
                 .children_with(targs, Production::Targ)
@@ -738,33 +922,27 @@ impl Env for Environment<'_, '_> {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
-        match spelling {
-            "cvt" => match (type_args.as_slice(), atoms.as_slice()) {
-                ([source, destination], [operand]) if source == destination => {
-                    Ok(CallForm::Widening(*operand))
-                }
-                (
-                    [CheckedType::Integer(source), CheckedType::Integer(destination)],
-                    [operand],
-                ) if source.converts_totally_to(*destination) => Ok(CallForm::Widening(*operand)),
-                _ => Err(Refusal::NonAffine),
-            },
-            "band" | "bor" | "bxor" | "bnot" => Ok(CallForm::Connective {
-                connective: match spelling {
-                    "band" => Connective::And,
-                    "bor" => Connective::Or,
-                    "bxor" => Connective::Xor,
-                    _ => Connective::Not,
-                },
-                operands: atoms,
-            }),
-            "cvt.defined" | "iabs.defined" | "ineg.defined" | "ishl.defined"
-            | "ishr.defined" => Ok(CallForm::Domain {
-                row: DomainRow(spelling),
-                type_args,
-                operands: atoms,
-            }),
-            _ => Err(Refusal::NonAffine),
-        }
+        self.row_form(&self.named_row(spelling, &type_args, operands)?)
+    }
+
+    fn infix(
+        &self,
+        operator: NodeId,
+        operands: &[Option<CheckedType>],
+    ) -> Result<CallForm, Refusal> {
+        let operation = self
+            .types
+            .declarations
+            .infix_operation(operator)
+            .map_err(|_| Refusal::NoSiteAdmits)?;
+        let operand_type = operands
+            .first()
+            .copied()
+            .flatten()
+            .ok_or(Refusal::NoSiteAdmits)?;
+        self.row_form(&GoalOperation::Integer {
+            operation,
+            operand_type,
+        })
     }
 }

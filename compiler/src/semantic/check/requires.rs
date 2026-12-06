@@ -832,6 +832,41 @@ impl<'unit> Checker<'_, 'unit> {
                 | CheckedIntegerOperation::MultiplyExact
         )
     }
+
+    /// [FN-8]'s judgment of an integer row, whose totality its operand type
+    /// does not change: an exact row other than the affine three traps.
+    pub(super) const fn clause_admits_integer_row(operation: CheckedIntegerOperation) -> bool {
+        !operation.is_exact() || Self::clause_affine_operation(operation)
+    }
+
+    /// [FN-8]'s judgment of one row at its selected types: a clause applies
+    /// only "a non-trapping, total operation-table row with effect `pure`".
+    ///
+    /// Of the exact integer rows only the affine three read as total
+    /// [`Checker::clause_affine_operation`], an exact conversion is total
+    /// only where every source value converts [OP-6], and an element read
+    /// traps outside its run; every other row is pure and total.
+    pub(super) fn clause_admits_row(row: &GoalOperation) -> bool {
+        match row {
+            GoalOperation::Integer { operation, .. } => Self::clause_admits_integer_row(*operation),
+            GoalOperation::NumericConversion {
+                mode: CheckedConversionMode::Exact,
+                source,
+                destination,
+            } => source.converts_totally_to(*destination),
+            GoalOperation::ArrayIndex { .. }
+            | GoalOperation::BufferIndex { .. }
+            | GoalOperation::RunIndex { .. } => false,
+            GoalOperation::Float { .. }
+            | GoalOperation::NumericConversion { .. }
+            | GoalOperation::Reinterpret { .. }
+            | GoalOperation::Boolean(_)
+            | GoalOperation::ValueEquality { .. }
+            | GoalOperation::ArrayMeasure { .. }
+            | GoalOperation::BufferMeasure { .. }
+            | GoalOperation::ContainerMeasure { .. } => true,
+        }
+    }
 }
 
 impl<'unit> DeclarationInventory<'unit> {
@@ -1040,7 +1075,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         let operator = self.infix_operator_node(tail)?;
         let operation = self.infix_operation(operator)?;
-        if operation.is_exact() && !Checker::clause_affine_operation(operation) {
+        if !Checker::clause_admits_integer_row(operation) {
             return self.invalid_clause(clause, entry);
         }
         let left = self
@@ -1094,10 +1129,11 @@ impl<'unit> DeclarationInventory<'unit> {
         };
         let spelling = crate::operation_family_spelling(operation)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        if matches!(
-            spelling,
-            "ineg" | "iabs" | "ishl" | "ishr" | "buffer_new" | "box_new"
-        ) {
+        // `buffer_new` and `box_new` allocate, so their effect is not `pure`.
+        if matches!(spelling, "buffer_new" | "box_new")
+            || super::expressions::calls::named_integer_operation(spelling)
+                .is_some_and(|operation| !Checker::clause_admits_integer_row(operation))
+        {
             return self.invalid_clause(clause, entry);
         }
         if let Some(arguments) = self.tree.first_child_with(call, Production::AtomList)? {
@@ -2567,12 +2603,16 @@ impl<'unit> TypeContext<'unit> {
         expression: &CheckedExpression,
     ) -> Result<(), CheckStop> {
         if let CheckedExpression::NumericConversion {
-            mode: CheckedConversionMode::Exact,
+            mode,
             source,
             destination,
             ..
         } = expression
-            && !source.converts_totally_to(*destination)
+            && !Checker::clause_admits_row(&GoalOperation::NumericConversion {
+                mode: *mode,
+                source: *source,
+                destination: *destination,
+            })
         {
             return self.declarations.invalid_clause(clause, entry);
         }

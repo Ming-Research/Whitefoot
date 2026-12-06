@@ -14,10 +14,10 @@ use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
 use crate::syntax::views::{PlaceSuffix, SyntaxView, SyntaxViewFailure};
 use crate::{DeclarationId, NodePath, Production};
 
-use super::super::super::model::{CheckedMeasure, CheckedType, IntegerType};
+use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::{
-    Atom, DomainAtom, DomainRow, DomainSide, Exact, Formed, FormationFailure, Linear, RangeClause,
-    Read, Refusal, Relation, Root, Step, Sum, Version, Written, compare,
+    Application, Atom, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
+    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, compare,
 };
 
 /// The most parts one value equality expands into; a larger equality is a
@@ -38,13 +38,9 @@ pub(crate) trait Env {
     fn used_declaration(&self, pbase: NodeId) -> Option<DeclarationId>;
     /// What a place base names, other than a range binder.
     fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Refusal>;
-    /// An integer literal's value, and its type where this instance fixes
-    /// it: a generic numeric identity at a symbolic instance has none.
-    fn integer_literal(
-        &self,
-        atom: NodeId,
-        token: usize,
-    ) -> Result<(i128, Option<IntegerType>), Refusal>;
+    /// A numeric literal's value and type; a generic numeric identity at a
+    /// symbolic instance has its type parameter's type.
+    fn literal(&self, atom: NodeId, token: usize) -> Result<Literal, Refusal>;
     /// One step below `selected`: the suffix `suffix`, followed by `next`.
     fn step(
         &self,
@@ -56,8 +52,22 @@ pub(crate) trait Env {
     fn parts(&self, ty: CheckedType) -> Parts;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Refusal>;
-    /// What a call in a relation denotes.
-    fn call(&self, call: NodeId) -> Result<CallForm, Refusal>;
+    /// What a call in a relation denotes, over operands of the formed types
+    /// `operands`: the row the active judgment selects from them [OP-2].
+    fn call(&self, call: NodeId, operands: &[Option<CheckedType>]) -> Result<CallForm, Refusal>;
+    /// What an infix operator other than a comparison or an exact `+`, `-`
+    /// or `*` denotes over operands of the formed types `operands`.
+    fn infix(
+        &self,
+        operator: NodeId,
+        operands: &[Option<CheckedType>],
+    ) -> Result<CallForm, Refusal>;
+}
+
+/// A numeric literal.
+pub(crate) enum Literal {
+    Integer(i128, CheckedType),
+    Float(FloatType, u64),
 }
 
 /// What a place base names.
@@ -106,7 +116,7 @@ pub(crate) enum StepForm {
 
 /// The parts of a value value equality compares [RANGE-1].
 pub(crate) enum Parts {
-    Integer(Option<IntegerType>),
+    Integer,
     Struct(Vec<(u32, CheckedType)>),
     /// Each variant's number and payload fields.
     Enum(Vec<(u32, Vec<(u32, CheckedType)>)>),
@@ -115,21 +125,17 @@ pub(crate) enum Parts {
     Opaque,
 }
 
-/// What a call denotes in a relation.
+/// What a call or an infix operation denotes in a relation.
 pub(crate) enum CallForm {
-    /// A widening conversion, which stands for its operand.
-    Widening(NodeId),
-    /// A domain query: its row, type arguments and operand atoms.
-    Domain {
-        row: DomainRow,
-        type_args: Vec<CheckedType>,
-        operands: Vec<NodeId>,
-    },
-    /// A Boolean operation over Bool operand atoms.
-    Connective {
-        connective: Connective,
-        operands: Vec<NodeId>,
-    },
+    /// A conversion every value survives unchanged, which stands for its
+    /// operand at the destination type.
+    Widening(CheckedType),
+    /// A domain query's row, whose atom states its operands' domain.
+    Domain(SelectedRow),
+    /// A pure, total row, whose result over the operands is a term.
+    Apply { row: SelectedRow, result: CheckedType },
+    /// A Boolean operation over Bool operands.
+    Connective(Connective),
 }
 
 /// The Boolean operations a relation combines its atoms with [REL-1].
@@ -161,7 +167,7 @@ struct Failure {
 
 enum FailureKind {
     Refused(Refusal),
-    Unsupported,
+    Unsupported(Limit),
     Malformed,
 }
 
@@ -172,10 +178,16 @@ impl Failure {
             kind: FailureKind::Refused(reason),
         }
     }
-    fn unsupported(node: NodeId) -> Self {
+    fn unsupported(node: NodeId, limit: Limit) -> Self {
         Self {
             node: Some(node),
-            kind: FailureKind::Unsupported,
+            kind: FailureKind::Unsupported(limit),
+        }
+    }
+    fn malformed(node: NodeId) -> Self {
+        Self {
+            node: Some(node),
+            kind: FailureKind::Malformed,
         }
     }
     fn at(self, tree: &SyntaxView<'_>, fallback: NodeId) -> FormationFailure {
@@ -188,7 +200,7 @@ impl Failure {
             });
         match self.kind {
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
-            FailureKind::Unsupported => FormationFailure::Unsupported { node },
+            FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
     }
@@ -208,11 +220,24 @@ type Formation<T> = Result<T, Failure>;
 /// A value a side of a relation denotes.
 #[derive(Clone)]
 enum Value {
-    Integer(Sum<Read>, Option<IntegerType>),
-    /// A non-integer place, read through its projections.
+    /// An affine integer sum, at its integer type where one is known: a
+    /// range binder's is not.
+    Integer(Sum<Read>, Option<CheckedType>),
+    /// A non-integer value, read through its projections.
     Place(Read, CheckedType),
-    /// A Bool-valued domain query.
+    /// A Bool value formed as a relation.
     Relation(Relation<Read>),
+}
+
+impl Value {
+    /// The type the value is formed at, which selects a row over it.
+    fn ty(&self) -> Option<CheckedType> {
+        match self {
+            Self::Integer(_, ty) => *ty,
+            Self::Place(_, ty) => Some(*ty),
+            Self::Relation(_) => Some(CheckedType::Bool),
+        }
+    }
 }
 
 /// One part of a value equality, and the variant a payload part needs.
@@ -337,10 +362,9 @@ impl Former<'_> {
             let [left, right] = expressions.as_slice() else {
                 return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
             };
-            let row = self.infix_domain_row(operator)?;
-            let left = self.expression(*left)?;
-            let right = self.expression(*right)?;
-            return self.infix_domain(node, row, left, right);
+            let operands = vec![self.expression(*left)?, self.expression(*right)?];
+            let value = self.infix_applied(node, operator, operands)?;
+            return self.truth(node, value);
         }
         let [expression] = expressions.as_slice() else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
@@ -362,44 +386,9 @@ impl Former<'_> {
         }
     }
 
-    fn infix_domain_row(&self, operator: NodeId) -> Formation<DomainRow> {
-        let [token] = self.tree().direct_token_indices(operator)? else {
-            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
-        };
-        Ok(DomainRow(match self.tree().token_bytes(*token)? {
-            b"+defined" => "+defined",
-            b"-defined" => "-defined",
-            b"*defined" => "*defined",
-            b"/defined" => "/defined",
-            b"%defined" => "%defined",
-            _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
-        }))
-    }
-
-    /// `left op right` for an infix `defined` query: its row at the operands'
-    /// integer type.
-    fn infix_domain(
-        &mut self,
-        node: NodeId,
-        row: DomainRow,
-        left: Value,
-        right: Value,
-    ) -> Formation<Relation<Read>> {
-        let (Value::Integer(left, left_type), Value::Integer(right, right_type)) = (left, right)
-        else {
-            return Err(Failure::refused(node, Refusal::NonAffine));
-        };
-        let ty = left_type.or(right_type);
-        Ok(Relation::Atom(Atom::Domain(DomainAtom {
-            row,
-            type_args: ty.map(CheckedType::Integer).into_iter().collect(),
-            operands: vec![self.linear(node, &left)?, self.linear(node, &right)?],
-            positive: true,
-        })))
-    }
-
     fn linear(&self, node: NodeId, sum: &Sum<Read>) -> Formation<Linear<Read>> {
-        sum.linear().map_err(|_| Failure::unsupported(node))
+        sum.linear()
+            .map_err(|_| Failure::unsupported(node, Limit::BeyondI128))
     }
 
     fn compare(
@@ -409,7 +398,7 @@ impl Former<'_> {
         written: Written,
         right: &Sum<Read>,
     ) -> Formation<Relation<Read>> {
-        compare(left, written, right).map_err(|_| Failure::unsupported(node))
+        compare(left, written, right).map_err(|_| Failure::unsupported(node, Limit::BeyondI128))
     }
 
     /// `P unchanged`: the whole selection's read at the exit equals the one
@@ -480,8 +469,7 @@ impl Former<'_> {
                 .env
                 .binder_declaration(binder)
                 .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
-            let position =
-                u32::try_from(binders.len()).map_err(|_| Failure::unsupported(binder))?;
+            let position = u32::try_from(binders.len()).map_err(|_| Failure::malformed(binder))?;
             self.binders.insert(declaration, position);
             binders.push((self.linear(binder, &start)?, self.linear(binder, &end)?));
         }
@@ -490,7 +478,7 @@ impl Former<'_> {
             .direct_token_with(clause, TerminalPredicate::Fixed(FixedTerminal::Colon))?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
         let colon_start = usize::try_from(self.tree().token_subcoordinate(colon, 0, 1)?.start().value())
-            .map_err(|_| Failure::unsupported(clause))?;
+            .map_err(|_| Failure::malformed(clause))?;
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
         for relation in self.tree().children_with(clause, Production::RangeRelation)? {
@@ -612,10 +600,10 @@ impl Former<'_> {
         parts: &mut Vec<Part>,
     ) -> Formation<()> {
         if parts.len() >= MAX_EQUALITY_PARTS {
-            return Err(Failure::unsupported(node));
+            return Err(Failure::unsupported(node, Limit::EqualityParts));
         }
         match self.env.parts(ty) {
-            Parts::Integer(_) => {
+            Parts::Integer => {
                 let left = self.integer_of(node, left)?;
                 let right = self.integer_of(node, right)?;
                 parts.push(Part {
@@ -633,7 +621,7 @@ impl Former<'_> {
             Parts::Array(length, element) => {
                 for index in 0..length {
                     if parts.len() >= MAX_EQUALITY_PARTS {
-                        return Err(Failure::unsupported(node));
+                        return Err(Failure::unsupported(node, Limit::EqualityParts));
                     }
                     let offset = Linear::constant(i128::from(index));
                     let left = self.element_of(node, &left, &offset, element)?;
@@ -769,7 +757,7 @@ impl Former<'_> {
         &self,
         node: NodeId,
         value: Value,
-    ) -> Formation<(Sum<Read>, Option<IntegerType>)> {
+    ) -> Formation<(Sum<Read>, Option<CheckedType>)> {
         match value {
             Value::Integer(sum, ty) => Ok((sum, ty)),
             _ => Err(Failure::refused(node, Refusal::NonAffine)),
@@ -821,11 +809,19 @@ impl Former<'_> {
             .tree()
             .direct_token_with(node, TerminalPredicate::Literal)?
         {
-            let (value, ty) = self
+            return match self
                 .env
-                .integer_literal(node, literal)
-                .map_err(|reason| Failure::refused(node, reason))?;
-            return Ok(Value::Integer(Sum::constant(Exact::from(value)), ty));
+                .literal(node, literal)
+                .map_err(|reason| Failure::refused(node, reason))?
+            {
+                Literal::Integer(value, ty) => {
+                    Ok(Value::Integer(Sum::constant(Exact::from(value)), Some(ty)))
+                }
+                Literal::Float(ty, bits) => Ok(Value::Place(
+                    computed(Root::Float { ty, bits }),
+                    CheckedType::Float(ty),
+                )),
+            };
         }
         if self.tree().has_fixed(node, FixedTerminal::Move)? {
             return Err(Failure::refused(node, Refusal::NoSiteAdmits));
@@ -836,38 +832,66 @@ impl Former<'_> {
         self.place(place, &[])
     }
 
+    /// A call: its operands, formed first, select the row it applies.
     fn call(&mut self, node: NodeId) -> Formation<Value> {
-        match self
+        let atoms = match self.tree().first_child_with(node, Production::AtomList)? {
+            Some(list) => self.tree().children_with(list, Production::Atom)?,
+            None => Vec::new(),
+        };
+        let mut operands = Vec::with_capacity(atoms.len());
+        for atom in atoms {
+            operands.push(self.atom(atom)?);
+        }
+        let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
+        let form = self
             .env
-            .call(node)
-            .map_err(|reason| Failure::refused(node, reason))?
-        {
-            CallForm::Widening(operand) => self.atom(operand),
-            CallForm::Domain {
+            .call(node, &types)
+            .map_err(|reason| Failure::refused(node, reason))?;
+        self.applied(node, form, operands)
+    }
+
+    /// An infix operation's value over its formed operands.
+    fn infix_applied(
+        &mut self,
+        node: NodeId,
+        operator: NodeId,
+        operands: Vec<Value>,
+    ) -> Formation<Value> {
+        let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
+        let form = self
+            .env
+            .infix(operator, &types)
+            .map_err(|reason| Failure::refused(node, reason))?;
+        self.applied(node, form, operands)
+    }
+
+    /// The value `form` denotes over `operands`.
+    fn applied(&mut self, node: NodeId, form: CallForm, operands: Vec<Value>) -> Formation<Value> {
+        match form {
+            CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
+                Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, Some(ty))),
+                Ok([operand]) => Ok(operand),
+                Err(_) => Err(Failure::malformed(node)),
+            },
+            CallForm::Domain(row) => Ok(Value::Relation(Relation::Atom(Atom::Domain(DomainAtom {
                 row,
-                type_args,
-                operands,
-            } => {
-                let mut formed = Vec::new();
-                for operand in operands {
-                    let value = self.atom(operand)?;
-                    formed.push(self.operand(operand, value)?);
-                }
-                Ok(Value::Relation(Relation::Atom(Atom::Domain(DomainAtom {
+                operands: self.operands(node, operands)?,
+                positive: true,
+            })))),
+            CallForm::Apply { row, result } => {
+                let read = computed(Root::Apply(Box::new(Application {
                     row,
-                    type_args,
-                    operands: formed,
-                    positive: true,
-                }))))
+                    operands: self.operands(node, operands)?,
+                })));
+                Ok(match self.env.parts(result) {
+                    Parts::Integer => Value::Integer(Sum::term(read), Some(result)),
+                    _ => Value::Place(read, result),
+                })
             }
-            CallForm::Connective {
-                connective,
-                operands,
-            } => {
-                let mut formed = Vec::new();
+            CallForm::Connective(connective) => {
+                let mut formed = Vec::with_capacity(operands.len());
                 for operand in operands {
-                    let value = self.atom(operand)?;
-                    formed.push(self.truth(operand, value)?);
+                    formed.push(self.truth(node, operand)?);
                 }
                 let relation = match (connective, <[Relation<Read>; 2]>::try_from(formed)) {
                     (Connective::And, Ok(both)) => Relation::And(both.into()),
@@ -879,11 +903,18 @@ impl Former<'_> {
                     (Connective::Not, Err(mut one)) if one.len() == 1 => {
                         Relation::Not(Box::new(one.remove(0)))
                     }
-                    _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
+                    _ => return Err(Failure::malformed(node)),
                 };
                 Ok(Value::Relation(relation))
             }
         }
+    }
+
+    fn operands(&self, node: NodeId, operands: Vec<Value>) -> Formation<Vec<Linear<Read>>> {
+        operands
+            .into_iter()
+            .map(|operand| self.operand(node, operand))
+            .collect()
     }
 
     /// A domain atom's operand: an affine integer sum, or a non-integer
@@ -932,7 +963,10 @@ impl Former<'_> {
                 if !suffixes.is_empty() {
                     return Err(Failure::refused(place, Refusal::NoSiteAdmits));
                 }
-                Ok(Value::Integer(Sum::constant(Exact::from(value)), Some(ty)))
+                Ok(Value::Integer(
+                    Sum::constant(Exact::from(value)),
+                    Some(CheckedType::Integer(ty)),
+                ))
             }
             Name::Define(expression) => {
                 if self.defines.contains(&expression) {
@@ -1023,45 +1057,29 @@ impl Former<'_> {
         let [token] = self.tree().direct_token_indices(operator)? else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
-        let spelling = self.tree().token_bytes(*token)?.to_vec();
-        let row = match spelling.as_slice() {
-            b"+defined" => Some("+defined"),
-            b"-defined" => Some("-defined"),
-            b"*defined" => Some("*defined"),
-            b"/defined" => Some("/defined"),
-            b"%defined" => Some("%defined"),
-            _ => None,
+        // Exact `+`, `-` and `*` read as the affine expression the same
+        // operands written inline form [INV-1].
+        let sign = match self.tree().token_bytes(*token)? {
+            b"+" => Some(Exact::one()),
+            b"-" => Some(Exact::from(-1_i128)),
+            b"*" => None,
+            _ => return self.infix_applied(expression, operator, vec![left, right]),
         };
-        if let Some(row) = row {
-            return Ok(Value::Relation(self.infix_domain(
-                expression,
-                DomainRow(row),
-                left,
-                right,
-            )?));
-        }
         let (left, left_type) = self.integer_value(expression, left)?;
         let (right, right_type) = self.integer_value(expression, right)?;
-        let ty = left_type.or(right_type);
-        let sum = match spelling.as_slice() {
-            b"+" => {
+        let sum = match sign {
+            Some(sign) => {
                 let mut sum = left;
-                sum.add_scaled(&right, &Exact::one());
+                sum.add_scaled(&right, &sign);
                 sum
             }
-            b"-" => {
-                let mut sum = left;
-                sum.add_scaled(&right, &Exact::from(-1_i128));
-                sum
-            }
-            b"*" => match (left.as_constant(), right.as_constant()) {
+            None => match (left.as_constant(), right.as_constant()) {
                 (Some(scale), _) => right.scaled(scale),
                 (_, Some(scale)) => left.scaled(scale),
                 (None, None) => return Err(Failure::refused(expression, Refusal::NonAffine)),
             },
-            _ => return Err(Failure::refused(expression, Refusal::NonAffine)),
         };
-        Ok(Value::Integer(sum, ty))
+        Ok(Value::Integer(sum, left_type.or(right_type)))
     }
 
     /// The value `read`'s written suffixes select.
@@ -1129,7 +1147,10 @@ impl Former<'_> {
                         return Err(Failure::refused(suffix, Refusal::NoSiteAdmits));
                     }
                     read.steps.push(Step::Measure(measure));
-                    return Ok(Value::Integer(Sum::term(read), Some(IntegerType::U64)));
+                    return Ok(Value::Integer(
+                        Sum::term(read),
+                        Some(CheckedType::Integer(IntegerType::U64)),
+                    ));
                 }
                 _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
             }
@@ -1137,7 +1158,7 @@ impl Former<'_> {
         }
         match selected {
             Selected::Value(ty) => match self.env.parts(ty) {
-                Parts::Integer(integer) => Ok(Value::Integer(Sum::term(read), integer)),
+                Parts::Integer => Ok(Value::Integer(Sum::term(read), Some(ty))),
                 _ => Ok(Value::Place(read, ty)),
             },
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
@@ -1150,6 +1171,17 @@ impl Former<'_> {
 /// The number of Bool's `True`, its first variant [PRE-1].
 fn true_tag() -> Sum<Read> {
     Sum::constant(Exact::default())
+}
+
+/// The read of a computed value: it names no state, so it is read at the
+/// point and is defined wherever its operands are.
+const fn computed(root: Root) -> Read {
+    Read {
+        root,
+        steps: Vec::new(),
+        version: Version::AtPoint,
+        domain: DomainSide::ProvedBefore,
+    }
 }
 
 /// `read` with one more step.
