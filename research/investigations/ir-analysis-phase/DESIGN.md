@@ -124,3 +124,58 @@ truncated as the page shows them.
 - Snowghost-wf: the base compiler rejected all 12 newest commits of `main`
   (tip `042308c55fe6…`), with `OP-5` at
   `renderer/text/line_break/lookup.wf:26:6`.
+
+### The measured comparison
+
+The three requests ran `firn-check-time` on candidate
+`3a7bf26afa65e2e1159f9c46aaa58897002c70e5` against base
+`b41404ac1dc88ff4210b5fca2cec945e77e6901c` on 2026-12-06, on the NUC, one
+core (`MEASURE_CORE` 2). The criterion above was committed in the same
+commit as the measurement it uses, before these runs. Main's later merges
+into the branch changed nothing under `compiler`, `lib`, `tests`, `measure`,
+`ci` or `.github`, so the merged revision's compilers are the ones
+measured.
+
+Medians of the rounds' wall seconds, and the engine's interval at 95 in a
+hundred of the median ratio, as parts in a hundred off 1:
+
+| Piece | Run | Rounds | base | twin | candidate | r(twin) | r(candidate) | candidate's interval | Engine |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| `check` (Firn) | 47705078503, 47705884814 | 12 | 12.571 s | 12.559 s | 12.629 s | 0.9990 | 1.0046 | +0.23 to +0.68 | higher |
+| `halo` | 47699577069 | 6 | 88.763 s | 88.796 s | 89.176 s | 1.0004 | 1.0047 | −0.58 to +0.74 | within 0.02 |
+| `snowghost` | 47703673487 | 6 | 30.396 s | 30.386 s | 30.607 s | 0.9997 | 1.0069 | −0.05 to +1.42 | within 0.02 |
+
+Each twin's interval holds 1. An earlier request on the candidate
+`321f3f00c`, whose compiler sources are the same, read Firn's `check` at
+12.624 s over 12.570 s, interval +0.05 to +0.73.
+
+By the criterion, all three programs pass: every piece settled, every
+`|r(twin) − 1|` is at most 0.001, and every `r(candidate)` is at most
+1.0069. Firn's check is told apart from the base, at about half a percent
+more.
+
+All three measurements completed, so every check, on every side and in
+every round, gave the verdict the base's compiler gave. The candidate's
+validator therefore passed on every function those checks analyzed afresh:
+Firn's entry and all of Halo-wf `555dac4f…`'s modules and entries. For
+Snowghost-wf `7b48e44e…`, it passed on everything the check analyzed. The
+measurement does not print a verdict it accepts, so this record does not
+show which rejection the two compilers shared.
+
+### That the comparison refuses a candidate whose validator stops
+
+The verdict comparison is new machinery, so it must be seen to fail.
+Throwaway commit `ef97239c309908175e49210b6d64614911bfbeb3` is the measured
+candidate with the fault of `4e21bb996` again: the builder drops the origin
+of every defined constant. It was never on the branch. Its request named
+`halo=555dac4f918ae1234ca0e6e3b17e175123933683`. Run 47703042218 failed in
+the candidate's prepare phase, but not at the comparison. Right after
+building the candidate's compiler, the script could not write
+`compiler-tree` into its own scratch directory: "No such file or
+directory".
+
+The base and twin had prepared in the same run, and the NUC's measure jobs
+before and after ran at other times: 47699577069 ended at 21:18:11Z,
+47703042218 ran from 21:18:24Z to 21:23:15Z, and 47703633620 started at
+21:23:50Z. So no other measure job removed the directory. What did is not
+known. The demonstration is repeated below.
