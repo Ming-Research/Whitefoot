@@ -5,7 +5,7 @@ DIAG-1	29-31	merge	DIAG-4	S10	segments judged independently and their rejections
 DIAG-1	33-35	merge	DIAG-4	S10	the complete derivation, the canonical rendering and the later stages each admitted by the success of the earlier; the start production the complete derivation keeps is GRAM-2's (see its row for line 28)
 DIAG-1	37-37	merge	DIAG-4	S10	precedence at one node by first definition, now the new document's order: some rejections at one node cite another rule than today, which T8 records in the ledger and C12 compares
 DIAG-1	130-130	keep	DIAG-1	S10	the non-language failures
-DIAG-1	134-134	merge	DIAG-4	S10	the stages from contract presence to interface correspondence by name; which rule each judges, and its site, is handed to the notes of GRAM-2 (04.tsv) and MOD-4, MOD-5, MOD-6, MOD-7 and MOD-9 (05.tsv)
+DIAG-1	134-134	merge	DIAG-4	S10	the stages from contract presence to interface correspondence by name; each rule states the stage that judges it: PROG-4 in declaration placement, MOD-12, MOD-6 and MOD-7 in module forms, MOD-3 and MOD-4 in inventory, MOD-5 in resolution, MOD-14 in signature closure and MOD-15 in interface correspondence, with REL-5's contract presence
 DIAG-1	137-138	merge	DIAG-4	S10	no poison declaration or partial resolution; an earlier stage outranks a later one whatever the source positions
 DIAG-1	150-153	merge	DIAG-4	S10	the event key and how it compares
 DIAG-1	156-156	merge	DIAG-4	S10	what never takes part in selection

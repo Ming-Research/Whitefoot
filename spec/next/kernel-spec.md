@@ -120,6 +120,7 @@ This chapter owns the lexical structure of source text and the one spelling of e
 Non-canonical input is rejected; acceptance never formats input on the writer's behalf [BUILD-1].
 Unknown constructs are rejected (conservative extension). Raw lexical scanning [FORM-3] finds an unknown byte outside a quoted candidate: an ASCII byte that can begin no token form, spanning that byte, or a valid non-ASCII scalar, spanning its complete UTF-8 encoding.
 Grammar derivation finds an unknown construct at a no-row frontier [GRAM-1] at the entry of the item repetition of a source, of a statement repetition or a statement, or of one of the three repeated clause entries of a contract block: an IDENT-headed lookahead that no recognition row of a construct accepts, spanning that first IDENT token. A lookahead that selects a defined construct is not unknown.
+Its unknown byte or scalar is judged in segment judgment's lexical formation step, and its unknown construct in the segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [FORM-1] at the bytes, the unknown byte, scalar or first IDENT token, payload its spelling.
 
 [FORM-2] The bytes of each source record and graph record equal the canonical rendering of its derivation forest byte for byte.
@@ -162,6 +163,7 @@ Between two consecutive terminals on one line the gap is zero bytes when the lef
 | `move` | — | generic, so one space after it: `move b^` and `move p` |
 
 A source-local trivia gap is the complete interval between two adjacent terminal leaves after their terminal bytes are excluded, between source start and the first terminal, or between the last terminal and source end; it holds every intervening trivia item and may be zero-width, and a source with no terminal leaf is its single gap. The rendering defines the required bytes of each gap. The first differing gap is selected by the first byte offset at which the source and its complete forest rendering differ, the end of either byte sequence counting as a boundary; because terminal bytes have already passed lexical formation, terminal membership and grammar derivation, that offset selects exactly one gap. Its location is the bytes of that gap: the complete actual gap interval, or the zero-width terminal boundary when required trivia is missing [DIAG-1]. No renderer-authored owner, parser stack position or implementation emission order takes part in this choice.
+This rule is judged in the canonical rendering stage [DIAG-4].
 Rejection: [FORM-2] at the bytes, the first differing gap, payload the bytes the rendering requires there.
 
 [FORM-3] Every token of a source has one raw shape and satisfies at least one terminal predicate of the grammar, and a name occupies only a slot whose name class its shape and bytes satisfy.
@@ -187,10 +189,12 @@ Terminal membership then visits every formed token in source-ordinal and token o
 At a no-row frontier of grammar derivation [GRAM-1], two name-slot conditions are this rule's:
 - When the boundary token is one of four consecutive actual tokens `IDENT "." IDENT ("("|"::")`, that dotted call-or-targs spelling is refused, spanning the first IDENT through the second: an admitted suffix would already be one OPNAME token, while a field place cannot be called or given type arguments. This window may include tokens already recognized; it performs no operation-table or name lookup, consumes nothing, and does not enlarge recognition's two-token lookahead.
 - When the boundary token has the raw shape an expected external predicate admits before that predicate's explicit spelling restrictions and fails only those restrictions, as an exact fixed lowercase grammar word in an IDENT slot does, the rejection is the owner's of that predicate: this rule's for a name predicate, and [FORM-5]'s for a numeric form missing its membership; when several predicates qualify, their owners rank by first rule occurrence in this document. A boundary-name candidate is one of IDENT, TYPEID, LABEL or OPNAME that the boundary token satisfies while a different one of the four is expected. A transparent mandatory-name path begins at a position-m predicate occurrence in one of the frontier's maximal-prefix rows, using its source-EBNF provenance and never restarting at the failed decision's head, and ends at a boundary-name candidate that is its first nonnullable unconsumed terminal; it may traverse a group, a sequence whose preceding children are completely matched, or a production reference whose expansion before that terminal holds no source `|` decision. At a `?`, `*` or `+` continuation it examines the consuming and the exit or caller-continuation directions recursively, and the nullable decision is transparent only when no direction's first nonnullable unconsumed predicate accepts the boundary token; every direction that reaches a candidate contributes a path, one that reaches a different nonmatching predicate contributes none, and a path stops at a source `|` or at a nonnullable terminal before its candidate. A name-slot mismatch exists when at least one transparent path exists and every transparent path ends in the same name predicate. So traversal reaches a direct name, a name inside a consuming list arm, or a name after skipped nullable prefixes such as `doc?`, and never tunnels through a structural choice such as `item`, `stmt`, `expr`, `atom`, `callee`, `pbase`, `targ`, the contract clause entries or `atom_list | fieldinit_list`.
+Its raw formation is judged in segment judgment's lexical formation step, its terminal predicates in the terminal membership step, and its name-slot conditions in the segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [FORM-3] at the bytes, the token, sigil or dotted spelling the condition selects, payload its spelling and the expected class or terminals.
 
 [FORM-4] A source holds no comment: outside a quoted candidate, no `//` or `/*` begins at a cursor of raw lexical scanning [FORM-3].
 Documentation is the `doc` field of a declaration [GRAM-2]. Source coordinates and diagnostic derivations live in toolchain records.
+This rule is judged in segment judgment's lexical formation step [DIAG-4].
 Rejection: [FORM-4] at the bytes, the two bytes of the prefix, payload the prefix.
 
 [FORM-5] Every literal has one of the following shapes, with a suffix that its row of the literal table admits.
@@ -210,6 +214,7 @@ NaN and the infinities are not literals; they are nullary operations of the oper
 | `0_T`, `1_T` | a parameter T bounded by a numeric bound | the identities of T |
 
 Inside a quoted candidate, raw lexical scanning [FORM-3] finds these defects: a final backslash, spanning it; a backslash followed by an ASCII byte other than `\`, `n`, `t`, `r`, `u` or the candidate's own quote, spanning both bytes; a backslash followed by a valid non-ASCII scalar, spanning the backslash and that scalar's encoding; a raw ASCII byte outside the admitted interior set, spanning that byte; a valid non-ASCII scalar at any other cursor, spanning its complete encoding; and, when no earlier defect applies and no unescaped closing quote occurs, the unterminated candidate, spanning its opening quote through the end of its segment. A numeric or character token whose bytes match no literal shape is rejected by terminal membership [FORM-3], spanning the token.
+Its defects inside a quoted candidate are judged in segment judgment's lexical formation step, its literal shapes in the terminal membership step, and its literal predicate at a no-row frontier in the segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [FORM-5] at the bytes the condition selects, payload the spelling.
 
 [FORM-6] A fixed atom that two productions admit means, at each occurrence, what the production that derives it there gives it; the productions are disjoint, so this resolution is production-local and never contextual.
@@ -222,10 +227,12 @@ A float literal is legal only when it has the canonical spelling [FORM-5] select
 A text item [FORM-5] is legal only when it denotes a Unicode scalar value, at most 0x10FFFF and outside the surrogates 0xD800..0xDFFF, in that value's one spelling: the raw byte for U+0020..U+007E other than `\` and the delimiting quote; `\\`, the quote escape, `\n`, `\t` and `\r` for U+005C, the quote, U+000A, U+0009 and U+000D; and `\u{H}` with no leading zeros, the single digit `0` being its own form, for every other value.
 A character literal's value lies within the bound that its suffix's row of the literal table [FORM-5] states.
 These are judged at check time [SCOPE-2], and a literal never denotes a wrapped, truncated, saturated or undefined value.
+This rule is judged in segment judgment's terminal membership step [DIAG-4].
 Rejection: [FORM-7] at the bytes, the literal token, payload its spelling and its value.
 
 [FORM-8] Every source record and graph record is a sequence of complete well-formed UTF-8 encodings of Unicode scalar values, and outside a quoted candidate it holds no byte in `0x00..0x1f` other than LF and no byte `0x7f`.
 Raw lexical scanning [FORM-3] judges this first at each cursor. Inside or outside a quoted candidate, a byte sequence at the cursor that does not begin one complete well-formed UTF-8 encoding is the defect, spanning its first byte; at a backslash's follower the same holds for the follower's first byte. Outside a quoted candidate, a control byte as above is the defect, spanning that byte.
+This rule is judged in segment judgment's lexical formation step [DIAG-4].
 Rejection: [FORM-8] at the bytes, the one offending byte, payload its value.
 
 ## 4. Grammar and the construct table
@@ -245,6 +252,7 @@ At every no-row frontier, before traversal descends, these attribution condition
 Where none holds and exactly one arm scores strictly more than every other, traversal descends into that arm only when every next expected predicate in its maximal-prefix rows came from inside the arm rather than from its caller continuation; otherwise the frontier is the stopping point, and a tie is never guessed. Traversal follows the same source EBNF, keeps the actual caller continuation and repeats this procedure; it cannot cross from a completed arm into its continuation, make a failed row valid, insert, delete, recover or skip a token, or create a derivation or node. It runs only after recognition has failed, and reaching a successful end instead of a stopping point is a compiler-invariant failure.
 At a stopping decision, the derivation fails with the rejection of the rule that owns the production containing that decision; a direct terminal mismatch fails with the rejection of the rule that owns its containing production. A recursive-descent or table-driven implementation reports the result of this same machine.
 An operator-form token [FORM-3] whose suffix is neither empty nor one of `wrap`, `defined`, `checked` and `sat` of the closed `infix_op` list matches no terminal predicate.
+This rule is judged in segment judgment's lexical formation and terminal membership steps [DIAG-4].
 Rejection: [GRAM-1] at the bytes, the operator-form token, payload its spelling.
 
 [GRAM-2] Every source record derives `program` and every graph record derives `graph_file` by the productions below; each diagnostic segment of a source record derives `program`, and each one of a graph record derives `graph_segment`.
@@ -296,6 +304,7 @@ entry_decl   := "entry" IDENT "=" module_path (";" | "{" "no_heap" ";" "}")
 `contract_block`, `type_invariant` and the productions under them are chapter 10's; `effects` is the row grammar [EFF-1], and `cvalue` and `const` are [CONST-2]'s and [CONST-1]'s.
 Diagnostic segments partition each source record [PROG-2, MOD-2] and each graph record [MOD-1] by their raw bytes; prelude records follow [PRE-1]. A line begins at byte offset zero or immediately after LF. A declaration start is a line whose column-zero maximal lower word is a fixed terminal in the FIRST set of `item`, and a graph-record start is a line whose column-zero maximal lower word satisfies a first-terminal predicate of `package_decl`, `module_row` or `entry_decl`; the maximal lower word is the complete `[a-z][a-z0-9_]*` byte sequence at that position, ending at the next byte outside that set or at source end. A source record's segment boundaries are source start, each declaration start and source end, and a graph record's are source start, each graph-record start and source end; each distinct pair of adjacent boundaries delimits one segment, an empty source has one empty segment, and so bytes before the first start form a segment of their own. The end of a segment acts as `SOURCE_END` within it, with the zero-width coordinate at its source-local ending offset.
 At the item repetition of `program`, after any complete item prefix, an actual first token that matches no consuming `item` row is a leftover token, whose expected terminals are only `SOURCE_END`.
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [GRAM-2] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-3] Every type, type path, result type and type argument derives by the productions below.
@@ -311,6 +320,7 @@ targ   := type | const | function_arg
 
 A parameter written `name: T` has value mode; `name: &T`, `name: &[T]` and the reference kinds written through the `"&" type` alternative are the reference kinds of [TYPE-8, REF-1, REF-4], whose admission is [TYPE-8]'s, so no reference kind adds a type or a terminal.
 Results follow [FN-1]'s value-only rule. In these rules `own T` denotes a semantic mode and type pair, not a source annotation; `own` is an ordinary IDENT [FORM-3].
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [GRAM-3] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-4] Every statement derives by the productions below.
@@ -353,6 +363,7 @@ apart_clause   := "apart" "(" IDENT "," IDENT ")" "{" proof_use* "}"
 ```
 
 `invariant_stmt`, `header_invariant` and `affine_expr` are chapter 10's.
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [GRAM-4] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-5] Every expression and place derives by the productions below.
@@ -385,6 +396,7 @@ The enum payload step is `"." TYPEID "." IDENT`, the variant name and then that 
 A field step and a payload step are told apart by the shape kind of the token after the `.`, never by grammar position or context [GRAM-1].
 The range step is factored into `"[" atom range_tail? "]"` with `range_tail` a production of its own, because `"[" atom "]"` and `"[" atom ".." atom "]"` as two alternatives would share a `SELECT_2` language; `range_tail` maps 1:1 to its own node kind, so [GRAM-1]'s mapping holds for the factored form.
 The relation and range clause productions are chapter 10's.
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [GRAM-5] at the bytes, the failure boundary [GRAM-1], payload the expected terminals.
 
 [GRAM-6] Every construct's written operands and parts meet the form obligations that this rule owns in its construct-table row [GRAM-13].
@@ -393,6 +405,7 @@ The `compare_op` alternatives are the value equalities [OP-16] and the four inte
 There is no `while`.
 Conditional control is selected by the type of its condition or scrutinee, one form for each class, and iteration has the ordinary loop and the ascending half-open counted loop, with their exits and next-iteration transfers; their rows [GRAM-13] state each form's obligations and control.
 Outside the relations of chapter 10, every position keeps one operation over two atoms [GRAM-9], and a nested call is bound by its own binding.
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [GRAM-6] at a named part of the construct, the part its failed obligation names, payload the row and the obligation.
 
 [GRAM-7] A conditional has one source body shape and two node kinds, a statement form and a value form, and the value form occurs only as the initializer of a binding.
@@ -407,10 +420,12 @@ A delivery [GRAM-13] delivers its operand as the value of the nearest enclosing 
 A delivery is admitted only inside an arm or branch of a value initializer: the grammar admits the statement and the checker restricts it, as it restricts a loop exit to an enclosing loop [TYPE-6].
 Completeness is a structural recursion on the last statement: an arm or branch delivers when its final statement delivers or diverges relative to the same initializer, as the Control cell of that statement's row [GRAM-13] states. A call with a normal result edge neither delivers nor diverges. A path that continues without a delivery, a statement that follows a delivery in one block, and a second delivery on one path each fail this rule, and so does a value initializer with no delivering path: this is the value analog of match exhaustiveness [ERR-2]. The recursion is strictly simpler than the ownership checker.
 A delivery consumes or copies its operand as [OWN-16] states.
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [GIVE-1] at the construct, the delivery outside a value initializer, the statement that ends a failing path, or the binding whose initializer has no delivering path, payload the path.
 
 [GIVE-2] Every delivery of one value initializer has one identical exact mode and type, and that pair is the mode and type derived for its binding [TYPE-5].
 Derivation is agreement over the closed delivery set, never a join, widening or common-supertype rule. When every delivery delivers a reference, agreement is of the same reference kind and element or referent type [TYPE-8], and the binder's path set is [REF-1]'s union over the delivery set.
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [GIVE-2] at the construct, the first delivery whose exact mode or type differs from an earlier delivery of the same initializer, payload both modes and types.
 
 [GRAM-8] Every construction, every arm and struct destructuring binder list, and every call of a function writes the names of its fields or parameters, each name equal to a declared one, in declared order.
@@ -418,6 +433,7 @@ A constructor call of a struct or variant type K writes every declared field of 
 An arm for variant K, and a struct destructuring of K [OWN-13], writes declared fields of K, each at most once as `IDENT ":" IDENT`, the declared field name and then a fresh binder, and a final `..` covers every declared field it does not write; a nullary variant is written `K()`. The binder is a fresh IDENT that the writer chooses, distinct from the field name, so [TYPE-6]'s no-shadowing is never engaged by two arms binding fields of one name; binder modes are derived [OWN-13], a reference-mode binder naming the scrutinee path extended by its payload step [REF-1].
 A call whose callee resolves to an ordinary function, a source function and a prelude function [PRE-1] alike, writes its arguments as a `fieldinit_list`, each `IDENT ":" atom` naming the callee's declared parameters [FN-1]; a call whose callee resolves to a row of the operation table [OP-17] writes positional `atom_list` operands, which are order-intrinsic and unnamed. Callee kind is resolved by name lookup, the same partition that already selects the callee.
 Field and parameter names are redundant explicit facts [TYPE-5]: checked, never chosen and never a reordering option, since declared order is the one legal byte sequence [FORM-1]. A spelling that names only the fields two of which share a type would be a context-dependent spelling, and none is admitted [META-2].
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [GRAM-8] at the construct, the construction, binder list or call whose names fail, payload the declared field or parameter list.
 
 [GRAM-9] Every operand in an atom-only position is an atom, and a computed value reaches another operation only through a binding.
@@ -443,15 +459,18 @@ At a no-row frontier [GRAM-1] whose source-EBNF provenance reaches or would next
 | `TYPEID` | `"("`, `"<"` or `"::"` |
 | `"musttail"` or `"spawn"` | `IDENT`, `OPNAME`, `TYPEID`, `"pkg"` or `"std"` |
 
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [GRAM-9] at the bytes, the first through the second token of the forbidden start, payload the expected terminals.
 
 [GRAM-12] Each arm header of a match is one that its scrutinee's class admits: for an enum scrutinee a variant TYPEID with its named payload binders [TYPE-6, GRAM-8], and for an integer scrutinee one literal of the scrutinee's exact type, one IDENT naming an integer-typed named const [CONST-2] of that exact type, or the else arm.
 A match dispatches on one scrutinee, evaluated exactly once before any arm is entered. An integer scrutinee produces `own T`, where T is an integer type of the operation table [OP-17] or a live type parameter bounded by the integer bound [FN-2]; an enum scrutinee follows [OWN-13]. A reference used as an integer value keeps [TYPE-7]'s rejection, a scrutinee of truth-value type keeps [GRAM-6]'s, and any other scrutinee type is [TYPE-5]'s rejection at its expression.
 An integer literal header includes the character-literal forms [FORM-5] of integer type, and the forms `0_T` and `1_T` when T is bounded by the integer bound. The lexical lookup of an IDENT header admits the named-const declaration class alone [TYPE-6]; a const-generic parameter is a different class. A generic body judges its header types and values at its source instance and at each concrete instance [FN-2]; `0_T` and `1_T` are the mathematical integers zero and one.
 Coverage is [ERR-2]'s judgment after these header judgments and [GRAM-14]'s succeed. Execution enters the arm whose decoded value equals the integer scrutinee, or the final else arm when its value is absent from the value-arm set; enum selection follows the declared variant. A selected arm executes once, and its normal successor is the match's continuation [GRAM-13], with delivery governed by [GIVE-1].
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [GRAM-12] at the construct, the arm whose header its scrutinee's class does not admit, payload the class and the header.
 
 [GRAM-14] The arms of an integer match form one admitted set: at least one value arm, pairwise distinct decoded arm values, and zero or one else arm, which is then the final arm.
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [GRAM-14] at the construct, the later arm with a duplicate value, the first else arm that is repeated or not final, or the match when it has no value arm, payload the failed condition and, for a duplicate, the earlier arm and the decoded value.
 
 ### Construct table
@@ -528,12 +547,14 @@ Rejection: none.
 
 [PROG-4] A heap declaration is written at most once in a program, only in a source bundle, and only as the first item of its first source record, where it states that the program uses no heap; what it withdraws is [PROG-5]'s.
 A module program states that requirement on an entry instead [MOD-9], and none of its records writes a heap declaration.
+In a source bundle this rule is judged in the declaration placement stage, and in a module program in the module forms stage [DIAG-4].
 Rejection: [PROG-4] at the declaration, the heap declaration, payload its record and position.
 
 [PROG-5] A source bundle that carries the heap declaration [PROG-4] writes no type, a type argument included, whose own storage is on the heap, as its row of the type property table states [TYPE-12], and calls no heap-allocating operation.
 A heap-allocating operation is a construction record [OP-13] whose declared result type, before any type argument is substituted, is a type whose own storage is on the heap [TYPE-12], or a row that grows a window [OP-10].
 The declaration withdraws exactly those types and operations: an object whose storage the runtime holds [SHARE-1] is not on the heap and remains available under it.
-Each rejection carries a repair [DIAG-1].
+Each rejection carries a repair [DIAG-5].
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [PROG-5] at the use, the complete written type that is such a type or the complete call of such an operation, payload the type or the operation.
 
 [MOD-1] A module program is selected by one graph record, `modules.wfg`, whose directory is the package root, and each row of that record registers one module of the graph's own package and lists its exact direct dependencies; no other location, working directory or search selects it.
@@ -542,6 +563,7 @@ Each row registers one module: `pkg` alone registers the root module, and `pkg::
 The row's bracketed list is the module's exact set of direct dependencies: every `pkg` dependency is an earlier row, which is what makes the graph acyclic, every `std` dependency a standard library module [MOD-10], and every dependency rooted at a name the graph binds a module of the bound package [MOD-16].
 A row that registers an already registered module, a dependency naming the row's own module, a dependency listed twice in one row, a `pkg` dependency that no earlier row registers, and a registered or entry path rooted at an IDENT each fail this rule; a row registers, and an entry names, only modules of the graph's own package.
 Written row and dependency order is preserved and never inferred; the meaning of a graph does not depend on it.
+This rule is judged in graph formation [DIAG-4].
 Rejection: [MOD-1] at the use, the module path, payload the failed condition.
 
 [MOD-2] A registered module's records are the file `module.wfm` in its directory, its interface record, and the directory's direct regular files whose names end in `.wf`, its implementation records; a child directory's files belong to no ancestor module.
@@ -553,9 +575,11 @@ Every top-level declaration of the module's interface and implementation records
 The inventory declares each spelling once in each domain [TYPE-6], and an interface declaration of a function together with its one definition is one declaration of that function [MOD-15].
 A lowercase declaration whose spelling extends its module's path to a registered module's path would occupy one qualified name with that module.
 Visibility grants no value, proof or layout: constant dependencies, group expansion, finite instantiation and layout are judged by their own rules [CONST-2, FN-3, FN-6, STOR-6].
+This rule is judged in the inventory stage [DIAG-4].
 Rejection: [MOD-3] at the declaration, the lowercase top-level declaration, payload the module path it would occupy.
 
 [MOD-12] A record's items begin with its heap declaration when it has one [PROG-4], then its alias header, which holds every alias of the record.
+This rule is judged in the module forms stage [DIAG-4].
 Rejection: [MOD-12] at the declaration, the alias that follows an item that is neither an alias nor the heap declaration, payload that item.
 
 [MOD-4] An alias binds its IDENT or TYPEID, in its own record alone, to the identity that its complete path names in the alias's module, and that identity is one that an alias of its case binds.
@@ -563,6 +587,7 @@ The path is rooted at `pkg`, at `std` or at a name its package's graph binds [MO
 A path whose registered module the alias's module may not name is [MOD-5]'s rejection at the alias. Of another module's declarations an alias binds only public ones, and an alias of an interface record sees what that record sees [MOD-3]; a path that names nothing an alias of its case binds where the alias is written, or that names a variant of a generic enum, fails this rule.
 An alias takes its target's lookup classes and collision domains, and a module alias the lexical-IDENT domain, and it collides as a declaration of its record's scope does [TYPE-6]: with another alias, with a declaration of its module's inventory, with a prelude declaration, and with a local declaration that would shadow it. A lowercase alias whose spelling is a name its package's graph binds fails this rule.
 Every use of an alias resolves to its target's own identity. An alias is never public, never another alias's target, and grants no graph edge; an unused alias receives the same checks.
+This rule is judged in the inventory stage [DIAG-4].
 Rejection: [MOD-4] at the declaration, the alias, payload its path and the failed condition.
 
 [MOD-5] Every qualified path names a module that its record may name and a declaration of that module accessible where the path is written, and every name and field selection is accessible where it is written.
@@ -571,44 +596,53 @@ A record may name its own module and the modules its module's graph row lists; n
 The final name resolves in the named module's inventory in the grammar-selected domain [TYPE-6]; a name that inventory does not declare fails this rule, and so does a declaration of another module that is not public [MOD-6].
 One accessibility rule serves executable code and annotations: every name and field selection in a body, a contract clause or definition, an invariant, a certificate premise, an effect row and a function-kind formal is accessible where it is written. A private declaration or field is accessible only in its declaring module, and a public one also in each module whose graph row lists its declaring module; prelude declarations and members keep their ordinary availability.
 A construction names every field [GRAM-8], so a construction outside the declaring module requires every field to be public and supplies no readonly field [TYPE-2]; a struct destructuring or an arm outside it binds only public fields and covers the rest with `..`.
+This rule is judged in the resolution stage [DIAG-4].
 Rejection: [MOD-5] at the use, the prefix, path, selection, binder or construction that fails, payload the name and the module or access it lacks.
 
 [MOD-13] A value position holds no qualified path that continues no call; another module's constant is read through an alias [MOD-4].
 At a no-row frontier [GRAM-1] at a decision of a `call` that an `expr` or `affine_factor` derives, or of that call's `callee` or `callee_path`, the path continues no call when the tokens from the call's first token form `("pkg" | "std" | IDENT) "::" IDENT ("::" IDENT)*` through a final IDENT that is either the last token the call consumed or the frontier's first lookahead token, and the actual token after that final IDENT is neither `(` nor `::`. No name lookup takes part. In an atom-only position the same path is [GRAM-9]'s forbidden start.
-Either rejection carries a repair naming the alias that binds that IDENT to the path's target in the record's alias header, `alias k = pkg::m::k;` for `pkg::m::k`, with the bare IDENT written in the path's place [DIAG-1].
+Either rejection carries a repair naming the alias that binds that IDENT to the path's target in the record's alias header, `alias k = pkg::m::k;` for `pkg::m::k`, with the bare IDENT written in the path's place [DIAG-5].
+This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [MOD-13] at the bytes, the first token of the path through its final IDENT, payload the expected terminals `::` and `(`.
 
 [MOD-6] `public` is written only in an interface record, on a top-level declaration, on a field of a public struct or on a payload field of a public enum, and `readonly` only on a public field [TYPE-2]; a declaration or field without `public` is private to its module, and a public enum's variants are public.
+This rule is judged in the module forms stage [DIAG-4].
 Rejection: [MOD-6] at the declaration, the item, field or payload field that writes the modifier, payload the modifier and its place.
 
 [MOD-14] A public function's parameter and result types, bounds, effect row, contract clauses and function-kind formals, a public field's type and a public const's type name only declarations and fields that its module's clients can access: public declarations of the module, public declarations of its dependencies, prelude declarations, and public fields along every written path [MOD-5].
 This holds in the declaring module as elsewhere, while a private function's contract and row may name its module's private declarations and fields.
+This rule is judged in the signature closure stage [DIAG-4].
 Rejection: [MOD-14] at the use, the name or field selection its clients cannot access, payload the name.
 
 [MOD-7] A function item of an interface record is a declaration without a body that ends in its `doc` entry, and a function item of an implementation record or a source bundle writes its body.
 A struct, enum, interface, binding or const that an interface record declares has that one definition, used by every record of the module; a declaration of the same name in an implementation record is a redeclaration [TYPE-6].
+This rule is judged in the module forms stage [DIAG-4].
 Rejection: [MOD-7] at the declaration, the function item of another form, payload its record's kind.
 
 [MOD-15] An interface function declaration has at most one definition among its module's implementation records, and that definition repeats the declaration's complete signature and contract without `public`.
 The two have equal parameter order, names, kinds and types; equal result order, names and types; equal generic order, kinds and bounds; an equal effect row; and equal requires and ensures clauses in written order, compared after resolving every alias to its identity and renaming generic and contract-local binders consistently.
 `doc` entries are not compared, and a contract definition whose expression is one atom is erased sharing: a use of it corresponds to that atom written in place, while a definition of a compound expression corresponds only to a definition of the same expression at the same position.
+This rule is judged in the interface correspondence stage [DIAG-4].
 Rejection: [MOD-15] at the declaration, the definition that differs, payload its first difference.
 
 [MOD-8] A module's source verdict covers every judgment on its records and depends only on them, the graph, the prelude and the interfaces of the modules it may name, never on another module's implementation records; a program composes only when every function it declares has a definition.
-A module program's source check completes the frontend stages [DIAG-1], then judges the verdict of every module of its own package and of every package it binds [MOD-11], in the bound unit's module order, and then each named entry's composition; a standard library module's verdict is judged with the library [MOD-10].
+A module program's source check completes the frontend stages [DIAG-4], then judges the verdict of every module of its own package and of every package it binds [MOD-11], in the bound unit's module order, and then each named entry's composition; a standard library module's verdict is judged with the library [MOD-10].
 An interface function declaration without a definition is pending: callers use its written boundary as they use every callee's [FN-1, REL-6], and it blocks only composition, lowering and publication.
 A program composes when every selected module's verdict holds, every declared function has its definition, which is a body in its module's implementation records or the definition the build supplies for a host function [PRE-2, BUILD-1], every required concrete instance checks [FN-2, FN-6] and every target requirement of its entry holds [MOD-9]. After the frontend stages, composition judges the selected modules' verdicts in the bound unit's module order [MOD-2, MOD-10] before its own conditions and reports the first rejection. A rejection raised while checking a required concrete instance is reported at its template's source, in the module that declares the template, and names a call that requested the instance.
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [MOD-8] at the declaration, the declared function without a definition, payload its module.
 
 [MOD-9] Each named entry of a graph takes a fresh entry name and names, by its full path, one public, ordinary, nongeneric function of a registered module of the graph's package.
 An entry's path's last component is the function's name, and its other components name the function's module [MOD-1]. The build calls the selected function under [PROG-3], and may select an unnamed entry instead [BUILD-1]. A bound package's entries are judged for a fresh name and a registered module alone, and select nothing in a program that binds the package [MOD-11].
 An entry's `no_heap` states the no-heap requirement over that entry's execution closure [MOD-17]; entries of one graph share its modules and proofs and impose no requirement on one another.
+Its fresh entry name and registered module are judged in graph formation, and the function it names in the resolution stage [DIAG-4].
 Rejection: [MOD-9] at the declaration, the entry, payload the failed condition.
 
 [MOD-17] No component of the call graph of the execution closure of an entry that states the no-heap requirement [MOD-9] introduces a requirement of the heap.
 The closure is the entry function and every function its checked body reaches through its calls, in every branch, each as the concrete instance the call selects [FN-6]; an instance's body calls the function-kind actuals it names, and an erased proof annotation calls nothing. Definitions the closure does not reach impose nothing on the entry.
 A function of the closure uses the heap on its own when its body calls a heap-allocating operation [PROG-5], or when the concrete type of one of its parameters, its results, or a value its body evaluates, binds or releases holds, as itself, a field, a payload field or an element at any depth, private fields included, a type whose own storage is on the heap [TYPE-12], since releasing such a value frees heap storage [STOR-3]. It requires the heap when it uses the heap on its own or calls a function that requires it.
 A component of the closure's call graph introduces the requirement when its functions require the heap and no function of another component that they call does.
+This rule is judged in the semantic stage [DIAG-4].
 Rejection: [MOD-17] at the declaration, the first function that uses the heap on its own, in a breadth-first walk from the entry, of the first introducing component that walk reaches, payload the call path from the entry.
 
 [MOD-10] The standard library is one package that the toolchain supplies, judged by the rules of this chapter as every package is, and every other package names it `std`.
@@ -618,6 +652,7 @@ The standard library's graph binds no package [MOD-11].
 A module program selects the standard library modules its packages' rows list, and a source bundle those its records name by a `std` path; each selected module selects its dependencies in the standard library's graph. The bound unit orders the program's modules first [MOD-2], then its bound packages' modules [MOD-11], then the selected standard library modules in the standard library's row order, so a program record's ordinal never depends on which packages or standard library modules it selects.
 A standard library module's verdict depends only on the standard library's records and graph and the prelude [MOD-8], never on the program that selects it, and a check or composition reads a standard library module's records only when it selects that module.
 The host modules are the standard library modules that appendix B gives [PRE-2]; every other standard library module is written in Whitefoot and checked as every module is.
+Its graph paths and dependencies are judged in graph formation, and a std prefix in a standard library record in the resolution stage [DIAG-4].
 Rejection: [MOD-10] at the use, the path, payload the failed condition.
 
 [MOD-11] A package binding binds its IDENT, in its graph's package alone, to the one package its relative location reaches, and a graph binds each IDENT and each package at most once, with no cycle of bindings.
@@ -627,10 +662,12 @@ The package order of a module program is its own package and then each bound pac
 A binding that repeats an IDENT or a package of its graph fails this rule, and so does a binding that reaches its own graph's package or a package whose bindings the walk is still visiting, since it closes a cycle of bindings.
 A bound package's graph is judged by the rules of this chapter as every graph is, its entries as [MOD-9] states.
 A bound package's record's logical path is `package/`, the package's label, `/` and the record's path below the package's root [MOD-2]. Labels are given in binding order, the bindings of each graph in package order and within a graph in written order: a package takes the IDENT of its first binding, or, when a package labeled before it already has that label, the IDENT followed by `.` and the least decimal integer from 2 that no label given before it uses. A label names the package in no source record, and `package` is a fixed grammar atom [FORM-3], so no module directory of a program's own package has that name.
+This rule is judged in graph formation [DIAG-4].
 Rejection: [MOD-11] at the declaration, the package binding, payload the failed condition.
 
 [MOD-16] A name that a graph binds to a package [MOD-11] is visible in that graph's package alone, never in a package the binding reaches, and a dependency rooted at it names a module of the bound package.
 In that graph a dependency rooted at it, `name::a::b`, names the module the bound package's graph registers as `pkg::a::b`, and `name` alone names its root module; a dependency rooted at an IDENT the graph binds to no package, or naming no module of the bound package, fails this rule. In that package's records the name is a module prefix [MOD-4, MOD-5].
+This rule is judged in graph formation [DIAG-4].
 Rejection: [MOD-16] at the use, the module path, payload the bound name and the path.
 
 ## 6. Types and type properties
