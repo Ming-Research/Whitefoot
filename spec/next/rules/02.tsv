@@ -1,5 +1,7 @@
 old	part	disposition	new	item	note
-WAIT-2	all	keep	WAIT-2	S1	contexts become the strands of the machine and their interleaving
+WAIT-2	1-2	keep	WAIT-2	S1	contexts become the strands of the machine and their interleaving
+WAIT-2	4-9	keep	WAIT-2	S1	contexts become the strands of the machine and their interleaving
+WAIT-2	11-11	keep	WAIT-2	S1	contexts become the strands of the machine and their interleaving
 STOR-8	all	keep	STOR-8	S1	
 STOR-5	all	merge	EXEC-1	S1	an aggregate value holds no reference
 STOR-7	all	merge	EXEC-1	S1	relocation by copying bytes follows from the value definition

@@ -1,13 +1,28 @@
 old	part	disposition	new	item	note
-FN-1	all	keep	FN-1	S6	
+FN-1	1-19	keep	FN-1	S6	the callable boundary and the return judgment
+FN-1	20-30	merge	GRAM-13	S2	counted loop execution: the Control cell of the counted loop row, which carries it and does not cite FN-1 back
+FN-1	31-33	renumber	FN-11	S6	the structural graph, the normal successor and block entry
+FN-1	34-34	merge	GRAM-13	S2	the Control cells of the let, set, expression and invariant statement rows
+FN-1	35-35	renumber	FN-11	S6	a call with a normal result edge proves no divergence
+FN-1	36-50	merge	GRAM-13	S2	each construct row's Control cell, which carries its edges and does not cite FN-1 back
+FN-1	51-60	renumber	FN-11	S6	no successor of the body exit, structural edges, reachability, no fall-through, audit
 FN-7	all	keep	FN-7	S6	
 FN-10	all	keep	FN-10	S6	
 WAIT-1	all	keep	WAIT-1	S6	
 EFF-1	all	keep	EFF-1	S6	
-EFF-2	all	keep	EFF-2	S6	one of the three redundancy rules that chapter 11 judges by the one derivation
+EFF-2	1-4	keep	EFF-2	S6	one of the three redundancy rules that chapter 11 judges by the one derivation
+EFF-2	5-18	merge	GRAM-13	S2	the Declared effect cells, which carry each construct's contribution and do not cite EFF-2 back
+EFF-2	19-33	keep	EFF-2	S6	attribution, projection and the two directions
+EFF-2	34-34	merge	SCOPE-3	S1	a definition the build supplies satisfies its declared boundary
 EFF-3	all	keep	EFF-3	S6	
-EFF-5	all	keep	EFF-5	S6	
+EFF-5	1-12	keep	EFF-5	S6	
 ERR-1	all	keep	ERR-1	S6	
-ERR-2	all	keep	ERR-2	S6	
+ERR-2	1-9	keep	ERR-2	S6	one general coverage rule over the values of the scrutinee's type
+ERR-2	12-12	keep	ERR-2	S6	the site list becomes part of ERR-2's payload
 ERR-3	all	keep	ERR-3	S6	
+WAIT-2	3-3	merge	HOST-2	S6	a waiting host call completes once its outcome is produced: the resume event
+WAIT-2	10-10	merge	HOST-2	S6	the end of the execution by a host call, and what follows it
+PRE-2	9-10	merge	HOST-3	S6	a host function is an ordinary callable boundary, generic or not; that a host module's interface record is the text appendix B gives stays the form of appendix B itself
+PRE-2	13-13	merge	HOST-2	S6	when a host call completes; the snapshot capture sentence leaves with SNAP-1
 -	-	new	HOST-2	S6	host execution events: a call starts, the host produces, a context resumes, a context ends the execution, the host terminates it; HOST-1's ordering fact stays in chapter 12
+-	-	new	HOST-3	S6	the host call model

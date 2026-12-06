@@ -751,3 +751,11 @@ it merges makes the change:
   `design/decisions/language/checks-and-proofs/range-facts.md`, such as
   `range-judgment-is-a-separate-post-pass`, `range-walk-depth-ceilings`,
   `range-problem-size-ceilings` and `some-arm-facts-survive-joins`.
+- it writes a decision for the host call model, HOST-3 in chapter 9: a host
+  function is called by the ordinary call rules, reads and writes only through
+  its arguments within its row, has an outcome that is an input of the
+  execution constrained only by its contract and appendix B's histories, and
+  returns handles that are ordinary owned values. Its rejected lines are the
+  two options for snapshot export that 352 turned down: a type property cell
+  with a built-in bound, and a capability that stands apart outside the safety
+  guarantee.
