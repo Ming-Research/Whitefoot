@@ -130,6 +130,19 @@ pub fn set_near_fixed(on: bool) {
     NEAR_FIXED.store(on, Ordering::Relaxed);
 }
 
+static RULES_FIRST: AtomicBool = AtomicBool::new(false);
+
+/// Exploratory: saturation fires the rules before it probes, so a record a
+/// rule refutes probes no join first. The fixed point is the same; only the
+/// work to reach it changes.
+pub fn set_rules_first(on: bool) {
+    RULES_FIRST.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn rules_first() -> bool {
+    RULES_FIRST.load(Ordering::Relaxed)
+}
+
 pub(crate) fn one_pass() -> bool {
     ONE_PASS.load(Ordering::Relaxed)
 }

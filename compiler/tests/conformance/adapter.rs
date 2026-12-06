@@ -1436,6 +1436,18 @@ fn e1_chain_guarded_long() {
     e1_chain_family("guarded", 128, 660);
 }
 
+/// Exploratory: the guarded chain with the rules fired before the probes.
+#[test]
+#[ignore = "E1 experiment: run by name"]
+fn e1_chain_guarded_rules_first() {
+    whitefoot::e1::set_rules_first(true);
+    let outcome = std::panic::catch_unwind(|| e1_chain_family("guarded", 8, 240));
+    whitefoot::e1::set_rules_first(false);
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 /// The flag chain at k = 512.
 #[test]
 #[ignore = "E1 experiment: run by name"]

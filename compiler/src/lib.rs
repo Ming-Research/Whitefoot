@@ -38,7 +38,7 @@ mod toolchain;
 /// derivation's counter file. Instrument API of an unmerged experiment branch.
 pub mod e1 {
     pub use crate::semantic::range_judgment::e1::{
-        HEADER, label, open, set_chosen_only, set_near_fixed, set_off, set_one_pass, timing_totals,
+        HEADER, label, open, set_chosen_only, set_near_fixed, set_off, set_one_pass, set_rules_first, timing_totals,
     };
 }
 #[doc(hidden)]

@@ -555,6 +555,11 @@ impl Problem {
                 return Ok(Some(core));
             }
             let mut changed = false;
+            // Exploratory instrument switch: fire the rules before probing,
+            // and look for a contradiction again when one fires.
+            if super::e1::rules_first() && self.fire_rules(units, fired, depth, run)? {
+                continue;
+            }
             for (index, choice) in self.choices.iter().enumerate() {
                 if decided[index] {
                     continue;
@@ -596,39 +601,52 @@ impl Problem {
                     _ => {}
                 }
             }
-            let mut index = 0;
-            while index < self.rules.len() {
-                if fired[index] {
-                    index += 1;
-                    continue;
-                }
-                let guards = &self.rules[index].guards;
-                let mut end = index + 1;
-                while end < self.rules.len() && self.rules[end].guards == *guards {
-                    end += 1;
-                }
-                // Adjacent rules with identical guards are one implication
-                // with all of their conclusions. Ask once against unchanged
-                // units and split tags, then apply every conclusion before
-                // the next distinct guard list: earlier conclusions can
-                // simplify that next probe's arithmetic as well as prove it.
-                if let Some(because) = self.entailment(units, guards, depth, run)? {
-                    let batch = self.rules[index..end].iter().zip(&mut fired[index..end]);
-                    for (rule, fired) in batch {
-                        if !*fired {
-                            units.extend(Unit::resting_on(&rule.conclusions, &because));
-                            *fired = true;
-                            changed = true;
-                        }
-                    }
-                }
-                index = end;
-            }
+            changed |= self.fire_rules(units, fired, depth, run)?;
             if !changed || super::e1::one_pass() {
                 break;
             }
         }
         Ok(None)
+    }
+
+    /// Fires each rule whose guards the units entail; whether any fired.
+    fn fire_rules(
+        &self,
+        units: &mut Vec<Unit>,
+        fired: &mut [bool],
+        depth: usize,
+        run: &Run,
+    ) -> Result<bool, Capacity> {
+        let mut changed = false;
+        let mut index = 0;
+        while index < self.rules.len() {
+            if fired[index] {
+                index += 1;
+                continue;
+            }
+            let guards = &self.rules[index].guards;
+            let mut end = index + 1;
+            while end < self.rules.len() && self.rules[end].guards == *guards {
+                end += 1;
+            }
+            // Adjacent rules with identical guards are one implication
+            // with all of their conclusions. Ask once against unchanged
+            // units and split tags, then apply every conclusion before
+            // the next distinct guard list: earlier conclusions can
+            // simplify that next probe's arithmetic as well as prove it.
+            if let Some(because) = self.entailment(units, guards, depth, run)? {
+                let batch = self.rules[index..end].iter().zip(&mut fired[index..end]);
+                for (rule, fired) in batch {
+                    if !*fired {
+                        units.extend(Unit::resting_on(&rule.conclusions, &because));
+                        *fired = true;
+                        changed = true;
+                    }
+                }
+            }
+            index = end;
+        }
+        Ok(changed)
     }
 
     /// Tries each branch of the split at `depth` in order. A branch refuted
