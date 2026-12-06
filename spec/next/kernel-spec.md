@@ -641,7 +641,7 @@ This chapter owns types, the type property table, name resolution, generics and 
 
 [TYPE-12] Every type form has one row of the type property table, and a rule names a type only through a property in that row.
 A row's Type form cell names type forms, each written in code with its arguments, or names a class of types in words, and a row may name several forms whose other cells are the same.
-A type a row names takes that row, and a type no row names takes the row of its class, so every type has exactly one row; the fieldless opaque structs of the host modules are named by the rows of appendix B, whose table has this table's header.
+A type a row names takes that row, and a type no row names takes the row of its class, so every type has exactly one row; the fieldless opaque structs of the host modules are named by the row of appendix B, whose table has this table's header.
 In a form, `T` and `V` stand for its type arguments and `N` for its const argument; a form written with `N` has constant capacity, and the same form written without it has the capacity its construction gives it [OP-13].
 Each other cell is one value of its column or several joined by `; `, and the table of values gives each column's values and the one meaning of each; in a value, `N` stands for a decimal number. A cell holds a value when it is that value or has it among its values, and a shared-access cell is filled when it holds `shared handle`, `one-word cell` or `host handle`.
 A cell of a generic form is read at the form's arguments, so each instance takes the cells its own arguments give it.
@@ -716,6 +716,7 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | Release does work | `-` | The column does not apply, as for Copy. |
 | Changes by itself | `yes` | A host function given the value observes a value that the host changes with no write by the program, so an atomic statement's guard reaches none [SHARE-2]. |
 | Changes by itself | `no` | Nothing but a write by the program changes what a value of the type names. |
+| Changes by itself | `by host table` | The `yes` or `no` that the table of the host module declaring the type gives it [PRE-2], and `no` for a type no such table names; the cell holds that value. |
 | Changes by itself | `by argument` | Its argument's, in each instance. |
 | Changes by itself | `-` | The column does not apply, as for Copy. |
 | Shared access (shared handle; one-word cell; host handle) | `none` | The cell is not filled: no value of the type is a handle through which another strand or the host changes what it names. |
@@ -747,8 +748,8 @@ A type's element type is the type its Parts cell names as elements, and a cell i
 | `unit` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
 | a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | fields in sequence | none |
 | an enum | payload fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | tag then payloads | none |
-| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | none | fields in sequence | none |
-| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | none | (32, 16) | none |
+| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | by host table | none | fields in sequence | none |
+| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | none | (32, 16) | none |
 | `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | none | elements repeated | range |
 | `Array<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | none | (16, 8) | range |
 | `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | none | elements repeated, then a word | range |

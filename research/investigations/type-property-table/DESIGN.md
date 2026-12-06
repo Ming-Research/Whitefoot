@@ -5,7 +5,7 @@ in `spec/next/`). It is an inventory of the active specification and the
 grounds of the type property table; nothing here is an implemented capability
 or a rule. The table and the rules that read it are TYPE-12, TYPE-9, MSR-1,
 OP-9, OP-16 and CONST-2 in `spec/next/kernel-spec.md`, and appendix B's
-rows in `spec/next/kernel-appendix.md`; that draft has no authority until the
+row in `spec/next/kernel-appendix.md`; that draft has no authority until the
 switch. The owner's four decisions are in sections 7, 8 and 13.
 Line numbers are of `spec/kernel-spec.md` at a8a50977f. A counted line, written
 `#n`, is a line of a rule's block as `spec/next/README.md` counts it. Verdicts
@@ -71,7 +71,7 @@ Each site is a sentence or table that decides something by naming types.
 
 One row per type form, from the sites above, written with the header and the
 values of TYPE-12 in `spec/next/kernel-spec.md`, whose table of values gives
-each value's meaning; the last two rows are appendix B's. Each cell is what the
+each value's meaning; the last row is appendix B's. Each cell is what the
 active rules give, and the chapter's tables equal this one except in the three
 cells listed below it.
 
@@ -86,8 +86,8 @@ cells listed below it.
 | `unit` | none | yes | yes | yes | any | inline | none | none | no | no | none | (1, 1) | none |
 | a struct that is not opaque | fields owned | by parts | by parts | by parts | any | inline | none | none | parts | no | none | fields in sequence | none |
 | an enum | payload fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | none | tag then payloads | none |
-| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | no | none | fields in sequence | none |
-| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | none | (32, 16) | none |
+| an opaque struct with fields that no row names | fields owned | by parts | by parts | by parts | any but const item | inline | none | none | parts | by host table | none | fields in sequence | none |
+| a fieldless opaque struct that no row names | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | none | (32, 16) | none |
 | `Array<T, N>` | elements owned | by parts | by parts | by parts | any | inline | offset; injective; contiguous | len constant | parts | no | none | elements repeated | range |
 | `Array<T>` | elements owned | by parts | by parts | no | cell content | in a cell; static at capacity 0 | offset; injective; contiguous | len exact | parts | no | none | (16, 8) | range |
 | `Slots<T, N>` | elements owned | by parts | by parts | no | any but const item | inline | offset; injective; contiguous | len exact; cap constant | parts | no | none | elements repeated, then a word | range |
@@ -107,8 +107,7 @@ cells listed below it.
 | the run a `&[T]` names | elements reached | - | - | - | none | - | offset; injective; contiguous | run len | - | - | - | - | range |
 | the run a `&Run<T>` names | elements reached | - | - | - | none | - | offset; injective | run len | - | - | - | - | run |
 | a type parameter | by argument | by bound | by bound | by bound | by argument | by argument | none | none | by bound | by argument | by argument | by argument | none |
-| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | yes | host handle | (32, 16) | none |
-| `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | no | host handle | (32, 16) | none |
+| `std::time::Clock`, `std::time::WallClock`, `std::process::MemoryMeter`, `std::io::HandleFactory`, `std::io::InputStream`, `std::io::OutputStream`, `std::text::Args`, `std::text::HostString`, `std::fs::DirectoryRead`, `std::fs::DirectorySource`, `std::fs::DirectoryWrite`, `std::fs::HostPaths`, `std::fs::ReadFile`, `std::fs::RelativePath`, `std::fs::WriteFile`, `std::net::SocketAddress`, `std::net::TcpListener`, `std::net::TcpReceive`, `std::net::TcpSend`, `std::process::ExitStatus`, `std::process::ProcessExit`, `std::process::StopListener`, `std::process::StopSignals` | none | by parts | by parts | by parts | any but const item | inline | none | none | no | by host table | host handle | (32, 16) | none |
 
 The cells of the chapter that differ from the active rules:
 
@@ -117,6 +116,13 @@ The cells of the chapter that differ from the active rules:
 | an enum | Placement | any but const item (CONST-2) | any | the owner's decision, section 7 row 1 |
 | `ConcurrentHashMap<V>` | Placement | the state of a shared object and an operand of an exchange (TYPE-9) | any but const item | item 111, which the skeleton adopts: a map is an ordinary value, and chapter 12 (SHARE-2's map row) states what an atomic statement does with one; section 7 row 3 |
 | `ConcurrentHashMap<V>` | Layout ceiling | (32, 16): no line of OP-9 names a map, so it takes the pair of "every other fieldless opaque struct" | (8, 8) | item 111: a map value is one word naming storage the runtime holds (PR 523 at 0624cdfe4) |
+
+A Changes by itself cell `by host table` is no difference from the active
+rules. Under them it reads PRE-2's table of self-changing host handles
+(`spec/kernel-spec.md` lines 2805 to 2810), which names `Clock`, `WallClock`,
+`MemoryMeter` and `HandleFactory`, and every other type is not self-changing.
+In the draft it reads the module tables of appendix B's PRE-2, which give `yes`
+to exactly those four and `no` to the other 23 host opaque structs.
 
 Some cells read differently from this record's first version without changing
 what the active rules give. The integers and floats take one row per width,
@@ -246,11 +252,17 @@ left column gives) and the sites above:
 So the chapter has thirteen property columns: the skeleton's ten, Shared
 access, which chapter 12 added to the skeleton's header when it merged first,
 and Parts and Storage. A row may name several type forms that share every cell. Each
-fieldless opaque struct of a host module is named by a row written with the
-host modules in appendix B under the same header, so that a host handle no row
-names fails the draft's check instead of being read as "does not change". The
-23 such structs take two rows: the four that change by themselves, and the
-rest.
+fieldless opaque struct of a host module is named by the one row appendix B
+writes under the same header, so that a host handle no row names fails the
+draft's check instead of taking the class row's Shared access `none` and
+passing as frozen content. The `yes` or `no` of Changes by itself is written
+once, in the table after each host module's record in appendix B's PRE-2,
+whose own check requires exactly one `yes` or `no` row for each opaque struct
+the record declares, so a host opaque struct with no cell fails instead of
+being read as "does not change". The row of the 23 fieldless structs and the
+two class rows for opaque structs hold `by host table` in that column, which
+reads those tables; the four host structs with fields take the class row for
+an opaque struct with fields.
 
 Which declared opaque structs a row must name follows from what their fields
 say. The thirteen the prelude declares (lines 2514 to 2564) each need a row,
@@ -297,7 +309,7 @@ requires a named row for each fieldless opaque struct a host module declares.
 | 16 | a const item of a `Slots<T, N>` or a `Ring<T, N>` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-generic-struct-window`) | grounded: a const item is never `set` or moved (line 693), so a window const could move no boundary and would be an `Array<T, N>` with capacity nothing can use; the array is the const form of an inline run (`const2-pos-a-fixed-vector-const-run`), and `cvalue` has no form that builds a window | kept |
 | 17 | a const item of an opaque struct with fields, or of a fieldless one such as `ExitStatus` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-fielded-opaque-zero-array`; *inferred* for the fieldless one) | grounded: only a definition the build supplies forms an opaque struct's value (TYPE-2, line 455; decisions `opaque-structs-have-no-usable-constructor` and `host-scalars-are-opaque-with-constructors`), a const's evaluation "is substitution and layout only" (line 692) and calls nothing, and a fieldless one's layout is the host's (decision `host-opaque-structs-share-one-layout-ceiling`) | kept; admitting it needs calls evaluated before the program runs, a mechanism of its own |
 | 18 | a const item of a `Box`, a handle, a `KeySet` or a map (site h) | rejected, CONST-2 (*manifest*: `const2-neg-a-cell-is-not-const-eligible`, `const2-neg-noneligible`) | grounded: the text's "no allocation, no drop"; each holds heap or runtime storage (the Storage cell) | kept |
-| 19 | frozen content holding a fieldless opaque struct no host module declares, against one a host module declares (site r) | the first admitted, the second refused (*inferred* from SHARE-1 #9, which names "a host handle", and line 2787, which defines one as declared by a host module; no case) | grounded: only a definition the build supplies forms an opaque struct's value, and none forms a program's own (TYPE-2, line 455), so a type that holds one holds nothing that could change | kept: the class row's Shared access cell is `none`, the named rows' is `host handle`, and the two differ in no other cell but Changes by itself |
+| 19 | frozen content holding a fieldless opaque struct no host module declares, against one a host module declares (site r) | the first admitted, the second refused (*inferred* from SHARE-1 #9, which names "a host handle", and line 2787, which defines one as declared by a host module; no case) | grounded: only a definition the build supplies forms an opaque struct's value, and none forms a program's own (TYPE-2, line 455), so a type that holds one holds nothing that could change | kept: the class row's Shared access cell is `none`, appendix B's named row's is `host handle`, and the two differ in no other cell; both read Changes by itself from appendix B's module tables (`by host table`) |
 | 20 | `==` on a fieldless opaque struct (site o) | admitted where the declaration removes no capability (*manifest*: `op16-pos-fieldless-opaque-struct`); each of the 23 a host module declares is `nocopy` or `nodrop` (counted), so OP-16's "a host handle" among the types that are not equality types follows from the structural clause | grounded: decision `equality-types-follow-structure` | kept: `==` is by parts in the class row and the named rows alike, and no cell says `no` for a host handle |
 
 Rows 1 and 2 are the cells whose change would widen what is accepted and that
@@ -523,6 +535,12 @@ Writing the chapter changed the first set this section proposed:
   (chapter 8's OP-4), and `key` and `entry offset` select an `Option<V>`;
   `offset` and `page` state the slot an offset selects, which chapter 7's
   WIN-1 reads from the cell.
+- Changes by itself gains `by host table`, which the two class rows for
+  opaque structs and appendix B's row hold: the cell is the `yes` or `no` the
+  table after the declaring host module's record in appendix B's PRE-2 gives,
+  and `no` for a type no such table names. Appendix B writes each host opaque
+  struct's cell in those tables, and its check requires one for each, so the property table points to them
+  instead of stating the 27 cells a second time; no row holds `yes`.
 - Measures names each measure with what it counts and its class, `len exact`
   or `head bounded`; `run len` and `page count` are the two that no field
   declares, which is MSR-1's rejection.
@@ -541,7 +559,7 @@ Writing the chapter changed the first set this section proposed:
 The owner split chapter 6 into two works, so that the table merges before the
 chapters that cite it:
 
-1. Item 459: the table and appendix B's rows for the host modules' fieldless
+1. Item 459: the table and appendix B's row for the host modules' fieldless
    opaque structs; TYPE-12, TYPE-9, MSR-1, OP-9, OP-16 and CONST-2;
    `06.tsv`; the draft's check of the table; this record.
 2. A second item, after the first: TYPE-1 to TYPE-8, TYPE-10, MSR-6, SET-1,

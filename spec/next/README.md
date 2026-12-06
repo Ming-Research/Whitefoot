@@ -107,7 +107,10 @@ arguments, such as `` `Array<T, N>` ``, or names a class of types in words with
 nothing in backticks, such as "an enum". A named row may name several forms
 whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
 Appendix B holds, before its rule `[PRE-2]`, a second table with the same
-header, whose rows name the fieldless opaque structs of the host modules.
+header, whose one row names the fieldless opaque structs of the host modules.
+A Changes by itself cell `by host table` is read from the module tables that
+the section "Appendix B" below describes, which are the one statement of each
+host opaque struct's `yes` or `no`.
 
 The table of values, with the header `Column | Value | Meaning`, is in
 TYPE-12's block: one row per value of a column, its `Column` a header cell of

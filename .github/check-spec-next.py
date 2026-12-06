@@ -1165,6 +1165,7 @@ FIXTURE_VALUES = [
     (PROPERTY_HEADER[7], "none"), (PROPERTY_HEADER[7], "offset"), (PROPERTY_HEADER[7], "injective"),
     ("Measures", "none"), ("Measures", "len exact"), ("Release does work", "no"),
     ("Release does work", "parts"), ("Changes by itself", "no"), ("Changes by itself", "yes"),
+    ("Changes by itself", "by host table"),
     (PROPERTY_HEADER[11], "none"), (PROPERTY_HEADER[11], "host handle"),
     ("Layout ceiling", "(N, N)"), ("Reference origin", "none"),
 ]
@@ -1177,9 +1178,9 @@ THING_N = ["`Thing<T, N>`", "elements owned", "by parts", "by parts", "by parts"
 THING = ["`Thing<T>`", "elements owned", "by parts", "by parts", "no", "cell content", "inline",
          "offset; injective", "len exact", "parts", "no", "none", "(16, 8)", "none"]
 CLASS = ["a fieldless opaque struct that no row names", "none", "by parts", "by parts", "by parts",
-         "any", "inline", "none", "none", "no", "no", "none", "(32, 16)", "none"]
+         "any", "inline", "none", "none", "no", "by host table", "none", "(32, 16)", "none"]
 TICK = ["`std::clock::Tick`", "none", "by parts", "by parts", "by parts", "any",
-          "inline", "none", "none", "no", "yes", "host handle", "(32, 16)", "none"]
+          "inline", "none", "none", "no", "by host table", "host handle", "(32, 16)", "none"]
 WORD = ["`word`"] + CLASS[1:]
 PROPERTY_LINES = [table_line(PROPERTY_HEADER), table_line(["---"] * len(PROPERTY_HEADER))]
 FIXTURE_TABLE = "\n".join(
