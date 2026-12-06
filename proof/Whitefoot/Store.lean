@@ -109,7 +109,7 @@ cell is created, and the consumption that releases it at the end of its life,
 are steps of EXEC-2's own and no shared effect. -/
 def shared (a : Access) : Bool :=
   match a.place.root with
-  | .word _ => true
+  | .word _ => a.kind == .read || a.claim
   | _ => false
 
 -- spec EXEC-2 1c7bb2d57269b72a
