@@ -1,6 +1,8 @@
 //! Roots and places: which root a binding names, which roots an access may
 //! reach, and the binding types a root's type comes from.
 
+use std::collections::HashSet;
+
 use super::super::model::{BindingId, CheckedFunction, CheckedSetTarget, CheckedStatement, CheckedType};
 use super::super::{CheckedPlaceRoot, CheckedResolvedPlace, SemanticCompilerFailure};
 use super::Builder;
@@ -104,35 +106,43 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
     types
 }
 
-/// Whether `statements` may give reference variable `binding` another path:
-/// a `set` of it, or an atomic statement holding it [REF-1, SHARE-2].
-pub(super) fn may_rebind(statements: &[CheckedStatement], binding: BindingId) -> bool {
-    statements.iter().any(|statement| match statement {
-        CheckedStatement::Set {
-            target: CheckedSetTarget::Place(place),
-            ..
-        } => place.binding == binding,
-        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-            arms.iter().any(|arm| may_rebind(&arm.body, binding))
+/// Adds to `rebound` every reference variable `statements` may give another
+/// path: each one a `set` names, and each one an atomic statement holds
+/// [REF-1, SHARE-2].
+pub(super) fn rebound_bindings(statements: &[CheckedStatement], rebound: &mut HashSet<BindingId>) {
+    for statement in statements {
+        match statement {
+            CheckedStatement::Set {
+                target: CheckedSetTarget::Place(place),
+                ..
+            } => {
+                rebound.insert(place.binding);
+            }
+            CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                for arm in arms {
+                    rebound_bindings(&arm.body, rebound);
+                }
+            }
+            CheckedStatement::Loop { body, .. } | CheckedStatement::CountedRange { body, .. } => {
+                rebound_bindings(body, rebound);
+            }
+            CheckedStatement::Atomic { targets, body, .. } => {
+                rebound.extend(targets.iter().map(|target| target.binding));
+                rebound_bindings(body, rebound);
+            }
+            CheckedStatement::Let { .. }
+            | CheckedStatement::DestructuringLet { .. }
+            | CheckedStatement::PropagateLet { .. }
+            | CheckedStatement::Set { .. }
+            | CheckedStatement::Evaluate { .. }
+            | CheckedStatement::DropExpression { .. }
+            | CheckedStatement::Proof(_)
+            | CheckedStatement::Return { .. }
+            | CheckedStatement::Give { .. }
+            | CheckedStatement::Break { .. }
+            | CheckedStatement::Continue { .. } => {}
         }
-        CheckedStatement::Loop { body, .. } | CheckedStatement::CountedRange { body, .. } => {
-            may_rebind(body, binding)
-        }
-        CheckedStatement::Atomic { targets, body, .. } => {
-            targets.iter().any(|target| target.binding == binding) || may_rebind(body, binding)
-        }
-        CheckedStatement::Let { .. }
-        | CheckedStatement::DestructuringLet { .. }
-        | CheckedStatement::PropagateLet { .. }
-        | CheckedStatement::Set { .. }
-        | CheckedStatement::Evaluate { .. }
-        | CheckedStatement::DropExpression { .. }
-        | CheckedStatement::Proof(_)
-        | CheckedStatement::Return { .. }
-        | CheckedStatement::Give { .. }
-        | CheckedStatement::Break { .. }
-        | CheckedStatement::Continue { .. } => false,
-    })
+    }
 }
 
 impl Builder<'_> {

@@ -2,6 +2,8 @@
 //! of every parameter whose incoming arguments other than itself are one
 //! definition.
 
+use std::collections::HashSet;
+
 use super::super::SemanticCompilerFailure;
 use super::super::model::{CheckedStatement, CheckedType};
 use super::{Builder, Edge, State};
@@ -122,6 +124,9 @@ impl Builder<'_> {
         body: &[CheckedStatement],
     ) -> Result<(IrBlockId, Vec<IrRootId>), SemanticCompilerFailure> {
         let header = self.new_block()?;
+        // The variables `body` rebinds, read once, on the first carried
+        // reference variable.
+        let mut rebound: Option<HashSet<_>> = None;
         let mut carried = Vec::new();
         let mut arguments = Vec::new();
         let mut state: State = vec![None; self.state.len()];
@@ -138,10 +143,15 @@ impl Builder<'_> {
                 region: self.region,
                 of: IrParameterOf::Content(root),
             });
-            if let IrRootKey::Holder(binding) = self.tables.roots[root.index()].key
-                && !super::roots::may_rebind(body, binding)
-            {
-                self.pass_targets(content, value);
+            if let IrRootKey::Holder(binding) = self.tables.roots[root.index()].key {
+                let rebound = rebound.get_or_insert_with(|| {
+                    let mut rebound = HashSet::new();
+                    super::roots::rebound_bindings(body, &mut rebound);
+                    rebound
+                });
+                if !rebound.contains(&binding) {
+                    self.pass_targets(content, value);
+                }
             }
             carried.push(root);
             arguments.push(content);
