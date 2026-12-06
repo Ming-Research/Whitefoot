@@ -87,7 +87,8 @@ machine every later part reuses (the store, strands, scheduler and
 interpreter), so its density is an upper figure for the definitions of the
 other chapters; the older model's definitions, about 8 Lean lines per
 formalized line, are a lower one. The active specification has 4,068 counted
-lines in 165 blocks; the draft has 1,157 in 133 blocks today. If the redesigned
+lines in 165 blocks; the draft has 2,030 in 136 blocks today, 873 of them in
+the appendices' three rules, mostly declaration records. If the redesigned
 specification ends near the active one's size, its definitions take between
 about 33,000 and 70,000 Lean lines, and the proofs come on top: in the older
 model they were about 1.4 times its definitions.

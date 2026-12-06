@@ -201,3 +201,11 @@ pending SHARE-3 L12
 # Chapter 13, rejections, diagnostics and checked compilation: part L14,
 # whose check reads that BUILD-1 changes no verdict and no run.
 pending BUILD-1 L14
+
+# The appendices, each rule by the part whose subject it states: appendix A's
+# prelude, declarations every module receives, part L13; appendix B's host
+# modules and the histories of host execution events they permit, part L6;
+# appendix C's program in canonical form, part L2.
+pending PRE-1 L13
+pending PRE-2 L6
+pending EX-1 L2

@@ -3,7 +3,8 @@
 coverage, in two passes.
 
 The first pass is the model of the active specification: every line of every
-covered rule of `spec/kernel-spec.md` is marked as formalized by a
+covered rule of `spec/kernel-spec.md` and `spec/kernel-appendix.md`, read as
+one text, is marked as formalized by a
 `-- spec <ID> <hash>` comment in a source file under `WhitefootProof/`, or
 listed in `coverage.txt` as outside the model, every mark and listing names a
 line the specification still has, and `WhitefootProof.lean` imports every

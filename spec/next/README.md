@@ -58,7 +58,9 @@ blocks of table rows: `TABLE.construct`, the data rows of the table under
 and a table's header and separator rows belong to no block.
 
 An S item that adds a rule adds `pending ID Lk` in the same change, `Lk` being
-the part of the Lean model that SKELETON.md's table gives the rule's chapter.
+the part of the Lean model that SKELETON.md's table gives the rule's chapter,
+or, for a rule of an appendix, which that table does not list, the part whose
+subject the rule states.
 An L item that models a block turns its entry into `rule ID`, after which every
 counted line of the block, a table's data rows included, is marked or listed
 outside like a rule's line: a row added to a table whose block is `rule` needs
