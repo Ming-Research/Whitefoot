@@ -192,6 +192,7 @@ A consumption [EXEC-3] ends the consumed place and its owned parts [OWN-15]. An 
 Resolving and evaluating the target of an assignment [SET-1] does not by itself read, copy or consume the selected value or its owner.
 An exchange [OP-11] is not a consumption: it exchanges the values its two places hold, leaves both roots live, and leaves each root the sole owner of the value the other held.
 A consumption of a place rooted in no own-mode binding, such as a place reached through a reference [TYPE-7], is the rejection; whether an own-mode root is still live is judged by [OWN-17] alone.
+This rule forms no rejection [DIAG-4] at the consumed operand of an atomic update, whose target [OP-12] judges; at a place whose path is formed through the target binding of a shared read, whose consumption [SHARE-2] refuses; or at a window slot or an array element, whose consumption [WIN-3] refuses.
 Rejection: [OWN-1] at the complete consumed `place`, payload the place and the kind of its root, with a repair.
 
 [OWN-16] A use of an owned place is written as a consumption exactly when the place's type lacks copy.
@@ -848,6 +849,7 @@ Rejection: none.
 
 [DIAG-2] Successful checking produces one checked program bound to the exact canonical unit: the analysis phase of the program's one IR together with its proof record, which is the only input that may grant lowering authority.
 The checked program represents every source operation and every operation the compiler derives for execution, each with the places it reads, writes or consumes and, for a reference, its recorded path and target set [REF-1].
+It also retains each type's class [OWN-1], the release that each control-flow edge leaving an owner scope runs [STOR-3], the binders of each destructuring and each declaration bound that was checked.
 Its proof record holds, for every obligation, its terminal-root identity and the derivation that discharges it [DER-1].
 A terminal-root identity is the owning function instance together with the operation's `NodePath`, rule family and conjunct; the call's `NodePath`, callee and requirement `NodePath`; or the postcondition's `NodePath` and relation ordinal; display symbols are never identity.
 The proof record also holds each permission to overlap that a derivation granted [PAR-1], whose absence grants nothing and changes no verdict, and one target-domain obligation at each runtime-sized allocation and element-address operation [STOR-6].

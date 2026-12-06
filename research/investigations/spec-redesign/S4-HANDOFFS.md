@@ -145,16 +145,6 @@ names. Then:
 | SHARE-2 L2488, a guard's footprint holds no self-changing host handle | field, payload, element, map entry, `Box` content | owned parts |
 | SHARE-3 L2497, a decision-cell-free boundary | field, payload, element, `Box` content, shared and frozen content | reach |
 
-### #466 (S10, chapter 13, rejections)
-
-- OWN-1 L706's sentence on where OWN-1 forms no candidate, and REF-3 L748's on
-  where FN-1 forms none, go to DIAG-1's cross-rule order.
-- PROV-6 L860, what the checked program retains of linearity, release graphs,
-  destructuring binders and bounds, goes to DIAG-2.
-- Chapter 7's rules state on their `Rejection:` lines which rejections carry a
-  repair, as DIAG-1 L2220 asks of owning rules: OWN-1, OWN-16, REF-1 to REF-4,
-  PROV-6, PROV-7 and WIN-3 do; OWN-11, OWN-17, LIV-1 and WIN-4 do not.
-
 ### #481 (T1, transfers that lose facts)
 
 The case of probe (a) is accepted in the redesigned language and rejected by
