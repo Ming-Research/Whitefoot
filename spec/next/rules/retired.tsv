@@ -35,3 +35,4 @@ CALL-4	11-14	retire	-	S8	destinations and placements follow from values (STATE-1
 INV-1	19-19	retire	-	S8	support and image lifetime follow from values (STATE-1)
 INV-1	23-23	retire	-	S8	optional transport instances follow from values (STATE-1)
 MSR-3	21-72	retire	-	S8	call, entry and placement datums and the placement table follow from values (STATE-1)
+FN-1	19-19	retire	-	S7	a postcondition asks no stricter result or return shape: it reads any read rooted at a result binder (REL-3), and a returned value is a value (STATE-1)
