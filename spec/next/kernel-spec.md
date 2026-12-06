@@ -530,10 +530,10 @@ Rejection: none.
 A module program states that requirement on an entry instead [MOD-9], and none of its records writes a heap declaration.
 Rejection: [PROG-4] at the declaration, the heap declaration, payload its record and position.
 
-[PROG-5] A source bundle that carries the heap declaration [PROG-4] names no type whose own storage is on the heap, as its row of the type property table states [TYPE-12], and calls no row of the operation table whose step makes an allocation [OP-17].
-The declaration withdraws exactly those types and rows: an object whose storage the runtime holds [SHARE-1] is not on the heap and remains available under it.
+[PROG-5] A source bundle that carries the heap declaration [PROG-4] names no type whose own storage is on the heap, as its row of the type property table states [TYPE-12], and calls no operation whose step allocates storage on the heap [OP-10, OP-13].
+The declaration withdraws exactly those types and operations: an object whose storage the runtime holds [SHARE-1] is not on the heap and remains available under it.
 Each rejection carries a repair [DIAG-1].
-Rejection: [PROG-5] at the use, the complete type that names such a type or the complete call of such a row, payload the type or the row.
+Rejection: [PROG-5] at the use, the complete type that names such a type or the complete call of such an operation, payload the type or the operation.
 
 [MOD-1] A module program is selected by one graph record, `modules.wfg`, whose directory is the package root, and each row of that record registers one module of the graph's own package and lists its exact direct dependencies; no other location, working directory or search selects it.
 The graph record derives `graph_file` [GRAM-2] and passes the lexical, grammar and canonical stages as every source record does [FORM-2].
@@ -606,7 +606,7 @@ Rejection: [MOD-9] at the declaration, the entry, payload the failed condition.
 
 [MOD-17] No component of the call graph of the execution closure of an entry that states the no-heap requirement [MOD-9] introduces a requirement of the heap.
 The closure is the entry function and every function its checked body reaches through its calls, in every branch, each as the concrete instance the call selects [FN-6]; an instance's body calls the function-kind actuals it names, and an erased proof annotation calls nothing. Definitions the closure does not reach impose nothing on the entry.
-A function of the closure uses the heap on its own when its body calls a row of the operation table whose step makes an allocation [OP-17], or when the concrete type of one of its parameters, its results, or a value its body evaluates, binds or releases holds, as itself, a field, a payload field or an element at any depth, private fields included, a type whose own storage is on the heap [TYPE-12], since releasing such a value frees heap storage [STOR-3]. It requires the heap when it uses the heap on its own or calls a function that requires it.
+A function of the closure uses the heap on its own when its body calls an operation whose step allocates storage on the heap [OP-10, OP-13], or when the concrete type of one of its parameters, its results, or a value its body evaluates, binds or releases holds, as itself, a field, a payload field or an element at any depth, private fields included, a type whose own storage is on the heap [TYPE-12], since releasing such a value frees heap storage [STOR-3]. It requires the heap when it uses the heap on its own or calls a function that requires it.
 A component of the closure's call graph introduces the requirement when its functions require the heap and no function of another component that they call does.
 Rejection: [MOD-17] at the declaration, the first function that uses the heap on its own, in a breadth-first walk from the entry, of the first introducing component that walk reaches, payload the call path from the entry.
 
