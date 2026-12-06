@@ -145,7 +145,58 @@ unsupported capability (`compiler/src/lowering/builder/map_values.rs`) until
 part 2. Run b also found that the branch's commit e8209da89 belongs to part 1:
 a match through a reference reads a non-copy element in place [OWN-13]. The
 active specification states the same, so that change holds under both rule
-sets (`compiler/src/semantic/check/expressions/flat_storage.rs`).
+sets (`compiler/src/semantic/check/expressions/flat_storage.rs`), for every
+kind of subscripted storage (below, "A match through a reference on a
+subscripted element").
+
+### A match through a reference on a subscripted element
+
+On main the reader of a place through `^` with no subscript reads a non-copy
+value in place where its position inspects the referent
+(`compiler/src/semantic/check/expressions/places.rs`), and the two readers of
+a subscripted place refused it citing OWN-1. With e8209da89's reading, both
+readers do what the first does. The compiler test
+`semantic::tests::inspected_elements::a_match_through_a_reference_reads_every_kind_of_subscripted_element_in_place`
+judges one source per kind of storage the two readers reach, each matching an
+enum whose payload is a `Box<u64>` and writing through the payload binder,
+under both rule sets. The scratch commit 951178060 (parent 88183bf6d, not
+merged) leaves the reading out: the fast workflow's run 47714088621 gave the
+verdicts without it, and run 47714091446 on 88183bf6d those with it. Each
+verdict was the same under both rule sets.
+
+| Kind | Reader | Without the reading (run 47714088621) | With it (run 47714091446) | Run by |
+| --- | --- | --- | --- | --- |
+| a map entry in a statement's block, `t^[key]` | the container read | OWN-1 at `t^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `bump` |
+| a map entry in a callee, `map^[key]` | the container read | OWN-1 at `map^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `peek` |
+| a window element, `window^[at]` | the container read | OWN-1 at `window^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `window_element`, and the loop whose body is the match, `window_total` |
+| a runtime window's element, `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `runtime_window_element` |
+| a runtime array's element, `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | compiled with `own13-pos-affine-element-matched-through-reference` (`runtime_array_element`) and not run: `box_array_filled` takes `T: copy`, and nothing else makes a runtime-capacity array, so no program holds one of a non-copy element |
+| an array element behind a reference, `values^[at]` | the container read | OWN-1 at `values^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `array_element` |
+| a range element, `run^[at]` | the range element's own judgment | OWN-1 at `run^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `range_element` |
+| a field below a window element, `cells^[at].spare` | the container read | OWN-1 at `cells^[at].spare` | accepted | `own13-pos-affine-element-matched-through-reference`, `element_field` |
+| a field below a window element spelled as a measure member, `cells^[at].len` | the container read, from the measure's reader | OWN-1 at `cells^[at].len` | accepted | `own13-pos-affine-element-matched-through-reference`, `measure_named_field` |
+
+A place rooted in a named constant is not spelled through `^`, so the reading
+admits nothing there. Each `run` case was refused on a commit without the
+reading: the map case citing OWN-1 at `map^[key]` on 951178060 (run
+47714088621), the other citing OWN-1 at `window^[at]`, its first match, on
+the scratch commit 4fcd04cbb (parent ea654c6df, not merged; run 47714348836).
+On ea654c6df both reach exit 42, with the walk, in run 47714346140, through
+main's lowering unchanged; the sanitizer workflow runs both before the
+merge.
+
+An `if` condition, an atomic guard and a counted loop's endpoint also inspect
+a referent. There a non-copy element is still refused, now by the position's
+own rule, the rule the position cites for a place through `^` with no
+subscript; [DIAG-1] ranks GRAM-6 and TYPE-5 before OWN-1. The test
+`semantic::tests::inspected_elements::a_subscripted_referent_outside_a_match_meets_its_positions_own_rule`
+pins each, in the same two runs:
+
+| Position | A subscripted place through `^`, without the reading | With it | A place through `^` with no subscript, both |
+| --- | --- | --- | --- |
+| `if` condition | OWN-1 | GRAM-6 | GRAM-6 |
+| atomic guard | OWN-1 | GRAM-6 | GRAM-6 |
+| counted loop's endpoint | OWN-1 | TYPE-5 | TYPE-5 |
 
 ### A second target: SHARE-2 here, GRAM-4 on the branch
 
