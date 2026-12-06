@@ -194,7 +194,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .error e => .stop (.stuck e)
   | .close handle dest next =>
     let o := match m.store.get? handle with
-      | some (.owned (.handle o)) => [Effect.shared, Effect.handleEnd o]
+      | some (.owned (.handle o)) => [Effect.handleEnd o]
       | _ => []
     match close m s st.holding handle dest with
     | .ok (m, pend) =>
