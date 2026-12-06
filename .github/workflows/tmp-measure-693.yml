@@ -4,7 +4,7 @@
 # measure/firn-build, measure/firn-bytes, .github/measure-firn.py and .github/tmp-measure-693.sh; each request's result
 # is an annotation of its step.
 # Removed before the full check. The engine pushes each run_tests commit to a branch wf-try/<work branch>/call/<n>; the
-# job runs only for a head commit whose message holds the word measure-693.
+# job runs only for a head commit whose message holds the word measure-693-run.
 name: tmp-measure-693
 
 on:
@@ -24,7 +24,7 @@ env:
 
 jobs:
   measure:
-    if: contains(github.event.head_commit.message, 'measure-693')
+    if: contains(github.event.head_commit.message, 'measure-693-run')
     runs-on: [self-hosted, 14900k]
     timeout-minutes: 330
     env:
@@ -76,13 +76,8 @@ jobs:
           echo "TM_OUT=$RUNNER_TEMP/tm693" >> "$GITHUB_ENV"
           echo "MEASURE_CORE=2" >> "$GITHUB_ENV"
 
-      # apps/firn: the machinery, the noise, and the twin of the compiler.
-      - name: firn-build, apps-firn, with the build from nothing
-        run: bash .github/tmp-measure-693.sh apps-build firn-build "program=apps-firn scenarios=cold-build,cold-check,none,edit-line,edit-doc-interface,edit-doc-body,edit-function-body" gate
-      - name: firn-bytes, apps-firn
-        run: bash .github/tmp-measure-693.sh apps-bytes firn-bytes "program=apps-firn"
-
-      # Firn's firn-test and Halo's end-to-end program: whether the compilers take them, and how long they take.
+      # Firn's firn-test at the pin the first run showed the compilers refuse: whether both compilers accept the new pin, and
+      # how long the default request, the build from nothing and the bytes take.
       - name: firn-build, firn-test, the default request
         continue-on-error: true
         timeout-minutes: 90
@@ -95,22 +90,42 @@ jobs:
         continue-on-error: true
         timeout-minutes: 90
         run: bash .github/tmp-measure-693.sh firn-test-bytes firn-bytes "program=firn-test"
-      - name: firn-build, halo-e2e, the default request
+
+      # The cache split into fragments, which the first run did not ask for: whether `split` reads more than 0 then, and
+      # whether the LLVM text and the program still compare.
+      - name: firn-build, apps-firn, fragments=function
         continue-on-error: true
-        timeout-minutes: 90
-        run: bash .github/tmp-measure-693.sh halo-build firn-build "program=halo-e2e" gate
-      - name: firn-bytes, halo-e2e
+        timeout-minutes: 60
+        run: bash .github/tmp-measure-693.sh apps-split-build firn-build "program=apps-firn fragments=function scenarios=cold-build,none,edit-function-body" gate
+      - name: firn-bytes, apps-firn, fragments=function
         continue-on-error: true
-        timeout-minutes: 90
-        run: bash .github/tmp-measure-693.sh halo-bytes firn-bytes "program=halo-e2e"
+        timeout-minutes: 60
+        run: bash .github/tmp-measure-693.sh apps-split-bytes firn-bytes "program=apps-firn fragments=function scenarios=cold-build,edit-line"
+
+      # The control of the byte comparison: a candidate whose emitter differs by one literal of the LLVM text's header must
+      # read as different from the base. The commit is made here, on the runner, and is no commit of the branch.
+      - name: firn-bytes, apps-firn, a candidate whose emitter writes another source_filename
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          control="$RUNNER_TEMP/control"
+          git worktree add --detach -q "$control" HEAD
+          grep -c 'source_filename = \\"whitefoot\\"' "$control/compiler/src/backend/emitter.rs"
+          sed -i 's/source_filename = \\"whitefoot\\"/source_filename = \\"whitefoot-693\\"/' "$control/compiler/src/backend/emitter.rs"
+          git -C "$control" -c user.name=tmp -c user.email=tmp@example.invalid commit -q -a -m "A control for measure-693: another source_filename"
+          git -C "$control" diff HEAD~1 --stat
+          mkdir -p "$SCRATCH-control"
+          SCRATCH="$SCRATCH-control" CANDIDATE_DIR="$control" bash .github/tmp-measure-693.sh control-bytes firn-bytes "program=apps-firn scenarios=cold-build,none"
 
       - name: Take the checkouts and the scratch directory away
         if: always()
         run: |
           git worktree remove --force "$RUNNER_TEMP/base" || true
           git worktree remove --force "$RUNNER_TEMP/twin" || true
+          git worktree remove --force "$RUNNER_TEMP/control" || true
           git worktree prune
-          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+          if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH" "$SCRATCH-control"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

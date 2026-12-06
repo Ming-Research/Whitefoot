@@ -8,7 +8,8 @@
 #   tmp-measure-693.sh LABEL MEASURE ARGUMENTS [gate]
 #
 # The environment: TM_OUT (where logs and tables go), SCRATCH, RUNNER_TEMP (the base and the twin are its `base` and
-# `twin`), MEASURE_CORE, and GITHUB_STEP_SUMMARY. The working directory is the candidate's checkout. With `gate`, the
+# `twin`), MEASURE_CORE, and GITHUB_STEP_SUMMARY, and CANDIDATE_DIR, the candidate's checkout where it is not the working
+# directory. With `gate`, the
 # timed step takes the machine's gate, as a measurement of the NUC has the machine alone.
 set -uo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -19,12 +20,24 @@ measure=${2:?measure}
 arguments=${3:-}
 gate=${4:-}
 
+# One annotation of 18 lines each, so that a long table is not cut off: GitHub keeps 10 of a kind to a step.
 annotation() {
-    printf '::notice title=%s::%s\n' "$1" "$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')"
+    awk -v title="$1" '
+        function flush() {
+            if (n) {
+                gsub(/%/, "%25", buf); gsub(/\r/, "", buf); gsub(/\n/, "%0A", buf)
+                printf "::notice title=%s %d::%s\n", title, ++part, buf
+                n = 0; buf = ""
+            }
+        }
+        { buf = buf (n ? "\n" : "") $0; n++; if (n >= 18) flush() }
+        END { flush() }'
 }
 
-harness=(python3 -I ci/measure.py)
-common=(--base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" --candidate . --scratch "$SCRATCH" --arguments="$arguments")
+# The candidate's checkout: this one, or the one the environment names (the control's).
+candidate=${CANDIDATE_DIR:-.}
+harness=(python3 -I "$candidate/ci/measure.py")
+common=(--base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" --candidate "$candidate" --scratch "$SCRATCH" --arguments="$arguments")
 
 started=$(date +%s)
 "${harness[@]}" prepare "$measure" "${common[@]}" >"$out/$label.prepare.log" 2>&1
