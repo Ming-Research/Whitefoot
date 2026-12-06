@@ -1,9 +1,19 @@
 old	part	disposition	new	item	note
-OP-1	all	merge	OP-17	S5	the signatures become rows of the operation table
+OP-1	1-50	merge	OP-17	S5	the signatures become rows of the operation table
+OP-1	51-67	merge	OP-7	S5	name resolution, the non-consuming read of a place operand and the reserved names
 OP-2	all	merge	OP-17	S5	integer domains and values become rows of the operation table
 OP-6	all	merge	OP-17	S5	conversion domains and values become rows of the operation table
 OP-8	all	merge	OP-17	S5	edge semantics become rows of the operation table
 ENT-3.S7	all	merge	OP-17	S5	the operation facts become the result facts of the operation table's rows
+ENT-5	55-56	merge	OP-17	S5	the checked rows' success payload facts become result facts of their rows
+ENT-6	13-13	merge	OP-17	S5	exact sums, differences and constant-scaled products become exact result facts, and the power atom's image the power value
+ENT-6	16-19	merge	OP-17	S5	the power atom becomes the value of the shift row at one and the amount, which the unsigned right shift divides by
+MSR-4	13-13	merge	OP-17	S5	the quotient bound becomes a family of the unsigned division row's result facts
+MSR-4	16-16	merge	OP-17	S5	the quotient bound becomes a family of the unsigned division row's result facts
+MSR-4	42-42	merge	OP-17	S5	a domain over constant operands has its predicate's value
+MSR-4	46-50	merge	OP-17	S5	the interval product becomes the multiplication row's corner-product domain over the operands' intervals
+MSR-4	61-61	merge	OP-17	S5	a domain over constant operands has its predicate's value, a float constant denoting its exact value
+MSR-4	63-63	merge	OP-17	S5	the integer-to-float row's sufficient interval
 OP-3	all	keep	OP-3	S5	
 OP-4	all	keep	OP-4	S5	its list of subscriptable bases becomes a column of the type property table
 OP-5	all	keep	OP-5	S5	one of the three redundancy rules that chapter 11 judges by the one derivation; its decided-condition rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the test and its dead branch, keeping the selected branch
@@ -15,6 +25,7 @@ OP-13	all	keep	OP-13	S5
 OP-14	all	keep	OP-14	S5	
 OP-15	all	keep	OP-15	S5	
 -	-	new	OP-17	S5	the operation table; TYPE-6's role table selects its callee lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
+-	-	new	OP-18	S5	the interval of a value
 DIAG-1	278-282	merge	OP-17	S5	argument and operand locations: a missing, wrong-kind, wrong-count or wrong-domain argument or a missing operand at the construct (the call or the infix), an extra or wrongly typed operand at a named part (the first offending operand atom); FN-2's for a user-generic call, the operation table's otherwise; stage semantic
 DIAG-1	284-284	merge	OP-17	S5	a result mismatch is located by the consuming construct
 DIAG-1	314-314	merge	OP-12	S5	an atomic update whose callee row writes, moves out of or frees a prefix of its target: stage semantic, at the construct (the call)
