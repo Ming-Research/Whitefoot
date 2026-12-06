@@ -17,7 +17,7 @@ fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
 }
 
 /// The rejection `source` meets under `rule_set`, with the bytes it cites.
-fn rejected<'s>(source: &'s str, rule_set: RuleSet) -> (CompilationFailure, &'s str) {
+fn rejected(source: &str, rule_set: RuleSet) -> (CompilationFailure, &str) {
     let failure = judge(source, rule_set)
         .expect_err("the source is rejected under the rule set the test names");
     let coordinate = failure
@@ -40,7 +40,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-const TWO_TARGETS: &str = "fn bump(first: Shared<u8>, second: Shared<u8>) -> result: unit pure waits {
+const TWO_TARGETS: &str =
+    "fn bump(first: Shared<u8>, second: Shared<u8>) -> result: unit pure waits {
   atomic a = &first, b = &second {
     set a^ = a^ +wrap 1_u8;
     set b^ = b^ +wrap 1_u8;
@@ -60,7 +61,8 @@ fn bump(counts: Shared<ConcurrentHashMap<u8>>) -> result: unit pure waits {
 }
 ";
 
-const KEY_SET_TARGET: &str = "fn fill(counts: Shared<ConcurrentHashMap<u8>>, keys: KeySet) -> result: unit pure waits {
+const KEY_SET_TARGET: &str =
+    "fn fill(counts: Shared<ConcurrentHashMap<u8>>, keys: KeySet) -> result: unit pure waits {
   atomic entries = &counts[keys] {
     for @put (at in 0_u64..keys.len) {
       set entries^[at] = Some<u8>(value: 1_u8);
@@ -84,7 +86,11 @@ fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
         assert_accepted(&source, RuleSet::Active);
         let (failure, at) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("SHARE-2"), "{failure}");
-        assert_eq!(failure.kind_name(), Some("AtomicTargetNotShared"), "{failure}");
+        assert_eq!(
+            failure.kind_name(),
+            Some("AtomicTargetNotShared"),
+            "{failure}"
+        );
         assert_eq!(at, cited, "{failure}");
     }
 }
@@ -93,7 +99,7 @@ const MAP_IN_A_FIELD: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
 
 struct Store {
   table: ConcurrentHashMap<u64>;
-  writes: u64;
+  updates: u64;
 }
 
 fn fill(store: &Shared<Store>, keys: &KeySet) -> result: unit reads(store), reads(keys) waits {
@@ -102,7 +108,7 @@ fn fill(store: &Shared<Store>, keys: &KeySet) -> result: unit reads(store), read
     for @put (at in 0_u64..entries^.len) {
       set entries^[at] = Some<u64>(value: at);
     }
-    set s^.writes = s^.writes +wrap 1_u64;
+    set s^.updates = s^.updates +wrap 1_u64;
   }
   return unit;
 }
@@ -123,7 +129,7 @@ fn read(store: &Shared<Store>, key: &[u8]) -> found: u64 reads(store), reads(key
 
 fn main() -> status: std::process::ExitStatus pure waits {
   let table = map_new::<u64>(capacity: 2_u64);
-  let state = Store(table: move table, writes: 0_u64);
+  let state = Store(table: move table, updates: 0_u64);
   let store = shared_new::<Store>(value: move state);
   let keys = key_set_new(capacity: 2_u64);
   let first = key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
@@ -242,10 +248,7 @@ fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
         "{text}"
     );
     // The control: the same block over a state with no type invariant.
-    let control = REBOUND_AFFINE.replace(
-        "  invariant ordered(pair): pair.low < pair.high;\n",
-        "",
-    );
+    let control = REBOUND_AFFINE.replace("  invariant ordered(pair): pair.low < pair.high;\n", "");
     assert_accepted(&format!("{control}{MAIN}"), RuleSet::Draft);
 }
 
@@ -279,7 +282,11 @@ fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
         RuleSet::Draft,
     )
     .expect_err("this lowering builds no map in a field");
-    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{failure}");
+    assert_eq!(
+        failure.kind(),
+        CompilationFailureKind::Unsupported,
+        "{failure}"
+    );
     assert_eq!(failure.stage(), CompilationStage::Lowering, "{failure}");
     let common = "fn main() -> status: std::process::ExitStatus pure waits {
   let state = shared_new::<u64>(value: 5_u64);

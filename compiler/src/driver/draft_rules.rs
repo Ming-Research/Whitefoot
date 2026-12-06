@@ -4,9 +4,8 @@
 //! and one function can have a verdict under each.
 
 use super::{
-    BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, admit_entry,
-    composition_inputs, entry_selection, require_module_verdicts, with_checked_program_using,
-    with_library_records,
+    BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, admit_entry, composition_inputs,
+    entry_selection, require_module_verdicts, with_checked_program_using, with_library_records,
 };
 use crate::{RuleSet, SourceInput};
 

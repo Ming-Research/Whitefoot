@@ -12,7 +12,9 @@
 //! of kinds that no repair family above reaches. Constructor, ownership,
 //! placement and linear-exit repairs are pinned in `remaining_repairs`, and
 //! the rejections of a module program in `module_pairs` and
-//! `module_kind_pairs`.
+//! `module_kind_pairs`. The repairs the draft's shared-state rules print are
+//! pinned in `draft_shared_state` and judged under those rules by a run of
+//! their own, which covers no kind for the active rules.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -25,6 +27,7 @@ mod collisions_and_killed_facts;
 mod common_syntax;
 mod content_moves;
 mod derived_measures;
+mod draft_shared_state;
 mod effect_row_categories;
 mod enum_routed_ensures;
 mod entry_formers;

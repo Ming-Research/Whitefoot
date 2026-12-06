@@ -91,13 +91,15 @@ fn is_map(data: &CheckedProgramData, ty: CheckedType) -> bool {
     let CheckedType::Nominal(nominal) = ty else {
         return false;
     };
-    data.nominals.get(nominal.0 as usize).is_some_and(|nominal| {
-        matches!(
-            nominal.kind,
-            CheckedNominalKind::Shared {
-                shape: CheckedShared::Map { .. },
-                ..
-            }
-        )
-    })
+    data.nominals
+        .get(nominal.0 as usize)
+        .is_some_and(|nominal| {
+            matches!(
+                nominal.kind,
+                CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { .. },
+                    ..
+                }
+            )
+        })
 }

@@ -75,9 +75,9 @@ pub(crate) fn first_rebinding(
             target: CheckedSetTarget::Place(place),
             ..
         } => (place.binding == binding && place.fields.is_empty()).then_some(node_path),
-        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-            arms.iter().find_map(|arm| first_rebinding(&arm.body, binding))
-        }
+        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => arms
+            .iter()
+            .find_map(|arm| first_rebinding(&arm.body, binding)),
         CheckedStatement::Loop { body, .. }
         | CheckedStatement::CountedRange { body, .. }
         | CheckedStatement::Atomic { body, .. } => first_rebinding(body, binding),
