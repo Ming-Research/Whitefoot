@@ -48,7 +48,9 @@ Two kinds of code drive it, both outside the library in `MachineFixtures`:
 - `Fixtures/Examples.lean`: scripts whose rows are probes, accesses and
   values written out, for the sample S1 of `SKELETON.md` and the worked cases
   of `CHAPTERS-1-2.md`. Each outcome is a `#guard`, so a wrong outcome fails
-  the build.
+  the build. `Fixtures/Orders.lean` holds scripts of the same kind on the
+  orders of an execution: which steps are shared effects, when an atomic
+  statement counts as a handle, and which of several ends executes first.
 - `Fixtures/OldFragment.lean`: provisional rows for the syntax tree of the
   older model's parser, computing integers with the older model's operations.
   L2 and L5 replace them with the rows the tables give, and the borrowed front
@@ -61,6 +63,42 @@ case to no stuck stop: on 2026-12-06, at the work's commit 96342aeab, 47 of
 The other 823 run cases of the manifest wait for the parts whose rows and
 grammar they need, as `SKELETON.md` plans.
 
+## Three readings the machine makes
+
+Where the text does not say how one of its sentences meets the machine's
+steps, the machine takes a reading, stated in the doc comment of the
+definition that makes it.
+
+- **Where an atomic statement's one point falls.** SHARE-3 makes a statement
+  one shared effect, taking effect at one point at which its reads and writes
+  of the state take effect, while its guard and block execute in several
+  steps. The machine takes effect at the step that ends the statement's wait
+  (WAIT-2), which takes one place in the order of shared effects; the
+  completion takes none. It makes the block's accesses of the state in the
+  steps that follow, while no other statement holds the object, so
+  happens-before puts a statement's completion before the next statement on
+  the same object takes effect (`direct` in `Execution.lean`). A claim of
+  another strand that executes between a statement's point and its
+  completion comes after the statement and does not come before what follows
+  the completion (`claimInsideStatement` in `Fixtures/Orders.lean`). Neither
+  SHARE-3 nor EXEC-4 says which steps of a statement its point orders; the
+  item that owns chapter 12 may state it.
+- **Exhaustion stops the whole execution.** EXEC-8 lists meeting exhaustion
+  as one strand's stop, and STOR-8 line 3 says exhaustion of the heap ends
+  the program. Once the trusted base says that the next step of some strand
+  that has not completed meets exhaustion, no strand takes a further step
+  (`stepStrand`, `AllocationTotal`), so no other context can end the
+  execution with a status after it (`exhaustBesideAnEnd`).
+- **A return leaves no value whose release does work.** A handle ends only
+  when a close or a release consumes it (EXEC-2, EXEC-3), and chapter 2
+  states no step that ends a handle left in a binding of an activation that
+  returns, or in a result no destination receives. The machine takes such a
+  return as not defined (`applyControl`), which is stricter than EXEC-5
+  line 2 as long as no rule gives a return's accesses. It stands until the
+  construct table's return row (part L2) gives them and STOR-3 and LIV-1
+  (part L4) place the releases on the return edge; the return that ends the
+  execution is not checked (EXEC-8).
+
 ## Density
 
 Measured on 2026-12-06 over the library as the work's head has it. A Lean
@@ -71,12 +109,12 @@ line is a counted line of a block as `Coverage.lean` cuts it.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of the library | 879 |
+| Lean lines of the library | 886 |
 | counted lines of chapter 2 (10 rules) | 51, of which 10 are `Rejection: none.` |
-| Lean lines per counted line of chapter 2 | 17.2 (21.4 per line that states behavior) |
-| Lean lines per rule of chapter 2 | 88 |
-| statements of part L1 | 7, 57 lines with their one proof and the definitions they use |
-| fixture and tool lines beside the library (`Fixtures/`, `Theorems.lean`, `Runs.lean`) | 703 |
+| Lean lines per counted line of chapter 2 | 17.4 (21.6 per line that states behavior) |
+| Lean lines per rule of chapter 2 | 89 |
+| statements of part L1 | 7, 58 lines with their one proof and the definitions they use |
+| fixture and tool lines beside the library (`Fixtures/`, `Theorems.lean`, `Runs.lean`) | 875 |
 
 For comparison, the older model formalizes 679 lines of 34 rules (1,183
 counted, 504 listed outside) in 13,053 Lean lines counted the same way, about
@@ -90,7 +128,7 @@ formalized line, are a lower one. The active specification has 4,068 counted
 lines in 165 blocks; the draft has 2,030 in 136 blocks today, 873 of them in
 the appendices' three rules, mostly declaration records. If the redesigned
 specification ends near the active one's size, its definitions take between
-about 33,000 and 70,000 Lean lines, and the proofs come on top: in the older
+about 33,000 and 71,000 Lean lines, and the proofs come on top: in the older
 model they were about 1.4 times its definitions.
 
 ## What EXEC-7 line 3 leaves out
