@@ -3,3 +3,4 @@ DIAG-1	all	keep	DIAG-1	S10	its per-rule lines return to the rules' own Rejection
 DIAG-2	all	keep	DIAG-2	S10	the checked program's bodies are the analysis phase of the one IR with its proof record
 STOR-6	all	keep	STOR-6	S10	
 -	-	new	DIAG-3	S10	the toolchain command that deletes redundant tests, certificates and effect row entries
+-	-	new	BUILD-1	S2	the input envelope and what the build supplies and selects
