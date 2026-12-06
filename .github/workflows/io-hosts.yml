@@ -44,7 +44,7 @@
 # the named test on Linux would show again. Every other run skips that job.
 name: io-hosts
 
-run-name: ${{ inputs.call && format('io-hosts {0}', inputs.call) || '' }}
+run-name: ${{ inputs.call && format('io-hosts {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
   push:
@@ -60,6 +60,11 @@ on:
         description: A value only the engine's request knows, which the run's name holds; empty otherwise
         required: false
         default: ''
+      runner:
+        description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
+        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        required: false
+        default: 'github'
 
 permissions:
   actions: read

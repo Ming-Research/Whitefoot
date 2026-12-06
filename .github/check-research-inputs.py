@@ -23,6 +23,11 @@ PATH = re.compile(r"(?:[\w.${}()@+-]+/)+(?:[\w.*${}()@+-]+)?")
 QUOTED = re.compile(r'''["']([^"'\n]+)["']''')
 TARGET = re.compile(r"^([\w./_-]+(?:[ \t]+[\w./_-]+)*):(?!=)")
 MANUAL = "# research-boundary: manual-only"
+# The measurement scripts of the measure workflow (`measure/<name>`, run by
+# `ci/measure.py` only when an agent or the owner names the measurement) have no
+# suffix. Those that carry MANUAL compare against research programs and are
+# explicit research requests; one without it is read as any other input.
+MEASURE = "measure"
 
 
 def manual_workflow(text):
@@ -79,8 +84,19 @@ def manual_make_lines(text):
     return names, lines
 
 
+def manual_measurement(path, root, text):
+    try:
+        relative = path.relative_to(root)
+    except ValueError:
+        return False
+    return relative.parts[:1] == (MEASURE,) and any(
+        line.strip() == MANUAL for line in text.splitlines())
+
+
 def references(path, root, text):
     if path.suffix in {".yml", ".yaml"} and manual_workflow(text):
+        return []
+    if manual_measurement(path, root, text):
         return []
     manual_names, manual_lines = (manual_make_lines(text)
                                   if path.name == "Makefile" else (set(), set()))
@@ -126,6 +142,8 @@ DECLARATION = Path("wf-agents.toml")
 
 def selected(path):
     parts = path.parts
+    if parts[0] == MEASURE:
+        return True
     return path != DECLARATION and (path.name == "Makefile" or path.suffix in SUFFIXES) and (
         len(parts) == 1 or parts[0] in {"compiler", "tests", "lib", ".github"})
 
@@ -196,6 +214,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertFalse(selected(Path("wf-agents.toml")))
         self.assertTrue(selected(Path("other.toml")))
         self.assertTrue(selected(Path("compiler/wf-agents.toml")))
+
+    def test_measurement_scripts_are_inputs_unless_marked_manual(self):
+        root = Path("/tmp/reference-check-fixture")
+        script = root / "measure" / "compute-regression"
+        call = "python3 " + FORBIDDEN + "/experiments/compare.py\n"
+        self.assertTrue(selected(Path("measure/compute-regression")))
+        self.assertTrue(references(script, root, call))
+        self.assertFalse(references(script, root, MANUAL + "\n" + call))
+        # The marker exempts a measurement script and nothing else.
+        self.assertTrue(references(root / ".github/helper.sh", root, MANUAL + "\n" + call))
+        self.assertTrue(references(root / "tests/performance/run.sh", root, MANUAL + "\n" + call))
+        # A comment cites; it reads nothing.
+        self.assertFalse(references(script, root, "# see " + FORBIDDEN + "/investigations/x.md\n"))
 
     def test_mixed_make_and_manual_target_call(self):
         root = Path("/tmp/reference-check-fixture")
