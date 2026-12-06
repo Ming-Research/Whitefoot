@@ -1,11 +1,15 @@
 # One shared object per atomic statement: what the stopped branch holds
 
-This record belongs to item 477 (block C10 of [the skeleton](SKELETON.md)). It
-holds what was measured on 2026-12-05, on main at a8a50977f, about the branch
-`one-object-core` (the stopped pull request 523, head fd2a01fe1) and about the
-front end it has to enter. Its readers are the works that bring that code to
-main and item 487, which re-judges the shared-state cases. Nothing here is an
-implemented capability of main.
+This record belongs to item 477 (block C10 of [the skeleton](SKELETON.md)). Its
+sections up to "The rebound binding" hold what was measured on 2026-12-05, on
+main at a8a50977f, about the branch `one-object-core` (the stopped pull
+request 523, head fd2a01fe1) and about the front end it has to enter, before
+any of that code reached main. The sections from "Part 1 on main" on hold what
+item 477 brought to main and what its runs under the draft's rules found. Its
+readers are the works that bring the rest of that code to main, items 458 and
+465, and item 487, which re-judges the shared-state cases. The design of the
+branch itself is in
+[the shared-state record](../shared-state/DESIGN.md#one-object-per-statement).
 
 ## The branch against main
 
@@ -112,3 +116,198 @@ records the three rules it weighed in its copy of
 `research/investigations/shared-state/DESIGN.md` ("A rebound binding at a
 leaving edge"). Main's walk has none of it: `judge_atomic_exit` in
 `flow/walk.rs` judges each invariant with no regard to a rebinding.
+
+## Part 1 on main
+
+The owner split the work in four (question `c10-parts`, option 1): part 1, item
+477, puts the draft's shared-state rules in the front end; part 2 brings the
+lock units within one object to lowering, the emitter and the runtime; part 3
+lets a guard or block read a watch's cancellation flag; part 4 removes the
+statement of several objects after the switch. Part 1 adds a rule set to the
+front end, `RuleSet` in `compiler/src/spec.rs`. The active rules are the
+acceptance path, the command line's and the build caches' rules; the draft's
+are reached only by the compiler's tests and the conformance adapter's ledger
+test, and no check under them reads or writes a cache. Under the draft's
+rules:
+
+- an atomic statement names one target, a handle place alone: a second
+  target, an entry target and a key-set target are each refused citing SHARE-2
+  in structural checking (`compiler/src/semantic/check/control/atomic.rs`);
+- a `ConcurrentHashMap<V>` is placed as any affine value [TYPE-9], made by
+  `map_new`, which the draft's prelude has where the active one has
+  `shared_map_new`, and `t[k]` and `&t[ks]` select entries on a local map too;
+- each affine type invariant of the state is unproved at every edge leaving a
+  block that rebinds its binding [TYPE-11], with the branch's repair naming the
+  rebinding `set`.
+
+Lowering stops at a map outside a shared object's whole state as an
+unsupported capability (`compiler/src/lowering/builder/map_values.rs`) until
+part 2. Run b also found that the branch's commit e8209da89 belongs to part 1:
+a match through a reference reads a non-copy element in place [OWN-13]. The
+active specification states the same, so that change holds under both rule
+sets (`compiler/src/semantic/check/expressions/flat_storage.rs`).
+
+### A second target: SHARE-2 here, GRAM-4 on the branch
+
+For items 458 and 487. The branch removes the target list from `atomic_stmt`
+in the active grammar, so its case `gram4-neg-atomic-two-targets` expects
+GRAM-4. The compiler's grammar tables are generated from the active
+specification alone (`compiler/build.rs`), and the draft's grammar cannot yet
+be formed under a rule set (item 458), so part 1 refuses a second target in
+structural checking and cites SHARE-2 at the second target. A ledger entry
+whose target cites the draft's grammar rule for such a case fails the ledger
+test until the draft's grammar is formed under the rule set; the refusal then
+moves to the parser.
+
+### Cases that cannot pass the ledger test before parts 2 and 3
+
+For item 487. The branch changes two host records that part 1 leaves alone:
+`release_map_reserve` takes the map itself (`lib/std/process/module.wfm`), and
+a `CancelWatch` gains a readable `fired` flag (`lib/std/time/module.wfm`).
+Under part 1's draft rules a case that reads `fired` is refused TYPE-5 or
+EFF-1, and a case that passes a map to `release_map_reserve` is refused TYPE-5,
+or accepted where it passes the handle the active record takes. Run b lists
+the 16 such cases of the branch: a ledger entry for one cannot pass before
+part 3 (the flag) or part 2 (the record).
+
+### Run a: the manifest under the draft's rules
+
+The scratch commit c3a7b3682 (parent 4e89bb7ce, not merged) adds a module to
+the conformance adapter that reaches each manifest case's source verdict
+under `RuleSet::Draft`, through the same draft entries the ledger test uses,
+and compares it with the manifest by the walk's matcher, a `run` expectation
+compared as acceptance. The fast workflow's run 47707433257 ran it in twelve
+parts. 154 of the 3216 cases differ, each for a shared-state rule of the
+draft, read at the cited place of the case's source:
+
+- 88 cases call `shared_map_new`, which the draft's prelude does not have:
+  each is refused OP-1 (`UnresolvedUse`) at the first call.
+- 64 cases name a second target: each is refused SHARE-2
+  (`AtomicTargetNotShared`) at the second target.
+- 2 cases place a map where the active TYPE-9 refuses it:
+  `type9-neg-map-field` (manifest: reject TYPE-9) is accepted, and
+  `type9-neg-map-box-content` (manifest: reject TYPE-9) is refused EFF-2
+  (`EffectMismatch`) at its `reads(cell)`, the case's next fault once the
+  placement stands.
+
+No manifest case reached the refusal of an entry or key-set target: each case
+that writes one calls `shared_map_new` first. This is item 487's worklist;
+the manifest verdicts of the first two groups follow.
+
+#### No `shared_map_new` in the draft's prelude (88 cases)
+- Manifest accept: `inv1-pos-key-set-entry-length-call`.
+- Manifest run, with its exit status: `eff1-pos-entries-indexed-payload-row` (41), `share-pos-key-set-bytes-read` (42), `share-pos-key-set-insert-index` (41), `share-pos-key-set-insertion-order` (37), `share-pos-map-as-the-state` (6), `share-pos-map-callee-key-and-set` (13), `share-pos-map-clear-wakes-a-guard` (42), `share-pos-map-clear` (42), `share-pos-map-count-after-writes` (5), `share-pos-map-entries-start-none` (13), `share-pos-map-entries-through-a-set-reference` (5), `share-pos-map-entry-beside-an-object` (80), `share-pos-map-entry-swapped` (3), `share-pos-map-entry-through-a-copy` (6), `share-pos-map-entry-through-indexed-handle` (28), `share-pos-map-guard-on-entry` (9), `share-pos-map-handle-in-an-entry` (18), `share-pos-map-key-set-counts` (6), `share-pos-map-key-set-entries` (8), `share-pos-map-key-written-in-the-block` (1), `share-pos-map-keyed-counter` (7), `share-pos-map-release-reserve-read-handle` (42), `share-pos-map-release-reserve` (42), `share-pos-map-scan-across-statements` (42), `share-pos-map-scan-beside-other-contexts` (42), `share-pos-map-scan-every-key-once` (42), `share-pos-map-scan-into-a-used-set` (42), `share-pos-map-scan-order-across-maps` (42), `share-pos-map-scan-short-and-prefix-keys` (42), `share-pos-map-scan-within-byte-account` (42), `share-pos-map-scan-within-byte-unconditional` (42), `share-pos-map-scan-within-long-keys` (42), `share-pos-map-swapped` (22), `share-pos-map-two-handles-one-entry` (9), `share-pos-map-two-keys-one-entry` (9), `share-pos-map-whole-target-alias` (22), `share-pos-map-whole-target-count-sees-own-writes` (21), `share-pos-map-whole-target-entries-over-set` (3), `share-pos-map-whole-target-entry` (22), `share-pos-map-whole-target-guard` (1), `share-pos-map-whole-target-passed-to-callee` (1), `share-pos-targets-same-map-whole-and-entry` (71), `share2-pos-binding-named-only-in-inactive-apart-use` (0), `share2-pos-binding-named-only-in-inactive-range-invariant` (0), `share2-pos-binding-named-only-in-inactive-range-use` (0), `share2-pos-binding-named-only-in-invariant-stmt` (0), `share2-pos-binding-named-only-in-loop-invariant` (0), `share2-pos-binding-named-only-in-range-invariant` (0), `share2-pos-binding-named-only-in-use-step` (0), `shared-read-run-map-selections` (0), `type9-pos-map-type-argument-behind-a-handle` (3).
+- Manifest reject EFF-2: `share-neg-map-key-read-outside-row`.
+- Manifest reject INV-1: `inv1-neg-key-set-scan-stale-length`.
+- Manifest reject OP-4: `share-neg-map-entries-past-the-set`, `share-neg-map-entries-place-not-borrowed`, `share-neg-map-key-set-holder-offset`, `share-neg-map-moved-key-set-offset`, `share-neg-map-reference-key-set-offset`, `share-neg-map-subscript-offset-not-a-key`.
+- Manifest reject REF-2: `share-neg-map-clear-invalidates-entries`, `share-neg-map-entry-after-swap`, `share-neg-map-key-set-written`, `share-neg-map-key-write-invalidates-payload`, `share-neg-map-row-write-invalidates-entry`, `share-neg-map-scan-invalidates-entries-over-its-set`, `share-neg-map-scan-within-invalidates-entries`, `share-neg-map-selected-key-set-write-invalidates`.
+- Manifest reject REF-4: `share-neg-map-entries-as-a-range`.
+- Manifest reject SHARE-2: `share-neg-guard-reads-clock-in-a-generic-instance`, `share-neg-guard-reads-clock-in-a-map-entry`, `share-neg-guard-reads-clock-in-key-set-entries`, `share-neg-map-clear-in-a-guard`, `share-neg-map-entry-target-unused`, `share-neg-map-key-moved`, `share-neg-map-key-not-bytes`, `share-neg-map-key-range-reads-a-target`, `share-neg-map-key-reads-a-target`, `share-neg-map-release-reserve-in-a-guard`, `share-neg-target-handle-twice`, `share-neg-target-reads-a-binding`, `shared-read-neg-map-helper-write`.
+- Manifest reject TYPE-5: `share-neg-map-key-computed-in-block`, `share-neg-map-release-reserve-of-a-state`.
+- Manifest reject TYPE-7: `type7-neg-atomic-entries-implicit-header-measure`, `type7-neg-atomic-entries-implicit-index`.
+- Manifest reject TYPE-9: `type9-neg-map-entry-value`, `type9-neg-map-type-argument-in-a-result`.
+
+#### A second target (64 cases)
+- Manifest accept: `eff5-pos-contract-atomic-disjoint-fields`, `hold-pos-joined-held-alias`, `share-pos-targets-repeated-type-parameter-disjoint`, `snapshot-pos-forwarded-capture`, `snapshot-pos-function-actual`, `snapshot-pos-generic-resource-free`, `snapshot-pos-held-capture`, `snapshot-pos-owned-closure`, `snapshot-pos-readonly-alias`, `type11-pos-range-atomic-alias-break-reset`, `type11-pos-range-atomic-alias-conditional-reset`, `type11-pos-range-atomic-alias-continue-reset`, `type11-pos-range-atomic-alias-give-reset`, `type11-pos-range-atomic-alias-helper-reset`, `type11-pos-range-atomic-alias-mixed-types`, `type11-pos-range-atomic-alias-propagate-reset`, `type11-pos-range-atomic-alias-readonly`, `type11-pos-range-atomic-alias-reset-reference-handles`, `type11-pos-range-atomic-alias-reset`, `type11-pos-range-atomic-alias-return-reset`.
+- Manifest run, with its exit status: `cancel-guard-run-never` (0), `cancel-guard-run-readiness` (0), `cancel-guard-run-views-agree` (0), `fn8-pos-guard-through-alias-of-rebound-atomic-binder` (0), `share-pos-indexed-handle-places-proved-apart` (47), `share-pos-indexed-handle-places-range-reference-proved-apart` (42), `share-pos-targets-different-types-disjoint` (7), `share-pos-targets-guard-over-two-objects` (9), `share-pos-targets-opposite-orders` (6), `share-pos-targets-same-object-two-handles` (6), `share-run-guard-deadline-through-a-cancel-watch` (7), `share1-pos-statement-naming-an-object-twice-counts-it-once` (9), `shared-read-run-alias-helper` (0).
+- Manifest reject EFF-5: `eff5-neg-contract-atomic-targets`, `share-neg-targets-const-expression-overlaps`, `share-neg-targets-const-parameter-overlaps`, `share-neg-targets-same-type-one-call`, `share-neg-targets-type-parameter-overlaps`.
+- Manifest reject FN-8: `cancel-guard-neg-disjunction-not-readiness`, `fn8-neg-guard-through-rebound-atomic-binder`.
+- Manifest reject HOLD-1: `hold-neg-joined-unheld-alias`, `hold-neg-write-after-call`, `snapshot-neg-local-cut`, `snapshot-neg-projected-write`, `snapshot-neg-shared-write`.
+- Manifest reject RANGE-3: `range3-neg-atomic-range-alias-conditional`, `range3-neg-atomic-range-alias-helper-write`, `range3-neg-atomic-range-alias-intermediate-reference-handles`, `range3-neg-atomic-range-alias-intermediate`, `range3-neg-atomic-range-alias-partial-partition`.
+- Manifest reject REF-2: `share-neg-targets-same-type-one-root`.
+- Manifest reject SNAP-1: `snapshot-neg-frozen`, `snapshot-neg-generic-resource`, `snapshot-neg-host-handle`, `snapshot-neg-inactive-payload`, `snapshot-neg-shared-read`, `snapshot-neg-shared`.
+- Manifest reject TYPE-11: `type11-neg-range-atomic-alias-break-distinct`, `type11-neg-range-atomic-alias-continue-distinct`, `type11-neg-range-atomic-alias-fallthrough-distinct`, `type11-neg-range-atomic-alias-give-distinct`, `type11-neg-range-atomic-alias-propagate-distinct`, `type11-neg-range-atomic-alias-rebound-target`, `type11-neg-range-atomic-alias-return-distinct`.
+
+### Run b: the branch's own cases
+
+The same scratch commit holds the 128 case sources the branch adds, modifies
+or renames to (22 added, 103 modified and the 3 renames' new names, from
+`git diff --name-status 94f1eb6f8 origin/one-object-core --
+tests/conformance/cases`), with their lines of the branch's manifest, and
+judges them the same way in run 47707433257. 20 differ:
+
+| Case | Branch's manifest | Under part 1's draft rules | Cause |
+| --- | --- | --- | --- |
+| `gram4-neg-atomic-two-targets` | reject GRAM-4 | SHARE-2 at the second target | the grammar (above) |
+| `cancel-guard-neg-disjunction-not-readiness` | reject FN-8 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-neg-flag-borrowed` | reject PRE-2 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-neg-flag-moved` | reject PRE-2 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-neg-flag-names-no-fact` | reject FN-8 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-neg-flag-read-outside-atomic` | reject PRE-2 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-neg-flag-row-misses-the-watch` | reject EFF-2 | EFF-1 at `cancel.fired` in the row | the flag, part 3 |
+| `cancel-guard-neg-flag-written` | reject TYPE-2 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-run-flag-rows-name-the-flag` | run, exit 0 | EFF-1 at `cancel.fired` in the row | the flag, part 3 |
+| `cancel-guard-run-flag-through-element` | run, exit 0 | TYPE-5 at `.fired` | the flag, part 3 |
+| `cancel-guard-run-readiness` | run, exit 0 | TYPE-5 at `.fired` | the flag, part 3 |
+| `share-run-guard-deadline-through-a-cancel-watch` | run, exit 7 | TYPE-5 at `.fired` | the flag, part 3 |
+| `share-neg-map-release-reserve-of-a-handle` | reject TYPE-5 | accept | `release_map_reserve`'s record, part 2 |
+| `share-neg-map-release-reserve-in-a-guard` | reject SHARE-2 | TYPE-5 at the map argument | `release_map_reserve`'s record, part 2 |
+| `share-neg-map-release-reserve-read-meter` | reject EFF-2 | TYPE-5 at the map argument | `release_map_reserve`'s record, part 2 |
+| `share-pos-map-release-reserve` | run, exit 42 | TYPE-5 at the map argument | `release_map_reserve`'s record, part 2 |
+| `share-pos-map-release-reserve-read-handle` | run, exit 42 | TYPE-5 at the map argument | `release_map_reserve`'s record, part 2 |
+| `own13-pos-map-entry-matched-through-reference` | run, exit 42 | OWN-1 at the match scrutinee `map^[key]` | the port lacked e8209da89 |
+| `share-pos-map-entry-swapped` | run, exit 3 | OWN-1 at the match scrutinee `t^[name]` | the port lacked e8209da89 |
+| `share-pos-map-handle-in-an-entry` | run, exit 18 | OWN-1 at the match scrutinee `o^[key]` | the port lacked e8209da89 |
+
+The last three had none of the causes the plan listed in advance: they were a
+fault of the port, which commit a0b2576bd fixes by bringing e8209da89's
+change. No difference came from a change main made to a case or a rule since
+94f1eb6f8, and no `run` case differed for being compared as acceptance.
+
+### Run c: the existing repair pairs under the draft's rules
+
+The same scratch commit runs the pinned repairs harness's check of each active
+pair under `RuleSet::Draft` (`check_pair` with the rule set), in eight parts
+of run 47707433257. 21 of the 439 pairs fail. Each is settled one of three
+ways: its repair is reworded for the draft, or pinned again in the draft's
+forms, by a pair of the draft table
+(`compiler/src/driver/pinned_repairs/draft_shared_state.rs`); it waits for
+part 3; or its rejection does not arise under the draft's rules at all, so
+there is nothing to pin, and the pair goes with the active forms in part 4.
+
+| Pair | Under the draft's rules | Settled |
+| --- | --- | --- |
+| `atomic-target-is-not-a-shared-handle.wf` | prints the draft's wording | reworded: `draft-atomic-target-is-not-a-shared-handle.wf` |
+| `atomic-statement-inside-another.wf` | prints the draft's wording | reworded: `draft-atomic-statement-inside-another.wf` |
+| `map-whole-target-unused.wf` | its two targets are refused SHARE-2 before the unused binding | reworded: `draft-atomic-binding-unused.wf` |
+| `concurrent-map-taken-apart.wf` | `shared_map_new` unresolved | reworded: `draft-concurrent-map-taken-apart.wf` |
+| `map-subscript-offset-not-a-key.wf` | `shared_map_new` unresolved | the same repair in the draft's forms: `draft-map-subscript-offset-not-a-key.wf` |
+| `map-entries-place-not-borrowed.wf` | `shared_map_new` unresolved | the same repair in the draft's forms: `draft-map-entries-place-not-borrowed.wf` |
+| `share-neg-map-entries-as-a-range.wf` | `shared_map_new` unresolved | the same repair in the draft's forms: `draft-map-entries-as-a-range.wf` |
+| `call-separation-entries-run-payload.wf` | `shared_map_new` unresolved | the same repair in the draft's forms: `draft-call-separation-entries-run-payload.wf` |
+| `call-separation-atomic-entries-binder.wf` | `shared_map_new` unresolved, and its key-set target is a form the draft refuses | the same repair with the entries borrowed in the block: `draft-call-separation-atomic-entries-borrow.wf` |
+| `snapshot-neg-shared.wf` | its two targets are refused SHARE-2 | the same repair with one state: `draft-snapshot-neg-shared.wf` |
+| `atomic-guard-reads-wall-clock.wf` | its second program holds a cancellation state as a second target, refused SHARE-2 | part 3, where the draft's repair reads the watch's `fired` in the guard |
+| `map-mixed-entry-and-whole.wf` | `shared_map_new` unresolved; entry and whole targets together | no rejection under the draft: part 4 |
+| `share-neg-map-key-reads-a-target.wf` | `shared_map_new` unresolved; an entry target's key | no rejection under the draft: part 4 |
+| `share-neg-map-key-not-bytes.wf` | `shared_map_new` unresolved; an entry target's key | no rejection under the draft: part 4 |
+| `map-key-set-moved.wf` | `shared_map_new` unresolved; a key-set target's set | no rejection under the draft: part 4 |
+| `call-separation-atomic-entry-binders.wf` | `shared_map_new` unresolved; two entry targets | no rejection under the draft: part 4 |
+| `indexed-handle-places-possibly-equal.wf` | its two targets are refused SHARE-2 | no rejection under the draft: part 4 |
+| `indexed-handle-places-range-reference-possibly-equal.wf` | its two targets are refused SHARE-2 | no rejection under the draft: part 4 |
+| `indexed-handle-places-same-index.wf` | its two targets are refused SHARE-2 | no rejection under the draft: part 4 |
+| `map-placement-type-argument.wf` | `shared_map_new` unresolved; the draft places a map in a type argument | no rejection under the draft: part 4 |
+| `map-placement-field.wf` | the front end accepts it; lowering stops as unsupported | no rejection under the draft: part 4 |
+
+The module pair tables (`module_pairs.rs`, `module_kind_pairs.rs`) name no
+shared object, map or atomic statement, so the run left them out. The draft
+table also pins the repairs the draft's rules add: a second target, an entry
+target, a key-set target, a map constructed with its type's name and a block
+that rebinds its binding.
+
+### Repairs left to parts 2 and 3
+
+- Part 3: the guard that reads a clock (`SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD`
+  in `compiler/src/semantic/check/control/atomic.rs`), whose draft wording on
+  the branch reads a watch's `fired` in the guard, with the pair
+  `atomic-guard-reads-wall-clock.wf`.
+- Part 2: none. Its shapes stop in lowering as an unsupported capability,
+  which carries no repair.
+
+### The rebinding rule switched off
+
+The scratch commit 04ed0ee29 (parent 4e89bb7ce, not merged) switches off the
+draft's rebinding rule, the line that records a statement's first rebinding.
+In the fast workflow's run 47707425616 the test
+`driver::draft_rules::tests::draft_rules_owe_the_state_its_invariant_after_a_rebinding`
+failed there: the affine witness was accepted under the draft's rules.
