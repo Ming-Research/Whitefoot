@@ -215,8 +215,9 @@ fn one_relation_forms_alike_at_every_site() {
 
 /// [REL-1] shapes the active checker refuses at one site form at every
 /// site whose environment binds their names: a three-term type invariant
-/// (refused by TYPE-11 today), two entry lengths on one side (FN-9), a
-/// domain atom in a postcondition (FN-9).
+/// (refused by TYPE-11 today), two entry lengths on one side (FN-9), and a
+/// domain atom under an invariant's environment (INV-1 admits only a
+/// comparison).
 #[test]
 fn shapes_one_site_refuses_form_where_their_names_bind() {
     let three = record_in(
@@ -242,15 +243,25 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
             (Root::Parameter(1), Version::Entry),
         ]
     );
+    // A domain query, which a requirement writes and no invariant does, forms
+    // one domain atom under every site's environment.
     let defined = record_in(
-        "fn sum(x: u64, y: u64) -> r: unit pure contract {\n  ensures x +defined y;\n} {\n  return unit;\n}\n",
+        "fn sum(x: u64, y: u64) -> r: unit pure contract {\n  requires x +defined y;\n} {\n  return unit;\n}\n",
         "x +defined y",
     );
     let Relation::Atom(Atom::Domain(domain)) = plain(&defined.new) else {
-        panic!("a domain query forms a domain atom in a postcondition: {:?}", defined.new);
+        panic!("a domain query forms a domain atom: {:?}", defined.new);
     };
     assert_eq!(domain.row.0, "+defined");
     assert_eq!(domain.operands.len(), 2);
+    for site in [Site::HeaderInvariant, Site::LocalInvariant, Site::Ensures] {
+        let formed = at_site(&defined, site).as_ref().expect("forms at every site");
+        assert_eq!(
+            at_one_version(formed),
+            at_one_version(defined.new.as_ref().expect("forms")),
+            "{site:?}"
+        );
+    }
 }
 
 /// [REL-1] a domain atom keeps its row, its type arguments and its operand
