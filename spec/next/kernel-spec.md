@@ -62,7 +62,7 @@ The store maps each place to the value it holds or to no value; a place exists w
 The value of a reference variable is a path [REF-1], and in one execution a reference selects one target.
 A handle is a value that names one object: a shared object, whose root is its state; a frozen object, whose root is its value; or a one-word cell.
 The creation of an object is a step of its own: it makes an object distinct from every object that exists, moves the value it receives into the object's root, and gives one handle to the object; a share gives a further handle to the object its argument names.
-A handle ends when it is consumed, by a close or by its release [EXEC-6]. An atomic statement on an object counts as one handle of it from the step that begins the statement until the step that completes it, once however many of its targets name the object, and its completion ends that handle. The handles of one object end in one total order, an input of the execution [EXEC-7].
+A handle ends when it is consumed, by a close or by its release [EXEC-6]. An atomic statement on an object counts as one handle of it from the step that begins the statement until the step that completes it, and its completion ends that handle. The handles of one object end in one total order, an input of the execution [EXEC-7].
 The end of the last handle of an object is followed by the object's end of life, a step of its own: when that last end is a close of a shared object, the close receives the state, which then belongs to its caller; otherwise the object's state or value is released once [EXEC-6].
 The admitted accesses govern the steps of construct table rows only; the creation and the end of life of an object are steps of this rule.
 Rejection: none.
@@ -80,8 +80,8 @@ Rejection: none.
 [WAIT-2] A strand is a sequence of steps that executes one step at a time, in the order its constructs define: each context is a strand, the entry [PROG-3] executing in the root context and each start [WAIT-3] beginning one further context, which executes the started call; and each member of a run of statements, or of the iterations of a counted loop, that an implementation overlaps under [PAR-1, PAR-2] is a strand, the members starting together after the step before the run and joined before the step after it.
 A call that does not start a context executes in its caller's strand, in order, and the steps of different strands interleave.
 A strand waits legally at a host call until the host has produced its outcome [HOST-2], at an atomic statement until the statement takes effect [SHARE-3], and at a join until the strand it joins has completed.
-A member of an overlapped reduction [PAR-2] accesses, for each cell of each family it may touch, a copy of its own, a binding new to that member: for a family with an operation the copy starts at the operation's identity and the join combines the members' copies into the cell in member order; for a family with a constant mark the copy records whether the member marked the cell, starting unmarked, and the join writes the constant to each cell some member marked and to no other.
-While every strand, from every point of its execution, reaches in finitely many steps its completion or a legal wait, each strand that does not wait, or waits for a host outcome that has been produced or for a strand that has completed, eventually takes its next step, and each atomic statement that has begun, and that has no guard or whose guard is true in its targets' states at every point from some point on, eventually takes effect. A cancellation-state update has the same progress guarantee as an atomic statement with no guard, and a firing that makes a guard true from some point on is covered by the guarantee for guarded statements.
+An overlapped member accesses, for each cell it accumulates [PAR-4], a copy of its own, a binding new to that member: for an operation accumulation the copy starts at the row's accumulation identity [OP-17] and the join combines the members' copies into the cell in member order; for a mark the copy records whether the member marked the cell, starting unmarked, and the join writes the mark to each cell some member marked and to no other.
+While every strand, from every point of its execution, reaches in finitely many steps its completion or a legal wait, each strand that does not wait, or waits for a host outcome that has been produced or for a strand that has completed, eventually takes its next step, and each atomic statement that has begun, and that has no guard or whose guard is true in its object's state and in the one-word cells it reads [SHARE-3] at every point from some point on, eventually takes effect.
 No overlapped strand contains a waiting call [PAR-1, PAR-2], so an overlapped strand never waits for the host.
 Rejection: none.
 
@@ -639,8 +639,8 @@ This chapter owns types, the type property table, name resolution, generics and 
 
 [TYPE-12] Every type form has one row of the type property table, and a rule names a type only through a property in that row.
 
-| Type form | Copy | Drop | `==` | Placement | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Layout ceiling | Reference origin |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Type form | Copy | Drop | `==` | Placement | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 Rejection: none.
 
@@ -835,85 +835,85 @@ This chapter owns the operation table, the interval of a value, the domain predi
 
 [OP-17] Every operation is one row of the operation table, a function of values: at operand values its Domain admits it gives its Result value, and once its domain is proved in the state before the step it publishes its Result facts about that value.
 
-| Operation | Operand types | Result type | Domain (proved in the state before the step) | Result value | Result facts (published once the domain is proved) | Domain predicate |
-| --- | --- | --- | --- | --- | --- | --- |
-| `+` | (T, T), T integer | T | m <= a + b <= M | a + b | r == a + b | `+defined` |
-| `-` | (T, T), T integer | T | m <= a - b <= M | a - b | r == a - b | `-defined` |
-| `*` | (T, T), T integer | T | m <= a * b <= M: a relation when an operand is constant, and otherwise derived when the four products of a's and b's interval endpoints [OP-18] lie in [m, M] | a * b | the corner hull of a * b; when an operand is the constant c and x is the other: r == c * x | `*defined` |
-| `/` | (T, T), T integer | T | b != 0, and when T is signed, a != m or b != -1 | the quotient of a by b, truncated toward zero | the corner hull of the truncating quotient, b split; when a >= 0 and b >= 0: r <= a. When T is unsigned: the values of `*` at (r, b) and at (b, r) are at most a; for each integer j >= 0, when a - (j + 1) * b <= -1: r <= j; and when b is the constant k: k * r <= a and a <= k * r + k - 1 | `/defined` |
-| `%` | (T, T), T integer | T | as `/` | a - b * q, q the value of `/` at (a, b): zero or of a's sign | [min(0, max(a0, 1 - D)), max(0, min(a1, D - 1))] with D = max(abs(b0), abs(b1)); when a >= 0 and b >= 0: 0 <= r, r <= a and r <= b - 1. When T is unsigned and b is the constant k: r == a - k * q, where q is the value of `/` at (a, b) and has that row's result facts | `%defined` |
-| `ineg` | (T), T signed integer | T | a != m | -a | r == -a | `ineg.defined` |
-| `iabs` | (T), T signed integer | T | a != m | abs(a) | the corner hull of abs(a), a split; a <= r | `iabs.defined` |
-| `ishl` | (T, u32), T integer | T | b <= K - 1 | wrap_T(a * 2^b), the fixed-width shift, which may discard high bits | when a0 >= 0 and the corner hull of a * 2^s lies in [m, M]: that hull | `ishl.defined` |
-| `ishr` | (T, u32), T integer | T | b <= K - 1 | floor(a / 2^b): an arithmetic shift for a signed T and a logical one for an unsigned T | the corner hull of floor(a / 2^s); when a >= 0: r <= a. When T is unsigned: r is the value of `/` at (a, P) and has that row's result facts, where P is the value of `ishl` at (1_T, b) and has that row's result facts, so that 1 <= P <= 2^(K - 1) | `ishr.defined` |
-| `+wrap` | (T, T), T integer | T | always | wrap_T(a + b) | when the corner hull of a + b lies in [m, M]: that hull, b0 <= r - a <= b1 and a0 <= r - b <= a1 | none |
-| `-wrap` | (T, T), T integer | T | always | wrap_T(a - b) | when the corner hull of a - b lies in [m, M]: that hull and -b1 <= r - a <= -b0 | none |
-| `*wrap` | (T, T), T integer | T | always | wrap_T(a * b) | when the corner hull of a * b lies in [m, M]: that hull | none |
-| `ineg.wrap` | (T), T signed integer | T | always | wrap_T(-a) | when a0 >= m + 1: the corner hull of -a | none |
-| `iabs.wrap` | (T), T signed integer | T | always | wrap_T(abs(a)), so m gives m | when a0 >= m + 1: the corner hull of abs(a), a split; a <= r | none |
-| `ishl.wrap` | (T, u32), T integer | T | always | wrap_T(a * 2^(b mod K)) | when a0 >= 0 and the corner hull of a * 2^s lies in [m, M]: that hull | none |
-| `ishr.wrap` | (T, u32), T integer | T | always | floor(a / 2^(b mod K)) | the corner hull of floor(a / 2^s); when a >= 0: r <= a | none |
-| `+defined` `-defined` `*defined` `/defined` `%defined` | (T, T), T integer | Bool | always | True() exactly when the Domain of the row it names, `+`, `-`, `*`, `/` or `%`, holds at (a, b) | none | none |
-| `ineg.defined` `iabs.defined` | (T), T signed integer | Bool | always | True() exactly when the Domain of `ineg` or `iabs` holds at a | none | none |
-| `ishl.defined` `ishr.defined` | (T, u32), T integer | Bool | always | True() exactly when b <= K - 1 | none | none |
-| `+checked` `-checked` `*checked` | (T, T), T integer | Result<T, Overflow> | always | Ok(value: z) when the Domain of the exact row, `+`, `-` or `*`, holds at (a, b), z being that row's value there; otherwise Err(error: Overflow()) | on the edge that selects Ok [STATE-2]: the exact row's positive domain atom at (a, b), and z, the exact row's value at (a, b), with that row's result facts | none |
-| `/checked` `%checked` | (T, T), T integer | Result<T, DivError> | always | Err(error: DivideByZero()) when b == 0; Err(error: DivOverflow()) when T is signed, a == m and b == -1; otherwise Ok(value: z), z being the value of `/` or `%` at (a, b) | as `+checked` | none |
-| `ineg.checked` `iabs.checked` | (T), T signed integer | Result<T, Overflow> | always | Ok(value: z) when a != m, z being the value of `ineg` or `iabs` at a; otherwise Err(error: Overflow()) | as `+checked`, at a | none |
-| `+sat` | (T, T), T integer | T | always | a + b clamped to [m, M] | the corner hull of a + b, each end clamped to [m, M]; when a >= 0 and b >= 0: a <= r and b <= r | none |
-| `-sat` | (T, T), T integer | T | always | a - b clamped to [m, M] | the corner hull of a - b, each end clamped to [m, M]; when a >= 0 and b >= 0: r <= a | none |
-| `*sat` | (T, T), T integer | T | always | a * b clamped to [m, M] | the corner hull of a * b, each end clamped to [m, M]; when a >= 0 and b >= 1: a <= r; when b >= 0 and a >= 1: b <= r | none |
-| `imin` | (T, T), T integer | T | always | the lesser of a and b | [min(a0, b0), min(a1, b1)]; r <= a and r <= b | none |
-| `imax` | (T, T), T integer | T | always | the greater of a and b | [max(a0, b0), max(a1, b1)]; a <= r and b <= r | none |
-| `imulhi` | (T, T), T integer | T | always | floor(a * b / 2^K), the high half of the double-width product | the corner hull of floor(a * b / 2^K); when a >= 0 and b >= 0: r <= a and r <= b | none |
-| `iand` | (T, T), T integer | T | always | the bitwise and of a's and b's K-bit two's complements | when a0 >= 0 or b0 >= 0: 0 <= r, and r <= x1 for each operand interval [x0, x1] with x0 >= 0; when a >= 0: 0 <= r and r <= a; when b >= 0: 0 <= r and r <= b | none |
-| `ior` | (T, T), T integer | T | always | the bitwise or of a's and b's K-bit two's complements | when a0 >= 0 and b0 >= 0: [max(a0, b0), min(a1 + b1, 2^bitlen(max(a1, b1)) - 1)]; when a >= 0 and b >= 0: a <= r and b <= r | none |
-| `ixor` | (T, T), T integer | T | always | the bitwise exclusive or of a's and b's K-bit two's complements | when a0 >= 0 and b0 >= 0: [0, min(a1 + b1, 2^bitlen(max(a1, b1)) - 1)] | none |
-| `inot` | (T), T integer | T | always | M + m - a, the bitwise complement of a's K bits | r == M + m - a | none |
-| `irotl` `irotr` | (T, u32), T integer | T | always | a's K bits rotated left or right by b mod K | none | none |
-| `ipopcount` | (T), T integer | u32 | always | the number of one bits among a's K bits | when a0 >= 0: [1 when a0 >= 1 and 0 otherwise, bitlen(a1)]; when a0 <= -1: [0, K] | none |
-| `iclz` | (T), T integer | u32 | always | the number of zero bits above the highest one bit among a's K bits, and K when a is zero | when a0 >= 0: [K - bitlen(a1), K - bitlen(a0)]; when a0 <= -1: [0, K] | none |
-| `ictz` | (T), T integer | u32 | always | the number of zero bits below the lowest one bit among a's K bits, and K when a is zero | when a0 >= 1: [0, bitlen(a1) - 1]; when a0 <= 0: [0, K] | none |
-| `ibswap` | (T), T integer of width 16 or more | T | always | a's K bits with their bytes in reverse order | none | none |
-| `==` `!=` | (T, T), T a type whose `==` cell is yes [TYPE-12] | Bool | always | True() exactly when a and b are the same value [OP-16], and for `!=` exactly when they are not | none | none |
-| `<` `<=` `>` `>=` | (T, T), T integer | Bool | always | True() exactly when a < b, a <= b, a > b or a >= b as mathematical integers | none | none |
-| `reinterpret` | (Src), written <Src, Dst>: `i8` and `u8`, `i16` and `u16`, `i32` and `u32`, or `i64` and `u64`, either way | Dst | always | the value of Dst with a's K bits, wrap_Dst(a) | when [a0, a1] lies in Dst's range: [a0, a1]; when a1 <= -1 and Dst is unsigned: [a0 + 2^K, a1 + 2^K]; when Dst is signed and a0 >= 2^(K - 1): [a0 - 2^K, a1 - 2^K]; when min(Dst) <= a <= max(Dst): r == a; when a <= -1 and Dst is unsigned: r == a + 2^K; when Dst is signed and a >= 2^(K - 1): r == a - 2^K | none |
-| `reinterpret` | (Src), written <Src, Dst>: `i32` or `u32` and `f32`, or `i64` or `u64` and `f64`, either way | Dst | always | the value of Dst with a's bits, every NaN payload and sign bit kept | none | none |
-| `fadd.strict` `fsub.strict` `fmul.strict` `fdiv.strict` | (F, F), F float | F | always | the IEEE 754 sum, difference, product or quotient, rounded once | none | none |
-| `fsqrt.strict` | (F), F float | F | always | the IEEE 754 square root, rounded once | none | none |
-| `ffma.strict` | (F, F, F), F float | F | always | a * b + c, rounded once | none | none |
-| `fneg` | (F), F float | F | always | a with its sign bit flipped | none | none |
-| `fabs` | (F), F float | F | always | a with its sign bit cleared | none | none |
-| `fcopysign` | (F, F), F float | F | always | a's magnitude with b's sign bit | none | none |
-| `fmin` `fmax` | (F, F), F float | F | always | the IEEE 754-2019 minimum or maximum: NaN when either operand is NaN, and -0 below +0 | none | none |
-| `ffloor` `fceil` `ftrunc` `froundeven` | (F), F float | F | always | a rounded to an integral value of F toward -infinity, toward +infinity, toward zero, or to nearest with ties to even | none | none |
-| `frem` | (F, F), F float | F | always | a - b * t, exactly, t being a / b truncated toward zero: the remainder with a's sign, not the IEEE 754 remainder | none | none |
-| `feq` `flt` `fle` `fgt` `fge` | (F, F), F float | Bool | always | ordered: False() when either operand is NaN, and otherwise True() exactly when a = b, a < b, a <= b, a > b or a >= b | none | none |
-| `fne` | (F, F), F float | Bool | always | unordered: the negation of `feq` at (a, b), so True() when either operand is NaN | none | none |
-| `finf` `fnan` | (), written <F>, F float | F | always | positive infinity; the canonical quiet NaN, other NaN payloads being reached through `reinterpret` | none | none |
-| `band` `bor` `bxor` | (Bool, Bool) | Bool | always | the conjunction, disjunction or exclusive disjunction of a and b | none | none |
-| `bnot` | (Bool) | Bool | always | the negation of a | none | none |
-| `cvt` | (Src), written <Src, Dst>: one numeric type twice | Dst | always | a's complete representation, a float's NaN payload, sign and zero sign included | when Dst is an integer type: r == a | `cvt.defined` |
-| `cvt` | (Src), written <Src, Dst>: two distinct integer types | Dst | min(Dst) <= a <= max(Dst) | a's integer in Dst | r == a | `cvt.defined` |
-| `cvt` | (Src), written <Src, Dst>: an integer type and a float type | Dst | a is exactly representable in Dst; derived when -2^p <= a <= 2^p, p being 24 for `f32` and 53 for `f64` | a's value, integer zero giving positive zero | none | `cvt.defined` |
-| `cvt` | (Src), written <Src, Dst>: a float type and an integer type | Dst | a is finite and integral, and min(Dst) <= a <= max(Dst) | a's integer, either zero giving zero | none | `cvt.defined` |
-| `cvt` | (Src), written <Src, Dst>: `f32` and `f64` | `f64` | always | a's value with its zero sign; an infinity with its sign; the canonical quiet NaN for a NaN | none | `cvt.defined` |
-| `cvt` | (Src), written <Src, Dst>: `f64` and `f32` | `f32` | a is an infinity or a NaN, or its value is exactly representable in `f32` | a's value with its zero sign; an infinity with its sign; the canonical quiet NaN for a NaN | none | `cvt.defined` |
-| `cvt.checked` | (Src), written <Src, Dst>: every pair of numeric types | Result<Dst, NarrowError> | always | Ok(value: z) when `cvt`'s Domain holds at a, z being `cvt`'s value there; otherwise Err(error: NarrowError()) | when Src and Dst are integer types, on the edge that selects Ok [STATE-2]: z == a | none |
-| `cvt.defined` | (Src), written <Src, Dst>: every pair of numeric types | Bool | always | True() exactly when `cvt`'s Domain holds at a | none | none |
-| `cvt.wrap` | (Src), written <Src, Dst>: every pair of integer types, the identities included | Dst | always | wrap_Dst(a) | none | none |
-| `cvt.nearest` | (Src), written <Src, Dst>: a numeric type and a float type, the float identities included | Dst | always | `cvt`'s value at a where `cvt`'s Domain holds, and otherwise the rounding of a to Dst | none | none |
-| `place_back`, called through its record [PRE-1] | (W, T), W left: the window w and the value v; W is `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`, `Ring<T>` or `Paged<T>` | unit | len(w) < cap(w) | w' holds w's elements and then v, which fills the append slot | len(w') == len(w) + 1; cap(w') == cap(w); a ring's head(w') == head(w) | none |
-| `take_back`, called through its record | (W), W left: the window w; W as for `place_back` | T | len(w) >= 1 | w[len(w) - 1], the element of the last filled slot, handed over; w' holds w[0..len(w) - 1) | len(w') + 1 == len(w); cap(w') == cap(w); a ring's head(w') == head(w) | none |
-| `insert_at`, called through its record | (W, u64, T), W left: the window w, the index i and the value v; W is `Slots<T, n>`, `Slots<T>`, `Ring<T, n>` or `Ring<T>` | unit | i <= len(w) and len(w) < cap(w) | w' holds w[0..i), then v, then w[i..len(w)), the elements from index i on moving up one slot by one copy | len(w') == len(w) + 1; cap(w') == cap(w); a ring's head(w') == head(w) | none |
-| `remove_at`, called through its record | (W, u64), W left: the window w and the index i; W as for `insert_at` | T | i < len(w) | w[i] handed over; w' holds w[0..i) and then w[i + 1..len(w)), the elements above index i moving down one slot by one copy | len(w') + 1 == len(w); cap(w') == cap(w); a ring's head(w') == head(w) | none |
-| `append`, called through its record | (W, X), W and X left: the destination dst and the source src, of one element type; W and X each as for `insert_at` | unit | len(src) <= cap(dst) - len(dst) | dst' holds dst's elements and then src's, moved by one copy; src' holds none | len(dst') == len(dst) + len(src); len(src') == 0; each cap and each ring head unchanged | none |
-| `split_off`, called through its record | (W, u64, X), W and X left: the source src, the index i and the destination dst; as for `append` | unit | i <= len(src) and len(src) - i <= cap(dst) - len(dst) | src' holds src[0..i); dst' holds dst's elements and then src[i..len(src)), moved by one copy | len(src') == i; len(dst') == len(dst) + len(src) - i; each cap and each ring head unchanged | none |
-| `grow`, called through its record | (`Box<Slots<T>>`, u64), the box left: the cell's content w and the capacity c | unit | c >= cap(w) | w' holds w's elements in storage of capacity c, to which the cell's element storage is relocated once, possibly in place | cap(w') == c; len(w') == len(w) | none |
-| `grow_paged`, called through its record | (`Box<Paged<T>>`, u64), the box left: the cell's content w and the capacity c | unit | c >= cap(w) | w' holds w's elements in the pages of capacity c [OP-13], placed as [OP-10] states | cap(w') == c; len(w') == len(w) | none |
-| `place_front`, called through its record | (W, T), W left: the window w and the value v; W is `Ring<T, n>` or `Ring<T>` | unit | len(w) < cap(w) | w' holds v and then w's elements, head(w') being (head(w) + cap(w) - 1) mod cap(w), so that no element moves | len(w') == len(w) + 1; cap(w') == cap(w); 0 <= head(w') <= cap(w') | none |
-| `take_front`, called through its record | (W), W left: the window w; W as for `place_front` | T | len(w) >= 1 | w[0] handed over; w' holds w[1..len(w)), head(w') being (head(w) + 1) mod cap(w), so that no element moves | len(w') + 1 == len(w); cap(w') == cap(w); 0 <= head(w') <= cap(w') | none |
-| `clear`, called through its record | (W), W left: the window w; W as for `place_back`, the record's drop bound on its element type being judged by [PROV-6] | unit | always | each element of w consumed in ascending index order, each taking its release [PROV-6]; w' holds none and keeps w's storage, capacity, ring head and pages, allocating nothing [STOR-8] | len(w') == 0; cap(w') == cap(w); a ring's head(w') == head(w) | none |
-| `free_empty`, called through its record | (W), W consumed: the window w; W is `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`, `Ring<T>`, `Box<Slots<T>>`, `Box<Ring<T>>` or `Box<Paged<T>>`, w being a box's content | unit | len(w) == 0 | the window consumed and its storage released [STOR-3], a box's cell with it | none | none |
+| Operation | Operand types | Result type | Domain (proved in the state before the step) | Result value | Result facts (published once the domain is proved) | Domain predicate | Accumulation identity |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `+` | (T, T), T integer | T | m <= a + b <= M | a + b | r == a + b | `+defined` | |
+| `-` | (T, T), T integer | T | m <= a - b <= M | a - b | r == a - b | `-defined` | |
+| `*` | (T, T), T integer | T | m <= a * b <= M: a relation when an operand is constant, and otherwise derived when the four products of a's and b's interval endpoints [OP-18] lie in [m, M] | a * b | the corner hull of a * b; when an operand is the constant c and x is the other: r == c * x | `*defined` | |
+| `/` | (T, T), T integer | T | b != 0, and when T is signed, a != m or b != -1 | the quotient of a by b, truncated toward zero | the corner hull of the truncating quotient, b split; when a >= 0 and b >= 0: r <= a. When T is unsigned: the values of `*` at (r, b) and at (b, r) are at most a; for each integer j >= 0, when a - (j + 1) * b <= -1: r <= j; and when b is the constant k: k * r <= a and a <= k * r + k - 1 | `/defined` | |
+| `%` | (T, T), T integer | T | as `/` | a - b * q, q the value of `/` at (a, b): zero or of a's sign | [min(0, max(a0, 1 - D)), max(0, min(a1, D - 1))] with D = max(abs(b0), abs(b1)); when a >= 0 and b >= 0: 0 <= r, r <= a and r <= b - 1. When T is unsigned and b is the constant k: r == a - k * q, where q is the value of `/` at (a, b) and has that row's result facts | `%defined` | |
+| `ineg` | (T), T signed integer | T | a != m | -a | r == -a | `ineg.defined` | |
+| `iabs` | (T), T signed integer | T | a != m | abs(a) | the corner hull of abs(a), a split; a <= r | `iabs.defined` | |
+| `ishl` | (T, u32), T integer | T | b <= K - 1 | wrap_T(a * 2^b), the fixed-width shift, which may discard high bits | when a0 >= 0 and the corner hull of a * 2^s lies in [m, M]: that hull | `ishl.defined` | |
+| `ishr` | (T, u32), T integer | T | b <= K - 1 | floor(a / 2^b): an arithmetic shift for a signed T and a logical one for an unsigned T | the corner hull of floor(a / 2^s); when a >= 0: r <= a. When T is unsigned: r is the value of `/` at (a, P) and has that row's result facts, where P is the value of `ishl` at (1_T, b) and has that row's result facts, so that 1 <= P <= 2^(K - 1) | `ishr.defined` | |
+| `+wrap` | (T, T), T integer | T | always | wrap_T(a + b) | when the corner hull of a + b lies in [m, M]: that hull, b0 <= r - a <= b1 and a0 <= r - b <= a1 | none | 0 |
+| `-wrap` | (T, T), T integer | T | always | wrap_T(a - b) | when the corner hull of a - b lies in [m, M]: that hull and -b1 <= r - a <= -b0 | none | |
+| `*wrap` | (T, T), T integer | T | always | wrap_T(a * b) | when the corner hull of a * b lies in [m, M]: that hull | none | 1 |
+| `ineg.wrap` | (T), T signed integer | T | always | wrap_T(-a) | when a0 >= m + 1: the corner hull of -a | none | |
+| `iabs.wrap` | (T), T signed integer | T | always | wrap_T(abs(a)), so m gives m | when a0 >= m + 1: the corner hull of abs(a), a split; a <= r | none | |
+| `ishl.wrap` | (T, u32), T integer | T | always | wrap_T(a * 2^(b mod K)) | when a0 >= 0 and the corner hull of a * 2^s lies in [m, M]: that hull | none | |
+| `ishr.wrap` | (T, u32), T integer | T | always | floor(a / 2^(b mod K)) | the corner hull of floor(a / 2^s); when a >= 0: r <= a | none | |
+| `+defined` `-defined` `*defined` `/defined` `%defined` | (T, T), T integer | Bool | always | True() exactly when the Domain of the row it names, `+`, `-`, `*`, `/` or `%`, holds at (a, b) | none | none | |
+| `ineg.defined` `iabs.defined` | (T), T signed integer | Bool | always | True() exactly when the Domain of `ineg` or `iabs` holds at a | none | none | |
+| `ishl.defined` `ishr.defined` | (T, u32), T integer | Bool | always | True() exactly when b <= K - 1 | none | none | |
+| `+checked` `-checked` `*checked` | (T, T), T integer | Result<T, Overflow> | always | Ok(value: z) when the Domain of the exact row, `+`, `-` or `*`, holds at (a, b), z being that row's value there; otherwise Err(error: Overflow()) | on the edge that selects Ok [STATE-2]: the exact row's positive domain atom at (a, b), and z, the exact row's value at (a, b), with that row's result facts | none | |
+| `/checked` `%checked` | (T, T), T integer | Result<T, DivError> | always | Err(error: DivideByZero()) when b == 0; Err(error: DivOverflow()) when T is signed, a == m and b == -1; otherwise Ok(value: z), z being the value of `/` or `%` at (a, b) | as `+checked` | none | |
+| `ineg.checked` `iabs.checked` | (T), T signed integer | Result<T, Overflow> | always | Ok(value: z) when a != m, z being the value of `ineg` or `iabs` at a; otherwise Err(error: Overflow()) | as `+checked`, at a | none | |
+| `+sat` | (T, T), T integer | T | always | a + b clamped to [m, M] | the corner hull of a + b, each end clamped to [m, M]; when a >= 0 and b >= 0: a <= r and b <= r | none | 0 when T is unsigned; none when T is signed |
+| `-sat` | (T, T), T integer | T | always | a - b clamped to [m, M] | the corner hull of a - b, each end clamped to [m, M]; when a >= 0 and b >= 0: r <= a | none | |
+| `*sat` | (T, T), T integer | T | always | a * b clamped to [m, M] | the corner hull of a * b, each end clamped to [m, M]; when a >= 0 and b >= 1: a <= r; when b >= 0 and a >= 1: b <= r | none | |
+| `imin` | (T, T), T integer | T | always | the lesser of a and b | [min(a0, b0), min(a1, b1)]; r <= a and r <= b | none | T's greatest value |
+| `imax` | (T, T), T integer | T | always | the greater of a and b | [max(a0, b0), max(a1, b1)]; a <= r and b <= r | none | T's least value |
+| `imulhi` | (T, T), T integer | T | always | floor(a * b / 2^K), the high half of the double-width product | the corner hull of floor(a * b / 2^K); when a >= 0 and b >= 0: r <= a and r <= b | none | |
+| `iand` | (T, T), T integer | T | always | the bitwise and of a's and b's K-bit two's complements | when a0 >= 0 or b0 >= 0: 0 <= r, and r <= x1 for each operand interval [x0, x1] with x0 >= 0; when a >= 0: 0 <= r and r <= a; when b >= 0: 0 <= r and r <= b | none | the value whose K bits are all one |
+| `ior` | (T, T), T integer | T | always | the bitwise or of a's and b's K-bit two's complements | when a0 >= 0 and b0 >= 0: [max(a0, b0), min(a1 + b1, 2^bitlen(max(a1, b1)) - 1)]; when a >= 0 and b >= 0: a <= r and b <= r | none | 0 |
+| `ixor` | (T, T), T integer | T | always | the bitwise exclusive or of a's and b's K-bit two's complements | when a0 >= 0 and b0 >= 0: [0, min(a1 + b1, 2^bitlen(max(a1, b1)) - 1)] | none | 0 |
+| `inot` | (T), T integer | T | always | M + m - a, the bitwise complement of a's K bits | r == M + m - a | none | |
+| `irotl` `irotr` | (T, u32), T integer | T | always | a's K bits rotated left or right by b mod K | none | none | |
+| `ipopcount` | (T), T integer | u32 | always | the number of one bits among a's K bits | when a0 >= 0: [1 when a0 >= 1 and 0 otherwise, bitlen(a1)]; when a0 <= -1: [0, K] | none | |
+| `iclz` | (T), T integer | u32 | always | the number of zero bits above the highest one bit among a's K bits, and K when a is zero | when a0 >= 0: [K - bitlen(a1), K - bitlen(a0)]; when a0 <= -1: [0, K] | none | |
+| `ictz` | (T), T integer | u32 | always | the number of zero bits below the lowest one bit among a's K bits, and K when a is zero | when a0 >= 1: [0, bitlen(a1) - 1]; when a0 <= 0: [0, K] | none | |
+| `ibswap` | (T), T integer of width 16 or more | T | always | a's K bits with their bytes in reverse order | none | none | |
+| `==` `!=` | (T, T), T a type whose `==` cell is yes [TYPE-12] | Bool | always | True() exactly when a and b are the same value [OP-16], and for `!=` exactly when they are not | none | none | |
+| `<` `<=` `>` `>=` | (T, T), T integer | Bool | always | True() exactly when a < b, a <= b, a > b or a >= b as mathematical integers | none | none | |
+| `reinterpret` | (Src), written <Src, Dst>: `i8` and `u8`, `i16` and `u16`, `i32` and `u32`, or `i64` and `u64`, either way | Dst | always | the value of Dst with a's K bits, wrap_Dst(a) | when [a0, a1] lies in Dst's range: [a0, a1]; when a1 <= -1 and Dst is unsigned: [a0 + 2^K, a1 + 2^K]; when Dst is signed and a0 >= 2^(K - 1): [a0 - 2^K, a1 - 2^K]; when min(Dst) <= a <= max(Dst): r == a; when a <= -1 and Dst is unsigned: r == a + 2^K; when Dst is signed and a >= 2^(K - 1): r == a - 2^K | none | |
+| `reinterpret` | (Src), written <Src, Dst>: `i32` or `u32` and `f32`, or `i64` or `u64` and `f64`, either way | Dst | always | the value of Dst with a's bits, every NaN payload and sign bit kept | none | none | |
+| `fadd.strict` `fsub.strict` `fmul.strict` `fdiv.strict` | (F, F), F float | F | always | the IEEE 754 sum, difference, product or quotient, rounded once | none | none | |
+| `fsqrt.strict` | (F), F float | F | always | the IEEE 754 square root, rounded once | none | none | |
+| `ffma.strict` | (F, F, F), F float | F | always | a * b + c, rounded once | none | none | |
+| `fneg` | (F), F float | F | always | a with its sign bit flipped | none | none | |
+| `fabs` | (F), F float | F | always | a with its sign bit cleared | none | none | |
+| `fcopysign` | (F, F), F float | F | always | a's magnitude with b's sign bit | none | none | |
+| `fmin` `fmax` | (F, F), F float | F | always | the IEEE 754-2019 minimum or maximum: NaN when either operand is NaN, and -0 below +0 | none | none | |
+| `ffloor` `fceil` `ftrunc` `froundeven` | (F), F float | F | always | a rounded to an integral value of F toward -infinity, toward +infinity, toward zero, or to nearest with ties to even | none | none | |
+| `frem` | (F, F), F float | F | always | a - b * t, exactly, t being a / b truncated toward zero: the remainder with a's sign, not the IEEE 754 remainder | none | none | |
+| `feq` `flt` `fle` `fgt` `fge` | (F, F), F float | Bool | always | ordered: False() when either operand is NaN, and otherwise True() exactly when a = b, a < b, a <= b, a > b or a >= b | none | none | |
+| `fne` | (F, F), F float | Bool | always | unordered: the negation of `feq` at (a, b), so True() when either operand is NaN | none | none | |
+| `finf` `fnan` | (), written <F>, F float | F | always | positive infinity; the canonical quiet NaN, other NaN payloads being reached through `reinterpret` | none | none | |
+| `band` `bor` `bxor` | (Bool, Bool) | Bool | always | the conjunction, disjunction or exclusive disjunction of a and b | none | none | `true` for `band`; `false` for `bor` and `bxor` |
+| `bnot` | (Bool) | Bool | always | the negation of a | none | none | |
+| `cvt` | (Src), written <Src, Dst>: one numeric type twice | Dst | always | a's complete representation, a float's NaN payload, sign and zero sign included | when Dst is an integer type: r == a | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: two distinct integer types | Dst | min(Dst) <= a <= max(Dst) | a's integer in Dst | r == a | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: an integer type and a float type | Dst | a is exactly representable in Dst; derived when -2^p <= a <= 2^p, p being 24 for `f32` and 53 for `f64` | a's value, integer zero giving positive zero | none | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: a float type and an integer type | Dst | a is finite and integral, and min(Dst) <= a <= max(Dst) | a's integer, either zero giving zero | none | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: `f32` and `f64` | `f64` | always | a's value with its zero sign; an infinity with its sign; the canonical quiet NaN for a NaN | none | `cvt.defined` | |
+| `cvt` | (Src), written <Src, Dst>: `f64` and `f32` | `f32` | a is an infinity or a NaN, or its value is exactly representable in `f32` | a's value with its zero sign; an infinity with its sign; the canonical quiet NaN for a NaN | none | `cvt.defined` | |
+| `cvt.checked` | (Src), written <Src, Dst>: every pair of numeric types | Result<Dst, NarrowError> | always | Ok(value: z) when `cvt`'s Domain holds at a, z being `cvt`'s value there; otherwise Err(error: NarrowError()) | when Src and Dst are integer types, on the edge that selects Ok [STATE-2]: z == a | none | |
+| `cvt.defined` | (Src), written <Src, Dst>: every pair of numeric types | Bool | always | True() exactly when `cvt`'s Domain holds at a | none | none | |
+| `cvt.wrap` | (Src), written <Src, Dst>: every pair of integer types, the identities included | Dst | always | wrap_Dst(a) | none | none | |
+| `cvt.nearest` | (Src), written <Src, Dst>: a numeric type and a float type, the float identities included | Dst | always | `cvt`'s value at a where `cvt`'s Domain holds, and otherwise the rounding of a to Dst | none | none | |
+| `place_back`, called through its record [PRE-1] | (W, T), W left: the window w and the value v; W is `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`, `Ring<T>` or `Paged<T>` | unit | len(w) < cap(w) | w' holds w's elements and then v, which fills the append slot | len(w') == len(w) + 1; cap(w') == cap(w); a ring's head(w') == head(w) | none | |
+| `take_back`, called through its record | (W), W left: the window w; W as for `place_back` | T | len(w) >= 1 | w[len(w) - 1], the element of the last filled slot, handed over; w' holds w[0..len(w) - 1) | len(w') + 1 == len(w); cap(w') == cap(w); a ring's head(w') == head(w) | none | |
+| `insert_at`, called through its record | (W, u64, T), W left: the window w, the index i and the value v; W is `Slots<T, n>`, `Slots<T>`, `Ring<T, n>` or `Ring<T>` | unit | i <= len(w) and len(w) < cap(w) | w' holds w[0..i), then v, then w[i..len(w)), the elements from index i on moving up one slot by one copy | len(w') == len(w) + 1; cap(w') == cap(w); a ring's head(w') == head(w) | none | |
+| `remove_at`, called through its record | (W, u64), W left: the window w and the index i; W as for `insert_at` | T | i < len(w) | w[i] handed over; w' holds w[0..i) and then w[i + 1..len(w)), the elements above index i moving down one slot by one copy | len(w') + 1 == len(w); cap(w') == cap(w); a ring's head(w') == head(w) | none | |
+| `append`, called through its record | (W, X), W and X left: the destination dst and the source src, of one element type; W and X each as for `insert_at` | unit | len(src) <= cap(dst) - len(dst) | dst' holds dst's elements and then src's, moved by one copy; src' holds none | len(dst') == len(dst) + len(src); len(src') == 0; each cap and each ring head unchanged | none | |
+| `split_off`, called through its record | (W, u64, X), W and X left: the source src, the index i and the destination dst; as for `append` | unit | i <= len(src) and len(src) - i <= cap(dst) - len(dst) | src' holds src[0..i); dst' holds dst's elements and then src[i..len(src)), moved by one copy | len(src') == i; len(dst') == len(dst) + len(src) - i; each cap and each ring head unchanged | none | |
+| `grow`, called through its record | (`Box<Slots<T>>`, u64), the box left: the cell's content w and the capacity c | unit | c >= cap(w) | w' holds w's elements in storage of capacity c, to which the cell's element storage is relocated once, possibly in place | cap(w') == c; len(w') == len(w) | none | |
+| `grow_paged`, called through its record | (`Box<Paged<T>>`, u64), the box left: the cell's content w and the capacity c | unit | c >= cap(w) | w' holds w's elements in the pages of capacity c [OP-13], placed as [OP-10] states | cap(w') == c; len(w') == len(w) | none | |
+| `place_front`, called through its record | (W, T), W left: the window w and the value v; W is `Ring<T, n>` or `Ring<T>` | unit | len(w) < cap(w) | w' holds v and then w's elements, head(w') being (head(w) + cap(w) - 1) mod cap(w), so that no element moves | len(w') == len(w) + 1; cap(w') == cap(w); 0 <= head(w') <= cap(w') | none | |
+| `take_front`, called through its record | (W), W left: the window w; W as for `place_front` | T | len(w) >= 1 | w[0] handed over; w' holds w[1..len(w)), head(w') being (head(w) + 1) mod cap(w), so that no element moves | len(w') + 1 == len(w); cap(w') == cap(w); 0 <= head(w') <= cap(w') | none | |
+| `clear`, called through its record | (W), W left: the window w; W as for `place_back`, the record's drop bound on its element type being judged by [PROV-6] | unit | always | each element of w consumed in ascending index order, each taking its release [PROV-6]; w' holds none and keeps w's storage, capacity, ring head and pages, allocating nothing [STOR-8] | len(w') == 0; cap(w') == cap(w); a ring's head(w') == head(w) | none | |
+| `free_empty`, called through its record | (W), W consumed: the window w; W is `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`, `Ring<T>`, `Box<Slots<T>>`, `Box<Ring<T>>` or `Box<Paged<T>>`, w being a box's content | unit | len(w) == 0 | the window consumed and its storage released [STOR-3], a box's cell with it | none | none | |
 
 In the table, a, b and c are the operand values in order and r is the result.
 An integer T is an integer type [TYPE-1], or a type parameter whose bound admits only integer types [FN-2], of width K and range [m, M]: [-2^(K - 1), 2^(K - 1) - 1] when signed and [0, 2^K - 1] when unsigned.
@@ -1054,7 +1054,7 @@ The function f has no failure exit when every declared result ordinal has p's ty
 The row of f may read anything and write disjoint storage [EFF-5]; the first argument reads every place an offset of p reads, and EFF-5 refuses a row that writes one of them, so p is located once, at the call's first argument, and the place SET-1's target evaluation names after the call is that same place.
 Nothing is said about termination, and a failure is a variant held in the place, not a second result.
 A call whose function fails the result condition is no in-place update and is judged as an ordinary assignment [SET-1], in which the consumed argument would end the target root, a rejection of OWN-1 at the argument.
-The overlap permission of an in-place update is judged by [PAR-2].
+The overlap permission of an in-place update is judged, as every member's, by [PAR-1, PAR-2].
 Rejection: [OP-12] at the call, payload the substituted path of p that the row of f writes, moves out of or frees.
 
 [OP-13] A construction record [PRE-1] gives a new value with new storage, whose size it computes at run time from its own count as [OP-9] states, and allocation is total [STOR-8], so no construction has a failure for exhausted storage.
@@ -1245,7 +1245,89 @@ Rejection: none.
 
 ## 12. Concurrency and overlap permission
 
-This chapter owns strands; shared objects, of which a map may be a field; atomic statements, each of which touches one shared object; the order of host effects; and the permission to overlap, judged by accesses and by values, where an author's `apart` over a ceiling is a certificate that fails and rejects, and a permission the implementation tries over a ceiling is only not granted.
+This chapter owns where a started strand begins and is joined; the types a shared object's state and a frozen object's value may have, and the read-only share; atomic statements, each of which touches one shared object; the order of host effects; and which members of a strand may be executed overlapped, judged by accesses and by values, where an author's `apart` over a ceiling is a certificate that fails and rejects, and a permission the implementation tries over a ceiling is only not granted.
+
+### Overlap permission
+
+The machine executes each strand's steps one at a time in the order they define [WAIT-2]. An overlap permission is a licence an implementation may take within one strand, never an obligation: it may execute two members of that strand overlapped, each then a strand of its own [WAIT-2], a member being one statement of a block or one iteration of a counted loop. Taking a permission changes no observable of the execution.
+
+[PAR-1] Two members of one strand may be executed overlapped when each pair of their accesses of which at least one writes is either disjoint or a pair of accumulating accesses of one cell.
+A member's accesses are the accesses its construct-table rows give in their parallel-footprint column [GRAM-13], its own operand evaluations included, and the accesses each of its calls makes through the callee's declared effect row with the actual paths substituted [EFF-5]; a consumption is a write [EXEC-3]. An access whose place is not resolved overlaps every place.
+Two accesses are disjoint when the one derivation [DER-1] proves, in the state before the first member, that their places do not overlap [OWN-7]. Read and read never conflict.
+Two accesses are a pair of accumulating accesses of one cell when each is a write that accumulates that cell by values or a read whose value reaches only such writes as their old value [PAR-4].
+A member has no permission when it may wait [WAIT-1]; when the declared boundary of a call in it reaches a type whose shared-access cell is one-word cell [TYPE-12], through its parameter and result types, its function-kind parameters and their boundaries, and the boundaries of interface members, judged at the call's concrete substitution, each type and boundary visited once and no implementation body read; or when a construct-table row in it has, in its control column, an edge that leaves the member other than by its normal continuation [GRAM-13].
+Two adjacent statements of one block are members this rule judges; a run of adjacent statements may be executed overlapped when every ordered pair of its members may.
+An obligation of this rule over a ceiling of the one derivation [DER-2] is not proved, so its permission is not granted and no verdict changes.
+Under a permission every place holds, at the end of the overlapped members, the value it holds when they execute in order, and their host effects follow [HOST-1].
+Whether, where and how far an implementation overlaps members is not observable, and an implementation that overlaps nothing conforms. The resources an implementation spends on overlapping are outside the source execution [SCOPE-3].
+Rejection: none.
+
+[PAR-2] The iterations of a counted loop may be executed overlapped when, for any two distinct values i and j of its binder within its range, the iteration at i and the iteration at j are members that [PAR-1] permits to overlap.
+Both iterations are judged in the loop's state after its endpoints are evaluated, the binder holding i in the one and j in the other; storage that an iteration creates is its own.
+Every endpoint is still evaluated once, before any iteration, and the binder still takes each value of the range once; a permission changes only the order in which iterations execute and how each accumulated cell's contributions are combined [PAR-4].
+A counted loop inside an iteration is judged by this rule on its own; no rule joins two ranges into one iteration space.
+When one iteration does not reach its continuation, the overlapped execution has the observables the in-order execution has before that point and none after it.
+Rejection: none.
+
+[PAR-3] A counted loop that carries a separation certificate owes, as a required obligation that holds or rejects, that for any two distinct values of its binder within its range each pair of accesses of the two iterations of which at least one writes is disjoint or a pair of accumulating accesses of one cell [PAR-1].
+In that obligation, every access of a call is the callee's declared effect row with the actual paths substituted [EFF-5], and a pair of accesses counts as accumulating under [PAR-1] only when the reads and writes of its accumulation lie in the loop body itself, so no other function's body bears on the verdict.
+The certificate's proof steps are written steps of that obligation, checked by the one derivation [DER-1] as every certificate's steps are [PRF-2].
+The certificate holds when the obligation is proved with its steps; one that does not hold, one over a ceiling [DER-2] included, rejects.
+A certificate that has steps is redundant when the same obligation is proved without them [PRF-1]; a certificate without steps is the request that the one derivation prove the obligation, and is never redundant.
+A holding certificate establishes only the disjointness [PAR-2] asks for; a permission refused for another of [PAR-1]'s conditions is not granted, as for every loop. Like every proof form it is erased before lowering.
+Rejection: [PAR-3] at the certificate, payload the first pair of accesses left overlapping.
+
+[PAR-4] A write of a cell accumulates by values when the value it writes is fixed by the cell's previous value through one row of the operation table that has an accumulation identity at the cell's type, or is one value that every write of that cell writes.
+A cell is a place that members accumulate, by an operation accumulation or by a mark. An operation accumulation uses a row that takes the cell's type as both operands and result and whose accumulation-identity cell gives an identity at that type [OP-17].
+An operation accumulation writes the result of that row, applied, in either operand order, to the value read from the cell with no write of that cell between that read and this write, and to a value whose definition reads no cell the members accumulate; which values are equal is decided by value equality [EXEC-1], with no proof.
+A mark writes one value, which reads no storage, at every write of that cell in every member.
+Each cell has one row, or one marked value, across the members; a cell written by an operation accumulation and by a mark accumulates by neither.
+Every other access of a member to an accumulated cell is a read whose value reaches only that member's accumulating writes of the cell, as their old value.
+At each type at which a row has an accumulation identity, the row is total, has no domain obligation, and is associative and commutative with that identity on both sides; so the in-order value of each cell is the row applied over any tree whose leaves are the cell's value before the members and each member's contributions, each once, with any number of identity leaves; and the in-order value of a marked cell is its mark when any member wrote it and its previous value otherwise. So the members' private copies of each accumulated cell, combined at the join [WAIT-2], give every such cell its in-order value.
+Through a call, a write of a cell through a reference argument accumulates by values when the callee's body, read with that parameter's referent in place of the cell's root, writes that referent only by such accumulations with the same row, or the same mark, and reads it only as their old values, the chain of such calls being acyclic. This judgment reads the callee's body and serves only the permission [PAR-2] gives.
+Rejection: none.
+
+### Host effects, strands and shared objects
+
+[HOST-1] Host effects are ordered through shared state and in no other way.
+Of two host operations that execute in one strand, the earlier takes effect on the host before the later exactly when their accesses [PAR-1] overlap with at least one write [OWN-7]; an order between two host operations exists only through state both reach.
+Operations with disjoint accesses have no host order: an overlapped member [PAR-1] and another strand [WAIT-2] may produce host effects interleaved in any way with an independent member, including while an earlier independent member has not completed or never completes.
+A program that needs two host operations ordered passes both through one owner whose state both reach [EFF-5].
+Rejection: none.
+
+[WAIT-3] A starting call starts a strand that executes the call, and its starter joins that strand at a fixed point.
+A starting call is a call whose construct-table row starts a strand in its control column [GRAM-13]. It stands as a whole statement or as the whole right-hand side of a binding statement; its callee may wait [WAIT-1]; every parameter of its callee is a value parameter; and, as a whole statement, its callee's result type has the drop property [TYPE-12].
+Executing it evaluates its arguments in the starting strand, moving or copying each into the call, starts a strand that executes the call, and continues the starting strand with the next statement.
+The started strand's accesses are the storage its arguments moved or copied into it and, for a binding statement, the binding, so no member of the starting strand overlaps it, and its host effects follow [HOST-1].
+The starting strand joins the started one, a wait [WAIT-2] that completes when the started strand has completed: for a whole statement, when the activation that executed the call leaves by any edge, the started strand having released the call's result; for a binding statement, at the beginning of the first later statement of the binding statement's block that names the binding or contains an edge leaving that block, and otherwise at that block's end, the binding holding the call's result from the join on.
+An execution that ends [EXEC-8] before the started strand completes leaves the join uncompleted, and that end is no abort [EFF-4].
+Rejection: [WAIT-3] at the call, payload the failed condition and its repair.
+
+[SHARE-1] The state of a shared object and the value of a frozen object [EXEC-2] are each a value of any type that has the properties this rule states.
+A read-only share gives a further handle to the shared object its argument names, through which the state is only read [SHARE-2]; no step turns a read-only handle into a handle that writes.
+A handle to a state of a linear type is linear [PROV-6], so each of its handles ends in a close [EXEC-2]. A part of a type is, at any depth, a field, a payload field, an element, an entry of a keyed collection, or owned content. A linear state type has no part that is a handle to a state of that type, the parts of the state a handle names counting here as parts of the handle, since such a handle would keep the object's last close from being reached; it is judged at a generic function's symbolic instance under the classes its type parameters have there, and again at each concrete instance.
+Where a value of each type may stand is its placement cell [TYPE-12]. The state is storage of no binding and belongs to no strand [WAIT-2]; paths into it start at it [REF-1], and the binding of an atomic statement [SHARE-2] is the only form that forms one.
+A frozen value's type has no part whose shared-access cell is filled [TYPE-12], so nothing it holds changes. A path through its handle's read-only projection is read-only [TYPE-2] and is never moved or consumed [OWN-1]; reading it needs no atomic statement and is admitted wherever a read of the handle is, an atomic statement's guard and block included.
+Rejection: [SHARE-1] at the type argument or place, payload the failed condition and its repair.
+
+[SHARE-2] An atomic statement names one handle and gives its guard and block one binding, a reference to the whole state of the object that handle names.
+The binding's path is the state [REF-1], so every place the guard and the block reach in that state, the entries of a keyed collection in it among them, is a path from that one root, told apart from the others by [OWN-7].
+Every path formed through the binding of a statement whose handle is read-only is read-only, its root and every selected descendant included; reads, and calls whose substituted rows only read those paths, are admitted, while writing, whole-value replacement, exchange and consumption through them are refused. This authority follows reference aliases, projections and call substitution [EFF-5].
+The statement reads its handle when it begins, before it holds the state, so the handle forms no path through the binding. The object stays live until the statement completes, whatever the block does with the handle's place [EXEC-2]. The binding is in scope in the guard and the block, and its root leaves scope when the block ends by any edge [REF-2].
+An atomic statement is a waiting step [WAIT-1]. Its guard and block contain no call that may wait and no atomic statement.
+The guard has the condition judgment of a branch, writes no path, and reaches no path whose type, or a part of whose type [SHARE-1], has a changes-by-itself cell that holds [TYPE-12]. The guard and the block may read one-word cells, each read taking effect on its own [SHARE-3].
+The guard and the block together name the binding.
+The statement's accesses are its handle, read, and the accesses of its guard and block from which every path that starts at its state is removed.
+Rejection: [SHARE-2] at the statement, handle, guard or place, payload the failed condition and its repair.
+
+[SHARE-3] An atomic statement takes effect at one point after it begins and before it completes.
+Its guard and block execute with exclusive access to the state of its object, and every read and write they make of that state takes effect at that point. When the statement has a guard, the guard is true at that point, with that state and with each one-word cell it reads as that read observed it.
+The shared effects are atomic statements, closes [EXEC-2], and the reads and claims of one-word cells [EXEC-2]. They take effect in one total order across strands [WAIT-2], respecting the order of members that are not overlapped in each strand and the order of effects whose calls have returned before another begins.
+Each read or claim of a one-word cell takes effect at its own point, separate from the point of an atomic statement that contains it; the value read is the cell's value immediately after that point. Two reads of one cell in one statement may therefore observe different values. A one-word cell publishes no contents of any state.
+A statement whose guard is false at every point after it begins does not complete, as a waiting host operation whose outcome never arrives does not complete [WAIT-2]; a statement that has begun and has not taken effect waits while its guard is false, and [WAIT-2] states when it takes effect.
+A guard writes nothing and reaches no state that changes by itself [SHARE-2], and its strand executes nothing else while it waits, so its value changes only when an atomic statement changes its object's state or a claim changes a one-word cell it reads; such a claim wakes it. How many times an implementation evaluates a guard is not observable.
+An implementation may hold less than a statement's state, or hold it together with other statements, wherever the program's outcomes are those it has when every statement's guard and block execute with exclusive access to the whole state; a part of the state that a fact of the statement's checking names counts as accessed by the statement, whether or not its code reads it.
+Rejection: none.
 
 ## 13. Rejections, diagnostics and checked compilation
 
