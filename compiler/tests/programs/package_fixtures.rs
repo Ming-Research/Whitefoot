@@ -45,28 +45,39 @@ fn the_stack_exhaustion_witness_ends_in_the_floor_abort_and_its_record() {
     );
 }
 
-/// Writes an executable script and waits until the kernel stops refusing to
-/// start it as busy, which a thread forking while the file was open for writing
-/// can cause on Linux.
-fn write_script(path: &std::path::Path, text: &str) {
+/// Runs `command` within `limit`, starting it again while the kernel refuses
+/// the start as busy. A file this test wrote or copied stays open for writing
+/// in any child another test thread forked during the write, and Linux refuses
+/// to start a file open for writing.
+fn output_once_startable(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> std::process::Output {
     use std::io::ErrorKind;
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        match output_within(command, limit) {
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                assert!(Instant::now() < deadline, "{command:?} stayed busy");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("cannot start {command:?}: {error}"),
+            Ok(output) => return output,
+        }
+    }
+}
+
+/// Writes an executable script and starts it once, so that a later start
+/// finds it startable.
+fn write_script(path: &std::path::Path, text: &str) {
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     std::fs::write(path, text).expect("write a script");
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
         .expect("make the script executable");
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        match output_within(Command::new(path).arg("--version"), Duration::from_secs(30)) {
-            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
-                assert!(Instant::now() < deadline, "{} stayed busy", path.display());
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            Err(error) => panic!("cannot start {}: {error}", path.display()),
-            Ok(_) => return,
-        }
-    }
+    output_once_startable(Command::new(path).arg("--version"), Duration::from_secs(30));
 }
 
 /// A command that never builds natively settles no toolchain, so the package
@@ -105,13 +116,12 @@ fn a_check_starts_no_clang_of_the_package_beside_the_compiler() {
     let _ = std::fs::remove_file(&log);
 
     let compiler = bin.join("whitefootc");
-    let checked = output_within(
+    let checked = output_once_startable(
         Command::new(&compiler)
             .arg("--check")
             .arg(root.join("waiting.wf")),
         Duration::from_secs(120),
-    )
-    .expect("run the check");
+    );
     assert!(checked.status.success(), "{checked:?}");
     assert!(
         !log.exists(),
@@ -126,14 +136,13 @@ fn a_check_starts_no_clang_of_the_package_beside_the_compiler() {
     // The control: a build prepares the toolchain, so the package's clang is
     // asked, first for its version. (The stand-in clang makes no object, so the
     // build itself fails, which this test does not ask about.)
-    let _ = output_within(
+    output_once_startable(
         Command::new(&compiler)
             .arg("-o")
             .arg(root.join("program"))
             .arg(root.join("waiting.wf")),
         Duration::from_secs(120),
-    )
-    .expect("run the build");
+    );
     let calls = std::fs::read_to_string(&log).expect("a build starts the package's clang");
     assert_eq!(calls.lines().next(), Some("--version"), "{calls}");
     let _ = std::fs::remove_dir_all(&root);
@@ -193,30 +202,18 @@ impl StandInPackage {
         Self { root, log }
     }
 
-    /// Builds the waiting witness with `extra` options before the sources. The
-    /// compiler was copied by a thread that may still hold the file open for
-    /// writing in a forked child, so a start refused as busy is tried again.
+    /// Builds the waiting witness with `extra` options before the sources.
     fn build(&self, extra: &[&str]) -> std::process::Output {
-        use std::io::ErrorKind;
         use std::process::Command;
-        use std::time::{Duration, Instant};
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            match output_within(
-                Command::new(self.root.join("bin").join("whitefootc"))
-                    .args(extra)
-                    .arg("-o")
-                    .arg(self.root.join("program"))
-                    .arg(self.root.join("waiting.wf")),
-                Duration::from_secs(120),
-            ) {
-                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
-                    assert!(Instant::now() < deadline, "the compiler stayed busy");
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                other => return other.expect("run the build"),
-            }
-        }
+        use std::time::Duration;
+        output_once_startable(
+            Command::new(self.root.join("bin").join("whitefootc"))
+                .args(extra)
+                .arg("-o")
+                .arg(self.root.join("program"))
+                .arg(self.root.join("waiting.wf")),
+            Duration::from_secs(120),
+        )
     }
 
     fn calls(&self) -> Vec<String> {

@@ -1,0 +1,457 @@
+//! The canonical comparison atom [REL-1]: one relation, one atom.
+
+use super::*;
+
+fn x() -> Sum<&'static str> {
+    Sum::term("x")
+}
+
+fn y() -> Sum<&'static str> {
+    Sum::term("y")
+}
+
+fn constant(value: i128) -> Sum<&'static str> {
+    Sum::constant(Exact::from(value))
+}
+
+/// `scale * sum`.
+fn times(scale: i128, sum: &Sum<&'static str>) -> Sum<&'static str> {
+    sum.scaled(&Exact::from(scale))
+}
+
+fn plus(left: &Sum<&'static str>, right: &Sum<&'static str>) -> Sum<&'static str> {
+    let mut sum = left.clone();
+    sum.add_scaled(right, &Exact::one());
+    sum
+}
+
+fn minus(left: &Sum<&'static str>, right: &Sum<&'static str>) -> Sum<&'static str> {
+    let mut sum = left.clone();
+    sum.add_scaled(right, &Exact::from(-1_i128));
+    sum
+}
+
+fn formed(left: &Sum<&'static str>, written: Written, right: &Sum<&'static str>) -> Relation<&'static str> {
+    compare(left, written, right).expect("fits i128")
+}
+
+fn atom<'relation>(
+    relation: &'relation Relation<&'static str>,
+) -> &'relation CompareAtom<&'static str> {
+    match relation {
+        Relation::Atom(Atom::Compare(atom)) => atom,
+        other => panic!("not a comparison atom: {other:?}"),
+    }
+}
+
+#[test]
+fn relations_equal_after_merging_dividing_and_moving_sides_are_one_atom() {
+    // x + x - 2y > 3, 2x - 2y >= 4 and x - y >= 2 are y - x + 2 <= 0.
+    let first = formed(&minus(&plus(&x(), &x()), &times(2, &y())), Written::Greater, &constant(3));
+    let second = formed(&minus(&times(2, &x()), &times(2, &y())), Written::GreaterEqual, &constant(4));
+    let third = formed(&minus(&x(), &y()), Written::GreaterEqual, &constant(2));
+    assert_eq!(first, second);
+    assert_eq!(second, third);
+    let atom = atom(&third);
+    assert_eq!(atom.terms(), &[("x", -1), ("y", 1)]);
+    assert_eq!((atom.constant(), atom.op()), (2, CompareOp::Le));
+}
+
+#[test]
+fn dividing_a_bound_rounds_toward_the_stronger_integer_bound() {
+    // 2x <= 1 is x <= 0; 2x >= 1 is x >= 1; 2x <= -1 is x <= -1.
+    assert_eq!(
+        formed(&times(2, &x()), Written::LessEqual, &constant(1)),
+        formed(&x(), Written::LessEqual, &constant(0))
+    );
+    assert_eq!(
+        formed(&times(2, &x()), Written::GreaterEqual, &constant(1)),
+        formed(&x(), Written::GreaterEqual, &constant(1))
+    );
+    assert_eq!(
+        formed(&times(2, &x()), Written::LessEqual, &constant(-1)),
+        formed(&x(), Written::LessEqual, &constant(-1))
+    );
+    // Neither is the weaker x >= 0, which a floor of 1 / 2 would give.
+    assert_ne!(
+        formed(&times(2, &x()), Written::GreaterEqual, &constant(1)),
+        formed(&x(), Written::GreaterEqual, &constant(0))
+    );
+}
+
+#[test]
+fn an_equality_and_a_disequality_have_one_orientation() {
+    assert_eq!(formed(&x(), Written::Equal, &y()), formed(&y(), Written::Equal, &x()));
+    assert_eq!(formed(&x(), Written::NotEqual, &y()), formed(&y(), Written::NotEqual, &x()));
+    assert_eq!(atom(&formed(&y(), Written::Equal, &x())).terms(), &[("x", 1), ("y", -1)]);
+    assert_ne!(formed(&x(), Written::Equal, &y()), formed(&x(), Written::NotEqual, &y()));
+}
+
+#[test]
+fn a_comparison_without_terms_or_with_an_indivisible_constant_is_decided() {
+    assert_eq!(formed(&times(2, &x()), Written::Equal, &constant(3)), Relation::False);
+    assert_eq!(formed(&times(2, &x()), Written::NotEqual, &constant(3)), Relation::True);
+    assert_eq!(formed(&minus(&x(), &x()), Written::LessEqual, &constant(3)), Relation::True);
+    assert_eq!(formed(&constant(4), Written::Less, &constant(4)), Relation::False);
+    // An equality whose constant the divisor divides stays an atom.
+    assert_eq!(
+        formed(&times(2, &x()), Written::Equal, &constant(4)),
+        formed(&x(), Written::Equal, &constant(2))
+    );
+}
+
+#[test]
+fn coefficients_beyond_i128_form_when_their_divisor_brings_them_back() {
+    // 2^127 * x <= 2^127 * y is x - y <= 0.
+    let big = Exact::from(1_i128 << 126).times(&Exact::from(2_i128));
+    let relation = compare(&x().scaled(&big), Written::LessEqual, &y().scaled(&big)).expect("fits");
+    assert_eq!(relation, formed(&x(), Written::LessEqual, &y()));
+    // (2^64 - 1) * ((2^64 - 1) * 1) - (2^64 - 1) * (2^63 * 1) <= x forms
+    // with the exact constant, though its first product passes i128.
+    let max = Exact::from(i128::from(u64::MAX));
+    let mut side = Sum::constant(max.times(&max));
+    side.add_scaled(&constant(1 << 63), &max.neg());
+    let relation = compare(&side, Written::LessEqual, &x()).expect("fits");
+    assert_eq!(atom(&relation).constant(), i128::from(u64::MAX) * ((1 << 63) - 1));
+    // A final constant of 2^127 with coprime coefficients does not fit.
+    let mut over = x();
+    over.add_scaled(&Sum::constant(big), &Exact::one());
+    assert_eq!(compare(&over, Written::LessEqual, &y()), Err(OverI128));
+}
+
+#[test]
+fn mapping_keys_to_values_forms_each_atom_again() {
+    // x - y <= 0 and a domain atom over x + 1, with both keys mapped to one
+    // value v: the comparison merges to 0 <= 0, and no key of the old kind
+    // remains in the domain atom.
+    let relation = Relation::And(vec![
+        formed(&x(), Written::LessEqual, &y()),
+        Relation::Atom(Atom::Domain(DomainAtom {
+            row: SelectedRow {
+                family: "+defined",
+                types: vec![CheckedType::Integer(super::super::super::model::IntegerType::U64)],
+            },
+            operands: vec![plus(&x(), &constant(1)).linear().expect("fits"), y().linear().expect("fits")],
+            positive: true,
+        })),
+        formed(&times(3, &x()), Written::Equal, &times(6, &y())),
+    ]);
+    let mapped = relation
+        .map_keys(&mut |_key: &&str| Linear {
+            terms: vec![("v", 1)],
+            constant: 0,
+        })
+        .expect("fits");
+    let Relation::And(parts) = mapped else {
+        panic!("an And maps to an And");
+    };
+    assert_eq!(parts[0], Relation::True);
+    let Relation::Atom(Atom::Domain(domain)) = &parts[1] else {
+        panic!("a domain atom maps to a domain atom");
+    };
+    assert_eq!(domain.operands[0], Linear { terms: vec![("v", 1)], constant: 1 });
+    // 3v == 6v is v == 0 once formed again.
+    assert_eq!(
+        parts[2],
+        compare(&Sum::term("v"), Written::Equal, &Sum::constant(Exact::default())).expect("fits")
+    );
+}
+
+/// Whether `value op 0` holds for a canonical atom's operator.
+fn holds_at(op: CompareOp, value: i128) -> bool {
+    match op {
+        CompareOp::Eq => value == 0,
+        CompareOp::Ne => value != 0,
+        CompareOp::Le => value <= 0,
+    }
+}
+
+/// Whether `left written right` holds over the mathematical integers.
+fn written_holds(left: i128, written: Written, right: i128) -> bool {
+    match written {
+        Written::Equal => left == right,
+        Written::NotEqual => left != right,
+        Written::Less => left < right,
+        Written::LessEqual => left <= right,
+        Written::Greater => left > right,
+        Written::GreaterEqual => left >= right,
+    }
+}
+
+/// The truth of a formed comparison where x and y take these values.
+fn truth(relation: &Relation<&'static str>, x: i128, y: i128) -> bool {
+    match relation {
+        Relation::True => true,
+        Relation::False => false,
+        Relation::Atom(Atom::Compare(atom)) => {
+            let value = atom
+                .terms()
+                .iter()
+                .map(|(key, coefficient)| coefficient * if *key == "x" { x } else { y })
+                .sum::<i128>()
+                + atom.constant();
+            holds_at(atom.op(), value)
+        }
+        other => panic!("a comparison forms an atom or a constant: {other:?}"),
+    }
+}
+
+/// `a * x + b * y + c` as a sum.
+fn affine(a: i128, b: i128, c: i128) -> Sum<&'static str> {
+    plus(&plus(&times(a, &x()), &times(b, &y())), &constant(c))
+}
+
+const ALL_WRITTEN: [Written; 6] = [
+    Written::Equal,
+    Written::NotEqual,
+    Written::Less,
+    Written::LessEqual,
+    Written::Greater,
+    Written::GreaterEqual,
+];
+
+/// The written comparison with its sides swapped.
+const fn mirrored(written: Written) -> Written {
+    match written {
+        Written::Less => Written::Greater,
+        Written::Greater => Written::Less,
+        Written::LessEqual => Written::GreaterEqual,
+        Written::GreaterEqual => Written::LessEqual,
+        same => same,
+    }
+}
+
+/// [REL-1] an atom compares an affine integer expression over the
+/// mathematical integers [OP-2], so the canonical atom holds at exactly the
+/// integer points where the written comparison holds; and it is in its one
+/// form: no zero coefficient, coefficients with divisor 1, and an equality or
+/// disequality whose first coefficient is positive. The reference is integer
+/// arithmetic, evaluated point by point.
+#[test]
+fn a_canonical_atom_holds_exactly_where_the_written_comparison_holds() {
+    let mut checked = 0_usize;
+    for a in -4..=4 {
+        for b in -4..=4 {
+            for c in -5..=5 {
+                for right_x in [-3, 0, 2] {
+                    for written in ALL_WRITTEN {
+                        let left = affine(a, b, c);
+                        let right = times(right_x, &x());
+                        let relation = formed(&left, written, &right);
+                        if let Relation::Atom(Atom::Compare(atom)) = &relation {
+                            assert!(atom.terms().iter().all(|(_, coefficient)| *coefficient != 0));
+                            let divisor = atom
+                                .terms()
+                                .iter()
+                                .fold(0_i128, |divisor, (_, coefficient)| gcd(divisor, *coefficient));
+                            assert_eq!(divisor, 1, "{relation:?}");
+                            if atom.op() != CompareOp::Le {
+                                assert!(atom.terms()[0].1 > 0, "{relation:?}");
+                            }
+                        }
+                        for x_value in -5..=5 {
+                            for y_value in -5..=5 {
+                                let expected = written_holds(
+                                    a * x_value + b * y_value + c,
+                                    written,
+                                    right_x * x_value,
+                                );
+                                assert_eq!(
+                                    truth(&relation, x_value, y_value),
+                                    expected,
+                                    "{a}x + {b}y + {c} {written:?} {right_x}x at x = {x_value}, y = {y_value}: {relation:?}"
+                                );
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 1_000_000);
+}
+
+fn gcd(left: i128, right: i128) -> i128 {
+    let (mut left, mut right) = (left.unsigned_abs(), right.unsigned_abs());
+    while right != 0 {
+        (left, right) = (right, left % right);
+    }
+    i128::try_from(left).expect("small")
+}
+
+/// [REL-1] one relation is one atom: every comparison of one variable with
+/// the same set of integer solutions forms the same atom (or the same
+/// constant). Over one variable with these coefficients every threshold lies
+/// well inside -60..=60, so two relations that agree there agree on every
+/// integer. The reference is the solution set, computed point by point.
+#[test]
+fn comparisons_with_one_solution_set_form_one_atom() {
+    let mut by_solutions: std::collections::HashMap<Vec<bool>, (String, Relation<&'static str>)> =
+        std::collections::HashMap::new();
+    let mut groups_with_two = 0_usize;
+    for a in -6..=6 {
+        for c in -10..=10 {
+            for d in [-7, 0, 3] {
+                for written in ALL_WRITTEN {
+                    let relation = formed(&affine(a, 0, c), written, &constant(d));
+                    let solutions = (-60..=60)
+                        .map(|value| written_holds(a * value + c, written, d))
+                        .collect::<Vec<_>>();
+                    let spelling = format!("{a}x + {c} {written:?} {d}");
+                    match by_solutions.entry(solutions) {
+                        std::collections::hash_map::Entry::Occupied(first) => {
+                            groups_with_two += 1;
+                            assert_eq!(
+                                &relation, &first.get().1,
+                                "`{spelling}` and `{}` have one solution set",
+                                first.get().0
+                            );
+                        }
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            slot.insert((spelling, relation));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(groups_with_two > 1000);
+}
+
+/// [REL-1] the canonical atom does not depend on how a comparison is
+/// written: scaling both sides by a positive factor (2^100 included, past
+/// `i128`), swapping the sides with the mirrored comparison, negating both
+/// sides of an equality or disequality, or writing `a < b` as
+/// `a + 1 <= b`, forms the atom the comparison forms. Each rewriting keeps
+/// the integer solution set [OP-2].
+#[test]
+fn rewritings_that_keep_the_solution_set_keep_the_atom() {
+    let huge = Exact::from(1_i128 << 100);
+    for a in -3..=3 {
+        for b in -3..=3 {
+            for c in -4..=4 {
+                for right_x in [-2, 0, 5] {
+                    let left = affine(a, b, c);
+                    let right = times(right_x, &x());
+                    for written in ALL_WRITTEN {
+                        let expected = formed(&left, written, &right);
+                        let spelling = format!("{a}x + {b}y + {c} {written:?} {right_x}x");
+                        for scale in [Exact::from(2_i128), Exact::from(7_i128), huge.clone()] {
+                            assert_eq!(
+                                compare(&left.scaled(&scale), written, &right.scaled(&scale)),
+                                Ok(expected.clone()),
+                                "{spelling} scaled by {scale:?}"
+                            );
+                        }
+                        assert_eq!(formed(&right, mirrored(written), &left), expected, "{spelling} mirrored");
+                        if matches!(written, Written::Equal | Written::NotEqual) {
+                            let minus_one = Exact::from(-1_i128);
+                            assert_eq!(
+                                formed(&left.scaled(&minus_one), written, &right.scaled(&minus_one)),
+                                expected,
+                                "{spelling} negated"
+                            );
+                        }
+                        if written == Written::Less {
+                            assert_eq!(
+                                formed(&plus(&left, &constant(1)), Written::LessEqual, &right),
+                                expected,
+                                "{spelling} as <="
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A deterministic sequence of 64-bit values (Knuth's MMIX generator).
+struct Values(u64);
+
+impl Values {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0
+    }
+
+    /// A signed value of up to `bits` bits, at least 1 in magnitude.
+    fn signed(&mut self, bits: u32) -> i128 {
+        let wide = (u128::from(self.next()) << 64) | u128::from(self.next());
+        let length = 1 + u32::try_from(self.next() % u64::from(bits)).expect("small");
+        let magnitude = i128::try_from(wide >> (128 - length)).expect("below 2^127").max(1);
+        if self.next().is_multiple_of(2) { magnitude } else { -magnitude }
+    }
+
+    /// A product of three such values: up to about 3 * `bits` bits.
+    fn exact(&mut self, bits: u32) -> Exact {
+        Exact::from(self.signed(bits))
+            .times(&Exact::from(self.signed(bits)))
+            .times(&Exact::from(self.signed(bits)))
+    }
+}
+
+fn magnitude(value: &Exact) -> Exact {
+    if value.is_negative() { value.neg() } else { value.clone() }
+}
+
+/// [REL-1] the exact integers the formation folds and divides with satisfy
+/// the definitions of their operations on values of up to about 375 bits,
+/// far past `i128`: a product divides exactly by its factor and not after
+/// adding less than the factor, `div_ceil` is the least integer q with
+/// q * d >= n, the divisor of g * a and g * b is |g| times that of a and b,
+/// sums and differences undo each other, and zero has one form. The
+/// reference is each operation's definition, checked through products and
+/// orderings that the existing sample test compares with `i128`.
+#[test]
+fn exact_integers_satisfy_their_definitions_past_i128() {
+    let mut values = Values(0x5eed);
+    let zero = Exact::default();
+    let one = Exact::one();
+    for round in 0..4000 {
+        let n = values.exact(125);
+        let d = values.exact(1 + u32::try_from(round % 125).expect("small"));
+        // Exact division of a product by its factor, and its failure.
+        let product = n.times(&d);
+        assert_eq!(product.div_exact(&d), Some(n.clone()), "{n:?} * {d:?} / {d:?}");
+        assert_eq!(product.div_exact(&n), Some(d.clone()));
+        // A multiple of d plus 1 or plus |d| - 1 is no multiple when |d| > 1.
+        let below = magnitude(&d).minus(&one);
+        if below > one {
+            assert_eq!(product.plus(&one).div_exact(&d), None, "{product:?} + 1");
+            assert_eq!(product.plus(&below).div_exact(&d), None, "{product:?} + {below:?}");
+        }
+        // The ceiling: q * |d| >= n > (q - 1) * |d|.
+        let positive = magnitude(&d);
+        let q = n.div_ceil(&positive).expect("a positive divisor");
+        assert!(q.times(&positive) >= n, "ceil({n:?} / {positive:?}) = {q:?} is too small");
+        assert!(q.minus(&one).times(&positive) < n, "ceil({n:?} / {positive:?}) = {q:?} is too large");
+        assert_eq!(n.div_ceil(&positive.neg()), None, "a negative divisor has no ceiling here");
+        assert_eq!(n.div_ceil(&zero), None);
+        assert_eq!(n.div_exact(&zero), None);
+        // The divisor scales with a common factor.
+        let (a, b) = (values.signed(40), values.signed(40));
+        let common = values.exact(80);
+        let expected = magnitude(&common).times(&Exact::from(gcd(a, b)));
+        assert_eq!(common.times(&Exact::from(a)).gcd(&common.times(&Exact::from(b))), expected);
+        assert_eq!(common.gcd(&zero), magnitude(&common));
+        // Sums, differences and zero.
+        assert_eq!(n.plus(&d).minus(&d), n);
+        assert_eq!(n.minus(&n), zero);
+        assert_eq!(n.plus(&n.neg()), zero);
+        assert!(!n.minus(&n).is_negative());
+        assert_eq!(n.times(&zero), zero);
+        assert!(!n.neg().times(&zero).is_negative());
+        assert!(n < n.plus(&one));
+        assert_eq!(n.neg().neg(), n);
+    }
+    // The ends of i128 and one past them.
+    let top = Exact::from(i128::MAX);
+    assert_eq!(top.plus(&one).narrowed(), None);
+    assert_eq!(top.plus(&one).neg().narrowed(), Some(i128::MIN));
+    assert_eq!(Exact::from(i128::MIN).minus(&one).narrowed(), None);
+}
