@@ -1,5 +1,8 @@
 use crate::{BuiltinPreludeId, DeclarationId, NodePath};
 
+mod atomic;
+pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);
 
@@ -1055,58 +1058,6 @@ pub(crate) enum CheckedNominalKind {
         state: CheckedType,
         shape: CheckedShared,
     },
-}
-
-/// One target of an atomic statement, in written order [SHARE-2].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedTarget {
-    pub(crate) lock_order: Vec<String>,
-    pub(crate) node_path: NodePath,
-    /// Source presentation for the non-normative lowering lock ledger.
-    pub(crate) ledger_name: String,
-    pub(crate) ledger_state: String,
-    pub(crate) binding: BindingId,
-    pub(crate) handle: Box<CheckedExpression>,
-    /// [SHARE-1] whether the handle place keeps the object live until the
-    /// statement completes, because neither its guard nor its block may
-    /// write, move or release that place and no other context reaches it,
-    /// so the statement counts no handle of its own.
-    pub(crate) kept_by_place: bool,
-    pub(crate) state: CheckedType,
-    pub(crate) kind: CheckedTargetKind,
-    pub(crate) referent: CheckedType,
-    pub(crate) reads: bool,
-    /// Conservative permission to replace a map entry variant.
-    pub(crate) inserts: bool,
-    pub(crate) invariants: Vec<super::goal::CheckedCallRequirement>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedTargetKind {
-    Object,
-    MapWhole,
-    MapEntry(Box<CheckedExpression>),
-    MapSet(Box<CheckedExpression>),
-}
-
-impl CheckedTarget {
-    pub(crate) fn expressions(&self) -> Vec<&CheckedExpression> {
-        let mut result = vec![self.handle.as_ref()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) = &self.kind {
-            result.push(index);
-        }
-        result
-    }
-
-    pub(crate) fn expressions_mut(&mut self) -> Vec<&mut CheckedExpression> {
-        let mut result = vec![self.handle.as_mut()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) =
-            &mut self.kind
-        {
-            result.push(index.as_mut());
-        }
-        result
-    }
 }
 
 /// [SHARE-1] which shared nominal a `Shared` kind is.

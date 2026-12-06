@@ -1,0 +1,305 @@
+#![allow(clippy::panic)]
+//! The draft's shared-state rules beside the active ones: each source is
+//! judged under both, and the draft's verdict is the one its rules give.
+
+use super::{check_under, compile_under};
+use crate::{
+    CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
+    SourceInput,
+};
+
+fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
+    check_under(
+        &[SourceInput::new("draft.wf", source.as_bytes())],
+        CompilerLimits::default(),
+        rule_set,
+    )
+}
+
+/// The rejection `source` meets under `rule_set`, with the bytes it cites.
+fn rejected<'s>(source: &'s str, rule_set: RuleSet) -> (CompilationFailure, &'s str) {
+    let failure = judge(source, rule_set)
+        .expect_err("the source is rejected under the rule set the test names");
+    let coordinate = failure
+        .source_coordinate()
+        .expect("a source rejection cites the source");
+    let start = usize::try_from(coordinate.start().value()).expect("offset fits");
+    let end = usize::try_from(coordinate.end().value()).expect("offset fits");
+    (failure, &source[start..end])
+}
+
+fn assert_accepted(source: &str, rule_set: RuleSet) {
+    if let Err(failure) = judge(source, rule_set) {
+        panic!("expected acceptance under {rule_set:?}, got {failure}");
+    }
+}
+
+const MAIN: &str = "
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+const TWO_TARGETS: &str = "fn bump(first: Shared<u8>, second: Shared<u8>) -> result: unit pure waits {
+  atomic a = &first, b = &second {
+    set a^ = a^ +wrap 1_u8;
+    set b^ = b^ +wrap 1_u8;
+  }
+  return unit;
+}
+";
+
+const ENTRY_TARGET: &str = "const names: Array<u8, 1> =[97_u8];
+
+fn bump(counts: Shared<ConcurrentHashMap<u8>>) -> result: unit pure waits {
+  let name = &names[0_u64..1_u64];
+  atomic slot = &counts[name] {
+    set slot^ = Some<u8>(value: 1_u8);
+  }
+  return unit;
+}
+";
+
+const KEY_SET_TARGET: &str = "fn fill(counts: Shared<ConcurrentHashMap<u8>>, keys: KeySet) -> result: unit pure waits {
+  atomic entries = &counts[keys] {
+    for @put (at in 0_u64..keys.len) {
+      set entries^[at] = Some<u8>(value: 1_u8);
+    }
+  }
+  return unit;
+}
+";
+
+/// [SHARE-2] under the draft's rules a statement names one target, a handle
+/// place alone: a second target is refused at its place, and an entry or a
+/// key-set target at its index atom. The active rules accept all three.
+#[test]
+fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
+    for (header, cited) in [
+        (TWO_TARGETS, "second"),
+        (ENTRY_TARGET, "name"),
+        (KEY_SET_TARGET, "keys"),
+    ] {
+        let source = format!("{header}{MAIN}");
+        assert_accepted(&source, RuleSet::Active);
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("SHARE-2"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("AtomicTargetNotShared"), "{failure}");
+        assert_eq!(at, cited, "{failure}");
+    }
+}
+
+const MAP_IN_A_FIELD: &str = "const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Store {
+  table: ConcurrentHashMap<u64>;
+  writes: u64;
+}
+
+fn fill(store: &Shared<Store>, keys: &KeySet) -> result: unit reads(store), reads(keys) waits {
+  atomic s = &store^ {
+    let entries = &s^.table[keys^];
+    for @put (at in 0_u64..entries^.len) {
+      set entries^[at] = Some<u64>(value: at);
+    }
+    set s^.writes = s^.writes +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn read(store: &Shared<Store>, key: &[u8]) -> found: u64 reads(store), reads(key) waits {
+  let seen = 0_u64;
+  atomic s = &store^ {
+    match s^.table[key] {
+      Some(value: observed) => {
+        set seen = observed^;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let table = map_new::<u64>(capacity: 2_u64);
+  let state = Store(table: move table, writes: 0_u64);
+  let store = shared_new::<Store>(value: move state);
+  let keys = key_set_new(capacity: 2_u64);
+  let first = key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  let second = key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
+  fill(store: &store, keys: &keys);
+  let seen = read(store: &store, key: &names[1_u64..2_u64]);
+  if seen != second {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// [TYPE-9, OP-4] under the draft's rules a map is an ordinary value: a
+/// field of a shared state, whose entries the block selects by key and by
+/// key set, and a local made by `map_new`. The active rules place a map only
+/// as a shared object's state.
+#[test]
+fn draft_rules_place_a_map_as_an_ordinary_value() {
+    assert_accepted(MAP_IN_A_FIELD, RuleSet::Draft);
+    let (failure, _) = rejected(MAP_IN_A_FIELD, RuleSet::Active);
+    assert_eq!(failure.rule_id(), Some("TYPE-9"), "{failure}");
+    // The stopped branch's program of maps in every position: an array field
+    // of a shared state, a local, an Option payload, a Box, another map's
+    // entry and a frozen object.
+    let every_position = include_str!("map_values.wf");
+    assert_accepted(every_position, RuleSet::Draft);
+    let (failure, _) = rejected(every_position, RuleSet::Active);
+    assert_eq!(failure.rule_id(), Some("TYPE-9"), "{failure}");
+}
+
+/// [SHARE-1, PRE-1] the draft's prelude makes a map with `map_new` and has
+/// no `shared_map_new`; the active prelude is the other way round.
+#[test]
+fn each_prelude_names_its_own_map_constructor() {
+    let shared = format!(
+        "fn make() -> result: Shared<ConcurrentHashMap<u8>> pure {{
+  let made = shared_map_new::<u8>(capacity: 1_u64);
+  return move made;
+}}
+{MAIN}"
+    );
+    let plain = format!(
+        "fn make() -> result: ConcurrentHashMap<u8> pure {{
+  let made = map_new::<u8>(capacity: 1_u64);
+  return move made;
+}}
+{MAIN}"
+    );
+    assert_accepted(&shared, RuleSet::Active);
+    assert_accepted(&plain, RuleSet::Draft);
+    for (source, rule_set, name) in [
+        (&shared, RuleSet::Draft, "shared_map_new"),
+        (&plain, RuleSet::Active, "map_new"),
+    ] {
+        let (failure, at) = rejected(source, rule_set);
+        assert_eq!(failure.stage(), CompilationStage::Resolution, "{failure}");
+        assert_eq!(failure.kind_name(), Some("UnresolvedUse"), "{failure}");
+        assert!(at.starts_with(name), "{failure}");
+    }
+}
+
+const REBOUND_AFFINE: &str = "struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>) -> result: unit pure waits {
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  atomic a = &state {
+    let top = a^.high;
+    set a^.low = top;
+    set a = &fresh;
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+  }
+  return unit;
+}
+";
+
+const REBOUND_RANGE: &str = "struct Zeroes {
+  cells: Array<u64, 1>;
+  invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
+}
+
+fn update(state: Shared<Zeroes>) -> result: unit pure waits {
+  let cells = array_filled::<u64, 1>(value: 0_u64);
+  let fresh = Zeroes(cells: cells);
+  atomic a = &state {
+    set a^.cells[0_u64] = 1_u64;
+    set a = &fresh;
+    set a^.cells[0_u64] = 0_u64;
+  }
+  return unit;
+}
+";
+
+/// [TYPE-11, ENT-2] under the draft's rules a block that rebinds its binding
+/// leaves the state's invariant unproved where it leaves the block: the
+/// affine witness, which the active rules accept, and the range witness are
+/// both refused at the statement, and the affine repair names the rebinding.
+#[test]
+fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
+    for witness in [REBOUND_AFFINE, REBOUND_RANGE] {
+        let source = format!("{witness}{MAIN}");
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+        assert!(at.starts_with("atomic a = &state {"), "{failure}");
+    }
+    let affine = format!("{REBOUND_AFFINE}{MAIN}");
+    let (failure, _) = rejected(&affine, RuleSet::Draft);
+    let text = failure.to_string();
+    assert!(
+        text.contains("because the `set` on line 12 rebinds `a`"),
+        "{text}"
+    );
+    // The control: the same block over a state with no type invariant.
+    let control = REBOUND_AFFINE.replace(
+        "  invariant ordered(pair): pair.low < pair.high;\n",
+        "",
+    );
+    assert_accepted(&format!("{control}{MAIN}"), RuleSet::Draft);
+}
+
+/// [MOD-8] a check under the draft's rules reads and writes no cache: the
+/// active verdict a cache holds stands before and after the draft's
+/// rejection of the same source.
+#[test]
+fn a_draft_check_leaves_the_active_cache_alone() {
+    let directory = super::super::tests::CacheDirectory::new("draft-rules");
+    let cache = directory.open();
+    let source = format!("{REBOUND_AFFINE}{MAIN}");
+    let inputs = [SourceInput::new("draft.wf", source.as_bytes())];
+    crate::check_with_cache(&inputs, CompilerLimits::default(), &cache)
+        .expect("the active rules accept the affine witness");
+    let (failure, _) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+    crate::check_with_cache(&inputs, CompilerLimits::default(), &cache)
+        .expect("the active verdict is unchanged after the draft check");
+}
+
+/// [TYPE-9] lowering builds a map only as a shared object's state or a
+/// reference's referent: a draft program with a map in a field stops there
+/// as an unsupported capability, and a program both rule sets form alike
+/// lowers to the same module under each.
+#[test]
+fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
+    let limits = CompilerLimits::default();
+    let failure = compile_under(
+        &[SourceInput::new("draft.wf", MAP_IN_A_FIELD.as_bytes())],
+        limits,
+        RuleSet::Draft,
+    )
+    .expect_err("this lowering builds no map in a field");
+    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{failure}");
+    assert_eq!(failure.stage(), CompilationStage::Lowering, "{failure}");
+    let common = "fn main() -> status: std::process::ExitStatus pure waits {
+  let state = shared_new::<u64>(value: 5_u64);
+  let seen = 0_u64;
+  atomic a = &state {
+    set a^ = a^ +wrap 1_u64;
+    set seen = a^;
+  }
+  if seen != 6_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let inputs = [SourceInput::new("common.wf", common.as_bytes())];
+    let active = compile_under(&inputs, limits, RuleSet::Active)
+        .expect("the active rules compile the program")
+        .into_string();
+    let draft = compile_under(&inputs, limits, RuleSet::Draft)
+        .expect("the draft's rules compile the program")
+        .into_string();
+    assert!(active == draft, "the two modules differ");
+}

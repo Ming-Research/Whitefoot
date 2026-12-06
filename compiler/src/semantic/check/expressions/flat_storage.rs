@@ -2620,7 +2620,13 @@ impl<'unit> Checker<'_, 'unit> {
             // [MSR-1] includes measured values with no [OP-4] element
             // access, notably KeySet and Segments. Resolve their measure
             // places through the contract path's type-to-row mapping too.
-            _ if self.types.satisfies_referent_requirement(ty, required)? => {
+            // [OP-4] any place of map type reaches its entries, a local
+            // binding's as a referent's; only the draft's rules form a map in
+            // a local binding [TYPE-9].
+            _ if self.types.satisfies_referent_requirement(ty, required)?
+                || (required == RequiredReferent::IndexableStorage
+                    && self.table_entry_type(ty).is_some()) =>
+            {
                 let (Some(binding), Some(declaration)) = (binding, declaration) else {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());
                 };
