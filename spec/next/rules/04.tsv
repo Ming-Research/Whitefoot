@@ -1,23 +1,40 @@
 old	part	disposition	new	item	note
-GRAM-1	all	keep	GRAM-1	S2	
-GRAM-2	all	keep	GRAM-2	S2	stage declaration placement for the heap-declaration position of a source bundle, first in source order; as owner of the start production it takes GRAM-1's attribution row 5 (a leftover token), at the bytes, payload expected terminals
-GRAM-3	all	keep	GRAM-3	S2	
-GRAM-4	all	keep	GRAM-4	S2	
-GRAM-5	all	keep	GRAM-5	S2	
-GRAM-6	all	keep	GRAM-6	S2	
+GRAM-1	1-1	keep	GRAM-1	S2	the grammar is every wf-ebnf fence, chapter 10's included
+GRAM-1	2-21	merge	FORM-3	S2	raw lexical formation becomes FORM-3's token table; line 15's operator-suffix rejection stays GRAM-1's
+GRAM-1	22-26	keep	GRAM-1	S2	quoted atoms and external terminals
+GRAM-1	27-32	merge	FORM-3	S2	raw shapes and terminal membership
+GRAM-1	33-39	keep	GRAM-1	S2	line 36 restates the psuffix fence's SELECT_2 sets and is dropped; it receives DIAG-1's diagnostic machine
+GRAM-2	1-23	keep	GRAM-2	S2	lines 21-23 (contract_block, contract_define, requires_clause) are chapter 10's, which S7 splits; line 23's held_clause alternative leaves with HOLD-1
+GRAM-2	25-49	keep	GRAM-2	S2	lines 25-26 (ensures_clause, result_route) are chapter 10's, which S7 splits; line 49 is the rule's first sentence; it receives DIAG-1's segments and leftover row
+GRAM-2	50-50	merge	PROG-4	S2	the heap declaration's placement
+GRAM-2	51-51	keep	GRAM-2	S2	restates GRAM-1's strong-LL(2) decision and is dropped
+GRAM-2	52-52	merge	PROG-4	S2	what the heap declaration withdraws is PROG-5's
+GRAM-3	all	keep	GRAM-3	S2	line 8's prelude spelling of a run reference becomes a citation of TYPE-8
+GRAM-4	all	keep	GRAM-4	S2	lines 22-25 and 28-31 (header_invariant, invariant_stmt, type_invariant, the affine productions) are chapter 10's, which S7 splits
+GRAM-5	all	keep	GRAM-5	S2	lines 19-21 and 26-30 (clause_expr, clause_op, the range clause productions) are chapter 10's, which S7 splits; line 34's referent step is the construct table's ^ row and its cell-content clause TYPE-12's (S3); line 35 is the borrow row, owned by REF-1 (S4)
+GRAM-6	all	keep	GRAM-6	S2	lines 4-7 become obligation cells of the conditional rows, owned by GRAM-6; lines 8-10 become rows; lines 11-13 (clause_expr) are chapter 10's, which S7 splits
 GRAM-7	all	keep	GRAM-7	S2	
-GRAM-8	all	keep	GRAM-8	S2	
-GRAM-9	all	keep	GRAM-9	S2	GRAM-1's attribution row 2 selects its atom-only rejections: segment judgment's step segment derivation and stage complete derivation, at the bytes (the forbidden start's first two tokens), payload expected terminals
-GRAM-10	all	keep	GRAM-10	S2	TYPE-6's inventory rank 2 selects its binder-freshness rejection: stage inventory, at the declaration, payload spelling, origins (the paired field, the earlier binder, the competing arm-entry names)
-GRAM-11	all	keep	GRAM-11	S2	
-GRAM-12	all	keep	GRAM-12	S2	TYPE-6's role table selects its arm-label lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
-GIVE-1	all	keep	GIVE-1	S2	the carrier part retires; the move it describes is a change of the state table
+GIVE-1	1-4	keep	GIVE-1	S2	
+GIVE-1	5-6	merge	GIVE-2	S2	agreement of the deliveries' mode and type
+GIVE-1	7-13	keep	GIVE-1	S2	the last-statement recursion reads the construct table's Control cells
+GRAM-8	all	keep	GRAM-8	S2	named operands; it receives GRAM-10 and GRAM-11; TYPE-6's inventory rank 2 selects its binder-freshness rejection (old GRAM-10): stage inventory, at the declaration, payload spelling, origins (the paired field, the earlier binder, the competing arm-entry names)
+GRAM-9	all	keep	GRAM-9	S2	it receives DIAG-1's forbidden-start attribution
+GRAM-10	1-2	merge	GRAM-8	S2	named arm binders
+GRAM-10	3-3	merge	OWN-13	S4	the release of covered fields on arm entry, which OWN-13 states
+GRAM-10	4-6	merge	GRAM-8	S2	named arm binders
+GRAM-10	7-7	merge	REL-1	S7	the route production, which REL-1's fence writes with one or more field binders
+GRAM-10	8-10	merge	REL-5	S7	the route's admission and its rejection at a misspelled field, REL-5 condition 3
+GRAM-11	all	merge	GRAM-8	S2	named call arguments
+GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence; TYPE-6's role table selects its arm-label lookup rejection: stage resolution, at the use, payload spelling and TYPE-6's classes
+GRAM-12	12-13	merge	GRAM-14	S2	the integer arm set
+GRAM-12	14-17	keep	GRAM-12	S2	
 -	-	new	GRAM-13	S2	the construct table
+-	-	new	GIVE-2	S2	the deliveries of one value initializer agree in mode and type
+-	-	new	GRAM-14	S2	the arm set of an integer match
 DIAG-1	18-25	merge	GRAM-2	S2	the diagnostic segments: declaration starts, graph-record starts and the segments they bound
 DIAG-1	28-28	merge	GRAM-2	S2	the start production each kind of segment derives, a source record's and a graph record's; the complete derivation of a source keeps its ordinary start production (old DIAG-1 line 33)
 DIAG-1	32-32	merge	GRAM-2	S2	the end of a segment acts as the source-end terminal during segment judgment's lexical formation and segment derivation steps, at DIAG-1's end-of-segment coordinate
 DIAG-1	36-36	merge	GRAM-1	S2	within one grammar decision, productions rank by first definition and alternatives left to right
-DIAG-1	52-53	merge	GRAM-1	S2	terminal membership and the rule a failed token cites; segment judgment's three steps and complete derivation reject at the bytes
 DIAG-1	54-120	merge	GRAM-1	S2	the grammar diagnostic machine with its five attribution rows, whole, each row naming the rule it cites; segment judgment's step segment derivation and stage complete derivation; Rejection: [GRAM-1] at the bytes (the failure boundary), payload expected terminals; each rule a row cites rejects at the bytes with payload expected terminals
-DIAG-1	283-283	merge	GRAM-11	S2	a table operation written with named fields: stage semantic, at the construct (the call)
+DIAG-1	283-283	merge	GRAM-8	S2	a table operation written with named fields: stage semantic, at the construct (the call), as GRAM-8's Rejection line states
 DIAG-2	55-56	merge	GRAM-13	S2	the counted loop's checked representation: the Control cell of the counted loop row already carries its order (old FN-1 20-30), so only that these are checked operations and facts of the checked program, not a desugaring or an optimizer reconstruction, is new there

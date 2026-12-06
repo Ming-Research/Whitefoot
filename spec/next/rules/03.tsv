@@ -1,10 +1,13 @@
 old	part	disposition	new	item	note
-FORM-1	all	keep	FORM-1	S2	FORM-3's lexical procedure (old DIAG-1 38-51) selects its lexical rejections: segment judgment's step lexical formation, at the bytes, payload spelling; GRAM-1's attribution row 4 selects its unknown-construct rejection: segment judgment's step segment derivation and stage complete derivation, at the bytes (the first name token), payload expected terminals
-FORM-2	all	keep	FORM-2	S2	FORM-3's lexical procedure selects its encoding and control-byte rejections: segment judgment's step lexical formation, at the bytes, payload spelling
-FORM-3	all	keep	FORM-3	S2	its conditions are in three places: segment judgment's step lexical formation (FORM-3's procedure); segment judgment's step segment derivation and stage complete derivation (GRAM-1's attribution rows 1 and 3, at the bytes, payload expected terminals); stage inventory (TYPE-6's rank 1, at the declaration, payload spelling and FORM-3's own fields carrier role, reserved class and inventory ordinal); Rejection: [FORM-3] at the failed condition's site, payload condition, spelling and the condition's own fields
-FORM-4	all	keep	FORM-4	S2	FORM-3's lexical procedure (old DIAG-1 38-51) selects its lexical rejections: segment judgment's step lexical formation, at the bytes, payload spelling
-FORM-5	all	keep	FORM-5	S2	FORM-3's lexical procedure (old DIAG-1 38-51) selects its lexical rejections: segment judgment's step lexical formation, at the bytes, payload spelling; its token-membership rejections (old DIAG-1 52-53, in GRAM-1): segment judgment's step terminal membership, at the bytes, payload expected terminals
-FORM-6	all	keep	FORM-6	S2	
-FORM-7	all	keep	FORM-7	S2	
-DIAG-1	38-51	merge	FORM-3	S2	the raw lexical scan's first-defect procedure, whole, with the rule each defect cites (FORM-1 to FORM-5); segment judgment's step lexical formation; each cited rule rejects at the bytes, payload spelling
-DIAG-1	121-129	merge	FORM-2	S2	the canonical-rendering gap; stage canonical rendering; FORM-2 defines the gap designator, the deepest common node of the gap's two terminals within one item, or the bytes at a source-leading, source-final, inter-item or empty-source gap; Rejection: [FORM-2] at the failed condition's site, payload condition, spelling (the gap's bytes and the bytes its rendering requires)
+FORM-1	all	keep	FORM-1	S2	unknown bytes and unknown constructs; it receives DIAG-1's lines that cite it
+FORM-2	1-1	merge	FORM-8	S2	UTF-8 and the control bytes become FORM-8's judgment
+FORM-2	2-60	keep	FORM-2	S2	the per-production layout sentences become the layout table; line 5's formatting-request clause is stated in BUILD-1; it receives DIAG-1's gap location, which becomes the gap's bytes in every position where DIAG-1 gave a SourceNode or a SourceBytes location by the gap's position; no manifest case pins a location kind
+FORM-3	all	keep	FORM-3	S2	it receives GRAM-1's raw formation and terminal membership, as a token table, and DIAG-1's name-slot attribution; line 2 restates the IDENT exclusion and is dropped
+FORM-4	all	keep	FORM-4	S2	
+FORM-5	all	keep	FORM-5	S2	the suffixes and examples become the literal table; line 9 (unit) and line 14 (Bool) are restatements, dropped; it receives DIAG-1's quoted-interior cites
+FORM-6	all	keep	FORM-6	S2	the meaning of a fixed atom is production-local, stated without naming one
+FORM-7	all	keep	FORM-7	S2	the u8 ceiling is a cell of FORM-5's literal table
+-	-	new	FORM-8	S2	source encoding: UTF-8 and no control byte outside a quoted candidate
+DIAG-1	38-51	merge	FORM-3	S2	the raw lexical scan's first-defect procedure, whole, with the rule each defect cites; segment judgment's step lexical formation, at the bytes, payload spelling; FORM-3 states it as raw lexical formation and FORM-1, FORM-4, FORM-5 and FORM-8 as their own defects
+DIAG-1	52-53	merge	FORM-3	S2	terminal membership and the rule a failed token cites; segment judgment's step terminal membership, at the bytes, as FORM-3 states it (main moved terminal membership from GRAM-1 to FORM-3)
+DIAG-1	121-129	merge	FORM-2	S2	the canonical-rendering gap; stage canonical rendering, at the bytes of the first differing gap, as FORM-2's Rejection line states

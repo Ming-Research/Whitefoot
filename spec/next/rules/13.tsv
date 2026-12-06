@@ -21,6 +21,7 @@ DIAG-2	59-64	keep	DIAG-2	S10	the checked program is private; no runtime proof-fa
 STOR-6	1-13	keep	STOR-6	S10	the target-stage layout calculation and its stop, with no type named
 STOR-6	15-15	keep	STOR-6	S10	the lowered allocation size, computed with checked arithmetic and compared with the runtime-allocation maximum before any allocator call, a size over it being heap exhaustion (STOR-8); target-stage lowering, which chapter 8's OP-13 leaves out as its allocation is total, the shapes' descriptor contents going with TYPE-12's layout column
 STOR-6	19-28	keep	STOR-6	S10	allocator byte counts, the address-computation obligation and its discharge, frames
+-	-	new	BUILD-1	S2	the input envelope and what the build supplies and selects
 -	-	new	DIAG-3	S10	the toolchain request that deletes every form whose rejection has disposition redundant (DIAG-1): OP-5's decided tests, PRF-1's redundant certificates, EFF-1's covered and EFF-2's unexhibited effect row entries, whose rows say what each rule owes it
 -	-	new	DIAG-4	S10	the order across rules: named stages, each rule stating its own stage, selection within a stage, precedence at one node, atomic publication
 -	-	new	DIAG-5	S10	the properties every repair has

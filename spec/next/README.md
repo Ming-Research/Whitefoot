@@ -54,8 +54,38 @@ or, for a rule that rejects nothing, `Rejection: none.` A rule owns at most one
 rejection, so the line names the rule's own id. Its location and payload use
 the designators and fields that DIAG-1 defines, and a rule that rejects states
 in its text the stage that judges it (DIAG-4). Outside the three tables and
-the grammar, a rule's text names no construct, type or host declaration; that
-check waits for the construct table's rows (item S2).
+the grammar, a rule's text names no construct, type or host declaration.
+
+The check holds that naming condition for constructs and types. Its
+vocabulary is read from the tables: each backticked span of a construct row's
+first cell after its form key is a construct, and each backticked span in the
+first column of the type property table is a type. A backticked span equal to
+one of them in a rule block of `kernel-spec.md` is an error, except inside a
+code fence and in the rows of a table whose first header cell is `Construct`,
+`Access`, `Type form` or `Operation` or begins with `Production`; the grammar
+counts such a production- or token-keyed table as its own data.
+
+## The construct table
+
+Every construct form the grammar derives has a row of the construct table
+[GRAM-13], and the check holds it. A row's form key is the first backticked
+span of its first cell. The forms are read from the `wf-ebnf` fences of
+`kernel-spec.md`:
+
+- For each of `stmt`, `let_stmt`, `atom`, `psuffix` and `call`, the first `|`
+  group of its right-hand side in written order, at any depth, is walked. Each
+  alternative gives the nonterminal it is, or that nonterminal's own forms
+  when it is one of those five; else, when it holds a nested group that is not
+  optional and whose alternatives are each one nonterminal, those
+  nonterminals; else the key `production: <the alternative's text>`, its
+  whitespace collapsed to single spaces. When that first group is optional,
+  the production itself is a form too.
+- `infix_tail` and `proof_use` are forms whole.
+
+Each form has a row whose key is that form, and each row's key is a form. A
+form with several rows, which a condition such as the callee's resolution
+tells apart, says in each row, after `where`, what selects it. A `|` inside a
+key is written `\|` in the table.
 
 ## The rule map
 
