@@ -139,8 +139,14 @@ Each "no" is one of three kinds:
 
 Proposed, one definition in chapter 6: the parts of a type are the types its
 Parts cell names, a part is owned when that cell says so, and otherwise it is
-reached through a handle. Every walk then cites one of two sets, the owned
-parts at any depth or all parts at any depth:
+reached through a handle. Every walk then cites one of two sets, and each set
+holds the type itself: the type with its owned parts at any depth, or the type
+with all its parts at any depth. The type belongs to both because every reader
+asks about it too: a const item of a `Slots<T, N>` is refused by that type's
+own Placement cell, whose parts are all admitted; `Frozen<Shared<U>>` by its
+content type itself; a guard path by a type that "is or holds" a self-changing
+handle. Stated once in the definition, no reader adds "the type and". In the
+table below "owned parts" and "all parts" name those two sets:
 
 | Judgment | Set | Change of verdict |
 | --- | --- | --- |
@@ -154,8 +160,8 @@ are today's three member lists in code; the two sets replace them.
 ## 6. Columns
 
 The skeleton's header has ten property columns. Against the sixteen properties
-of `research/investigations/release-action-declared/DESIGN.md` (branch
-`claude/release-action-declared`, section 3) and the sites above:
+of `../release-action-declared/DESIGN.md` (section 3, whose row numbers the
+left column gives) and the sites above:
 
 | Property | Where it goes |
 | --- | --- |
@@ -182,6 +188,17 @@ names fails the draft's check instead of being read as "does not change". The
 23 such structs take two rows: the four that change by themselves, and the
 rest.
 
+Which declared opaque structs a row must name follows from what their fields
+say. The thirteen the prelude declares (lines 2514 to 2564) each need a row,
+with fields or without: a prelude field states the interface and not the
+layout (decision `built-in-types-are-declared-opaque-structs`), so no class
+row can give a `Slots` its cells. A host module's opaque struct with fields,
+of which there are four, `Instant`, `CancelState`, `CancelSource` and
+`CancelWatch`, "has the representation and capabilities its fields give it"
+(line 2788), so the class row for an opaque struct with fields is its row and
+it is named by none. A fieldless one has no part to read anything from, so
+each is named.
+
 ## 7. Differences, each grounded or not done
 
 | # | Cell | Today | Ground | Outcome |
@@ -200,6 +217,10 @@ rest.
 | 12 | `Segments` has no release line (site d) | no action stated | its elements are copy by construction (OP-13) | the cell says elements' |
 | 13 | `DecisionCell` is not among the types that "remain available" without a heap (site g #8) | available, by the closed list of what is withdrawn | wording only | the Storage cell says the runtime |
 | 14 | `Slots<T, N>` and `Ring<T, N>` are `nocopy` while `Array<T, N>` copies with its elements | declared | a declaration's choice; no reason is recorded | kept; a declaration is not a rule's list |
+| 15 | an element projection of a range clause over an `Entries`, as its first subscript or a later one (site w) | rejected, RANGE-1 (*inferred*; no case pins it) | none recorded for the range clause, which names it as an exception. A range reference over entries is refused on a recorded ground: they are entries of a map and no run of storage (*manifest*: `share-neg-map-entries-as-a-range`) | not done; kept refused, and asked of the owner because row 2's property as first worded admits it |
+| 16 | a const item of a `Slots<T, N>` or a `Ring<T, N>` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-generic-struct-window`) | grounded: a const item is never `set` or moved (line 693), so a window const could move no boundary and would be an `Array<T, N>` with capacity nothing can use; the array is the const form of an inline run (`const2-pos-a-fixed-vector-const-run`), and `cvalue` has no form that builds a window | kept |
+| 17 | a const item of an opaque struct with fields, or of a fieldless one such as `ExitStatus` (site h) | rejected, CONST-2 (*manifest*: `const2-neg-fielded-opaque-zero-array`; *inferred* for the fieldless one) | grounded: only a definition the build supplies forms an opaque struct's value (TYPE-2, line 455; decisions `opaque-structs-have-no-usable-constructor` and `host-scalars-are-opaque-with-constructors`), a const's evaluation "is substitution and layout only" (line 692) and calls nothing, and a fieldless one's layout is the host's (decision `host-opaque-structs-share-one-layout-ceiling`) | kept; admitting it needs calls evaluated before the program runs, a mechanism of its own |
+| 18 | a const item of a `Box`, a handle, a `KeySet` or a map (site h) | rejected, CONST-2 (*manifest*: `const2-neg-a-cell-is-not-const-eligible`, `const2-neg-noneligible`) | grounded: the text's "no allocation, no drop"; each holds heap or runtime storage (the Storage cell) | kept |
 
 Rows 1 and 2 are the cells whose change would widen what is accepted and that
 no decision or record grounds; the owner admitted both.
@@ -229,6 +250,14 @@ no decision or record grounds; the owner admitted both.
   values reached through a reference, and a `Ring` elements it owns. So the
   property is an offset subscript over a type whose parts are elements. T2
   adds the accepting and the refusing case; no case pins today's verdict.
+
+Row 15 is a third such cell. It stays refused: a range fact is about slots of
+storage, each write making a new version of the storage it overlaps [RANGE-2],
+and what a write to one entry of a map leaves unchanged among the entries
+another key set or another target names has no statement to read; the handles
+of two targets may name one object (`../release-action-declared/DESIGN.md`,
+section 5). Admitting it needs that statement first, and can be done later by
+dropping the condition on the parts. The owner is asked.
 
 Rows 6 and 7 are the place where the table does
 not remove a list: the window operations keep naming their operand types, in
@@ -365,7 +394,10 @@ tables by tests that parse the specification's text: the `wf-measures` fence
 (`compiler/src/library.rs`). Both fold into this table, so its cells should
 stay parseable. Proposed: each column has a closed set of values, a cell is
 one or more of them separated by `; `, and the draft's check refuses any other
-cell. A first set, for the chapter to settle:
+cell. TYPE-12 states the sets in a table of its own, one row per value with
+the value's meaning, and the check reads the sets from that table, so the sets
+have one home and the checker's test (C11) parses the same text. A first set,
+for the chapter to settle:
 
 | Column | Values |
 | --- | --- |
