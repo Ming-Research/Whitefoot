@@ -8,7 +8,8 @@ WAIT-2	8-8	keep	WAIT-2	S1	progress, stated for strands
 WAIT-2	9-10	merge	EXEC-8	S1	the execution that makes no progress, and the end of an execution; the context-end event itself is HOST-2's
 WAIT-2	11-11	keep	WAIT-2	S1	
 STOR-8	1-6	keep	STOR-8	S1	the machine's one heap; an allocation's outcome is stated without naming its type
-STOR-8	7-11	merge	MOD-9	S2	the no-heap declaration, its entry closure and both rejections are judgments of a program entry
+STOR-8	7-8	merge	PROG-5	S2	the types and rows a source bundle's heap declaration withdraws, and its rejection
+STOR-8	9-11	merge	MOD-17	S2	a no-heap entry's execution closure, and its rejection
 STOR-5	1-1	merge	EXEC-1	S1	an aggregate value holds no reference
 STOR-5	2-4	merge	TYPE-8	S3	where a reference kind may not stand, and its rejection, are judgments of type formation
 STOR-5	5-6	merge	EXEC-1	S1	line 6 restates REF-3 and is dropped

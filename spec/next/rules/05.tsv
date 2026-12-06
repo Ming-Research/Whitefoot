@@ -1,6 +1,6 @@
 old	part	disposition	new	item	note
 PROG-1	1-2	keep	PROG-1	S2	
-PROG-1	3-3	merge	BUILD-1	S2	what build and link supply
+PROG-1	3-3	merge	BUILD-1	S2	what build and link supply; its clause on implementation language and linkage restates SCOPE-1 and is cited
 PROG-2	1-1	keep	PROG-2	S2	
 PROG-2	2-7	merge	BUILD-1	S2	records, logical paths, their failures, order and identity
 PROG-2	8-8	keep	PROG-2	S2	
@@ -30,8 +30,10 @@ MOD-11	6-6	merge	MOD-16	S2	a dependency through a bound name
 MOD-11	7-8	keep	MOD-11	S2	
 MOD-11	9-9	merge	BUILD-1	S2	input-envelope failures of package locations
 -	-	new	PROG-4	S2	the heap declaration's placement
+-	-	new	PROG-5	S2	what a source bundle's heap declaration withdraws
 -	-	new	MOD-12	S2	the alias header's position
 -	-	new	MOD-13	S2	a qualified path in a value position that continues no call
 -	-	new	MOD-14	S2	a public interface names only what its clients can access
 -	-	new	MOD-15	S2	a definition repeats its interface declaration
 -	-	new	MOD-16	S2	a dependency through a bound package name
+-	-	new	MOD-17	S2	a no-heap entry's execution closure uses no heap

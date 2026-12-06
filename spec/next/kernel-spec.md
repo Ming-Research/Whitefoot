@@ -526,9 +526,14 @@ The ordinary call ABI, result transfer and scope-exit rules apply to Whitefoot a
 Resource unavailability before that call and trusted-computing-base termination remain outside the source outcome guarantee [SCOPE-3].
 Rejection: none.
 
-[PROG-4] A heap declaration is written at most once in a program, only in a source bundle, and only as the first item of its first source record, where it states that the program uses no heap; what it withdraws is [STOR-8]'s.
+[PROG-4] A heap declaration is written at most once in a program, only in a source bundle, and only as the first item of its first source record, where it states that the program uses no heap; what it withdraws is [PROG-5]'s.
 A module program states that requirement on an entry instead [MOD-9], and none of its records writes a heap declaration.
 Rejection: [PROG-4] at the declaration, the heap declaration, payload its record and position.
+
+[PROG-5] A source bundle that carries the heap declaration [PROG-4] names no type whose own storage is on the heap, as its row of the type property table states [TYPE-12], and calls no row of the operation table whose step makes an allocation [OP-17].
+The declaration withdraws exactly those types and rows: an object whose storage the runtime holds [SHARE-1] is not on the heap and remains available under it.
+Each rejection carries a repair [DIAG-1].
+Rejection: [PROG-5] at the use, the complete type that names such a type or the complete call of such a row, payload the type or the row.
 
 [MOD-1] A module program is selected by one graph record, `modules.wfg`, whose directory is the package root, and each row of that record registers one module of the graph's own package and lists its exact direct dependencies; no other location, working directory or search selects it.
 The graph record derives `graph_file` [GRAM-2] and passes the lexical, grammar and canonical stages as every source record does [FORM-2].
@@ -596,8 +601,14 @@ Rejection: [MOD-8] at the declaration, the declared function without a definitio
 
 [MOD-9] Each named entry of a graph takes a fresh entry name and names, by its full path, one public, ordinary, nongeneric function of a registered module of the graph's package.
 An entry's path's last component is the function's name, and its other components name the function's module [MOD-1]. The build calls the selected function under [PROG-3], and may select an unnamed entry instead [BUILD-1]. A bound package's entries are judged for a fresh name and a registered module alone, and select nothing in a program that binds the package [MOD-11].
-An entry's `no_heap` states the no-heap requirement over that entry's execution closure [STOR-8]; entries of one graph share its modules and proofs and impose no requirement on one another.
+An entry's `no_heap` states the no-heap requirement over that entry's execution closure [MOD-17]; entries of one graph share its modules and proofs and impose no requirement on one another.
 Rejection: [MOD-9] at the declaration, the entry, payload the failed condition.
+
+[MOD-17] No component of the call graph of the execution closure of an entry that states the no-heap requirement [MOD-9] introduces a requirement of the heap.
+The closure is the entry function and every function its checked body reaches through its calls, in every branch, each as the concrete instance the call selects [FN-6]; an instance's body calls the function-kind actuals it names, and an erased proof annotation calls nothing. Definitions the closure does not reach impose nothing on the entry.
+A function of the closure uses the heap on its own when its body calls a row of the operation table whose step makes an allocation [OP-17], or when the concrete type of one of its parameters, its results, or a value its body evaluates, binds or releases holds, as itself, a field, a payload field or an element at any depth, private fields included, a type whose own storage is on the heap [TYPE-12], since releasing such a value frees heap storage [STOR-3]. It requires the heap when it uses the heap on its own or calls a function that requires it.
+A component of the closure's call graph introduces the requirement when its functions require the heap and no function of another component that they call does.
+Rejection: [MOD-17] at the declaration, the first function that uses the heap on its own, in a breadth-first walk from the entry, of the first introducing component that walk reaches, payload the call path from the entry.
 
 [MOD-10] The standard library is one package that the toolchain supplies, judged by the rules of this chapter as every package is, and every other package names it `std`.
 It is a graph record and the records of the modules it registers, in whose records `pkg` names the standard library itself. In every other package `std::a::b` is the module the standard library's graph registers as `pkg::a::b`, and a standard library record's logical path is its path below the standard library's root after the component `std`.
@@ -677,6 +688,6 @@ This chapter owns the common model of a rejection, the order across rules, the c
 [BUILD-1] The build binds the source records and graph records a check reads into one unit by their logical paths, supplies the definitions and the invocation that the source does not state, and carries out the formatting request; none of these rejects a source program or changes a verdict.
 A source bundle's record [PROG-2] holds one logical path and one exact source-byte sequence. A logical path is an ASCII relative path made from one or more nonempty components separated by exactly one `/` byte, with no leading, trailing or repeated `/`; each component holds only ASCII letters, ASCII digits, `.`, `_` or `-`, and no component is `.` or `..`. Path spelling is preserved exactly and compared case-sensitively. Record order is exactly the order in the bound invocation; no path sort, host enumeration order or other reordering is applied. Within the bound unit a source record is identified by its zero-based ordinal, its exact logical path and its exact source bytes.
 These are input-envelope failures, not source-language rejections: an empty record sequence, an invalid logical path, or two records with the same logical path; an absent registered directory, a missing `module.wfm`, a symbolic link at the package root or on the path of a module directory or record, a record name that is not a logical path component, and two entries of one directory that differ only in letter case [MOD-2]; and a package location that reaches no directory, a package root without its graph record, and a symbolic link at a package root [MOD-11].
-Build and link supply the definitions of ordinary declarations, a host function's included [MOD-8, PRE-2], and select the invocation [PROG-3]; implementation language and linkage are not source semantic inputs. A build may select any ordinary nongeneric function of a registered module as an unnamed entry and calls it under [PROG-3] [MOD-9]. The build interprets returned values and performs any invocation teardown outside the source call; neither adds a source effect or changes acceptance.
+Build and link supply the definitions of ordinary declarations, a host function's included [MOD-8, PRE-2], and select the invocation [PROG-3]; what their implementation language and linkage do not change is [SCOPE-1, SCOPE-3]'s. A build may select any ordinary nongeneric function of a registered module as an unnamed entry and calls it under [PROG-3] [MOD-9]. The build interprets returned values and performs any invocation teardown outside the source call; neither adds a source effect or changes acceptance.
 A formatting request replaces each source whose bytes differ from its canonical rendering [FORM-2] with that rendering; it is a writer's tool outside acceptance and changes no verdict.
 Rejection: none.
