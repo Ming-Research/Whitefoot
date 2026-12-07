@@ -1,8 +1,8 @@
 # firn-build and firn-bytes: the first NUC run and the declared values
 
 Item 767. The two measurements `firn-build` and `firn-bytes` were declared with
-provisional values: `resolution` 0.02 (wall, `firn-build` only; `firn-bytes`
-declares none) and `too_long` 1 hour for both. The item sets those values from
+provisional values: `resolution` 0.02 (wall, `firn-build`; `firn-bytes` declares
+`resolution = {}`, which judges no piece) and `too_long` 1 hour for both. The item sets those values from
 the first run of each on the NUC at its default arguments. This record holds the
 rule that turns the readings into values, written before the first run, and,
 after the run, the readings and the values they gave.
@@ -43,13 +43,13 @@ the engine cancels at `too_long`.
     preparation every piece shares, or every piece is slow. No scenario is
     removed and no repeat is made; the record says so.
   - The 0.01 rerun of earlier versions of this rule is withdrawn.
-- **Resolution of `firn-bytes`** (`bytes`). For each piece whose base value is
-  nonzero, `d = |twin / base - 1|` (one value; the bytes do not vary by round).
-  Pieces whose base value is 0 (`:llvm_differs`, `:program_differs`) are listed
-  and left out of `d`. The value is the largest `d`, rounded up to 0.005. If every
-  twin value equals its base value, the declaration gets no `resolution` key: the
-  bytes do not vary, the reading is 0, and the owner chose no key. The declaration
-  keeps saying that this measurement reports, not tells apart.
+- **`firn-bytes` sets no resolution.** Its declaration has `resolution = {}`, an
+  empty table that judges no piece; the engine requires the key. The record lists
+  each quantity's base, twin and candidate values. For each piece whose base value
+  is nonzero it also gives `d = |twin / base - 1|` (one value; the bytes do not vary
+  by round), as a report only. Pieces whose base value is 0 (`:llvm_differs`,
+  `:program_differs`) are listed and left out of `d`. No value is set from `d`. The
+  declaration keeps saying that this measurement reports, not tells apart.
 - **`too_long`, the same value for both declarations.**
   `T = 1.5 x max over sides s of (C_s + R_s)`, rounded up to 5 minutes and capped
   at 1 hour.
@@ -61,6 +61,8 @@ the engine cancels at `too_long`.
     the log as `measure-build-cache: built KEY in N s` and is recorded beside
     `C_s` as the compiler's part; it does not replace `C_s`.
   - `R_s` is one time-phase round of side `s`, the longest piece's completed round.
+    `firn-bytes` has no time-phase round, so its `R_s` is 0 and its `T` is 1.5
+    times the largest `C_s`, subject to the same rounding, cap and cut rules.
   - A side whose compiler was cached in every run has no `C_s`. It takes the
     largest `C` of another side as a proxy, and the record says it is a proxy.
   - If no side has a `C`, `T` stays 1 hour, and the record names the missing
@@ -97,10 +99,14 @@ the engine cancels at `too_long`.
 - The apps/firn program was removed from both measurements, as the owner chose.
   The design tree's decision already says that build seconds and bytes are
   measured on Firn's `firn-test` and Halo's program only.
-- The cut kinds A, B and C, the 0.01 rerun withdrawal, the `too_long` rule for
-  cuts, and the no-key case of `firn-bytes` are as written above. The owner chose
-  to drop the slowest scenario on a slice that passed one hour; kind A is the
-  case where the slice was cut for noise and is kept.
+- The cut kinds A, B and C, the 0.01 rerun withdrawal and the `too_long` rule for
+  cuts are as written above. The owner chose to drop the slowest scenario on a
+  slice that passed one hour; kind A is the case where the slice was cut for noise
+  and is kept.
+- `firn-bytes` keeps `resolution = {}`. An earlier version of this rule dropped
+  the key when every twin value equalled its base; the owner corrected that, since
+  the engine reads the key as required. origin/main (f97fd9ef4, PR652) already
+  carries the empty table at `wf-agents.toml` line 308, and the branch keeps it.
 
 ## Runs
 
