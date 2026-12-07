@@ -230,7 +230,9 @@ block of their own. Each sentence of this one maps to these definitions:
   accepts and 5 runs, the runs with starts, a guard and a frozen object. One,
   `share2-neg-waiting-host-call-in-atomic`, is a case the redesign adds, in the
   verdict ledger alone. `lake exe runs` computes each verdict and checks it
-  against the manifest with the ledger laid over it and the rule map. Three
+  against the overlay `check-spec-next.py --overlay` writes, the manifest with
+  the ledger and the rule map laid over it, which part L13's probes read too;
+  the overlay holds the cases a new-case entry adds. Three
   rejecting conditions have no transcribed case: SHARE-1's placement condition
   and PAR-3's ceiling have no case, and the cases that leave SHARE-2's binding
   unnamed (`share-neg-target-unused`, `share2-neg-waiting-host-call-in-atomic`)
