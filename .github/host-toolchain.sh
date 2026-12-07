@@ -176,6 +176,8 @@ self_test() {
     # The install is waited for and its output is shown.
     run_case 'a finished install passes' ok Linux 'echo installed-marker' true 5 || return 1
     grep -q installed-marker "$work/out" || { echo 'self-test: the install output is not shown' >&2; return 1; }
+    # The wait says how long it waited, for the gate's log to read.
+    grep -q 'host toolchain: waited [0-9][0-9]* s' "$work/out" || { echo 'self-test: the wait does not say how long it waited' >&2; return 1; }
     # An install that fails fails the wait, whatever the check says.
     run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
     grep -q 'status 3' "$work/out" || { echo 'self-test: the failed install is not named' >&2; return 1; }
@@ -219,33 +221,34 @@ self_test() {
     # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
     # The assertions below name every failing part, so one run shows each part
     # that is broken; a command that is not printed at all stops the self-test.
-    sanitizer_install=$(sh "$me" install-command sanitizers) || { echo 'self-test: the sanitizer install command is not printed' >&2; return 1; }
-    default_install=$(sh "$me" install-command) || { echo 'self-test: the gate install command is not printed' >&2; return 1; }
+    # Each mode's install command names exactly the packages and the links its
+    # mode needs, with no recommended packages, and none of lldb, clangd,
+    # libipt2 or the full installer, which installs them from a fixed list. The
+    # major is given by the environment, so the names are fixed here.
     bad=0
-    sh -n -c "$sanitizer_install" || { echo 'self-test: the sanitizer install command is not valid shell' >&2; bad=1; }
-    for word in lldb clangd liblldb libipt2; do
-        case "$sanitizer_install" in
-        *"$word"*) echo "self-test: the sanitizer install names $word" >&2; bad=1 ;;
-        esac
-    done
-    case "$sanitizer_install" in
-    *'--no-install-recommends clang-'*' lld-'*' llvm-'*' libclang-rt-'*'-dev'*) ;;
-    *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; bad=1 ;;
+    expect_install() {
+        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $1 install command is not printed" >&2; bad=1; return 0; }
+        sh -n -c "$cmd" || { echo "self-test: the $1 install command is not valid shell" >&2; bad=1; }
+        for word in lldb clangd liblldb libipt2 llvm.sh; do
+            case "$cmd" in
+            *"$word"*) echo "self-test: the $1 install command names $word" >&2; bad=1 ;;
+            esac
+        done
+        flat=$(printf '%s\n' "$cmd" | tr -d '\\' | tr '\n' ' ')
+        packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
+        links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
+        [ "$packages" = "$2" ] || { echo "self-test: the $1 install names packages '$packages', not '$2'" >&2; bad=1; }
+        [ "$links" = "$3" ] || { echo "self-test: the $1 install links '$links', not '$3'" >&2; bad=1; }
+    }
+    expect_install '' 'clang-22 lld-22' 'clang ld.lld'
+    expect_install clang 'clang-22' 'clang'
+    expect_install sanitizers 'clang-22 lld-22 llvm-22 libclang-rt-22-dev' 'clang ld.lld llvm-symbolizer'
+    # The major comes from the environment when it is set.
+    override=$(HOST_TOOLCHAIN_LLVM=23 sh "$me" install-command) || { echo 'self-test: the install command with an override is not printed' >&2; bad=1; }
+    case "$override" in
+    *clang-23*) ;;
+    *) echo 'self-test: HOST_TOOLCHAIN_LLVM does not set the major of the install' >&2; bad=1 ;;
     esac
-    # Each link the sanitizer mode makes is present: clang, ld.lld and llvm-symbolizer.
-    for part in "' /usr/bin/clang" "' /usr/bin/ld.lld" "' /usr/bin/llvm-symbolizer"; do
-        case "$sanitizer_install" in
-        *"$part"*) ;;
-        *) echo "self-test: the sanitizer install lacks the link $part" >&2; bad=1 ;;
-        esac
-    done
-    # The gate's install is still apt.llvm.org's installer, with clang and ld.lld linked.
-    for part in 'apt.llvm.org/llvm.sh' "sudo ln -sf '/usr/bin/clang-" "' /usr/bin/clang" "sudo ln -sf '/usr/bin/ld.lld-" "' /usr/bin/ld.lld"; do
-        case "$default_install" in
-        *"$part"*) ;;
-        *) echo "self-test: the gate install command lacks $part" >&2; bad=1 ;;
-        esac
-    done
     # The sanitizer check passes with its parts present and fails when one is
     # missing. The check text names the host's clang, so these cases run it with
     # /usr/bin/clang replaced by a stand-in in a directory of their own, with PATH
