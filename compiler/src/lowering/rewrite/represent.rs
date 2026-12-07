@@ -3242,12 +3242,7 @@ impl Representation<'_, '_> {
                 if measure.descriptor_field(referent.ty()).is_none() && measure.type_constant(referent.ty()).is_none() {
                     return Err(RewriteFailure::malformed());
                 }
-                let cell = IrAddressed::of(IrType::Integer {
-                    width: 64,
-                    signed: false,
-                })
-                .ok_or(RewriteFailure::malformed())?;
-                (IrPlaceStep::Measure { measure }, cell)
+                (IrPlaceStep::Measure { measure }, U64)
             }
             (IrStep::Page(_), _) => return Err(RewriteFailure::Unsupported("a page place step")),
             (IrStep::Range { .. }, _) => return Err(RewriteFailure::Unsupported("a range place step")),
