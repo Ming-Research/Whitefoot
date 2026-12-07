@@ -8,8 +8,9 @@ The machine runs code (`Code`); the judgments of chapter 9 read a program's
 boundaries and bodies (`Prog`). `RealizesCalls` relates the two: each point
 of the code is a node of a function's body, and at the nodes chapter 9
 judges the code's row does what the rule says. Every statement of part L6
-about executions takes it as a premise, with the premises below, each of
-which a named part owes and proves.
+about executions takes it as a premise, with the premises below. Each names
+the part that owes it; the few that no part owes say what they rest on: a
+condition on the trusted base, or a premise no rule of the draft gives.
 -/
 
 namespace Kernel
@@ -18,10 +19,14 @@ namespace Kernel
 is at; the point each function's activation starts at; the place a resolved
 path names in an activation, part L4's resolution [REF-1]; the variant a
 value of a type is, and the tags of the success-or-failure enum's two
-variants. -/
+variants. `supplied` gives the function a point belongs to when the build
+supplies that function's definition and no host module declares it, a
+prelude function [PRE-1]: such a point is at no node, since the function has
+no body. -/
 structure Realization (T P : Type) where
   site : P → Option (String × Nat)
   entry : String → Option P
+  supplied : P → Option String := fun _ => none
   place : ActId → SPath → Option Place
   variantOf : T → Owned → Option String
   okTag : Nat
@@ -39,14 +44,16 @@ def whyNoArm : String := "no arm of a match selects the value"
 
 /-- The reasons a step is not defined that chapter 9's judgments exclude. -/
 def l6Reasons : List String :=
-  [whyResults, whyNormalExit, whyNoArm, whyForwarded, whyTailRelease, whyMemberHost]
+  [whyResults, whyNormalExit, whyNoArm, whyForwarded, whyMemberHost]
 
 /-- A strand stuck for a reason chapter 9's judgments exclude: a return whose
 results are not one for each destination, arrival at a body's normal exit, a
 match no arm of which selects the value, a forwarded operand that is no
-success-or-failure value, a self-tail transfer whose replaced activation
-still holds a value whose release does work, or an overlapped strand at a
-host call. -/
+success-or-failure value, or an overlapped strand at a host call. A
+self-tail transfer whose replaced activation still holds a value whose
+release does work part L4 excludes (`ReturnsLeaveNoReleaseWork`): FN-10 asks
+that each live owned binding admit its scope release, and the checked
+program states which releases the transfer runs [DIAG-2]. -/
 def L6Stuck (why : String) : Prop := why ∈ l6Reasons
 
 /-- Every way a row can end satisfies `ctl` at a control and `out` at a
@@ -72,15 +79,20 @@ def armSelects (variant : Option String) (int : Option Int) (arms : List (List L
     (hasElse : Bool) : Bool :=
   arms.any (fun ls => ls.any fun l => l.selects variant int) || hasElse
 
-/-- The controls that call another function or the host: a call, a start, a
-host call and the end of the execution by a host call. `NodeRealized` admits
-each only at a call node of the function it names, so the call nodes of the
-bodies a call reaches bound every call, start and host call it makes. -/
-def notCalling : Control P → Prop
+/-- The controls a node kind of its own owns: a call, a start, a host call
+and the end of the execution by a host call, which a call node owns; a
+return, which a return node and the forwarding construct own; and a
+self-tail transfer, which a tail node owns. `NodeRealized` admits each only
+at a node of its kind, so the call nodes of the bodies a call reaches bound
+every call, start and host call it makes, and a return or a transfer stands
+only where FN-1, ERR-3 or FN-10 judges it. -/
+def ownedByNoKind : Control P → Prop
   | .call .. => False
   | .start .. => False
   | .host .. => False
   | .endExecution .. => False
+  | .ret .. => False
+  | .tail .. => False
   | _ => True
 
 /-- How a call node of `callee`, a function a host module declares, ends: a
@@ -110,11 +122,12 @@ def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ct
 `act`: at a call, what `hostCallEnds` or `sourceCallEnds` says for its
 callee; at a return, a return of one value for each declared result; at a
 marked self-tail call, a transfer to the function's own entry; at the
-forwarding construct, `propagateRow`; at a match, a step to an arm, not
-defined only at a value no arm selects, that calls nothing; and at the
-body's normal exit, no defined step. Every other row calls nothing
-(`notCalling`) and is not defined only for reasons other parts' judgments
-exclude. -/
+forwarding construct, `propagateRow`; at a match, a step to an arm that
+ends in no control another node kind owns, not defined only at a value no
+arm selects or for a reason other parts' judgments exclude; and at the
+body's normal exit, no defined step. Every other row ends in no control
+another node kind owns (`ownedByNoKind`) and is not defined only for
+reasons other parts' judgments exclude. -/
 def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f : Fn T K) (b : Body T)
     (pt : P) (act : ActId) (i : Nat) : Prop :=
   let row := Code.rowAt c pt act
@@ -139,8 +152,8 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
       (∃ (p : Place) (k : Held → Row P), row = .read p k ∧
         ∀ v : Owned, k (.owned v) = .outside whyNoArm →
           armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∧
-      RowEnds notCalling (fun _ => True) row
-    | .other => RowEnds notCalling notL6 row
+      RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) row
+    | .other => RowEnds ownedByNoKind notL6 row
 
 -- spec WAIT-1 0b523a8cf6344faa
 /-- Code `c` realizes program `prog`'s calls under layout `r`: every point
@@ -155,16 +168,76 @@ def RealizesCalls [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : P
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     NodeRealized c prog r f b pt act i
 
+/-- The points a control goes on at in the same activation: each `next` and
+`resume`. A call, a start and a self-tail transfer also name an entry, which
+`NodeRealized` ties to the callee's (`Realization.entry`), and an overlapped
+run its members' entries (`memberEntries`); a return and the end of the
+execution go on nowhere. Each constructor of `Control` has its case, so a
+new one does not build without one. -/
+def Control.continuations : Control P → List P
+  | .goto next => [next]
+  | .call _ _ _ resume => [resume]
+  | .ret _ => []
+  | .tail _ _ _ => []
+  | .start _ _ next => [next]
+  | .join next => [next]
+  | .overlap _ _ next => [next]
+  | .create _ _ _ next => [next]
+  | .share _ _ next => [next]
+  | .close _ _ next => [next]
+  | .release _ next => [next]
+  | .atomicBegin _ next => [next]
+  | .atomicEnd next => [next]
+  | .host _ _ _ _ _ next => [next]
+  | .input _ next => [next]
+  | .endExecution _ _ _ => []
+
+/-- The entries of an overlapped run's members; no other control has one. -/
+def Control.memberEntries : Control P → List P
+  | .overlap members _ _ => members.map (·.1)
+  | _ => []
+
 /-- Owed by part L2 [GRAM-13, FN-11]: the code's control follows the body's
-structural graph. A function's entry point is at its body's entry, and a
-`goto` at a node's point goes to a point at one of the node's successors. -/
+structural graph. The code's entry is the entry point of a function of the
+program with a body; each such function's entry point is at its body's
+entry; every point a row at a node's point goes on at is at one of that
+node's successors in the same function; and every member entry of an
+overlapped run is at a node of a function of the program. With
+`SuppliedCodeConfined`, every frame an execution reaches is at a point the
+layout places or at a point of a supplied definition. -/
 def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
+  (∃ (fn : String) (f : Fn T K) (b : Body T), prog.fn? fn = some f ∧ f.body = some b ∧
+    r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry)) ∧
   (∀ (fn : String) (f : Fn T K) (b : Body T) (e : P),
     prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
   ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : Body T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-    RowEnds (fun ctl => ∀ n : P, ctl = .goto n → ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i)
+    RowEnds (fun ctl =>
+        (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
+        ∀ n ∈ ctl.memberEntries, ∃ (g : String) (j : Nat), r.site n = some (g, j))
       (fun _ => True) (Code.rowAt c pt act)
+
+/-- A condition on the trusted base that supplies appendix A's definitions
+[PRE-1, FN-1]; no part from L1 to L13 models a supplied definition, and part
+L14 lists this among the trusted base's conditions. The code of a function
+whose definition the build supplies and no host module declares stays among
+its own points, which the layout places at no node: it calls nothing,
+starts nothing, makes no host call, ends no execution and transfers
+nowhere, and it returns one value for each declared result. Its entry point
+is one of its points, and each row at one of its points ends either in a
+control no node kind owns (`ownedByNoKind`), that is no overlapped run and
+whose continuations are its points, or in such a return; and it is not
+defined only for a reason chapter 9's judgments do not exclude. -/
+def SuppliedCodeConfined [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
+  (∀ pt : P, r.supplied pt ≠ none → r.site pt = none) ∧
+  ∀ (fn : String) (f : Fn T K), prog.fn? fn = some f → f.body = none → f.host = false →
+    (∀ e : P, r.entry fn = some e → r.supplied e = some fn) ∧
+    ∀ (pt : P) (act : ActId), r.supplied pt = some fn →
+      RowEnds (fun ctl =>
+          (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+            ∀ n ∈ ctl.continuations, r.supplied n = some fn) ∨
+          ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
+        (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)
 
 /-- The type of the value a node's row reads first: a match's scrutinee or a
 forwarded operand. -/
@@ -203,14 +276,17 @@ def TypeValuesExact [TypeSys T] (r : Realization T P) : Prop :=
       ∃ h tag x, v = .agg h tag (.full x .nil) ∧ (tag = r.okTag ∨ tag = r.errTag))
 
 /-- Owed by part L4 [STOR-3, LIV-1, OWN rules]: no reachable return or
-transfer leaves a value whose release does work in a binding of its
-activation, or as a result no destination receives. -/
+self-tail transfer leaves a value whose release does work in a binding of
+its activation, or as a result no destination receives. The releases a
+transfer runs are those the checked program states [FN-10, DIAG-2], which
+part L4's release rules derive. -/
 def ReturnsLeaveNoReleaseWork [Code C P] (c : C) (env : Env) : Prop :=
   ∀ (m : Machine P) (s : StrandId),
     Reaches c env (Machine.start c) m →
     stepStrand c env m s ≠ .stop (.stuck
       "a return while a binding of the activation holds a value whose release does work") ∧
-    stepStrand c env m s ≠ .stop (.stuck "a return of a value whose release does work to no destination")
+    stepStrand c env m s ≠ .stop (.stuck "a return of a value whose release does work to no destination") ∧
+    stepStrand c env m s ≠ .stop (.stuck whyTailRelease)
 
 /-- Owed by part L4 [REF-1, OWN rules]: every destination a step writes
 exists and admits the write. -/
@@ -314,5 +390,67 @@ def LicensedStartsNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P
   ∀ (pt : P) (act : ActId) (fn : String) (i : Nat),
     r.site pt = some (fn, i) → fn ∈ fnReach prog callee →
     RowEnds startsNone (fun _ => True) (Code.rowAt c pt act)
+
+/-- The points of the code of the functions a call of `callee` may run
+(`fnReach`): those the layout places at a node of one, and those of one whose
+definition the build supplies (`Realization.supplied`). -/
+def CalleePoint (prog : Prog T K) (r : Realization T P) (callee : String) (pt : P) : Prop :=
+  ∃ g ∈ fnReach prog callee, (∃ i, r.site pt = some (g, i)) ∨ r.supplied pt = some g
+
+/-- The controls that give a new storage identity: the creation of an object
+[EXEC-2]. -/
+def createsNone : Control P → Prop
+  | .create .. => False
+  | _ => True
+
+/-- EFF-3's condition that a licensed call creates no new storage identity,
+neither an allocation nor an object [EXEC-2], said of the code: no row at a
+point of a function the callee may run (`CalleePoint`) ends in a creation.
+Of the machine's steps only a row ending in `Control.create` raises a
+strand's count of creations (`Strand.creations`), by which an object is
+numbered; the machine has no allocation apart from an object, an
+activation's count numbers no storage, and a started strand is
+`LicensedStartsNone`'s. Parts L3 and L4 owe it from the program;
+`PureLicenceSound` takes it as a hypothesis. -/
+def LicensedCreatesNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
+    Prop :=
+  ∀ (pt : P) (act : ActId), CalleePoint prog r callee pt →
+    RowEnds createsNone (fun _ => True) (Code.rowAt c pt act)
+
+/-- The controls that make a shared effect [SHARE-3]: the close of a handle,
+and an atomic statement, which takes effect at a later step of its strand. -/
+def sharesNoneCtl : Control P → Prop
+  | .close .. => False
+  | .atomicBegin .. => False
+  | _ => True
+
+/-- Every way a row can go makes no shared effect: none of the reads and
+claims it makes (`execRow`) is a one-word cell's word's (`Access.shared`), and
+it ends in no control that makes one (`sharesNoneCtl`). -/
+inductive RowSharesNone : Row P → Prop where
+  | read (p : Place) (k : Held → Row P) :
+      ({ kind := .read, place := p } : Access).shared = false → (∀ h, RowSharesNone (k h)) →
+      RowSharesNone (.read p k)
+  | consume (p : Place) (k : Held → Row P) : (∀ h, RowSharesNone (k h)) → RowSharesNone (.consume p k)
+  | write (p : Place) (v : Held) (n : Row P) : RowSharesNone n → RowSharesNone (.write p v n)
+  | claim (p : Place) (u : Held → Option Held) (k : Held → Row P) :
+      ({ kind := .write, place := p, claim := true } : Access).shared = false →
+      (∀ h, RowSharesNone (k h)) → RowSharesNone (.claim p u k)
+  | outside (why : String) : RowSharesNone (.outside why)
+  | finish (c : Control P) : sharesNoneCtl c → RowSharesNone (.finish c)
+
+/-- EFF-3's conditions that a licensed call makes no shared effect, said of
+the code: no row at a point of a function the callee may run
+(`CalleePoint`) reads or claims a one-word cell's word, closes a handle or
+begins an atomic statement. A shared effect takes a place in the one total
+order of shared effects, which a deduplicated call would shift. EFF-3's
+boundary that reaches no one-word cell [SHARE-3] excludes the word's reads
+and claims, and its empty row, which excludes state reads and state writes,
+an atomic statement on a shared object [SHARE-2]; EFF-3 names no close of a
+handle, so that part is given by no rule of the draft. Parts L3 and L4 owe
+the rest from the program; `PureLicenceSound` takes it as a hypothesis. -/
+def LicensedSharesNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
+    Prop :=
+  ∀ (pt : P) (act : ActId), CalleePoint prog r callee pt → RowSharesNone (Code.rowAt c pt act)
 
 end Kernel

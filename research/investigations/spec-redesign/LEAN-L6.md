@@ -30,20 +30,26 @@ EFF-5's own sentence on declared paths of one parameter
 ## Premises other parts owe
 
 Each statement about executions takes these as hypotheses, each defined once
-in `Realize.lean`; part L14, which composes the three safety theorems, proves
-them from the parts that own them.
+in `Realize.lean` or `CallStatements.lean`; part L14, which composes the
+three safety theorems, proves them from the parts that own them, and lists
+the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
 | `RealizesCalls` | L2 and L4 (work 492's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says |
-| `ControlCellsStructural` | L2, GRAM-13 | the code's control follows the body's structural graph |
+| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, and each overlapped run's member entry is at a node |
+| `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | a match or a forwarding reads a value of its operand's type |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
-| `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1 | no return or transfer leaves a value whose release does work |
+| `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
 | `OverlapSound` | L4, OWN-7 | a `disjoint` verdict is true of the concrete places |
 | `RowCoverHyp` | L4, the effect-cover lemma (work 492's `EffectCover`) | every access a step makes through a parameter lies under a path its node exhibits |
+| `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
+| `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
+| `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
+| `LicensedSharesNone` | L3, L4; EFF-3, SHARE-3 | no such row reads or claims a one-word cell's word, closes a handle or begins an atomic statement |
 
 The library defines no `EffectCover`: `RowCoverHyp` is its statement over
 L6's names, replaced by L4's when both have merged.
@@ -56,6 +62,18 @@ draft gives. Each is named once and its doc comment says so:
 | `HostDeterministic` | `CallStatements.lean` | a host function with an empty row that does not wait gives equal outcomes for equal arguments within one permitted history | appendix B |
 | `SourceCallDeterministic` | `Realize.lean` | two calls of a function with a definition that receive equal arguments return equal results, whatever its body reads: host outcomes and writes, and input values [EXEC-7] | EFF-3's ground, which names the heap, creations and waiting calls |
 | `LicensedStartsNone` | `Realize.lean` | no row at a point of a function the callee reaches through call nodes starts a context or an overlapped run | EFF-3, which asks no new storage identity [EXEC-2] and says nothing of a started strand |
+
+Of `LicensedSharesNone`, the close of a handle is given by no rule either:
+EFF-3's boundary that reaches no one-word cell excludes the word's reads and
+claims, and its empty row, which excludes state reads and state writes, an
+atomic statement on a shared object, but EFF-3 names no close of a handle,
+which is a shared effect [SHARE-3].
+
+The two premises of the code, `LicensedCreatesNone` and
+`LicensedSharesNone`, are stated over the rows at the points of the functions
+the callee may run, as `LicensedStartsNone` is: a row is what a step at its
+point does (`execRow`), so a row that ends in no creation and makes no shared
+access gives no step taken there a new object or a shared effect.
 
 ## Joining the parts built beside L6
 
@@ -90,8 +108,13 @@ draft gives. Each is named once and its doc comment says so:
 - The rows that call: `RealizesCalls` admits a call, a start, a host call or
   an end of the execution by a host call only at a call node of the function
   it names, a start only where the call site starts a strand, and an end
-  only where the host function waits, so a program's call nodes bound every
-  host call a call can make.
+  only where the host function waits; a return only at a return node or in
+  the forwarding construct, and a self-tail transfer only at a tail node. A
+  match row and every other row end in none of these (`ownedByNoKind`). With
+  `ControlCellsStructural` and `SuppliedCodeConfined`, every frame an
+  execution reaches is at a point the layout places or a point of a
+  supplied definition, so a program's call nodes bound every host call a
+  call can make.
 - A strand at a waiting host call whose outcome is not produced is in the
   legal wait `Stop.waits .host`; a host call that does not wait completes in
   its own step.
@@ -138,8 +161,15 @@ draft gives. Each is named once and its doc comment says so:
   `SourceCallDeterministic` for a callee with a definition; and
   `LicensedStartsNone` keeps a deduplicated call from leaving out a strand,
   whose host effects are observable and whose leaving out renumbers the
-  strands its context starts later. `Fixtures/Dedup.lean` runs three
-  programs on both codes and proves each pair a case of the statement.
+  strands its context starts later. EFF-3's conditions on the callee's code,
+  that it creates no object and makes no shared effect, are the premises
+  `LicensedCreatesNone` and `LicensedSharesNone`, and that the first call's
+  results stay in its destinations until the second is `ResultsKeptBetween`.
+  `Fixtures/Dedup.lean` runs three programs on both codes and proves each
+  pair a case of the statement; its `ResultsKeptBetween` examples check, by
+  the kernel's evaluation, every machine of the root context's run, which
+  holds every machine an execution reaches when only the root context
+  steps.
 - **EFF-1's canonical order.** The rule states the order, every read entry
   before every write entry, each in written argument order, and its
   rejection line names three other conditions and not the order. A row in

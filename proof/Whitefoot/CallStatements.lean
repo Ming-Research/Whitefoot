@@ -40,6 +40,7 @@ def CallStepsProgress : Prop :=
     (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    SuppliedCodeConfined c prog r →
     ValuesWellTyped c prog r env → TypeValuesExact r →
     ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) → ¬ L6Stuck why
@@ -51,6 +52,7 @@ def CompletesByReturn : Prop :=
     (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : Body T),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
     prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
 
@@ -131,6 +133,7 @@ def WaitingOnlyUnderWaiting : Prop :=
     (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P),
     Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.waits .host) →
     m.strand? s = some st →
     ∀ fr ∈ st.frames, ∀ (fn : String) (i : Nat) (f : Fn T K),
@@ -343,16 +346,51 @@ def ArgsUnchangedBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T 
     callEnd callee (prog.isHost callee) ctl = some ce → callEnd callee (prog.isHost callee) ctl' = some ce' →
     ce.args = ce'.args
 
+/-- The results of the call of `callee` at node `i` of function `fn` are kept
+until node `j`: wherever an execution has a frame at node `j`, an earlier
+machine of the same run has that strand's frame, in the same activation, at
+node `i`, whose call (`callEnd`) a later machine has completed, the frame
+back in that activation at the point the call resumes at; and no access
+after that completion, before the frame reaches node `j`, writes a place
+that overlaps one of the call's destinations. These are the dominance and
+no-write facts that EFF-3's "an equal call" presupposes of a deduplicated
+call; parts L4 and L8 give them from the program. -/
+def ResultsKeptBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T P) (env : Env)
+    (prog : Prog T K) (fn callee : String) (i j : Nat) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P),
+    Reaches c env (Machine.start c) m → m.strand? s = some st → st.frames.head? = some fr →
+    r.site fr.point = some (fn, j) →
+    ∃ (m₀ m₁ : Machine P) (st₀ st₁ : Strand P) (fr₀ fr₁ : Frame P) (store : Store)
+      (accs : List Access) (ctl : Control P) (ce : CallEnd P),
+      Reaches c env (Machine.start c) m₀ ∧ Reaches c env m₀ m₁ ∧ Reaches c env m₁ m ∧
+      m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
+      fr₀.act = fr.act ∧
+      execRow st₀.holding (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
+      callEnd callee (prog.isHost callee) ctl = some ce ∧
+      m₁.strand? s = some st₁ ∧ st₁.frames.head? = some fr₁ ∧ fr₁.point = ce.next ∧
+      fr₁.act = fr.act ∧
+      ∀ e ∈ m.trace.toList.drop m₁.trace.size, ∀ a : Access, e.kind = .access a → a.writes = true →
+        ∀ d ∈ ce.dests, a.place.overlaps d = false
+
 /-- EFF-3: deduplicating a licensed call with an equal call with equal
 arguments changes no observable behavior, apart from the host calls the
-deduplicated call can make. A licensed callee has an empty row, reaches no
-one-word cell and creates nothing (facts parts L3 and L4 give), and does not
-wait, so by WAIT-1 nothing it reaches ends the execution. The callee may be
-a host function or a function with a definition; the host's histories are
-permitted ones (`HostPermits`); a host callee is deterministic
-(`HostDeterministic`), and a callee with a definition returns equal results
-for equal arguments (`SourceCallDeterministic`), premises no rule of the
-draft gives; and the callee starts no strand (`LicensedStartsNone`), a third.
+deduplicated call can make. A licensed callee (`licensed`) has an empty row,
+reaches no one-word cell, creates no new storage identity and does not wait,
+so by WAIT-1 nothing it reaches ends the execution. Its code agrees with the
+licence by premises the statement takes by name: no row of a function it may
+run creates an object (`LicensedCreatesNone`) or makes a shared effect
+(`LicensedSharesNone`), EFF-3's own conditions [EXEC-2, SHARE-3], which
+parts L3 and L4 owe; and the code it may run is the realized bodies' and the
+confined supplied definitions' (`ControlCellsStructural`,
+`SuppliedCodeConfined`). The two calls receive equal arguments
+(`ArgsUnchangedBetween`), and the first call's results stay in its
+destinations until the second (`ResultsKeptBetween`), which parts L4 and L8
+owe. The callee may be a host function or a function with a definition; the
+host's histories are permitted ones (`HostPermits`); a host callee is
+deterministic (`HostDeterministic`), and a callee with a definition returns
+equal results for equal arguments (`SourceCallDeterministic`), premises no
+rule of the draft gives; and the callee starts no strand
+(`LicensedStartsNone`), a third.
 
 `DedupedAt` replaces node `j` in every activation, so the node may run many
 times, in a loop or in each call of its function, and each run leaves out
@@ -379,13 +417,16 @@ def PureLicenceSound : Prop :=
     (prog : Prog T K) (states : String → Nat → S) (c c' : C) (r : Realization T P) (env : Env)
     (permits : HostPermits) (fn : String) (i j : Nat) (site : CallSite) (d d' : Nat)
     (f : Fn T K) (b : Body T) (callee : Boundary T K),
-    Accepted prog states → RealizesCalls c prog r → InputsPermitted permits c env →
+    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    SuppliedCodeConfined c prog r → InputsPermitted permits c env →
     (prog.isHost site.callee = true → HostDeterministic prog permits) →
     (prog.isHost site.callee = false → SourceCallDeterministic c r env site.callee) →
-    LicensedStartsNone c prog r site.callee →
+    LicensedStartsNone c prog r site.callee → LicensedCreatesNone c prog r site.callee →
+    LicensedSharesNone c prog r site.callee →
     prog.fn? fn = some f → f.body = some b → b.node i = .call site d → b.node j = .call site d' →
     boundaryOf prog site.callee = some callee → licensed callee false false = true →
-    ArgsUnchangedBetween c r env prog fn site.callee i j → DedupedAt c c' r prog fn site.callee i j →
+    ArgsUnchangedBetween c r env prog fn site.callee i j →
+    ResultsKeptBetween c r env prog fn site.callee i j → DedupedAt c c' r prog fn site.callee i j →
     ∀ m₁ : Machine P, Reaches c env (Machine.start c) m₁ → Final c env m₁ →
       ∃ (env' : Env) (m₂ : Machine P), OnlyCountedInputsDiffer env env' ∧
         Reaches c' env' (Machine.start c') m₂ ∧ Final c' env' m₂ ∧

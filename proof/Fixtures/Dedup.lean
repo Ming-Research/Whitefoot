@@ -13,9 +13,15 @@ events of the host functions the callee reaches (`hostReach`) are left out
 of both and each context's remaining host calls renumbered. The `example`s
 make each pair a case of the statement: both codes realize their program's
 calls (`RealizesCalls`), `c'` the program whose deduplicated node copies the
-results; `c'` is `c` deduplicated (`DedupedAt`); the two calls receive equal
-arguments (`ArgsUnchangedBetween`); and the two inputs differ only where the
-statement lets them (`OnlyCountedInputsDiffer`).
+results, follow their bodies' structural graphs (`ControlCellsStructural`)
+and run no supplied definition (`SuppliedCodeConfined`); `c'` is `c`
+deduplicated (`DedupedAt`); the two calls receive equal arguments
+(`ArgsUnchangedBetween`), and the first call's results are kept until the
+second (`ResultsKeptBetween`), which a run of the machine shows, every
+machine an execution reaches being one of the root context's run; no row of
+a function the callee may run creates an object or makes a shared effect
+(`LicensedCreatesNone`, `LicensedSharesNone`); and the two inputs differ
+only where the statement lets them (`OnlyCountedInputsDiffer`).
 
 - (a) `h(); h(); exit_now`, `h` a host function with an empty row that does
   not wait;
@@ -87,10 +93,11 @@ def srcFn (n : String) (b : Body FTy) : Fn FTy Clause :=
   { name := n, boundary := bnd [] [] (results := [.u8]), body := some b }
 
 /-- A body of the given nodes, its return sink and normal exit numbered after
-them; the probes read no edge and no contribution of it. -/
+them, each node's edge going to the next; the probes read no contribution of
+it. -/
 def bodyOf (nodes : List (Node FTy)) : Body FTy :=
   { nodes, statements := List.range nodes.length, entry := 0, normalExit := nodes.length + 1,
-    returnSink := nodes.length, succ := fun _ => [], contributes := fun _ => [] }
+    returnSink := nodes.length, succ := fun k => [k + 1], contributes := fun _ => [] }
 
 /-- A call of `callee` with no argument and one result. -/
 def callOf (callee : String) : Node FTy := .call { callee, args := [] } 1
@@ -221,7 +228,7 @@ theorem node_ret {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Reali
 theorem node_other {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
     {f : Fn T K} {b : Body T} {pt : Pt} {act : ActId} {i : Nat}
     (hi : i ≠ b.normalExit) (hn : b.node i = .other)
-    (h : RowEnds notCalling (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
+    (h : RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)) :
     NodeRealized c prog r f b pt act i := by
   first
     | simpa [NodeRealized, hi, hn] using h
@@ -276,6 +283,379 @@ def sameUpToDedup (prog : Prog FTy Clause) (callee : String) (o o' : Outcome Pt)
       normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o))) &&
     (machineOf o').ended == (machineOf o).ended
 
+/-! ## The structural premises over a layout -/
+
+/-- What `ControlCellsStructural` asks of a control at node `i` of `fn`'s
+body `b`: each point it goes on at is placed at a successor of `i` in `fn`,
+and each member entry of an overlapped run at a node of some function. -/
+abbrev StructuralCtl (r : Realization FTy Pt) (fn : String) (b : Body FTy) (i : Nat)
+    (ctl : Control Pt) : Prop :=
+  (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
+    ∀ n ∈ ctl.memberEntries, ∃ (g : String) (j : Nat), r.site n = some (g, j)
+
+/-- A control that goes on at one point, placed at a successor. -/
+theorem structural_next {r : Realization FTy Pt} {fn : String} {b : Body FTy} {i : Nat}
+    {ctl : Control Pt} (n : Pt) (j : Nat) (hc : ctl.continuations = [n])
+    (hm : ctl.memberEntries = []) (hs : r.site n = some (fn, j)) (hj : j ∈ b.succ i) :
+    StructuralCtl r fn b i ctl := by
+  refine ⟨?_, ?_⟩
+  · intro x hx
+    rw [hc, List.mem_singleton] at hx
+    rw [hx]
+    exact ⟨j, hs, hj⟩
+  · intro x hx
+    rw [hm] at hx
+    cases hx
+
+/-- A control that goes on nowhere in the activation. -/
+theorem structural_end {r : Realization FTy Pt} {fn : String} {b : Body FTy} {i : Nat}
+    {ctl : Control Pt} (hc : ctl.continuations = []) (hm : ctl.memberEntries = []) :
+    StructuralCtl r fn b i ctl := by
+  refine ⟨?_, ?_⟩
+  · intro x hx
+    rw [hc] at hx
+    cases hx
+  · intro x hx
+    rw [hm] at hx
+    cases hx
+
+/-- A point of function `fn` follows the structural graph when its rows do,
+in the body the program gives for `fn`. -/
+theorem structural_at {c : Rows} {prog : Prog FTy Clause} {r : Realization FTy Pt} {pt : Pt}
+    {fn : String} {i : Nat} {f₀ : Fn FTy Clause} {b₀ : Body FTy}
+    (hf₀ : prog.fn? fn = some f₀) (hb₀ : f₀.body = some b₀)
+    (h : ∀ act, RowEnds (StructuralCtl r fn b₀ i) (fun _ => True) (Code.rowAt c pt act)) :
+    ∀ (act : ActId) (f : Fn FTy Clause) (b : Body FTy), prog.fn? fn = some f → f.body = some b →
+      RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act) := by
+  intro act f b hf hb
+  rw [hf₀] at hf
+  cases hf
+  rw [hb₀] at hb
+  cases hb
+  exact h act
+
+/-- Code follows a program's structural graph when its entry is placed at a
+body's entry, each function's entry point at its body's entry, and the rows
+at each point a layout lists go on at successors. -/
+theorem structural_of (c : Rows) (prog : Prog FTy Clause) (r : Realization FTy Pt)
+    (l : List (Pt × String × Nat)) (hsite : ∀ pt, r.site pt = siteIn l pt)
+    (hcode : ∃ (fn : String) (f : Fn FTy Clause) (b : Body FTy), prog.fn? fn = some f ∧
+      f.body = some b ∧ r.entry fn = some (Code.entry c) ∧ r.site (Code.entry c) = some (fn, b.entry))
+    (hentry : ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+      prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry))
+    (h : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy Clause) (b : Body FTy),
+      prog.fn? fn = some f → f.body = some b →
+      RowEnds (StructuralCtl r fn b i) (fun _ => True) (Code.rowAt c pt act)) l) :
+    ControlCellsStructural c prog r := by
+  refine ⟨hcode, hentry, ?_⟩
+  intro pt act fn i f b hs hf hb
+  rw [hsite] at hs
+  exact eachSite_mem _ pt fn i l h (siteIn_mem l pt (fn, i) hs) act f b hf hb
+
+/-- A program each of whose functions has a body or is declared by a host
+module has no supplied definition to confine. -/
+theorem noSupplied (c : Rows) (prog : Prog FTy Clause) (l : List (Pt × String × Nat))
+    (e : String → Option Pt) (hp : prog.all (fun f => f.body.isSome || f.host) = true) :
+    SuppliedCodeConfined c prog (realOf l e) := by
+  refine ⟨fun _ h => (h rfl).elim, ?_⟩
+  intro fn f hf hb hh
+  have hmem : f ∈ prog := List.mem_of_find?_eq_some hf
+  have hall := List.all_eq_true.mp hp f hmem
+  simp [hb, hh] at hall
+
+/-- No row at a point a layout lists, of a function the callee may run,
+creates an object. -/
+theorem licensedCreates_of (c : Rows) (prog : Prog FTy Clause) (l : List (Pt × String × Nat))
+    (e : String → Option Pt) (callee : String)
+    (h : EachSite (fun pt g _ => g ∈ fnReach prog callee →
+      ∀ act, RowEnds createsNone (fun _ => True) (Code.rowAt c pt act)) l) :
+    LicensedCreatesNone c prog (realOf l e) callee := by
+  intro pt act hc
+  obtain ⟨g, hg, hpt⟩ := hc
+  rcases hpt with ⟨i, hi⟩ | hs
+  · exact eachSite_mem _ pt g i l h (siteIn_mem l pt (g, i) hi) hg act
+  · cases hs
+
+/-- No row at a point a layout lists, of a function the callee may run,
+makes a shared effect. -/
+theorem licensedShares_of (c : Rows) (prog : Prog FTy Clause) (l : List (Pt × String × Nat))
+    (e : String → Option Pt) (callee : String)
+    (h : EachSite (fun pt g _ => g ∈ fnReach prog callee →
+      ∀ act, RowSharesNone (Code.rowAt c pt act)) l) :
+    LicensedSharesNone c prog (realOf l e) callee := by
+  intro pt act hc
+  obtain ⟨g, hg, hpt⟩ := hc
+  rcases hpt with ⟨i, hi⟩ | hs
+  · exact eachSite_mem _ pt g i l h (siteIn_mem l pt (g, i) hi) hg act
+  · cases hs
+
+/-! ## Runs of the root context alone
+
+A probe's code runs in one context, the root, and the host makes no step of
+its own when no call waits. Then every machine an execution reaches is one
+of the root context's run (`reaches_nthRoot`), and a statement about the
+machines an execution reaches is checked over that run's machines by the
+kernel's evaluation. -/
+
+section Runs
+
+variable {C : Type} [Code C Pt]
+
+/-- The machine after a step of the root context, or the same machine when
+it takes none. -/
+def nextRoot (c : C) (env : Env) (m : Machine Pt) : Machine Pt :=
+  match stepBy c env m [] with
+  | some m' => m'
+  | none => m
+
+/-- The machine after `k` steps of the root context from the start. -/
+def nthRoot (c : C) (env : Env) : Nat → Machine Pt
+  | 0 => Machine.start c
+  | k + 1 => nextRoot c env (nthRoot c env k)
+
+/-- Whether only the root context can step at `m`: it is the only strand,
+and the host takes no step. -/
+def rootOnly (env : Env) (m : Machine Pt) : Bool :=
+  m.strands.all (fun st => st.id == []) && (hostStep env m).isNone
+
+/-- Whether only the root context can step at each of the first `n + 1`
+machines of its run, the last taking no step. -/
+def rootRun (c : C) (env : Env) (n : Nat) : Bool :=
+  (List.range (n + 1)).all (fun k => rootOnly env (nthRoot c env k)) &&
+    (stepBy c env (nthRoot c env n) []).isNone
+
+theorem nextRoot_some {c : C} {env : Env} {m x : Machine Pt} (h : stepBy c env m [] = some x) :
+    nextRoot c env m = x := by
+  first
+    | (unfold nextRoot; rw [h]; done)
+    | (unfold nextRoot; rw [h]; rfl)
+    | simp only [nextRoot, h]
+    | simp [nextRoot, h]
+
+theorem nextRoot_none {c : C} {env : Env} {m : Machine Pt} (h : stepBy c env m [] = none) :
+    nextRoot c env m = m := by
+  first
+    | (unfold nextRoot; rw [h]; done)
+    | (unfold nextRoot; rw [h]; rfl)
+    | simp only [nextRoot, h]
+    | simp [nextRoot, h]
+
+theorem strand?_absent {m : Machine Pt} {s : StrandId}
+    (ha : m.strands.all (fun st => st.id == []) = true) (hs : s ≠ []) : m.strand? s = none := by
+  unfold Machine.strand?
+  rw [List.find?_eq_none]
+  intro x hx
+  have hx' : x.id = [] := by
+    have := List.all_eq_true.mp ha x hx
+    first
+      | exact beq_iff_eq.mp this
+      | simpa using this
+  rw [hx']
+  intro h
+  exact hs (beq_iff_eq.mp h).symm
+
+theorem stepBy_absent (c : C) (env : Env) (m : Machine Pt) (s : StrandId)
+    (ha : m.strands.all (fun st => st.id == []) = true) (hs : s ≠ []) : stepBy c env m s = none := by
+  have hn := strand?_absent ha hs
+  cases hm : m.ended with
+  | some v => simp [stepBy, stepStrand, hm]
+  | none => simp [stepBy, stepStrand, hm, hn]
+
+/-- Where only the root context can step, a step is the root context's. -/
+theorem rootStep {c : C} {env : Env} {m m₁ : Machine Pt} {src : Source}
+    (hr : rootOnly env m = true) (hs : stepAt c env m src = some m₁) : stepBy c env m [] = some m₁ := by
+  unfold rootOnly at hr
+  rw [Bool.and_eq_true] at hr
+  obtain ⟨ha, hh⟩ := hr
+  cases src with
+  | host =>
+    have h1 : stepAt c env m .host = hostStep env m := rfl
+    rw [h1, Option.isNone_iff_eq_none.mp hh] at hs
+    cases hs
+  | strand s =>
+    have h1 : stepAt c env m (.strand s) = stepBy c env m s := rfl
+    rw [h1] at hs
+    by_cases hs0 : s = []
+    · rw [hs0] at hs
+      exact hs
+    · rw [stepBy_absent c env m s ha hs0] at hs
+      cases hs
+
+theorem rootRun_root {c : C} {env : Env} {n k : Nat} (h : rootRun c env n = true) (hk : k ≤ n) :
+    rootOnly env (nthRoot c env k) = true := by
+  unfold rootRun at h
+  rw [Bool.and_eq_true] at h
+  exact List.all_eq_true.mp h.1 k (List.mem_range.mpr (Nat.lt_succ_of_le hk))
+
+theorem rootRun_last {c : C} {env : Env} {n : Nat} (h : rootRun c env n = true) :
+    stepBy c env (nthRoot c env n) [] = none := by
+  unfold rootRun at h
+  rw [Bool.and_eq_true] at h
+  exact Option.isNone_iff_eq_none.mp h.2
+
+/-- Every machine reached from a machine of the root context's run is a
+later machine of it. -/
+theorem reaches_nthRoot {c : C} {env : Env} {n : Nat} (h : rootRun c env n = true)
+    {x m : Machine Pt} (hr : Reaches c env x m) :
+    ∀ k, k ≤ n → x = nthRoot c env k → ∃ k', k' ≤ n ∧ m = nthRoot c env k' := by
+  induction hr with
+  | refl x => intro k hk hx; exact ⟨k, hk, hx⟩
+  | step x x' m src hs _ ih =>
+    intro k hk hx
+    subst hx
+    have hs' := rootStep (rootRun_root h hk) hs
+    by_cases hkn : k = n
+    · subst hkn
+      rw [rootRun_last h] at hs'
+      cases hs'
+    · exact ih (k + 1) (by omega) (nextRoot_some hs').symm
+
+theorem reaches_trans {c : C} {env : Env} {x y z : Machine Pt} (h1 : Reaches c env x y) :
+    Reaches c env y z → Reaches c env x z := by
+  induction h1 with
+  | refl _ => exact id
+  | step _ _ _ src hs _ ih => exact fun h2 => Reaches.step _ _ _ src hs (ih h2)
+
+theorem nthRoot_succ (c : C) (env : Env) (k : Nat) :
+    Reaches c env (nthRoot c env k) (nthRoot c env (k + 1)) := by
+  show Reaches c env (nthRoot c env k) (nextRoot c env (nthRoot c env k))
+  cases h : stepBy c env (nthRoot c env k) [] with
+  | none =>
+    rw [nextRoot_none h]
+    exact Reaches.refl _
+  | some x =>
+    rw [nextRoot_some h]
+    exact Reaches.step _ _ _ (.strand []) h (Reaches.refl _)
+
+/-- A machine of the root context's run reaches every later one. -/
+theorem nthRoot_le (c : C) (env : Env) {a b : Nat} (hab : a ≤ b) :
+    Reaches c env (nthRoot c env a) (nthRoot c env b) := by
+  induction hab with
+  | refl => exact Reaches.refl _
+  | step _ ih => exact reaches_trans ih (nthRoot_succ c env _)
+
+/-- The control a row's execution ends in, if it ends in one. -/
+def rowCtl : RowResult Pt → Option (Control Pt)
+  | .ok _ _ ctl => some ctl
+  | .stuck _ => none
+
+/-- Whether no access event of `m`'s trace after its first `start` events
+writes a place that overlaps one of `dests`. -/
+def keptAfter (m : Machine Pt) (start : Nat) (dests : List Place) : Bool :=
+  (m.trace.toList.drop start).all fun e =>
+    match e.kind with
+    | .access a => !a.writes || dests.all fun d => !a.place.overlaps d
+    | _ => true
+
+/-- Whether strand `s`'s running frame at `m₀` is in activation `a` at node
+`i` of `fn`, whose row ends in a call of `callee`; its running frame at `m₁`
+is back in `a` at the point the call resumes at; and no access between `m₁`
+and `m` writes a place that overlaps one of the call's destinations. -/
+def keptFrom {T K : Type} (c : C) (r : Realization T Pt) (prog : Prog T K) (fn callee : String)
+    (i : Nat) (s : StrandId) (a : ActId) (m m₀ m₁ : Machine Pt) : Bool :=
+  (m₀.strand? s).any fun st₀ => st₀.frames.head?.any fun fr₀ =>
+    (rowCtl (execRow st₀.holding (Code.rowAt c fr₀.point fr₀.act) m₀.store [])).any fun ctl =>
+      (callEnd callee (prog.isHost callee) ctl).any fun ce =>
+        (m₁.strand? s).any fun st₁ => st₁.frames.head?.any fun fr₁ =>
+          decide (r.site fr₀.point = some (fn, i)) && decide (fr₀.act = a) &&
+            decide (fr₁.point = ce.next) && decide (fr₁.act = a) &&
+            keptAfter m m₁.trace.size ce.dests
+
+/-- Whether, at each of the first `n + 1` machines of the root context's run,
+every strand whose running frame is at node `j` of `fn` has its call at node
+`i` kept until then (`keptFrom`) from two earlier machines of the run. -/
+def keptRun {T K : Type} (c : C) (r : Realization T Pt) (env : Env) (prog : Prog T K)
+    (fn callee : String) (i j n : Nat) : Bool :=
+  (List.range (n + 1)).all fun k =>
+    (nthRoot c env k).strands.all fun st => st.frames.head?.all fun fr =>
+      if r.site fr.point = some (fn, j) then
+        (List.range (k + 1)).any fun b => (List.range (b + 1)).any fun a =>
+          keptFrom c r prog fn callee i st.id fr.act (nthRoot c env k) (nthRoot c env a)
+            (nthRoot c env b)
+      else true
+
+theorem optAny_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) :
+    ∃ x, o = some x ∧ p x = true := by
+  cases o with
+  | none => first | cases h | simp at h
+  | some x => exact ⟨x, rfl, h⟩
+
+theorem rowCtl_some {x : RowResult Pt} {ctl : Control Pt} (h : rowCtl x = some ctl) :
+    ∃ s a, x = .ok s a ctl := by
+  cases x with
+  | ok s a c =>
+    cases h
+    exact ⟨s, a, rfl⟩
+  | stuck _ => cases h
+
+theorem keptAfter_sound {m : Machine Pt} {start : Nat} {dests : List Place}
+    (h : keptAfter m start dests = true) :
+    ∀ e ∈ m.trace.toList.drop start, ∀ a : Access, e.kind = .access a → a.writes = true →
+      ∀ d ∈ dests, a.place.overlaps d = false := by
+  intro e he a hk hw d hd
+  have h1 := List.all_eq_true.mp h e he
+  simp [hk, hw] at h1
+  first
+    | exact h1 d hd
+    | simpa using h1 d hd
+
+theorem keptFrom_sound {T K : Type} {c : C} {r : Realization T Pt} {prog : Prog T K}
+    {fn callee : String} {i : Nat} {s : StrandId} {a : ActId} {m m₀ m₁ : Machine Pt}
+    (h : keptFrom c r prog fn callee i s a m m₀ m₁ = true) :
+    ∃ (st₀ st₁ : Strand Pt) (fr₀ fr₁ : Frame Pt) (store : Store) (accs : List Access)
+      (ctl : Control Pt) (ce : CallEnd Pt),
+      m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
+      fr₀.act = a ∧
+      execRow st₀.holding (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
+      callEnd callee (prog.isHost callee) ctl = some ce ∧
+      m₁.strand? s = some st₁ ∧ st₁.frames.head? = some fr₁ ∧ fr₁.point = ce.next ∧ fr₁.act = a ∧
+      ∀ e ∈ m.trace.toList.drop m₁.trace.size, ∀ x : Access, e.kind = .access x → x.writes = true →
+        ∀ d ∈ ce.dests, x.place.overlaps d = false := by
+  unfold keptFrom at h
+  obtain ⟨st₀, h₀, h⟩ := optAny_some h
+  obtain ⟨fr₀, hf₀, h⟩ := optAny_some h
+  obtain ⟨ctl, hx, h⟩ := optAny_some h
+  obtain ⟨ce, hce, h⟩ := optAny_some h
+  obtain ⟨st₁, h₁, h⟩ := optAny_some h
+  obtain ⟨fr₁, hf₁, h⟩ := optAny_some h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨hs₀, ha₀⟩, hp₁⟩, ha₁⟩, hkeep⟩ := h
+  obtain ⟨store, accs, hx'⟩ := rowCtl_some hx
+  exact ⟨st₀, st₁, fr₀, fr₁, store, accs, ctl, ce, h₀, hf₀, hs₀, ha₀, hx', hce, h₁, hf₁, hp₁, ha₁,
+    keptAfter_sound hkeep⟩
+
+/-- `ResultsKeptBetween` holds of code whose run is the root context's alone
+when the run's machines show it (`keptRun`). -/
+theorem resultsKept_of_run {T K : Type} (c : C) (r : Realization T Pt) (env : Env)
+    (prog : Prog T K) (fn callee : String) (i j n : Nat) (hrun : rootRun c env n = true)
+    (hkept : keptRun c r env prog fn callee i j n = true) :
+    ResultsKeptBetween c r env prog fn callee i j := by
+  intro m s st fr hm hs hfr hsite
+  obtain ⟨k, hk, rfl⟩ := reaches_nthRoot hrun hm 0 (Nat.zero_le n) rfl
+  have h1 := List.all_eq_true.mp hkept k (List.mem_range.mpr (Nat.lt_succ_of_le hk))
+  have hmem : st ∈ (nthRoot c env k).strands := List.mem_of_find?_eq_some hs
+  have hid : st.id = s := beq_iff_eq.mp (List.find?_some hs)
+  have h2 := List.all_eq_true.mp h1 st hmem
+  try dsimp only at h2
+  rw [hfr] at h2
+  first
+    | (dsimp only [Option.all] at h2)
+    | (simp only [Option.all_some] at h2)
+    | (simp only [Option.all] at h2)
+  rw [if_pos hsite] at h2
+  obtain ⟨b, hb, h3⟩ := List.any_eq_true.mp h2
+  obtain ⟨a, ha, h4⟩ := List.any_eq_true.mp h3
+  have hbk : b ≤ k := Nat.le_of_lt_succ (List.mem_range.mp hb)
+  have hab : a ≤ b := Nat.le_of_lt_succ (List.mem_range.mp ha)
+  obtain ⟨st₀, st₁, fr₀, fr₁, store, accs, ctl, ce, h₀, hf₀, hs₀, ha₀, hx, hce, h₁, hf₁, hp₁, ha₁,
+    hkeep⟩ := keptFrom_sound h4
+  rw [hid] at h₀ h₁
+  exact ⟨nthRoot c env a, nthRoot c env b, st₀, st₁, fr₀, fr₁, store, accs, ctl, ce,
+    nthRoot_le c env (Nat.zero_le a), nthRoot_le c env hab, nthRoot_le c env hbk, h₀, hf₀, hs₀,
+    ha₀, hx, hce, h₁, hf₁, hp₁, ha₁, hkeep⟩
+
+end Runs
+
 /-! ## (a) `h(); h(); exit_now` -/
 
 /-- A host where every host call's outcome is 7. -/
@@ -311,6 +691,33 @@ theorem fnA'_exit : progA'.fn? "exit_now" = some exitFn := by
   first | rfl | (simp [Prog.fn?, List.find?, progA', mainA', srcFn, hostFn, exitFn]; done)
 theorem hostA_h : progA.isHost "h" = true := by
   first | rfl | ((rw [Prog.isHost, fnA_h]) <;> rfl) | (simp [Prog.isHost, fnA_h, hostFn]; done)
+
+theorem entryA_main : realA.entry "main" = some (0, 0) := by
+  first | rfl | decide | (simp [realA, realOf]; done)
+theorem reachA : fnReach progA "h" = ["h"] := by
+  first | rfl | decide
+
+/-- The entry points of `realA`, in a program whose `main` has a body that
+starts at node 0. -/
+theorem entriesA {prog : Prog FTy Clause} {f₀ : Fn FTy Clause} {b₀ : Body FTy}
+    (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0) :
+    ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+      prog.fn? fn = some f → f.body = some b → realA.entry fn = some e →
+      realA.site e = some (fn, b.entry) := by
+  intro fn f b e hf hb he
+  by_cases hm : fn = "main"
+  · subst hm
+    rw [entryA_main] at he
+    cases he
+    rw [hf₀] at hf
+    cases hf
+    rw [hb₀] at hb
+    cases hb
+    rw [he₀]
+    first | rfl | decide
+  · have hn : realA.entry fn = none := by simp [realA, realOf, hm]
+    rw [hn] at he
+    cases he
 
 theorem siteA_0 {pt : Pt} (h : realA.site pt = some ("main", 0)) : pt = (0, 0) := by
   have hm := siteIn_mem layoutA pt _ h
@@ -348,7 +755,7 @@ example : RealizesCalls twoHDeduped progA' realA := by
   · exact site_at fnA'_main rfl fun act => node_host (by decide) rfl fnA'_h rfl
       (RowEnds.finish _ (hostCallEnds_host realA "h" _ act [] _ _))
   · exact site_at fnA'_main rfl fun act => node_other (by decide) rfl
-      (rowEnds_copyRow (ctl := notCalling) (0, 2) trivial [v act "x1"] [v act "x2"])
+      (rowEnds_copyRow (ctl := ownedByNoKind) (0, 2) trivial [v act "x1"] [v act "x2"])
   · exact site_at fnA'_main rfl fun act => node_host (by decide) rfl fnA'_exit rfl
       (exitWith_ends realA _ act (v act "x2"))
 
@@ -376,6 +783,50 @@ example : ArgsUnchangedBetween twoH realA hGives7 progA "main" "h" 0 1 := by
   obtain rfl := Option.some.inj hc
   obtain rfl := Option.some.inj hc'
   rfl
+
+example : ControlCellsStructural twoH progA realA := by
+  refine structural_of twoH progA realA layoutA (fun _ => rfl)
+    ⟨"main", mainA, _, fnA_main, rfl, entryA_main, by first | rfl | decide⟩ (entriesA fnA_main rfl rfl)
+    ⟨?_, ?_, ?_, trivial⟩
+  · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnA_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : ControlCellsStructural twoHDeduped progA' realA := by
+  refine structural_of twoHDeduped progA' realA layoutA (fun _ => rfl)
+    ⟨"main", mainA', _, fnA'_main, rfl, entryA_main, by first | rfl | decide⟩
+    (entriesA fnA'_main rfl rfl) ⟨?_, ?_, ?_, trivial⟩
+  · exact structural_at fnA'_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnA'_main rfl fun act =>
+      rowEnds_copyRow (ctl := StructuralCtl realA "main" _ 1) (0, 2)
+        (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+        [v act "x1"] [v act "x2"]
+  · exact structural_at fnA'_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : SuppliedCodeConfined twoH progA realA :=
+  noSupplied twoH progA layoutA _ (by first | rfl | decide)
+
+example : SuppliedCodeConfined twoHDeduped progA' realA :=
+  noSupplied twoHDeduped progA' layoutA _ (by first | rfl | decide)
+
+-- The machines an execution of `twoH` reaches are its root context's run,
+-- and the first call's result is kept until the second call's node.
+example : ResultsKeptBetween twoH realA hGives7 progA "main" "h" 0 1 :=
+  resultsKept_of_run twoH realA hGives7 progA "main" "h" 0 1 6 (by decide +kernel)
+    (by decide +kernel)
+
+example : LicensedCreatesNone twoH progA realA "h" := by
+  refine licensedCreates_of twoH progA layoutA _ "h" ⟨?_, ?_, ?_, trivial⟩ <;>
+    exact fun hg => absurd hg (by rw [reachA]; decide)
+
+example : LicensedSharesNone twoH progA realA "h" := by
+  refine licensedShares_of twoH progA layoutA _ "h" ⟨?_, ?_, ?_, trivial⟩ <;>
+    exact fun hg => absurd hg (by rw [reachA]; decide)
 
 /-! ## (b) `f(); f(); g(); exit_now`, `f` holding `h(); h()` -/
 
@@ -433,6 +884,43 @@ theorem hostB_h : progB.isHost "h" = true := by
   first | rfl | ((rw [Prog.isHost, fnB_h]) <;> rfl) | (simp [Prog.isHost, fnB_h, hostFn]; done)
 theorem entryB_f : realB.entry "f" = some (1, 0) := by
   first | rfl | decide | (simp [realB, realOf]; done)
+theorem entryB_main : realB.entry "main" = some (0, 0) := by
+  first | rfl | decide | (simp [realB, realOf]; done)
+theorem reachB : fnReach progB "h" = ["h"] := by
+  first | rfl | decide
+
+/-- The entry points of `realB`, in a program whose `main` and `f` have
+bodies that start at node 0. -/
+theorem entriesB {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : Body FTy}
+    (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0)
+    (hf₁ : prog.fn? "f" = some f₁) (hb₁ : f₁.body = some b₁) (he₁ : b₁.entry = 0) :
+    ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+      prog.fn? fn = some f → f.body = some b → realB.entry fn = some e →
+      realB.site e = some (fn, b.entry) := by
+  intro fn f b e hf hb he
+  by_cases hm : fn = "main"
+  · subst hm
+    rw [entryB_main] at he
+    cases he
+    rw [hf₀] at hf
+    cases hf
+    rw [hb₀] at hb
+    cases hb
+    rw [he₀]
+    first | rfl | decide
+  · by_cases hg : fn = "f"
+    · subst hg
+      rw [entryB_f] at he
+      cases he
+      rw [hf₁] at hf
+      cases hf
+      rw [hb₁] at hb
+      cases hb
+      rw [he₁]
+      first | rfl | decide
+    · have hn : realB.entry fn = none := by simp [realB, realOf, hm, hg]
+      rw [hn] at he
+      cases he
 
 theorem siteB_f0 {pt : Pt} (h : realB.site pt = some ("f", 0)) : pt = (1, 0) := by
   have hm := siteIn_mem layoutB pt _ h
@@ -502,7 +990,7 @@ example : RealizesCalls fTwiceDeduped progB' realB := by
   · exact site_at fnB'_f rfl fun act => node_host (by decide) rfl fnB'_h rfl
       (RowEnds.finish _ (hostCallEnds_host realB "h" _ act [] _ _))
   · exact site_at fnB'_f rfl fun act => node_other (by decide) rfl
-      (rowEnds_copyRow (ctl := notCalling) (1, 2) trivial [v act "x1"] [v act "x2"])
+      (rowEnds_copyRow (ctl := ownedByNoKind) (1, 2) trivial [v act "x1"] [v act "x2"])
   · exact site_at fnB'_f rfl fun act => node_ret (by decide) rfl
       (RowEnds.consume _ _ fun x => RowEnds.finish _ ⟨[x], rfl, rfl⟩)
 
@@ -530,6 +1018,66 @@ example : ArgsUnchangedBetween fTwice realB gAtFour progB "f" "h" 0 1 := by
   obtain rfl := Option.some.inj hc
   obtain rfl := Option.some.inj hc'
   rfl
+
+example : ControlCellsStructural fTwice progB realB := by
+  refine structural_of fTwice progB realB layoutB (fun _ => rfl)
+    ⟨"main", mainB, _, fnB_main, rfl, entryB_main, by first | rfl | decide⟩
+    (entriesB fnB_main rfl rfl fnB_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+  · exact structural_at fnB_f rfl fun _ => RowEnds.finish _
+      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB_f rfl fun _ => RowEnds.finish _
+      (structural_next (1, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB_f rfl fun _ =>
+      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : ControlCellsStructural fTwiceDeduped progB' realB := by
+  refine structural_of fTwiceDeduped progB' realB layoutB (fun _ => rfl)
+    ⟨"main", mainB, _, fnB'_main, rfl, entryB_main, by first | rfl | decide⟩
+    (entriesB fnB'_main rfl rfl fnB'_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB'_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+  · exact structural_at fnB'_f rfl fun _ => RowEnds.finish _
+      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnB'_f rfl fun act =>
+      rowEnds_copyRow (ctl := StructuralCtl realB "f" _ 1) (1, 2)
+        (structural_next (1, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+        [v act "x1"] [v act "x2"]
+  · exact structural_at fnB'_f rfl fun _ =>
+      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : SuppliedCodeConfined fTwice progB realB :=
+  noSupplied fTwice progB layoutB _ (by first | rfl | decide)
+
+example : SuppliedCodeConfined fTwiceDeduped progB' realB :=
+  noSupplied fTwiceDeduped progB' layoutB _ (by first | rfl | decide)
+
+-- In each of `f`'s two activations, the first call's result is kept until
+-- the second call's node.
+example : ResultsKeptBetween fTwice realB gAtFour progB "f" "h" 0 1 :=
+  resultsKept_of_run fTwice realB gAtFour progB "f" "h" 0 1 14 (by decide +kernel)
+    (by decide +kernel)
+
+example : LicensedCreatesNone fTwice progB realB "h" := by
+  refine licensedCreates_of fTwice progB layoutB _ "h" ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ <;>
+    exact fun hg => absurd hg (by rw [reachB]; decide)
+
+example : LicensedSharesNone fTwice progB realB "h" := by
+  refine licensedShares_of fTwice progB layoutB _ "h" ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ <;>
+    exact fun hg => absurd hg (by rw [reachB]; decide)
 
 /-! ## (c) `g(); g(); k(); exit_now`, `g` a function whose body is `return h()` -/
 
@@ -587,6 +1135,43 @@ theorem hostC_g : progC.isHost "g" = false := by
   first | rfl | ((rw [Prog.isHost, fnC_g]) <;> rfl) | (simp [Prog.isHost, fnC_g, gC, srcFn]; done)
 theorem entryC_g : realC.entry "g" = some (1, 0) := by
   first | rfl | decide | (simp [realC, realOf]; done)
+theorem entryC_main : realC.entry "main" = some (0, 0) := by
+  first | rfl | decide | (simp [realC, realOf]; done)
+theorem reachC : fnReach progC "g" = ["g", "h"] := by
+  first | rfl | decide
+
+/-- The entry points of `realC`, in a program whose `main` and `g` have
+bodies that start at node 0. -/
+theorem entriesC {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : Body FTy}
+    (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0)
+    (hf₁ : prog.fn? "g" = some f₁) (hb₁ : f₁.body = some b₁) (he₁ : b₁.entry = 0) :
+    ∀ (fn : String) (f : Fn FTy Clause) (b : Body FTy) (e : Pt),
+      prog.fn? fn = some f → f.body = some b → realC.entry fn = some e →
+      realC.site e = some (fn, b.entry) := by
+  intro fn f b e hf hb he
+  by_cases hm : fn = "main"
+  · subst hm
+    rw [entryC_main] at he
+    cases he
+    rw [hf₀] at hf
+    cases hf
+    rw [hb₀] at hb
+    cases hb
+    rw [he₀]
+    first | rfl | decide
+  · by_cases hg : fn = "g"
+    · subst hg
+      rw [entryC_g] at he
+      cases he
+      rw [hf₁] at hf
+      cases hf
+      rw [hb₁] at hb
+      cases hb
+      rw [he₁]
+      first | rfl | decide
+    · have hn : realC.entry fn = none := by simp [realC, realOf, hm, hg]
+      rw [hn] at he
+      cases he
 
 theorem siteC_0 {pt : Pt} (h : realC.site pt = some ("main", 0)) : pt = (0, 0) := by
   have hm := siteIn_mem layoutC pt _ h
@@ -655,7 +1240,7 @@ example : RealizesCalls gTwiceDeduped progC' realC := by
   · exact site_at fnC'_main rfl fun act => node_source (by decide) rfl fnC'_g rfl
       (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r1"] (0, 1) entryC_g rfl rfl))
   · exact site_at fnC'_main rfl fun act => node_other (by decide) rfl
-      (rowEnds_copyRow (ctl := notCalling) (0, 2) trivial [v act "r1"] [v act "r2"])
+      (rowEnds_copyRow (ctl := ownedByNoKind) (0, 2) trivial [v act "r1"] [v act "r2"])
   · exact site_at fnC'_main rfl fun act => node_host (by decide) rfl fnC'_k rfl
       (RowEnds.finish _ (hostCallEnds_host realC "k" _ act [] _ _))
   · exact site_at fnC'_main rfl fun act => node_host (by decide) rfl fnC'_exit rfl
@@ -689,5 +1274,73 @@ example : ArgsUnchangedBetween gTwice realC envC progC "main" "g" 0 1 := by
   obtain rfl := Option.some.inj hc
   obtain rfl := Option.some.inj hc'
   rfl
+
+example : ControlCellsStructural gTwice progC realC := by
+  refine structural_of gTwice progC realC layoutC (fun _ => rfl)
+    ⟨"main", mainC, _, fnC_main, rfl, entryC_main, by first | rfl | decide⟩
+    (entriesC fnC_main rfl rfl fnC_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+  · exact structural_at fnC_g rfl fun _ => RowEnds.finish _
+      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC_g rfl fun _ =>
+      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : ControlCellsStructural gTwiceDeduped progC' realC := by
+  refine structural_of gTwiceDeduped progC' realC layoutC (fun _ => rfl)
+    ⟨"main", mainC', _, fnC'_main, rfl, entryC_main, by first | rfl | decide⟩
+    (entriesC fnC'_main rfl rfl fnC'_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact structural_at fnC'_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC'_main rfl fun act =>
+      rowEnds_copyRow (ctl := StructuralCtl realC "main" _ 1) (0, 2)
+        (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+        [v act "r1"] [v act "r2"]
+  · exact structural_at fnC'_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC'_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+  · exact structural_at fnC'_g rfl fun _ => RowEnds.finish _
+      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnC'_g rfl fun _ =>
+      RowEnds.consume _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : SuppliedCodeConfined gTwice progC realC :=
+  noSupplied gTwice progC layoutC _ (by first | rfl | decide)
+
+example : SuppliedCodeConfined gTwiceDeduped progC' realC :=
+  noSupplied gTwiceDeduped progC' layoutC _ (by first | rfl | decide)
+
+-- `g`'s first result is kept in `r1` until the second call's node, across
+-- the steps of `g`'s first activation.
+example : ResultsKeptBetween gTwice realC envC progC "main" "g" 0 1 :=
+  resultsKept_of_run gTwice realC envC progC "main" "g" 0 1 10 (by decide +kernel)
+    (by decide +kernel)
+
+-- `g` and `h` are the functions a call of `g` may run, and `g`'s rows create
+-- nothing and make no shared effect.
+example : LicensedCreatesNone gTwice progC realC "g" := by
+  refine licensedCreates_of gTwice progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun _ _ => RowEnds.finish _ trivial
+  · exact fun _ _ => RowEnds.consume _ _ fun _ => RowEnds.finish _ trivial
+
+example : LicensedSharesNone gTwice progC realC "g" := by
+  refine licensedShares_of gTwice progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun hg => absurd hg (by rw [reachC]; decide)
+  · exact fun _ _ => RowSharesNone.finish _ trivial
+  · exact fun _ _ => RowSharesNone.consume _ _ fun _ => RowSharesNone.finish _ trivial
 
 end Probe.Dedup
