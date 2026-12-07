@@ -270,7 +270,7 @@ def moduleRecords (p : Program) (m : ModId) : Formed (List FileId) :=
       .input s!"a record name of module {m.text} is not a logical path component"
     else if entries.any (fun a => entries.any (caseTwins a)) then
       .input s!"two entries of the directory of module {m.text} differ only in letter case"
-    else .ok (p.recordsOf m)
+    else .ok ((p.recordsOf m).take 1 ++ (p.recordsOf m).drop 2)
 
 /-! ## The walk of package bindings -/
 
