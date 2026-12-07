@@ -583,7 +583,7 @@ def itemOf (l : Lit) : Option Item :=
   if l.isComb then some (.comb l)
   else match l with
     | .excl e s => some (.excl e s)
-    | .ne e => some (.ne e)
+    | .ne _ => none
     | _ => none
 
 /-- Every item a branch of the problem can hold, fixed before the decision:
