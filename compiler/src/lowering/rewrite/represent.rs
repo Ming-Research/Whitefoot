@@ -1623,10 +1623,10 @@ impl Representation<'_, '_> {
                         self.define_as(&mut rewritten, result, ty, projection)?;
                     }
                 }
-                // [GRAM-4, CALL-4] a destructuring `let`: a `Box`'s one binder
-                // takes its content out; any other struct first releases the
-                // fields a final `..` covers [WIN-3], then projects each field
-                // it binds, consuming the value, as today's lowering does.
+                // [GRAM-4, CALL-4] a destructuring `let` of a struct, which
+                // [TYPE-2] keeps from a `Box`: the fields a final `..` covers
+                // released first [WIN-3], then each field it binds projected,
+                // consuming the value, as today's lowering does.
                 IrAnalysisInstruction::Destructure {
                     value,
                     nominal,
@@ -1639,33 +1639,19 @@ impl Representation<'_, '_> {
                     if self.value_type(value)? != IrType::Nominal(nominal) {
                         return Err(RewriteFailure::Malformed);
                     }
-                    let kind = &self
-                        .context
-                        .nominals
-                        .get(nominal.index())
-                        .ok_or(RewriteFailure::Malformed)?
-                        .kind;
-                    if let IrNominalKind::Box { .. } = kind {
-                        let [(_, result)] = fields.as_slice() else {
+                    let mut released = Vec::with_capacity(covered.len());
+                    for drop in &covered {
+                        released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
+                    }
+                    if !released.is_empty() {
+                        rewritten.push(IrInstruction::Drops(released));
+                    }
+                    for (field, result) in fields {
+                        let (ty, projection) = self.field_projection(value, field, true)?;
+                        if self.value_type(result)? != ty {
                             return Err(RewriteFailure::Malformed);
-                        };
-                        let ty = self.value_type(*result)?;
-                        self.define_as(&mut rewritten, *result, ty, IrOperation::BoxTake { nominal, value })?;
-                    } else {
-                        let mut released = Vec::with_capacity(covered.len());
-                        for drop in &covered {
-                            released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
                         }
-                        if !released.is_empty() {
-                            rewritten.push(IrInstruction::Drops(released));
-                        }
-                        for (field, result) in fields {
-                            let (ty, projection) = self.field_projection(value, field, true)?;
-                            if self.value_type(result)? != ty {
-                                return Err(RewriteFailure::Malformed);
-                            }
-                            self.define_as(&mut rewritten, result, ty, projection)?;
-                        }
+                        self.define_as(&mut rewritten, result, ty, projection)?;
                     }
                 }
                 IrAnalysisInstruction::Destructure { .. } => {

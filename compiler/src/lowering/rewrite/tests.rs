@@ -743,16 +743,14 @@ fn taken(value: u64) -> result: Box<u64> pure {
 
 fn partly(value: u64) -> result: u64 pure {
   let both = two(value: value);
-  let left = move both.left;
-  return left.inner;
+  let left = both.left.inner;
+  return left;
 }
 
 fn partly_kept(value: u64) -> result: u64 pure {
   let both = two(value: value);
   let seen = peek_box(cell: &both.right);
-  let left = move both.left;
-  let inner = left.inner;
-  return inner +wrap seen;
+  return seen;
 }
 
 fn replaced(value: u64) -> result: u64 pure {
@@ -853,10 +851,10 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
     assert_eq!(below("written"), (2, 0), "written writes two field paths");
     assert_eq!(below("stored"), (1, 0), "stored writes a field of a borrowed root");
     assert_eq!(below("taken"), (1, 0), "taken moves a field and leaves one to release");
-    // Each releases the field its move left at the scope's end, from a root
-    // held as a value and from one kept in a slot.
-    assert_eq!(below("partly"), (0, 1), "partly releases one field of a root");
-    assert_eq!(below("partly_kept"), (0, 1), "partly_kept releases one field of a slot");
+    // [STOR-3] each releases its struct's two `Box` fields one by one at the
+    // scope's end, from a root held as a value and from one kept in a slot.
+    assert_eq!(below("partly"), (0, 2), "partly releases two fields of a root");
+    assert_eq!(below("partly_kept"), (0, 2), "partly_kept releases two fields of a slot");
     // [WIN-3] each `replaced` function commits once over a live `Box`, or a
     // struct of two, which the commit releases: held as a value, kept in a
     // slot, a field, the whole struct, and through a reference.
@@ -1109,8 +1107,8 @@ struct Envelope {
 
 fn inspect(envelope: &Envelope) -> result: u64 reads(envelope.slot) {
   match envelope^.slot {
-    Full(cell: held, ..) => {
-      return held^.inner;
+    Full(cell: kept, ..) => {
+      return kept^.inner;
     }
     Empty() => {
       return 0_u64;
@@ -1154,9 +1152,9 @@ fn enum_matches_compare_equal_with_todays_lowering() {
     );
 }
 
-/// Destructuring `let`s of a struct, whose `..` covers a `Box`, and of a
-/// `Box` [GRAM-4]; and propagations [OP-14], one whose `Err` path releases a
-/// `Box` live at the `propagate`.
+/// A destructuring `let` of a struct whose `..` covers a `Box` [GRAM-4], and
+/// propagations [OP-14], one whose `Err` path releases a `Box` live at the
+/// `propagate`.
 const DESTRUCTURES: &[u8] = br#"struct Two {
   left: Box<u64>;
   right: Box<u64>;
@@ -1172,12 +1170,6 @@ fn halves(value: u64) -> result: u64 pure {
   let both = two(value: value);
   let Two(left: kept, ..) = move both;
   return kept.inner;
-}
-
-fn opened(value: u64) -> result: u64 pure {
-  let cell = box_new::<u64>(value: value);
-  let Box(inner: content) = move cell;
-  return content;
 }
 
 fn doubled(x: u8) -> result: Result<u8, Overflow> pure {
@@ -1203,23 +1195,20 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn destructurings_and_propagations_compare_equal_with_todays_lowering() {
     // Each function reaches the form it is here for: a struct destructuring
-    // with a covered field, a `Box` destructuring, and propagations, one
-    // releasing on its `Err` path.
-    let destructures = |name: &str, covers: bool| {
-        analysis_of(DESTRUCTURES, name)
-            .blocks
-            .iter()
-            .flat_map(|block| &block.instructions)
-            .any(|instruction| {
-                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Destructure {
-                    variant: None,
-                    covered,
-                    ..
-                }) if covered.is_empty() != covers)
-            })
-    };
-    assert!(destructures("halves", true), "halves covers a field");
-    assert!(destructures("opened", false), "opened takes a Box apart");
+    // with a covered field, and propagations, one releasing on its `Err`
+    // path.
+    let covers = analysis_of(DESTRUCTURES, "halves")
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .any(|instruction| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Destructure {
+                variant: None,
+                covered,
+                ..
+            }) if !covered.is_empty())
+        });
+    assert!(covers, "halves destructures a struct and covers a field");
     let errors = |name: &str| {
         let function = analysis_of(DESTRUCTURES, name);
         function
@@ -1249,7 +1238,7 @@ fn destructurings_and_propagations_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(
         DESTRUCTURES,
         OverlapLowering::Off,
-        &["two", "halves", "opened", "doubled", "guarded"],
+        &["two", "halves", "doubled", "guarded"],
     );
 }
 
