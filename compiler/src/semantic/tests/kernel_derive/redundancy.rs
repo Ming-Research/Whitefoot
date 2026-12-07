@@ -138,6 +138,9 @@ fn judge_form(
             };
             let point = Point { block, index };
             let Some(goal) = posed(&mut state, point, records, Site::LocalInvariant, &proof.node_path) else {
+                if !proof.uses.is_empty() {
+                    judged.not_posed.push((name.clone(), NotPosed::NoTarget));
+                }
                 continue;
             };
             if contradictory(&mut state, point)?.0 && judge(&mut state, point, &goal)?.outcome == Outcome::Proved {

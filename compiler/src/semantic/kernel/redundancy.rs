@@ -59,6 +59,9 @@ pub(crate) enum NotPosed {
     NoEdgeRelation,
     /// A concrete instance of a generic body.
     ConcreteInstance,
+    /// No certificate target over values: relation formation formed no
+    /// plain relation, or the state names no value for one of its reads.
+    NoTarget,
 }
 
 /// A judgment, or why it was not posed.
@@ -472,16 +475,16 @@ fn spell_relation(state: &State<'_>, form: &IrFunction, function: &CheckedFuncti
                 };
                 if *coefficient > 0 { left.push(term) } else { right.push(term) }
             }
-            let constant = -atom.constant();
-            let mut right = right.join(" + ");
-            if right.is_empty() {
-                right = format!("{constant}{suffix}");
-            } else if constant > 0 {
-                right = format!("{right} + {constant}{suffix}");
+            // A positive constant stands on the left and a negative one on
+            // the right, so every literal written is nonnegative.
+            let constant = atom.constant();
+            if constant > 0 {
+                left.push(format!("{constant}{suffix}"));
             } else if constant < 0 {
-                right = format!("{right} - {}{suffix}", constant.unsigned_abs());
+                right.push(format!("{}{suffix}", constant.unsigned_abs()));
             }
-            let left = if left.is_empty() { format!("0{suffix}") } else { left.join(" + ") };
+            let side = |terms: Vec<String>| if terms.is_empty() { format!("0{suffix}") } else { terms.join(" + ") };
+            let (left, right) = (side(left), side(right));
             let op = match atom.op() {
                 CompareOp::Eq => "==",
                 CompareOp::Ne => "!=",
@@ -516,6 +519,10 @@ fn spell_value(state: &State<'_>, form: &IrFunction, function: &CheckedFunction,
             crate::diagnostic_repairs::described("a value at entry")
         }
         Node::Constant(integer) => format!("{integer}{}", integer_suffix(state.type_of(value)).unwrap_or_default()),
+        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row) {
+            Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) => literal(*bits, state.type_of(value)),
+            _ => crate::diagnostic_repairs::described("a computed value"),
+        },
         Node::Opaque(ir) => form
             .blocks
             .iter()

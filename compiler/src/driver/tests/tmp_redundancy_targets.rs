@@ -137,5 +137,30 @@ fn tmp_redundancy_targets() {
         };
         lines.push(line);
     }
+    lines.push("DIFFERENCES".to_owned());
+    let cases = super::conformance_walk::conformance_cases(|path| {
+        path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
+    });
+    for (case, (active, judged)) in super::conformance_walk::over_cases(&cases, |path| {
+        let mut refusal = None;
+        let judged = judge_unit(|| refusal = check_case(path));
+        (refusal.unwrap_or_default(), judged)
+    }) {
+        let Ok(judged) = judged else {
+            continue;
+        };
+        let redundant_active = active.contains("error[OP-5]: RedundantCondition") || active.contains("RedundantUseBlock");
+        let found = judged
+            .redundant
+            .iter()
+            .map(|(function, found)| format!("{function}:{}:{:?}", found.rule, found.decided))
+            .collect::<Vec<_>>()
+            .join(";");
+        if redundant_active != !judged.redundant.is_empty() {
+            let name = case.file_name().and_then(|name| name.to_str()).unwrap_or("?").to_owned();
+            let rule = active.find("error[").map_or("accept".to_owned(), |start| active[start + 6..].split(']').next().unwrap_or("").to_owned());
+            lines.push(format!("{name}|{rule}|{found}|N={}", judged.not_posed.len()));
+        }
+    }
     panic!("TARGETS\n{}", lines.join("\n"));
 }

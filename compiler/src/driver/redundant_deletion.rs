@@ -460,7 +460,7 @@ impl Sources<'_, '_, '_> {
         let name = self.function_name(entry.source, node)?;
         for source in (0..self.inputs.len()).filter(|source| *source != entry.source) {
             for signature in self.nodes(source)? {
-                if self.production(source, signature)? != Production::FnSig
+                if !matches!(self.production(source, signature)?, Production::FnDecl | Production::FnSig)
                     || self.signature_name(source, signature)? != name
                 {
                     continue;
@@ -530,7 +530,7 @@ impl Sources<'_, '_, '_> {
     /// The name of the function whose signature holds `node`.
     fn function_name(&self, source: usize, node: NodeId) -> Result<Vec<u8>, CompilationFailure> {
         let mut current = node;
-        while self.production(source, current)? != Production::FnSig {
+        while !matches!(self.production(source, current)?, Production::FnDecl | Production::FnSig) {
             current = self
                 .parent(source, current)?
                 .ok_or_else(|| defect("an entry stands in no signature"))?;

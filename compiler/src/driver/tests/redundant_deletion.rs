@@ -235,6 +235,20 @@ fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).expect("UTF-8")
 }
 
+/// The statement an unreachable-statement rejection that stopped the
+/// request names, read from the written source at its coordinate.
+fn unreachable_at(outcome: &Outcome) -> Option<String> {
+    let rejection = outcome.rejection.as_ref()?;
+    if rejection.kind_name() != Some("UnreachableStatement") {
+        return None;
+    }
+    let coordinate = rejection.source_coordinate()?;
+    let bytes = &outcome.sources[coordinate.source().ordinal() as usize];
+    let start = coordinate.start().value() as usize;
+    let line = text(&bytes[start..]).lines().next()?;
+    Some(line.to_owned())
+}
+
 fn rule_of(outcome: &Outcome) -> Option<&str> {
     outcome.rejection.as_ref().and_then(CompilationFailure::rule_id)
 }
@@ -306,10 +320,19 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
                 .join(format!("../tests/conformance/next/cases/{deleted}-certificate-deleted.wf")),
         )
         .expect("the ready line's source reads");
-        let original_doc = text(&bytes).lines().find(|line| line.trim_start().starts_with("doc ")).expect("a doc");
+        // The ready line's source rewrote `doc` lines and nothing else of
+        // the original but the certificate: each takes back the original's
+        // `doc` line in the same order.
+        let mut original_docs = text(&bytes).lines().filter(|line| line.trim_start().starts_with("doc "));
         let expected = text(&ready)
             .lines()
-            .map(|line| if line.trim_start().starts_with("doc ") { original_doc } else { line })
+            .map(|line| {
+                if line.trim_start().starts_with("doc ") {
+                    original_docs.next().expect("as many doc lines")
+                } else {
+                    line
+                }
+            })
             .map(|line| format!("{line}\n"))
             .collect::<String>();
         assert_eq!(text(&written[0]), expected, "{original}");
@@ -318,13 +341,15 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
 
 /// [DIAG-3, OP-5, FN-11] each early-return pair: the round that keeps the
 /// `return` is written, the statement after it is listed and not deleted,
-/// and the next judgment stops the request with [FN-11].
+/// and the next judgment stops the request with the unreachable statement,
+/// which the draft numbers [FN-11] and the active checker, the test's
+/// judge, reports under its own [FN-1].
 #[test]
 fn a_kept_return_leaves_its_continuation_listed() {
     // Decided by the active checker.
     let outcome = one("op5-neg-redundant-proved.wf", &case("op5-neg-redundant-proved"));
     assert_eq!(outcome.rounds, 1);
-    assert_eq!(rule_of(&outcome), Some("FN-11"));
+    assert_eq!(unreachable_at(&outcome), Some("return 0_u64;".to_owned()));
     assert_eq!(outcome.unreachable, vec!["op5-neg-redundant-proved.wf: return 0_u64;".to_owned()]);
     assert_eq!(
         text(&outcome.sources[0]),
@@ -349,7 +374,7 @@ fn a_kept_return_leaves_its_continuation_listed() {
         })
         .expect("the request runs");
         assert_eq!(outcome.rounds, 1, "{id}");
-        assert_eq!(rule_of(&outcome), Some("FN-11"), "{id}");
+        assert!(unreachable_at(&outcome).is_some_and(|at| at.starts_with("return ")), "{id}");
         assert_eq!(outcome.unreachable.len(), 1, "{id}: {:?}", outcome.unreachable);
         let original = text(&bytes);
         let test_start = original.find(&format!("  {condition}")).expect("the test");
