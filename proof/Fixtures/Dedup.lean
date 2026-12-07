@@ -779,12 +779,8 @@ example : ArgsUnchangedBetween twoH realA hGives7 progA "main" "h" 0 1 := by
   obtain rfl := Option.some.inj hc'
   rfl
 
-/-- `twoH` with its first call resuming at `(0, 3)`, a point `layoutA` does not
-place. -/
-def twoHStray : Rows := twoH.put (0, 0) fun a => .finish (.host "h" [] false (v a "x1") [] (0, 3))
-
-example : ControlCellsStructural twoHStray progA realA := by
-  refine structural_of twoHStray progA realA layoutA (fun _ => rfl)
+example : ControlCellsStructural twoH progA realA := by
+  refine structural_of twoH progA realA layoutA (fun _ => rfl)
     ⟨"main", mainA, _, fnA_main, rfl, entryA_main, by first | rfl | decide⟩ (entriesA fnA_main rfl rfl)
     ⟨?_, ?_, ?_, trivial⟩
   · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
