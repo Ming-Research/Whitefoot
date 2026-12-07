@@ -120,7 +120,8 @@ engine accepted both measurement names, so it reads the declarations.
    quantity is computed in the preparation, and no piece has an interval, so the
    cut is kind C. `too_long` stays 1 hour, and no value is set.
 2. `firn-build`, `resolution` wall 0.005 for this run only, default arguments,
-   four CPUs as declared (run 47838468929). The hold record gives `cancelled`,
+   holding 4 cores as declared (`cores = 4` in `wf-agents.toml`; the default
+   request runs on one CPU) (run 47838468929). The hold record gives `cancelled`,
    not `over_limit`, after 3631 s, with 255 s of waiting before it began. The run
    tool reports it as cancelled by someone else. No artifact was uploaded, and
    the engine's `cancelled` table has no row for this work, so the records do
@@ -135,6 +136,10 @@ The engine's records hold no timing rows for the measure jobs (`timed_jobs` has
 only the fast workflow's checks of this work). So the preparation time `C_s` of
 each side, and each side's cold or warm state, cannot be read from them. The
 `too_long` rule names that missing reading, and `too_long` stays 1 hour.
+
+The question firn-build-cancelled, whether to run firn-build again, was not
+answered, so its recommended option 2 applies: no retry, and the declared values
+stay.
 
 ## Values set
 
@@ -155,3 +160,7 @@ it and the run it came from.
 - The too-long cap applies to a slice, not to the whole run.
 - A slice cancelled before it uploads its artifact leaves no reading. The rule
   gives no value for it, and the record does not infer what it measured.
+- Three facts are not known, and this record does not verify them: (a) each
+  side's cold preparation time in seconds; (b) why firn-build run 47838468929 was
+  cancelled, where the job's 60-minute timeout is a guess; (c) whether the engine
+  can report preparation seconds for a measure job.
