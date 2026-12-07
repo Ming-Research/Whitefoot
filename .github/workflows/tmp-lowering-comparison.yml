@@ -123,7 +123,8 @@ jobs:
           summary = collections.defaultdict(lambda: {
               "programs": 0, "refused": collections.Counter(), "refused_example": {},
               "kinds": collections.Counter(), "reasons": collections.Counter(),
-              "reason_functions": collections.defaultdict(set), "places": collections.Counter(),
+              "reason_functions": collections.defaultdict(set), "reason_example": {},
+              "places": collections.Counter(),
               "place_example": {}, "program_tables": collections.Counter()})
           with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
               futures = [pool.submit(run, job, mode) for mode in ([], ["--par"]) for job in jobs]
@@ -153,6 +154,7 @@ jobs:
                           reason = "a helper" if rest.startswith("a helper of ") else rest
                           entry["reasons"][reason] += 1
                           entry["reason_functions"][reason].add(name)
+                          entry["reason_example"].setdefault(reason, f"{label} {name}")
                       elif kind == "failed":
                           place = re.sub(r"\d+", "#", rest.split(": lowering gives")[0])[:120]
                           entry["places"][place] += 1
@@ -166,7 +168,7 @@ jobs:
                   "program tables: " + "; ".join(f"{count}x {line}" for line, count in entry["program_tables"].most_common(5)),
               ])))
               report.append((f"reasons {corpus} {mode}", "\n".join(
-                  f"{count} ({len(entry['reason_functions'][reason])} distinct) {reason}"
+                  f"{count} ({len(entry['reason_functions'][reason])} distinct) {reason} | {entry['reason_example'][reason]}"
                   for reason, count in entry["reasons"].most_common(40))))
               report.append((f"failed {corpus} {mode}", "\n".join(
                   f"{count} {place} | {entry['place_example'][place]}"
