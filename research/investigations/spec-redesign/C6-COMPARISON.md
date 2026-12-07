@@ -1,0 +1,155 @@
+# C6: the new checker's certificates beside the active checker and their targets
+
+Item 473. This record serves the works that bring the new checker's fact sources (#471), loop and type invariant facts
+(#474) and separation certificates (#476), and the target works of the T items (#483 among them). It is removed when the
+switch's comparison of every obligation takes its rows over.
+
+## How the table was made
+
+The corpus test `driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target`
+checks every source of `tests/conformance/cases` and `tests/conformance/next/cases` that writes a `use` step or an
+`apart` certificate (275 cases) with the recordings on, and judges each local invariant's certificate with the new
+checker (`compiler/src/semantic/kernel/certificate.rs`) on the facts the stand-in gives
+(`compiler/src/semantic/kernel/stand_in.rs`: each requirement at entry, each comparison branch's arm and each exact `+`
+or `-` row's result). It prints one row per certificate. A passing test's output is not shown, so the rows below come
+from the fast workflow's run 47943227029 on the commit `c139bd98b`, which is the branch's `3a3237ebb` with one line that
+stops the test after it prints. The target is the ledger's (`tests/conformance/next/ledger/`), or the ready line's
+(`research/investigations/spec-redesign/T3-READY-LINES.jsonl`) where the ledger has none.
+
+## What it found
+
+Of 80 certificates, 21 agree with their target, 22 do not, and 37 have no target yet. 36 certificates write a step in a
+spelling the draft's grammar refuses (a decimal multiplicity, a bare name or a multiplied name) and are not posed; 44
+are posed, of which 40 are judged and 4, counted over the functions' instances, are not judged because a name's range
+requirement does not form.
+
+Each mismatch has one cause:
+
+| Cause | Certificates |
+| --- | --- |
+| the draft grammar refuses the step, and the target is no grammar rejection | 10 |
+| not reached: the active checker refuses the function before its analysis phase, so no state is judged | 5 |
+| missing range fact (#471) | 2 |
+| missing fact source (#471): the `/` row's result facts | 2 |
+| missing fact source (#471, #474), a guess not yet checked | 1 |
+| not judged: the range requirement does not form | 1 |
+| target shown wrong by PRF-1, DER-3 and STATE-2 | 1 |
+
+No mismatch is a defect of the certificate checker. One defect it found is fixed: a named step whose range fact the
+new formation did not form was rejected as a name neither lookup finds [PRF-2]; it is now the checker's gap, and
+`semantic::tests::kernel_certificate::an_unknown_name_rejects_before_redundancy` pins it.
+
+Two cases agree in their rule and differ in the condition: `prf1-neg-certificate-redundant-after-exhaustion` and
+`prf1-neg-certificate-redundant-after-header-bound` are redundant by their targets, and the new checker, which lacks
+the match's exhausted-arm facts (#471) and the header's bound (#474), finds a step not derived instead.
+
+## The target the rules show wrong
+
+`share2-pos-binding-named-only-in-use-step-one-object` (ledger `t7.jsonl`) has the target `run`. Its three
+requirements are facts at the function's entry [STATE-2], and their sum denies the negation of `combined` in the basis
+[DER-3], so its certificate, which has steps, is redundant and rejects [PRF-1]. The ledger holds only a target the
+draft front end reaches (decision `the-ledger-holds-only-targets-the-draft-reaches`), and that front end still judges
+certificates with the active checker, which accepts the case, so the corrected line waits here:
+
+```
+{"id":"share2-pos-binding-named-only-in-use-step-one-object","target":{"kind":"reject","rule":"PRF-1"},"rules":["SHARE-2","REL-3","REL-6","PRF-1","DER-3","STATE-2","OP-17","MSR-1"],"class":"new-case","why":"One-object form of share2-pos-binding-named-only-in-use-step (the stopped one-object branch's source of the case, with a new id): An atomic binding over a key-set state appears only in one relation-form use premise, never in its invariant target or executable statements. Its three requirements are facts at the function's entry [STATE-2], and their sum denies the negation of `combined` with no instance, definition, probe or case [DER-3], so the certificate, which has steps, is redundant and rejects [PRF-1]. Rule map: INV-1 -> REL-3, REL-6."}
+```
+
+The case then no longer shows its point, a binding named only in a step; a source whose certificate is not redundant
+would.
+
+## What waits for other works
+
+- Separation certificates wait for #476, which judges PAR-3's pair obligation through `certificate::judge`. The cases
+  that write one are:
+  `opaque-instant-neg-destructuring-let`, `par3-neg-certificate-over-sorted-starts`, `par3-pos-certificate-over-ordered-runs`, `range3-neg-backedge-unproved`, `range3-neg-call-without-fact`, `range3-neg-entry-unproved`, `range3-neg-grouping-not-fresh`, `range3-pos-second-round-instance`, `range4-neg-own-loop-invariant`, `range4-neg-wrong-arity`, `range4-pos-generic-use`, `range4-pos-written-instances`, `range5-neg-chained-instance-not-formed`, `range5-neg-fact-does-not-separate`, `range5-neg-nested-access-outer-element`, `range5-neg-order-changed-old-inverse`, `range5-neg-parent-read-without-depth`, `range5-neg-unplaced-call`, `range5-neg-wrong-variant`, `range5-pos-children-fresh-values`, `range5-pos-level-cascade`, `range5-pos-paged-certified-scatter`, `range5-pos-scatter-through-left-inverse`, `range5-pos-scatter-through-paged-reference`, `range5-pos-scatter-through-slots-reference`, `range5-pos-shared-store-across-variants`, `range5-pos-slots-window-scatter`, `range5-pos-stored-inverse-field`, `range5-pos-unaccessed-reference-argument`, `share2-pos-binding-named-only-in-inactive-apart-use`, `share2-pos-binding-named-only-in-inactive-apart-use-one-object` (31).
+- A named const multiplicity's products fold to no multiplication yet: the state classes a read of a named const as a
+  read of its storage, not as the integer it declares [CONST-2], so neither the fold nor the `*` row's domain sees the
+  integer.
+- A certificate whose function the active checker refuses before its analysis phase is not judged, its formation,
+  multiplicity and lexical lookup included.
+
+## The rows
+
+| Case | Function | Invariant | Active checker | Target | New checker | Cause |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ent5-neg-header-frozen-flat` | `probe` | `third` | rejects INV-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `ent5-neg-header-frozen-nested` | `probe` | `third` | rejects INV-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `ent5-neg-header-frozen-nested-release` | `probe` | `third` | rejects INV-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `ent5-pos-header-real-boundary` | `probe` | `third` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `fn8-neg-grow-vector-free-after-push` | `fill` | `room` | rejects FN-8 | none | not posed: the draft grammar refuses a BareName step | the draft grammar refuses the step [GRAM-4] |
+| `inv1-neg-false-target-with-range-fact` | `probe` | `bounded` | rejects PRF-1 | reject REL-6 (ready line) | rejects PRF-1: the step is not derived in the entering state | missing range fact (#471): the range requirement `valid` is no fact of the new state, so `use valid(i);` is not derived |
+| `inv1-neg-proof-names-redundant-after-l0-header` | `scaled_bound` | `scaled_bound` | rejects PRF-1 | reject PRF-1 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `inv1-neg-proof-names-redundant-after-l0-header` | `scaled_bound` | `tripled_bound` | rejects PRF-1 | reject PRF-1 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `inv1-pos-scaled-operation-and-mode-proof-names` | `inv1_scaled_proof_names` | `scaled_bound` | accepts | run | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `inv1-pos-scaled-operation-and-mode-proof-names` | `inv1_scaled_proof_names` | `tripled_bound` | accepts | run | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `mod6-pos-grow-vector-boundary` | `fill` | `room` | accepts | run | not posed: the draft grammar refuses a BareName step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `msr4-neg-shift-quotient-amount-replaced` | `shift_right_digits` | `total_bound` | rejects OP-6 | reject OP-17 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `msr4-neg-shift-quotient-multiplier-not-one` | `shift_right_digits` | `total_bound` | rejects OP-6 | reject OP-17 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `msr4-neg-shift-quotient-other-amount` | `shift_right_digits` | `total_bound` | rejects OP-6 | reject OP-17 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `msr4-neg-wrapping-shift-quotient-bound` | `shift_right_digits` | `total_bound` | rejects OP-6 | reject OP-17 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `msr4-pos-shift-quotient-digit-stored-as-byte` | `shift_right_digits` | `total_bound` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `op4-pos-recursive-window-contract` | `bsearch` | `inside` | accepts | accept | rejects PRF-1: the step is not derived in the entering state | missing fact source (#471): the step `2_u64 * half <= span` needs the result facts of the `/` row [OP-17], which the stand-in does not give |
+| `op5-neg-redundant-explicit-use-published` | `choose` | `total` | rejects OP-5 | reject OP-5 | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4], and the target is no grammar rejection |
+| `op5-pos-redundant-comparison-not-l0` | `choose` | `total` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `par2-pos-runtime-stride-range-helper` | `rows` | `bounded` | accepts | run | REL-6: target not derived | missing fact source (#471, #474), a guess not yet checked: the counted loop's facts beyond its join bounds are no facts of the new state |
+| `prf1-neg-box-content-field-factor` | `-` | `combined` | rejects PRF-1 | reject PRF-1 | not reached: no state of its function is judged | not reached: the active checker refuses the function before its analysis phase |
+| `prf1-neg-certificate-redundant-after-exhaustion` | `scaled_after_loop` | `scaled_bound` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step is not derived in the entering state | same rule, another condition; missing fact source (#471): the facts the match's exhausted arms give are not in the new state, so the basis does not decide the target and a step is not derived |
+| `prf1-neg-certificate-redundant-after-header-bound` | `scaled_bound` | `tripled_bound` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step is not derived in the entering state | same rule, another condition; missing invariant facts (#474): the loop header's bound is no fact of the new state |
+| `prf1-neg-certificate-redundant-after-l0-exhaustion` | `scaled_after_loop` | `scaled_bound` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-certificate-redundant-after-l0-header` | `scaled_bound` | `tripled_bound` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-certified-image-after-replacement` | `chain_then_kill` | `chained` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-certified-image-after-replacement` | `chain_then_kill` | `reused` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-duplicate-comparison-step` | `inner` | `fits` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step states what the earlier step use (j < n); states | agrees |
+| `prf1-neg-duplicate-named-and-relation` | `duplicate_mixed` | `tripled_bound` | rejects PRF-1 | none | not posed: the draft grammar refuses a BareName step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-duplicate-scaled-use` | `scale_pair` | `scaled_bound` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-duplicate-step-two-multiplicities` | `inner` | `fits` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step states what the earlier step use n times (p < k); states | agrees |
+| `prf1-neg-duplicate-use` | `duplicate_premise` | `scaled_bound` | rejects PRF-1 | none | not posed: the draft grammar refuses a BareName step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-explicit-factor-one` | `-` | `scaled_bound` | rejects PRF-1 | reject GRAM-4 (ready line) | not reached: no state of its function is judged | not reached, as above |
+| `prf1-neg-fact-killed-by-write` | `replace_component` | `component_sum` | rejects OP-2 | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-neg-fact-killed-by-write-needs-certificate` | `inner` | `fits` | rejects OP-2 | reject OP-17 | holds | agrees: the case rejects at another site, not at its certificate |
+| `prf1-neg-inexact-combination` | `bounded` | `upper_bound` | rejects PRF-1 | reject REL-6 (ready line) | REL-6: target not derived | agrees |
+| `prf1-neg-literal-factor-zero` | `-` | `scaled_bound` | rejects PRF-1 | reject GRAM-4 (ready line) | not reached: no state of its function is judged | not reached, as above |
+| `prf1-neg-mismatched-coefficient-vector` | `mismatched` | `total_bound` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-mismatched-multiplicities-redundant` | `mismatched` | `total_bound` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-neg-redundant-counted-bound` | `main` | `bounded` | rejects PRF-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `prf1-neg-redundant-mixed-bound` | `mixed_forms` | `combined` | rejects PRF-1 | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-neg-redundant-mixed-bound-comparison-steps` | `mixed_forms` | `combined` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-neg-redundant-pair-bound` | `pair_sum` | `pair_bound` | rejects PRF-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `prf1-neg-redundant-range-use` | `bounded` | `fits` | rejects PRF-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `prf1-neg-redundant-use-block` | `retain` | `upper_bound` | rejects PRF-1 | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `prf1-neg-signed-multiplicity` | `-` | `fits` | rejects PRF-1 | none | not reached: no state of its function is judged | not reached: the active checker refuses the signed multiplicity before the analysis phase |
+| `prf1-neg-step-over-replaced-image` | `replace_then_cite` | `reused` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step is not derived in the entering state | agrees |
+| `prf1-neg-unfolded-nonlinear-sum` | `scaled` | `fits` | rejects PRF-1 | none | rejects PRF-1: the product of the multiplicity with the step's term 2 is the result of no exact multiplication applied on every path to the step with its domain derived | no target yet |
+| `prf1-neg-unproved-premise` | `increment` | `upper_bound` | rejects PRF-1 | reject PRF-1 | rejects PRF-1: the step is not derived in the entering state | agrees |
+| `prf1-neg-wrapped-index-certificate` | `probe` | `bound` | rejects PRF-1 | reject REL-6 (ready line) | REL-6: target not derived | agrees |
+| `prf1-pos-active-scaled-header-reference` | `prf1_active_scaled_header` | `tripled_bound` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-binder-multiplicity` | `probe` | `scaled` | accepts | none | not posed: the draft grammar refuses a MultipliedName step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-binder-multiplicity-comparison-step` | `probe` | `scaled` | accepts | run | holds | agrees |
+| `prf1-pos-chained-weighted-certificates` | `chained_bound` | `chained_total` | accepts | none | not posed: the draft grammar refuses a BareName step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-chained-weighted-certificates` | `chained_bound` | `weighted_xy` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-derived-multiplicity` | `inner` | `fits` | accepts | none | holds | no target yet |
+| `prf1-pos-explicit-affine-proof` | `bounded_sum` | `component_sum` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-explicit-factor` | `scale_pair` | `scaled_bound` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-full-use-capacity` | `combine` | `total` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-full-use-capacity-nonredundant` | `inner` | `fits` | rejects PRF-1 | accept (ready line) | holds | agrees |
+| `prf1-pos-integer-tightening-midpoint` | `probe` | `inside` | accepts | run | rejects PRF-1: the step is not derived in the entering state | missing fact source (#471): as above, the `/` row's result facts |
+| `prf1-pos-measure-named-field-factor` | `combine` | `combined` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-mixed-named-and-relation` | `mixed_sum` | `combined` | accepts | none | not posed: the draft grammar refuses a BareName step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-multiplied-relation-use` | `scale_pair` | `scaled_bound` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-one-proof-many-consumers` | `read` | `component_sum` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-proof-to-postcondition` | `bounded` | `component_sum` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-reprove-replacement-image` | `blend` | `original_bound` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-reprove-replacement-image` | `blend` | `updated_bound` | accepts | reject PRF-1 (ready line) | rejects PRF-1: the certificate is redundant | agrees |
+| `prf1-pos-scaled-certificate-after-exhaustion` | `prf1_scaled_after_exhaustion` | `scaled_bound` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-term-multiplicity` | `inner` | `fits` | accepts | none | holds | no target yet |
+| `prf1-pos-term-multiplicity-shared-product` | `inner` | `fits` | accepts | none | holds | no target yet |
+| `prf1-pos-three-weighted-premises` | `combined_ports` | `combined` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `prf1-pos-write-after-certificate` | `use_then_write` | `scaled_bound` | accepts | none | not posed: the draft grammar refuses a DecimalMultiplicity step | the draft grammar refuses the step [GRAM-4] |
+| `range4-neg-local-non-range-fact` | `-` | `bounded` | rejects RANGE-4 | reject PRF-2 | not reached: no state of its function is judged | not reached: the active checker refuses the function before its analysis phase, and the new checker judges a certificate only in a state |
+| `range4-neg-local-wrong-arity` | `-` | `bounded` | rejects RANGE-4 | reject PRF-2 | not reached: no state of its function is judged | not reached, as above |
+| `range4-pos-use-in-local-invariant` | `probe` | `bounded` | accepts | accept | rejects PRF-1: the step is not derived in the entering state | missing range fact (#471): as above, `use valid(i);` is not derived |
+| `share2-pos-binding-named-only-in-inactive-range-use` | `certify` | `combined` | accepts | none | not judged: reflexive: the new formation formed no range fact for the name | as its one-object form |
+| `share2-pos-binding-named-only-in-inactive-range-use-one-object` | `certify` | `combined` | accepts | run | not judged: reflexive: the new formation formed no range fact for the name | not judged: the new formation forms no relation for the range requirement `value <= value` over `T: copy`; OP-17 orders integers only, so the draft may refuse the requirement itself, which is the relation formation's question |
+| `share2-pos-binding-named-only-in-use-step` | `certify` | `combined` | accepts | none | rejects PRF-1: the certificate is redundant | no target yet |
+| `share2-pos-binding-named-only-in-use-step-one-object` | `certify` | `combined` | accepts | run | rejects PRF-1: the certificate is redundant | target shown wrong by PRF-1, DER-3 and STATE-2; the corrected line is below |
