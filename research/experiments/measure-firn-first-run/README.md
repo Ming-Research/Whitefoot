@@ -372,3 +372,25 @@ step, as for the probes of `firn-build`, with the compilers kept.
   default is `cold-build` alone.
 - The final run of the default checks it: a slice-0 job above 40 minutes, or a run
   cancelled, drops the last kept scenario and repeats, as for `firn-build`.
+
+**Probe 3: `firn-bytes`, `scenarios=cold-build,edit-function-body`** (run
+47933047872 on commit 4b2d23030, one slice; the compilers and kept builds were
+already there, and `firn-bytes` unpinned in its preparation).
+
+| step | start | end | seconds |
+| --- | --- | --- | --- |
+| Prepare the measurement | 22:20:58 | 22:33:38 | 760 |
+| Time the measurement | 22:33:38 | 22:33:56 | 18 |
+
+`S_probe` = 760 + 18 = 778 s. The twin's bytes equal the base's in every piece
+(`cold-build:llvm_bytes` 32 744 627, `:program_bytes` 4 157 720, `:fragment_text`
+32 593 160, `:cache_written` 207 937 438; a rebuild after the function-body edit
+writes 44 036 864 bytes to the cache), and the candidate's too, as the commit's
+compiler is the base's.
+
+The rule's estimate: `E_bytes(k)` = 778 + 411 + 3 x (k - 1) x 83.6 s, which is 1189 s
+for `k` = 1 and 2192 s, 36.5 minutes, for `k` = 5, all five rebuild scenarios. All
+five fit within 40 minutes, so the default of `firn-bytes` is `cold-build` and the
+five rebuild scenarios, and `ten-builds` is asked for by name. The estimate is a
+guess for the unprobed scenarios (it takes `edit-function-body`'s 83.6 s for each)
+and the final run checks it.

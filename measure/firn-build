@@ -5,12 +5,16 @@
 # the base's, so its compiler is the base's and its ratio to the base is this run's noise.
 #
 # The pieces are scenarios: `cold-build`, `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`,
-# `edit-doc-body` and `edit-function-body`; a request that names none gets all but `cold-build`, which builds the whole
-# program in each side and each round. A run is one such compiler process held to the CPU $MEASURE_CORE, or to the CPUs 0
-# to 3 where the request says `cpus=4`; its metrics are `wall`, the seconds from just before the compiler starts until its
-# wait returns, and `front_end`, `split`, `clang` and `link`, the seconds `--report` gives (0 for `cold-check`, which has
-# no parts). A rebuild starts from the cache a build from nothing left, which the machine keeps for the compiler, the
-# program and its commit, so only the first slice of a request builds it.
+# `edit-doc-body` and `edit-function-body`; a request that names none gets `cold-check`, on the CPUs 0 to 3. The first
+# slice of a request is six rounds of every scenario on three sides, so each scenario named adds 18 runs of the compiler
+# to it, and a request whose first slice passes the hour is cancelled and leaves no reading: on the NUC a first slice of
+# `cold-check` takes 15 minutes with the compilers kept and up to about 22 with them built, one of `edit-function-body`
+# up to about 34 with everything built, and no other scenario has been timed, so name them one to a request
+# (`research/experiments/measure-firn-first-run/`). A run is one such compiler process held to the CPUs 0 to 3, or to the
+# CPU $MEASURE_CORE where the request says `cpus=1`; its metrics are `wall`, the seconds from just before the compiler
+# starts until its wait returns, and `front_end`, `split`, `clang` and `link`, the seconds `--report` gives (0 for
+# `cold-check`, which has no parts). A rebuild starts from the cache a build from nothing left, which the machine keeps
+# for the compiler, the program and its commit, so only the first slice of a request builds it.
 #
 # What the request may say (`arguments`): `program=firn-test|halo-e2e`, `fragments=module|function`,
 # `scenarios=a,b,...` and `cpus=1|4`; `.github/measure-firn.py` refuses any other word, saying the ones it takes. A side

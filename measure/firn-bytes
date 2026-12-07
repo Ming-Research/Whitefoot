@@ -22,7 +22,10 @@
 # needs a build from nothing in the side's own scratch, which a request of `scenarios=` that names one needs too.
 #
 # What the request may say (`arguments`): `program=`, `fragments=` and `scenarios=a,b,...`, as for `firn-build`
-# (`scenarios=` takes `ten-builds` too, and not `cold-check`).
+# (`scenarios=` takes `ten-builds` too, and not `cold-check`). A request that names no scenario gets all but
+# `ten-builds`, which makes ten builds more in each side and is asked for by name. The whole of a request is its
+# preparation, and the compiler runs unpinned in it: on the NUC `scenarios=cold-build,edit-function-body` took 13 minutes
+# with the compilers kept (`research/experiments/measure-firn-first-run/`).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 tool=$MEASURE_CANDIDATE/.github/measure-firn.py

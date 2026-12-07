@@ -85,6 +85,10 @@ BYTES_SCENARIOS = (
     "edit-function-body",
     "ten-builds",
 )
+# What a request that names no scenario of `firn-bytes` gets: every scenario but `ten-builds`, which ten more builds of
+# each side make; it is asked for by name. On the NUC the preparation of this set, which is the whole of a request,
+# takes about 36 minutes at most (`research/experiments/measure-firn-first-run/`).
+DEFAULT_BYTES_SCENARIOS = tuple(scenario for scenario in BYTES_SCENARIOS if scenario != "ten-builds")
 # The quantities of a scenario of `firn-bytes`, which are its pieces.
 COLD_QUANTITIES = ("llvm_bytes", "program_bytes", "fragment_text", "cache_written", "llvm_differs", "program_differs")
 REBUILD_QUANTITIES = ("fragment_text", "cache_written", "program_bytes")
@@ -214,7 +218,7 @@ def parse_arguments(text: str, measure: str) -> Arguments:
     allowed = ("program=", "fragments=", "scenarios=") + (("cpus=",) if measure == "firn-build" else ())
     known = "; ".join(f"{word}..." for word in allowed)
     program, fragments, cpus = DEFAULT_PROGRAM, None, DEFAULT_BUILD_CPUS
-    scenarios = DEFAULT_BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
+    scenarios = DEFAULT_BUILD_SCENARIOS if measure == "firn-build" else DEFAULT_BYTES_SCENARIOS
     seen = set()
     for word in text.split():
         key, equals, value = word.partition("=")
@@ -1043,7 +1047,9 @@ class SelfTest(unittest.TestCase):
         got = parse_arguments("program=halo-e2e fragments=function scenarios=edit-line,none cpus=4", "firn-build")
         self.assertEqual((got.program, got.fragments, got.scenarios, got.cpus), ("halo-e2e", "function", ("none", "edit-line"), 4))
         self.assertEqual(parse_arguments("program=firn-test", "firn-bytes").program, "firn-test")
-        self.assertEqual(parse_arguments("", "firn-bytes").scenarios, BYTES_SCENARIOS)
+        self.assertEqual(parse_arguments("", "firn-bytes").scenarios, DEFAULT_BYTES_SCENARIOS)
+        self.assertEqual(DEFAULT_BYTES_SCENARIOS, tuple(name for name in BYTES_SCENARIOS if name != "ten-builds"))
+        self.assertNotIn("ten-builds", DEFAULT_BYTES_SCENARIOS)
         self.assertEqual(parse_arguments("scenarios=ten-builds", "firn-bytes").scenarios, ("ten-builds",))
 
     def test_arguments_refused(self):
@@ -1061,7 +1067,8 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(pieces_of("firn-build", parse_arguments("scenarios=cold-build,none", "firn-build")), ["cold-build", "none"])
 
     def test_pieces_of_firn_bytes_have_only_the_quantities_a_scenario_has(self):
-        pieces = pieces_of("firn-bytes", parse_arguments("", "firn-bytes"))
+        self.assertNotIn("ten-builds:cache_bytes", pieces_of("firn-bytes", parse_arguments("", "firn-bytes")))
+        pieces = pieces_of("firn-bytes", parse_arguments(self.ALL_BYTES, "firn-bytes"))
         self.assertEqual(len(pieces), len(set(pieces)))
         self.assertIn("cold-build:llvm_differs", pieces)
         self.assertIn("ten-builds:thinlto_bytes", pieces)
@@ -1265,7 +1272,7 @@ class SelfTest(unittest.TestCase):
 
     # a whole firn-build, with the stand-in compiler
     def test_prepare_and_time_give_one_fixed_set_of_metrics(self):
-        env = self.side("base", "program=firn-test", pieces=" ".join(BUILD_SCENARIOS[1:]))
+        env = self.side("base", "program=firn-test scenarios=" + ",".join(BUILD_SCENARIOS[1:]), pieces=" ".join(BUILD_SCENARIOS[1:]))
         prepare_build(env)
         for scenario in BUILD_SCENARIOS[1:]:
             metrics = time_build(dict(env, MEASURE_PIECE=scenario))
@@ -1285,7 +1292,7 @@ class SelfTest(unittest.TestCase):
             time_build(dict(env, MEASURE_PIECE="none"))
 
     def test_time_build_leaves_the_source_and_the_kept_build_as_it_found_them(self):
-        env = self.side("base", "program=firn-test", pieces="edit-line none")
+        env = self.side("base", "program=firn-test scenarios=none,edit-line", pieces="edit-line none")
         prepare_build(env)
         warm = next((self.tmp / "kept" / "warm").iterdir()) / "cache"
         before = tree_files(warm)
@@ -1296,7 +1303,7 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(tree_bytes(shared / "src"), tree_bytes(self.firn_src))
 
     def test_the_second_slice_uses_the_kept_build_and_builds_nothing_from_nothing(self):
-        env = self.side("base", "program=firn-test", pieces="none")
+        env = self.side("base", "program=firn-test scenarios=none", pieces="none")
         prepare_build(env)
         warm = next((self.tmp / "kept" / "warm").iterdir())
         stamp = (warm / "done").stat().st_mtime_ns
@@ -1383,7 +1390,7 @@ class SelfTest(unittest.TestCase):
         self.assertEqual([row["what"] for row in self.account_rows(env)][-2:], ["candidate, firn-test, a trial check", "the whole call"])
 
     def test_the_account_of_firn_bytes_has_a_row_for_each_run_of_the_compiler(self):
-        env = self.side("base", "program=firn-test", pieces=" ".join(pieces_of("firn-bytes", parse_arguments("", "firn-bytes"))))
+        env = self.side("base", self.ALL_BYTES, pieces=" ".join(pieces_of("firn-bytes", parse_arguments(self.ALL_BYTES, "firn-bytes"))))
         prepare_bytes(env, sandbox=lambda argv: argv)
         runs = [row for row in self.account_rows(env) if row["cpu"] is not None]
         # One build from nothing, one `--emit-llvm`, five rebuilds and the ten builds of the growth series.
@@ -1458,7 +1465,9 @@ class SelfTest(unittest.TestCase):
         self.assertIn("the step summary could not be written", self.err.getvalue())
 
     # a whole firn-bytes, with the stand-in compiler
-    def bytes_of(self, side: str, arguments: str = "program=firn-test", compiler_text: str = STAND_IN_COMPILER) -> dict:
+    ALL_BYTES = "program=firn-test scenarios=" + ",".join(BYTES_SCENARIOS)
+
+    def bytes_of(self, side: str, arguments: str = ALL_BYTES, compiler_text: str = STAND_IN_COMPILER) -> dict:
         args = parse_arguments(arguments, "firn-bytes")
         env = self.side(side, arguments, pieces=" ".join(pieces_of("firn-bytes", args)), compiler_text=compiler_text)
         prepare_bytes(env, sandbox=lambda argv: argv)
@@ -1469,7 +1478,7 @@ class SelfTest(unittest.TestCase):
 
     def test_bytes_of_one_side_are_the_pieces_and_nothing_else(self):
         values = self.bytes_of("base")
-        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments("program=firn-test", "firn-bytes"))))
+        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments(self.ALL_BYTES, "firn-bytes"))))
         self.assertTrue(all(isinstance(value, int) and value >= 0 for value in values.values()))
         # The stand-in reports 7 bytes of fragment text for each build, which `none` too counts.
         self.assertEqual(values["none:fragment_text"], 7)
