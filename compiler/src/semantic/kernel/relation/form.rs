@@ -170,7 +170,7 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>
         .iter()
         .map(|&node| {
             former
-                .operand(node)
+                .written_value(node)
                 .map_err(|failure| failure.at(env.tree(), node))
         })
         .collect()
@@ -295,7 +295,7 @@ impl<'env> Former<'env> {
     }
 
     /// One written value of a named step.
-    fn operand(&mut self, node: NodeId) -> Formation<Operand> {
+    fn written_value(&mut self, node: NodeId) -> Formation<Operand> {
         match self.atom(node)? {
             Value::Integer(sum, ty) => Ok(Operand::Integer(self.linear(node, &sum)?, ty)),
             Value::Place(read, ty) => Ok(Operand::Place(read, ty)),

@@ -217,7 +217,7 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
             };
             if at_invariant {
                 for posed in &summary.invariants {
-                    let proved = if posed.certificate {
+                    let holds = if posed.certificate {
                         summary
                             .certified
                             .iter()
@@ -225,7 +225,7 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
                     } else {
                         posed.outcome == Some(Outcome::Proved)
                     };
-                    if proved && refusal.contains(&posed.name) {
+                    if holds && refusal.contains(&posed.name) {
                         proved.push(format!("{}\t{}\t{}\t{refusal}", case_name(case), record.function, posed.name));
                     }
                 }

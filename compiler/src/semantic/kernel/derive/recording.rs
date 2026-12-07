@@ -169,7 +169,7 @@ fn summarize(
 /// Each local invariant of `form` with a certificate, judged with it on the
 /// stand-in's facts, in its lenient mode, and the facts it skipped.
 fn certified(form: &IrFunction, function: &CheckedFunction, state: &mut State<'_>) -> (Vec<Certified>, usize) {
-    let walk = |relations: &[FormationRecord], certificates: &Records| {
+    let mut walk = |relations: &[FormationRecord], certificates: &Records| {
         let has_certificate = form.blocks.iter().flat_map(|body| &body.instructions).any(|instruction| {
             matches!(
                 instruction,
