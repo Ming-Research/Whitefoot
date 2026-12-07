@@ -1,0 +1,10 @@
+fn need_bounded(source: &[u64]) -> result: unit pure contract {
+  requires forall bounded(k in 0_u64..source^.len): (source^[k] * 1_u64) *(source^[k] * 1_u64) <= 60_u64;
+} {
+  doc "Neither factor is a constant expression, so the product is no value of a relation.";
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
