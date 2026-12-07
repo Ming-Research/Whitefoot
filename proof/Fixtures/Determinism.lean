@@ -492,7 +492,7 @@ def pairs (c : Script) (fuel : Nat) : Nat :=
 -- `commutesAt` pairs to compare; in `endCutsShort` the end comes before any.
 #guard [pairs twoClaims 24, pairs reduction 24, pairs frozenLastHandle 24,
   pairs closeDuringStatement 30, pairs twoHandlesInOne 30, pairs Orders.twoStatements 48,
-  pairs boundThenRead 12].all (· > 0)
+  pairs boundThenRead 12].all (· != 0)
 
 -- Controls. Section 1's script has a stuck strand in one interleaving, and
 -- under its inputs, which cover both its executions, its final machines

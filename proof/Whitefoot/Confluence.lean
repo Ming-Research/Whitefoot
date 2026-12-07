@@ -83,46 +83,6 @@ step that ends it, or where no label has a step of either kind. -/
 def Finish (step halt : M → L → Option M) (p m : M) : Prop :=
   (∃ a, halt p a = some m) ∨ ((∀ a, step p a = none) ∧ (∀ a, halt p a = none) ∧ m = p)
 
-variable [DecidableEq L]
-
-/-- How often a label occurs in a list. -/
-def occ (a : L) : List L → Nat
-  | [] => 0
-  | b :: l => (if b = a then 1 else 0) + occ a l
-
-theorem occ_append (a : L) (u v : List L) : occ a (u ++ v) = occ a u + occ a v := by
-  induction u with
-  | nil => simp only [List.nil_append, occ] <;> omega
-  | cons b u ih => simp only [List.cons_append, occ, ih] <;> omega
-
-theorem occ_zero {a : L} {w : List L} (h : a ∉ w) : occ a w = 0 := by
-  induction w with
-  | nil => rfl
-  | cons b w ih =>
-    have hb : b ≠ a := by intro e; exact h (by simp [e])
-    have hw : a ∉ w := by intro hm; exact h (by simp [hm])
-    have hI : (if b = a then 1 else 0 : Nat) = 0 := by simp [hb]
-    have hO := ih hw
-    simp only [occ]
-    omega
-
-/-- The first occurrence of a label in a list. -/
-theorem firstSplit {a : L} : ∀ (w : List L), a ∈ w → ∃ s t, w = s ++ a :: t ∧ a ∉ s
-  | [], h => by cases h
-  | b :: w, h => by
-    by_cases e : b = a
-    · exact ⟨[], w, by simp [e], by simp⟩
-    · have h' : a ∈ w := by
-        rcases List.mem_cons.mp h with h1 | h1
-        · exact absurd h1.symm e
-        · exact h1
-      obtain ⟨s, t, hw, hs⟩ := firstSplit w h'
-      refine ⟨b :: s, t, by simp [hw], ?_⟩
-      intro hm
-      rcases List.mem_cons.mp hm with h1 | h1
-      · exact e h1.symm
-      · exact hs h1
-
 variable {step : M → L → Option M} {eqv : M → M → Prop} {good : M → Prop}
 
 theorem Path.append {m n : M} {u : List L} (hu : Path step m u n) :
@@ -163,6 +123,46 @@ theorem bisimPath (h : Commuting step eqv good) {m n : M} {w : List L} (hp : Pat
     obtain ⟨m1', ha', e1⟩ := h.bisim m m' m1 a g g' e ha
     obtain ⟨n', hp', e'⟩ := ih m1' (h.goodStep m m1 a g ha) (h.goodStep m' m1' a g' ha') e1
     exact ⟨n', Path.cons m' m1' n' a w ha' hp', e'⟩
+
+variable [DecidableEq L]
+
+/-- How often a label occurs in a list. -/
+def occ (a : L) : List L → Nat
+  | [] => 0
+  | b :: l => (if b = a then 1 else 0) + occ a l
+
+theorem occ_append (a : L) (u v : List L) : occ a (u ++ v) = occ a u + occ a v := by
+  induction u with
+  | nil => simp only [List.nil_append, occ] <;> omega
+  | cons b u ih => simp only [List.cons_append, occ, ih] <;> omega
+
+theorem occ_zero {a : L} {w : List L} (h : a ∉ w) : occ a w = 0 := by
+  induction w with
+  | nil => rfl
+  | cons b w ih =>
+    have hb : b ≠ a := by intro e; exact h (by simp [e])
+    have hw : a ∉ w := by intro hm; exact h (by simp [hm])
+    have hI : (if b = a then 1 else 0 : Nat) = 0 := by simp [hb]
+    have hO := ih hw
+    simp only [occ]
+    omega
+
+/-- The first occurrence of a label in a list. -/
+theorem firstSplit {a : L} : ∀ (w : List L), a ∈ w → ∃ s t, w = s ++ a :: t ∧ a ∉ s
+  | [], h => by cases h
+  | b :: w, h => by
+    by_cases e : b = a
+    · exact ⟨[], w, by simp [e], by simp⟩
+    · have h' : a ∈ w := by
+        rcases List.mem_cons.mp h with h1 | h1
+        · exact absurd h1.symm e
+        · exact h1
+      obtain ⟨s, t, hw, hs⟩ := firstSplit w h'
+      refine ⟨b :: s, t, by simp [hw], ?_⟩
+      intro hm
+      rcases List.mem_cons.mp hm with h1 | h1
+      · exact e h1.symm
+      · exact hs h1
 
 /-- A step of a label stays possible along a path that takes none of that
 label, and may be taken before the path instead of after it. -/

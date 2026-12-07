@@ -166,14 +166,6 @@ def EndIsKept : Prop :=
 
 /-! ## Facts of the definitions -/
 
-theorem someIf_eq_some {α : Type} {p : Prop} [Decidable p] {a b : α} :
-    (if p then some a else none) = some b ↔ p ∧ a = b := by
-  by_cases hp : p
-  · rw [if_pos hp]
-    exact ⟨fun e => ⟨hp, Option.some.inj e⟩, fun ⟨_, e⟩ => by rw [e]⟩
-  · rw [if_neg hp]
-    exact ⟨fun e => by cases e, fun ⟨q, _⟩ => absurd q hp⟩
-
 theorem innerStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} :
     innerStep c env m s = some n ↔
       stepBy c env m s = some n ∧ n.ended = none ∧ OrdersCover env n := by
@@ -181,13 +173,22 @@ theorem innerStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Str
   | none => simp [innerStep, h]
   | some n' =>
     simp only [innerStep, h]
-    rw [someIf_eq_some]
-    constructor
-    · rintro ⟨q, rfl⟩
-      exact ⟨rfl, q⟩
-    · rintro ⟨e, q⟩
-      cases e
-      exact ⟨q, rfl⟩
+    split
+    · rename_i q
+      constructor
+      · intro e
+        cases e
+        exact ⟨rfl, q⟩
+      · rintro ⟨e, _⟩
+        cases e
+        rfl
+    · rename_i q
+      constructor
+      · intro e
+        cases e
+      · rintro ⟨e, q'⟩
+        cases e
+        exact absurd q' q
 
 theorem endStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} :
     endStep c env m s = some n ↔
@@ -196,13 +197,22 @@ theorem endStep_some [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Stran
   | none => simp [endStep, h]
   | some n' =>
     simp only [endStep, h]
-    rw [someIf_eq_some]
-    constructor
-    · rintro ⟨q, rfl⟩
-      exact ⟨rfl, q⟩
-    · rintro ⟨e, q⟩
-      cases e
-      exact ⟨q, rfl⟩
+    split
+    · rename_i q
+      constructor
+      · intro e
+        cases e
+        exact ⟨rfl, q⟩
+      · rintro ⟨e, _⟩
+        cases e
+        rfl
+    · rename_i q
+      constructor
+      · intro e
+        cases e
+      · rintro ⟨e, q'⟩
+        cases e
+        exact absurd q' q
 
 theorem innerStep_none_of [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId}
     (h : stepBy c env m s = none) : innerStep c env m s = none := by
