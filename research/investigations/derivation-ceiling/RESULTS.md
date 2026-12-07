@@ -1,10 +1,10 @@
 # One derivation for every obligation, version 2: results under the owner's join rule
 
-Status: measurements of 2026-12-06 against the criteria of `DESIGN.md`,
-section "Version 2", fixed before any of these numbers was taken. Criterion
-(4), the build time, waits for the owner's permission to hold the 14900K
-runner and is not measured yet. Version 1's results, measured on 2026-11-26
-under the hard ceiling N and the selector join, are
+Status: measurements of 2026-12-06 and 2026-12-07 against the criteria of
+`DESIGN.md`, section "Version 2", fixed before any of these numbers was
+taken. Criterion (4), the build time, ran on a runner other jobs shared, as
+the owner chose in place of holding the 14900K (below). Version 1's results,
+measured on 2026-11-26 under the hard ceiling N and the selector join, are
 [`RESULTS-v1.md`](RESULTS-v1.md).
 
 The rule measured is the one the owner chose on 2026-12-06, question by
@@ -16,12 +16,20 @@ the join keeps the bounds every arm proves.
 
 ## The instrument
 
-- **Experiment compiler.** Branch `e1-v2`, never merged, commit
-  `30356fce1dc098bb9d972e5080a6d2ebbb53a54b`, on main at
-  `13601ed37b3b8df9e5b799ca4283f0f4e56b59e7`. The shadow walk, the counters,
-  the analysis script `e1_analyze.py`, the timing script `e1_time.py` and the
+- **Experiment compiler.** Branch `e1-v2`, never merged, on main at
+  `13601ed37b3b8df9e5b799ca4283f0f4e56b59e7`. Its final commit is
+  `8aa3225c51a78aa1c9bfd14d452c88326f2f5747`, kept by the retention tag
+  `derivation-ceiling-prototype-v2`. The shadow walk, the counters, the
+  analysis script `e1_analyze.py`, the timing script `e1_time.py` and the
   tests that run them (`compiler/tests/conformance/adapter.rs`, the tests
-  named `e1_*`) live on that commit; the probes are also here.
+  named `e1_*`) live on that commit; the probes are also here. The runs
+  below name their commits. Every one before the reach check and the build
+  time ran on `30356fce1dc098bb9d972e5080a6d2ebbb53a54b` or an ancestor of it.
+  The two commits after it add the near-only obligation switch, which is off
+  unless its check turns it on, and the load average before each timed
+  build. `e1_probes` on the final commit gives every probe goal the same
+  answers as the table below (run
+  [47772650915](https://github.com/Ming-Research/Whitefoot/actions/runs/47772650915)).
 - **How a report reaches this record.** Each report test runs in the fast
   workflow on the 14900K and fails on purpose, its message the report (the
   JUnit file keeps a failed test's output, and the job log needs a signed-in
@@ -59,13 +67,33 @@ the join keeps the bounds every arm proves.
   (`bfbad580a`, `ab553cd16`) before any of their verdicts was taken. The
   chosen-only mode of the chain tests still ran the reference on [OP-5]
   questions until `f3c786406`; that changed only those runs' time.
-- **A check the plan named and this port has no use for.** The plan named a
-  switch under which an obligation also reads only nearby literals, to show
-  `x <= n + k` failing past about six joins as `join-reach`'s third option
-  predicts. In this port each record of that chain is proved with at most two
-  probes and no split (the join records `x <= n + j` at each join), so a
-  shorter reach has nothing to cut there, and the switch was not built. The
-  nearness check above is the one built.
+- **An obligation that reads everything decides what the chosen rule
+  proves (`join-reach`).** The same test judges `q-chainsym-k8` (`x <= n`,
+  eight joins each maybe raising `x` by one, goal `x <= n + 8`) twice. In the
+  chosen rule the obligation reads every literal of its state. Under an
+  instrument-only switch it keeps only the literals its goal reaches, a join
+  bound read but not reached through, as a join's own projection does: that
+  is `join-reach`'s third option. Run
+  [47772650915](https://github.com/Ming-Research/Whitefoot/actions/runs/47772650915)
+  (`8aa3225c5`):
+  - reading everything: proved, 1 probe, 111 literals handed to the theory
+    step;
+  - reading near only: unproved, 5 probes, 221 literals.
+
+  The study predicted the second answer for its shallow-reach candidate,
+  which loses this chain from two joins on. With the switch present but
+  wired to nothing, the check fails, reporting the near-only judgment proved
+  (run [47772654646](https://github.com/Ming-Research/Whitefoot/actions/runs/47772654646),
+  `a06750507`).
+
+  Each join records 4 bounds (5 at the first) and offers none of them as a
+  state form (`offered=0` at all eight joins), since remedy (c) keeps a
+  weakened bound off. So no join records a bound tying the joined `x` to `n`.
+  Were there one at the last join, the near-only reading would take it and
+  prove the goal. What the joins do record are the steps from each join's
+  value to the one before; that is read from the code, as the counters give
+  only how many bounds there are. The goal is proved by reading those steps
+  together, which only an obligation reading everything does.
 
 ### What the instrument does not pose
 
@@ -332,17 +360,90 @@ the ninth kind above is what it lacks.
 
 ## Criterion (4): build time
 
-Not measured yet. The timing test (`e1_time`) builds `apps/firn` with the
-experiment compiler in its timing mode (the chosen rule alone, no counters,
-no reference) and with today's path, and Redis 7.0.15 at `-O2` with
-`make -j1`, one warmup and five rounds each on processor 2, and profiles
-one Firn build. It runs only after the owner allows holding the 14900K.
+Run [47772659785](https://github.com/Ming-Research/Whitefoot/actions/runs/47772659785)
+of the test `e1_time` on `8aa3225c5`, on the runner `14900k-5`.
+- **Builds:** each build pinned to processor 2 (`taskset -c 2`), cold, one
+  warmup and five measured rounds, the three builds in rotating order.
+- **Firn:** `apps/firn` with the experiment compiler in its timing mode (the
+  chosen rule alone, no counters, no reference), and with today's path.
+- **Redis:** Redis 7.0.15 at its default `-O2` with `make distclean && make
+  -j1`, dependencies included.
 
-A smoke run of the script (`e1_time_smoke`, one warmup round, none measured,
-the machine shared at a load average of about 3.4) finished every stage:
-Redis 54.2 s, Firn 15.2 s under the chosen rule (ordinary entailment 4.75 s,
-the shadow 1.14 s) and 14.1 s on today's path, over 37,461 Firn lines and
-199,415 Redis lines. One unmeasured round is not a result.
+`DESIGN.md` has the build hold the 14900K. The owner chose instead to run it
+as an ordinary test on a machine other jobs share, recording the load
+(answer to `hold-14900k`). So these numbers show where the ratio lies, not a
+precise benchmark. The load average before and after each measured build
+ranged from 2.6 to 7.6 (the warmup, from 6.6 to 11.8) on 32 logical
+processors.
+
+| Build, one core | Median (range) of 5 rounds |
+| --- | --- |
+| Redis 7.0.15, `make -j1`, `-O2` | 53.14 s (52.15 to 56.67) |
+| `apps/firn`, chosen rule | 15.13 s (14.93 to 15.68) |
+| of which ordinary entailment | 4.74 s (4.70 to 4.85) |
+| of which the chosen rule's walk and judgments | 1.14 s (1.14 to 1.15) |
+| `apps/firn`, today's path, no shadow walk (reference) | 14.14 s (13.84 to 14.24) |
+
+- In the chosen-rule build the front end takes a median 9.1 s and LLVM and
+  the link 6.0 s; on today's path the front end takes 8.0 s.
+- Lines, by `DESIGN.md`'s rule:
+  - Firn 37,461: 17,795 in the 28 files of `apps/firn`, 2,466 in the 14
+    files of the ten `std` modules its graph compiles, and 17,200 in the
+    runtime C units;
+  - Redis 199,415: 164,574 in 173 `.c` files and 34,841 in 247 `.h` files.
+
+The verdict quantity, `(Firn wall time - Firn ordinary-entailment time) /
+Firn KLOC` divided by `Redis wall time / Redis KLOC`:
+
+| Quantity | Value |
+| --- | --- |
+| verdict ratio per KLOC, chosen rule (10.40 s over 37.46 KLOC, against 53.14 s over 199.41 KLOC) | **1.04** |
+| whole build per KLOC, chosen rule (reference) | 1.52 |
+| whole build per KLOC, today's path (reference) | 1.42 |
+| raw ratio without the per-KLOC division (reference) | 0.20 |
+| per KLOC of Whitefoot source alone, 20.26 KLOC (reference) | 1.93 |
+
+**The ratio is 1.04, below 10, so "within ten times" is not rejected.** The
+derivation measured sees only [RANGE-2]'s fact sources, so alone it does not
+prove `apps/firn` (section "Verdicts per program"); this is the time of that
+derivation, not of one that accepts Firn. The run shows the ratio far within
+ten times; it does not give a precise ratio, because other jobs shared the
+machine.
+
+Not run:
+- the multi-core pair, which `DESIGN.md` lists as reference only;
+- main's compiler, whose part here is taken by today's path of the same
+  build, the shadow walk off.
+
+**Profile** of one chosen-rule Firn build (`perf record` at 499 Hz on
+processor 2, same run), self time as a share of all samples:
+
+| Category | Share |
+| --- | --- |
+| clang, compiling the runtime C units and linking | 34.84% |
+| algorithm: ordinary entailment | 17.80% |
+| compiler: other phases (syntax, resolution, lowering, emission) | 13.71% |
+| overhead: containers and clones outside the two judgments | 6.98% |
+| overhead: allocation | 6.51% |
+| overhead: hashing | 3.51% |
+| overhead: containers and clones in ordinary entailment | 2.81% |
+| overhead: copying | 1.83% |
+| overhead: containers and clones in the derivation | 1.39% |
+| algorithm: derivation (range judgment) | 1.18% |
+| other (in `whitefootc`, the kernel, libc, `ld`) | 3.20% |
+
+- **Overhead does not dominate the build.** Algorithmic work plus the other
+  compiler phases and clang make up about two thirds of it.
+- **Within the derivation, overhead is about as large as the algorithm.**
+  Containers and clones take 1.39%, the derivation's own work 1.18%; the
+  allocation, hashing and copying it causes are not split by phase.
+- **Estimate:** removing the derivation's container overhead would save
+  about 0.2 s of the 15.1 s build, and would move the verdict ratio by about
+  0.02.
+
+The ordinary entailment that the verdict quantity subtracts is the
+profile's largest compiler category. Its largest single function is the
+derivation ledger's edge insertion, at 4.68% of all samples.
 
 ## Limitations
 
@@ -356,6 +457,10 @@ the shadow 1.14 s) and 14.1 s on today's path, over 37,461 Firn lines and
 - The conformance cases and this repository's programs were written to
   exercise the compiler; `apps/firn` is the one real program. Halo and the
   downstream repositories are measured in a later item (`downstream-numbers`).
+- The build times ran on a shared machine, by the owner's choice; they bound
+  the ratio, not measure it precisely.
+- `join-reach`'s second and third options are told apart on one probe; the
+  corpus run judges the chosen option only.
 
 ## For #470
 
@@ -363,6 +468,11 @@ the shadow 1.14 s) and 14.1 s on today's path, over 37,461 Firn lines and
   in the theory step's input with no change of any answer.
 - The theory step solves each probe from scratch, and its time grows faster
   than its input; it is what makes long chains slow.
+- An obligation must read every literal of its state: with remedy (c) no
+  join carries a bound from `x` to its value before the chain, so
+  `x <= n + k` is proved only by reading every join's step together.
+- On `apps/firn` the chosen rule's walk and judgments take 1.14 s of a 15.1 s
+  one-core build; the build's verdict ratio against Redis is 1.04 per KLOC.
 - Three non-probe records need two joins told apart together or a join that
   is not near (class 1).
 - The ninth kind, 1,041 records, is the facts the derivation does not see:
