@@ -339,7 +339,7 @@ condition 5]. -/
 def Term.formedPayloads : Term → List (Term × String)
   | .lit .. => []
   | .name _ => []
-  | .entry _ => []
+  | .entry t => Term.formedPayloads t
   | .field t _ => Term.formedPayloads t
   | .payload t v _ => (t, v) :: Term.formedPayloads t
   | .deref t => Term.formedPayloads t
@@ -361,7 +361,7 @@ a read, so that two keys are one exactly where they are written identically
 after formation: `entry(ops^[x].Jump.t)` and `entry(ops^[x]).Jump.t` have
 one key, which is not the key of `ops^[x].Branch.t` [REL-5 condition 5,
 MSR-3]. -/
-def Term.payloads (t : Term) : List (Term × String) := t.norm.formedPayloads
+def Term.payloads (t : Term) : List (Term × String) := t.formedPayloads
 
 /-- The operands as a list. -/
 def Terms.toList : Terms → List Term
