@@ -3,6 +3,8 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Syntax
 import Fixtures.Rows
+import Fixtures.Types
+import Fixtures.TypesTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules

@@ -15,10 +15,11 @@ source file there. `coverage.txt` gives the list's format.
 The second pass is the model of the redesigned specification in `spec/next/`
 (`kernel-spec.md` and `kernel-appendix.md`), whose list is
 `Whitefoot/coverage.txt` and whose marks are in the source files under
-`Whitefoot/`. Every block, each rule and the data rows of the construct table
-and of the operation table, has exactly one `rule`, `skip` or `pending`
-entry, so what remains to model shows in the list; every line of a `rule`
-block is marked or listed outside. `Whitefoot.lean` imports every source file
+`Whitefoot/`. Every block, each rule, the data rows of the construct table
+and of the operation table, and the lines under a heading before its first
+rule (`leadBlocks`), has exactly one `rule`, `skip` or `pending` entry, so
+what remains to model shows in the list; every line of a `rule` block is
+marked or listed outside. `Whitefoot.lean` imports every source file
 under `Whitefoot/`, and `Fixtures.lean` every one under `Fixtures/`.
 `Whitefoot/coverage.txt` gives that list's format.
 
@@ -239,6 +240,57 @@ def tableBlocks (text : String) : String × Array RuleText := Id.run do
     blocks := blocks.push { id, lines := rows }
   return ("\n".intercalate out.toList, blocks)
 
+/-- The slug of a heading: its text in lowercase, each run of characters
+other than letters and digits one hyphen, with none at either end, as in
+`b-host-module-interfaces` for `## B. Host module interfaces`. -/
+def headingSlug (line : String) : String :=
+  let cs := (line.toList.dropWhile (· == '#')).map fun c => if c.isAlphanum then c.toLower else '-'
+  let reversed := cs.foldl (fun acc c =>
+    if c == '-' && (acc.isEmpty || acc.head? == some '-') then acc else c :: acc) []
+  ofChars (reversed.dropWhile (· == '-')).reverse
+
+/-- Whether a line is the sentence that opens a chapter or an appendix by
+saying what it owns, which states no behavior of its own. -/
+def isOwnershipSentence (line : String) : Bool :=
+  line.startsWith "This chapter owns" || line.startsWith "This appendix owns"
+
+/-- The lead blocks of a text: under each heading, the lines before its first
+rule or the next heading, as the block `LEAD.<slug of the heading>`, when
+there are any. A line under a heading that no rule opens would otherwise be
+in no block, so nothing would ask that the model state it. The first line
+under a heading that says what its chapter or appendix owns is left out, and
+so are a table's header row and separator row, which count in no block, as in
+`tableBlocks`; lines inside a code fence count, as in `parseSpec`. -/
+def leadBlocks (text : String) : Array RuleText := Id.run do
+  let mut blocks : Array RuleText := #[]
+  let mut current : Option String := none
+  let mut rows : Array String := #[]
+  let mut first := false
+  let mut inFence := false
+  for line in text.splitOn "\n" do
+    if line.startsWith "```" then
+      inFence := !inFence
+    else if !inFence && (isHeading line || (ruleIdOf line).isSome) then
+      if let some id := current then
+        if !rows.isEmpty then
+          blocks := blocks.push { id, lines := rows }
+      current := if isHeading line then some s!"LEAD.{headingSlug line}" else none
+      rows := #[]
+      first := isHeading line
+    else if current.isSome && !isBlank line then
+      if first && isOwnershipSentence line then
+        pure ()
+      else if line.startsWith "| ---" then
+        if rows.back?.any (·.startsWith "|") then
+          rows := rows.pop
+      else
+        rows := rows.push line
+      first := false
+  if let some id := current then
+    if !rows.isEmpty then
+      blocks := blocks.push { id, lines := rows }
+  return blocks
+
 /-- Whether a part names one of the model's fourteen parts, `L1` to `L14`. -/
 def validPart (part : String) : Bool :=
   (List.range 14).any fun k => part == s!"L{k + 1}"
@@ -279,7 +331,14 @@ def checkNext (blocks : Array RuleText) (entries : Array (String × Entry)) : Ar
           problems := problems.push
             (s!"{place}: {id} has no line with hash {hash}; the line changed or was " ++
               "removed, so revisit what this entry claims and give the current line's hash")
+  let mut repeated : Array String := #[]
   for b in blocks do
+    let same := blocks.filter (·.id == b.id)
+    if same.size > 1 && !repeated.contains b.id then
+      repeated := repeated.push b.id
+      problems := problems.push
+        (s!"the draft has {same.size} blocks {b.id}; give the headings or rules distinct names " ++
+          "so that each block has one entry")
     let named := entries.filter fun
       | (_, .rule id) => id == b.id
       | (_, .skip id) => id == b.id
@@ -324,7 +383,9 @@ def main (args : List String) : IO UInt32 := do
   let (marks, files) ← marksUnder "WhitefootProof"
   let entries := listed ++ marks
   let (draft, tables) := tableBlocks (← IO.FS.readFile "../spec/next/kernel-spec.md")
-  let blocks := parseSpec draft ++ parseSpec (← IO.FS.readFile "../spec/next/kernel-appendix.md") ++ tables
+  let appendix ← IO.FS.readFile "../spec/next/kernel-appendix.md"
+  let blocks := parseSpec draft ++ parseSpec appendix ++ tables ++ leadBlocks draft ++
+    leadBlocks appendix
   let (nextListed, nextListProblems) :=
     parseList "Whitefoot/coverage.txt" (← IO.FS.readFile "Whitefoot/coverage.txt")
   let (nextMarks, nextFiles) ← marksUnder "Whitefoot"

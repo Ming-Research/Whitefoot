@@ -36,7 +36,8 @@ use facts::Fact;
 use values::{Node, Path, ValueId};
 
 use super::super::entailment::EntailmentCallee;
-use super::super::model::{CheckedMode, FunctionId};
+use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId};
+use crate::IrOperation;
 use crate::ir::{IrBlockId, IrFunction, IrRootId, IrRootKey, IrValueId};
 use crate::semantic::CheckedPlaceRoot;
 
@@ -81,7 +82,7 @@ pub(crate) struct State<'f> {
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
-    fact_entries: Option<Vec<Vec<Fact>>>,
+    cache: facts::Cache,
     added: Vec<(Point, Fact)>,
 }
 
@@ -108,7 +109,7 @@ impl<'f> State<'f> {
             loop_written: HashMap::new(),
             classing: HashSet::new(),
             looking: HashSet::new(),
-            fact_entries: None,
+            cache: facts::Cache::default(),
             added: Vec::new(),
         };
         let modes = &callees
@@ -137,5 +138,57 @@ impl<'f> State<'f> {
     /// Whether `block` is reached from the function's entry.
     pub(crate) fn reachable(&self, block: IrBlockId) -> bool {
         self.graph.reachable(block.index())
+    }
+
+    /// The checked type a value is read at, where the table records one.
+    pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
+        self.values.ty(value)
+    }
+
+    /// The shared operation row an [`values::Node::Operation`] names, its
+    /// operands cleared.
+    pub(crate) fn operation_row(&self, row: u32) -> Option<&IrOperation> {
+        self.values.row_at(row)
+    }
+
+    /// How many variants a value of `ty` may hold: two for `Bool`, an
+    /// enum's variants; none for any other type.
+    pub(crate) fn variants(&self, ty: CheckedType) -> Option<u32> {
+        match ty {
+            CheckedType::Bool => Some(2),
+            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// A block's place in the function's reverse postorder: a later block
+    /// has a greater one.
+    pub(crate) fn rank(&self, block: IrBlockId) -> usize {
+        self.graph.rank_of(block.index())
+    }
+
+    /// Whether `dominator` dominates `block`, both reached.
+    pub(crate) fn dominates(&self, dominator: IrBlockId, block: IrBlockId) -> bool {
+        self.graph.dominates(dominator.index(), block.index())
+    }
+
+    /// The source block of each arm of the join at `block`, in arm order.
+    pub(crate) fn arm_sources(&self, block: IrBlockId) -> Vec<IrBlockId> {
+        self.graph
+            .arms(block.index())
+            .iter()
+            .filter_map(|edge| u32::try_from(edge.from).ok().map(IrBlockId))
+            .collect()
+    }
+
+    /// The block where the arms of the join at `block` fork: its immediate
+    /// dominator.
+    pub(crate) fn fork(&self, block: IrBlockId) -> Option<IrBlockId> {
+        self.graph
+            .idom_of(block.index())
+            .and_then(|parent| u32::try_from(parent).ok().map(IrBlockId))
     }
 }

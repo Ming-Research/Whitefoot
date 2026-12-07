@@ -9,7 +9,8 @@ and L13 will give as parameters (`Kernel.Params`). Until those parts exist,
 `params` here stands in for them, so that the machine runs the conformance
 cases of the older model's fragment through the front end and the rows of
 part L2 (`Runs.lean`). It computes integer operations with the older model's
-`evalInfix` and `evalOp`, resolves a callee by the aliases and functions of
+`evalInfix` and `evalOp`, `==` and `!=` by part L3's value equality
+(`eqValue`), resolves a callee by the aliases and functions of
 the source, the prelude's `Bool` and the few host and prelude functions those
 cases call, releases nothing and gives no field a path step. None of this is
 a definition of the specification; it lives outside the library `Whitefoot`
@@ -96,9 +97,18 @@ def fromEval (e : Whitefoot.Eval Whitefoot.Value) : Except String Owned :=
   | .error (.stuck _) => .error "the domain of the operation's row does not hold"
   | .error (.illFormed w) => .error w
 
+/-- The value an infix operation gives: for `==` and `!=`, whose operands the
+older model's row has found to agree, OP-16's value equality of the two
+values; otherwise that row's value. -/
+def infixResult (op : Whitefoot.InfixOp) (x y r : Owned) : Owned :=
+  match op with
+  | .compare .eq => Owned.bool (eqValue x y)
+  | .compare .ne => Owned.bool (neqValue x y)
+  | _ => r
+
 /-- The provisional operation rows: the host function `exit_status`, the
 prelude function `array_filled`, and the older model's integer and truth
-operations. -/
+operations, `==` and `!=` giving OP-16's value equality. -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
   | "std::process::exit_status", [], [.int 8 false c] => .ok (statusV c)
@@ -113,9 +123,9 @@ def operation (row : String) (targs : List String) (xs : List Owned) : Except St
     match xs.mapM toValue with
     | none => .error "an operation on a value outside the provisional rows"
     | some vs =>
-      match infixOf row, vs with
-      | some op, [x, y] => fromEval (Whitefoot.evalInfix op x y)
-      | _, _ =>
+      match infixOf row, vs, xs with
+      | some op, [x, y], [a, b] => (fromEval (Whitefoot.evalInfix op x y)).map (infixResult op a b)
+      | _, _, _ =>
         match tableOpOf row with
         | some o => fromEval (Whitefoot.evalOp o vs)
         | none => .error s!"the operation {row} is outside the provisional rows"

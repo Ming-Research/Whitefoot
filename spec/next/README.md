@@ -57,10 +57,20 @@ blocks of table rows: `TABLE.construct`, the data rows of the table under
 `### Operation table`. A data row belongs to its table's block and to no rule's,
 and a table's header and separator rows belong to no block.
 
-An S item that adds a rule adds `pending ID Lk` in the same change, `Lk` being
-the part of the Lean model that SKELETON.md's table gives the rule's chapter,
-or, for a rule of an appendix, which that table does not list, the part whose
-subject the rule states.
+A line under a heading before its first rule belongs to no rule, so it forms a
+lead block, `LEAD.<slug>`, the slug being the heading's text in lowercase with
+each run of characters other than letters and digits one hyphen:
+`LEAD.b-host-module-interfaces` holds appendix B's row of the type property
+table. A lead block leaves out the sentence that opens a chapter or an
+appendix by saying what it owns, and a table's header and separator rows. Two
+headings whose slugs are equal would make two blocks of one name, which the
+check refuses, so a heading with lines before its first rule has a title no
+other such heading has.
+
+An S item that adds a rule, or a lead block, adds `pending ID Lk` in the same
+change, `Lk` being the part of the Lean model that SKELETON.md's table gives
+the block's chapter, or, for a block of an appendix, which that table does not
+list, the part whose subject the block states.
 An L item that models a block turns its entry into `rule ID`, after which every
 counted line of the block, a table's data rows included, is marked or listed
 outside like a rule's line: a row added to a table whose block is `rule` needs

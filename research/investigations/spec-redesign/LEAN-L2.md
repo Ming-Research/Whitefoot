@@ -81,8 +81,9 @@ active specification's meaning:
   option 1): an operation row's value (L5), a callee's resolution (L13), the
   places an edge releases and a field's path step (L4), and a propagated
   value's outcome (L5). The provisional parameters compute integers with the
-  older model's operations, resolve the callees the fragment's cases call,
-  release nothing and give no field a step.
+  older model's operations, `==` and `!=` by part L3's value equality
+  (`eqValue`, OP-16), resolve the callees the fragment's cases call, release
+  nothing and give no field a step.
 - An `invariant_stmt` and its proof uses are erased: control passes over
   them (`firstRunnable`).
 - A `set` is an in-place update when its right side calls with the target
