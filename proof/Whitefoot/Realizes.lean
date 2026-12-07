@@ -298,7 +298,7 @@ def Ev.argPlaces (c : Ctx Ty) (e : Ev Ty) : List (Bool × RPlace Ty) :=
     | .own (.lit _) => none
   match e with
   | .call _ args _ _ _ => ofArgs args
-  | .update p _ args _ => (targetConsumed c p, p) :: ofArgs args
+  | .update p _ args _ => (false, p) :: ofArgs args
   | _ => []
 
 /-- Whether every argument of an event that consumes its place is apart, by
