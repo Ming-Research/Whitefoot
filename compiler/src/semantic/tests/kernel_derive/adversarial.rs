@@ -1,22 +1,23 @@
-//! [STATE-1, STATE-4, DER-1] what the bounds a join records and the
-//! derivation's outcomes must be at every arrival: a bound recorded with no
-//! condition holds under every valuation of each input's facts, the input's
-//! value in place of the joined one; a remaining input with no supremum
-//! leaves a form unbounded; and an invariant that a path of the program
-//! makes false is never proved, nor refuted where another path makes it
-//! true.
+//! [STATE-1, STATE-4, DER-1] what the bounds a join records, the forms it
+//! carries and the derivation's outcomes must be at every arrival: a bound
+//! recorded with no condition, and a form carried to later joins, holds
+//! under every valuation of each input's facts, the input's value in place
+//! of the joined one; and an invariant that a path of the program makes
+//! false is never proved, nor refuted where another path makes it true.
 
 use std::collections::BTreeMap;
 
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::join::bounds;
+use crate::semantic::kernel::derive::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, Written, compare};
-use crate::semantic::kernel::state::facts::{Fact, Selected};
+use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
 use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::stand_in::walk;
-use super::{SPREAD, at_most, checked, constant, each_invariant, the_join, values_of};
+use super::{SPREAD, checked, each_invariant, formed, invariant_point, over_values, the_join, values_of};
+use crate::semantic::kernel::relation::recording::Site;
 
 /// One deterministic stream of small numbers.
 struct Stream(u64);
@@ -82,6 +83,20 @@ fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<b
         } => Some(!set.contains(&value(*of)?)),
         _ => None,
     }
+}
+
+/// Whether a carried form holds under the valuation; `None` where it names
+/// a value the valuation does not give.
+fn carried_holds(carried: &Carried, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+    let small = |number: &Num| match number {
+        Num::Small(number) => Some(*number),
+        Num::Big(_) => None,
+    };
+    let mut sum = 0_i128;
+    for (key, coefficient) in &carried.form {
+        sum += small(coefficient)? * value(*key)?;
+    }
+    Some(sum <= small(&carried.bound)?)
 }
 
 /// A fact over `n` and `m`: a comparison of `a n + b m + k` with zero, or an
@@ -150,7 +165,8 @@ fn a_join_s_bounds_hold_wherever_an_input_s_facts_hold() {
                     }
                 }
             }
-            let (recorded, _) = bounds(state, join, &inputs).expect("bounds");
+            let joined = bounds(state, join, &inputs).expect("bounds");
+            let recorded = joined.facts;
             for (arm, facts) in inputs.iter().enumerate() {
                 for at_n in 0..=10 {
                     for at_m in 0..=10 {
@@ -187,60 +203,104 @@ fn a_join_s_bounds_hold_wherever_an_input_s_facts_hold() {
     assert!(trials == 400 && checked_bounds > 5_000, "{trials} trials, {checked_bounds} bounds checked");
 }
 
-/// [STATE-4, DER-2] an input whose problem is over the atoms' ceiling is
-/// not contradictory to the derivation and remains; where its facts
-/// connected to a form are contradictory by the theory step, `F >= c + 1` is
-/// contradictory for every c, so no c is the least, the input has no
-/// supremum, and the join records no bound of that form ("where every
-/// remaining input has a supremum"). At `spread`'s join the input passing `n`
-/// states `n <= 3` and `n >= 5` beside an exclusion of 4097 members, and the
-/// other `n <= 4`: every form, `n`, `-n`, `x` and `-x`, is connected to that
-/// contradiction in the first input, so nothing is recorded. With no
-/// exclusion the first input is left out and `n <= 4` is recorded.
+/// The program of the moved-place test: `x` holds `a` where the inputs
+/// fork, and one input passes `b`.
+const MOVED: &str = "fn moved(a: u64, b: u64, s: u64) -> r: u64 pure {\n  let x = a;\n  if s < 10_u64 {\n    set x = b;\n  }\n  invariant first: x <= a;\n  invariant second: b <= a;\n  return x;\n}\n";
+
+/// A comparison of `ka a + kb b + k` with zero, `ka` being 1 or -1.
+fn over_a_and_b(stream: &mut Stream, a: ValueId, b: ValueId) -> Fact {
+    let mut left = Sum::constant(Exact::from(stream.small(6)));
+    left.add_term(a, &Exact::from(if stream.next(2) == 0 { 1 } else { -1 }));
+    left.add_term(b, &Exact::from(stream.small(1)));
+    let written = [Written::LessEqual, Written::Less, Written::Equal][stream.next(3) as usize];
+    Fact::Relation(compare(&left, written, &Sum::constant(Exact::default())).expect("within i128"))
+}
+
+/// [STATE-1, STATE-4] where a bounded place has a value where the inputs
+/// fork, every bound the join records and every form it carries, a state
+/// form kept by its margin among them, holds wherever an input's facts hold,
+/// the input's value in place of the joined one. At `moved`'s join `x` is
+/// `a` at the fork and one input passes `b`; generated facts at the fork
+/// name `a` with the coefficient 1 or -1, `b` too in some, so they give
+/// state forms over one or two places, and generated facts of the inputs
+/// make `x` move up, down or not at all in the input passing `b`. Each
+/// recorded bound and carried form is checked at each valuation of `a` and
+/// `b` in 0..=10 under which an input's facts hold.
 #[test]
-fn a_remaining_input_with_no_supremum_leaves_its_forms_unbounded() {
-    let mut first = Vec::new();
-    let mut checked_join = false;
-    each_invariant(SPREAD, "spread", |form, state, _, invariant, goal| {
-        if invariant == "first" {
-            first = values_of(goal);
-            return;
-        }
-        let second = values_of(goal);
-        let n = *first.iter().find(|value| second.contains(value)).expect("n in both");
-        let x = *first.iter().find(|value| **value != n).expect("x");
-        let join = the_join(form, state);
+fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
+    let (kept, records) = checked(MOVED, "moved");
+    let mut stream = Stream(0x0787_0b0d);
+    let (mut checked_forms, mut carried_seen) = (0, 0);
+    for _ in 0..300 {
+        let mut state = kept.state().expect("the state forms");
+        let (point, node) = invariant_point(&kept.form, "first");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let first = values_of(&goal);
+        let join = the_join(&kept.form, &state);
+        let x = *first
+            .iter()
+            .find(|value| matches!(state.node(**value), Node::Select { .. }))
+            .expect("x is joined");
+        let a = *first.iter().find(|value| **value != x).expect("a");
         let Node::Select { arms, .. } = state.node(x).clone() else {
             panic!("x is joined: {:?}", state.node(x));
         };
-        let then = arms.iter().position(|arm| *arm == n).expect("one input passes n");
-        let contradiction = vec![
-            Fact::Relation(at_most(&Sum::term(n), &constant(3))),
-            Fact::Relation(at_most(&constant(5), &Sum::term(n))),
-        ];
-        let mut over = contradiction.clone();
-        over.push(Fact::Selection {
-            value: n,
-            selected: Selected::Other((100..100 + 4097).collect()),
-        });
-        let four = at_most(&Sum::term(n), &constant(4));
-        let recorded = |state: &mut State<'_>, left: Vec<Fact>| {
-            let mut inputs = vec![vec![Fact::Relation(four.clone())]; 2];
-            inputs[then] = left;
-            bounds(state, join, &inputs).expect("bounds").0
-        };
-        let left_out = recorded(state, contradiction);
-        assert!(
-            left_out
-                .iter()
-                .any(|fact| matches!(fact, Fact::Bound { relation, .. } if *relation == four)),
-            "the contradictory input is left out: {left_out:?}"
-        );
-        let remaining = recorded(state, over);
-        assert_eq!(remaining, Vec::new(), "the input over the ceiling remains with no supremum");
-        checked_join = true;
-    });
-    assert!(checked_join);
+        let moving = arms.iter().position(|arm| *arm != a).expect("one input passes b");
+        let b = arms[moving];
+        let fork = state.fork(join).expect("a fork");
+        let fork_end = state.end(fork);
+        for _ in 0..1 + stream.next(2) {
+            let fact = over_a_and_b(&mut stream, a, b);
+            state.add(fork_end, fact);
+        }
+        let sources = state.arm_sources(join);
+        let mut inputs = Vec::new();
+        for (arm, source) in sources.iter().enumerate() {
+            let end = state.end(*source);
+            let mut facts = state.facts(end).expect("facts");
+            if arm == moving {
+                for _ in 0..stream.next(3) {
+                    facts.push(over_a_and_b(&mut stream, a, b));
+                }
+            }
+            inputs.push(facts);
+        }
+        let joined = bounds(&mut state, join, &inputs).expect("bounds");
+        carried_seen += joined.carried.len();
+        for (arm, facts) in inputs.iter().enumerate() {
+            for at_a in 0..=10 {
+                for at_b in 0..=10 {
+                    let value = |of: ValueId| {
+                        if of == a {
+                            Some(at_a)
+                        } else if of == b {
+                            Some(at_b)
+                        } else if of == x {
+                            Some(if arm == moving { at_b } else { at_a })
+                        } else {
+                            None
+                        }
+                    };
+                    if !facts.iter().all(|fact| fact_holds(fact, &value) == Some(true)) {
+                        continue;
+                    }
+                    for bound in &joined.facts {
+                        if let Some(holds) = fact_holds(bound, &value) {
+                            checked_forms += 1;
+                            assert!(holds, "{bound:?} fails at a = {at_a}, b = {at_b} on input {arm}; inputs {inputs:?}, recorded {:?}", joined.facts);
+                        }
+                    }
+                    for carried in &joined.carried {
+                        if let Some(holds) = carried_holds(carried, &value) {
+                            checked_forms += 1;
+                            assert!(holds, "carried {carried:?} fails at a = {at_a}, b = {at_b} on input {arm}; inputs {inputs:?}, carried {:?}", joined.carried);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked_forms > 5_000 && carried_seen > 50, "{checked_forms} checked, {carried_seen} carried");
 }
 
 /// Each local invariant's outcome in `probe`, the stand-in's facts given.
