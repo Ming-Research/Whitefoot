@@ -223,14 +223,18 @@ def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Pl
 
 /-- A close, a shared effect [SHARE-3]: it consumes the handle a place holds,
 and that end of the handle may be the last, whose end of life gives the state
-to `dest`. -/
+to `dest`. The root of `dest` admits that write as it admits a row's
+[EXEC-2]: a close gives no state to a frozen value, to a constant, or to an
+object's state outside a statement that may write it. -/
 def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : Place) :
     Except String (Machine P × List Pending) :=
   let a : Access := { kind := .consume, place := handle }
-  match a.defined m.store holding, m.store.get? handle, m.store.put handle none with
-  | true, some (.owned (.handle o)), some store =>
+  let w : Access := { kind := .write, place := dest }
+  match a.defined m.store holding, w.admitted holding, m.store.get? handle, m.store.put handle none with
+  | true, true, some (.owned (.handle o)), some store =>
     endHandle (({ m with store } : Machine P).emit s [.access a, .close o]) s o (some dest)
-  | _, _, _ => .error "a close of a place that holds no handle"
+  | _, false, _, _ => .error "a close whose place does not admit the state's write"
+  | _, _, _, _ => .error "a close of a place that holds no handle"
 
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- An atomic statement begins, having read its one handle: from this step

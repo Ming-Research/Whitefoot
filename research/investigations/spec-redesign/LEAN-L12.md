@@ -70,6 +70,11 @@ a join; part L1's machine did each of these in a narrower form.
 - **A host call that does not wait.** `Control.hostNow` is one step and one
   host effect, its outcome from the inputs by origin, and a member may make
   one; the waiting `Control.host` stays stuck in a member (WAIT-2 line 6).
+- **A close's place.** A close gives the state to a place whose root admits
+  that write as it admits a row's (EXEC-2), judged at the close; L1's close
+  wrote the place at the end of life unchecked, so a close could change a
+  frozen value or a read-only statement's state (`closeIntoFrozen`,
+  `closeInReadOnly`).
 
 ### The interface the other parts meet
 
@@ -100,7 +105,17 @@ other parts give once they exist:
 | `Judges.next`, `Judges.oneWord`, `Judges.nodes` | the boundary graph of declared boundaries, and whether a type's shared-access cell is one-word cell | L6, L3 | none: the closure visits each node once |
 | `TypeTable` | each type's linearity, placement, shared-access and changes-by-itself cells, and its owned parts | L3, L4 (OWN-15) | `TypeTable.Closed`: the owned parts of the state a handle part names are owned parts of the type that owns the handle; `StatesTyped`: each object's state has a type whose owned parts include a handle to the type of every state its value holds a handle of. The cases state the cells their documentation gives |
 | `StartingCall`, `AtomicStmt` | where a starting call stands, what its callee is; what a statement's guard and block reach | L2, L6 | `StartArgsAreValues` for the machine's starts |
-| `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits |
+| `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits; `SitesFaithful`: the code lists as a site's cells exactly those its view accumulates, at the places the view's cell uses stand for and with a family of the same kind, and a member whose step waits (a waiting host call, an atomic statement, a close) has a view that may wait |
+
+One premise of the same kind is not stated yet: that a member's accesses of
+an accumulated cell are what its view's uses say, a write being the row
+applied to the value read from the cell and to a value that reads no cell, and
+a read reaching only those writes (PAR-4 lines 3 and 6). Without it a view
+can call a write that ignores the cell an accumulation, and both directions
+of `PermissionKeepsInOrder` fail on it. It is a relation between executions
+that differ only in a cell's value, which part L2's construct table
+discharges from its dataflow columns; it is to be stated with the proofs of
+item 514.
 
 ## The statements
 
@@ -110,8 +125,12 @@ item 514 proves the rest.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
-overlaps nothing is matched, under the same environment, by one of the
-permitted choice with the same store, end and history. Each final execution
+overlaps nothing and in which every member returned is matched, under the
+same environment, by one of the permitted choice with the same store, end and
+history. A member that does not return in order may be followed by later
+members when the site is taken, which write their own parts (`stuckMember`):
+PAR-1 promises the in-order values at the end of the members, and
+`NonCompletingIteration` states the other case. Each final execution
 of the permitted choice whose members completed is matched by one that
 overlaps nothing under a member-reordering of its environment
 (`MemberReordering`): the same host outcomes, input values, trusted base and
@@ -120,9 +139,16 @@ different members of one taken site. That environment is needed because the
 order of two members' host effects is itself an input, and the execution
 that overlaps nothing can follow only member order; the fixture `twoHosts`
 shows an environment under which only the taken choice ends.
-`HostOrderAdmits` relates the two histories: adjacent host events may change
-places only when they belong to different members of one taken site and their
-accesses do not overlap with a write.
+`HostOrderAdmits` relates the two histories: adjacent host events of the
+permitted choice may change places only when they belong to different
+members of one taken site and the accesses they made do not overlap with a
+write, until the history shows as the in-order one. A history shows each event
+by its origin and kind, a host call that does not wait without its step's
+accesses (`Event.proj`): those are the state the call reaches, which HOST-1
+orders by, and a member's accumulation in the same step reaches its own copy
+when taken, so the two choices' histories would otherwise differ where the
+host observes nothing (`hostAccumulate`). Read on the taken execution, a pair
+of accumulations of one cell is no conflict, as PAR-1 counts it.
 
 ## Two readings
 
@@ -181,6 +207,18 @@ block of their own. Each sentence of this one maps to these definitions:
   not redundant although the derivation proves its obligation through that
   fact without them, since its basis does not decide it, one that fails, and
   one whose basis decides it, redundant with steps.
+  Calls in members take their origin's inputs (`callInMember`), and a site not
+  taken still counts (`twoSites`). Each instance a premise or condition of the
+  statements leaves out has its machine behavior guarded: a stuck member after
+  which a taken site's later member writes (`stuckMember`), members
+  accumulating into a cell their code does not list, which race when taken
+  (`accumulateInto`), and a member at a waiting host call, which a taken site
+  leaves stopped (`waitingMember`). Host events carrying a member's
+  accumulation show alike under both choices and are exchanged as
+  `HostOrderAdmits` allows (`hostAccumulate`), and a close gives no state to
+  a frozen value or a read-only statement's state (`closeIntoFrozen`,
+  `closeInReadOnly`) while a writing statement's close does
+  (`closeInStatement`).
 - `Fixtures/ConcurrencyCases.lean` transcribes 31 cases: 23 rejects, 3
   accepts and 5 runs, the runs with starts, a guard and a frozen object. One,
   `share2-neg-waiting-host-call-in-atomic`, is a case the redesign adds, in the
