@@ -12,6 +12,7 @@
     )
 )]
 
+pub(crate) mod derive;
 pub(crate) mod property;
 pub(crate) mod relation;
 pub(crate) mod sources;

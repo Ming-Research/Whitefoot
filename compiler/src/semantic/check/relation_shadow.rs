@@ -42,6 +42,7 @@ pub(super) struct Shadow {
     home: Option<(String, String)>,
     range: bool,
     spelling: String,
+    node: Option<crate::NodePath>,
     new: Result<Formed<Read>, FormationFailure>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
@@ -68,6 +69,7 @@ impl Shadow {
             home: self.home,
             range: self.range,
             spelling: self.spelling,
+            node: self.node,
             old,
             new: self.new,
             elsewhere: self.elsewhere,
@@ -169,6 +171,7 @@ impl Checker<'_, '_> {
             home,
             range,
             spelling: tree.source_spelling(node).unwrap_or_default(),
+            node: tree.path(node).ok().cloned(),
             new: formed_at(&site),
             elsewhere,
         })

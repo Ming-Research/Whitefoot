@@ -14,10 +14,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::super::derive::recording::{Summary, exercise as derivation_of};
 use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
 use super::super::sources::audit::Audit;
 use super::super::sources::contracts::ContractTable;
-use super::super::sources::derivation::{Derivation, Outcome, TypeRanges};
+use super::super::derive::Outcome;
+use super::super::sources::derivation::{Derivation, TypeRanges};
 use super::super::sources::{self, Context, Names, Sources};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
@@ -34,6 +36,8 @@ use crate::semantic::obligations::ObligationSubject;
 pub(crate) struct StateRecord {
     pub(crate) function: String,
     pub(crate) outcome: Result<(), StateFailure>,
+    /// What the one derivation found over the state [DER-1].
+    pub(crate) derivation: Result<Summary, StateFailure>,
     /// The fact sources formed over the state, once under each corpus
     /// derivation, where the recording forms them.
     pub(crate) sources: Vec<SourcesRun>,
@@ -182,6 +186,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         elements: inputs.elements,
     };
     let outcome = exercise(form, function.id, inputs.callees, types);
+    let derivation = derivation_of(form, function, inputs.callees, types);
     let (contracts, names) = if keep || with_sources {
         source_inputs(function, form, inputs)
     } else {
@@ -190,7 +195,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let runs = if with_sources {
         [
             Outcome::Proved,
-            Outcome::Open { joins: Vec::new() },
+            Outcome::Open { undecided: Vec::new() },
         ]
         .into_iter()
         .map(|outcome| SourcesRun {
@@ -217,6 +222,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     recorded.records.push(StateRecord {
         function: function.name.clone(),
         outcome,
+        derivation,
         sources: runs,
     });
 }

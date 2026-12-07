@@ -8,7 +8,7 @@
 //! one module of repair words.
 
 use super::Walk;
-use super::derivation::Outcome;
+use super::super::derive::Outcome;
 use super::obligations::{Formed, RecordKind};
 use super::Claim;
 use crate::NodePath;
@@ -210,7 +210,7 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
         return Ok(text);
     }
     if let (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) =
-        (state.row(value), state.ty(value))
+        (state.row(value), state.type_of(value))
     {
         let integer = integer_value(ty, *bits);
         if integer >= 0 {
@@ -290,7 +290,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         return format!("the value {text} held before a later write");
     }
     if let (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) =
-        (state.row(value), state.ty(value))
+        (state.row(value), state.type_of(value))
     {
         return format!("the integer {}", integer_value(ty, *bits));
     }

@@ -2,7 +2,8 @@
 //! least the lower endpoint, and at most the upper one where the lower is
 //! at most the upper where the loop is entered.
 
-use super::derivation::{Derivation, Outcome};
+use super::super::derive::Outcome;
+use super::derivation::Derivation;
 use super::operations::{relation, sum};
 use super::{Goal, Walk};
 use crate::ir::{

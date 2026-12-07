@@ -66,8 +66,7 @@ impl State<'_> {
                 _ => {}
             }
         }
-        self.entry_facts()?;
-        let entries = self.fact_entries.clone();
+        let entries = self.entry_facts()?;
         for block in self.graph.order.clone() {
             for fact in entries.get(block).map_or(&[][..], Vec::as_slice) {
                 self.check_fact(fact, At::Entry(block))?;

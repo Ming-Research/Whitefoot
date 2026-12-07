@@ -191,9 +191,9 @@ impl Values {
         }
     }
 
-    /// The row at `row`, its operands cleared.
-    pub(super) fn row_at(&self, row: u32) -> Option<&IrOperation> {
-        self.rows.get(row as usize)
+    /// The shared operation, its operands cleared, at `index`.
+    pub(super) fn row_at(&self, index: u32) -> Option<&IrOperation> {
+        self.rows.get(index as usize)
     }
 
     /// The index of `row`, a shared operation with its operands cleared.

@@ -165,7 +165,7 @@ fn checked_ok(
     let (family, Mode::Checked) = operations::integer_row(operation) else {
         return Ok(Vec::new());
     };
-    let (Some(CheckedType::Integer(ty)), Some(result)) = (state.checked(operand_type), state.ty(value)) else {
+    let (Some(CheckedType::Integer(ty)), Some(result)) = (state.checked(operand_type), state.type_of(value)) else {
         return Ok(Vec::new());
     };
     if state.variant_tag(result, "Ok") != Some(tag) {

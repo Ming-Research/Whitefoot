@@ -42,7 +42,8 @@ use crate::ir::{
 };
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
 use contracts::ContractTable;
-use derivation::{Derivation, Outcome};
+use super::derive::Outcome;
+use derivation::Derivation;
 use obligations::{DraftKind, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};

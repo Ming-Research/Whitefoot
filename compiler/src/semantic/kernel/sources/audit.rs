@@ -139,7 +139,7 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
         }
     }
     match fact {
-        Fact::Relation(relation) => check_relation(state, relation, defects),
+        Fact::Relation(relation) | Fact::Bound { relation, .. } => check_relation(state, relation, defects),
         Fact::Guarded { fact, .. } => check_fact(state, fact, defects),
         Fact::When { guard, fact } => {
             check_fact(state, guard, defects);
@@ -179,7 +179,7 @@ fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut
         }
         Relation::Atom(Atom::Compare(atom)) => {
             for (value, _) in atom.terms() {
-                if let Some(ty) = state.ty(*value)
+                if let Some(ty) = state.type_of(*value)
                     && !matches!(ty, CheckedType::Integer(_))
                 {
                     defects.push(format!("a comparison reads a value of type {ty:?}"));

@@ -210,6 +210,15 @@ impl Graph {
         }
     }
 
+    /// A reachable block's immediate dominator; none for the entry.
+    pub(super) fn idom_of(&self, block: usize) -> Option<usize> {
+        self.idom
+            .get(block)
+            .copied()
+            .flatten()
+            .filter(|parent| *parent != block)
+    }
+
     pub(super) fn is_header(&self, block: usize) -> bool {
         self.incoming[block].iter().any(|edge| edge.back)
     }

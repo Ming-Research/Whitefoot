@@ -37,7 +37,7 @@ use facts::Fact;
 use values::{Node, Path, ValueId};
 
 use super::super::entailment::EntailmentCallee;
-use super::super::model::{CheckedMode, CheckedType, FunctionId, IntegerType};
+use super::super::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId, IntegerType};
 use crate::ir::{
     IrBlockId, IrCheckedType, IrConstant, IrFunction, IrOperation, IrRootId, IrRootKey, IrType, IrValueId,
 };
@@ -92,18 +92,14 @@ pub(crate) struct State<'f> {
     /// Classes and lookups under way, to stop a cycle.
     classing: HashSet<IrValueId>,
     looking: HashSet<(IrValueId, Path)>,
-    /// Each block's facts where it begins and where it ends, formed for the
-    /// first `facts_upto` blocks of the reverse postorder.
-    fact_entries: Vec<Vec<Fact>>,
-    fact_ends: Vec<Vec<Fact>>,
-    facts_upto: usize,
+    /// Each block's facts where it begins, formed for the first blocks of
+    /// the reverse postorder, and the bounds each join recorded.
+    cache: facts::Cache,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Fact)>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
-    /// How many block entries were formed.
-    entry_builds: usize,
 }
 
 impl<'f> State<'f> {
@@ -130,12 +126,9 @@ impl<'f> State<'f> {
             loop_written: HashMap::new(),
             classing: HashSet::new(),
             looking: HashSet::new(),
-            fact_entries: vec![Vec::new(); blocks],
-            fact_ends: vec![Vec::new(); blocks],
-            facts_upto: 0,
+            cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
-            entry_builds: 0,
         };
         let modes = &callees
             .get(function.0 as usize)
@@ -205,8 +198,8 @@ impl<'f> State<'f> {
         self.graph.in_loop(block.index())
     }
 
-    /// The checked type a value was read at, where one is known.
-    pub(crate) fn ty(&self, value: ValueId) -> Option<CheckedType> {
+    /// The checked type a value is read at, where the table records one.
+    pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)
     }
 
@@ -219,6 +212,25 @@ impl<'f> State<'f> {
     pub(crate) fn checked(&self, ty: IrType) -> Option<CheckedType> {
         match ty {
             IrType::Checked(ty) => self.form.analysis.types.get(ty.index()).copied(),
+            _ => None,
+        }
+    }
+
+    /// The shared operation row an [`values::Node::Operation`] names, its
+    /// operands cleared.
+    pub(crate) fn operation_row(&self, row: u32) -> Option<&IrOperation> {
+        self.values.row_at(row)
+    }
+
+    /// How many variants a value of `ty` may hold: two for `Bool`, an
+    /// enum's variants; none for any other type.
+    pub(crate) fn variants(&self, ty: CheckedType) -> Option<u32> {
+        match ty {
+            CheckedType::Bool => Some(2),
+            CheckedType::Nominal(nominal) => match &self.types.nominals.get(nominal.0 as usize)?.kind {
+                CheckedNominalKind::Enum { variants } => u32::try_from(variants.len()).ok(),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -308,6 +320,34 @@ impl<'f> State<'f> {
             graph::Def::Instruction { block, index } => Some((block, Some(index))),
             graph::Def::Parameter { block, .. } => Some((block, None)),
         }
+    }
+
+    /// A block's place in the function's reverse postorder: a later block
+    /// has a greater one.
+    pub(crate) fn rank(&self, block: IrBlockId) -> usize {
+        self.graph.rank(block.index()).unwrap_or(usize::MAX)
+    }
+
+    /// Whether `dominator` dominates `block`, both reached.
+    pub(crate) fn dominates(&self, dominator: IrBlockId, block: IrBlockId) -> bool {
+        self.graph.dominates(dominator.index(), block.index())
+    }
+
+    /// The source block of each arm of the join at `block`, in arm order.
+    pub(crate) fn arm_sources(&self, block: IrBlockId) -> Vec<IrBlockId> {
+        self.graph
+            .arms(block.index())
+            .iter()
+            .filter_map(|edge| u32::try_from(edge.from).ok().map(IrBlockId))
+            .collect()
+    }
+
+    /// The block where the arms of the join at `block` fork: its immediate
+    /// dominator.
+    pub(crate) fn fork(&self, block: IrBlockId) -> Option<IrBlockId> {
+        self.graph
+            .idom_of(block.index())
+            .and_then(|parent| u32::try_from(parent).ok().map(IrBlockId))
     }
 }
 

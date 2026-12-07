@@ -410,7 +410,7 @@ fn requirement_reads(
             let Some(base) = binder.resolve(state, &prefix)? else {
                 continue;
             };
-            let measurable = state.ty(base).and_then(|ty| ty.measured()).is_some_and(|measured| {
+            let measurable = state.type_of(base).and_then(|ty| ty.measured()).is_some_and(|measured| {
                 CheckedMeasure::Length.cell(measured) != crate::semantic::model::MeasureCell::Absent
             });
             if !measurable {

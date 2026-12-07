@@ -6,7 +6,8 @@
 //! integer the constant holds at the read's path.
 
 use super::Walk;
-use super::derivation::{Derivation, Outcome};
+use super::super::derive::Outcome;
+use super::derivation::Derivation;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrPlaceId, IrRootKey, IrStep, IrValueId};

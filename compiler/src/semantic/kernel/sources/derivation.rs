@@ -2,32 +2,14 @@
 //! interval of a value [OP-18], the outcome of a goal, and whether a point's
 //! state is contradictory [STATE-1].
 //!
-//! The shapes are the ones the derivation's own design states, so that the
-//! derivation, built beside these sources, implements this interface as it
-//! stands; until then the compiler's tests give the answers.
+//! An outcome is the one derivation's own [`Outcome`]. Nothing implements
+//! this interface over the one derivation ([`super::super::derive`]) yet, so
+//! the compiler's tests give the answers.
 
+use super::super::derive::Outcome;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::Goal;
-use crate::ir::IrBlockId;
-
-/// What the derivation concludes of a goal [DER-1].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Outcome {
-    Proved,
-    Refuted,
-    /// Neither, the derivation having left these joins' splits undecided.
-    Open { joins: Vec<IrBlockId> },
-    /// Neither, the problem being over one of the derivation's ceilings.
-    OverCeiling(Ceiling),
-}
-
-/// A ceiling of the one derivation [DER-1].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Ceiling {
-    Atoms,
-    Instances,
-}
 
 /// The one derivation, as the fact sources read it.
 pub(crate) trait Derivation {
@@ -81,7 +63,7 @@ impl Derivation for TypeRanges {
 pub(crate) fn type_interval(state: &State<'_>, value: ValueId) -> Option<(i128, i128)> {
     use crate::ir::{IrConstant, IrOperation};
     use crate::semantic::model::CheckedType;
-    let Some(CheckedType::Integer(ty)) = state.ty(value) else {
+    let Some(CheckedType::Integer(ty)) = state.type_of(value) else {
         return None;
     };
     if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) = state.row(value) {

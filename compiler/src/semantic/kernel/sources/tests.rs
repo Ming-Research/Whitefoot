@@ -9,7 +9,9 @@
 
 use std::collections::HashMap;
 
-use super::derivation::{Derivation, Outcome, TypeRanges, type_interval};
+use super::super::derive::Outcome;
+use super::super::derive::instances::Ceiling;
+use super::derivation::{Derivation, TypeRanges, type_interval};
 use super::obligations::{RecordKind, path_text};
 use super::operations::{
     Family, INTEGER_OPERATIONS, IntegerStep, Mode, conjunction, domain_atom, float_constant_converts, integer_facts,
@@ -141,7 +143,7 @@ fn proved() -> TypeRanges {
 
 fn open() -> TypeRanges {
     TypeRanges {
-        outcome: Outcome::Open { joins: Vec::new() },
+        outcome: Outcome::Open { undecided: Vec::new() },
     }
 }
 
@@ -595,7 +597,7 @@ const SUM: &str = "fn sum(a: u64, b: u64) -> r: u64 pure contract {\n  requires 
 /// the record's answer.
 #[test]
 fn a_row_publishes_only_once_its_domain_is_proved() {
-    for (outcome, published) in [(Outcome::Proved, true), (Outcome::Open { joins: Vec::new() }, false)] {
+    for (outcome, published) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
         let mut derivation = Scripted::all(outcome.clone());
         with_sources_of(SUM, "sum", &mut derivation, |kept, state, sources| {
             let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
@@ -606,7 +608,7 @@ fn a_row_publishes_only_once_its_domain_is_proved() {
             assert_eq!(facts.contains(&sum_fact), published, "under {outcome:?}: {facts:?}");
             let judged = &answer_of(kept, sources, RecordKind::IntegerDomain).outcome;
             assert_eq!(*judged, outcome);
-            if let Outcome::Open { joins } = judged {
+            if let Outcome::Open { undecided: joins } = judged {
                 assert!(joins.is_empty(), "the test derivation leaves no join undecided");
             }
         });
@@ -884,7 +886,7 @@ fn an_exit_edge_fact_is_guarded_where_a_break_also_arrives() {
     form.sources(&mut state, &mut proved()).expect("the sources form");
     let (_, result, _) = define_of(&form.form, IrIntegerOperation::AddChecked);
     let value = state.class(result).expect("a class");
-    let ty = state.ty(value).expect("a type");
+    let ty = state.type_of(value).expect("a type");
     let ok = state.variant_tag(ty, "Ok").expect("an Ok variant");
     let target = form
         .form
@@ -1002,7 +1004,7 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
         assert!(facts.contains(&holds(&[(new_x, 1)], Written::Equal, &[(k, 1)], 0)), "s.x == k: {facts:?}");
         assert!(facts.contains(&holds(&[(got, 1)], Written::Equal, &[(seed, 1)], 0)), "r == entry x: {facts:?}");
         let o = state.class(*o).expect("a class");
-        let ty = state.ty(o).expect("a type");
+        let ty = state.type_of(o).expect("a type");
         let full = state.variant_tag(ty, "Full").expect("a Full variant");
         let payload = state
             .sub(o, vec![Step::Payload { variant: full, field: 0 }])
@@ -1219,9 +1221,9 @@ fn keys_follow_the_draft_key() {
 #[test]
 fn payloads_spell_values_as_written() {
     for (outcome, refuted) in [
-        (Outcome::Open { joins: Vec::new() }, false),
-        (Outcome::OverCeiling(super::derivation::Ceiling::Atoms), false),
-        (Outcome::OverCeiling(super::derivation::Ceiling::Instances), false),
+        (Outcome::Open { undecided: Vec::new() }, false),
+        (Outcome::OverCeiling(Ceiling::Atoms), false),
+        (Outcome::OverCeiling(Ceiling::Instances), false),
         (Outcome::Refuted, true),
     ] {
         with_sources_of(SUM, "sum", &mut Scripted::all(outcome), |kept, _, sources| {
