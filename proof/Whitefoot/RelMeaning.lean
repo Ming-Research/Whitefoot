@@ -229,7 +229,7 @@ def readAt (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) : Term → Optio
   | .name x =>
     match f.lookup x with
     | some e => some (.held e.root e.held, e.ty, false)
-    | none => constRead σ f atEntry x
+    | none => none
   | .entry t => (readAt σ f true t).map fun (c, ty, _) => (c, ty, true)
   | .field t fl => (readAt σ f atEntry t).bind (stepField σ fl)
   | .payload t v fl => (readAt σ f atEntry t).bind (stepPayload σ v fl)
@@ -256,10 +256,7 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
         match e.held with
         | .owned v => some (Val.ofOwned v)
         | .ref _ => none
-      | none =>
-        match constRead σ f false x with
-        | some (c, _, _) => c.value?.map Val.ofOwned
-        | none => ((σ.constant x).bind (·.2)).map Val.int
+      | none => ((σ.constant x).bind (·.2)).map Val.int
   | .entry (.measure t m) =>
     match readAt σ f true t with
     | some (c, ty, _) =>
