@@ -40,18 +40,22 @@ text must give. The engine's copy of that conclusion cannot be read through
 a query: every read of the block, `substr` included, fails with "string or
 blob too big". The rows below are therefore quoted from a fork of item 352's
 run 20, the round that wrote the conclusion, which was asked for them word
-for word and quoted the last version it handed in.
+for word and quoted the last version it handed in. The conclusion is written
+in Chinese; the rows are translated here into English, the language of the
+repository's artifacts, line for line, under the section's heading "5. How
+the new specification is organized":
 
-```text
-## 五、新规范怎么组织
-| 章 | 今天 | 新写法 |
-| 11 | `range2-neg-ordinary-disjunction`：每个元素不等于 2，所以 `x < 2` 或 `x > 2`，但“或”不是可移交的形状，被拒 | 一种关系语言、一种推导，没有“能不能移交” |
-| 11 | Halo 的 `exchange`：`swap` 两个栈以后 `ensures active^.inner.len >= 256` 证不出，事实记在 `saved^.inner.len` 这个名字上 | `swap` 之后 `active` 持有原来 `saved` 的那个值，`requires` 说的就是那个值的长度 |
-| 11 | 2026-10-23 的修订让 `return value + 1_u64;` 和先 `let` 再 `return` 证出同样的东西；返回一个调用至今仍是 `evaluates to no term`（L1547） | 返回的是那次求值的值，调用的结果也是值，不需要这条修订 |
-| 11 | ENT-2 的 11 类 term 里有 6 类说的都是“某次求值得到的、不再变的值”，各有名字和身份规则 | 只有一类：值 |
-| 11 | 由 `x != 2` 证不出 `2x != 4`：原子事实只有系数为一的形状（L3743）；函数里有没有 range 子句还会改变别处的判定（L4773） | 一种推导，在整数上解等式，用在每条义务上 |
-| 11 | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`：`place_back` 放进去再 `take_back` 取出来的窗口“没有度量” | 取出来的就是放进去的那个值 |
-```
+| Chapter | Today | The new writing |
+| --- | --- | --- |
+| 11 | `range2-neg-ordinary-disjunction`: every element differs from 2, so `x < 2` or `x > 2`, but "or" is not a shape that can be handed over, so it is rejected | one relation language and one derivation, with no "can it be handed over" |
+| 11 | Halo's `exchange`: after a `swap` of two stacks, `ensures active^.inner.len >= 256` cannot be proved, because the fact is recorded on the name `saved^.inner.len` | after the `swap`, `active` holds the value `saved` held, and the `requires` speaks of the length of that very value |
+| 11 | the revision of 2026-10-23 made `return value + 1_u64;` prove the same as a `let` followed by a `return`; returning a call is still `evaluates to no term` (L1547) | what is returned is the value of that evaluation, and a call's result is a value too, so the revision is not needed |
+| 11 | of ENT-2's 11 term classes, 6 all speak of "a value some evaluation gave, which no longer changes", each with a name and identity rules of its own | one class only: the value |
+| 11 | `2x != 4` cannot be proved from `x != 2`: atomic facts have only shapes whose coefficient is one (L3743); whether a function has a range clause also changes verdicts elsewhere (L4773) | one derivation, which solves equalities over the integers, used for every obligation |
+| 11 | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`: a window put in by `place_back` and taken out again by `take_back` "has no measures" | what is taken out is the very value that was put in |
+
+The line numbers are the conclusion's own, into `spec/kernel-spec.md` as it
+then stood; that file has changed since, and they no longer point there.
 
 How chapter 11 gives each row, in the rows' order:
 
