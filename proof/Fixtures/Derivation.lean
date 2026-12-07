@@ -411,11 +411,12 @@ def famCond : Problem :=
 #guard strategies.all (fun s => contradictoryState s famCond)
 
 -- An exclusion compares its expression with each member: `a`, atom 0, is
--- not 5, and the family `for each integer j >= 0: a + j != 7` instantiated at
--- 5 says `a != 2`. The negation `a == 2` alone would instantiate it at 2 only.
+-- not 5, and the family `for each integer j >= 0: 2a + j != 9` instantiated
+-- at 5 says `a != 2`. The negation `a == 2` alone instantiates it at 2 only,
+-- where it says `2a != 7`, which compares no value with `a` alone.
 def famExcl : Problem :=
   { facts := [([], .excl (v 0) [5])],
-    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.ne (v 0 + v 20 - 7), [])], family := some 0 }],
+    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.ne (sc 2 (v 0) + v 20 - 9), [])], family := some 0 }],
     goal := .rel (.ne (v 0 - 2)), next := 21 }
 
 #guard outcome famExcl == some .proved

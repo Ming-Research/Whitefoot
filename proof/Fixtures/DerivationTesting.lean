@@ -65,7 +65,7 @@ def truth (x : List Int) : Lit → Bool
 element `a`. -/
 def box : Nat → Int → List (List Int)
   | 0, _ => [[]]
-  | n + 1, b => (List.range (2 * b.toNat + 1)).flatMap (fun i => (box n b).map (fun p => ((i : Int) - b) :: p))
+  | n + 1, b => (List.range (2 * b.toNat + 1)).flatMap (fun (i : Nat) => (box n b).map (fun p => ((i : Int) - b) :: p))
 
 /-- A join took one of its cases [STATE-4]: its selector is the case's
 number, the case's conditions hold, and each joined value is the one the
@@ -173,7 +173,8 @@ def eqSets : List (List Affine) := eqPool.map (fun e => [e]) ++ pairsOf eqPool +
 
 /-- Parameter vectors, indexed by atom. -/
 def paramVectors : List (List Int) :=
-  [List.replicate 16 0, (List.range 16).map (fun i => (i : Int) % 3 - 1), (List.range 16).map (fun i => 2 * (i : Int) - 7)]
+  [List.replicate 16 0, (List.range 16).map (fun (i : Nat) => (i : Int) % 3 - 1),
+   (List.range 16).map (fun (i : Nat) => 2 * (i : Int) - 7)]
 
 /-- The values of `x`, `y` and `z` a solution gives at a parameter vector. -/
 def atAtoms (sol : Sol) (t : List Int) : List Int := (List.range 3).map (fun a => valueAt t (sol.apply (v a)))
