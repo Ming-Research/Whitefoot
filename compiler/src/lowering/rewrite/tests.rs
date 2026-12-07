@@ -948,8 +948,9 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
 
 /// Measures read at run time and fixed by the measure table, of a window
 /// kept in a slot and of an inline array held as a value; the whole referent
-/// of a reference parameter; and a scalar and an array constant, read whole,
-/// by element and by measure.
+/// of a reference parameter; a scalar and an array constant, read whole,
+/// by element and by measure; and a value initializer whose arms give
+/// ranges of a constant.
 const STORAGE: &[u8] = br#"struct Pair {
   first: u64;
   second: u64;
@@ -982,6 +983,15 @@ fn constants() -> result: u64 pure {
   return sum +wrap limit;
 }
 
+fn given_range(flag: Bool) -> result: u64 pure {
+  let source = if flag {
+    give &table[0_u64..2_u64];
+  } else {
+    give &table[1_u64..4_u64];
+  }
+  return source^.len;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -989,7 +999,11 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn measures_references_and_constants_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(STORAGE, OverlapLowering::Off, &["measured", "whole", "constants"]);
+    assert_rewritten_equal(
+        STORAGE,
+        OverlapLowering::Off,
+        &["measured", "whole", "constants", "given_range"],
+    );
 }
 
 /// Borrows below a root: a field of a struct kept in a slot and one below a

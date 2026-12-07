@@ -3411,9 +3411,10 @@ impl Representation<'_, '_> {
     }
 
     /// [REF-1] types each parameter for a reference variable of `only`, or
-    /// of every block, as a path an incoming edge carries is typed, an
-    /// address or a range: the analysis phase types a holder by its
-    /// referent.
+    /// of every block, and each value a value initializer delivers
+    /// [GIVE-1], as the value an incoming edge carries is typed, an address
+    /// or a range where it is a path: the analysis phase types a holder,
+    /// and a delivered path, by its referent.
     fn type_holder_parameters(&mut self, only: Option<usize>) -> Result<(), RewriteFailure> {
         let mut pending = Vec::new();
         for (block, body) in self.function.blocks.iter().enumerate() {
@@ -3421,12 +3422,14 @@ impl Representation<'_, '_> {
                 continue;
             }
             for (position, role) in body.parameter_roles.iter().enumerate() {
-                if let IrParameterOf::Content(root) = role.of
-                    && matches!(
+                let typed_by_edges = match role.of {
+                    IrParameterOf::Content(root) => matches!(
                         self.function.analysis.roots.get(root.index()).map(|root| root.key),
                         Some(IrRootKey::Holder(_))
-                    )
-                {
+                    ),
+                    IrParameterOf::Delivered => true,
+                };
+                if typed_by_edges {
                     pending.push((block, position));
                 }
             }
