@@ -365,24 +365,28 @@ def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
     | _, _ => .given
   | _, _ => .given
 
-/-- The fault of a const that has no value, among the consts whose named
-consts all have values: the first in item order whose `cvalue` defines no
-value of its type, and where none does, the float fault of the first at a
-float type, so a float const the model cannot judge hides no rejection it can
-judge. Where no const without a value names only consts with values, the
-fault of the first without a value, whose `cvalue` names a const that has
-none. So a module with a const that has no value is never accepted. -/
+/-- The fault of a const that has no value: each such const is judged with
+every other const that has none standing for its declared type, with a value
+no `cvalue` reads, as `evalCV` only copies the value an IDENT names. So each
+fault is the const's own, whatever the consts it names hold. Of these, the
+first in item order whose `cvalue` defines no value of its type, and where
+none does, the float fault of the first at a float type, so a float const the
+model cannot judge hides no rejection it can judge. Where no const has a
+fault of its own, the fault of the first without a value judged with the
+values alone, whose `cvalue` names a const that has none. So a module with a
+const that has no value is never accepted. -/
 def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
   let missing := items.filter fun c => !env.any (·.1 == c.name)
-  let fault (c : ConstItem) : Option CFault :=
-    match evalCV inv env c.value c.ty with
+  let faultIn (e : ConstEnv) (c : ConstItem) : Option CFault :=
+    match evalCV inv e c.value c.ty with
     | .error f => some f
     | .ok _ => none
-  let faults := (missing.filter (·.value.idents.all fun x => env.any (·.1 == x))).filterMap fault
+  let typed : ConstEnv := env ++ missing.map fun c => (c.name, c.ty, Owned.unit)
+  let faults := missing.filterMap (faultIn typed)
   match faults.find? (fun | .noValue .. => true | .float => false), faults.head? with
   | some f, _ => some f
   | none, some f => some f
-  | none, none => missing.head?.bind fault
+  | none, none => missing.head?.bind (faultIn env)
 
 -- spec CONST-2 1e1f091c366696a8
 -- spec CONST-2 f681d11e91ef2889

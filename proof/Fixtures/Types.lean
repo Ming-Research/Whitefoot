@@ -372,6 +372,17 @@ def nestValueDecls : List (String × Decl) :=
     { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .list [.num 1 u8] }] } with
   | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.list _) _)) _ => true
   | _ => false
+-- Nor does it hide an IDENT that names it at another type: `const n: u8 = f;`
+-- names an `f64` const, which a `u8` const's IDENT may not, whatever its value.
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .ident "f" }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.ident "f") _)) _ => true
+  | _ => false
+-- An IDENT naming a float const of its own type is the float half: no verdict.
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "g", ty := f64, value := .ident "f" }] } with
+  | .outside _ => true
+  | _ => false
 
 /-- `struct D1<T> { f: D2<D2<T>> }` to `struct D11<T> { f: D12<D12<T>> }`, and
 `struct D12<T> { f: T }`: reaching `T` from `D1<T>` descends 2^12 fields. -/
