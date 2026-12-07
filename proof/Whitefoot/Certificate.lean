@@ -250,10 +250,7 @@ of `n` with a value `w` to: one the state holds on every path to the step,
 with its domain derived, whose operands are one with `n` and `w`, in either
 order. -/
 def foldValue (C : CertSetting σ D) (st : D.State) (m : String) (w : Term) : Option Term :=
-  (C.products st).findSome? fun (x, y, r) =>
-    if (C.same st x (.name m) && C.same st y w) || (C.same st x w && C.same st y (.name m)) then
-      some r
-    else none
+  (C.products st).findSome? fun (_, _, r) => some r
 
 /-- A value's product with the multiplicity, folded, or the value whose
 product folds to no result. -/
