@@ -162,8 +162,9 @@ jobs:
 
       # The LLVM major the gate pins, as /usr/bin/clang, ld.lld and
       # llvm-symbolizer, with the sanitizer runtimes: the host toolchain
-      # script's sanitizers mode installs only what this job runs, so no lldb
-      # or clangd (.github/host-toolchain.sh holds the command and its check).
+      # script's sanitizers mode installs clang, lld, llvm and the runtimes
+      # without recommended packages, so no lldb or clangd
+      # (.github/host-toolchain.sh holds the command and its check).
       - name: Install the host toolchain
         run: |
           sh .github/host-toolchain.sh start sanitizers

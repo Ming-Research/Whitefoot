@@ -17,10 +17,10 @@
 # with LLD on Linux; the macOS toolchain's own linker does ThinLTO itself, so
 # `start` installs nothing there and `wait` only checks what the image holds.
 #
-# The `sanitizers` mode installs only what the sanitizer job runs: clang, lld,
-# the sanitizer runtimes, and llvm, which holds llvm-symbolizer, a symbolizer
-# for sanitizer reports; the measured install keeps it. It adds no recommended
-# packages, so lldb, clangd and their dependency libipt2 are not installed.
+# The `sanitizers` mode installs clang, lld, the sanitizer runtimes, and llvm,
+# which provides llvm-symbolizer; the measured install kept llvm, and whether
+# the job needs the symbolizer is not shown. It adds no recommended packages,
+# so lldb, clangd and their dependency libipt2 are not installed.
 #
 # Compiling the compiler needs neither clang nor lld, only running its programs
 # does, so the job starts the install, compiles, and the stage waits for the
@@ -51,8 +51,11 @@ install_command() {
 && sudo ln -sf '/usr/bin/ld.lld-$version' /usr/bin/ld.lld"
         ;;
     sanitizers)
-        # The source and key are the ones apt.llvm.org's installer writes; the
-        # suite is named after the release's codename, read where the command runs.
+        # The key's URL and path are the ones apt.llvm.org's installer uses. The
+        # installer writes a deb822 .sources file; this mode writes a one-line
+        # source instead, because the installer (llvm.sh) installs a fixed list
+        # that includes lldb and clangd, and takes no package list. The suite is
+        # named after the release's codename, read where the command runs.
         cat <<SANITIZERS
 curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
 && sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
