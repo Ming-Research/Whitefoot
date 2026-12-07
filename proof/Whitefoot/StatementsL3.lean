@@ -1,0 +1,148 @@
+import Whitefoot.Judgments
+
+/-!
+# The statements of part L3
+
+The consequences chapter 6 of the draft states, and the agreement of each
+computed property with its definition, each written as a closed `Prop`. Every
+statement quantifies over a program's own declarations `own`, with the
+prelude's and the host modules' fixed (`Inventory.of`). `theorems.txt` lists
+each with its part and whether it is proved; `lake exe theorems` checks the
+list against this library.
+-/
+
+namespace Kernel
+
+/-- TYPE-12, lines 1 to 3: no two rows have one form, no host type is listed
+twice in appendix B's row, and no identity is declared twice among the
+prelude's and the host modules' declarations. -/
+def TableNamesDistinct : Prop :=
+  ((table ++ hostTable).map (·.form)).Pairwise (· ≠ ·) ∧ Rows.hostNames.Pairwise (· ≠ ·) ∧
+    ((Prelude.decls ++ Host.decls).map (·.1)).Pairwise (· ≠ ·)
+
+/-- TYPE-12, line 3: a row names a nominal type exactly when it is one of the
+prelude's opaque structs or one of the host modules' fieldless opaque
+structs, and appendix B's row names exactly those; every other type takes the
+row of its class. -/
+def EveryTypeOneRow : Prop :=
+  (∀ (d : DeclId) (cs : List CArg), (namedRow d cs).isSome = true ↔
+      ((∃ n, d = .prelude n ∧ n ∈ Prelude.opaqueNames) ∨ (∃ p, d = .host p ∧ p ∈ Rows.hostNames))) ∧
+    ∀ p, p ∈ Rows.hostNames ↔ ∃ decl, (DeclId.host p, decl) ∈ Host.decls ∧ decl.fields = []
+
+/-- TYPE-12, line 6: a type that is not a type parameter takes the same row
+at any arguments, so each instance reads its cells at its own arguments. -/
+def CellsCommuteWithSubstitution : Prop :=
+  ∀ (own : List (String × Decl)) (t : Ty) (σ : List Ty) (ρ : List CArg),
+    (∀ k, t ≠ .param k) → rowOf (Inventory.of own) (t.subst σ ρ) = rowOf (Inventory.of own) t
+
+/-- OWN-1, as the columns Copy and Drop give it: a copy type has drop. -/
+def CopyImpliesDrop : Prop :=
+  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
+    HasCopy (Inventory.of own) ctx t → HasDrop (Inventory.of own) ctx t
+
+/-- OP-16, line 1: every equality type is copy. -/
+def EqualityTypeIsCopy : Prop :=
+  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
+    IsEqType (Inventory.of own) ctx t → HasCopy (Inventory.of own) ctx t
+
+/-- OP-16, line 2: for two values of one equality type, `a == b` exactly when
+they are the same value, so the relation is reflexive, symmetric and
+transitive. -/
+def EqValueIsIdentity : Prop :=
+  ∀ (own : List (String × Decl)) (t : Ty) (a b : Owned),
+    HasType (Inventory.of own) t a → HasType (Inventory.of own) t b →
+    IsEqType (Inventory.of own) [] t → (eqValue a b = true ↔ a = b)
+
+/-- TYPE-9, line 1: a type argument takes, in each instance, every place its
+parameter takes in the declaration's fields: where the generic form reaches
+its parameter `k` at a place, the instance reaches its `k`-th argument at that
+place. -/
+def PlacementHoldsInInstances : Prop :=
+  ∀ (own : List (String × Decl)) (d : DeclId) (σ : List Ty) (cs : List CArg) (s s' : Site) (k : Nat),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies (.named d σ cs) → k < σ.length →
+    PlaceReach (Inventory.of own) (.named d ((List.range σ.length).map Ty.param) cs) s (.param k) s' →
+    PlaceReach (Inventory.of own) (.named d σ cs) s (σ.getD k .unit) s'
+
+/-- OP-9, lines 5 to 8: every ceiling pair has an alignment of at least one
+and a size that is a multiple of it. -/
+def CeilingWellFormed : Prop :=
+  ∀ (own : List (String × Decl)) (t : Ty) (size align : Nat),
+    layoutOf (Inventory.of own) t = some (size, align) → 0 < align ∧ size % align = 0
+
+/-- OP-9, lines 2 and 3: every count is admitted, and the size computed is the
+exact product within the target's greatest allocation or heap exhaustion;
+the size of segmented storage is the sum of its lengths times the stride. -/
+def AllocSizeTotal : Prop :=
+  (∀ target count stride : Nat,
+    (count * stride ≤ target → allocSize target count stride = .size (count * stride)) ∧
+      (target < count * stride → allocSize target count stride = .exhausted)) ∧
+    ∀ (target stride : Nat) (lengths : List Nat) (n : Nat),
+      segmentsSize target lengths stride = .size n → n = lengths.foldl (· + ·) 0 * stride ∧ n ≤ target
+
+/-- CONST-2, line 3: the value a const's `cvalue` defines is a value of its
+type. -/
+def ConstEvalTyped : Prop :=
+  ∀ (own : List (String × Decl)) (items : List ConstItem) (name : String) (t : Ty) (v : Owned),
+    (Inventory.of own).WellFormed → (∀ c ∈ items, (Inventory.of own).Applies c.ty) →
+    (name, t, v) ∈ evalConsts (Inventory.of own) items → HasType (Inventory.of own) t v
+
+/-- TYPE-12, the column Release does work: where it says a type's release
+does no work, releasing any value of the type does none [EXEC-1]. -/
+def ReleaseCellCovers : Prop :=
+  ∀ (own : List (String × Decl)) (t : Ty) (v : Owned),
+    (Inventory.of own).WellFormed → HasType (Inventory.of own) t v →
+    ¬ ReleaseWorks (Inventory.of own) [] t → v.releaseWork = false
+
+/-- TYPE-12, the column Subscript: a window's slot map is injective below its
+length when the length is at most the capacity. -/
+def SlotMapInjective : Prop :=
+  ∀ (head : Option Nat) (cap len : Nat), 0 < cap → len ≤ cap → SlotsInjective (slotOf head (some cap)) len
+
+/-- TYPE-12, the column Subscript: the slot map of a contiguous base and of a
+reference's run sends consecutive offsets to adjacent slots. -/
+def OffsetsContiguous : Prop :=
+  ∀ len : Nat, SlotsContiguous (slotOf none none) len ∧ ∀ start, SlotsContiguous (runSlot start) len
+
+/-- TYPE-12, the value `page`: distinct offsets select distinct slots of
+distinct or equal pages. -/
+def PageMapInjective : Prop :=
+  ∀ b i j : Nat, 0 < b → pageOf b i = pageOf b j → i = j
+
+/-- The computed copy decides `HasCopy` for a type applied as its
+declarations ask, under a well-formed inventory. -/
+def CopyDecides : Prop :=
+  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
+    (decideCopy (Inventory.of own) ctx t = true ↔ HasCopy (Inventory.of own) ctx t)
+
+/-- The computed drop decides `HasDrop`. -/
+def DropDecides : Prop :=
+  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
+    (decideDrop (Inventory.of own) ctx t = true ↔ HasDrop (Inventory.of own) ctx t)
+
+/-- The computed equality type decides `IsEqType`. -/
+def EqTypeDecides : Prop :=
+  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
+    (decideEq (Inventory.of own) ctx t = true ↔ IsEqType (Inventory.of own) ctx t)
+
+/-- The computed release decides `ReleaseWorks`. -/
+def ReleasePartsDecides : Prop :=
+  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
+    (decideReleaseWorks (Inventory.of own) ctx t = true ↔ ReleaseWorks (Inventory.of own) ctx t)
+
+/-- The computed const admission decides `ConstAdmitted`. -/
+def ConstAdmittedDecides : Prop :=
+  ∀ (own : List (String × Decl)) (t : Ty),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
+    (decideConstAdmitted (Inventory.of own) t = true ↔ ConstAdmitted (Inventory.of own) t)
+
+/-- The computed placement decides `PlacementHolds`. -/
+def PlacementDecides : Prop :=
+  ∀ (own : List (String × Decl)) (t : Ty) (s : Site),
+    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
+    (decidePlacement (Inventory.of own) t s = true ↔ PlacementHolds (Inventory.of own) t s)
+
+end Kernel
