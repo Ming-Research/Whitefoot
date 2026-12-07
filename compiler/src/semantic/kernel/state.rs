@@ -239,7 +239,7 @@ impl<'f> State<'f> {
     /// equal operands gives one value [EXEC-1], so it is the value of the
     /// program's own application of the row to those operands, wherever the
     /// program applies it.
-    pub(crate) fn apply(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    pub(crate) fn apply_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
@@ -286,7 +286,7 @@ impl<'f> State<'f> {
         let width = u32::from(ty.width());
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
-        let constant = self.apply(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        let constant = self.apply_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }

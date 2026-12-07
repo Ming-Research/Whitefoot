@@ -303,7 +303,7 @@ fn applied(
     operands: &[ValueId],
     intervals: &[Option<(i128, i128)>],
 ) -> (ValueId, Vec<Fact>) {
-    let result = state.apply(
+    let result = state.apply_row(
         &IrOperation::Integer {
             operation,
             operand_type,
@@ -531,7 +531,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
             &[a, four],
             &[Some((2, 10)), Some((4, 4))],
         );
-        let quotient = state.apply(
+        let quotient = state.apply_row(
             &IrOperation::Integer {
                 operation: IrIntegerOperation::DivideExact,
                 operand_type: unsigned,
@@ -543,7 +543,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
             facts.contains(&holds(&[(r, 1)], Written::Equal, &[(a, 1), (quotient, -4)], 0)),
             "r == a - 4 * q: {facts:?}"
         );
-        let r = state.apply(
+        let r = state.apply_row(
             &IrOperation::Reinterpret {
                 source_type: unsigned,
                 destination_type: unsigned,
@@ -677,6 +677,7 @@ fn float_constant_conversion_domain_is_decided_exactly() {
 #[test]
 fn partial_rows_answer_their_domain_records_before_the_step() {
     let mut derivation = Scripted::all(Outcome::Proved);
+    let mut seen = None;
     with_sources_of(SUM, "sum", &mut derivation, |kept, state, sources| {
         let (at, _, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
         let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
@@ -687,16 +688,18 @@ fn partial_rows_answer_their_domain_records_before_the_step() {
             true,
         ));
         assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).goal, expected);
-        let (judged_at, _) = derivation
-            .judged
-            .iter()
-            .find(|(_, goal)| *goal == expected)
-            .expect("the domain goal is judged");
-        assert!(
-            judged_at.block == at.block && judged_at.index < at.index,
-            "the record is judged before the step: {judged_at:?} and {at:?}"
-        );
+        seen = Some((at, expected));
     });
+    let (at, expected) = seen.expect("the sources form");
+    let (judged_at, _) = derivation
+        .judged
+        .iter()
+        .find(|(_, goal)| *goal == expected)
+        .expect("the domain goal is judged");
+    assert!(
+        judged_at.block == at.block && judged_at.index < at.index,
+        "the record is judged before the step: {judged_at:?} and {at:?}"
+    );
 }
 
 /// [OP-18] a constant operand's interval is its one value, so `*` by it

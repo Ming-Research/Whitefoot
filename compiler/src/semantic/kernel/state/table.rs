@@ -134,7 +134,7 @@ impl State<'_> {
         for operand in operands {
             classes.push(self.class(operand)?);
         }
-        Ok(self.apply(operation, classes))
+        Ok(self.apply_row(operation, classes))
     }
 
     fn instruction_class(

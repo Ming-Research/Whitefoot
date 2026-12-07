@@ -324,7 +324,7 @@ pub(crate) fn application(
             return Ok(None);
         };
         let arguments = vec![IrValueId(0); operands.len()];
-        let value = state.apply(
+        let value = state.apply_row(
             &IrOperation::Integer {
                 operation,
                 operand_type,
@@ -358,7 +358,7 @@ pub(crate) fn application(
     let (Some(source_type), Some(destination_type)) = (state.ir_type(*source), state.ir_type(*destination)) else {
         return Ok(None);
     };
-    let value = state.apply(
+    let value = state.apply_row(
         &IrOperation::NumericConversion {
             mode,
             source_type,
@@ -401,7 +401,7 @@ impl IntegerStep<'_> {
         operands: Vec<ValueId>,
     ) -> Result<ValueId, StateFailure> {
         let arguments = vec![IrValueId(0); operands.len()];
-        let value = state.apply(
+        let value = state.apply_row(
             &IrOperation::Integer {
                 operation,
                 operand_type: self.operand_type,

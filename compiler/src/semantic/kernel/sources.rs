@@ -253,7 +253,7 @@ impl<'c> Walk<'c> {
         let answers = function
             .obligations
             .iter()
-            .map(|record| match obligations::kind(record) {
+            .map(|record| match obligations::kind(function, record) {
                 RecordKind::Other => Slot::Other,
                 RecordKind::Postcondition => Slot::Exits(Vec::new()),
                 _ => Slot::Unanswered,

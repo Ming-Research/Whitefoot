@@ -179,7 +179,7 @@ fn checked_ok(
     for operand in &operands {
         intervals.push(derivation.interval(state, end, *operand)?);
     }
-    let exact_value = state.apply(
+    let exact_value = state.apply_row(
         &IrOperation::Integer {
             operation: exact,
             operand_type,

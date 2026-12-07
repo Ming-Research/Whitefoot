@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 
 use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class};
-use super::tree::TreeView;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
+use crate::semantic::tree::TreeView;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
