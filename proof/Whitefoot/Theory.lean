@@ -243,7 +243,7 @@ def elimRows (x : Atom) (rows : List Affine) : List Affine :=
   let negs := rows.filter (fun r => decide (r.coeff x < 0))
   let rest := rows.filter (fun r => r.coeff x == 0)
   dedup (rest ++ pos.foldl (fun acc p =>
-    acc ++ negs.map (fun n => tighten (Affine.scale (-(n.coeff x)) p + Affine.scale (p.coeff x) n))) [])
+    acc ++ negs.map (fun n => Affine.scale (-(n.coeff x)) p + Affine.scale (p.coeff x) n)) [])
 
 -- spec DER-1 55ec96b00ee54fdb
 /-- Whether the rows `e <= 0` have no rational solution: each atom of `vars`
