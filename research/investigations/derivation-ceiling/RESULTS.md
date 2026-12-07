@@ -334,9 +334,9 @@ Over the 15,843 records the chosen walk judged:
 
 - The defining literals a record reads are not counted on their own. The
   derivation opens each value its problem reaches once, adding that value's
-  definition, so the `atoms` row counts the values whose definitions the
-  problem opened, plus the goal's own atoms, and bounds how far back it
-  reads. The literals handed to the theory step count what those
+  definition (`expand` on `e1-v2`), and the `atoms` row counts the values
+  the problem holds once every reached definition is opened, values with no
+  definition included; it bounds how far back a record reads. The literals handed to the theory step count what those
   definitions and the state's literals amount to per call. Same run as
   `e1_full`; times are wall time on the fast workflow's runner, which other
   jobs share, so they rank records rather than benchmark them.
