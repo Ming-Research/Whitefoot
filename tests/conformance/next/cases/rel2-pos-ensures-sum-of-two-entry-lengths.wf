@@ -1,0 +1,14 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn append_all(destination: &Slots<u8, 8>, source: &Slots<u8, 8>) -> result: unit writes(destination), writes(source) contract {
+  requires source^.len == 0_u64;
+  ensures destination^.len == entry(destination)^.len + entry(source)^.len;
+} {
+  doc "The postcondition states the destination's length as the sum of the two entry lengths, which one relation language admits on both sides of an ensures.";
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
