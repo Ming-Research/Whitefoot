@@ -21,7 +21,7 @@ use super::super::builder::{
 use super::super::lower_type;
 use super::RewriteFailure;
 use super::expand::Layout;
-use crate::semantic::{CheckedFunction, CheckedPlaceRoot};
+use crate::semantic::{CheckedFunction, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrAtomicStep, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
@@ -632,7 +632,22 @@ impl Representation<'_, '_> {
                                 referent,
                             });
                         }
-                        _ => return Err(RewriteFailure::Unsupported("a write below a root")),
+                        _ => match self.range_base(&written, &state)? {
+                            Some((
+                                slice,
+                                [
+                                    IrStep::Index {
+                                        offset,
+                                        target_domain: Some(_),
+                                    },
+                                ],
+                            )) => rewritten.push(IrInstruction::StoreSlice {
+                                slice,
+                                index: *offset,
+                                value,
+                            }),
+                            _ => return Err(RewriteFailure::Unsupported("a write below a root")),
+                        },
                     }
                 }
                 IrAnalysisInstruction::Read { result, place } => {
@@ -976,6 +991,49 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(), RewriteFailure> {
+        if let Some((slice, steps)) = self.range_base(place, state)? {
+            return match steps {
+                // [REF-4] a range's one measure: its descriptor's length,
+                // or the constant the measure table fixes.
+                [IrStep::Measure(measure)] => match measure.cell(MeasuredKind::Range) {
+                    MeasureCell::ExactConstant(bits) => self.define_as(
+                        out,
+                        result,
+                        U64,
+                        IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
+                    ),
+                    _ => self.define_as(out, result, U64, IrOperation::SliceMeasure { slice }),
+                },
+                [
+                    IrStep::Index {
+                        offset,
+                        target_domain: Some(domain),
+                    },
+                ] => {
+                    let IrType::Range { element } | IrType::Run { element } = self.value_type(slice)?
+                    else {
+                        return Err(RewriteFailure::Malformed);
+                    };
+                    let ty = self
+                        .context
+                        .elements
+                        .get(element.index())
+                        .copied()
+                        .ok_or(RewriteFailure::Malformed)?;
+                    self.define_as(
+                        out,
+                        result,
+                        ty,
+                        IrOperation::SliceIndex {
+                            slice,
+                            offset: *offset,
+                            target_domain: (*domain).into(),
+                        },
+                    )
+                }
+                _ => Err(RewriteFailure::Unsupported("a path below a range element")),
+            };
+        }
         if let Some((IrStep::Measure(measure), prefix)) = place.steps.split_last() {
             let run = IrPlace {
                 base: place.base,
@@ -1000,6 +1058,25 @@ impl Representation<'_, '_> {
         }
         let (address, referent) = self.place_address(out, place, state)?;
         self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })
+    }
+
+    /// The range descriptor a place through a range reference starts from,
+    /// and the steps below it, when `place` is one.
+    fn range_base<'p>(
+        &self,
+        place: &'p IrPlace,
+        state: &State,
+    ) -> Result<Option<(IrValueId, &'p [IrStep])>, RewriteFailure> {
+        let Some((IrStep::Referent, rest)) = place.steps.split_first() else {
+            return Ok(None);
+        };
+        let slice = state
+            .get(place.base.index())
+            .copied()
+            .flatten()
+            .ok_or(RewriteFailure::Malformed)?;
+        Ok(matches!(self.value_type(slice)?, IrType::Range { .. } | IrType::Run { .. })
+            .then_some((slice, rest)))
     }
 
     /// The slot `place`'s steps start from, what it holds, and the steps

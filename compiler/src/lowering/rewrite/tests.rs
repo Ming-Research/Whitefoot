@@ -352,6 +352,14 @@ fn dump_chunks() {
     dump("chunks", CHUNKS, &["write_work"], crate::OverlapLowering::On);
 }
 
+/// Without overlap the counted loop over two range references is an
+/// ordinary loop: it measures one range, reads its elements and writes the
+/// other's.
+#[test]
+fn range_references_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(CHUNKS, OverlapLowering::Off, &["write_work"]);
+}
+
 /// Rewrites `source` under `overlap` and compares it with today's lowering:
 /// the program's own tables are equal, and each function named is rewritten
 /// and equal, or equal under the normalizations it lists.
