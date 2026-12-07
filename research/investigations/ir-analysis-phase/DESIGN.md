@@ -194,3 +194,57 @@ after `whitefootc: compiler failure in Semantics: AnalysisForm` and
 block: Some(0), value: None } }`. The script refused it with "does not give
 the verdict the base's compiler gave", showing where the two outputs part.
 No round was timed.
+
+### The head after the testing fixes
+
+Commits `202046c38` and `253ae8096` changed the builder: a counted loop's
+`continue` now meets the body's fallthrough at the binder's update, and a
+write, release or array access through a reference variable reaches the roots
+of the path it holds at that point. The three requests ran `firn-check-time`
+again on candidate `253ae8096546a4a06703d0cc968f3f5fdc497879` against base
+`1834f51b7a2dbf9f990374360dc32e709d7e5b10` (main on 2026-12-06), on the NUC,
+at the same commits of Halo-wf and Snowghost-wf as above.
+
+| Piece | Run | Rounds | base | twin | candidate | r(twin) | r(candidate) | candidate's interval | Engine |
+|---|---|---:|---:|---:|---:|---:|---:|---|---|
+| `check` (Firn) | 47720298096 | 6 | 12.414 s | 12.403 s | 12.717 s | 0.9991 | 1.0244 | +2.13 to +2.74 | higher |
+| `halo` | 47717133117 | 6 | 90.003 s | 90.068 s | 90.017 s | 1.0007 | 1.0002 | −0.19 to +0.27 | within 0.02 |
+| `snowghost` | 47715731446 | 6 | 30.517 s | 30.516 s | 30.357 s | 1.0000 | 0.9948 | −0.83 to +0.78 | within 0.02 |
+
+Every piece settled and every twin's interval holds 1. Halo-wf and
+Snowghost-wf pass. Firn's `r(candidate)` is above 1.02, so by rule 2 of the
+criterion its cost goes to the owner, with the `bare` split and a profile.
+All three measurements completed, so the validator passed on every function
+their checks analyzed afresh.
+
+### Splitting Firn's cost on the head, fixed before its runs
+
+Firn's excess on `3a7bf26af` was 0.46 in a hundred; on `253ae8096` it is 2.44.
+Two things changed between them: the builder (the testing fixes) and the
+base (main's merges, which both sides carry). The question is which part of
+the excess is the work of building the form, which part validating it, and
+whether the testing fixes added it.
+
+**Comparison.** `firn-check-time` with no request text (Firn's `check`)
+against the same base, with the resolution on `wall` set to 0.005 so that the
+intervals can be compared. Each variant is a throwaway commit, never on the
+branch, that is the head with one change:
+
+- `bare`: the form is built and dropped, not validated (rule 2's split).
+- `off`: no form is built or validated: `check_form` returns at once, and the
+  builder and validator are left out of the binary as unreachable code.
+- `unfixed`: the builder as it was before the testing fixes, the
+  `analysis_form` sources of `116d67a45`.
+
+**Reading,** with each variant's 95-in-a-hundred interval of `r` set beside
+the candidate's of run 47720298096 (+2.13 to +2.74); the twin rule 1 of the
+criterion holds for each run:
+
+1. If `off`'s interval lies wholly below +1.0, the form's work accounts for
+   more than half of the excess. If it overlaps the candidate's, the excess is
+   not the form's work but the rest of the binary, its other changed code or
+   its code placement, and a profile of the builder cannot find it.
+2. Building against validating: `bare`'s interval, read between `off`'s and
+   the candidate's.
+3. If `unfixed`'s interval lies wholly below the candidate's, the testing
+   fixes added the difference, and their code is where to look first.
