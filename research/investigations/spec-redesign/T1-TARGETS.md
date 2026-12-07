@@ -24,14 +24,14 @@ first: 228 reject, 156 accept and 104 run cases; none cites a SNAP or HOLD rule.
 | section 4, ready lines of existing cases | 35 | the cases whose target differs from the manifest's verdict or rule and which the draft compiler cannot reach: 33 reject, 2 accept |
 | section 7, read and unchanged | 136 | the cases that cite only ids with one destination and keep their verdict, so the ledger holds no entry: 44 reject, 58 accept, 34 run |
 
-317 + 35 + 136 = 488. `t1.jsonl` also holds 14 `new-case` entries whose verdict the draft compiler reaches, and
-section 4 holds 13 new-case lines it does not reach (their sources are in `tests/conformance/next/cases/`).
+317 + 35 + 136 = 488. `t1.jsonl` also holds 16 `new-case` entries whose verdict the draft compiler reaches, and
+section 4 holds 15 new-case lines it does not reach (their sources are in `tests/conformance/next/cases/`).
 
 ### The section 6 kinds
 
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
-| reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 4 new ones, all ready lines (section 4) |
+| reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all ready lines (section 4) |
 | reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, ready lines; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
 | reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, ready lines |
 | accept to reject: a test or certificate that is now provable (kind 1) | `now-redundant` | 2 accept cases and 3 reject cases whose rejection moves to PRF-1, ready lines; 5 accepting pairs |
@@ -98,8 +98,8 @@ this reading and not by a run.
   rules also withhold) and is confirmed only when the old and new conclusions are compared case by case before
   the switch.
 - **The draft compiler's reach**: the ledger test (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`)
-  judges all 331 entries of `t1.jsonl` and passes on commit `6b745ae76` (fast run 47826643773). The 13 new-case
-  accept lines it did not reach are in section 4; they are not in the ledger. Its first run of the `state6-*` and
+  judges all 333 entries of `t1.jsonl` and passes on the commit this record is committed with (the run is in the
+  completion report). The 15 new-case accept lines it did not reach are in section 4; they are not in the ledger. Its first run of the `state6-*` and
   `give2-*` cases failed on the sources (an effect row out of order, a control whose row was not exhibited, a call
   as an argument), which were then corrected, not the targets.
 
@@ -111,7 +111,7 @@ block named in the table merges and its change makes the ledger test judge it; t
 
 The draft compiler rejects each existing case below where the manifest says, for the old reason, and rejects the
 new accept cases at the old rule: the output of the ledger test (fast run 47820208747) shows
-`want Run(0) reached Reject(...)` for the new accept lines, at `FN-9`, `OP-2` or `INV-1`. The first column of the
+`want Run(0) reached Reject(...)` for the new accept lines, at `FN-9`, `OP-2`, `INV-1` or `FN-8`. The first column of the
 table names the block whose merge makes the draft compiler reach the line.
 
 | Block | Class | Existing cases | New cases |
@@ -122,7 +122,7 @@ table names the block whose merge makes the draft compiler reach the line.
 | C5 | `renumbered` | `ent2-neg-requirement-names-append-slot-element`<br>`ent2-neg-requirement-readonly-field-unbounded-subscript`<br>`ent2-neg-requirement-measure-unbounded-subscript`<br>`ent2-neg-definition-expanded-before-bound`<br>`ent2-neg-requirement-place-offset-through-definition-unbounded`<br>`ent5-neg-grow-then-element-write-invariant`<br>`ent5-neg-grow-nested-old-capacity-range`<br>`ent5-neg-grow-capacity-dependent-range` | none |
 | C8 | `now-redundant` | `msr4-pos-shift-quotient-digit-stored-as-byte`<br>`ent5-neg-header-frozen-flat`<br>`ent5-neg-header-frozen-nested`<br>`ent5-pos-header-real-boundary`<br>`ent5-neg-header-frozen-nested-release` | none |
 | C5 | `new-case` | none | `rel2-pos-cancelling-products-fold-exactly`<br>`rel2-pos-an-ensures-side-beyond-i128-is-exact`<br>`rel2-pos-a-side-below-the-i128-minimum-is-exact`<br>`rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact` |
-| C4 | `new-case` | none | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact`<br>`state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound`<br>`call6-pos-a-returned-call-is-the-callee-s-value`<br>`msr3-pos-a-rebound-parameter-keeps-its-entry-value` |
+| C4 | `new-case` | none | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact`<br>`state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound`<br>`call6-pos-a-returned-call-is-the-callee-s-value`<br>`msr3-pos-a-rebound-parameter-keeps-its-entry-value`<br>`state3-pos-a-result-held-in-a-field-keeps-its-routed-fact`<br>`state3-pos-a-result-held-in-an-element-keeps-its-routed-fact` |
 | C3, C4 | `new-case` | none | `ent5-pos-header-frozen-flat-certificate-deleted`<br>`ent5-pos-header-frozen-nested-certificate-deleted`<br>`ent5-pos-header-frozen-nested-release-certificate-deleted`<br>`ent5-pos-header-real-boundary-certificate-deleted`<br>`msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` |
 
 What each block gives: C4 states that a value keeps its facts when it moves ([STATE-3], [STATE-4]) and the
@@ -172,13 +172,15 @@ The existing-case lines (35):
 {"id": "ent6-neg-field-image-element-field", "target": {"kind": "accept"}, "rules": ["STATE-3", "REL-6"], "class": "transfer-keeps-facts", "why": "The commit to the element's field gives `cells` a new version whose read along the same path is the stored value [STATE-3]; the value read back is `value + extra`, bounded by the requirement, so the postcondition is derived."}
 ```
 
-The new-case lines (13) that the draft compiler did not reach:
+The new-case lines (15) that the draft compiler did not reach:
 
 ```jsonl
 {"id": "state3-pos-a-write-under-another-outer-subscript-keeps-the-fact", "target": {"kind": "run", "exit": 0}, "rules": ["STATE-3", "OWN-7", "OP-17", "REL-3"], "class": "new-case", "why": "Item 216: the write at rows[a][k] gives rows a new version, and the read of rows[b][l] along a path disjoint from the written place is the old version's read [STATE-3]; k < l holds the two inner subscripts apart whatever a and b are [OWN-7], so the read after the write is the value read before it and the fact stays. Control: state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact."}
 {"id": "state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound", "target": {"kind": "run", "exit": 0}, "rules": ["OP-11", "STATE-3", "REL-6", "OP-17"], "class": "new-case", "why": "Item 309, the program of Halo-wf's research/experiments/halo-coroutines/witnesses/length_transport/probe.wf at main (commit c0f3dc4), copied unchanged: swap exchanges the two places' values [OP-11], so active holds the value saved held and the requirement about that value's length derives the postcondition [STATE-3, REL-6]. Today's compiler keeps the fact on the name saved. Control: state3-neg-a-swap-carries-only-the-length-bound-it-was-given."}
 {"id": "call6-pos-a-returned-call-is-the-callee-s-value", "target": {"kind": "run", "exit": 0}, "rules": ["CALL-6", "STATE-1", "REL-6"], "class": "new-case", "why": "Conclusion section 5: a returned call is the value of the call, which carries the callee's postcondition [CALL-6], so `return bounded(n: n)` derives `r <= 5`. Today a returned call gives no datum. Control: call6-neg-a-returned-call-carries-only-the-callee-s-bound."}
 {"id": "msr3-pos-a-rebound-parameter-keeps-its-entry-value", "target": {"kind": "run", "exit": 0}, "rules": ["MSR-3", "STATE-3", "REL-6"], "class": "new-case", "why": "Conclusion section 6: a relation reads a parameter at its version at entry [MSR-3], so rebinding x in the body leaves `r == x + 1` about the entry value, and the body's return is that value plus one. Control: msr3-neg-a-parameter-value-written-back-loses-its-entry-image, which returns a value that is not the entry value and stays rejected."}
+{"id": "state3-pos-a-result-held-in-a-field-keeps-its-routed-fact", "target": {"kind": "run", "exit": 0}, "rules": ["STATE-3", "CALL-6", "REL-6"], "class": "new-case", "why": "Conclusion section 5: a Result held in a field is the value the call returned, and its routed postcondition holds of that value [CALL-6]; the read of the field along the same path is that value [STATE-3], so the payload bound reaches the next call's requirement on the Ok arm. Control: state3-neg-a-result-written-into-the-field-carries-no-routed-fact."}
+{"id": "state3-pos-a-result-held-in-an-element-keeps-its-routed-fact", "target": {"kind": "run", "exit": 0}, "rules": ["STATE-3", "CALL-6", "REL-6"], "class": "new-case", "why": "Conclusion section 5: a Result placed in an element of a window is the value the call returned, and its routed postcondition holds of that value [CALL-6]; the read of the element along the same path is that value [STATE-3], so the payload bound reaches the next call's requirement on the Ok arm. Control: state3-neg-a-result-written-into-the-element-carries-no-routed-fact."}
 {"id": "ent5-pos-header-frozen-flat-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-flat with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
 {"id": "ent5-pos-header-frozen-nested-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-nested with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
 {"id": "ent5-pos-header-frozen-nested-release-certificate-deleted", "target": {"kind": "accept"}, "rules": ["STATE-2", "STATE-3", "STATE-5", "REL-6"], "class": "new-case", "why": "The program of ent5-neg-header-frozen-nested-release with the redundant certificate deleted, which PRF-1 rejects there [DER-3]: each arm's `set` gives a value equal to the parameter, the requirements decide the local invariant by the basis alone, and the consumer invariant is derived at the header [STATE-5]."}
@@ -190,7 +192,7 @@ The new-case lines (13) that the draft compiler did not reach:
 {"id": "rel2-pos-a-strict-bound-below-the-i128-minimum-is-exact", "target": {"kind": "run", "exit": 0}, "rules": ["REL-2", "DER-1", "REL-6", "STATE-1"], "class": "new-case", "why": "x < -2^127 is a comparison of mathematical values [REL-1, REL-2] and contradicts the type of x, so the instance is uninhabited [STATE-1]. Source: msr5-neg-strict-bound-below-i128-minimum of the unmerged branch claude/clause-i128-overflow."}
 ```
 
-The controls of the new accept cases are in `t1.jsonl` and are reached today: `state3-neg-*` (two),
+The controls of the new accept cases are in `t1.jsonl` and are reached today: `state3-neg-*` (four),
 `state4-neg-an-arms-value-is-no-fact-at-the-join`, `call6-neg-a-returned-call-carries-only-the-callee-s-bound`,
 `rel2-neg-a-folded-bound-is-no-stronger-than-it-states`, and `state6-neg-*`. The accepting pairs
 `state4-pos-the-addition-inside-the-arm` and the five `rel2-pos-*` cases that the draft compiler reaches (the
@@ -210,16 +212,32 @@ The ids of the nine are new and differ from the branch's, which is based on the 
 INV-1, MSR-5 and RANGE-1 against the draft's REL-2; if that branch merged, its cases and the draft would disagree
 about these programs, and its three `inv1-*` and `range1-*` cases would be judged by T3 and T2 (section 6).
 
+### The examples of the conclusion's section 5
+
+The conclusion's section 6 lists seven forms that go from reject to accept because a value no longer loses its facts
+when it moves. Each has cases that pin it; a control is a case that stays rejected because its program uses the fact
+after a write to a place that overlaps its support, or reads a value that has no fact.
+
+| Example | Accept side | Control that stays rejected |
+| --- | --- | --- |
+| `swap` | `state3-pos-a-swap-of-two-boxed-windows-carries-the-length-bound` (ready, C4) | `state3-neg-a-swap-carries-only-the-length-bound-it-was-given` (ledger) |
+| a window put into a slot or taken from one | `msr3-neg-a-rebind-carries-the-run-and-not-its-elements` and `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot` (ready, C4) | `msr3-neg-replaced-owned-descendant-measure` (ledger) |
+| a call's result that is not bound on a `let` | `call4-neg-result-field-stored-in-array-element` and `call4-neg-indexed-writable-set-result` (ready, C4) | `call4-neg-set-result-rhs-writes-page-index` (ledger); the accepted sibling `call4-pos-set-result-rhs-writes-reference-index-capture` is in the ledger |
+| `return` of a call | `call6-pos-a-returned-call-is-the-callee-s-value` (ready, C4); `fn9-neg-return-call-result` is T3's | `call6-neg-a-returned-call-carries-only-the-callee-s-bound` (ledger) |
+| a `Result` in a field or an element | `state3-pos-a-result-held-in-a-field-keeps-its-routed-fact` and `state3-pos-a-result-held-in-an-element-keeps-its-routed-fact` (ready, C4); added because no case of the manifest holds a `Result` in a field or an element (a search of every case source for a `Result<` field, element or `Box` content finds only `type7-neg-propagate-box-holder`, which ERR-3 rejects for another reason) | `state3-neg-a-result-written-into-the-field-carries-no-routed-fact` and `state3-neg-a-result-written-into-the-element-carries-no-routed-fact` (ledger; each rejects at the call whose requirement reads the payload, and the target pins that span) |
+| a writable field under a subscript | the six `ent2-neg-placement-*` cases and the two `ent2-neg-indexed-*-goal-datum` cases (ready, C4), and item 216's `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (ready, C4) | `ent5-neg-readonly-field-callee-writes-base` and `ent5-neg-readonly-field-row-writes-field` (ledger); `ent5-neg-readonly-field-field-subscript-alias-write`, `-loop-write` and `-join-write` (read unchanged), whose accepted siblings are the three `-sibling-write` cases; `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (ledger) |
+| a rebound parameter's entry value | `msr3-pos-a-rebound-parameter-keeps-its-entry-value` (ready, C4); `fn9-neg-formal-subscript-offset-rebound` is T3's | `msr3-neg-a-parameter-value-written-back-loses-its-entry-image` (ledger) |
+
 ## 5. The draft's new rules and the cases that cite them
 
 The overlay of the manifest and the ledgers (cases with one destination keep their citations, ledger entries give
-theirs) gives, for the rules new in the draft that the family's cases reach, the number of accept or run cases and of
+theirs; the ready lines are not in it) gives, for the rules new in the draft that the family's cases reach, the number of accept or run cases and of
 reject cases that cite the rule, all families counted, then the number among them from `t1.jsonl`:
 
 | Rule | Accept or run | Reject | From `t1.jsonl` (accept, reject) | Where the rest is |
 | --- | --- | --- | --- | --- |
 | STATE-1, STATE-2 | 92, 155 | 60, 97 | many | the merged ENT rules' cases |
-| STATE-3 | 2 | 4 | 2, 4 | new cases `state3-*` and `state6-*`; the `state3-*` accept lines are ready |
+| STATE-3 | 2 | 6 | 2, 6 | new cases `state3-*` and `state6-*`; the `state3-*` accept lines are ready |
 | STATE-4 | 1 | 1 | 1, 1 | `state4-*` |
 | STATE-5 | 17 | 15 | 17, 15 | the header invariant cases |
 | STATE-6 | 1 | 1 | 1, 1 | `state6-*` (new) |
@@ -228,12 +246,12 @@ reject cases that cite the rule, all families counted, then the number among the
 | DER-3 | 0 | 0 | 0, 0 | the redundancy basis is C8's: the ready lines of class `now-redundant` cite it, with their pairs |
 | INV-2 | 0 | 0 | 0, 0 | the invariants a type carries are T3's |
 | GIVE-2 | 1 | 1 | 1, 1 | `give2-pos-two-deliveries-agree-in-mode-and-type` (new) and `x-match-give1-wrong-type` |
-| CALL-6 | 42 | 20 | 17, 9 | the ledger |
+| CALL-6 | 42 | 22 | 17, 11 | the ledger |
 | REL-4 | 0 | 0 | 0, 0 | the five ready `renumbered` lines cite it, with the accepted twins `ent2-pos-requirement-*` |
 | REL-1, REL-2, REL-3, REL-5, REL-6 | many | many | many | the ledger; REL-2's constants by the `rel2-*` cases |
 | PRF-1 | 20 | 22 | 2, 0 | the ready lines and their pairs; PRF-2 is T3's |
 
-The table's counts are regenerated by the command of section 8. DER-2, DER-3 (except through the ready lines) and
+The table's counts are the output of the script of section 8. DER-2, DER-3 (except through the ready lines) and
 INV-2 have no case that this item's cases could be judged by, and each is handed to the item named.
 
 ## 6. Hand-offs to other T items
@@ -416,27 +434,107 @@ ent5-neg-loop-head-literal-index-write reject
 
 ## 8. Reproduction
 
-The counts above come from a script that imports `.github/check-spec-next.py` (`read_map`, `destinations`,
-`mapped_rules`) and reads `tests/conformance/manifest.jsonl`, `t1.jsonl` and this record's fences; it is not kept. In
-outline:
+The counts of this record are the output of the script below. Save it outside the repository, for example as
+`/tmp/t1_record.py`, and run it from the repository root with `python3 -I /tmp/t1_record.py .`. It loads the
+helper functions of `.github/check-spec-next.py`, reads `tests/conformance/manifest.jsonl`, every ledger file and the
+`jsonl` and `text` fences of this record, and prints, in this order: the sizes of the three places and the counts of
+`t1.jsonl`; whether the places are disjoint and complete, whether every ready line still owes a ledger entry and no
+read-unchanged case does; the three places by verdict; and, for each rule new in the draft, the accept/run and reject
+counts of section 5 (all ledgers, then `t1.jsonl`). A case without an entry is owed here when it cites an id with
+several destinations or rejects at an id the map moved, which is `ledger_errors`'s own test without the rule check
+that `python3 .github/check-spec-next.py` applies to the whole manifest.
 
-```text
-family = cases whose first rule's family is ENT, MSR, CALL or GIVE          # 488
-ledger = ids of tests/conformance/next/ledger/t1.jsonl, existing cases      # 317
-ready  = ids in the first jsonl fence of section 4                          # 35
-quiet  = ids of the text fence of section 7                                 # 136
-check  = family == ledger + ready + quiet, pairwise disjoint
+```python
+import importlib.util, json, re, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("csn", root / ".github/check-spec-next.py")
+csn = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(csn)
+routes = csn.destinations(csn.read_map(root)[0])
+cases, _ = csn.load_manifest(root / "tests/conformance/manifest.jsonl")
+manifest = {c["id"]: c for c in cases}
+family = {i for i, c in manifest.items() if (c.get("rules") or ["-"])[0].split("-")[0] in ("ENT", "MSR", "CALL", "GIVE")}
+entries = {i: e for i, (_, e) in csn.read_ledger(root)[0].items()}  # every ledger file
+t1 = [json.loads(l) for l in (root / "tests/conformance/next/ledger/t1.jsonl").read_text().splitlines() if l.strip()]
+record = (root / "research/investigations/spec-redesign/T1-TARGETS.md").read_text()
+fence = "`" * 3
+fences = re.findall(fence + r"(\w+)\n(.*?)" + fence, record, re.S)
+ready = {json.loads(l)["id"] for k, b in fences if k == "jsonl" for l in b.splitlines() if l.strip()}
+quiet = {l.split()[0] for k, b in fences if k == "text" for l in b.splitlines() if re.fullmatch(r"\S+ (reject|accept|run)", l)}
+
+def owed(i):  # no entry yet: owed when it cites an id with several destinations or rejects at an id the map moved
+    mapped, ambiguous = csn.mapped_rules(manifest[i].get("rules") or [], routes)
+    want = manifest[i]["expect"]
+    return bool(ambiguous) or (want["kind"] == "reject" and want.get("rule") not in mapped)
+
+places = {"ledger": {e["id"] for e in t1 if e["id"] in manifest} & family, "ready": ready & family, "quiet": quiet & family}
+print("family", len(family), {k: len(v) for k, v in places.items()}, "t1.jsonl", len(t1),
+      "new-case", sum(e["class"] == "new-case" for e in t1), "ready lines", len(ready))
+print("disjoint:", sum(map(len, places.values())) == len(set().union(*places.values())),
+      "complete:", set().union(*places.values()) == family,
+      "ready are owed:", all(owed(i) for i in places["ready"]), "quiet are not owed:", not any(owed(i) for i in places["quiet"]))
+for kind in ("reject", "accept", "run"):
+    print(kind, {k: sum(manifest[i]["expect"]["kind"] == kind for i in v) for k, v in places.items()})
+cited = {i: csn.mapped_rules(c.get("rules") or [], routes)[0] for i, c in manifest.items()
+         if not csn.mapped_rules(c.get("rules") or [], routes)[1]}
+cited.update({i: e["rules"] for i, e in entries.items() if "rules" in e})  # the overlay of section 5
+verdict = {i: (manifest[i]["expect"] if i in manifest else entries[i]["target"])["kind"] for i in cited}
+for rule in ("STATE-1", "STATE-2", "STATE-3", "STATE-4", "STATE-5", "STATE-6", "DER-1", "DER-2", "DER-3", "INV-2",
+             "GIVE-2", "CALL-6", "REL-4", "PRF-1"):
+    for name, ids in (("all", set(cited)), ("t1.jsonl", {e["id"] for e in t1})):
+        hit = [i for i in ids if rule in cited.get(i, [])]
+        print(rule, name, "accept/run", sum(verdict[i] != "reject" for i in hit), "reject", sum(verdict[i] == "reject" for i in hit))
 ```
 
-`python3 .github/check-spec-next.py` validates the form of every ledger entry (the ready lines were validated
-by appending them to `t1.jsonl` in a scratch copy and running it), and the ledger test judges each entry's target
-under the draft's rules. The mechanism counts of section 3 count the ledger's rejecting `renumbered` entries
-by the mechanism sentence of their `why`.
+Its output on the commit this record is committed with:
+
+```text
+family 488 {'ledger': 317, 'ready': 35, 'quiet': 136} t1.jsonl 333 new-case 16 ready lines 50
+disjoint: True complete: True ready are owed: True quiet are not owed: True
+reject {'ledger': 151, 'ready': 33, 'quiet': 44}
+accept {'ledger': 97, 'ready': 1, 'quiet': 58}
+run {'ledger': 69, 'ready': 1, 'quiet': 34}
+STATE-1 all accept/run 92 reject 60
+STATE-1 t1.jsonl accept/run 60 reject 28
+STATE-2 all accept/run 155 reject 97
+STATE-2 t1.jsonl accept/run 67 reject 35
+STATE-3 all accept/run 2 reject 6
+STATE-3 t1.jsonl accept/run 2 reject 6
+STATE-4 all accept/run 1 reject 1
+STATE-4 t1.jsonl accept/run 1 reject 1
+STATE-5 all accept/run 17 reject 15
+STATE-5 t1.jsonl accept/run 17 reject 15
+STATE-6 all accept/run 1 reject 1
+STATE-6 t1.jsonl accept/run 1 reject 1
+DER-1 all accept/run 94 reject 113
+DER-1 t1.jsonl accept/run 25 reject 12
+DER-2 all accept/run 0 reject 0
+DER-2 t1.jsonl accept/run 0 reject 0
+DER-3 all accept/run 0 reject 0
+DER-3 t1.jsonl accept/run 0 reject 0
+INV-2 all accept/run 0 reject 0
+INV-2 t1.jsonl accept/run 0 reject 0
+GIVE-2 all accept/run 1 reject 1
+GIVE-2 t1.jsonl accept/run 1 reject 1
+CALL-6 all accept/run 42 reject 22
+CALL-6 t1.jsonl accept/run 17 reject 11
+REL-4 all accept/run 0 reject 0
+REL-4 t1.jsonl accept/run 0 reject 0
+PRF-1 all accept/run 20 reject 22
+PRF-1 t1.jsonl accept/run 2 reject 0
+```
+
+`python3 .github/check-spec-next.py` validates the form of every ledger entry (the ready lines were validated by
+appending them to `t1.jsonl` in a scratch copy and running it), and the ledger test judges each entry's target under
+the draft's rules. The mechanism counts of section 3 count the ledger's rejecting `renumbered` entries by the
+mechanism sentence of their `why`.
 
 ## 9. What this record does not settle
 
-- Whether C3 and C4 accept the 21 reject-to-accept existing cases and the 4 new accept cases of class
-  `transfer-keeps-facts`: they are readings of the draft text until those blocks merge.
+- Whether C3 and C4 accept the 21 reject-to-accept existing cases and the 6 new accept cases of the transfer
+  examples (section 4): they are readings of the draft text until those blocks merge.
 - Which `if` tests of the accept cases [OP-5] rejects under the new derivation (section 3).
 - Whether `ent1-neg-generic-transitive-callee-postconditions` is reported at the subscript or at `relay`'s return: both
   are semantic-stage rejections, and [DIAG-4] orders them; its target is [REL-6].
