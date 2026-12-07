@@ -725,6 +725,51 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
     );
 }
 
+/// Measures read at run time and fixed by the measure table, of a window
+/// kept in a slot and of an inline array held as a value; the whole referent
+/// of a reference parameter; and a scalar and an array constant, read whole,
+/// by element and by measure.
+const STORAGE: &[u8] = br#"struct Pair {
+  first: u64;
+  second: u64;
+}
+
+const limit: u64 = 7_u64;
+const table: Array<u8, 4> =[10_u8, 20_u8, 30_u8, 40_u8];
+
+fn measured(value: u64) -> result: u64 pure {
+  let window = slots_new::<u64, 4>();
+  place_back(window: &window, value: value);
+  let length = window.len;
+  let capacity = window.cap;
+  let values = array_filled::<u64, 3>(value: value);
+  let count = values.len;
+  let first = length +wrap capacity;
+  return first +wrap count;
+}
+
+fn whole(pair: &Pair) -> result: Pair reads(pair) {
+  return pair^;
+}
+
+fn constants() -> result: u64 pure {
+  let entry = table[2_u64];
+  let count = table.len;
+  let wide = cvt::<u8, u64>(entry);
+  let sum = wide +wrap count;
+  return sum +wrap limit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn measures_references_and_constants_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(STORAGE, OverlapLowering::Off, &["measured", "whole", "constants"]);
+}
+
 /// A match on an enum whose arms all return, and one that continues, whose
 /// first arm binds a payload while its `..` covers a `Box` the match
 /// consumes [GRAM-10].
