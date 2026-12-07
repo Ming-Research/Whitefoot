@@ -109,6 +109,10 @@ sub self_test {
          { 'docs/manual/a.md' => $first . $example->(40, 'text') . "````markdown\n"
                . $example->(30, 'whitefoot') . "````\n" . $example->(30, 'whitefoot-output') },
          []],
+        ['a 20-line file of a multi-file example passes and a 21-line one fails',
+         { 'docs/manual/a.md' => $example->($EXAMPLE_LINES, 'whitefoot part=app/modules.wfg root=app')
+               . $example->($EXAMPLE_LINES + 1, 'whitefoot part=app/x.wf over=previous reject MOD-5') },
+         ['docs/manual/a.md:23: example of 21 lines']],
         ['a 21-line example fails',
          { 'docs/manual/a.md' => "intro\n" . $example->($EXAMPLE_LINES + 1, 'whitefoot reject OWN-1') },
          ['docs/manual/a.md:2: example of 21 lines']],

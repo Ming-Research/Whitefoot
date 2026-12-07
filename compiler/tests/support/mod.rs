@@ -433,6 +433,11 @@ mod native;
 pub(crate) use native::{observe_layout, observe_worker_schedule, spine_source, wide_frame_source};
 
 #[allow(dead_code)]
+mod module_program;
+#[allow(unused_imports)]
+pub(crate) use module_program::{LoadFailure, LoadedProgram, load as load_module_program};
+
+#[allow(dead_code)]
 mod process;
 #[allow(unused_imports)]
 pub(crate) use process::{
