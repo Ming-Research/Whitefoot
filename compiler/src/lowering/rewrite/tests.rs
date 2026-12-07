@@ -392,7 +392,7 @@ fn expanded_of(source: &[u8], name: &str) -> IrFunction {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut expanded = None;
         let _ = crate::lowering::builder::lower_program_with(
-            checked,
+            &checked,
             OverlapLowering::Off,
             target,
             None,
