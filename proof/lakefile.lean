@@ -28,6 +28,10 @@ lean_lib MachineFixtures where
 @[default_target]
 lean_lib StandardAxioms
 
+-- The reader of the specifications' rule blocks that `coverage` and `runs`
+-- share.
+lean_lib SpecText
+
 -- `lake exe coverage` checks both models' sentence coverage of their
 -- specifications; `coverage.txt` and `Whitefoot/coverage.txt` describe it.
 @[default_target]

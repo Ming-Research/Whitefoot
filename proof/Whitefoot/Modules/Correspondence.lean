@@ -1,0 +1,178 @@
+import Whitefoot.Modules.Resolution
+
+/-!
+# Declaration and definition correspondence (part L13)
+
+An interface function declaration and its one definition repeat one
+signature and contract, compared after resolving every alias to its
+identity and renaming generic and contract-local binders consistently
+[MOD-15].
+-/
+
+namespace Kernel.Modules
+
+/-- A token of a signature after normalization: a path by the identity it
+names, a generic or contract-local binder by its position, a parameter or
+result name as written, or another token as written. -/
+inductive NTok where
+  | ident (s : String)
+  | bound (k : Nat)
+  | name (s : String)
+  | lit (s : String)
+  deriving Repr, BEq, DecidableEq
+
+structure NParam where
+  name : String
+  kind : String
+  ty : List NTok
+  deriving Repr, BEq, DecidableEq
+
+structure NGeneric where
+  kind : String
+  bounds : List NTok
+  deriving Repr, BEq, DecidableEq
+
+inductive NClause where
+  | requires (e : List NTok)
+  | ensures (e : List NTok)
+  | define (k : Nat) (e : List NTok)
+  deriving Repr, BEq, DecidableEq
+
+/-- A normalized signature and contract, `doc` left out. -/
+structure NSig where
+  params : List NParam
+  results : List NParam
+  generics : List NGeneric
+  row : List NTok
+  clauses : List NClause
+  deriving Repr, BEq, DecidableEq
+
+def DeclRef.text : DeclRef → String
+  | .decl n name => s!"{n.pkg}:{n.text}::{name}"
+  | .prel name => s!"prelude::{name}"
+
+def DeclRef.name : DeclRef → String
+  | .decl _ n => n
+  | .prel n => n
+
+def Target.text : Target → String
+  | .module n => s!"{n.pkg}:{n.text}"
+  | .decl r _ => r.text
+  | .variant r _ v => r.text ++ "::" ++ v
+  | .prelude name _ => "prelude::" ++ name
+
+/-- The identity a path of a signature names, written in record `f`: its
+target in the first domain it resolves in, or the path as written when it
+resolves to nothing, which another rule rejects. -/
+def identity (pr : Params) (p : Program) (m : ModId) (f : FileId) (q : Path) : String :=
+  match [Domain.typeName, .callable, .value].findSome? (fun dom => resolvePath pr p m f dom q) with
+  | some t => t.text
+  | none => q.text
+
+/-- The names a normalization renames or keeps. -/
+structure Names where
+  gens : List String
+  named : List String
+  locals : List String
+  atoms : List (String × STok)
+
+def ntok0 (res : Path → String) (ns : Names) : STok → NTok
+  | .path q => .ident (res q)
+  | .lit t => .lit t
+  | .binder b =>
+    if ns.gens.contains b then .bound (indexOf b ns.gens)
+    else if ns.locals.contains b then .bound (ns.gens.length + indexOf b ns.locals)
+    else .name b
+
+/-- A token, a use of a definition whose expression is one atom replaced by
+that atom. -/
+def ntok (res : Path → String) (ns : Names) (t : STok) : NTok :=
+  match t with
+  | .binder b => ntok0 res ns ((ns.atoms.lookup b).getD (.binder b))
+  | _ => ntok0 res ns t
+
+def Clause.toks : Clause → List STok
+  | .requires e => e
+  | .ensures e => e
+  | .define _ e => e
+
+def binderNames (ts : List STok) : List String :=
+  ts.filterMap fun
+    | .binder b => some b
+    | _ => none
+
+-- spec MOD-15 220eabc357183582
+-- spec MOD-15 f381c8977bafbc95
+/-- A signature normalized for comparison: every path by its identity,
+generic binders by their order and contract-local binders, compound
+definitions included, by their first use, while parameter and result names
+stay as written; `doc` is not compared, a definition whose expression is
+one atom is erased sharing, each use of it the atom, and a compound
+definition stays at its position. -/
+def normalize (res : Path → String) (s : Sig) : NSig :=
+  let gens := s.generics.map (·.name)
+  let named := (s.params ++ s.results).map (·.name)
+  let atoms : List (String × STok) := s.clauses.filterMap fun
+    | .define n [t] => some (n, t)
+    | _ => none
+  let compound : List String := s.clauses.filterMap fun
+    | .define n (_ :: _ :: _) => some n
+    | _ => none
+  let candidates := compound ++ s.clauses.flatMap (fun c => binderNames c.toks)
+  let locals := dedup (candidates.filter fun b =>
+    !gens.contains b && !named.contains b && !(atoms.any (·.1 == b)))
+  let ns : Names := { gens, named, locals, atoms }
+  let tys (ts : List STok) : List NTok := ts.map (ntok res ns)
+  let clause (c : Clause) : Option NClause :=
+    match c with
+    | .requires e => some (.requires (tys e))
+    | .ensures e => some (.ensures (tys e))
+    | .define n e =>
+      if atoms.any (·.1 == n) then none else some (.define (gens.length + indexOf n locals) (tys e))
+  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tys x.ty }),
+    results := s.results.map (fun x => { name := x.name, kind := "", ty := tys x.ty }),
+    generics := s.generics.map (fun g => { kind := g.kind, bounds := tys g.bounds }),
+    row := tys s.row,
+    clauses := s.clauses.filterMap clause }
+
+/-- A definition corresponds to its interface declaration when their
+normalized signatures are equal. -/
+def Corresponds (a b : NSig) : Prop := a = b
+
+/-- The first position at which two lists differ, named. -/
+def firstDiff {α : Type} [DecidableEq α] (what : String) (a b : List α) : Option String :=
+  match (List.range (min a.length b.length)).find? (fun i => decide (a[i]? ≠ b[i]?)) with
+  | some i => some s!"{what} {i + 1}"
+  | none => if a.length == b.length then none else some s!"the number of {what}s"
+
+-- spec MOD-15 220eabc357183582
+/-- The first difference of two normalized signatures, in the order MOD-15
+lists them: parameters, results, generics, the effect row, then the
+requires and ensures clauses in written order. -/
+def firstDifference (a b : NSig) : Option String :=
+  firstDiff "parameter" a.params b.params <|> firstDiff "result" a.results b.results <|>
+    firstDiff "generic" a.generics b.generics <|>
+    (if a.row == b.row then none else some "the effect row") <|>
+    firstDiff "contract clause" a.clauses b.clauses
+
+-- spec MOD-15 bca768c1af74c0ae
+-- spec MOD-15 793148d057752a18
+/-- Every definition of an interface function declaration that does not
+repeat its declaration, with its first difference, and every definition
+after its first. -/
+def mod15 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+  if p.isBundleModule m then []
+  else
+    let fi := m.interfaceFile
+    let defs := (p.implRecords m).flatMap fun f =>
+      ((p.view f).decls.filter fun d => d.kind == .func && d.body).map (f, ·)
+    ((p.view fi).decls.filter (·.kind == .func)).flatMap fun dcl =>
+      match defs.filter (·.2.name == dcl.name) with
+      | [] => []
+      | first :: more =>
+        let a := normalize (identity pr p m fi) dcl.header
+        let b := normalize (identity pr p m first.1) first.2.header
+        (if decide (a = b) then [] else [rej "MOD-15" first.2.site [(firstDifference a b).getD "the signatures differ"]]) ++
+          more.map fun x => rej "MOD-15" x.2.site ["a second definition"]
+
+end Kernel.Modules
