@@ -76,8 +76,10 @@
 #                                   commit has it,
 #                                   lib/std/modules.wfg and every
 #                                   lib/std/**/module.wfm at their
-#                                   repository paths, which the writers of
-#                                   a project pinning this release read
+#                                   repository paths, and docs/manual/**
+#                                   where the commit has it, which the
+#                                   writers of a project pinning this
+#                                   release read
 #   whitefoot-release.json          tag, full commit, specification version,
 #                                   the gate run that passed it, the LLVM
 #                                   major its Linux compiler is built with,
@@ -626,7 +628,7 @@ jobs:
       - name: Pack the specification and the standard library interfaces
         run: |
           set -euo pipefail
-          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' | LC_ALL=C sort)
+          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' 'docs/manual/**' | LC_ALL=C sort)
           tr '\n' '\0' <<< "$wanted" |
             tar --null --files-from=- --owner=0 --group=0 --numeric-owner --mtime='1970-01-01' \
               --mode='a+r,u+w,go-w' -cf - |
