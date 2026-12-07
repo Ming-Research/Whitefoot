@@ -44,6 +44,13 @@ inductive FootStep where
   | position (s : RStep) (facts : PosFacts)
   deriving DecidableEq, Repr
 
+/-- A footprint step with each value its position stands for renamed by
+`σ`; a call renames each of the callee's position names to the value its
+own argument supplies, as it does its row's (`footprint`). -/
+def FootStep.rename (σ : String → String) : FootStep → FootStep
+  | .plain s => .plain s
+  | .position s f => .position s { f with values := f.values.map σ }
+
 /-- One place a clause reads through reference parameter `param`, after
 definitions expand [REL-1]. -/
 structure FootRead where

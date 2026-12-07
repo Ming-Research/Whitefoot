@@ -89,7 +89,7 @@ access gives no step taken there a new object or a shared effect.
     a result binder, in a requirement or not, and formed from literals and
     the names fixed at the call or not. A call substitutes the callee's
     parameter names in a kept position as it does in its row
-    (`FootStep.atCall`, `Calls.lean`).
+    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`).
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.
