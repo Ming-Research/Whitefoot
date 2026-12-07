@@ -1,0 +1,23 @@
+struct Progress {
+  n: u64;
+}
+
+struct Schedule {
+  clock: std::time::Clock;
+  due: std::time::Instant;
+}
+
+fn reached(schedule: &Schedule) -> result: Bool reads(schedule.clock), reads(schedule.due) {
+  doc "The path this guard helper reads holds a clock, whose Changes by itself cell is yes: the host changes the reading with no write to the state.";
+  let own = std::time::clock_share(clock: &schedule^.clock);
+  let reading = std::time::now(clock: &own);
+  let done = std::time::instant_reached(deadline: schedule^.due, instant: reading);
+  return done;
+}
+
+fn advance(state: &Shared<Progress>, schedule: &Schedule) -> result: unit reads(state), reads(schedule.clock), reads(schedule.due) waits {
+  atomic current = &state^ when reached(schedule: schedule) {
+    set current^.n = 1_u64;
+  }
+  return unit;
+}
