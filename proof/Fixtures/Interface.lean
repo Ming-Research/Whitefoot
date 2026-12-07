@@ -103,7 +103,7 @@ def relStore : Store := { roots := [(relRoot "a", .owned (RelProbe.arrV [10, 20,
 
 def relFrame (after : List EvKind) : RelFrame relSetting :=
   { entry := relStore, now := relStore,
-    history := ((([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1],
+    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1],
       .refBind (relRoot "p") [elemOf 2]] ++ after).map fun k => ({ strand := [], kind := k } : Event)).toArray,
     roots := [
       { name := "r", root := relRoot "r", held := .range [elemOf 0, elemOf 1],
@@ -147,7 +147,7 @@ def liveBody : Body T :=
       nd [] [4, 5] none (some "i"),
       nd [.read (via "r")] [] (some 3),
       nd [.scopeExit [["acc", "gone", "kept", "r", "i"], ["n"]]] [6],
-      nd [retStatus 0] []] }
+      nd [.ret (some (.leaf (lit (status 0)))) none] []] }
 
 /-- The fixture's types in the relation language's probe setting. -/
 def tyInRel : T → RelProbe.T
