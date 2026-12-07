@@ -42,7 +42,7 @@ DER-1's line with `Der.ofCmp`, the same writing on its affine expressions;
 the map from L7's relations to L9's literals, which no part has yet
 (LEAN-L9.md), joins the two, and the uses then read `Der.ofCmp` through it. -/
 def Cmp.written : Cmp → Term → Term → Term × CmpForm
-  | .lt, a, b => (.add (.sub a b) (.lit 64 true 1), .le)
+  | .lt, a, b => (.sub a b, .le)
   | .le, a, b => (.sub a b, .le)
   | .gt, a, b => (.add (.sub b a) (.lit 64 true 1), .le)
   | .ge, a, b => (.sub b a, .le)
