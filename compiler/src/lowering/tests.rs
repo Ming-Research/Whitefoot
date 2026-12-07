@@ -598,7 +598,7 @@ fn aggregate_loop_frames_fit_the_selected_target_before_outlining() {
     }
 }
 
-fn with_ir_mode<ResultValue>(
+pub(crate) fn with_ir_mode<ResultValue>(
     source: &[u8],
     overlap: OverlapLowering,
     run: impl FnOnce(&IrProgram) -> ResultValue,

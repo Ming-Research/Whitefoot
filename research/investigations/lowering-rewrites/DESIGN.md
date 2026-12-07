@@ -1,0 +1,86 @@
+# Rewrites from the analysis phase, compared with today's lowering
+
+## Question
+
+Item #526 (C1b of #451) writes the rewrite steps of #451's conclusion 4.5,
+which take a function's analysis phase (`compiler/src/ir/analysis.rs`) to
+the run phase the backend reads. Today's lowering (`compiler/src/lowering/`)
+stays the path that generates code. The question is whether the rewrites
+give the same run-phase IR as today's lowering for every function that is
+lowered, and, where they cannot, which deliberate differences remain and why.
+
+## The comparison
+
+The comparator is `compiler/src/ir/compare.rs`.
+
+- Blocks and functions are compared by position. The work estimate, loop
+  depths, call indices and the emitter all read positions, and #527 compares
+  images byte for byte.
+- Values are renumbered on each side in definition order: function
+  parameters, then each block in index order, its parameters and then its
+  instruction results. A value that is used but never defined takes the next
+  number at its first use.
+- The two renumbered functions are then compared with the equality the IR
+  derives. A field the renumbering missed keeps each side's own numbers, so
+  it shows as a difference, never as a false equality. A test maps every id
+  to one sentinel and checks that a function's text then names no other id.
+- A program's own tables (nominals, ceilings, elements, constants,
+  actualization, the recursion budget, sequential refusal and the function
+  count) are compared with the same equality.
+
+A function is *equal*, *equal under* the normalizations it needed, or
+*failed*. A failed function is reported at the first difference left after
+every admitted normalization.
+
+## Criterion, fixed before any corpus run
+
+The rewrites pass when every lowered function, in every corpus and mode of
+the coverage table below, is equal or equal under admitted normalizations.
+The number of failed functions must be zero.
+
+## The rule for admitting a normalization
+
+A normalization (`IrNormalization`) is applied to both sides before the
+equality. It is admitted only when all of the following hold:
+
+1. It removes exactly one deliberate difference of the rewrite design,
+   stated with its cause.
+2. It never stands for a construct the rewrites do not handle yet. An
+   unported construct is a failure.
+3. It comes with two tests: its difference alone compares equal under it,
+   and the same difference plus an unrelated change in the same function
+   still fails.
+
+Each normalization records its cause, the first function that showed it,
+and its count per program and mode. #527 resolves each one by image
+comparison and timing, or by removing the difference.
+
+### Undefined value slots
+
+- What it removes: value ids that no parameter or instruction defines and
+  nothing uses, together with their types.
+- Cause: the rewrites never renumber (#451 4.1, the convention of today's
+  block-parameter passes), and the analysis phase holds ids for contents and
+  proof instructions that no run-phase instruction defines.
+- Why it is counted: the backend walks every slot's type
+  (`backend/emitter.rs` `value_types()`), so the slots can change what is
+  emitted.
+- How #527 resolves it: compact the ids, or compare images.
+- Admitted before any corpus run. Its tests are
+  `undefined_value_slots_alone_compare_equal_under_their_normalization` and
+  `undefined_value_slots_with_another_difference_still_fail` in
+  `compiler/src/ir/compare/tests.rs`.
+
+## Coverage, by corpus and mode
+
+| Corpus | Plain | `--par` |
+| --- | --- | --- |
+| conformance run cases | gate (`OverlapLowering::Off`) | `sanitizers.yml` (`OnWithCallGrain`, gate profile) |
+| `tests/programs` | temporary workflow | gate (`On`) |
+| apps/firn | temporary workflow | gate (`On`), temporary workflow |
+| Halo-wf, at the commit `measure/compiler-compare` pins | temporary workflow | temporary workflow |
+| Snowghost-wf main | temporary workflow, or its rejection recorded | temporary workflow |
+
+## Results
+
+None yet. This record is written before any corpus run.

@@ -47,7 +47,7 @@ impl IrInstruction {
         instruction_operands!(self, iter, copied, operand, operands)
     }
 
-    pub(super) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
+    pub(crate) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
         let operands: Vec<&mut IrValueId> = instruction_operands!(
             self,
             iter_mut,
@@ -86,7 +86,7 @@ impl IrTerminator {
         terminator_operands!(self, iter, copied, operand)
     }
 
-    pub(super) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
+    pub(crate) fn remap_operands(&mut self, mut remap: impl FnMut(IrValueId) -> IrValueId) {
         let operands: Vec<&mut IrValueId> =
             terminator_operands!(self, iter_mut, std::convert::identity, operand_mut);
         for value in operands {

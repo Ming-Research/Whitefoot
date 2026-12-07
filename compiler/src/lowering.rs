@@ -425,7 +425,7 @@ pub(crate) const COMPILER_OWNED_PRELUDE_ROWS: [&str; 46] = [
 mod builder;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use builder::layout_ceiling;
 #[cfg(test)]
