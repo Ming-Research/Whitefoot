@@ -198,8 +198,7 @@ capacity form again before leaving it repeats that path without end, so a
 type that has a pair is reached through at most one scope per such key, each
 descending at most as deep as the type's or a field's nesting. -/
 def layoutOf (inv : Inventory) (t : Ty) : Option (Nat × Nat) :=
-  layoutIn inv (summaries layoutFollow inv)
-    (((keys inv).length + 1) * (max t.depth (max inv.fieldDepth 2) + 2)) [] t
+  layoutPair inv ((inv.decls.length + 1) * (t.depth + inv.fieldDepth + 1)) t
 
 -- spec OP-9 1e4cedc57d90e25d
 -- spec OP-9 584ba0fc21e83b48
