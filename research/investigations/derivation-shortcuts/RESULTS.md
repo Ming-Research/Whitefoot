@@ -219,6 +219,66 @@ One run on a shared runner, and totals of tens of milliseconds: over
 the corpus's phase times differed between the two earlier runs
 ("Limitations").
 
+## The implementation's measurement
+
+Run 47943186418, by the criterion README.md wrote before the implementation:
+the implemented shortcut (`compiler/src/semantic/kernel/derive/shortcut.rs`,
+the decision on the given literals connected to the goal, tried after the
+ceilings) over the same walks as the runs above. Each obligation's search
+ran twice, then the shortcut, followed by the search where it does not
+prove, ran twice; the second runs are compared. Milliseconds over the proved
+obligations:
+
+| | Corpus | `tests/programs` |
+| --- | --- | --- |
+| proved by the derivation | 930 | 1,301 |
+| proved by the shortcut | 656 | 1,219 |
+| no part tried, the part being the whole problem | 260 | 76 |
+| a part tried and not refuted | 14 | 6 |
+| proved by the shortcut and not by the search, of every obligation | 0 | 0 |
+| the search, second run (shortcut off) | 19.2 | 57.8 |
+| the shortcut then the search where needed, second run (on) | 15.0 | 14.0 |
+| on as a share of off | 78% | 24% |
+
+By the number of literals given with no case, off then on, over
+`tests/programs`: up to 8, 2.3 and 1.7; up to 16, 16.2 and 4.3; up to 32,
+29.6 and 6.5; up to 64, 8.1 and 1.4; up to 128, 1.5 and 0.1. Over the
+corpus: up to 8, 2.8 and 2.2; up to 16, 4.9 and 3.6; up to 32, 6.8 and 7.2;
+up to 64, 4.3 and 1.2; up to 128, 0.4 and 0.8.
+
+Over the obligations not proved, which the search judges in either setting,
+the shortcut adds 10.8 over the corpus (to 172.4 of the search and the rest)
+and 23.3 over `tests/programs` (to 475.1).
+
+What this shows:
+
+- **The criterion holds.** Over `tests/programs` the shortcut leaves 24% of
+  the proved obligations' search time, under the 60% that would have
+  rejected it, and no outcome differs.
+- **It costs about what the instrument's *part* cost in the same run.** In
+  run 47943186418, *part* followed by the search where it does not prove read
+  13.8 over `tests/programs` and 12.1 over the corpus, beside the
+  implementation's 14.0 and 15.0; run 47935780609 had read *part* at 39% and
+  94% of the search's second run, against 24% and 63% here. The shares move
+  between runs of the shared runner by more than the two procedures differ.
+  The implementation builds one part with the negation's alternatives as one
+  choice, where *part* built one for each alternative, and tries no part where
+  it would be the whole problem.
+- **Small problems still gain little, and some bins lose.** Over the corpus,
+  where 260 of the 930 proved problems are wholly connected to their goal and
+  so try no part, the shortcut leaves 78%, and the bins of 17 to 32 and 65 to
+  128 literals read slower with it on (7.2 against 6.8, 0.8 against 0.4).
+  These are tenths of milliseconds on a shared runner.
+- **Where it does not prove, it costs about half what it saves over
+  `tests/programs`, and more than it saves over the corpus.** It adds 23.3 to
+  the obligations not proved over `tests/programs` and saves 43.8 on the
+  proved ones; over the corpus it adds 10.8 and saves 4.2. Most obligations of
+  both workloads are open for want of the fact sources, which an accepted
+  program's obligations are not, so item #790's measurement on the downstream
+  programs is what weighs the two.
+
+One run on a shared runner, and totals of tens of milliseconds.
+
 ## `apps/firn`
 
 Run 47928850428: the walk formed the state of 486 functions of `apps/firn`
@@ -263,7 +323,9 @@ C++ program's, was met there without them.
 The owner took the decision on the connected literals (*part*) as the one
 shortcut of W761 and left the difference closure to item #790, which
 measures the shortcut on the downstream programs once the fact sources have
-merged (W761's question `closure-now`).
+merged (W761's question `closure-now`). The implementation follows the
+points below; section "The implementation's measurement" gives what it
+measured.
 
 - Take the shortcut after the problem is formed and found within its
   ceilings [DER-2], so that a problem over a ceiling has that outcome in both

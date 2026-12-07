@@ -94,6 +94,14 @@ and procedures; they are not a benchmark.
   on `f7b7d884773528ccc03c8f0cd2f12c124f00f5df`, the patch here: the same two
   workloads with the procedure *part*, the search run a second time, and the
   time of each setting over the proved obligations.
+- Run [47943186418](https://github.com/Ming-Research/Whitefoot/actions/runs/47943186418)
+  on `f6e3b37aa0f01c3d77223c9b0c77c5929bc60c70`, the implementation's
+  measurement: the work's branch at `7d23304c3`, with the patch here applied
+  (`git apply -C1`, leaving out its `tests/properties.rs`, whose test of
+  question 1 is recorded below) and [rerun.patch](rerun.patch) on top. The
+  latter times the implemented shortcut (`derive::shortcut::decide`, then the
+  search where it does not prove) twice for each obligation, after the
+  search's own two runs, and compares the second runs.
 
 ## Criterion for the implementation's measurement
 
@@ -125,3 +133,7 @@ the connected literals").
 
 The owner then took *part* as the work's one shortcut (W761's question
 `closure-now`), so the criterion is applied to it.
+
+Run 47943186418 meets it: over `tests/programs` the shortcut leaves 24% of
+the search time of the proved obligations, and no outcome differs
+(RESULTS.md, "The implementation's measurement").
