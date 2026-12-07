@@ -1,9 +1,14 @@
 use std::any::Any;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use whitefoot::{CompilerLimits, DiagnosticFormat, SourceInput, check, compile};
+use whitefoot::{
+    CompilationFailure, CompilerLimits, DiagnosticFormat, OverlapLowering, SourceInput, check,
+    compile,
+};
 
 use crate::programs::support::build_program;
+use crate::support::{LoadFailure, load_module_program};
 
 #[derive(Debug, Eq, PartialEq)]
 enum Expectation {
@@ -14,7 +19,16 @@ enum Expectation {
 
 struct Example {
     expectation: Expectation,
+    /// Whether the fence wrote its outcome; a bare `whitefoot` accepts.
+    explicit_outcome: bool,
     file: String,
+    /// The file of a multi-file program that this fence holds, as its path
+    /// below the directory the program is written to.
+    part: Option<String>,
+    /// The directory of the program's `modules.wfg`, below that directory.
+    root: Option<String>,
+    /// Whether the fence's group replaces files of the accepted group before it.
+    over_previous: bool,
 }
 
 struct Fence {
@@ -219,6 +233,20 @@ fn fences(lines: &[&str]) -> Vec<Fence> {
     blocks
 }
 
+/// Whether `path` is a nonempty relative path of ASCII components that keeps
+/// to its own directory: letters, digits, `.`, `_` and `-`, joined by single
+/// `/`, with no component `.` or `..`.
+fn is_relative_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|component| {
+            !component.is_empty()
+                && !matches!(component, "." | "..")
+                && component
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        })
+}
+
 fn parse_example(info: &str) -> Result<Example, String> {
     let mut words = info.split_whitespace();
     if words.next() != Some("whitefoot") {
@@ -226,6 +254,9 @@ fn parse_example(info: &str) -> Result<Example, String> {
     }
     let mut expectation = None;
     let mut file = None;
+    let mut part = None;
+    let mut root = None;
+    let mut over_previous = false;
     while let Some(word) = words.next() {
         let outcome = match word {
             "run" => {
@@ -265,6 +296,32 @@ fn parse_example(info: &str) -> Result<Example, String> {
                 }
                 None
             }
+            attribute if attribute.starts_with("part=") => {
+                let path = &attribute[5..];
+                if !is_relative_path(path) {
+                    return Err("part= must name a nonempty relative ASCII path".to_owned());
+                }
+                if part.replace(path.to_owned()).is_some() {
+                    return Err("duplicate part= attribute".to_owned());
+                }
+                None
+            }
+            attribute if attribute.starts_with("root=") => {
+                let path = &attribute[5..];
+                if !is_relative_path(path) {
+                    return Err("root= must name a nonempty relative ASCII path".to_owned());
+                }
+                if root.replace(path.to_owned()).is_some() {
+                    return Err("duplicate root= attribute".to_owned());
+                }
+                None
+            }
+            "over=previous" => {
+                if std::mem::replace(&mut over_previous, true) {
+                    return Err("duplicate over= attribute".to_owned());
+                }
+                None
+            }
             _ => return Err(format!("unknown attribute {word:?}")),
         };
         if let Some(outcome) = outcome
@@ -273,44 +330,204 @@ fn parse_example(info: &str) -> Result<Example, String> {
             return Err("at most one outcome is allowed; found two outcomes".to_owned());
         }
     }
+    if part.is_some() && file.is_some() {
+        return Err("part= and file= cannot both be written".to_owned());
+    }
+    if part.is_none() && (root.is_some() || over_previous) {
+        return Err("root= and over=previous need part=".to_owned());
+    }
+    if over_previous && !matches!(expectation, Some(Expectation::Reject(_))) {
+        return Err("over=previous belongs to a reject group".to_owned());
+    }
+    if over_previous && root.is_some() {
+        return Err("a group that replaces files keeps the root of the group it replaces".to_owned());
+    }
     Ok(Example {
+        explicit_outcome: expectation.is_some(),
         expectation: expectation.unwrap_or(Expectation::Accept),
         file: file.unwrap_or_else(|| "example.wf".to_owned()),
+        part,
+        root,
+        over_previous,
     })
 }
 
-fn check_example(example: &Example, body: &str, expected_output: Option<&str>) -> Vec<String> {
-    let inputs = [SourceInput::new(&example.file, body.as_bytes())];
-    if let Expectation::Run(status) = &example.expectation {
-        let module = match crate::support::timed("whitefoot-compile", || {
-            compile(&inputs, CompilerLimits::default())
-        }) {
-            Ok(module) => module,
-            Err(failure) => {
-                return vec![format!(
-                    "expected run exit={status}; actual compilation failure:\n{}",
-                    failure.render(DiagnosticFormat::Text)
-                )];
+/// A multi-file example whose files are all known: the program a group of
+/// fences writes, with the files it replaces taken from the group before it.
+#[derive(Clone)]
+struct Program {
+    /// The directory of `modules.wfg`, below the directory the program is
+    /// written to; empty for that directory itself.
+    root: String,
+    /// Each file's path below that directory and its bytes, in written order.
+    files: Vec<(String, String)>,
+}
+
+/// The index after the last fence of the group that starts at `start`: the
+/// consecutive `part=` fences that only blank lines separate.
+fn group_end(lines: &[&str], blocks: &[Fence], start: usize) -> usize {
+    let mut end = start + 1;
+    while let Some(next) = blocks.get(end) {
+        let previous = &blocks[end - 1];
+        if !previous.closed
+            || next.error.is_some()
+            || !next.closed
+            || !lines[previous.closing + 1..next.opening]
+                .iter()
+                .all(|line| markdown_blank(line))
+            || !parse_example(&next.info).is_ok_and(|example| example.part.is_some())
+        {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// The program that the group of `group` fences writes, where `base` is the
+/// accepted program before it.
+fn resolve_group(group: &[Fence], base: Option<&Program>) -> Result<Program, String> {
+    let mut written: Vec<(String, String)> = Vec::new();
+    let mut head = None;
+    for (position, block) in group.iter().enumerate() {
+        let example = parse_example(&block.info)?;
+        if position > 0 && (example.explicit_outcome || example.root.is_some() || example.over_previous)
+        {
+            return Err(
+                "only the first fence of a group states the outcome, root= and over=previous"
+                    .to_owned(),
+            );
+        }
+        let path = example.part.clone().ok_or("a group fence needs part=")?;
+        if written.iter().any(|(earlier, _)| *earlier == path) {
+            return Err(format!("the group writes {path} twice"));
+        }
+        written.push((path, block.body.clone()));
+        if position == 0 {
+            head = Some(example);
+        }
+    }
+    let head = head.ok_or("an empty group")?;
+    if head.over_previous {
+        let base = base.ok_or("over=previous needs an accepted multi-file group before it")?;
+        let mut files = base.files.clone();
+        for (path, body) in written {
+            let slot = files
+                .iter_mut()
+                .find(|(existing, _)| *existing == path)
+                .ok_or_else(|| format!("{path} is not a file of the group it replaces"))?;
+            if slot.1 == body {
+                return Err(format!("{path} equals the file it replaces"));
             }
-        };
-        let program = build_program(&crate::support::sanitized(module));
-        let output = program.run_with_settings(None, &[]);
-        return if output.status.code() == Some(i32::from(*status)) {
-            Vec::new()
-        } else {
-            vec![format!(
-                "expected run exit={status}; actual status {} (code {:?}), stdout {:?}, stderr {:?}",
-                output.status,
-                output.status.code(),
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            )]
+            slot.1 = body;
+        }
+        return Ok(Program {
+            root: base.root.clone(),
+            files,
+        });
+    }
+    let root = head.root.unwrap_or_default();
+    let graph = if root.is_empty() {
+        "modules.wfg".to_owned()
+    } else {
+        format!("{root}/modules.wfg")
+    };
+    if !written.iter().any(|(path, _)| *path == graph) {
+        return Err(format!("the group has no {graph}"));
+    }
+    Ok(Program {
+        root,
+        files: written,
+    })
+}
+
+/// A directory of the test host that holds one multi-file example and is
+/// removed when the example has been checked.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "whitefoot-doc-example-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&directory).expect("create the example's directory");
+        Self(directory)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Checks `program` as a module program: its graph is formed, its records are
+/// read from a directory, and the verdict is reached as the conformance
+/// adapter reaches a module-form case's.
+fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
+    let scratch = Scratch::new();
+    for (path, body) in &program.files {
+        let target = scratch.0.join(path);
+        std::fs::create_dir_all(target.parent().expect("a written file has a parent"))
+            .expect("create the file's directory");
+        std::fs::write(&target, body).expect("write the file");
+    }
+    let root = if program.root.is_empty() {
+        scratch.0.clone()
+    } else {
+        scratch.0.join(&program.root)
+    };
+    let limits = CompilerLimits::default();
+    let loaded = match load_module_program(&root, limits) {
+        Ok(loaded) => Ok(loaded),
+        Err(LoadFailure::Source(failure)) => Err(failure),
+        Err(LoadFailure::Input(message)) => {
+            return vec![format!(
+                "expected {expectation:?}; actual input failure, which is no source verdict: {message}"
+            )];
+        }
+    };
+    if let Expectation::Run(status) = expectation {
+        return match loaded.and_then(|program| program.compile("main", limits, OverlapLowering::Off))
+        {
+            Ok(module) => run_compiled(module, *status),
+            Err(failure) => vec![format!(
+                "expected run exit={status}; actual compilation failure:\n{}",
+                failure.render(DiagnosticFormat::Text)
+            )],
         };
     }
-    let result = crate::support::timed("whitefoot-check", || {
-        check(&inputs, CompilerLimits::default())
-    });
-    match (&example.expectation, result) {
+    judge(expectation, loaded.and_then(|program| program.check(limits)), None)
+}
+
+/// Runs a compiled example and compares its exit status with `status`.
+fn run_compiled(module: whitefoot::LlvmModule, status: u8) -> Vec<String> {
+    let program = build_program(&crate::support::sanitized(module));
+    let output = program.run_with_settings(None, &[]);
+    if output.status.code() == Some(i32::from(status)) {
+        Vec::new()
+    } else {
+        vec![format!(
+            "expected run exit={status}; actual status {} (code {:?}), stdout {:?}, stderr {:?}",
+            output.status,
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )]
+    }
+}
+
+/// Compares a source verdict with the outcome a fence declared, and the
+/// rendering of a rejection with the output block that follows it.
+fn judge(
+    expectation: &Expectation,
+    result: Result<(), CompilationFailure>,
+    expected_output: Option<&str>,
+) -> Vec<String> {
+    match (expectation, result) {
         (Expectation::Reject(rule), Err(failure)) => {
             let mut failures = Vec::new();
             // The CLI's Stop::Compilation delegates to this renderer and its
@@ -331,7 +548,7 @@ fn check_example(example: &Example, body: &str, expected_output: Option<&str>) -
             }
             failures
         }
-        (Expectation::Reject(rule), Ok(_)) => {
+        (Expectation::Reject(rule), Ok(())) => {
             vec![format!("expected reject {rule}; actual accepted")]
         }
         (expected, Err(failure)) => vec![format!(
@@ -340,6 +557,28 @@ fn check_example(example: &Example, body: &str, expected_output: Option<&str>) -
         )],
         (_, Ok(())) => Vec::new(),
     }
+}
+
+fn check_example(example: &Example, body: &str, expected_output: Option<&str>) -> Vec<String> {
+    let inputs = [SourceInput::new(&example.file, body.as_bytes())];
+    if let Expectation::Run(status) = &example.expectation {
+        let module = match crate::support::timed("whitefoot-compile", || {
+            compile(&inputs, CompilerLimits::default())
+        }) {
+            Ok(module) => module,
+            Err(failure) => {
+                return vec![format!(
+                    "expected run exit={status}; actual compilation failure:\n{}",
+                    failure.render(DiagnosticFormat::Text)
+                )];
+            }
+        };
+        return run_compiled(module, *status);
+    }
+    let result = crate::support::timed("whitefoot-check", || {
+        check(&inputs, CompilerLimits::default())
+    });
+    judge(&example.expectation, result, expected_output)
 }
 
 fn panic_message(payload: &(dyn Any + Send)) -> &str {
@@ -357,7 +596,14 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
     let blocks = fences(&lines);
     let mut failures = Vec::new();
     let mut attached_output = None;
+    // The accepted multi-file program a later group may replace files of, and
+    // the index of the fence after the group already checked.
+    let mut accepted: Option<Program> = None;
+    let mut resume = 0;
     for (index, block) in blocks.iter().enumerate() {
+        if index < resume {
+            continue;
+        }
         let location = format!("{}:{}", path.display(), block.opening + 1);
         if let Some(error) = block.error {
             failures.push(format!(
@@ -402,6 +648,36 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
                 continue;
             }
         };
+        if example.part.is_some() {
+            let end = group_end(&lines, &blocks, index);
+            resume = end;
+            let program = match resolve_group(&blocks[index..end], accepted.as_ref()) {
+                Ok(program) => program,
+                Err(error) => {
+                    failures.push(format!(
+                        "{location}: expected a valid multi-file group; actual {error}"
+                    ));
+                    continue;
+                }
+            };
+            let result = std::panic::catch_unwind(|| check_program(&example.expectation, &program));
+            match result {
+                Ok(errors) => failures.extend(
+                    errors
+                        .into_iter()
+                        .map(|error| format!("{location}: {error}")),
+                ),
+                Err(payload) => failures.push(format!(
+                    "{location}: expected {:?}; actual compiler/build/run panic: {}",
+                    example.expectation,
+                    panic_message(payload.as_ref())
+                )),
+            }
+            if !matches!(example.expectation, Expectation::Reject(_)) {
+                accepted = Some(program);
+            }
+            continue;
+        }
         let next = blocks.get(index + 1).filter(|next| {
             block.closed
                 && next.info == "whitefoot-output"
@@ -647,4 +923,256 @@ fn bare_whitefoot_checks_a_library_without_building_an_executable() {
     let text = format!("```whitefoot\n{source}```\n");
     let failures = check_document(Path::new("fixture.md"), &text);
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
+fn group_attributes_are_closed() {
+    let example = parse_example("whitefoot part=app/modules.wfg root=app reject MOD-5")
+        .expect("a group head with every attribute");
+    assert_eq!(example.part.as_deref(), Some("app/modules.wfg"));
+    assert_eq!(example.root.as_deref(), Some("app"));
+    assert_eq!(example.expectation, Expectation::Reject("MOD-5".to_owned()));
+    assert!(example.explicit_outcome);
+    let example = parse_example("whitefoot part=data/module.wfm over=previous reject MOD-1")
+        .expect("a replacing group head");
+    assert!(example.over_previous);
+    let example = parse_example("whitefoot part=data/module.wfm").expect("a member fence");
+    assert!(!example.explicit_outcome);
+    for info in [
+        "whitefoot part=",
+        "whitefoot part=/modules.wfg",
+        "whitefoot part=../modules.wfg",
+        "whitefoot part=a//b",
+        "whitefoot part=a/./b",
+        "whitefoot part=a/b/",
+        "whitefoot part=a\u{e9}.wf",
+        "whitefoot part=a.wf part=b.wf",
+        "whitefoot part=a.wf file=a.wf",
+        "whitefoot root=app",
+        "whitefoot over=previous reject MOD-5",
+        "whitefoot part=a.wf over=previous",
+        "whitefoot part=a.wf over=previous run exit=0",
+        "whitefoot part=a.wf over=previous over=previous reject MOD-5",
+        "whitefoot part=a.wf over=previous root=app reject MOD-5",
+        "whitefoot part=a.wf root=../app",
+        "whitefoot part=a.wf root=a root=b",
+        "whitefoot part=a.wf over=first reject MOD-5",
+    ] {
+        assert!(parse_example(info).is_err(), "{info} must fail");
+    }
+}
+
+fn fenced(fences: &[(&str, &str)]) -> String {
+    fences
+        .iter()
+        .map(|(info, body)| format!("```whitefoot {info}\n{body}```\n"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Resolves the first group of `text` against `base`, with no compiler run.
+fn resolve(text: &str, base: Option<&Program>) -> Result<Program, String> {
+    let lines = text.split_inclusive('\n').collect::<Vec<_>>();
+    let blocks = fences(&lines);
+    let end = group_end(&lines, &blocks, 0);
+    resolve_group(&blocks[..end], base)
+}
+
+#[test]
+fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
+    let text = format!(
+        "{}\nprose\n\n{}",
+        fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "\n")]),
+        fenced(&[("part=modules.wfg", "pkg::a: [];\n")]),
+    );
+    let lines = text.split_inclusive('\n').collect::<Vec<_>>();
+    let blocks = fences(&lines);
+    assert_eq!(blocks.len(), 3);
+    assert_eq!(group_end(&lines, &blocks, 0), 2, "prose ends a group");
+    assert_eq!(group_end(&lines, &blocks, 2), 3);
+    let not_part = format!(
+        "{}\n{}",
+        fenced(&[("part=modules.wfg", "pkg: [];\n")]),
+        fenced(&[("file=other.wf", "fn f() {}\n")]),
+    );
+    let lines = not_part.split_inclusive('\n').collect::<Vec<_>>();
+    assert_eq!(group_end(&lines, &fences(&lines), 0), 1, "a lone file is no member");
+}
+
+#[test]
+fn a_group_writes_its_files_and_a_replacing_group_keeps_the_rest() {
+    let base = resolve(
+        &fenced(&[
+            ("part=app/modules.wfg root=app", "pkg: [];\n"),
+            ("part=app/module.wfm", "one\n"),
+            ("part=lib/module.wfm", "two\n"),
+        ]),
+        None,
+    )
+    .expect("a group with its graph under its root");
+    assert_eq!(base.root, "app");
+    assert_eq!(base.files.len(), 3);
+    let replaced = |file: &str, body: &str| {
+        let info = format!("part={file} over=previous reject MOD-5");
+        resolve(&fenced(&[(info.as_str(), body)]), Some(&base))
+    };
+    let first = replaced("lib/module.wfm", "three\n").expect("a file of the base replaced");
+    assert_eq!(first.root, "app");
+    assert_eq!(
+        first.files,
+        vec![
+            ("app/modules.wfg".to_owned(), "pkg: [];\n".to_owned()),
+            ("app/module.wfm".to_owned(), "one\n".to_owned()),
+            ("lib/module.wfm".to_owned(), "three\n".to_owned()),
+        ]
+    );
+    // A replacing group is no base: the next one starts again from the
+    // accepted group, and `base` itself is untouched.
+    let second = replaced("app/module.wfm", "four\n").expect("the same base again");
+    assert_eq!(second.files[2].1, "two\n");
+    assert_eq!(base.files[2].1, "two\n");
+}
+
+#[test]
+fn a_malformed_group_is_refused_before_any_compiler_run() {
+    let base = resolve(
+        &fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "one\n")]),
+        None,
+    )
+    .expect("a base group");
+    for (name, text, base, expected) in [
+        (
+            "no accepted group to replace",
+            fenced(&[("part=module.wfm over=previous reject MOD-5", "x\n")]),
+            None,
+            "over=previous needs an accepted multi-file group",
+        ),
+        (
+            "a file the base lacks",
+            fenced(&[("part=other.wfm over=previous reject MOD-5", "x\n")]),
+            Some(&base),
+            "is not a file of the group it replaces",
+        ),
+        (
+            "a file equal to the base's",
+            fenced(&[("part=module.wfm over=previous reject MOD-5", "one\n")]),
+            Some(&base),
+            "equals the file it replaces",
+        ),
+        (
+            "no graph",
+            fenced(&[("part=module.wfm", "one\n")]),
+            None,
+            "the group has no modules.wfg",
+        ),
+        (
+            "the graph outside the root",
+            fenced(&[("part=modules.wfg root=app", "pkg: [];\n")]),
+            None,
+            "the group has no app/modules.wfg",
+        ),
+        (
+            "a path written twice",
+            fenced(&[("part=modules.wfg", "a\n"), ("part=modules.wfg", "b\n")]),
+            None,
+            "writes modules.wfg twice",
+        ),
+        (
+            "an outcome on a later fence",
+            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm reject MOD-5", "b\n")]),
+            None,
+            "only the first fence of a group states the outcome",
+        ),
+        (
+            "a root on a later fence",
+            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm root=x", "b\n")]),
+            None,
+            "only the first fence of a group states the outcome",
+        ),
+    ] {
+        let error = resolve(&text, base).expect_err(name);
+        assert!(error.contains(expected), "{name}: {error}");
+    }
+}
+
+const GRAPH: &str = "pkg::data: [];\npkg::app: [pkg::data];\n";
+const DATA_INTERFACE: &str = "public fn answer() -> result: u8 pure doc \"The answer.\";\n";
+const DATA_BODY: &str = "fn answer() -> result: u8 pure {\n  return 3_u8;\n}\n";
+const APP_INTERFACE: &str = "public fn report() -> result: u8 pure doc \"Reports the answer.\";\n";
+const APP_BODY: &str =
+    "fn report() -> result: u8 pure {\n  let value = pkg::data::answer();\n  return value;\n}\n";
+
+fn module_program(outcome: &str, graph: &str) -> String {
+    let info = format!("part=modules.wfg {outcome}");
+    fenced(&[
+        (info.trim_end(), graph),
+        ("part=data/module.wfm", DATA_INTERFACE),
+        ("part=data/answer.wf", DATA_BODY),
+        ("part=app/module.wfm", APP_INTERFACE),
+        ("part=app/report.wf", APP_BODY),
+    ])
+}
+
+/// Each row is one way a multi-file example can state a wrong verdict. The
+/// parse tests above never reach the compiler, and `documentation_examples`
+/// only shows that the manual's own examples hold, so a check that stopped
+/// comparing a group's verdict, its first rule or the replaced files would
+/// pass both. These rows compile five small module programs, by the source
+/// check alone (no lowering, link or run).
+#[test]
+fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
+    let path = Path::new("fixture.md");
+    // One document, four checks: the accepted program, then three groups that
+    // replace one file of it. A correct replacement shows the rest of the
+    // files really come from the accepted group; the two wrong ones show the
+    // rule and the rejection are compared.
+    let text = format!(
+        "{}\nprose\n\n{}\nprose\n\n{}\nprose\n\n{}",
+        module_program("", GRAPH),
+        // The graph lists no edge, so `pkg::app` may not name `pkg::data`: MOD-5.
+        fenced(&[(
+            "part=modules.wfg over=previous reject MOD-7",
+            "pkg::data: [];\npkg::app: [];\n"
+        )]),
+        // Only an entry is added: the program is still accepted.
+        fenced(&[(
+            "part=modules.wfg over=previous reject MOD-5",
+            "pkg::data: [];\npkg::app: [pkg::data];\n\nentry run = pkg::app::report;\n"
+        )]),
+        // The definition returns another type than its declaration: MOD-7,
+        // which holds only if the graph and the other files are the base's.
+        fenced(&[(
+            "part=data/answer.wf over=previous reject MOD-7",
+            "fn answer() -> result: u16 pure {\n  return 3_u16;\n}\n"
+        )]),
+    );
+    let failures = check_document(path, &text);
+    assert_eq!(failures.len(), 2, "{}", failures.join("\n\n"));
+    assert!(
+        failures[0].contains("expected reject MOD-7; actual first rule Some(\"MOD-5\")"),
+        "{}",
+        failures[0]
+    );
+    assert!(
+        failures[1].contains("expected reject MOD-5; actual accepted"),
+        "{}",
+        failures[1]
+    );
+
+    // An accepted program that the compiler rejects.
+    let text = module_program("", "pkg::data: [];\npkg::app: [];\n");
+    let failures = check_document(path, &text);
+    assert_eq!(failures.len(), 1, "{}", failures.join("\n\n"));
+    assert!(failures[0].contains("expected Accept; actual compilation failure"));
+    assert!(failures[0].contains("MOD-5"));
+
+    // A graph that lists a module whose directory is not written is an input
+    // failure, and a source verdict is not compared with it.
+    let text = fenced(&[
+        ("part=modules.wfg reject MOD-5", "pkg::data: [];\n"),
+        ("part=app/module.wfm", APP_INTERFACE),
+    ]);
+    let failures = check_document(path, &text);
+    assert_eq!(failures.len(), 1, "{}", failures.join("\n\n"));
+    assert!(failures[0].contains("actual input failure"));
 }
