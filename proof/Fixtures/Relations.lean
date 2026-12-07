@@ -236,6 +236,23 @@ def isTrue (r : Rel) : Bool := evalRel setting fr r == some true
 def isFalse (r : Rel) : Bool := evalRel setting fr r == some false
 def noValue (r : Rel) : Bool := evalRel setting fr r == none
 
+/-! ## A defined read names a place that exists
+
+`DefinedReadIsMachineRead` takes frames whose stores hold only roots that
+exist [EXEC-2]. The stores of `fr` list no activation, so the place `buf`
+refers to holds a value at the point but does not exist there: the statement
+without that premise is false of `fr`. With `act0` begun in both stores, the
+read names a place that exists. -/
+
+#guard match readAt setting fr false (deref "buf") with
+  | some (.place s p, _, _) => s.holds p && !s.rootExists p.root && !s.placeExists p
+  | _ => false
+#guard match readAt setting
+    { fr with entry := atEntry.beginActivation act0, now := atPoint.beginActivation act0 }
+    false (deref "buf") with
+  | some (.place s p, _, _) => s.holds p && s.placeExists p
+  | _ => false
+
 /-! ## Comparisons at their boundaries -/
 
 #guard isTrue (.cmp .eq (n "i") (lit 2))
