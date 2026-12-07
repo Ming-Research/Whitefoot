@@ -14,17 +14,22 @@ deleted with `spec/next/` at the switch (C13, #480).
 Item 450 put the join rule's choices to the owner, who answered them on
 2026-12-06 with the recommended options; the rule measured is section
 "Version 2" of `research/investigations/derivation-ceiling/DESIGN.md`. Item
-464 put seven questions, and the owner took the first option of each.
+464 put seven questions, and the owner took the first option of each. Items
+470, 783 and 787 put one question each on the join rule, the owner took the
+first option of each, and item 787 wrote them into STATE-4.
 
 | Question | The owner's answer | Where it is written |
 | --- | --- | --- |
 | 450 `join-split` | no combined case split of the arms of a join | STATE-4, "A join splits no case"; DER-1 step 4, a join's choice is probed and never split |
 | 450 `limit-outcome` | what is out of reach is unproved and names the join; no ceiling N; an obligation's own problem keeps 4,096 atoms and 256 instances of one fact | DER-1's outcome open; DER-2 |
 | 450 `invariant-meaning` | a local invariant adds a fact and cuts nothing | STATE-2's local invariant row |
-| 450 `join-reach` | a join's bound is computed over nearby facts only; an obligation reads everything | STATE-4's supremum over the facts connected to the form; DER-1's problem |
+| 450 `join-reach` | a join's bound is computed over nearby facts only; an obligation reads everything | STATE-4's supremum over the facts connected to the form, another join's bound read where it names a connected value and followed no further, with the type ranges of the connected values (#787); DER-1's problem |
 | 450 `forced-cases` | obligations probe until nothing changes; a branch condition is asked with the bounds alone | DER-1 step 4; OP-5 by DER-3 |
 | 450 `redundancy-basis` | redundancy is asked with the bounds alone, fixed apart from the derivation | DER-3; OP-5 |
-| 450 `join-remedies` | remedies (a) to (f), no free first split, the wide-`match` transition rule | STATE-4: arm forms (a), nearness in DER-1 step 4 (b), a weakened state bound offered to no later join (c), interval forms (d), a form both state and transition is a state form (f); (e) counts the arms a split multiplies, and with no split it has nothing to count; a transition form only for an input value that names x0 |
+| 450 `join-remedies` | remedies (a) to (f), no free first split, the wide-`match` transition rule | STATE-4: arm forms (a), nearness in DER-1 step 4 (b), a state form that a join's movement leaves no higher carried to later joins at its constant and a raised one bounded, the bound carried only where it keeps the constant (c, as #783 `carry-rule` replaced it), interval forms (d), a form both state and transition is a state form (f); (e) counts the arms a split multiplies, and with no split it has nothing to count; a transition form only for an input value that names x0 |
+| 470 `arm-form-scope` | an arm form comes from a fact a remaining input holds that the fork's state does not hold | STATE-4's arm forms (#787) |
+| 783 `carry-rule` | a state form whose margin, the join's recorded movement bounds of its places, is at most 0 is not bounded and is carried to later joins whose fork the join dominates; any other is bounded once | STATE-4's state forms and the paragraph on margins (#787) |
+| 787 `equal-bound` | a state form's bound at its constant plus its margin is recorded as a fact and not carried | STATE-4's paragraph on margins |
 | 464 `write-versions` | a write gives its root a new version read by cases, and removes nothing | STATE-3, second to fourth bullets; OWN-7's last paragraph; WIN-2; REF-2's paragraph on summarized paths |
 | 464 `fold-by-value` | a product folds to a multiplication on the same two values | PRF-1, the multiplied step, by STATE-3's first bullet |
 | 464 `type-invariant-use` | `use NAME(value, bound values...)`, NAME looked up among the first value's type's invariants | PRF-2, second bullet |
@@ -75,7 +80,7 @@ How chapter 11 gives each row, in the rows' order:
 | #309 facts kept across an exchange | taken: an exchange writes each place with the other's old value (STATE-3), and a measure is a read along the place's path (OP-15), so `active.len` after `swap(&active, &saved)` is the value `saved.len` had, with every fact about it | Halo's `exchange`; T1 |
 | #216 a write under another outer subscript keeps facts | taken: the write of `rows^[a][k]` gives `rows` a new version; DER-1 step 2 opens the read of `rows^[b][l]` by its cases (STATE-3), and the case at the written place needs `k == l`, which `k < l` contradicts, so the read is the old version's and its facts hold | `rows^[a][k] = 0_u64;` and then a goal over `rows^[b][l]` that held before the write, with `k < l`; T1 |
 | #215 one target projection | taken: there is no projection; a requirement at a call is derived by DER-1 from every fact of the state | `requires i + 1_u32 <= b;` at a call whose state proves it only through a chain of constant-offset relations; T3 |
-| #226 immutable data at a join | taken: a root keeps its version, and a value is one, only where every input that is not contradictory passes it (STATE-4, STATE-3's first bullet) | the witness program; T1 |
+| #226 immutable data at a join | taken: a root keeps its version, and a value is one, only where every remaining input, one whose end the basis does not find contradictory, passes it (STATE-4, STATE-3's first bullet) | the witness program; T1 |
 | #147 type invariants stored in fields and containers | taken: a type carries the invariants of its parts, a container's elements as one range fact over the subscript (INV-2), owed and given where REL-3's type invariant row says; DER-1 step 1 instantiates it at each read | a struct with a field of a type with an invariant, and a window of such elements, whose stored values keep the invariant when read; T3 |
 | #335 `use` of a type invariant; generic invariants | taken: `use left_before(tree, at);` names the invariant `left_before` of the type of `tree` at `at` (PRF-2), and a type with type parameters may declare invariants (REL-5 condition 4) | Snowghost's witness on the Whitefoot branch `claude/arena-invariant-witness`; T3 |
 | #259, its sixth wording | already written by S4: every formation's length is `hi - lo` (REF-4), and STATE-2's formation row makes it a fact | no verdict changes |
