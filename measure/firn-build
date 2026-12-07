@@ -1,0 +1,49 @@
+# The measurement `firn-build`: the seconds the compiler of each side's commit takes to build, check and rebuild a
+# Whitefoot program, and the seconds of each build's front end, split, clang compile and link
+# (research/investigations/compile-speed). The program is Firn's `firn-test` (the default), Halo's end-to-end program or the
+# candidate's `apps/firn`; the first two are fetched at the commits `.github/measure-programs.pin` names, so every side
+# builds the same source. The twin's commit is the base's, so its compiler is the base's and its ratio to the base is this
+# run's noise.
+#
+# The pieces are scenarios: `cold-build`, `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`,
+# `edit-doc-body` and `edit-function-body`; a request that names none gets all but `cold-build`, which builds the whole
+# program in each side and each round. A run is one such compiler process held to the CPU $MEASURE_CORE, or to the CPUs 0
+# to 3 where the request says `cpus=4`; its metrics are `wall`, the seconds from just before the compiler starts until its
+# wait returns, and `front_end`, `split`, `clang` and `link`, the seconds `--report` gives (0 for `cold-check`, which has
+# no parts). A rebuild starts from the cache a build from nothing left, which the machine keeps for the compiler, the
+# program and its commit, so only the first slice of a request builds it.
+#
+# What the request may say (`arguments`): `program=firn-test|halo-e2e|apps-firn`, `fragments=module|function`,
+# `scenarios=a,b,...` and `cpus=1|4`; `.github/measure-firn.py` refuses any other word, saying the ones it takes. A side
+# whose compiler does not accept the program (a change of the language the pinned source predates) fails in the prepare
+# phase and says which side.
+set -euo pipefail
+# The runner's own path holds no cargo; the machine keeps it with rustup, as the project's workflows put it on the path.
+export PATH="$HOME/.cargo/bin:$PATH"
+tool=$MEASURE_CANDIDATE/.github/measure-firn.py
+
+case "$MEASURE_PHASE" in
+  pieces)
+    python3 -B -I "$tool" pieces firn-build > "$MEASURE_ROWS"
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    # The time phase takes the compiler from here and builds nothing.
+    echo "$tree" > "$MEASURE_SCRATCH/compiler-tree"
+    python3 -B -I "$tool" prepare firn-build
+    ;;
+
+  time)
+    python3 -B -I "$tool" time firn-build
+    ;;
+
+  *)
+    echo "firn-build: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac
