@@ -30,7 +30,11 @@ case "$MEASURE_PHASE" in
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
     export MEASURE_REPO=$MEASURE_CANDIDATE
+    # The seconds of finding or building the compiler of this side: the script notes them among the steps of the call.
+    started=$SECONDS
     tree=$(measure_tree "$(git rev-parse HEAD)")
+    MEASURE_FIRN_COMPILER_SECONDS=$((SECONDS - started))
+    export MEASURE_FIRN_COMPILER_SECONDS
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     # The time phase takes the compiler from here and builds nothing.
     echo "$tree" > "$MEASURE_SCRATCH/compiler-tree"
