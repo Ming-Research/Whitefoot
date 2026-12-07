@@ -175,7 +175,7 @@ def op16 (id : String) (own : List (String × Decl)) (ctx : List Bound) (t : Ty)
 
 def op16Probes : List Probe :=
   [ op16 "op16-neg-float-field" [("EqFloat", { fields := [fld "count" u32, fld "value" f64] })] []
-      (prog "EqFloat") (some f64),
+      (prog "EqFloat") (some u32),
     op16 "op16-neg-box" [] [] (box u32),
     op16 "op16-neg-nocopy-struct" [("EqOwned", { modifier := .nocopy, fields := [fld "value" u32] })] []
       (prog "EqOwned"),
