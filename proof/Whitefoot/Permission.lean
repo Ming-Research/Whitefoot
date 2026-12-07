@@ -375,7 +375,7 @@ def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :
            payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
   | none =>
     let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
-    if !l.steps.isEmpty && (firstOverlapping byBasis acc l.iteration).isNone then
+    if !l.steps.isEmpty && (firstOverlapping J.separate acc l.iteration).isNone then
       some { rule := "PRF-1", location := l.location,
              payload := "the certificate's basis decides its obligation; delete its steps" }
     else none
