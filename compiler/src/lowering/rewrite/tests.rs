@@ -697,9 +697,21 @@ fn dump_values() {
         OverlapLowering::Off,
     );
     dump(
-        "reserve",
-        include_bytes!("../../../../tests/programs/map_release_reserve.wf"),
+        "continue",
+        include_bytes!("../../../../tests/conformance/cases/continue-pos-atomic-exit.wf"),
         &["main"],
+        OverlapLowering::Off,
+    );
+    dump(
+        "over",
+        include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf"),
+        &["main"],
+        OverlapLowering::Off,
+    );
+    dump(
+        "resets",
+        include_bytes!("../../../../tests/programs/map_resets.wf"),
+        &["trade"],
         OverlapLowering::Off,
     );
     dump(
