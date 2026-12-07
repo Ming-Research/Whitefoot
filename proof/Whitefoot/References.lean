@@ -434,7 +434,7 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
   let st := (windowChanges c writes).foldl (fun s (x, w, k) =>
     endWindowRefs c s x w fun xl t =>
       match k with
-      | .removes => ((windowBound xl t).map c.after).getD false
+      | .removes => false
       | .inserts => ((windowBound xl t).map c.after).getD false) st
   match dest with
   | some x => (st.bind x, rs)
