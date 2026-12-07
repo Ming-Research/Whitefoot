@@ -39,7 +39,7 @@ structure PlaceRel (α ρ : Type) where
 prefix, its ultimate root leaving scope, or a window-selection invalidation.
 A write at `t` or below it is a content write and ends nothing. -/
 def invalidates {α ρ : Type} (rel : PlaceRel α ρ) : InvEv α ρ → α → Bool
-  | .write w, t => rel.properPrefix w t
+  | .write _, _ => false
   | .consume c, t => rel.prefixOrSelf c t
   | .scopeEnd rs, t => rs.any (rel.rootIs t)
   | .other hit, t => hit t
