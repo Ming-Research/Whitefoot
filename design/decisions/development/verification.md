@@ -140,8 +140,9 @@ Every side builds its runtime, runner and oracle with one source-path prefix map
 - replaced: Timing all five programs behind one host control was on main; the owner changed it, because the arms' images differed in every retained run through the embedded checkout path, so unchanged programs were timed and failed (data: `research/investigations/identical-code-noise/README.md`).
 
 ### decision conformance-cases-are-only-runnable
-Conformance has only the `runnable` manifest status and pass or fail outcomes; an unexpected unsupported stop fails the case.
+Conformance has only the `runnable` manifest status and pass or fail outcomes; an unexpected unsupported stop fails the case, and the ledger's check under the draft's rules counts them apart.
 - rejected: an agent proposed pending or xfail statuses, or a third outcome for a gap that does not fail; the owner rejected it, because a capability gap is a compiler defect, not grounds to suspend a normative case.
+- rejected: an agent proposed failing the verdict ledger's check on each unsupported stop under the draft's rules; the owner rejected it, because the walk still fails every manifest case on one, and a check red on each case the draft's rules cannot yet judge could not be in the gate.
 
 ### decision conformance-verdicts-come-from-the-front-end
 Accept and reject conformance cases take their verdict from the same front-end continuation that full compilation uses; run cases go on through lowering and target compilation.
