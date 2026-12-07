@@ -303,14 +303,15 @@ def formRange (c : Ctx Ty) (st : AState Ty) (r : String) (b : RPlace Ty) (lo hi 
   | some t => formRef c st r (b.extend [.range t lo hi])
 
 -- spec REF-3 45227286d0030ef0
--- spec REF-3 ce51afeccaa2e3b5
+-- spec REF-3 fabaf8bf6eb4638b
 -- spec REF-3 10782ef7ee5a5009
 -- spec REF-3 63794645548ae135
 -- spec REF-3 087836e4a446122b
-/-- A reference stored into an aggregate, returned, or captured by a function
-value that is stored or returned is the rejection: a reference never escapes
-the function that formed or received it. A function that finds something
-returns owned data, such as an index, and its caller forms the reference. -/
+/-- A reference stored into an aggregate or returned is the rejection: a
+reference never escapes the function that formed or received it. No function
+value exists that could capture a reference [FN-5], so a body has no capture
+event to judge. A function that finds something returns owned data, such as
+an index, and its caller forms the reference. -/
 def escapeRejection (c : Ctx Ty) (r : String) (whereTo : String) : Rejection :=
   c.reject "REF-3" s!"the reference {r} escapes: {whereTo}"
 
