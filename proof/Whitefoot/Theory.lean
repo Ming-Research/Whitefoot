@@ -50,6 +50,11 @@ def distinctSorted (l : List Nat) : List Nat :=
     | y :: _ => if x == y then acc else x :: acc
     | [] => [x]) [] |>.reverse
 
+/-- `a`, with the proof that `f` puts it below `b`, or none. A recursion
+that goes on only with such an `a` decreases `f`. -/
+def below {α : Type} (f : α → Nat) (a b : α) : Option {x : α // f x < f b} :=
+  if h : f a < f b then some ⟨a, h⟩ else none
+
 /-! ## The choices of the theory step -/
 
 /-- The orders the theory step may take: which of the equalities left is
@@ -127,8 +132,9 @@ def reduceEq (ch : TheoryChoice) (sol : Sol) (e : Affine) : Option Sol :=
         let rhs : Affine := (e1.coeffs.filter (fun u => u.1 != x)).foldl
           (fun acc u => acc - Affine.term u.1 (Int.ediv u.2 c)) (Affine.var t)
         let sol' : Sol := { sol.assign x rhs with next := t + 1 }
-        let e' := e1.substAtom x rhs
-        if h : e'.sumAbs < e.sumAbs then reduceEq ch sol' e' else none
+        match below Affine.sumAbs (e1.substAtom x rhs) e with
+        | some ⟨e', _⟩ => reduceEq ch sol' e'
+        | none => none
 termination_by e.sumAbs
 
 /-- Solves equalities one at a time, in the order `ch` picks. -/

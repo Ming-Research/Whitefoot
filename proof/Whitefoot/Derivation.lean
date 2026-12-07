@@ -203,6 +203,11 @@ def openPass (p : Problem) (st : St) : St :=
 /-- How far step 2 has got: the problem's atoms and the atoms opened. -/
 def St.progress (st : St) : Nat := st.atomCount + st.seen.length
 
+/-- What is left of the most step 2 can get to: the opened are among the
+atoms, so while the problem holds at most 4096 atoms its progress is at most
+8192. -/
+def St.room (st : St) : Nat := 8193 - st.progress
+
 -- spec DER-1 401e6c7cc1a4be07
 -- spec DER-2 1764f4b4b716f848
 /-- Step 2: passes until one opens nothing, or until the problem holds more
@@ -211,12 +216,12 @@ opens something adds an atom or an opened one, and the opened are among the
 atoms, so this ends. -/
 def openAll (p : Problem) (st : St) : St :=
   let st' := openPass p st
-  if h1 : st.progress < st'.progress then
-    if h2 : st'.progress ≤ 8192 then
-      if st'.atomCount ≤ 4096 then openAll p st' else st'
-    else st'
+  if st'.atomCount ≤ 4096 then
+    match below St.room st' st with
+    | some ⟨st'', _⟩ => openAll p st''
+    | none => st'
   else st'
-termination_by 8193 - st.progress
+termination_by st.room
 
 /-- A substitution of atoms by expressions. -/
 def substGet (σ : List (Atom × Affine)) (a : Atom) : Affine :=
@@ -500,7 +505,9 @@ def Branch.measure (b : Branch) : Nat :=
 and each change takes from it. -/
 def Ctx.settle (c : Ctx) (b : Branch) : Branch :=
   let b' := c.assertPass (c.probePass b)
-  if h : b'.measure < b.measure then c.settle b' else b'
+  match below Branch.measure b' b with
+  | some ⟨b'', _⟩ => c.settle b''
+  | none => b'
 termination_by b.measure
 
 /-- Whether two expressions agree at every solution up to sign. -/

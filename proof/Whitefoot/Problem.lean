@@ -77,7 +77,7 @@ def bind (f : Atom → Affine) (p : Affine) : Affine :=
   p.coeffs.foldl (fun acc t => add acc (scale t.2 (f t.1))) (ofConst p.const)
 
 /-- The expression with the atom `x` replaced by `r`. -/
-def substAtom (x : Atom) (r : Affine) (p : Affine) : Affine :=
+def substAtom (p : Affine) (x : Atom) (r : Affine) : Affine :=
   p.bind (fun a => if a == x then r else var a)
 
 /-- The sum of the absolute values of the coefficients. -/
