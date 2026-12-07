@@ -21,8 +21,8 @@ def StrandStep.Open : StrandStep P → Prop
   | _ => False
 
 theorem applyControl_open (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
-    (callers : List (Frame P)) (ctl : Control P) (eff : List Effect) :
-    (applyControl env m st f callers ctl eff).Open := by
+    (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
+    (applyControl env m st f callers ctl accs eff).Open := by
   cases ctl <;> simp only [applyControl] <;> (repeat' split) <;> exact True.intro
 
 theorem pendingStep_open (env : Env) (m : Machine P) (st : Strand P) (p : Pending) :
@@ -33,6 +33,7 @@ theorem atomicStep_open (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
     (seen : List (Held × Nat)) (next : P) :
     (atomicStep m st o h seen next).Open := by
   unfold atomicStep
+  dsimp only
   (repeat' split) <;> exact True.intro
 
 theorem rowStep_open [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) :
