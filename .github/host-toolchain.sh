@@ -68,8 +68,9 @@ SANITIZERS
     esac
 }
 
-# What a job needs of the host: clang, and LLD on Linux; the sanitizer job also
-# needs llvm-symbolizer and the runtimes of the three sanitizers it runs.
+# What a job needs of the host: clang, and LLD on Linux. The sanitizer check
+# also tests the llvm-symbolizer link this mode makes and the runtimes of the
+# three sanitizers it runs; it does not assert that the job needs the symbolizer.
 check_command() {
     case "$1" in
     '')
@@ -224,7 +225,7 @@ self_test() {
     *'--no-install-recommends clang-'*' lld-'*' llvm-'*' libclang-rt-'*'-dev'*) ;;
     *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; return 1 ;;
     esac
-    # Each link the sanitizer job uses is made: clang, ld.lld and llvm-symbolizer.
+    # Each link the sanitizer mode makes is present: clang, ld.lld and llvm-symbolizer.
     for part in "' /usr/bin/clang" "' /usr/bin/ld.lld" "' /usr/bin/llvm-symbolizer"; do
         case "$sanitizer_install" in
         *"$part"*) ;;
