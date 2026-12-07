@@ -31,9 +31,8 @@ use super::state::facts::Fact;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::NodePath;
-use crate::ir::{IrBlockId, IrInstruction, IrIntegerOperation, IrOperation, IrRootId, IrRootKey};
-use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedConstantId, CheckedMeasure, CheckedType};
+use crate::ir::{IrBlockId, IrInstruction, IrIntegerOperation, IrOperation};
+use crate::semantic::model::{CheckedMeasure, CheckedType};
 use rejection::{Alternative, Condition, Derivation, Disposition, Lookup, Prf1, Prf2, Rejection};
 
 /// The most steps one certificate holds [PRF-1].
@@ -93,14 +92,8 @@ pub(crate) enum Multiplicity {
         ty: CheckedType,
         live: bool,
     },
-    /// A named const [CONST-2], and the const a read of it reads, where the
-    /// active checker names one.
-    Const {
-        spelling: String,
-        value: i128,
-        ty: CheckedType,
-        constant: Option<CheckedConstantId>,
-    },
+    /// A named const [CONST-2].
+    Const { spelling: String, value: i128, ty: CheckedType },
     /// A named const whose value is no integer.
     NotInteger { spelling: String },
 }
@@ -140,8 +133,7 @@ struct FormedStep {
 #[derive(Clone, Debug)]
 enum Factor {
     Value(ValueId),
-    /// A named const's integer, and the storage root a read of it reads.
-    Const(Num, Option<IrRootId>),
+    Const(Num),
 }
 
 /// Why a step did not form.
@@ -387,12 +379,11 @@ fn factor(
                 None => Err(Fault::Unsupported("the state names no value for a multiplicity".to_owned())),
             }
         }
-        Multiplicity::Const { value, ty, constant, .. } => {
+        Multiplicity::Const { value, ty, .. } => {
             if !unsigned(*ty) {
                 return Err(refuse("the multiplicity's type is not an unsigned integer type"));
             }
-            let root = (*constant).and_then(|constant| state.root_of(IrRootKey::Storage(CheckedPlaceRoot::Constant(constant))));
-            Ok(Factor::Const(Num::from(*value), root))
+            Ok(Factor::Const(Num::from(*value)))
         }
         Multiplicity::NotInteger { .. } => Err(refuse("the multiplicity names a const of no integer type")),
     }
@@ -427,7 +418,7 @@ fn fold(state: &mut State<'_>, point: Point, derived: &Relation<ValueId>, factor
     let mut sum = Sum::<ValueId>::constant(Exact::default());
     match factor {
         Factor::Value(value) => sum.add_term(*value, &Exact::from(atom.constant())),
-        Factor::Const(value, _) => sum.add_scaled(&Sum::constant(Exact::from(atom.constant())), &value.exact()),
+        Factor::Const(value) => sum.add_scaled(&Sum::constant(Exact::from(atom.constant())), &value.exact()),
     }
     for (term, (value, coefficient)) in atom.terms().iter().enumerate() {
         match product(state, point, factor, *value)? {
@@ -475,24 +466,16 @@ fn product(state: &mut State<'_>, point: Point, factor: &Factor, value: ValueId)
                 continue;
             };
             let operands = [state.class(*left)?, state.class(*right)?];
-            let at = Point { block, index };
-            // A named const is one with its integer, and with a read of its
-            // own storage, which holds that integer at every point [CONST-2].
-            let read = match factor {
-                Factor::Const(_, Some(root)) => state.value_at(at, *root, &[])?,
-                _ => None,
-            };
             let matches = |state: &State<'_>, operand: ValueId| match factor {
                 Factor::Value(factor) => operand == *factor,
-                Factor::Const(factor, _) => {
-                    read == Some(operand) || integer_constant(state, operand).as_ref() == Some(factor)
-                }
+                Factor::Const(factor) => integer_constant(state, operand).as_ref() == Some(factor),
             };
             let one_with = (operands[1] == value && matches(&*state, operands[0]))
                 || (operands[0] == value && matches(&*state, operands[1]));
             if !one_with {
                 continue;
             }
+            let at = Point { block, index };
             if row_domain(state, at, operation, &operands)? == Domain::Derived {
                 applied.push((at, state.class(*result)?));
             }

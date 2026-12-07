@@ -348,7 +348,6 @@ impl<'unit> Checker<'_, 'unit> {
                         spelling,
                         value,
                         ty: CheckedType::Integer(ty),
-                        constant: self.types.constants.get(&declaration).copied(),
                     },
                     Err(_) => Multiplicity::NotInteger { spelling },
                 },
