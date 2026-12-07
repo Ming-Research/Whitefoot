@@ -1244,14 +1244,14 @@ fn call_point(form: &IrFunction) -> Point {
         .expect("a call")
 }
 
-/// [OP-11] `swap` of two slots of one window, which [OP-11] admits whether
-/// or not they are one slot: afterwards slot `i` holds what slot `j` held,
+/// [OP-11] `swap` of two slots of one window of a non-copy element type,
+/// which [OP-11] admits whether or not they are one slot: afterwards slot `i` holds what slot `j` held,
 /// slot `j` what slot `i` held, and every other slot its own; where `i == j`
 /// nothing changes. Each slot read after the swap is decided for every
 /// assignment of `i`, `j` and `k` over three slots.
 #[test]
 fn a_swap_of_two_slots_of_one_window_exchanges_them_wherever_they_meet() {
-    let items = "fn exchange(row: &Slots<u64, 4>, i: u64, j: u64, k: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n  requires j < row^.len;\n} {\n  swap(first: &row^[i], second: &row^[j]);\n  return k;\n}\n";
+    let items = "fn exchange(row: &Slots<Box<u64>, 4>, i: u64, j: u64, k: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n  requires j < row^.len;\n} {\n  swap(first: &row^[i], second: &row^[j]);\n  return k;\n}\n";
     with_state_of(items, "exchange", |kept, state| {
         let form = &kept.form;
         let row = root(form, storage(parameter(&kept.function, "row")));
