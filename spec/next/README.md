@@ -112,7 +112,7 @@ span of its first cell. The forms are read from the `wf-ebnf` fences of
   nonterminals; else the key `production: <the alternative's text>`, its
   whitespace collapsed to single spaces. When that first group is optional,
   the production itself is a form too.
-- `infix_tail` and `proof_use` are forms whole.
+- `infix_tail`, `truth_apply` and `proof_use` are forms whole.
 
 Each form has a row whose key is that form, and each row's key is a form. A
 form with several rows, which a condition such as the callee's resolution

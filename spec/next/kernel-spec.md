@@ -202,6 +202,7 @@ An integer is `-?[0-9]+_TYPE`, decimal only, with a mandatory suffix; a leading 
 A finite float is `-?(0|[1-9][0-9]*)\.[0-9]+(e-?(0|[1-9][0-9]*))?_TYPE`: positive exponents carry no sign, negative exponents carry one `-`, and only the integer and exponent components have the stated no-leading-zero form. Let C be the nonnegative integer formed by concatenating the integer and fraction digits, F the number of fraction digits, and E the signed integer formed by the exponent digits and their optional `-`, zero when the exponent is absent; `e-0` also gives E zero. A matching decimal whose C is zero denotes signed zero: a leading `-` selects negative zero and its absence positive zero, independently of E. Every other matching decimal denotes the exact nonzero rational whose magnitude is C × 10^(E − F), with the leading sign applied. The candidates for one finite bit pattern of TYPE are every matching decimal that rounds from its signed zero or exact rational to that bit pattern under IEEE 754 round-to-nearest, ties-to-even, and whose integer component is one nonzero digit when it has an exponent; its canonical spelling is the candidate with the fewest ASCII bytes before `_TYPE`, a tie resolved by the lexicographically least unsigned ASCII bytes. This selection is total, host-independent and unique; in particular `0.0` and `-0.0` stay distinct.
 A text item is one raw ASCII-printable byte in U+0020..U+007E other than `\` and the quote that delimits its literal, or one escape: `\\`, that quote preceded by `\`, `\n`, `\t`, `\r`, or `\u{H}` with H one or more lowercase hexadecimal digits `[0-9a-f]`; no other byte is admitted. A raw byte denotes its own scalar value, `\\` U+005C, the quote escape its quote, `\n` U+000A, `\t` U+0009, `\r` U+000D, and `\u{H}` the value of H read in base 16; [FORM-7] gives each value its one spelling.
 A character literal `'C'_TYPE` is exactly one text item C delimited by `'` with a mandatory suffix; it is an integer literal of TYPE spelled as a character, whose value is C's scalar value.
+The unit literal is the fixed atom of its row of the literal table, with no suffix; it is a member of `literal` and denotes the unit type's sole value [FORM-6].
 STRING `"..."` is a sequence of zero or more text items delimited by `"`, denoting the sequence of their scalar values; it is written in a `doc` entry [GRAM-2], as a `cvalue` [CONST-2] and as a package location [MOD-11], and is not a member of `literal`, so no expression contains one.
 The generic numeric literals `0_T` and `1_T` are admitted where T is a generic parameter bounded by a numeric bound [FN-2], and denote T's additive and multiplicative identity; a concrete type writes its own suffix, so there is no second spelling.
 NaN and the infinities are not literals; they are nullary operations of the operation table [OP-17].
@@ -212,6 +213,7 @@ NaN and the infinities are not literals; they are nullary operations of the oper
 | float literal | `f32`, IEEE 754 binary32; `f64`, IEEE 754 binary64 | as `1.5_f64` and `6.022e23_f64` |
 | character literal | `u8`, whose value is at most 0x7F, so a `u8` character is always ASCII; `u32`, whose value is any Unicode scalar value | as `'a'_u8`, `'\n'_u8`, `'\''_u8` and `'\u{e9}'_u32` |
 | `0_T`, `1_T` | a parameter T bounded by a numeric bound | the identities of T |
+| `unit` | none: the fixed atom alone | the sole value of the unit type |
 
 Inside a quoted candidate, raw lexical scanning [FORM-3] finds these defects: a final backslash, spanning it; a backslash followed by an ASCII byte other than `\`, `n`, `t`, `r`, `u` or the candidate's own quote, spanning both bytes; a backslash followed by a valid non-ASCII scalar, spanning the backslash and that scalar's encoding; a raw ASCII byte outside the admitted interior set, spanning that byte; a valid non-ASCII scalar at any other cursor, spanning its complete encoding; and, when no earlier defect applies and no unescaped closing quote occurs, the unterminated candidate, spanning its opening quote through the end of its segment. A numeric or character token whose bytes match no literal shape is rejected by terminal membership [FORM-3], spanning the token.
 Its defects inside a quoted candidate are judged in segment judgment's lexical formation step, its literal shapes in the terminal membership step, and its literal predicate at a no-row frontier in the segment derivation step and in the complete derivation stage [DIAG-4].
@@ -369,8 +371,9 @@ Rejection: [GRAM-4] at the bytes, the failure boundary [GRAM-1], payload the exp
 [GRAM-5] Every expression and place derives by the productions below.
 
 ```wf-ebnf GRAM-5
-expr           := atom infix_tail? | call
+expr           := atom infix_tail? | call | truth_apply
 infix_tail     := (infix_op | compare_op) atom
+truth_apply    := truth_row "(" atom ("," atom)? ")"
 infix_op       := "+" | "+wrap" | "+defined" | "+checked" | "+sat"
                 | "-" | "-wrap" | "-defined" | "-checked" | "-sat"
                 | "*" | "*wrap" | "*defined" | "*checked" | "*sat"
@@ -394,6 +397,7 @@ range_tail     := ".." atom
 
 The enum payload step is `"." TYPEID "." IDENT`, the variant name and then that variant's declared field name, as `n.left.Some.value`; it is the one spelling for reaching a payload, the kernel having no positional fields [GRAM-8].
 A field step and a payload step are told apart by the shape kind of the token after the `.`, never by grammar position or context [GRAM-1].
+A truth application applies one truth row of the operation table [OP-17] to its atom operands, positionally and as many as the row takes [GRAM-8]; `callee` admits no truth row, so the four truth row spellings begin only a truth application in an expression and only a `truth_call` in a relation [REL-1].
 The range step is factored into `"[" atom range_tail? "]"` with `range_tail` a production of its own, because `"[" atom "]"` and `"[" atom ".." atom "]"` as two alternatives would share a `SELECT_2` language; `range_tail` maps 1:1 to its own node kind, so [GRAM-1]'s mapping holds for the factored form.
 The relation and range clause productions are chapter 10's.
 This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
@@ -444,13 +448,13 @@ The atom-only positions are the following production occurrences.
 | `atom_list` | Every list element |
 | `fieldinit` | The value after `":"` |
 | `infix_tail` | The right operand |
+| `truth_apply` | Every operand |
 | `psuffix` | The subscript offset or slice lower endpoint |
 | `range_tail` | The slice upper endpoint |
 | `for_binding` | Both endpoints |
-| `range_binder` | Both endpoints |
 
 A call or constructor call in an atom-only position does not derive. A computed value is forwarded to another operation only by binding it, with derived mode and type [TYPE-5], and naming the binding; nesting and binding are not two spellings of one computation, and there is no nesting alternative [FORM-1]. A `borrow_expr` is an atom, so a reference passed as an argument needs no binding [REF-1].
-At a no-row frontier [GRAM-1] whose source-EBNF provenance reaches or would next enter an atom-only position, the two actual tokens at the start of that occurrence form a forbidden start when they match a row of the following table; these are exactly the call and constructor call starts, and the second-token predicates after a call marker are the FIRST set of `callee` [GRAM-5]. In an infix-operand occurrence, a two-token start whose second token is an `infix_op` or `compare_op` token, the nested infix, is a forbidden start too. No name lookup takes part.
+At a no-row frontier [GRAM-1] whose source-EBNF provenance reaches or would next enter an atom-only position, the two actual tokens at the start of that occurrence form a forbidden start when they match a row of the following table; these are exactly the call, constructor call and truth application starts, and the second-token predicates after a call marker are the FIRST set of `callee` [GRAM-5]. In an infix-operand occurrence, a two-token start whose second token is an `infix_op` or `compare_op` token, the nested infix, is a forbidden start too. No name lookup takes part.
 
 | Production or token | Second token |
 | --- | --- |
@@ -458,6 +462,7 @@ At a no-row frontier [GRAM-1] whose source-EBNF provenance reaches or would next
 | `"pkg"` or `"std"` | `"::"` |
 | `TYPEID` | `"("`, `"<"` or `"::"` |
 | `"musttail"` or `"spawn"` | `IDENT`, `OPNAME`, `TYPEID`, `"pkg"` or `"std"` |
+| `truth_row` | `"("` |
 
 This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].
 Rejection: [GRAM-9] at the bytes, the first through the second token of the forbidden start, payload the expected terminals.
@@ -512,6 +517,7 @@ A row's first column names its form: a production that the form is, or a product
 | `infix_tail` | its two atoms | the operation's result [OP-17], a comparison's by [OP-16, OP-17] | the atoms' | from its accesses | from its accesses | from its accesses | the enclosing evaluation | one operation over two atoms [GRAM-6]; the row's domain holds [OP-17] | GRAM-6 |
 | `call` where the callee resolves to a function other than the exchange [OP-11] | its arguments, in declared order [GRAM-8] | the callee's results [FN-1] | the arguments'; each entry of the callee's row with the actual paths substituted [EFF-5]; a contract read of each place the callee's contract reads through a reference parameter [EFF-5] | from its accesses | from its accesses, compared pairwise [EFF-5] | from its accesses | the callee's entry, then the enclosing evaluation; a waiting callee waits [WAIT-1] | the callee's requirements hold [REL-6]; named arguments [GRAM-8]; compared pairs [EFF-5] | EFF-5 |
 | `call` where the callee resolves to a row of the operation table | its operands, in order [GRAM-8] | the row's result [OP-17] | the operands' | from its accesses | from its accesses | from its accesses | the enclosing evaluation | the row's domain holds before the step [OP-17] | OP-17 |
+| `truth_apply` | its operands, in order [GRAM-8] | the truth row's result [OP-17] | the operands' | from its accesses | from its accesses | from its accesses | the enclosing evaluation | the row takes as many operands as are written [OP-17] | OP-17 |
 | `call` where the callee resolves to a struct or variant, a construction | its field values | a new value of that struct or variant [TYPE-5] | the field values' | from its accesses | from its accesses | from its accesses | the enclosing evaluation | named fields [GRAM-8]; accessible fields and no readonly field outside its module [MOD-5]; no opaque struct [TYPE-2]; the type's invariants hold [REL-6] | TYPE-5 |
 | `call` where the callee resolves to the exchange, the prelude's `swap` [OP-11] | its two reference arguments | none; the values the two places hold are exchanged [OP-11] | a write of each of the two places [OP-11] | from its accesses | its own two arguments may name one place, and against every other argument from its accesses [OP-11, EFF-5] | from its accesses | the enclosing evaluation | the two targets are equal or disjoint and neither is a proper ancestor of the other; no copy place [OP-11] | OP-11 |
 | `call: "musttail"`, written `musttail` | as `call` | as `call` | as `call` | from its accesses | from its accesses | from its accesses | a transfer to the enclosing function's entry, after its releases, without growing the stack [FN-10] | the sole expression of a return, a direct self call, reference arguments rooted at incoming reference parameters [FN-10] | FN-10 |
@@ -846,6 +852,21 @@ The ordering operations compare integers only [OP-17].
 Rejection: none.
 
 ### Constants
+
+[CONST-1] Every const argument derives by the production of the fence below and denotes one value in the closed range of its parameter's integer type, computed exactly.
+
+```wf-ebnf CONST-1
+const := ("[0-9]+" | IDENT) (infix_op ("[0-9]+" | IDENT))?
+```
+
+A const argument is written for a const generic parameter [GRAM-2], the size of a constant-capacity storage shape and every const argument of a storage nominal [TYPE-9] among them; P names that parameter's integer type.
+A bare decimal term is read in the unsigned 64-bit domain, and an IDENT term names an in-scope const generic parameter, an interface's const binder [FN-3] or a named-const item [CONST-2], each declared with integer type P.
+A const argument is at most one operation over two terms, the shape [GRAM-6] fixes for expressions, and its operation is one of the five bare spellings `+`, `-`, `*`, `/` and `%`: the grammar admits a mode-suffixed spelling and this rule refuses it, since evaluation here has no runtime mode.
+Evaluation is exact in the unsigned 64-bit domain: an operation whose mathematical result lies outside that domain, or whose divisor is zero, has no value; evaluation creates no runtime obligation, executes no runtime check and contributes no runtime effect.
+A const argument with no const generic parameter or interface const binder among its terms is closed and is evaluated where it is written; any other is symbolic in its generic template, identical to another exactly when their operations and ordered terms are, and is evaluated at each concrete instance [FN-2], so a derived `N * 2` is usable and forwardable at every const argument.
+Its value lies in the closed range of P [FORM-7] at every instance, so no instance wraps or truncates it.
+The lookup of an IDENT term is judged in the resolution stage, and every other condition of this rule in the semantic stage [DIAG-4].
+Rejection: [CONST-1] at the construct, the complete const argument whose term has another type, whose value lies outside the range of P or of the 64-bit domain, whose divisor is zero or whose operation carries a mode, payload the condition that fails.
 
 [CONST-2] A `const IDENT: type = cvalue;` item declares an immutable, program-lifetime, read-only static value, with the `cvalue` production of the fence below.
 

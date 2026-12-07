@@ -103,7 +103,7 @@ GRAMMAR_FENCE = "```wf-ebnf"
 # first choice group of each production of FORM_PRODUCTIONS, and the
 # productions of FORM_SINGLETONS.
 FORM_PRODUCTIONS = ("stmt", "let_stmt", "atom", "psuffix", "call")
-FORM_SINGLETONS = ("infix_tail", "proof_use")
+FORM_SINGLETONS = ("infix_tail", "truth_apply", "proof_use")
 # Tables whose rows may name constructs and types: the construct table, the
 # access table, the type property table, the operation table, and every table
 # keyed by production or token; and, by its whole header, the type property
@@ -912,6 +912,75 @@ def ledger_errors(root, known, routes):
     return len(entries), owed, ambiguous_owed, errors
 
 
+def overlay(root):
+    """The overlaid verdict table (README, "The overlay"), one row per case.
+
+    Each row gives the case's id, its source relative to the repository (a
+    `.wf` file or a module-form directory), its EXPECT, its rules and whether
+    it is owed. A removed case has no row; a `new-case` entry's case has one,
+    its source under `NEXT_CASES`. The Lean model's comparison reads this table
+    (`proof/Syntax.lean`), so the overlay is defined only here.
+    """
+    active = {rule: len(lines) for rule, _, _, lines in blocks_of(runner.active_spec_text(root))}
+    rows, _ = read_map(root)
+    reserved, _ = map_errors(rows, active)
+    core, appendix = ((root / path).read_text() for path in (CORE, APPENDIX))
+    try:
+        defined = runner.specification_rules(core + ("" if core.endswith("\n") else "\n") + appendix,
+                                             frozenset(reserved))
+    except ValueError:
+        defined = set()
+    known = defined | set(reserved)
+    routes = destinations(rows)
+    entries, _ = read_ledger(root)
+    cases, _ = load_manifest(root / MANIFEST)
+    sources = runner.case_source_names(root / CASES)
+    table = []
+    for case in cases:
+        case_id = case.get("id")
+        entry = entries.get(case_id, (None, {}))[1]
+        if "removed" in entry:
+            continue
+        rules, ambiguous = mapped_rules(case.get("rules") or [], routes)
+        owed = bool(ambiguous) and "rules" not in entry
+        rules = entry.get("rules", rules)
+        expect = entry.get("target", case.get("expect"))
+        owed = owed or bool(runner.expectation_errors(case_id, expect, rules, known, sources, root / CASES))
+        source = CASES / case_id if f"{case_id}/" in sources else CASES / f"{case_id}.wf"
+        table.append({"id": case_id, "source": str(source), "expect": expect, "rules": rules, "owed": owed,
+                      "rejections": rejections(expect, routes if "target" not in entry else {})})
+    next_cases = root / NEXT_CASES
+    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
+    for case_id, (_, entry) in entries.items():
+        if entry["class"] != "new-case" or "target" not in entry:
+            continue
+        rules = entry.get("rules", [])
+        owed = bool(runner.expectation_errors(case_id, entry["target"], rules, known, next_sources, next_cases))
+        source = NEXT_CASES / case_id if f"{case_id}/" in next_sources else NEXT_CASES / f"{case_id}.wf"
+        table.append({"id": case_id, "source": str(source), "expect": entry["target"], "rules": rules,
+                      "owed": owed, "rejections": rejections(entry["target"], {})})
+    return table
+
+
+def rejections(expect, routes):
+    """Each rejection an EXPECT names, its rule mapped through `routes`.
+
+    A rejection gives the ids its rule maps to (several where the map splits
+    the rule), and, for an entry of the `diagnostics` form or a pinned span,
+    the source ordinal and the first byte it names; an accept or run EXPECT
+    names none. An EXPECT a ledger entry gives is in new ids already, so it is
+    read with no routes.
+    """
+    if not isinstance(expect, dict) or expect.get("kind") != "reject":
+        return []
+    named = expect.get("diagnostics") or [
+        {"rule": expect.get("rule"), "source_ordinal": 0 if "span" in expect else None,
+         "byte_start": expect["span"]["start"] if "span" in expect else None}]
+    return [{"rules": routes.get(item.get("rule"), [item.get("rule")]),
+             "source_ordinal": item.get("source_ordinal"), "byte_start": item.get("byte_start")}
+            for item in named if isinstance(item, dict)]
+
+
 def fences_of(lines):
     """Each code fence among `lines`: the index of its opening line and its text."""
     result, opening = [], None
@@ -1202,6 +1271,7 @@ atom      := literal | "move" place | place
 psuffix   := "." IDENT | "^"
 call      := ("musttail" | "spawn")? callee "(" ( atom_list | fieldinit_list )? ")"
 infix_tail := "+" atom
+truth_apply := "band" "(" atom ")"
 proof_use := "use" IDENT ";"
 ```
 
@@ -1226,6 +1296,7 @@ an example naming `swap`
 | `call: "musttail"`, written `musttail` | NEW-1 |
 | `call: "spawn"`, written `spawn` | NEW-1 |
 | `infix_tail` | NEW-1 |
+| `truth_apply` | NEW-1 |
 | `proof_use`, written `use` | NEW-1 |
 
 | Production or token | Spacing |
@@ -1629,6 +1700,39 @@ def self_test():
         errors, summary = check(root)
         if errors or "3 manifest cases still owe a ledger entry, 1 of them" not in (summary or ""):
             failures.append(f"the owed count is wrong: {errors} {summary}")
+        # The overlay of the good fixture: the ledger's targets, rules and
+        # removals laid over the manifest, and the new cases added.
+        root = Path(scratch) / "overlay"
+        write_fixture(root)
+        rows = {row["id"]: row for row in overlay(root)}
+        cases, fresh = str(CASES), str(NEXT_CASES)
+        accept, owes = {"kind": "accept"}, False
+        none = []
+        expected = {
+            "kept": {"id": "kept", "source": f"{cases}/kept.wf", "expect": accept, "rules": ["OLD-1"],
+                     "owed": owes, "rejections": none},
+            "merged": {"id": "merged", "source": f"{cases}/merged.wf",
+                       "expect": {"kind": "reject", "rule": "NEW-1"}, "rules": ["NEW-1", "OLD-1"], "owed": owes,
+                       "rejections": [{"rules": ["NEW-1"], "source_ordinal": None, "byte_start": None}]},
+            "retired": {"id": "retired", "source": f"{cases}/retired.wf", "expect": accept, "rules": ["NEW-2"],
+                        "owed": owes, "rejections": none},
+            "split": {"id": "split", "source": f"{cases}/split.wf", "expect": accept, "rules": ["OLD-7"],
+                      "owed": owes, "rejections": none},
+            "subid": {"id": "subid", "source": f"{cases}/subid.wf", "expect": accept, "rules": ["NEW-1"],
+                      "owed": owes, "rejections": none},
+            "fresh": {"id": "fresh", "source": f"{fresh}/fresh.wf", "expect": accept, "rules": ["OLD-6"],
+                      "owed": owes, "rejections": none},
+        }
+        mapped = rejections({"kind": "reject", "diagnostics": [
+            {"rule": "OLD-7", "source_ordinal": 0, "byte_start": 4}, {"rule": "OLD-2", "source_ordinal": 1,
+                                                                       "byte_start": 9}]},
+            destinations([(None, None, old, None, d, new) for rows in FIXTURE_MAPS.values()
+                          for old, _, d, new in rows]))
+        if mapped != [{"rules": ["OLD-7", "NEW-1"], "source_ordinal": 0, "byte_start": 4},
+                      {"rules": ["NEW-1"], "source_ordinal": 1, "byte_start": 9}]:
+            failures.append(f"a diagnostics expectation's rejections are wrong: {mapped}")
+        if rows != expected:
+            failures.append(f"the overlay is wrong: {rows} against {expected}")
         routes = destinations([(None, None, old, None, d, new) for rows in FIXTURE_MAPS.values()
                                for old, _, d, new in rows])
         if mapped_rules(["OLD-7", "OLD-1"], routes) != (["OLD-1"], ["OLD-7"]):
@@ -1647,8 +1751,13 @@ def main():
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return
+    if len(sys.argv) == 3 and sys.argv[1] == "--overlay":
+        with open(sys.argv[2], "w") as out:
+            for row in overlay(ROOT):
+                out.write(json.dumps(row) + "\n")
+        return
     if sys.argv[1:]:
-        raise SystemExit("usage: check-spec-next.py [--self-test]")
+        raise SystemExit("usage: check-spec-next.py [--self-test | --overlay FILE]")
     errors, summary = check(ROOT)
     for error in errors:
         print(f"spec-next: {error}", file=sys.stderr)

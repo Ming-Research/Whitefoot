@@ -123,6 +123,7 @@ pending TYPE-9 L3
 pending MSR-1 L3
 pending OP-9 L3
 pending OP-16 L3
+pending CONST-1 L3
 pending CONST-2 L3
 
 # Chapter 7, places, ownership and references: part L4.
