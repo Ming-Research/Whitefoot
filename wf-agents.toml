@@ -73,13 +73,20 @@ expected = ["tests/conformance/manifest.jsonl"]
 # name; runs the gate's groups `static` and `runtime` only when they are named
 # as checks.
 workflow = "fast.yml"
-# On the owner's own machine, the self-hosted runner `14900k`. An agent waits
-# for this workflow each time it asks for tests, so it must be quick: the
-# machine keeps each work's build of the tests and the fetched crates between
-# runs, and builds again only what changed, where a GitHub machine builds
-# everything from a fresh checkout each time. The workflow runs only by hand,
+# On the owner's own machine, the self-hosted runner `14900k`, and on GitHub's
+# machines (`github`) when it has no idle runner. An agent waits for this
+# workflow each time it asks for tests, so it must be quick: the 14900K keeps
+# each work's build of the tests and the fetched crates between runs, and
+# builds again only what changed, where a GitHub machine builds the named
+# tests from a fresh checkout each time. The engine places a request on the
+# machine of the work's build where it has an idle runner, and otherwise on the
+# first machine listed here that has one; GitHub's machines always have one.
+# With the 14900K alone, 14 or more works waited there up to 5 minutes a
+# request, while its processor was the limit (a load of 60 to 72 on its 32
+# threads), so more runners on it would not have helped; runs of the public
+# repository on GitHub's machines cost nothing. The workflow runs only by hand,
 # since the repository is public.
-runners = ["14900k"]
+runners = ["14900k", "github"]
 checks = ["static", "runtime"]
 # The tests run under libtest, as the gate runs them, which on stable Rust
 # gives no test's time and cannot stop one test; so the workflow takes no
@@ -90,11 +97,13 @@ test_stop_input = ""
 # which it did not start.
 budget_input = "budget_seconds"
 # The input that takes the number of the work the run is for, whose own build
-# the workflow keeps on the machine.
+# the workflow keeps on the 14900K; a run on GitHub's machines keeps none and
+# does not read it.
 work_input = "work"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml).
+# (`tests_job_minutes` in fast.yml), on either machine; on GitHub's machines
+# that time holds the build from a fresh checkout too.
 too_long = "25m"
 
 [ci.full]
@@ -295,6 +304,8 @@ too_long = "1h"
 sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
+# Bytes do not vary between rounds, so no metric decides and each is reported.
+resolution = {}
 inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
 open = ["arguments"]
 artifact = "measurement"

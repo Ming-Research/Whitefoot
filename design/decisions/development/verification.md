@@ -81,8 +81,12 @@ A Windows budget raise the owner approves adds 10 s to the stage over its budget
 Builds of the `gate` profile compile incrementally, except on GitHub's hosted runners, where CI turns incremental compilation off.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
+### decision fast-checks-overflow-to-hosted-machines
+The fast workflow is declared on the 14900K first and on GitHub's hosted Linux machines second, which build the named tests from a fresh checkout of the commit.
+- replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
+
 ### decision fast-builds-reuse-mains-cache
-The fast workflow builds a work's tests at one path shared with main's copy, with rustc's cache and no ThinLTO of the crate, and only the test programs that hold the named tests.
+The fast workflow builds only the test programs that hold the named tests, with no ThinLTO of the crate, and on the 14900K at one path shared with main's copy, with rustc's cache.
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-state-seeds-are-clones
@@ -143,6 +147,10 @@ Every side builds its runtime, runner and oracle with one source-path prefix map
 Conformance has only the `runnable` manifest status and pass or fail outcomes; an unexpected unsupported stop fails the case, and the ledger's check under the draft's rules counts them apart.
 - rejected: an agent proposed pending or xfail statuses, or a third outcome for a gap that does not fail; the owner rejected it, because a capability gap is a compiler defect, not grounds to suspend a normative case.
 - rejected: an agent proposed failing the verdict ledger's check on each unsupported stop under the draft's rules; the owner rejected it, because the walk still fails every manifest case on one, and a check red on each case the draft's rules cannot yet judge could not be in the gate.
+
+### decision the-ledger-holds-only-targets-the-draft-reaches
+The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a ready line in a research record.
+- rejected: an agent proposed holding every target in the ledger and listing, not failing, each entry whose draft verdict differs from its target, as unsupported stops are listed; the owner rejected it, because that adds a pending state beside decision conformance-cases-are-only-runnable.
 
 ### decision conformance-verdicts-come-from-the-front-end
 Accept and reject conformance cases take their verdict from the same front-end continuation that full compilation uses; run cases go on through lowering and target compilation.
