@@ -781,7 +781,7 @@ routed one, owed where the result holds its variant, from that variant,
 the actual's unrouted ones and the actual's routed ones of that variant. -/
 def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obligation :=
   let rename := actual.params.zip (formal.params.map Term.name)
-  let renameExit := rename
+  let renameExit := (actual.result, Term.name formal.result) :: rename
   let actualReqs := actual.requires.map (·.substMany rename)
   let actualPosts := actual.ensures.map fun e =>
     let (s, v) := e.atResult actual.result
