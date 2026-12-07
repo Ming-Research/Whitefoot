@@ -997,7 +997,7 @@ fn steps_provably_same(left: PlaceStep, right: PlaceStep) -> bool {
 /// every cell below follows from those four definitions: `filled` and `free`
 /// do not overlap, `next` is contained in `free`, `last` is contained in
 /// `filled`, and the two singletons sit one index apart.
-const fn parts_overlap(left: WindowPart, right: WindowPart) -> bool {
+pub(crate) const fn parts_overlap(left: WindowPart, right: WindowPart) -> bool {
     use WindowPart::{Filled, Free, Last, Next};
     matches!(
         (left, right),
