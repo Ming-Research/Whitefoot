@@ -99,7 +99,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 CASES = HERE / "cases"
 MANIFEST = HERE / "manifest.jsonl"
-ACTIVE_SPEC = Path("spec/kernel-spec.md")
+# The active specification is these two files in order, the core and then its
+# appendix; its bytes, and so its identity, are their concatenation.
+ACTIVE_SPEC = (Path("spec/kernel-spec.md"), Path("spec/kernel-appendix.md"))
 # The named native adapter is compiler/tests/corpus.rs, reached through
 # `make conformance-run` and therefore root `make check`; this hook stays open for a future non-native
 # toolchain. Keeping it explicit prevents a missing compiler, crash, or broad
@@ -197,15 +199,23 @@ def specification_rules(text, reserved=frozenset()):
     return {base_rule(rule) for rule in definitions}
 
 
+def active_spec_text(root=ROOT):
+    """The active specification's text: its files' bytes, concatenated in order."""
+    return b"".join((root / part).read_bytes() for part in ACTIVE_SPEC).decode("utf-8")
+
+
+def active_spec_name():
+    return " + ".join(str(part) for part in ACTIVE_SPEC)
+
+
 def spec_rule_ids(root=ROOT):
-    # The active file is the authority; its bytes need no duplicate identity.
-    spec = root / ACTIVE_SPEC
-    text = spec.read_bytes().decode("utf-8")
+    # The active files are the authority; their bytes need no duplicate identity.
+    text = active_spec_text(root)
     # Rule ids at line starts. A `[FAM-N.Sk]` sub-id line is an addressable
     # citation anchor inside its parent rule, not a rule of its own: the
     # coverage denominator stays the base rules, and a citation of a sub-id
     # counts toward its parent (see base_rule below).
-    return specification_rules(text), spec.name
+    return specification_rules(text), active_spec_name()
 
 
 def base_rule(rule_id):

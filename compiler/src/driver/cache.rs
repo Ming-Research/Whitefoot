@@ -419,7 +419,7 @@ mod tests {
                 crate::spec::sha256::digest(&bytes[..length])
             );
         }
-        let specification = include_bytes!("../../../spec/kernel-spec.md");
+        let specification = crate::spec::ACTIVE_KERNEL_SPEC_BYTES;
         assert_eq!(
             super::digest(specification),
             crate::spec::sha256::digest(specification)

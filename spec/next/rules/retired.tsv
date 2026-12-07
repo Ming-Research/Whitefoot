@@ -21,4 +21,22 @@ HOLD-1	all	retire	-	S7	held contracts leave the core (the owner's answer held-co
 SNAP-1	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
 SNAP-2	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
 SNAP-3	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
+GRAM-2	24-24	retire	-	S2	held_clause leaves with HOLD-1 (held-contracts in #352)
+GIVE-1	14-22	retire	-	S2	the carrier part retires; the move it describes is a change of the state table
+ERR-2	10-11	retire	-	S6	restates GRAM-6 and GRAM-12: a match on a Boolean is refused there, and a conditional is the one spelling of a Boolean choice
+EFF-5	13-13	retire	-	S6	restates FN-1: a caller, a recursive one included, reads only the callee's boundary
 WAIT-2	6-6	retire	-	S1	the snapshot inputs leave with snapshot export (the owner's words in #352)
+FN-8	13-18	retire	-	S8	the goal's identity, origin equivalence and the exact L0 projection give way to relations over values (STATE-1) and the one derivation; no projection remains
+FN-8	22-28	retire	-	S8	an argument's goal identity follows from values (STATE-1)
+FN-9	18-18	retire	-	S8	the L0 relation template gives way to the relation as written
+FN-9	21-21	retire	-	S8	the template's identity follows from values (STATE-1)
+FN-9	26-27	retire	-	S8	a returned value, a computed one or a call's, is a value (STATE-1)
+FN-9	30-33	retire	-	S8	entry data and entry-image stability follow from values (STATE-1)
+FN-9	51-59	retire	-	S8	destinations, receiver routes and the scratch batch follow from values: a postcondition is a fact on the call's result wherever it goes (STATE-1)
+CALL-4	11-14	retire	-	S8	destinations and placements follow from values (STATE-1)
+INV-1	19-19	retire	-	S8	support and image lifetime follow from values (STATE-1)
+INV-1	23-23	retire	-	S8	optional transport instances follow from values (STATE-1)
+MSR-3	21-72	retire	-	S8	call, entry and placement datums and the placement table follow from values (STATE-1)
+FN-1	19-19	retire	-	S7	a postcondition asks no stricter result or return shape: it reads any read rooted at a result binder (REL-3), and a returned value is a value (STATE-1)
+PRE-2	8-8	retire	-	S11	the graph row of pkg::snapshot: snapshot export leaves the core and the appendix (the owner's words in #352)
+PRE-2	543-602	retire	-	S11	the std::snapshot record: snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)

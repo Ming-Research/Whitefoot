@@ -21,6 +21,8 @@ use super::super::super::model::{
 };
 use super::super::references::RequiredReferent;
 use super::super::types::SelectedPlaceType;
+use super::super::super::kernel::relation::recording::Site;
+use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
 
@@ -77,14 +79,25 @@ impl<'unit> Checker<'_, 'unit> {
         }
 
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
-        let target = self.check_ordered_affine_relation(
+        let shadow = self.shadow_relation(
+            RelationSite {
+                site: Site::LocalInvariant,
+                check_context,
+                function: Some(context.function),
+                bindings: Some(bindings),
+                binder: None,
+            },
+            node,
+        );
+        let formed = self.check_ordered_affine_relation(
             context,
             node,
             bindings,
             &allowed_values,
             loop_depth,
             AffineProofOwner::InvariantTarget,
-        )?;
+        );
+        let target = recorded(shadow, formed)?;
         let premise_nodes = self
             .types
             .declarations
