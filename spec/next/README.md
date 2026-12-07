@@ -88,8 +88,12 @@ first cell after its form key is a construct, and each backticked span in the
 first column of the type property table is a type. A backticked span equal to
 one of them in a rule block of `kernel-spec.md` is an error, except inside a
 code fence and in the rows of a table whose first header cell is `Construct`,
-`Access`, `Type form` or `Operation` or begins with `Production`; the grammar
-counts such a production- or token-keyed table as its own data.
+`Access`, `Type form` or `Operation` or begins with `Production`, or of the type
+property table's table of values (below), whose meanings name the types a value
+selects; the grammar counts such a production- or token-keyed table as its own
+data.
+Within chapter 6, condition 5 of the type property table (below) also holds
+it for a type's name written inside a longer span or in plain prose.
 
 ## The construct table
 
@@ -112,6 +116,54 @@ Each form has a row whose key is that form, and each row's key is a form. A
 form with several rows, which a condition such as the callee's resolution
 tells apart, says in each row, after `where`, what selects it. A `|` inside a
 key is written `\|` in the table.
+
+## The type property table
+
+TYPE-12 in chapter 6 holds the type property table and its table of values.
+The property table's header is fixed:
+
+```
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+```
+
+A row's Type form cell either names type forms, each in backticks with its
+arguments, such as `` `Array<T, N>` ``, or names a class of types in words with
+nothing in backticks, such as "an enum". A named row may name several forms
+whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
+Appendix B holds, before its rule `[PRE-2]`, a second table with the same
+header, whose one row names the fieldless opaque structs of the host modules.
+A Changes by itself cell `by host table` is read from the module tables that
+the section "Appendix B" below describes, which are the one statement of each
+host opaque struct's `yes` or `no`.
+
+The table of values, with the header `Column | Value | Meaning`, is in
+TYPE-12's block: one row per value of a column, its `Column` a header cell of
+the property table, its `Value` in backticks, and its `Meaning` the one
+statement of what the value means. In a value, `N` stands for a decimal number.
+Each other cell of either property table is one value of its column, or several
+joined by `; `. The check reads the values from that table and holds none of
+its own.
+
+The check holds:
+
+1. Chapter 6 has a table whose header starts with `Type form`, and every such
+   table in chapter 6 or appendix B has the header above.
+2. TYPE-12's block holds the table of values; each of its `Column` cells is a
+   header cell of the property table, each `Value` is in backticks, and every
+   column but Type form has a value. Every row of either property table has one
+   cell per column, and each cell is made of values the table of values gives
+   its column.
+3. No type form, as written with its arguments, is in two rows of the two
+   tables.
+4. Each opaque struct declared in a code fence under appendix A, and each
+   opaque struct with no fields declared in a code fence under appendix B, is
+   named by a row: some form in a Type form cell has its name, its last path
+   segment for a form such as `std::time::Clock`. A class row names none.
+5. No rule block of chapter 6 writes, outside a table line or a code fence, a
+   name of two or more letters starting with a capital that a form in a Type
+   form cell holds, or writes in inline code the name of a form that starts
+   with a small letter, such as `u64` or `unit`; such a name outside inline
+   code, as in "a unit literal", is a word.
 
 ## Appendix B
 
@@ -173,10 +225,11 @@ specification:
 `part` is `all` for a block with one destination. A block with several
 destinations has one row for each, its `part` the range of counted lines, from
 `FIRST` to `LAST`, that goes there. `item` is the S item that writes the row's
-rule, `S1` to `S11`. `note` says what the row's text becomes. A row whose note
-names a part going elsewhere, such as a list that becomes a column of the type
-property table, is split into part rows by the S item that writes the receiving
-rule.
+rule, `S1` to `S11`. `note` says what the row's text becomes. A list that
+becomes cells of a table, such as a column of the type property table, leaves
+its row whole: the rule keeps its judgment and its rejection and reads the
+cells. A row is split into part rows only where a part's judgment moves to
+another rule, by the S item that writes the receiving rule.
 
 The check holds:
 
