@@ -4,7 +4,7 @@
 
 use super::{RewriteFailure, attach, expand, rewrite_checked, validated};
 use crate::ir::compare::{IrFunctionComparison, compare_programs};
-use crate::lowering::tests::with_checked;
+use crate::lowering::tests::{NEUTRAL_MIDDLE, byte_walk_source, with_checked};
 use crate::semantic::ProgramAnalysis;
 use crate::target::TargetLayout;
 use crate::{
@@ -207,18 +207,22 @@ fn dump_basics() {
     dump("basics", BASICS, &["helper", "basics"], crate::OverlapLowering::Off);
 }
 
-const BYTE_WALK: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\n  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {\n    let done = cursor >= stop;\n    if done {\n      break @walk;\n    }\n    let byte = data.inner[cursor];\n    let newline = byte == 10_u8;\n    if newline {\n      set seen = seen +wrap 1_u64;\n    }\n    let lead = byte == mark;\n    if lead {\n      set seen = seen +wrap 2_u64;\n    }\n    set cursor = cursor +wrap 1_u64;\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n";
+/// A byte-walk loop today's lowering probes, with a literal and a binding
+/// for needles.
+fn byte_walk() -> Vec<u8> {
+    byte_walk_source(NEUTRAL_MIDDLE, "1_u64")
+}
 
 #[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_byte_walk() {
-    dump("walk", BYTE_WALK, &["main"], crate::OverlapLowering::Off);
+    dump("walk", &byte_walk(), &["main"], crate::OverlapLowering::Off);
 }
 
 #[test]
 fn a_byte_walk_header_probes_and_steps_past_the_iterations_it_skips() {
     use crate::{IrIntegerOperation, IrOperation, IrProbeNeedle, IrStep, IrTerminator};
-    let expanded = expanded_of(BYTE_WALK, "main");
+    let expanded = expanded_of(&byte_walk(), "main");
     assert_eq!(expanded.phase, IrPhase::Expanded);
     assert_eq!(validated(&expanded), Ok(()));
     let probes = expanded
@@ -294,9 +298,24 @@ fn a_byte_walk_header_probes_and_steps_past_the_iterations_it_skips() {
     assert!(matches!(scalar.terminator, IrTerminator::Match { .. }));
 }
 
+/// Today's lowering probes the first walk and leaves the others alone: one
+/// writes on the path no needle guards, one steps by two, and one compares
+/// with a needle declared inside the loop.
 #[test]
-fn byte_walks_compare_equal_with_todays_lowering() {
-    assert_rewritten_equal(BYTE_WALK, OverlapLowering::Off, &["main"]);
+fn byte_walks_compare_equal_with_todays_lowering_whether_or_not_they_probe() {
+    let inner_needle = "    let inner_mark = 88_u8;\n    let lead = byte == inner_mark;\n    if lead {\n      set seen = seen +wrap 2_u64;\n    }\n";
+    for (label, source) in [
+        ("probed", byte_walk()),
+        (
+            "an effect on the quiet path",
+            byte_walk_source(&format!("{NEUTRAL_MIDDLE}    set seen = seen +wrap 1_u64;\n"), "1_u64"),
+        ),
+        ("a step of two", byte_walk_source(NEUTRAL_MIDDLE, "2_u64")),
+        ("a needle declared inside", byte_walk_source(inner_needle, "1_u64")),
+    ] {
+        println!("{label}");
+        assert_rewritten_equal(&source, OverlapLowering::Off, &["main"]);
+    }
 }
 
 #[test]
