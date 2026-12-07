@@ -170,8 +170,8 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
     match p.joins.find? (fun jn => jn.id == j) with
     | none => st
     | some jn =>
-      let (cases, st) := (List.range jn.cases.length).foldl (fun (acc : List (List Lit) × St) i =>
-        let conds := Lit.eq (Affine.var jn.sel - Affine.ofConst i) :: jn.cases.getD i []
+      let (cases, st) := (List.range jn.cases.length).foldl (fun (acc : List (List Lit) × St) (i : Nat) =>
+        let conds := Lit.eq (Affine.var jn.sel - Affine.ofConst (i : Int)) :: jn.cases.getD i []
         match vers.getD i none with
         | some v' =>
           let (b, st') := acc.2.register v' r.path
@@ -183,8 +183,8 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
 /-- The choice a joined value opens: one case for each case of its join,
 its selector equality, conditions and the value it passes. -/
 def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
-  ⟨jn.id, jn.sel, a, jn.names, (List.range jn.cases.length).map (fun i =>
-    (Lit.eq (Affine.var jn.sel - Affine.ofConst i) :: jn.cases.getD i []) ++
+  ⟨jn.id, jn.sel, a, jn.names, (List.range jn.cases.length).map (fun (i : Nat) =>
+    (Lit.eq (Affine.var jn.sel - Affine.ofConst (i : Int)) :: jn.cases.getD i []) ++
       (match vs.getD i none with
       | some x => [.eq (Affine.var a - x)]
       | none => []))⟩
@@ -623,7 +623,7 @@ def Ctx.decideBranch (c : Ctx) (items : List Item) (b0 : Branch) : Bool :=
       else
         match takeNthWhere (c.isOpen b sol) (c.strat.split opens % opens.length) items with
         | none => false
-        | some (it, ⟨rest, h⟩) =>
+        | some (it, ⟨rest, _h⟩) =>
           (c.itemCases sol it).all (fun cs => c.decideBranch rest { b with lits := b.lits ++ cs })
 termination_by items.length
 
