@@ -540,7 +540,7 @@ one value are one value. -/
 def nearValue (near : List Atom) (sol? : Option Sol) (a : Atom) : Bool :=
   match sol? with
   | none => near.contains a
-  | some sol => near.any (fun n => sol.apply (Affine.var a - Affine.var n) == 0)
+  | some _ => near.contains a
 
 /-- Probes one join choice: when it is near, every case the theory step
 finds contradictory with the literals is dropped, and a choice left with one
