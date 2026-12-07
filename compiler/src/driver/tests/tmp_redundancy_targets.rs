@@ -10,7 +10,8 @@ use super::redundant_deletion::{checker_unit, span_of};
 use crate::driver::redundant_deletion::{Carried, apply};
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::views::SyntaxView;
-use crate::{CompilerLimits, SourceInput, check};
+use crate::SourceInput;
+use crate::driver::{CompilerLimits, check};
 
 const CASES: &[&str] = &[
     "const2-pos-whole-array-copy-patch",
