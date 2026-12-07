@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::super::derive::recording::{Summary, exercise as derivation_of};
 use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
@@ -28,6 +29,8 @@ use crate::semantic::model::{BindingId, CheckedFunction, CheckedNominal, Checked
 pub(crate) struct StateRecord {
     pub(crate) function: String,
     pub(crate) outcome: Result<(), StateFailure>,
+    /// What the one derivation found over the state [DER-1].
+    pub(crate) derivation: Result<Summary, StateFailure>,
 }
 
 /// One function a test asked to keep, with what its state is formed from.
@@ -125,6 +128,7 @@ pub(crate) fn observe(
         return;
     };
     let outcome = exercise(form, function.id, callees, types);
+    let derivation = derivation_of(form, function, callees, types);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if recorded.keep.contains(&function.name) {
         recorded.kept.push(KeptForm {
@@ -138,6 +142,7 @@ pub(crate) fn observe(
     recorded.records.push(StateRecord {
         function: function.name.clone(),
         outcome,
+        derivation,
     });
 }
 
