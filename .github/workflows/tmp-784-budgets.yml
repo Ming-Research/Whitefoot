@@ -1,0 +1,119 @@
+# Temporary (item 784): for the sanitizers' programs part and the time budgets.
+# Each job runs only when the pushed commit's message names it: `[list]` lists the
+# tests of the corpus target that the programs part of sanitizers.yml runs and
+# the ones it leaves out, `[collect]` reads the stage times of recent gate.yml
+# and sanitizers.yml runs and recomputes the budget table by
+# .github/recompute-time-budgets.py, and `[dispatch]` starts sanitizers.yml on
+# the pushed commit three times. What the jobs find is committed back to the
+# branch under research/investigations/test-economy/tmp-784/, which is removed,
+# like this file, before the full check (AGENTS.md, Checks).
+name: tmp-784-budgets
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: tmp-784-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  OUT: research/investigations/test-economy/tmp-784
+
+jobs:
+  list:
+    name: list
+    if: contains(github.event.head_commit.message, '[list]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: List the programs part's tests, as sanitizers.yml selects them
+        run: |
+          rustup default stable
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          mkdir -p "$OUT"
+          perl .github/run-check.pl tmp784/list cargo test --manifest-path compiler/Cargo.toml --profile gate --test corpus --locked --offline -- --list > "$OUT/list-all.raw"
+          # The filter the workflow's own programs arm builds.
+          arm=$(sed -n '/^            programs)/,/^              ;;/p' .github/workflows/sanitizers.yml)
+          filter=
+          eval "case programs in $arm esac"
+          echo "filter: $filter" | tee "$OUT/list-filter.txt"
+          perl .github/run-check.pl tmp784/list-kept cargo test --manifest-path compiler/Cargo.toml --profile gate --test corpus --locked --offline -- --list $filter > "$OUT/list-kept.raw"
+          grep ': test$' "$OUT/list-all.raw" | sort > "$OUT/list-all.txt"
+          grep ': test$' "$OUT/list-kept.raw" | sort > "$OUT/list-kept.txt"
+          comm -23 "$OUT/list-all.txt" "$OUT/list-kept.txt" > "$OUT/list-left-out.txt"
+          rm "$OUT/list-all.raw" "$OUT/list-kept.raw"
+          wc -l "$OUT"/list-*.txt
+      - name: Commit what was found
+        run: sh .github/tmp-784-commit.sh list
+
+  budgets:
+    name: budgets
+    if: contains(github.event.head_commit.message, '[collect]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/samples.json
+          key: tmp784-none
+          restore-keys: tmp784-samples-
+      - name: Collect the stage times of recent runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A stop at the token's request quota keeps what was read; the next
+          # push that names [collect] goes on from it.
+          perl .github/run-check.pl tmp784/collect python3 -B .github/recompute-time-budgets.py collect \
+            --repo "$GITHUB_REPOSITORY" --workflow gate.yml --workflow sanitizers.yml \
+            --since 2026-12-01 --reserve 20 --job "unit " --job tsan --job asan \
+            --samples "$RUNNER_TEMP/samples.json" || echo "collect stopped early"
+          ls -l "$RUNNER_TEMP/samples.json"
+      - uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/samples.json
+          key: tmp784-samples-${{ github.run_id }}
+      - name: Recompute and judge
+        run: |
+          mkdir -p "$OUT"
+          S="$RUNNER_TEMP/samples.json"
+          cp .github/time-budgets.txt "$OUT/budgets.recomputed.txt"
+          python3 -B .github/recompute-time-budgets.py table --samples "$S" --budgets "$OUT/budgets.recomputed.txt" --write > "$OUT/table.txt"
+          python3 -B .github/recompute-time-budgets.py against --samples "$S" --from 2026-12-06 > "$OUT/against.txt"
+          python3 -B .github/recompute-time-budgets.py against --samples "$S" --from 2026-12-01 > "$OUT/against-week.txt"
+          python3 -B - "$S" > "$OUT/stages.tsv" <<'EOF'
+          import json, sys
+          jobs = json.load(open(sys.argv[1]))["jobs"]
+          print("workflow\tbranch\trun\tattempt\tcpu\tlabel\tseconds\texit\tlogged_budget\tstarted")
+          for job in jobs.values():
+              for row in job["rows"]:
+                  if any(key in row["label"] for key in ("programs", "unit-shard", "test-build-unit", "conformance")):
+                      print("\t".join(str(v) for v in (job["workflow"], job["branch"], job["run"], job["attempt"], job["cpu"],
+                                                       row["label"], row["cs"] / 100, row["exit"], row["budget"], row["ts"])))
+          EOF
+          wc -l "$OUT"/*.txt "$OUT/stages.tsv"
+      - name: Commit what was found
+        run: sh .github/tmp-784-commit.sh budgets
+
+  dispatch:
+    name: dispatch
+    if: contains(github.event.head_commit.message, '[dispatch]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Start sanitizers.yml on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in 1 2 3; do
+            gh workflow run sanitizers.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+              -f commit="$GITHUB_SHA" -f call="784-$GITHUB_RUN_ID-$n"
+          done
