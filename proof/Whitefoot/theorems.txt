@@ -27,6 +27,13 @@ RangeDecided L7 open
 FormalBindingRefines L7 open
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 open
+StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
+StepsHoldInEnteringState L10 open
+FoldKeepsMeaning L10 open
+CertifiedTargetHolds L10 open
+OnlyTargetEnters L10 proved onlyTargetEnters
+RedundancyReadsOnlyBasis L10 open
+NamedInstanceSound L10 open
 TableNamesDistinct L3 open
 EveryTypeOneRow L3 open
 CellsCommuteWithSubstitution L3 open

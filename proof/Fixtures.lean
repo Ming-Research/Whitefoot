@@ -4,6 +4,7 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Relations
 import Fixtures.RelationCorners
+import Fixtures.Certificates
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Select

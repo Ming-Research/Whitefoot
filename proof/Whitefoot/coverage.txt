@@ -278,8 +278,8 @@ pending DER-1 L9
 pending DER-2 L9
 pending DER-3 L9
 pending CALL-6 L8
-pending PRF-1 L10
-pending PRF-2 L10
+rule PRF-1
+rule PRF-2
 pending INV-2 L11
 
 # Chapter 12, concurrency and overlap permission: part L12.

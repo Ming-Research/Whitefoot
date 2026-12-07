@@ -147,6 +147,9 @@ def setting : RelSetting where
   named := tNamed
   int := T.int
   isInteger := isInt
+  unsigned
+    | .int _ false => true
+    | _ => false
   isEquality := tEquality
   variants := tVariants
   field := tField
