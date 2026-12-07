@@ -402,16 +402,23 @@ fn loop_splits(function: &IrFunction) -> Vec<(u32, usize, bool)> {
 
 /// Both a loop whose chunk will be kept and one whose chunk will be refused
 /// are outlined: the refusal reads target types, which this step does not
-/// have yet.
+/// have yet. The third loop's function interns no unit type of its own, which
+/// its placeholder's result takes.
 #[test]
 fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
     use crate::{IrSynthesis, IrTerminator};
     for (source, name, captures, reduction) in [
         (CHUNKS.to_vec(), "write_work", 3, false),
         (wide_reduction(), "folded", 32, true),
+        (
+            include_bytes!("../../../../tests/conformance/cases/x-requires-output-capacity-run.wf").to_vec(),
+            "copy_bytes",
+            3,
+            false,
+        ),
     ] {
         let (parent, layout) = expanded_with(&source, name, OverlapLowering::On);
-        assert_eq!(validated(&parent), Ok(()));
+        assert_eq!(validated(&parent), Ok(()), "{name}");
         assert_eq!(loop_splits(&parent), vec![(0, captures, reduction)], "{name}");
         assert!(layout.counted.is_empty(), "{name}: the loop left the function");
         assert_eq!(layout.order.len(), parent.blocks.len());
