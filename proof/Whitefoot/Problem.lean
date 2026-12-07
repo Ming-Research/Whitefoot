@@ -218,7 +218,7 @@ def map (f : Affine → Affine) : Lit → Lit
   | .ne e => .ne (f e)
   | .excl e s => .excl (f e) s
   | .inSet e s => .inSet (f e) s
-  | .dom p c b => .dom p (c.map f) b
+  | .dom p c b => .dom p c b
   | .same v p v' p' b => .same v (p.map (Step.mapSub f)) v' (p'.map (Step.mapSub f)) b
   | .band a b => .band (map f a) (map f b)
   | .bor a b => .bor (map f a) (map f b)
