@@ -599,8 +599,10 @@ fn range_references_compare_equal_with_todays_lowering() {
 }
 
 /// Rewrites `source` under `overlap` and compares it with today's lowering:
-/// the program's own tables are equal, and each function named is rewritten
-/// and equal, or equal under the normalizations it lists.
+/// the program's own tables are equal, each function named is rewritten
+/// and equal, or equal under the normalizations it lists, and no function of
+/// the program compares failed, the helpers the named ones synthesize
+/// included.
 fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str]) {
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
@@ -621,6 +623,11 @@ fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str
             match result {
                 IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_) => {}
                 IrFunctionComparison::Failed(difference) => panic!("{name}: {difference}"),
+            }
+        }
+        for (name, result) in &comparison.functions {
+            if let IrFunctionComparison::Failed(difference) = result {
+                panic!("{name}: {difference}");
             }
         }
     });
