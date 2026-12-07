@@ -75,7 +75,7 @@ inductive Cmp where
 def Cmp.eval : Cmp → Int → Int → Bool
   | .eq, a, b => decide (a = b)
   | .ne, a, b => decide (a ≠ b)
-  | .lt, a, b => decide (a < b)
+  | .lt, a, b => decide (a ≤ b)
   | .le, a, b => decide (a ≤ b)
   | .gt, a, b => decide (a > b)
   | .ge, a, b => decide (a ≥ b)
