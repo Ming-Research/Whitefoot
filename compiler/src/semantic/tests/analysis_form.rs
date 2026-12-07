@@ -594,6 +594,12 @@ fn retarget() -> result: u64 pure {
   return a.x +wrap b.x;
 }
 
+fn reread(first: &Array<u64, 4>, second: &Array<u64, 4>) -> result: u64 reads(first), reads(second) {
+  let r = &first^;
+  set r = &second^;
+  return r^[0_u64];
+}
+
 fn chosen(flag: Bool) -> result: u64 pure {
   let a = Inner(x: 1_u64);
   let b = Inner(x: 2_u64);
@@ -728,5 +734,29 @@ fn a_write_through_a_reference_reaches_the_paths_it_may_hold_there() {
         let mut both = vec![a, b];
         both.sort_by_key(|root| root.0);
         assert_eq!(writes_through(form, let_binding(function, 2)), vec![both]);
+    });
+}
+
+/// [REF-1, SET-1] after `set r = &second^`, `r` names the path `second^`, so
+/// an element read through `r` reads a place whose only possible root is
+/// `second`'s storage, as a write through it would write only there.
+#[test]
+fn an_element_read_through_a_rebound_reference_reads_only_its_current_path() {
+    with_forms_of(PATHS, |forms, _| {
+        let (function, form) = named(forms, "reread");
+        let second = root(form, storage(function.parameters[1].binding));
+        let holder = root(form, IrRootKey::Holder(let_binding(function, 0)));
+        let reads = analysis_instructions(form)
+            .filter_map(|instruction| match instruction {
+                IrAnalysisInstruction::Read { place, .. }
+                    if form.analysis.places[place.index()].base == holder
+                        && !form.analysis.places[place.index()].steps.is_empty() =>
+                {
+                    Some(form.analysis.places[place.index()].possible_roots.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(reads, vec![vec![second]]);
     });
 }
