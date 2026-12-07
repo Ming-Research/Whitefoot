@@ -342,9 +342,12 @@ fn ledger_pairs() -> std::collections::HashSet<Key> {
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/next/ledger");
     let mut keys = std::collections::HashSet::new();
-    for entry in std::fs::read_dir(&ledger).expect("the ledger reads") {
+    for entry in std::fs::read_dir(ledger).expect("the ledger reads") {
         let path = entry.expect("a ledger file reads").path();
-        let text = std::fs::read_to_string(&path).expect("a ledger file reads");
+        if path.extension().is_none_or(|extension| extension != "jsonl") {
+            continue;
+        }
+        let text = std::fs::read_to_string(path).expect("a ledger file reads");
         for line in text.lines().filter(|line| !line.trim().is_empty()) {
             let entry = json::parse(line).expect("a ledger line is JSON");
             let Some(json::Value::Array(pairs)) = entry.get("obligations") else {
@@ -610,7 +613,7 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
     for (name, row) in ACCUMULATING {
         let loops = case_loops(cases.get(*name).unwrap_or_else(|| panic!("{name} is in the corpus")));
         let granted = loops.iter().any(|(_, verdict, cells)| {
-            verdict == "granted" && !cells.is_empty() && (row.is_empty() || cells.iter().all(|cell| cell == row))
+            verdict == "granted" && !cells.is_empty() && (row.is_empty() || cells.iter().all(|cell| cell.as_str() == *row))
         });
         if !granted {
             wrong.push(format!("{name}: no loop is granted accumulating by {row:?}: {loops:?}"));
@@ -636,8 +639,8 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
 mod json {
     #[derive(Debug)]
     pub(super) enum Value {
-        Null,
-        Bool(bool),
+        /// `true`, `false` or `null`, which no reader here looks into.
+        Word,
         Number(i64),
         String(String),
         Array(Vec<Value>),
@@ -735,15 +738,15 @@ mod json {
             }
             b't' if bytes[*at..].starts_with(b"true") => {
                 *at += 4;
-                Some(Value::Bool(true))
+                Some(Value::Word)
             }
             b'f' if bytes[*at..].starts_with(b"false") => {
                 *at += 5;
-                Some(Value::Bool(false))
+                Some(Value::Word)
             }
             b'n' if bytes[*at..].starts_with(b"null") => {
                 *at += 4;
-                Some(Value::Null)
+                Some(Value::Word)
             }
             _ => {
                 let start = *at;

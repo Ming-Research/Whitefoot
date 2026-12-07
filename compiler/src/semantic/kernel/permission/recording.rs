@@ -210,9 +210,10 @@ pub(crate) fn spell(spell: impl Fn(&NodePath) -> Option<Spelling>) {
     let mut spellings = HashMap::new();
     for body in group.bodies.values() {
         for node in &body.form.analysis.nodes {
-            if !spellings.contains_key(node)
-                && let Some(spelling) = spell(node)
-            {
+            if spellings.contains_key(node) {
+                continue;
+            }
+            if let Some(spelling) = spell(node) {
                 spellings.insert(node.clone(), spelling);
             }
         }

@@ -60,7 +60,7 @@ pub(crate) fn permissions(
         let points = tree.iteration(region);
         let member = mets(&mut state, &points)?;
         let own = iteration_roots(&state, &points);
-        let tags = accumulating(&mut state, std::slice::from_ref(&member), Some(summaries))?;
+        let tags = accumulating(&mut state, std::slice::from_ref(&member), Some(&mut *summaries))?;
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
             None => pairs(&mut state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?,

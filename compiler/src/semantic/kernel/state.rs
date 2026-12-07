@@ -52,7 +52,7 @@ pub(crate) struct StateFailure(pub(crate) String);
 
 /// A point of a function: before instruction `index` of `block`, or before
 /// its terminator where `index` is the block's length.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Point {
     pub(crate) block: IrBlockId,
     pub(crate) index: usize,

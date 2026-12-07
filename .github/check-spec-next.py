@@ -72,6 +72,9 @@ CLASSES = {
     "tightened", "capability-retired", "run-behavior", "new-case",
 }
 KEY_FIELDS = {"module": str, "fn": str, "node": str, "role": str, "n": int}
+# The roles of the overlap permission's obligations, which both checkers pose
+# at one key (spec/next/README.md, "The verdict ledger").
+PERMISSION_ROLES = {"PAR-1", "PAR-2", "PAR-3"}
 # A rule id as proof/Coverage.lean's validId reads it: capitals and digits, a
 # hyphen, then a digit followed by letters, digits and dots (OP-2, ENT-4.OT).
 RULE = re.compile(r"[A-Z][A-Z0-9]*-[0-9][A-Za-z0-9.]*")
@@ -790,6 +793,12 @@ def obligation_errors(where, obligations):
             continue
         if pair["old"] is None and pair["new"] is None:
             errors.append(f"{label}: old and new are both null")
+        roles = {pair[end].get("role") for end in ("old", "new") if isinstance(pair[end], dict)}
+        if roles & PERMISSION_ROLES:
+            if pair["old"] is None or pair["new"] is None:
+                errors.append(f"{label}: a permission pair needs both ends")
+            elif pair["old"] != pair["new"]:
+                errors.append(f"{label}: a permission pair's two ends must be one key")
         for end in ("old", "new"):
             if pair[end] is not None:
                 errors += key_errors(f"{label}.{end}", pair[end])
@@ -1350,10 +1359,12 @@ FIXTURE_MANIFEST = [
     {"id": "replaced", "rules": ["OLD-6"], "expect": {"kind": "accept"}, "doc": "d"},
 ]
 KEY = {"module": "main.wf", "fn": "main", "node": "0.1", "role": "OP-2", "n": 0}
+PERMISSION_KEY = KEY | {"role": "PAR-2"}
 FIXTURE_LEDGER = {
     "t1.jsonl": [
         {"id": "merged", "target": {"kind": "reject", "rule": "NEW-1"}, "class": "renumbered", "why": "w",
-         "obligations": [{"old": KEY, "new": KEY | {"role": "NEW-1"}, "why": "w"}]},
+         "obligations": [{"old": KEY, "new": KEY | {"role": "NEW-1"}, "why": "w"},
+                         {"old": PERMISSION_KEY, "new": PERMISSION_KEY, "why": "w"}]},
         {"id": "retired", "target": {"kind": "accept"}, "rules": ["NEW-2"], "class": "derivation-stronger", "why": "w"},
         {"id": "split", "target": {"kind": "accept"}, "rules": ["OLD-7"], "class": "renumbered", "why": "w"},
     ],
@@ -1592,6 +1603,12 @@ FAULTS = [
      "obligations[0]: old and new are both null"),
     ("an obligation pair with a field too many", {"ledger": with_entry("merged", {"obligations": [{"old": KEY, "new": None, "why": "w", "x": 1}]})},
      "obligations[0]: fields must be old, new and why"),
+    ("a permission pair with a null end", {"ledger": with_entry("merged", {"obligations": [
+        {"old": None, "new": PERMISSION_KEY, "why": "w"}]})},
+     "obligations[0]: a permission pair needs both ends"),
+    ("a permission pair with two keys", {"ledger": with_entry("merged", {"obligations": [
+        {"old": PERMISSION_KEY, "new": PERMISSION_KEY | {"node": "0.2"}, "why": "w"}]})},
+     "obligations[0]: a permission pair's two ends must be one key"),
 ] + [
     (f"an obligation key without {field}", {"ledger": with_entry("merged", {"obligations": [
         {"old": {k: v for k, v in KEY.items() if k != field}, "new": KEY, "why": "w"}]})},
