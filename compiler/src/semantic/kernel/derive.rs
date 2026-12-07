@@ -120,20 +120,22 @@ pub(crate) fn contradictory_with(
 ) -> Result<(bool, Work), StateFailure> {
     match form(state, point, facts, None)? {
         Formed::Over(_) => Ok((false, Work::default())),
-        Formed::Problems { negation, .. } => Ok(negation.contradictory()),
+        Formed::Problems(problems) => Ok(problems.negation.contradictory()),
     }
 }
 
 /// An obligation's problems at a point, or the ceiling they are over.
 enum Formed {
     Over(Ceiling),
-    /// The problem with the goal's negation, and with the goal held where
-    /// there is a goal; and the negation's alternatives.
-    Problems {
-        negation: Problem,
-        affirmed: Option<Problem>,
-        negated: Vec<Vec<Literal>>,
-    },
+    Problems(Box<Problems>),
+}
+
+/// The problem with the goal's negation, and with the goal held where there
+/// is a goal; and the negation's alternatives.
+struct Problems {
+    negation: Problem,
+    affirmed: Option<Problem>,
+    negated: Vec<Vec<Literal>>,
 }
 
 /// The problems of `goal`, or of none, over these facts at `point`.
@@ -164,11 +166,11 @@ fn form(
         hold(&mut affirmed, held, true);
         affirmed
     });
-    Ok(Formed::Problems {
+    Ok(Formed::Problems(Box::new(Problems {
         negation,
         affirmed,
         negated,
-    })
+    })))
 }
 
 /// The problem of `goal` at `point`, or of none, decided: proved where the
@@ -199,13 +201,13 @@ fn decide_with(
     goal: Option<&Relation<ValueId>>,
     shortcuts: Shortcuts,
 ) -> Result<(Outcome, Work), StateFailure> {
-    let (negation, affirmed, negated) = match form(state, point, facts, goal)? {
+    let Problems {
+        negation,
+        affirmed,
+        negated,
+    } = match form(state, point, facts, goal)? {
         Formed::Over(ceiling) => return Ok((Outcome::OverCeiling(ceiling), Work::default())),
-        Formed::Problems {
-            negation,
-            affirmed,
-            negated,
-        } => (negation, affirmed, negated),
+        Formed::Problems(problems) => *problems,
     };
     let mut work = Work::default();
     if shortcuts == Shortcuts::On
