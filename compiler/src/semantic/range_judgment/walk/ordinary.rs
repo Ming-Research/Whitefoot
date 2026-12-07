@@ -520,6 +520,11 @@ impl Walker<'_> {
                     owed.to_vec()
                 };
                 let (units, mut choices) = state.premises(&self.world);
+                let units = if super::super::e1::chosen() && super::super::e1::near_obligation() {
+                    facts::near_units(&self.world, &units, &counterexamples)
+                } else {
+                    units
+                };
                 choices.push(counterexamples);
                 let query = Query {
                     units,
