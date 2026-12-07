@@ -241,9 +241,9 @@ def fnActual (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) : F
   | .path q tys => (resolveFn pr p m f q).map fun r => ⟨r, tys.map (substTy i.tys)⟩
   | .formal k => i.fns[k]?
 
--- spec MOD-17 ac8bf43f6b80f14f
+-- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a
-function as the concrete instance the call selects [FN-6], its type
+function as the concrete instance the call selects [FN-2], its type
 arguments with the instance's actuals substituted; each call of a
 function-kind formal as the function-kind actual the instance names; and
 each operation. An erased proof annotation writes no call. -/
@@ -298,7 +298,7 @@ def closureLoop (pr : Params) (p : Program) :
       closureLoop pr p k (qs ++ (List.range new.length).map (· + vs.length))
         (vs ++ new.map fun j => (j, some q))
 
--- spec MOD-17 ac8bf43f6b80f14f
+-- spec MOD-17 2665853b0618d6fb
 /-- An entry's execution closure, in breadth-first order from the entry:
 the entry function and every instance its checked body reaches through its
 calls. Definitions it does not reach impose nothing on the entry. -/
