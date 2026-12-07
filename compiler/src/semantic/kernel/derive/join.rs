@@ -328,10 +328,20 @@ fn candidates(
 }
 
 /// The terms of `value` as an affine expression [REL-2] over values that
-/// exist at the fork, its constant left out: a value at the fork is itself,
+/// exist at the fork, its constant left out: a constant has none, a value at
+/// the fork is itself,
 /// an offset is its value's, and an exact `+` or `-` row is the sum or
 /// difference of its operands'. `None` for any other value.
 fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Option<Vec<(ValueId, Num)>> {
+    match state.node(value) {
+        Node::Constant(_) => return Some(Vec::new()),
+        Node::Operation { row, operands }
+            if operands.is_empty() && matches!(state.operation_row(*row), Some(IrOperation::Constant(_))) =>
+        {
+            return Some(Vec::new());
+        }
+        _ => {}
+    }
     if at_fork.contains(&value) || exists_everywhere(state, value) {
         return Some(vec![(value, Num::ONE)]);
     }

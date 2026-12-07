@@ -286,12 +286,14 @@ fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
 
 /// [STATE-4, DER-3] a join bounds a binding by v - E for an input whose
 /// value E is affine over values at the fork and names x0: after `if flag {
-/// set v = v + y; }` the join records `v - x - y <= 0`, so the basis decides
-/// `v <= x + y` with no join probed. The `+` row's result is the stand-in's
-/// fact.
+/// set v = v + y + 1; }` E is `x + y + 1` through two rows, which no one
+/// fact of the input states, so no arm form gives it; the join records
+/// `v - x - y <= 1`, the other input's `-y` bounded by the requirement
+/// `y >= 1`, and the basis decides `v <= x + y + 1` with no join probed.
+/// The `+` rows' results are the stand-in's facts.
 #[test]
 fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
-    let items = "fn step(x: u64, y: u64, flag: Bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    set v = v + y;\n  }\n  invariant sum: v <= x + y;\n  return v;\n}\n";
+    let items = "fn step(x: u64, y: u64, flag: Bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y >= 1_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    set v = v + y + 1_u64;\n  }\n  invariant sum: v <= x + y + 1_u64;\n  return v;\n}\n";
     let (kept, records) = checked(items, "step");
     let mut state = kept.state().expect("the state forms");
     stand_in::walk(&kept.form, &kept.function, &records, &mut state);
