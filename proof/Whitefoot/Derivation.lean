@@ -1,0 +1,708 @@
+import Whitefoot.Theory
+
+/-!
+# The one derivation (DER-1, DER-2, DER-3)
+
+The derivation of an obligation: its problem, completed by steps 1 and 2
+(instances and definitions), decided by step 4 over the theory step of
+`Theory.lean`, with DER-2's two ceilings on the problem's size and DER-3's
+basis, the theory step alone on the state's facts.
+
+Three readings, where the rules leave something open (recorded in
+`research/investigations/spec-redesign/LEAN-L9.md`):
+
+- (a) DER-1 step 1 forms instances "after step 2 has added every definition",
+  while step 2 opens the values instances name. The model opens definitions,
+  forms the first round of instances, opens again, forms the second round,
+  and opens again; DER-2's atoms are counted after the last opening.
+- (b) A fact's condition "over the branches taken" is a list of selector
+  equalities, one for each join it depends on and the case it took
+  (`Join`). A fact with a condition holds in a branch once the branch's
+  literals entail its condition, as an instance's premises are entailed, so
+  no join's choice is split for it.
+- (c) The negation of an owed range clause: fresh values for its bound
+  variables, each within its range, the guards holding, and the disjunction,
+  over the conclusions, of that conclusion's own reads defined and the
+  conclusion false. Refuting it adds the clause as a range fact.
+
+Every order the derivation could choose is a parameter (`Strategy`): the
+theory step's orders, which open item a branch is split on next, and where
+each round of probing starts. No order is fixed in the model; DER-1 says no
+order changes the outcome, and `DerChoiceFree` states it.
+-/
+
+namespace Kernel.Der
+
+/-! ## Steps 1 and 2: the problem completed -/
+
+/-- A literal that holds where its premises do: an instance's conclusion
+under its ranges, guards and the definedness of the reads it depends on, or
+a fact under its condition. -/
+structure Impl where
+  prem : List Lit
+  concl : Lit
+  deriving DecidableEq
+
+/-- The read of a written version, opened by its cases [STATE-3]: each case
+is the literals that select it and give the read's value there. -/
+structure Def where
+  atom : Atom
+  cases : List (List Lit)
+
+/-- A join's choice for one value it defines: one case for each case of the
+join, its selector equality, conditions and value. -/
+structure Choice where
+  join : Nat
+  sel : Atom
+  atom : Atom
+  names : List Atom
+  cases : List (List Lit)
+
+/-- The ceiling a problem exceeds [DER-2]. -/
+inductive Ceiling where
+  | atoms
+  | instances
+  deriving DecidableEq
+
+/-- The problem as steps 1 and 2 complete it. -/
+structure St where
+  reads : List Read
+  next : Atom
+  /-- the facts with no condition and the obligation's negation -/
+  lits : List Lit
+  /-- the join bounds and the type ranges -/
+  bounds : List Lit
+  /-- the facts with a condition -/
+  facts : List Impl
+  /-- the instances formed -/
+  insts : List Impl
+  defs : List Def
+  choices : List Choice
+  /-- the atoms already opened -/
+  seen : List Atom
+  /-- each instance formed: its range fact's index and its tuple -/
+  formed : List (Nat × List Affine)
+
+/-- The atom of the read of `ver` along `path`, a new one when the problem
+has no such read. -/
+def St.register (st : St) (ver : Nat) (path : List Step) : Atom × St :=
+  match st.reads.find? (fun r => r.ver == ver && r.path == path) with
+  | some r => (r.atom, st)
+  | none => (st.next, { st with reads := st.reads ++ [⟨st.next, ver, path⟩], next := st.next + 1 })
+
+def implAtoms (ims : List Impl) : List Atom :=
+  ims.flatMap (fun i => litAtoms i.prem ++ i.concl.atoms)
+
+def casesAtoms (cs : List (List Lit)) : List Atom := cs.flatMap litAtoms
+
+/-- The atoms a value of the problem is reached through: named by its
+literals, its facts and instances, or a definition or join choice already
+opened, and the subscripts of the reads among them. -/
+def St.named (st : St) : List Atom :=
+  let direct := litAtoms st.lits ++ implAtoms st.facts ++ implAtoms st.insts ++
+    st.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
+    st.choices.flatMap (fun c => c.atom :: casesAtoms c.cases)
+  direct ++ (st.reads.filter (fun r => direct.contains r.atom)).flatMap (fun r => pathAtoms r.path)
+
+-- spec DER-2 1764f4b4b716f848
+/-- DER-2's count of a problem's atoms: its distinct atoms, and for each
+exclusion its expression atom and one atom for each distinct member of its
+set. -/
+def St.atomCount (st : St) : Nat :=
+  let all := litAtoms st.lits ++ litAtoms st.bounds ++ implAtoms st.facts ++ implAtoms st.insts ++
+    st.defs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
+    st.choices.flatMap (fun c => c.sel :: c.atom :: c.names ++ casesAtoms c.cases) ++
+    readAtoms st.reads
+  let lits := st.lits ++ st.bounds ++ st.facts.flatMap (fun i => i.prem ++ [i.concl]) ++
+    st.insts.flatMap (fun i => i.prem ++ [i.concl]) ++
+    st.defs.flatMap (fun d => d.cases.flatMap id) ++
+    st.choices.flatMap (fun c => c.cases.flatMap id)
+  let excls := dedup ((lits.flatMap (Lit.clos true)).filterMap (fun l => match l with
+    | .excl e s => some (e, s)
+    | _ => none))
+  (distinctSorted all).length + excls.foldl (fun n x => n + 1 + (dedup x.2).length) 0
+
+/-- The value of a read at or below a written place: the written integer
+at the place itself, the written aggregate's content along the rest of the
+path below it, and none for a value of its own or above the place. -/
+def atValue (st : St) (r : Read) (place : List Step) (w : WVal) : List Lit × St :=
+  if r.path.length < place.length then ([], st)
+  else
+    let rest := r.path.drop place.length
+    match w with
+    | .atom x => if rest.isEmpty then ([.eq (Affine.var r.atom - Affine.var x)], st) else ([], st)
+    | .read v' p' =>
+      let (b, st') := st.register v' (p' ++ rest)
+      ([.eq (Affine.var r.atom - Affine.var b)], st')
+    | .own => ([], st)
+
+-- spec DER-1 401e6c7cc1a4be07
+/-- Opens one read the problem reaches by its version's definition: a
+written version by STATE-3's cases over where the read's path meets the
+written place, and a joined version as a choice among the version each case
+of its join passes. -/
+def openRead (p : Problem) (st : St) (r : Read) : St :=
+  match p.vers.find? (fun d => d.1 == r.ver) with
+  | none => st
+  | some (_, .write old place w) =>
+    let common := r.path.zip place
+    let conflict := common.any (fun q => match q with
+      | (.sel a, .sel b) => a != b
+      | (.sub _, .sub _) => false
+      | _ => true)
+    let diffs := common.filterMap (fun q => match q with
+      | (.sub a, .sub b) => some (a - b)
+      | _ => none)
+    if conflict then
+      let (o, st) := st.register old r.path
+      { st with defs := st.defs ++ [⟨r.atom, [[.eq (Affine.var r.atom - Affine.var o)]]⟩] }
+    else
+      -- the case at or below the written place: every subscript agrees
+      let (valLits, st) := atValue st r place w
+      let atCase := diffs.map Lit.eq ++ valLits
+      -- the cases apart from it: some subscript differs, and the read is the old version's
+      if diffs.isEmpty then { st with defs := st.defs ++ [⟨r.atom, [atCase]⟩] }
+      else
+        let (o, st) := st.register old r.path
+        let apart := diffs.map (fun d => [.ne d, .eq (Affine.var r.atom - Affine.var o)])
+        { st with defs := st.defs ++ [⟨r.atom, atCase :: apart⟩] }
+  | some (_, .joined j vers) =>
+    match p.joins.find? (fun jn => jn.id == j) with
+    | none => st
+    | some jn =>
+      let (cases, st) := (List.range jn.cases.length).foldl (fun (acc : List (List Lit) × St) i =>
+        let conds := Lit.eq (Affine.var jn.sel - Affine.ofConst i) :: jn.cases.getD i []
+        match vers.getD i none with
+        | some v' =>
+          let (b, st') := acc.2.register v' r.path
+          (acc.1 ++ [conds ++ [.eq (Affine.var r.atom - Affine.var b)]], st')
+        | none => (acc.1 ++ [conds], acc.2)) ([], st)
+      { st with choices := st.choices ++ [⟨j, jn.sel, r.atom, jn.names, cases⟩] }
+
+-- spec DER-1 401e6c7cc1a4be07
+/-- The choice a joined value opens: one case for each case of its join,
+its selector equality, conditions and the value it passes. -/
+def openValue (jn : Join) (a : Atom) (vs : List (Option Affine)) : Choice :=
+  ⟨jn.id, jn.sel, a, jn.names, (List.range jn.cases.length).map (fun i =>
+    (Lit.eq (Affine.var jn.sel - Affine.ofConst i) :: jn.cases.getD i []) ++
+      (match vs.getD i none with
+      | some x => [.eq (Affine.var a - x)]
+      | none => []))⟩
+
+/-- One pass of step 2: every read and joined value reached and not yet
+opened is opened. -/
+def openPass (p : Problem) (st : St) : St :=
+  let named := st.named
+  let st := st.reads.foldl (fun st r =>
+    if st.seen.contains r.atom || !named.contains r.atom then st
+    else openRead p { st with seen := r.atom :: st.seen } r) st
+  p.joins.foldl (fun st jn => jn.values.foldl (fun st v =>
+    if st.seen.contains v.1 || !named.contains v.1 then st
+    else { st with seen := v.1 :: st.seen, choices := st.choices ++ [openValue jn v.1 v.2] }) st) st
+
+/-- How far step 2 has got: the problem's atoms and the atoms opened. -/
+def St.progress (st : St) : Nat := st.atomCount + st.seen.length
+
+-- spec DER-1 401e6c7cc1a4be07
+-- spec DER-2 1764f4b4b716f848
+/-- Step 2: passes until one opens nothing, or until the problem holds more
+than 4096 atoms, which puts it over DER-2's atoms' ceiling; every pass that
+opens something adds an atom or an opened one, and the opened are among the
+atoms, so this ends. -/
+def openAll (p : Problem) (st : St) : St :=
+  let st' := openPass p st
+  if h1 : st.progress < st'.progress then
+    if h2 : st'.progress ≤ 8192 then
+      if st'.atomCount ≤ 4096 then openAll p st' else st'
+    else st'
+  else st'
+termination_by 8193 - st.progress
+
+/-- A substitution of atoms by expressions. -/
+def substGet (σ : List (Atom × Affine)) (a : Atom) : Affine :=
+  match σ.find? (fun t => t.1 == a) with
+  | some t => t.2
+  | none => Affine.var a
+
+/-- A literal with the substitution made; a domain atom's component that is
+replaced by an atom is renamed. -/
+def Lit.subst (σ : List (Atom × Affine)) (l : Lit) : Lit :=
+  l.map (Affine.bind (substGet σ)) (fun a =>
+    let e := substGet σ a
+    match e.coeffs with
+    | [(b, c)] => if c == 1 && e.const == 0 then b else a
+    | _ => a)
+
+def Step.subst (σ : List (Atom × Affine)) : Step → Step
+  | .sel l => .sel l
+  | .sub e => .sub (e.bind (substGet σ))
+
+/-- The bound variables replaced by `ts` and each of the fact's reads by the
+problem's read at the replaced path, registered where the problem has none. -/
+def bindSchema (st : St) (s : Schema) (ts : List Affine) : List (Atom × Affine) × St :=
+  let σ0 := (s.vars.map (·.atom)).zip ts
+  s.reads.foldl (fun (acc : List (Atom × Affine) × St) r =>
+    let (a, st') := acc.2.register r.ver (r.path.map (Step.subst σ0))
+    ((r.atom, Affine.var a) :: acc.1, st')) (σ0, st)
+
+/-- The literals that put the bound variables, replaced by `ts`, within
+their ranges. -/
+def rangeLits (s : Schema) (σ : List (Atom × Affine)) (ts : List Affine) : List Lit :=
+  (s.vars.zip ts).foldl (fun acc vt =>
+    acc ++ [Lit.le (vt.1.lo.bind (substGet σ) - vt.2)] ++
+      (match vt.1.hi with
+      | some h => [Lit.le (vt.2 - h.bind (substGet σ) + 1)]
+      | none => [])) []
+
+-- spec DER-1 8dcea450081a8a95
+/-- An instance of a range fact at a tuple: each conclusion, with the
+definedness of the reads it depends on, asserted where its ranges, its
+guards and that definedness hold [REL-4]. -/
+def instantiate (st : St) (s : Schema) (ts : List Affine) : List Impl × St :=
+  let (σ, st) := bindSchema st s ts
+  let pre := rangeLits s σ ts ++ s.guards.map (Lit.subst σ)
+  (s.concls.map (fun c => ⟨pre ++ c.2.map (Lit.subst σ), Lit.subst σ c.1⟩), st)
+
+def stepAt? (path : List Step) (k : Nat) : Option Step := path[k]?
+
+/-- The value a read of the problem gives the bound variable `x` through the
+fact's read `t`, whose subscript at position `k` is `x` bare: the read must
+be of the same version and shape, with each other subscript that names no
+bound variable written identically. -/
+def matchAt (s : Schema) (t : Read) (k : Nat) (r : Read) : Option Affine :=
+  let bound := s.vars.map (·.atom)
+  let agrees := (List.range t.path.length).all (fun j =>
+    j == k || (match stepAt? t.path j, stepAt? r.path j with
+      | some (.sel a), some (.sel b) => a == b
+      | some (.sub e), some (.sub f) => e.atoms.any (fun a => bound.contains a) || e == f
+      | _, _ => false))
+  if r.ver == t.ver && r.path.length == t.path.length && agrees then
+    match stepAt? r.path k with
+    | some (.sub e) => some e
+    | _ => none
+  else none
+
+/-- The values the reads `reads` select for the bound variable `x` through
+the fact's own reads whose subscript is `x` bare. -/
+def triggerValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
+  s.reads.foldl (fun acc t =>
+    acc ++ (List.range t.path.length).foldl (fun acc2 k =>
+      match stepAt? t.path k with
+      | some (.sub e) =>
+        if e == Affine.var x then acc2 ++ reads.filterMap (matchAt s t k) else acc2
+      | _ => acc2) []) []
+
+/-- The values a literal compares the value `a` with. -/
+def familyValues (a : Atom) (ls : List Lit) : List Affine :=
+  ls.filterMap (fun l =>
+    let e? : Option Affine := (match l with
+      | .le e | .eq e | .ne e => some e
+      | _ => none)
+    match e? with
+    | some e =>
+      let c := e.coeff a
+      if c == 1 || c == -1 then some (Affine.scale (-c) (e - Affine.term a c)) else none
+    | none => none)
+
+/-- Every tuple taking one value of each list. -/
+def tuples : List (List Affine) → List (List Affine)
+  | [] => [[]]
+  | vs :: rest => vs.foldl (fun acc v => acc ++ (tuples rest).map (v :: ·)) []
+
+-- spec DER-1 8dcea450081a8a95
+/-- One round of step 1: each range fact instantiated once at each tuple not
+yet formed whose every bound variable takes a value one of the reads
+`reads` selects through one of the fact's own reads whose subscript is that
+bare bound variable, a family at each value one of the literals `ls`
+compares its value with. -/
+def instRound (schemas : List Schema) (st : St) (reads : List Read) (ls : List Lit) : St × List Impl :=
+  ((List.range schemas.length).zip schemas).foldl (fun (acc : St × List Impl) ix =>
+    let s := ix.2
+    let values := s.vars.map (fun v => dedup (match s.family with
+      | some a => familyValues a ls
+      | none => triggerValues s v.atom reads))
+    (tuples values).foldl (fun (acc : St × List Impl) ts =>
+      if acc.1.formed.contains (ix.1, ts) then acc
+      else
+        let (new, st') := instantiate acc.1 s ts
+        ({ st' with insts := st'.insts ++ new, formed := st'.formed ++ [(ix.1, ts)] }, acc.2 ++ new))
+      acc) (st, [])
+
+/-- The obligation's use in a problem: negated for the outcome proved,
+asserted for refuted, absent for a state's contradiction. -/
+inductive Use where
+  | negated
+  | asserted
+  | absent
+
+-- spec DER-1 e3fdffabe5db6fec
+/-- The literals the obligation adds, and the range facts: a relation's
+negation; a range clause's negation by reading (c); the obligation itself,
+a clause as a range fact. -/
+def goalLits (st : St) (g : Goal) (u : Use) : List Lit × List Schema × St :=
+  match u, g with
+  | .absent, _ => ([], [], st)
+  | .negated, .rel l => ([l.neg], [], st)
+  | .asserted, .rel l => ([l], [], st)
+  | .asserted, .clause s => ([], [s], st)
+  | .negated, .clause s =>
+    let fresh := (List.range s.vars.length).map (fun i => Affine.var (st.next + i))
+    let st := { st with next := st.next + s.vars.length }
+    let (σ, st) := bindSchema st s fresh
+    let rng := rangeLits s σ fresh
+    let disj := borAll (s.concls.map (fun c => bandAll (c.2.map (Lit.subst σ) ++ [(Lit.subst σ c.1).neg])))
+    (rng ++ s.guards.map (Lit.subst σ) ++ [disj], [], st)
+
+/-- The type ranges as literals. -/
+def rangeBounds (rs : List (Atom × Int × Int)) : List Lit :=
+  rs.foldl (fun acc r =>
+    acc ++ [Lit.le (Affine.ofConst r.2.1 - Affine.var r.1), Lit.le (Affine.var r.1 - Affine.ofConst r.2.2)]) []
+
+-- spec DER-1 e3fdffabe5db6fec
+/-- The problem before steps 1 and 2: the facts with no condition, the
+facts with one, the join bounds and type ranges, and the obligation as `u`
+uses it. -/
+def St.init (p : Problem) (u : Use) : St × List Schema :=
+  let st : St := {
+    reads := p.reads, next := p.next,
+    lits := p.facts.filterMap (fun f => if f.1.isEmpty then some f.2 else none),
+    bounds := p.bounds ++ rangeBounds p.ranges,
+    facts := p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨f.1, f.2⟩),
+    insts := [], defs := [], choices := [], seen := [], formed := [] }
+  let (gl, gs, st) := goalLits st p.goal u
+  ({ st with lits := st.lits ++ gl }, p.schemas ++ gs)
+
+/-- The problem completed, and the ceiling it exceeds, if any. -/
+structure Elab where
+  st : St
+  atomCount : Nat
+  mostInstances : Nat
+
+-- spec DER-2 1764f4b4b716f848
+-- spec DER-2 2fbcece2b9dd10c5
+/-- The ceiling a problem of this size exceeds: the atoms' where both are. -/
+def ceilingOf (atoms mostInstances : Nat) : Option Ceiling :=
+  if atoms > 4096 then some .atoms
+  else if mostInstances > 256 then some .instances
+  else none
+
+def Elab.ceiling (e : Elab) : Option Ceiling := ceilingOf e.atomCount e.mostInstances
+
+-- spec DER-1 8dcea450081a8a95
+-- spec DER-1 401e6c7cc1a4be07
+/-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
+definitions, the second round at the reads of the first round's instances,
+and definitions. -/
+def elaborate (p : Problem) (u : Use) : Elab :=
+  let (st0, schemas) := St.init p u
+  let st1 := openAll p st0
+  let lits1 := st1.lits ++ st1.defs.flatMap (fun d => d.cases.flatMap id) ++
+    st1.choices.flatMap (fun c => c.cases.flatMap id)
+  let (st2, inst1) := instRound schemas st1 st1.reads lits1
+  let st3 := openAll p st2
+  let named1 := implAtoms inst1
+  let reads1 := st3.reads.filter (fun r => named1.contains r.atom)
+  let lits2 := inst1.flatMap (fun i => i.prem ++ [i.concl])
+  let (st4, _) := instRound schemas st3 reads1 lits2
+  let st5 := openAll p st4
+  let most := (List.range schemas.length).foldl (fun m i =>
+    Nat.max m (st5.formed.filter (fun f => f.1 == i)).length) 0
+  ⟨st5, st5.atomCount, most⟩
+
+/-! ## Step 4: the decision -/
+
+/-- An open item [DER-1 step 4]. -/
+inductive Item where
+  | comb (l : Lit)
+  | excl (e : Affine) (s : List Int)
+  | ne (e : Affine)
+  | defn (a : Atom)
+  | pair (a b : Atom)
+  deriving DecidableEq
+
+/-- The orders the derivation may take: the theory step's, which open item a
+branch is split on (an index into the open items, modulo their number), and
+where each round of probing starts among the join choices. -/
+structure Strategy where
+  theory : TheoryChoice
+  split : List Item → Nat
+  probe : Nat
+
+/-- What a decision reads of the completed problem. -/
+structure Ctx where
+  strat : Strategy
+  reads : List Read
+  bounds : List Lit
+  insts : List Impl
+  defs : List Def
+
+/-- A branch: its literals, the join choices not yet down to one case, and
+the facts and instances whose premises are not yet entailed. -/
+structure Branch where
+  lits : List Lit
+  choices : List Choice
+  pending : List Impl
+
+def Ctx.contra (c : Ctx) (ls : List Lit) : Bool := theory c.strat.theory c.reads (c.bounds ++ ls)
+
+/-- A branch is contradictory when the theory step finds its literals so, or
+a join choice has no case left. -/
+def Ctx.closed (c : Ctx) (b : Branch) : Bool :=
+  c.contra b.lits || b.choices.any (fun ch => ch.cases.isEmpty)
+
+-- spec DER-1 2325f15d2ac81433
+/-- A premise is entailed when the literals with each of its negations, each
+way its negation holds, are contradictory. -/
+def Ctx.entails (c : Ctx) (ls : List Lit) (l : Lit) : Bool :=
+  (Lit.ways l.neg).all (fun w => c.contra (ls ++ w))
+
+-- spec DER-1 2325f15d2ac81433
+/-- Asserts the conclusion of each fact and instance whose premises the
+literals entail. -/
+def Ctx.assertPass (c : Ctx) (b : Branch) : Branch :=
+  b.pending.foldl (fun b i =>
+    if i.prem.all (c.entails b.lits) then { b with lits := b.lits ++ [i.concl] }
+    else { b with pending := b.pending ++ [i] }) { b with pending := [] }
+
+def rotate {α : Type} (l : List α) (k : Nat) : List α :=
+  if l.isEmpty then l else l.drop (k % l.length) ++ l.take (k % l.length)
+
+/-- The atoms that make a join choice near: those named by a literal of the
+branch, which is no join bound and no type range, by an instance, or by a
+definition with no case among the literals. -/
+def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
+  litAtoms b.lits ++ implAtoms c.insts ++
+    (c.defs.filter (fun d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))))).map (·.atom)
+
+-- spec DER-1 2325f15d2ac81433
+/-- One round of probing: each near join choice has every case the theory
+step finds contradictory with the literals dropped, and a choice left with
+one case adds it. A choice is near when the value it defines, or a value
+its inputs' facts or conditions name, is among the near atoms; its selector
+makes it near only through those. -/
+def Ctx.probePass (c : Ctx) (b : Branch) : Branch :=
+  let near := c.nearAtoms b
+  (rotate b.choices c.strat.probe).foldl (fun b ch =>
+    let names := ch.atom :: ch.names ++ (casesAtoms ch.cases).filter (fun a => a != ch.sel && a != ch.atom)
+    if names.any (fun a => near.contains a) then
+      let left := ch.cases.filter (fun cs => !c.contra (b.lits ++ cs))
+      (match left with
+      | [cs] => { b with lits := b.lits ++ cs }
+      | _ => { b with choices := b.choices ++ [{ ch with cases := left }] })
+    else { b with choices := b.choices ++ [ch] }) { b with choices := [] }
+
+/-- What is left to settle: facts and instances not asserted, and the cases
+and choices of the joins not decided. -/
+def Branch.measure (b : Branch) : Nat :=
+  b.pending.length + b.choices.length + b.choices.foldl (fun n ch => n + ch.cases.length) 0
+
+/-- Probes and asserts until nothing changes. Neither adds to the measure,
+and each change takes from it. -/
+def Ctx.settle (c : Ctx) (b : Branch) : Branch :=
+  let b' := c.assertPass (c.probePass b)
+  if h : b'.measure < b.measure then c.settle b' else b'
+termination_by b.measure
+
+/-- Whether two expressions agree at every solution up to sign. -/
+def sameUpToSign (sol : Sol) (e d : Affine) : Bool :=
+  sol.apply e == sol.apply d || sol.apply e == sol.apply (0 - d)
+
+def Ctx.read? (c : Ctx) (a : Atom) : Option Read := c.reads.find? (fun r => r.atom == a)
+
+/-- A position's subscripts, differing by `d`, are held apart when `d` is
+constant over the solutions, or agrees up to sign with the difference of the
+two sides of a disequality or of a strict comparison among the literals,
+`e - 1` for a bound `e <= 0`. -/
+def heldApart (sol : Sol) (ls : List Lit) (d : Affine) : Bool :=
+  (sol.apply d).isConst || ls.any (fun l => match l with
+    | .ne e => sameUpToSign sol e d
+    | .le e => sameUpToSign sol (e - 1) d
+    | _ => false)
+
+/-- The subscript differences of a pair of reads that do not agree at every
+solution. -/
+def Ctx.pairDiffs (c : Ctx) (sol : Sol) (a b : Atom) : List Affine :=
+  match c.read? a, c.read? b with
+  | some ra, some rb => (subDiffs ra rb).filter (fun d => !(sol.apply d == 0))
+  | _, _ => []
+
+-- spec DER-1 2325f15d2ac81433
+/-- Whether an item of the universe is open in a branch. -/
+def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
+  | .comb l => b.lits.contains l
+  | .excl e s => b.lits.contains (.excl e s) && !(sol.apply e).isConst
+  | .ne e => b.lits.contains (.ne e) && !(sol.apply e).isConst
+  | .defn a => (match c.defs.find? (fun d => d.atom == a) with
+    | some d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l)))
+    | none => false)
+  | .pair a a' =>
+    let ds := c.pairDiffs sol a a'
+    !ds.isEmpty && !(ds.any (heldApart sol b.lits))
+
+-- spec DER-1 249899f757f52b98
+/-- The nonempty integer gaps of an exclusion of the sorted set `s`: below
+its least member, between two adjacent members that are not consecutive,
+and above its greatest; the one unrestricted gap of an empty set. -/
+def gaps (e : Affine) (s : List Int) : List (List Lit) :=
+  match s with
+  | [] => [[]]
+  | s0 :: _ =>
+    let sn := s.getLast?.getD s0
+    [[Lit.le (e - Affine.ofConst s0 + 1)]] ++
+      (s.zip (s.drop 1)).filterMap (fun ab =>
+        if ab.2 - ab.1 ≥ 2 then
+          some [Lit.le (Affine.ofConst ab.1 - e + 1), Lit.le (e - Affine.ofConst ab.2 + 1)]
+        else none) ++
+      [[Lit.le (Affine.ofConst sn - e + 1)]]
+
+-- spec DER-1 2325f15d2ac81433
+/-- The cases an open item is split into: a combination's ways to hold, an
+exclusion's nonempty gaps, a disequality as `<` and as `>`, a definition's
+cases, and two reads at equal subscripts or apart at one position where they
+differ. -/
+def Ctx.itemCases (c : Ctx) (sol : Sol) : Item → List (List Lit)
+  | .comb l => Lit.ways l
+  | .excl e s => gaps e s
+  | .ne e => [[Lit.le (e + 1)], [Lit.le (1 - e)]]
+  | .defn a => (match c.defs.find? (fun d => d.atom == a) with
+    | some d => d.cases
+    | none => [])
+  | .pair a a' =>
+    let ds := c.pairDiffs sol a a'
+    ds.map Lit.eq :: ds.map (fun d => [Lit.ne d])
+
+/-- The items of a literal: a combination, an exclusion or a disequality. -/
+def itemOf (l : Lit) : Option Item :=
+  if l.isComb then some (.comb l)
+  else match l with
+    | .excl e s => some (.excl e s)
+    | .ne e => some (.ne e)
+    | _ => none
+
+/-- Every item a branch of the problem can hold, fixed before the decision:
+the combinations, exclusions and disequalities among every literal a branch
+can gain (the root literals, the facts' and instances' conclusions, the
+cases of definitions and join choices, each with every literal its ways can
+add), every definition, every pair of reads of one version and shape, and
+the disequality of each position where such a pair's subscripts differ. A
+branch gains literals only from this list, and a split takes its item out,
+so the decision ends. -/
+def itemUniverse (st : St) : List Item :=
+  let src := st.lits ++ st.facts.map (·.concl) ++ st.insts.map (·.concl) ++
+    st.defs.flatMap (fun d => d.cases.flatMap id) ++
+    st.choices.flatMap (fun ch => ch.cases.flatMap id)
+  let lits := dedup (src.flatMap (Lit.clos true))
+  let pairs := readPairs st.reads
+  dedup (lits.filterMap itemOf ++
+    pairs.flatMap (fun pr => (subDiffs pr.1 pr.2).map Item.ne) ++
+    st.defs.map (fun d => Item.defn d.atom) ++
+    pairs.map (fun pr => Item.pair pr.1.atom pr.2.atom))
+
+-- spec DER-1 2325f15d2ac81433
+/-- Decides a branch: settled, it is closed when contradictory, open when it
+has no open item, and otherwise split on the open item the strategy picks,
+each case a branch decided in turn; an item once split is not split again
+in that branch, where its case is already a literal. True when every branch
+is contradictory. -/
+def Ctx.decideBranch (c : Ctx) (items : List Item) (b0 : Branch) : Bool :=
+  let b := c.settle b0
+  if c.closed b then true
+  else
+    match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
+    | none => true
+    | some sol =>
+      let opens := items.filter (c.isOpen b sol)
+      if opens.isEmpty then false
+      else
+        match takeNthWhere (c.isOpen b sol) (c.strat.split opens % opens.length) items with
+        | none => false
+        | some (it, ⟨rest, h⟩) =>
+          (c.itemCases sol it).all (fun cs => c.decideBranch rest { b with lits := b.lits ++ cs })
+termination_by items.length
+
+def Elab.ctx (e : Elab) (s : Strategy) : Ctx := ⟨s, e.st.reads, e.st.bounds, e.st.insts, e.st.defs⟩
+
+def Elab.root (e : Elab) : Branch := ⟨e.st.lits, e.st.choices, e.st.facts ++ e.st.insts⟩
+
+/-- Whether every branch of the completed problem is contradictory. -/
+def Elab.allClosed (e : Elab) (s : Strategy) : Bool := (e.ctx s).decideBranch (itemUniverse e.st) e.root
+
+/-- Insertion of a number into a sorted list without repeats. -/
+def insertSorted (n : Nat) : List Nat → List Nat
+  | [] => [n]
+  | m :: rest => if n < m then n :: m :: rest else if n == m then m :: rest else m :: insertSorted n rest
+
+/-- The joins whose choice is undecided once the root is probed, in
+increasing order. -/
+def Elab.undecided (e : Elab) (s : Strategy) : List Nat :=
+  ((e.ctx s).settle e.root).choices.foldl (fun acc ch =>
+    if ch.cases.length ≥ 2 then insertSorted ch.join acc else acc) []
+
+-- spec DER-2 9c6eeaabad4794fd
+/-- The outcome of a derivation. `over` is not proved: a required obligation
+over a ceiling rejects under its own rule [DIAG-1], a separation certificate
+over one fails [PAR-3], and a permission over one is not granted [PAR-1];
+those rules are theirs. `undecided` is the outcome open, naming each join
+whose choice is undecided once the problem's root is probed. -/
+inductive Outcome where
+  | proved
+  | refuted
+  | undecided (joins : List Nat)
+  | over (c : Ceiling)
+  deriving DecidableEq
+
+-- spec DER-1 cc4d8a9848e0e6a5
+-- spec DER-1 07a21ed249a71238
+-- spec DER-2 2fbcece2b9dd10c5
+/-- The one derivation of an obligation: over a ceiling when its problem
+exceeds one; proved when every branch of the problem is contradictory;
+refuted when every branch of the problem with the obligation in place of its
+negation is; and otherwise open. A certificate's steps are derived by this
+same function [PRF-1, part L10]. -/
+def derive (s : Strategy) (p : Problem) : Outcome :=
+  let e := elaborate p .negated
+  match e.ceiling with
+  | some w => .over w
+  | none =>
+    if e.allClosed s then .proved
+    else
+      let e' := elaborate p .asserted
+      if e'.ceiling.isNone && e'.allClosed s then .refuted
+      else .undecided (e.undecided s)
+
+-- spec DER-1 07a21ed249a71238
+/-- A state is contradictory to the derivation when its problem with no
+obligation is contradictory in every branch. -/
+def contradictoryState (s : Strategy) (p : Problem) : Bool :=
+  let e := elaborate p .absent
+  e.ceiling.isNone && e.allClosed s
+
+/-- The first of each order. -/
+def Strategy.canon : Strategy := ⟨TheoryChoice.first, fun _ => 0, 0⟩
+
+def deriveCanon (p : Problem) : Outcome := derive Strategy.canon p
+
+/-! ## DER-3: the basis -/
+
+-- spec DER-3 b67f2bc7bf4337c4
+/-- The basis decides an obligation when the theory step finds its negation
+contradictory with the facts of the state that hold with no condition, the
+join bounds and the type ranges: no instance formed, no definition opened,
+no join probed and no case split. -/
+def basis (ch : TheoryChoice) (p : Problem) : Bool :=
+  let (st, _) := St.init p .negated
+  theory ch st.reads (st.bounds ++ st.lits)
+
+-- spec DER-3 f4c8c5a8315dfd13
+/-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when
+the basis decides the relation they are asked for; a stronger derivation
+decides no further redundancy. -/
+def redundant (ch : TheoryChoice) (p : Problem) : Bool := basis ch p
+
+/-- A shortcut of an implementation proves only what the derivation proves:
+where it gives an outcome, the derivation gives the same one under every
+strategy, a problem over a ceiling included. -/
+def ShortcutSound (shortcut : Problem → Option Outcome) : Prop :=
+  ∀ (s : Strategy) (p : Problem) (o : Outcome), shortcut p = some o → derive s p = o
+
+end Kernel.Der

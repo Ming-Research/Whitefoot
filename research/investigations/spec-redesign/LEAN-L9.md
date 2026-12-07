@@ -1,0 +1,136 @@
+# Part L9 of the Lean model: the one derivation
+
+Item 497 (L9) models the one derivation of chapter 11 of
+`spec/next/kernel-spec.md`, DER-1 to DER-3, in the library `Whitefoot` in
+`proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
+`Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
+and 4, the outcome, the ceilings and the basis) and
+`Whitefoot/DerivationStatements.lean` (eleven statements, listed open in
+`Whitefoot/theorems.txt` for item 511 to prove). This note records the three
+readings the model takes where the rules leave something open, what the
+model hands to the parts that will form its problems, and which problems
+stand in for conformance cases until they can. It is a design record; it is
+deleted with `spec/next/` at the switch (C13).
+
+## The derivation as the model runs it
+
+```mermaid
+graph LR
+  P[problem: facts with conditions, type ranges, join bounds, range facts, reads, versions, joins, the obligation] --> D1[step 2: open definitions]
+  D1 --> I1[step 1: instances, round 1]
+  I1 --> D2[step 2]
+  D2 --> I2[step 1: round 2 at the first round's reads]
+  I2 --> D3[step 2]
+  D3 --> C{DER-2: over 4096 atoms or 256 instances of one fact?}
+  C -- yes --> O[over a ceiling]
+  C -- no --> S[step 4: settle each branch by probing joins and asserting entailed instances, then split an open item]
+  S --> R[proved / refuted / open naming the undecided joins]
+```
+
+Every order the rules leave free is a parameter of the model (`Strategy`,
+`TheoryChoice`): which equality is solved next and for which atom, which
+atom Fourier-Motzkin elimination removes next, where a round of probing
+starts and which open item a branch is split on. The model fixes none of
+them; that none changes the outcome is the statements `DerTheoryChoiceFree`
+and `DerChoiceFree`, and the fixtures run each problem under three
+strategies and require one outcome.
+
+The derivation is total without a step count. Step 2 stops once a pass
+opens nothing or the problem passes 4,096 atoms, which is DER-2's ceiling.
+Before step 4 the model fixes the list of every item a branch can hold (the
+combinations, exclusions and disequalities among every literal a branch can
+gain, each definition, each pair of reads of one version and shape, and the
+disequality of each position where such a pair differs); a branch gains
+literals only from that list, and a split removes its item, so the
+recursion is on the number of items not yet split. An item met again in a
+branch after its split counts as split, its case already being a literal.
+
+## Three readings
+
+The rules leave three things open. The model takes one reading of each,
+stated in the doc comment of `Derivation.lean`; whether a rule should state
+it is for the item that owns chapter 11. This work changes no rule.
+
+- **(a) The order of steps 1 and 2.** Step 1 forms instances "after step 2
+  has added every definition", and step 2 opens every value "its instances"
+  name. The model opens definitions, forms the first round of instances,
+  opens again, forms the second round at the reads of the first round's
+  instances, and opens again. DER-2's atoms are counted after the last
+  opening, its instances over both rounds.
+- **(b) A fact's condition.** STATE-1 gives each fact "the condition, over
+  the branches taken, under which it holds" and leaves its form to the
+  state. The model writes a condition as selector equalities, one for each
+  join it depends on and the case that join took (decision
+  `joins-record-their-bypasses` names `selector == arm`), and a fact with a
+  condition holds in a branch once the branch's literals entail its
+  condition, as an instance's premises are entailed. So no join's choice is
+  split for a fact's condition, as DER-1 step 4 requires.
+- **(c) The negation of an owed range clause.** REL-1 gives a range clause
+  the meaning of a bounded `forall`, REL-6 makes its instance an
+  obligation, and DER-1 says only "the obligation's negation". The active
+  specification says it (`spec/kernel-spec.md`, "An owed clause holds when,
+  for fresh bound variables within their ranges whose guards hold, each
+  conclusion follows wherever every read it depends on is defined"); the
+  draft does not. The model negates a clause as fresh atoms for its bound
+  variables, each within its half-open range, every guard holding, and the
+  disjunction over the conclusions of that conclusion's own reads defined
+  (REL-4, decision `conclusions-own-definedness`) and the conclusion false.
+  Its outcome proved equals deriving each conclusion apart. For refuted, the
+  clause is added as a range fact that step 1 instantiates.
+
+Two smaller points are read the same way and stated where the model makes
+them: DER-1 step 4 holds a read pair apart by "a strict comparison among the
+literals"; over the integers every bound `e <= 0` is the strict comparison
+`e - 1 < 0`, so the model takes `e - 1` as its sides' difference. A read of a
+written version strictly above the written place is a value of its own:
+relations read integers, and a value above a place is an aggregate.
+
+## What the other parts hand to this one
+
+L9 defines the layer the derivation reads and imports nothing of parts L5,
+L7 and L8, which are not on main. What joins them:
+
+- **L8's theory step.** Item 496's plan takes DER-1's theory step as a
+  setting `theoryContra : List Relation → Bool` and assumes, in its
+  `StateLaws`, that a contradictory set has no frame. L9's `theory` takes
+  `List Lit` and the reads; what connects them is a normalization from L7's
+  `Relation` to L9's `Lit` (DER-1 line 2's rewriting of comparisons, the
+  variant atom as a tag comparison, a value equality as its parts'
+  comparisons) with a statement that it keeps the meaning. With it,
+  `DerTheorySound` gives L8's premise. L8's fixture `OldStates`, which runs a
+  stand-in interval theory until then, is where the fragment's cases first
+  run through this theory end to end.
+- **The problem of an obligation.** No item's plan maps L8's state to an L9
+  `Problem` for obligations that need instances, definitions or joins: its
+  facts with their conditions as selector equalities, its versions as
+  `VerDef`s, its joins with their bypass cases and the values their inputs'
+  facts name, and its range facts as `Schema`s. That map, and the
+  normalization above, are reported for items of their own.
+- **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
+  invariant carried to a part (INV-2) are `Schema`s: a family names its value
+  in `family` and has the one bound variable `j >= 0`.
+
+## Which problems stand in for which cases
+
+No conformance case runs through L9 alone: forming a problem from a program
+needs parts L2, L7 and L8. Until they exist, `proof/Fixtures/Derivation.lean`
+writes the deciding obligation of these cases by hand and checks its outcome
+with `#guard`, under three strategies:
+
+| Problem | Stands in for | Outcome checked |
+| --- | --- | --- |
+| `twoX` | chapter 11's row `x != 2` and `2x != 4` | proved; the basis decides it |
+| `range2` | `range2-neg-ordinary-disjunction`, the call `need(x: x)` | proved |
+| `rows216` | #216, a write under another outer subscript | proved |
+| `msr3` | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`, `take_back` after `place_back` | proved; not redundant |
+| `op5` | `op5-neg-redundant-literal` (target reject OP-5) | redundant |
+| `fn8` | `fn8-pos-offset-range-lengths-are-equal` (target run, exit 0) | proved |
+| `sharePos` | `share1-pos-frozen-range-read` (target run, exit 7), the postcondition of `fill` | proved |
+| `shareNeg` | `share1-neg-frozen-range-wrong-value` (target reject DER-1) | refuted |
+| `innerRange` | a clause whose range is strictly inside its read's definedness | proved |
+
+The rest check DER-1 step 3's arithmetic (integer solving in both orders,
+tightening, no tightening after elimination), the exclusion gaps, DER-2's
+ceilings and the atom count of an exclusion, a join left undecided and one
+decided by probing, and one outcome under each of the six orders in which
+three open items can be split.

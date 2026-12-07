@@ -18,3 +18,14 @@ CreationFresh L1 open
 EndOfLifeOnce L1 open
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 open
+DerTheorySound L9 open
+DerTheoryChoiceFree L9 open
+DerSolveEqsExact L9 open
+DerFMDecidesRational L9 open
+DerContradictionMonotone L9 open
+DerChoiceFree L9 open
+DerOutcomesHold L9 open
+DerContradictoryStateSound L9 open
+DerCeilingIsProblemSize L9 open
+DerBasisSound L9 open
+DerBasisWithinDerivation L9 open

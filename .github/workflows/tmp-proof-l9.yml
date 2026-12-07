@@ -1,0 +1,86 @@
+# Temporary, for work 497 only, removed before its full check: on each push of
+# the work's branch it runs the steps of proof.yml's job as the branch has them,
+# then each reverted fault commit of the branch (subject `Fault <n> [<tool>]:`)
+# with the tool the fault is for, and reports each output as a check
+# annotation, which the work reads without the job's log.
+name: tmp-proof-l9
+
+on:
+  push:
+    branches: [work-497-26e0fade, "wf-try/work-497-26e0fade/**"]
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: The proof job's steps
+        working-directory: proof
+        run: |
+          report() {
+            if [ "$1" = notice ]; then body=$(tail -c 1500 "$3"); else body=$(tail -c 12000 "$3"); fi
+            body=$(printf '%s' "$body" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::$1 title=$2::$body"
+          }
+          status=0
+          for step in "proof-coverage lake exe coverage" "proof-build lake build" \
+              "proof-theorems lake exe theorems" "proof-conformance lake exe conformance" \
+              "proof-runs lake exe runs"; do
+            set -- $step
+            label=$1
+            shift
+            if perl ../.github/run-check.pl "$label" "$@" > "$RUNNER_TEMP/$label.txt" 2>&1; then
+              report notice "$label" "$RUNNER_TEMP/$label.txt"
+            else
+              report error "$label" "$RUNNER_TEMP/$label.txt"
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: The fault commits
+        if: always()
+        working-directory: proof
+        run: |
+          report() {
+            body=$(tail -c 12000 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::$1 title=$2::$body"
+          }
+          head=$(git rev-parse HEAD)
+          status=0
+          git log --format='%H %s' origin/main..HEAD | grep -E '^[0-9a-f]+ Fault [0-9a-z]+ \[[a-z]+\]:' > "$RUNNER_TEMP/faults.txt" || true
+          while read -r sha word n tool rest; do
+            tool=${tool#[}
+            tool=${tool%]:}
+            git checkout -q "$sha"
+            out="$RUNNER_TEMP/fault-$n.txt"
+            case "$tool" in
+              theorems) cmd="lake build Whitefoot && lake exe theorems" ;;
+              coverage) cmd="lake exe coverage" ;;
+              axioms) cmd="lake build StandardAxioms" ;;
+              runs) cmd="lake exe runs" ;;
+              guards) cmd="lake build MachineFixtures" ;;
+              build) cmd="lake build; b=\$?; lake exe coverage; c=\$?; [ \$b -eq 0 ] && [ \$c -eq 0 ]" ;;
+              *) cmd="false" ;;
+            esac
+            if perl ../.github/run-check.pl "fault-$n" sh -c "$cmd" > "$out" 2>&1; then
+              report error "Fault $n [$tool] was not detected" "$out"
+              status=1
+            else
+              report warning "Fault $n [$tool] detected" "$out"
+            fi
+            git checkout -q "$head"
+          done < "$RUNNER_TEMP/faults.txt"
+          exit $status

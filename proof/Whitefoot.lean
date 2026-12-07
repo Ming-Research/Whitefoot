@@ -7,11 +7,17 @@ import Whitefoot.Heap
 import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
+import Whitefoot.Problem
+import Whitefoot.Theory
+import Whitefoot.Derivation
+import Whitefoot.DerivationStatements
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
-model"). Part L1 is the machine of chapter 2 and its interpreter.
+model"). Part L1 is the machine of chapter 2 and its interpreter; part L9 is
+the one derivation of chapter 11, its ceilings and the redundancy basis
+(`Problem.lean`, `Theory.lean`, `Derivation.lean`).
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
