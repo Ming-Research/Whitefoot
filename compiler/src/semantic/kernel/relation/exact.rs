@@ -14,7 +14,7 @@ use std::cmp::Ordering;
 
 /// A signed integer of any magnitude: little-endian 64-bit limbs with no
 /// high zero limb, so zero has no limbs and is never negative.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) struct Exact {
     negative: bool,
     limbs: Vec<u64>,

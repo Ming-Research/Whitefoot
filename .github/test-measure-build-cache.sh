@@ -147,6 +147,18 @@ measure_tree "$three" > /dev/null 2>&1
 [ ! -e "$entry_b" ] || die "the entry no call had found since stayed in place of the one found"
 ok
 
+# 8. A build reports its own length on the log: a first build of a commit prints
+# one line with the commit's key and a whole number of seconds, and a call that
+# finds the entry prints no such line. The line is for the reader of the log: no
+# measurement reads it.
+fourth=$(git -C "$repo" commit-tree -m fourth -p "$three" "$(git -C "$repo" rev-parse "$three^{tree}")")
+timed=$work/timed.err
+measure_tree "$fourth" > /dev/null 2> "$timed" || die "the build of a new commit failed"
+grep -q -E '^measure-build-cache: built [^ ]+ in [0-9]+ s$' "$timed" || die "a first build printed no built line with whole seconds: $(cat "$timed")"
+measure_tree "$fourth" > /dev/null 2> "$timed"
+grep -q '^measure-build-cache: built ' "$timed" && die "a call that found the entry printed a built line"
+ok
+
 echo "measure build cache: $passed checks passed"
 
 # The mutants: each copy of the script must fail this file's checks.
@@ -173,5 +185,7 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
-    echo "measure build cache: 5 mutants were detected"
+    # The build's length is not reported on the log.
+    mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
+    echo "measure build cache: 6 mutants were detected"
 fi
