@@ -1,0 +1,190 @@
+//! The corpus test's audit of one function's fact sources: every record of
+//! this block's kinds answered, a postcondition's once per exit, or listed
+//! as an unsupported stop; no goal with no record outside
+//! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
+//! values the state interned, comparing only integers.
+
+use std::collections::HashMap;
+
+use super::obligations::{self, DRAFT_ONLY_KINDS, ObligationKey, RecordKind};
+use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
+use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
+use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
+use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::{Point, State, StateFailure};
+use crate::semantic::model::{CheckedFunction, CheckedType};
+use crate::semantic::obligations::ObligationRecord;
+
+/// What the audit of one function's sources found.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Audit {
+    /// Each defect, in words.
+    pub(crate) defects: Vec<String>,
+    /// Each record listed as an unsupported stop, with why.
+    pub(crate) unsupported: Vec<Unsupported>,
+    /// How many records of this block's kinds were answered.
+    pub(crate) answered: usize,
+    /// How many draft-only goals the walk formed.
+    pub(crate) draft_only: usize,
+    /// How many facts a source could not form.
+    pub(crate) unformed: usize,
+}
+
+/// The audit of `sources`, formed over `state` for `function`.
+pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: &Sources) -> Result<Audit, StateFailure> {
+    let mut audit = Audit::default();
+    let form = state.form();
+    let mut owed: HashMap<u32, usize> = HashMap::new();
+    for (index, block) in form.blocks.iter().enumerate() {
+        let id = IrBlockId::from_index(index).ok_or_else(|| StateFailure("too many blocks".to_owned()))?;
+        if !state.reachable(id) {
+            continue;
+        }
+        for instruction in &block.instructions {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { record, .. })) =
+                instruction
+            {
+                *owed.entry(*record).or_default() += 1;
+            }
+        }
+    }
+    let listed = sources
+        .unanswered
+        .iter()
+        .map(|(record, why)| (*record, why))
+        .collect::<HashMap<_, _>>();
+    for (index, record) in function.obligations.iter().enumerate() {
+        let number = u32::try_from(index).map_err(|_| StateFailure("too many records".to_owned()))?;
+        let kind = obligations::kind(function, record);
+        let answered = match (kind, sources.answers.get(index)) {
+            (RecordKind::Other, Some(Slot::Other)) => continue,
+            (RecordKind::Postcondition, Some(Slot::Exits(exits))) => {
+                exits.len() == owed.get(&number).copied().unwrap_or(0)
+            }
+            (RecordKind::Other | RecordKind::Postcondition, _) | (_, Some(Slot::Other | Slot::Exits(_)) | None) => {
+                audit
+                    .defects
+                    .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
+                continue;
+            }
+            (_, Some(Slot::One(_))) => true,
+            (_, Some(Slot::Unanswered)) => false,
+        };
+        if answered {
+            audit.answered += 1;
+        } else if let Some(why) = listed.get(&number) {
+            audit.unsupported.push((*why).clone());
+        } else {
+            audit
+                .defects
+                .push(format!("record {index} of kind {kind:?} is neither answered nor listed"));
+        }
+    }
+    for drafted in &sources.unrecorded {
+        audit.defects.push(format!(
+            "a {:?} goal in block {} has no record",
+            drafted.kind, drafted.point.block.0
+        ));
+    }
+    for drafted in &sources.draft_only {
+        if !DRAFT_ONLY_KINDS.contains(&drafted.kind) {
+            audit.defects.push(format!("a {:?} goal is listed as draft-only", drafted.kind));
+        }
+        check_claim(state, &drafted.answer.goal.claim, &mut audit.defects);
+    }
+    audit.draft_only = sources.draft_only.len();
+    audit.unformed = sources.unformed.len();
+    for slot in &sources.answers {
+        match slot {
+            Slot::One(answer) => check_claim(state, &answer.goal.claim, &mut audit.defects),
+            Slot::Exits(exits) => {
+                for exit in exits {
+                    if let ExitAnswer::Judged { answer, .. } = exit {
+                        check_claim(state, &answer.goal.claim, &mut audit.defects);
+                    }
+                }
+            }
+            Slot::Unanswered | Slot::Other => {}
+        }
+    }
+    if sources.keys.len() != function.obligations.len() {
+        audit.defects.push(format!(
+            "{} keys for {} records",
+            sources.keys.len(),
+            function.obligations.len()
+        ));
+    }
+    let mut keyed: HashMap<&ObligationKey, &ObligationRecord> = HashMap::new();
+    for (key, record) in sources.keys.iter().zip(&function.obligations) {
+        if let Some(other) = keyed.insert(key, record)
+            && other != record
+        {
+            audit.defects.push(format!("two obligations share the key {key:?}"));
+        }
+    }
+    for block in state.order().to_vec() {
+        let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
+        for fact in state.facts(Point::at(block, length)?)? {
+            check_fact(state, &fact, &mut audit.defects);
+        }
+    }
+    Ok(audit)
+}
+
+fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
+    for value in fact.values() {
+        if !state.interned(value) {
+            defects.push(format!("a fact names the value {} the state never interned", value.0));
+        }
+    }
+    match fact {
+        Fact::Relation(relation) => check_relation(state, relation, defects),
+        Fact::Guarded { fact, .. } => check_fact(state, fact, defects),
+        Fact::When { guard, fact } => {
+            check_fact(state, guard, defects);
+            check_fact(state, fact, defects);
+        }
+        Fact::Clause { clause, at, .. } => check_clause(state, clause, *at, defects),
+        Fact::Selection { .. } | Fact::Family { .. } => {}
+    }
+}
+
+/// A goal's claim: a relation over integers, or a range clause read at a
+/// reachable point that concludes something.
+fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
+    match claim {
+        Claim::Relation(relation) => check_relation(state, relation, defects),
+        Claim::Clause { clause, at, .. } => check_clause(state, clause, *at, defects),
+    }
+}
+
+fn check_clause(state: &State<'_>, clause: &RangeClause<Read>, at: Point, defects: &mut Vec<String>) {
+    if !state.reachable(at.block) {
+        defects.push(format!("a range clause is read at block {}, which is not reached", at.block.0));
+    }
+    if clause.conclusions.is_empty() {
+        defects.push("a range clause concludes nothing".to_owned());
+    }
+}
+
+fn check_relation(state: &State<'_>, relation: &Relation<ValueId>, defects: &mut Vec<String>) {
+    match relation {
+        Relation::True | Relation::False | Relation::Atom(Atom::Domain(_)) => {}
+        Relation::Not(inner) => check_relation(state, inner, defects),
+        Relation::And(parts) | Relation::Or(parts) => {
+            for part in parts {
+                check_relation(state, part, defects);
+            }
+        }
+        Relation::Atom(Atom::Compare(atom)) => {
+            for (value, _) in atom.terms() {
+                if let Some(ty) = state.ty(*value)
+                    && !matches!(ty, CheckedType::Integer(_))
+                {
+                    defects.push(format!("a comparison reads a value of type {ty:?}"));
+                }
+            }
+        }
+    }
+}

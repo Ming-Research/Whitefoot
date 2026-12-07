@@ -168,7 +168,10 @@ this line replaces).
 Ground of every derivation-class line: the owner's 2026-12-06 rule (obligations
 by the full derivation; conditions by the bounds alone), and [OP-17]'s row for
 the table-class lines. The first column names the block whose merge makes the
-draft compiler reach the line.
+draft compiler reach the line. The facts of a C4 line are sources the
+derivation reads, and its verdict is the derivation's, so a line C4 moves is
+reached when the later of C4 (#471) and C3 (#470) merges, and C4 merges first:
+the line moves with C3.
 
 ```jsonl
 {"id": "op11-pos-swap-carries-the-length-bound", "target": {"kind": "accept"}, "rules": ["OP-11", "REL-6"], "class": "new-case", "why": "Conclusion section 5, chapter 11 example (Halo exchange): swap is one table row, and the facts follow the values, so the length bound of the window saved held is active's after it. Today the fact stays on the name saved^.len."}
@@ -184,9 +187,9 @@ draft compiler reach the line.
 
 | Line | Block that moves it | Section 6 kind |
 | --- | --- | --- |
-| `op11-pos-swap-carries-the-length-bound` | C4 (facts follow values at the exchange) | reject to accept: facts follow values |
-| the five `op17-pos-*` lines of the table's new relations (`inot`, `ineg`, `%`, `*sat`, `reinterpret`) | C4 (the table's result facts) | reject to accept: table row |
-| `op17-pos-quotient-bound-from-a-later-guard` | C4 (the `/` row's `when G` clause), with C3 judging G where the clause is read | reject to accept: table row, clause over operand values |
+| `op11-pos-swap-carries-the-length-bound` | the later of C4 (facts follow values at the exchange) and C3 | reject to accept: facts follow values |
+| the five `op17-pos-*` lines of the table's new relations (`inot`, `ineg`, `%`, `*sat`, `reinterpret`) | the later of C4 (the table's result facts) and C3 | reject to accept: table row |
+| `op17-pos-quotient-bound-from-a-later-guard` | the later of C4 (the `/` row's `when G` clause) and C3, which judges G where the clause is read | reject to accept: table row, clause over operand values |
 | `op17-pos-disequality-scales-through-a-product` | C3 (equations over the integers) | reject to accept: stronger derivation |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
 

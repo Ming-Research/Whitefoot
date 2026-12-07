@@ -782,6 +782,7 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
         Step::All => panic!("the active judgment has no `all` step"),
+        Step::Tag => panic!("the active judgment has no tag step"),
     }
 }
 

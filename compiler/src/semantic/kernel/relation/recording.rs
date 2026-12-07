@@ -13,6 +13,9 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FormationFailure, Formed, Read};
+use crate::NodePath;
+use crate::semantic::model::FunctionId;
+use crate::semantic::postcondition::PayloadRoute;
 
 /// The place a relation is written.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,10 +49,23 @@ pub(crate) enum OldOutcome {
     Stopped,
 }
 
+/// The function and clause a relation of a contract belongs to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ContractOrigin {
+    pub(crate) function: FunctionId,
+    /// The node the relation is formed from: a requirement's expression or
+    /// range clause, or a postcondition's block.
+    pub(crate) node: NodePath,
+    /// A routed postcondition's variant field.
+    pub(crate) route: Option<PayloadRoute>,
+}
+
 /// One relation as both formations formed it.
 #[derive(Clone, Debug)]
 pub(crate) struct FormationRecord {
     pub(crate) site: Site,
+    /// The function and clause, for a relation a function's contract writes.
+    pub(crate) origin: Option<ContractOrigin>,
     /// The standard library module, below `std`, and the function whose
     /// relation this is, for a function a `std` module declares.
     pub(crate) home: Option<(String, String)>,
@@ -66,6 +82,15 @@ pub(crate) struct FormationRecord {
 /// The records of one recording, shared by the threads that record into it.
 #[derive(Clone)]
 pub(crate) struct Sink(Arc<Mutex<Vec<FormationRecord>>>);
+
+impl Sink {
+    /// What `read` gives of the records so far.
+    #[cfg(test)]
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&[FormationRecord]) -> T) -> T {
+        let records = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        read(records.as_slice())
+    }
+}
 
 thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };

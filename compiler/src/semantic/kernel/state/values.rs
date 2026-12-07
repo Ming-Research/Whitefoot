@@ -42,6 +42,9 @@ pub(crate) enum Step {
         part: WindowPart,
         length: Option<ValueId>,
     },
+    /// The number of the variant a value of a type with variants holds, as
+    /// a relation's variant atom reads it [REL-1].
+    Tag,
 }
 
 pub(crate) type Path = Vec<Step>;
@@ -186,6 +189,11 @@ impl Values {
                 self.nodes[id.index()]
             ))),
         }
+    }
+
+    /// The row at `row`, its operands cleared.
+    pub(super) fn row_at(&self, row: u32) -> Option<&IrOperation> {
+        self.rows.get(row as usize)
     }
 
     /// The index of `row`, a shared operation with its operands cleared.
