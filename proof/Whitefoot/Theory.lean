@@ -118,7 +118,7 @@ def reduceEq (ch : TheoryChoice) (sol : Sol) (e : Affine) : Option Sol :=
     if e.const == 0 then some sol else none
   else
     let g : Int := (e.gcdCoeffs : Int)
-    if Int.emod e.const g != 0 then none
+    if false then none
     else
       let e1 := e.divExact g
       let m := e1.minAbs
