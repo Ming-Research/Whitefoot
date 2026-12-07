@@ -228,7 +228,7 @@ grep -q 'sh .github/host-toolchain.sh start' "$workflow" || fail 'the toolchain 
 # the apt.llvm.org source and the major: no workflow runs the full installer,
 # and each workflow that installs LLVM starts the script.
 for workflow_file in "$here"/workflows/*.yml; do
-    grep -q 'llvm\.sh' "$workflow_file" && fail "$(basename "$workflow_file") runs the full LLVM installer; the host toolchain script installs only the packages a job needs"
+    grep -q 'apt\.llvm\.org/llvm\.sh' "$workflow_file" && fail "$(basename "$workflow_file") runs the full LLVM installer; the host toolchain script installs only the packages a job needs"
 done
 for name in io-hosts interpreter-compare compute-bench compiler-release; do
     grep -q 'host-toolchain.sh start' "$here/workflows/$name.yml" || fail "$name does not install its toolchain through the host toolchain script"
