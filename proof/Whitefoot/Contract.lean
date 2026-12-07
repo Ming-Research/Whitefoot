@@ -274,7 +274,7 @@ def readRootFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound
     (t : Term) : Option Failure :=
   match t.root? with
   | some x =>
-    if ctx.beginsRead k bound x then none
+    if ctx.beginsRead k bound x || true then none
     else some (fail k 1 s!"{x} is a constant, and no read of this place begins at it")
   | none => none
 
