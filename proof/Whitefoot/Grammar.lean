@@ -70,8 +70,9 @@ structure Production where
 
 open Ebnf in
 -- spec GRAM-1 ec2d66ccfd8190e3
+-- spec GRAM-6 f9620e7d21788c6d
 /-- Every production of the grammar, in the order of its first definition in
-the document [GRAM-1]. -/
+the document [GRAM-1]; none of them is a `while` [GRAM-6]. -/
 def grammar : List Production := [
   -- spec GRAM-2 eefa4b69271b1b9d
   ⟨"program", "GRAM-2", .star (r "item")⟩,
@@ -103,6 +104,7 @@ def grammar : List Production := [
   -- spec GRAM-2 33be63670f7be798
   ⟨"fn_decl", "GRAM-2", .seq [k "fn", .term .ident, .opt (r "generics"), k "(", .opt (r "param_list"), k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding", .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (k "waits"), .opt (r "contract_block"), .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"), .star (r "stmt"), k "}"]]]⟩,
   -- spec GRAM-2 4846b289cb657f89
+  -- spec GRAM-3 18d0bb3a898e67f0
   ⟨"result_binding", "GRAM-2", .seq [.term .ident, k ":", r "rtype"]⟩,
   -- spec GRAM-2 82a4ef0520dbb57e
   ⟨"interface_decl", "GRAM-2", .seq [k "interface", .term .typeid, .opt (r "generics"), k "{", .opt (r "doc"), .star (.seq [r "fn_sig", k ";"]), k "}"]⟩,
@@ -121,6 +123,7 @@ def grammar : List Production := [
   -- spec GRAM-2 7a768fe2b813b059
   ⟨"fn_bind", "GRAM-2", .seq [.term .ident, k "=", r "callee", .opt (.seq [k "::", r "targs"]), k ";"]⟩,
   -- spec GRAM-2 9839fb5249d52ddc
+  -- spec FORM-4 2163f75a650314f4
   ⟨"doc", "GRAM-2", .seq [k "doc", .term .string, k ";"]⟩,
   -- spec GRAM-2 3e7153c1a59d5dc5
   ⟨"generics", "GRAM-2", .seq [k "<", r "gparam", .star (.seq [k ",", r "gparam"]), k ">"]⟩,
@@ -132,6 +135,7 @@ def grammar : List Production := [
   -- spec GRAM-2 f33b22da46e90f11
   ⟨"param_list", "GRAM-2", .seq [r "param", .star (.seq [k ",", r "param"])]⟩,
   -- spec GRAM-2 155ad6ddbb4c8b8d
+  -- spec GRAM-3 5ab15d82c5d51a91
   ⟨"param", "GRAM-2", .seq [.term .ident, k ":", .alt [r "type", .seq [k "&", .alt [r "type", .seq [k "[", r "type", k "]"]]]]]⟩,
   -- spec GRAM-2 ed2f50561a99a5e3
   ⟨"graph_file", "GRAM-2", .seq [.star (r "package_decl"), .plus (r "module_row"), .star (r "entry_decl")]⟩,
@@ -227,6 +231,7 @@ def grammar : List Production := [
   -- spec GRAM-5 cf0b87c4e965c4ba
   ⟨"infix_op", "GRAM-5", .alt [k "+", k "+wrap", k "+defined", k "+checked", k "+sat", k "-", k "-wrap", k "-defined", k "-checked", k "-sat", k "*", k "*wrap", k "*defined", k "*checked", k "*sat", k "/", k "/defined", k "/checked", k "%", k "%defined", k "%checked"]⟩,
   -- spec GRAM-5 ef8657ec7b8bd511
+  -- spec GRAM-6 342549758e94ef89
   ⟨"compare_op", "GRAM-5", .alt [k "==", k "!=", k "<", k "<=", k ">", k ">="]⟩,
   -- spec GRAM-5 e79cfb23ed89bd34
   ⟨"atom", "GRAM-5", .alt [.term .literal, .seq [k "move", r "place"], r "place", r "borrow_expr"]⟩,
@@ -250,6 +255,8 @@ def grammar : List Production := [
   -- spec GRAM-5 c1abce14ecb76af5
   ⟨"pbase", "GRAM-5", .alt [.term .ident, .seq [k "entry", k "(", .term .ident, .star (r "psuffix"), k ")"]]⟩,
   -- spec GRAM-5 8e3f7d4ce1ba3460
+  -- spec GRAM-5 b52a71ff4392fd94
+  -- spec GRAM-5 a5dc33705054823f
   ⟨"psuffix", "GRAM-5", .alt [.seq [k ".", .term .ident], .seq [k ".", .term .typeid, k ".", .term .ident], .seq [k "[", r "atom", .opt (r "range_tail"), k "]"], k "^"]⟩,
   -- spec GRAM-5 65cc6c30d10078db
   ⟨"range_tail", "GRAM-5", .seq [k "..", r "atom"]⟩,

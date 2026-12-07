@@ -17,6 +17,11 @@ import Whitefoot.Segments
 import Whitefoot.Front
 import Whitefoot.Render
 import Whitefoot.Delivery
+import Whitefoot.Constructs
+import Whitefoot.Rows
+import Whitefoot.Forms
+import Whitefoot.Example
+import Whitefoot.SyntaxStatements
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

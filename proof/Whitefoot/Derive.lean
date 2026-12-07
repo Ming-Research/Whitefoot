@@ -35,10 +35,12 @@ inductive Derives : Ebnf → List Tok → Prop
       Derives x ts → Derives (.star x) us → Derives (.plus x) (ts ++ us)
 
 -- spec GRAM-1 2e5bc02187015cce
+-- spec FORM-6 8f4ded3f7ae1375d
 /-- A node of a derivation tree: a token that satisfies a terminal, or one
 node of a production with its children in order. Every production maps to
 one node kind [GRAM-1]; a decision adds its arm's children to its
-production's node. -/
+production's node. A leaf belongs to the production that derives it there,
+which gives a fixed atom that two productions admit its meaning [FORM-6]. -/
 inductive Node where
   | leaf (tok : Tok)
   | node (prod : String) (kids : List Node)
@@ -149,11 +151,19 @@ def recognize (toks : Array Tok) (sats : Array (List Nat)) :
 -- spec GRAM-3 bbd72cb3f698b6d6
 -- spec GRAM-4 4b554601c0d49cb6
 -- spec GRAM-5 7f5426d2bf35a0ac
+-- spec FORM-1 953165b20a304b98
+-- spec FORM-3 622fea38008cb0c6
+-- spec FORM-3 ee852348b1f285d9
+-- spec FORM-3 920c512325f77821
 /-- The derivation tree of a token sequence from a start production, or the
 failure that rejects it: a source record and each of its segments derive
 `program`, a graph record `graph_file` and each of its segments
 `graph_segment` [GRAM-2], every type, statement, expression and place in
-them by the productions of [GRAM-3], [GRAM-4] and [GRAM-5]. -/
+them by the productions of [GRAM-3], [GRAM-4] and [GRAM-5]. An unknown
+construct [FORM-1], a name in a slot whose class it does not satisfy and a
+dotted call-or-targs spelling [FORM-3] are failures of this derivation at a
+frontier where no row matches; which rule such a failure cites is
+attribution. -/
 def derive (start : String) (toks : List Tok) : Except SyntaxFailure Node :=
   let arr := toks.toArray
   let sats := arr.map tokSats

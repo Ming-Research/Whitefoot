@@ -149,6 +149,16 @@ jobs:
         working-directory: proof
         run: perl ../.github/run-check.pl proof-runs lake exe runs
 
+      # The overlay is the manifest's verdicts with the draft's ledger applied
+      # (spec/next/README.md, "The overlay"); `lake exe syntax` compares the
+      # draft's grammar data with its fences and judges every case by the
+      # syntactic stages and GIVE-1 (proof/Syntax.lean).
+      - name: The draft's lexical structure and grammar on the cases
+        working-directory: proof
+        run: |
+          python3 ../.github/check-spec-next.py --overlay "$RUNNER_TEMP/overlay.jsonl"
+          perl ../.github/run-check.pl proof-syntax lake exe syntax "$RUNNER_TEMP/overlay.jsonl"
+
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.
       - name: Hold every stage to its time budget

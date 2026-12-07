@@ -1,5 +1,6 @@
 import Lean.Data.Json
-import Whitefoot
+import Whitefoot.Delivery
+import Whitefoot.Example
 
 /-!
 `lake exe syntax OVERLAY`, run from this directory, checks the model of the
@@ -8,7 +9,8 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
 1. It reads the `wf-ebnf` fences of `../spec/next/kernel-spec.md` and
    compares each production, in document order, with the grammar data of
    `Whitefoot/Grammar.lean`: its name, its owning rule and the structure of
-   its right-hand side.
+   its right-hand side. It compares the worked example's fence in
+   `../spec/next/kernel-appendix.md` with `Whitefoot/Example.lean` too.
 2. It checks that the grammar data is strong LL(2) (`strongLL2`), and prints
    each decision whose arms share a `SELECT_2` row.
 3. It judges every conformance case of the overlay file, which
@@ -190,7 +192,7 @@ def fenceDifferences (fromDoc : List Production) : List String :=
 
 /-- What a judgment gives a case: a syntactic class that fails, or a pass of
 every syntactic stage, which leaves the verdict to a later stage. -/
-inductive Outcome where
+inductive CaseOutcome where
   | fails (c : SyntaxClass)
   | later
   deriving BEq, Repr
@@ -201,7 +203,7 @@ def productionOwners : List String := (grammar.map (·.owner)).eraseDups
 /-- The outcomes under which a case that a rule rejects agrees with the
 syntactic stages: each class that the rule's conditions fall in, and a pass
 when a later stage judges one of them. -/
-def ruleOutcomes (r : String) : List Outcome :=
+def ruleOutcomes (r : String) : List CaseOutcome :=
   match r with
   | "FORM-1" => [.fails .raw, .fails .derivation]
   | "FORM-2" => [.fails .rendering]
@@ -286,8 +288,9 @@ def judgeCase (records : List (String × RecordKind × Bytes)) : CaseJudgment :=
         if r == bs then none
         else
           let i := firstDifference bs r 0
-          some (name, [({ cls := .rendering, rule := "FORM-2", start := i, stop := i,
-            what := s!"has `{showBytes ((bs.drop i).take 24)}`, renders `{showBytes ((r.drop i).take 24)}`" } : SyntaxFailure)])
+          let what := s!"has `{showBytes ((bs.drop i).take 24)}`, renders `{showBytes ((r.drop i).take 24)}`"
+          let f : SyntaxFailure := ⟨.rendering, "FORM-2", i, i, what⟩
+          some (name, [f])
       if !rendered.isEmpty then { units := rendered, give := [] }
       else { units := [], give := trees.flatMap fun (_, _, t) => giveFailures t }
 
@@ -297,7 +300,7 @@ def unitClasses (fs : List SyntaxFailure) : List SyntaxClass := (fs.map (·.cls)
 /-- The comparison of one case: a difference, or none. -/
 def compareCase (expect : String) (rejections : List (List String)) (j : CaseJudgment) : Option String :=
   let units := j.units
-  let model : List Outcome :=
+  let model : List CaseOutcome :=
     if units.isEmpty then [.later] else (units.flatMap fun (_, fs) => unitClasses fs).eraseDups.map .fails
   let shown := if units.isEmpty then
       (if j.give.isEmpty then "passes every syntactic stage and GIVE-1"
@@ -324,6 +327,12 @@ def main (args : List String) : IO UInt32 := do
     let diffs := fenceDifferences ps
     for d in diffs do problems := problems.push s!"fences: {d}"
     IO.println s!"syntax: {ps.length} productions in the fences, {grammar.length} in the data, {diffs.length} differences"
+  -- The worked example: the lines of `Example.lean` are the appendix's fence.
+  let appendix := (← IO.FS.readFile "../spec/next/kernel-appendix.md").splitOn "\n"
+  let fence := ((appendix.dropWhile (!·.startsWith "[EX-1]")).dropWhile (· != "```")).drop 1
+    |>.takeWhile (· != "```")
+  if fence != workedExampleLines then
+    problems := problems.push "EX-1: the lines of Whitefoot/Example.lean are not the appendix's fence"
   -- 2. Strong LL(2).
   IO.println s!"syntax: {ntNames.length} nonterminals, {bnf.length} lowered rules, {grammarTerms.length} terminal predicates"
   if first2?.isNone then problems := problems.push "grammar: FIRST_2 does not settle"

@@ -18,3 +18,20 @@ CreationFresh L1 open
 EndOfLifeOnce L1 open
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 open
+LexLossless L2 open
+LexDeterministic L2 open
+SegmentsPartition L2 open
+SegmentLocal L2 open
+GrammarStrongLL2 L2 open
+GrammarUnambiguous L2 open
+RecognitionExact L2 open
+RenderParseInverse L2 open
+IntegerSpellingUnique L2 open
+TextItemSpellingUnique L2 open
+FloatSpellingUnique L2 open
+AtomOnlyPositionsDeriveNoCall L2 open
+ConditionalFormsNeverCompete L2 open
+DeliveryRecursionExact L2 open
+IntegerMatchSelectsOne L2 open
+ConstructTableTotal L2 open
+WorkedExampleCanonical L2 open

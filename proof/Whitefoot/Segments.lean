@@ -80,6 +80,12 @@ def segments (kind : RecordKind) (bs : Bytes) : List (Nat × Nat) :=
 -- spec FORM-3 9e260310892805a0
 -- spec FORM-7 c4f0c6ad48296c42
 -- spec GRAM-2 2bd9a9920bc36a07
+-- spec FORM-1 e52652ea9b4d0009
+-- spec FORM-3 86e843a985cebd96
+-- spec FORM-4 56ac261adf00a47b
+-- spec FORM-5 ccb2afbb79f6fff9
+-- spec FORM-8 56ac261adf00a47b
+-- spec GRAM-1 bdcba1b8d5a6388d
 /-- The judgment of one segment, from offset `pos`: the failures of its first
 failing step, in step order raw lexical formation, terminal membership with
 the value judgments of its literals, and the segment's derivation; empty

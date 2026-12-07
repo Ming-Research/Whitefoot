@@ -26,6 +26,10 @@ inductive RecordVerdict where
 
 -- spec GRAM-2 e0e09f898a116e42
 -- spec GRAM-2 13f91179d6756f6d
+-- spec GRAM-3 13f91179d6756f6d
+-- spec GRAM-4 13f91179d6756f6d
+-- spec GRAM-5 13f91179d6756f6d
+-- spec GRAM-9 13f91179d6756f6d
 /-- The judgment of a record of a kind: each of its segments, then, when they
 all pass, the derivation of the whole record [GRAM-2]. -/
 def judgeRecord (kind : RecordKind) (bs : Bytes) : RecordVerdict :=

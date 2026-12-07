@@ -149,8 +149,10 @@ def splitSuffix (cs : List Char) : Option (List Char × String) :=
 -- spec FORM-5 1a691a116701924b
 -- spec FORM-5 29930012a4d0a6f2
 -- spec FORM-5 61d73ca97490d759
+-- spec FORM-5 1926fc82f16eb4d0
 /-- The literal shape of a numeric-form token's text, or `none` [FORM-5]. A
-leading `-` is admitted for a signed integer type only. -/
+leading `-` is admitted for a signed integer type only. No shape spells a NaN
+or an infinity, which are nullary operations of the operation table. -/
 def numericShape (text : String) : Option LiteralShape :=
   match splitSuffix text.toList with
   | none => none

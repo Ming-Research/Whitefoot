@@ -14,6 +14,8 @@ table's Spacing cells.
 
 namespace Kernel
 
+-- spec FORM-2 78f6ebc6c3815049
+-- spec FORM-2 953d76235c5d08e6
 -- spec FORM-2 d021e054273c42dc
 -- spec FORM-2 45df0555b4754e39
 -- spec FORM-2 2f2017a27792868f
@@ -227,9 +229,13 @@ def forest (tree : Node) : List Node := tree.kids
 tree [FORM-2]. -/
 def rendering (tree : Node) : String := layoutText "" none (renderItems none (forest tree))
 
+-- spec FORM-1 338bed07ed6da0f2
+-- spec FORM-2 faaea977dc5003a0
 -- spec FORM-2 8525c9c82002d7b3
 /-- Whether a record's bytes equal the canonical rendering of its derivation
-forest byte for byte [FORM-2]. -/
+forest byte for byte [FORM-2]: non-canonical input is rejected, never
+formatted on the writer's behalf [FORM-1]. It is judged in the canonical
+rendering stage, once every record has a complete derivation. -/
 def canonical (tree : Node) (bs : Bytes) : Bool := bytesOf (rendering tree) == bs
 
 end Kernel

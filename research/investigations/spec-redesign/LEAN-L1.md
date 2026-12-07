@@ -31,7 +31,10 @@ graph LR
   with its part, and a `proved` line names a theorem whose type is exactly the
   statement.
 - `Runs.lean`, new, runs the new machine on the conformance cases of the
-  older fragment, through `Fixtures/OldFragment.lean`.
+  older fragment. Since part L2 (`LEAN-L2.md`) it reads each case through
+  L2's front end and runs the construct table's rows
+  (`Whitefoot/Rows.lean`) under the provisional parameters of
+  `Fixtures/Provisional.lean`.
 
 ## How the machine runs before the tables have rows
 
@@ -51,10 +54,12 @@ Two kinds of code drive it, both outside the library in `MachineFixtures`:
   the build. `Fixtures/Orders.lean` holds scripts of the same kind on the
   orders of an execution: which steps are shared effects, when an atomic
   statement counts as a handle, and which of several ends executes first.
-- `Fixtures/OldFragment.lean`: provisional rows for the syntax tree of the
-  older model's parser, computing integers with the older model's operations.
-  L2 and L5 replace them with the rows the tables give, and the borrowed front
-  end goes with the older model at the switch.
+- `Fixtures/OldFragment.lean` held provisional rows for the syntax tree of
+  the older model's parser, computing integers with the older model's
+  operations. Part L2 replaced it: the rows are now the construct table's
+  (`Whitefoot/Rows.lean`), over L2's derivation tree, and
+  `Fixtures/Provisional.lean` keeps only the parameters parts L4, L5 and L13
+  will give, the older model's integer operations among them.
 
 Run with `lake exe runs`, the machine takes every `run` case of
 `proof/fragment-cases.txt` to its expected exit status and every `accept`
@@ -93,11 +98,14 @@ definition that makes it.
   when a close or a release consumes it (EXEC-2, EXEC-3), and chapter 2
   states no step that ends a handle left in a binding of an activation that
   returns, or in a result no destination receives. The machine takes such a
-  return as not defined (`applyControl`), which is stricter than EXEC-5
-  line 2 as long as no rule gives a return's accesses. It stands until the
-  construct table's return row (part L2) gives them and STOR-3 and LIV-1
-  (part L4) place the releases on the return edge; the return that ends the
-  execution is not checked (EXEC-8).
+  return as not defined (`applyControl`). The construct table's return row,
+  which part L2 executes (`rowOf` in `Whitefoot/Rows.lean`), gives a return
+  no access beyond its expressions' and makes the releases of the scopes it
+  leaves before its edge to the return sink; which places those are is the
+  release parameter that STOR-3 and LIV-1 (part L4) give. Until part L4
+  gives it the parameter releases nothing, so the reading stands for a
+  binding whose release does work; the return that ends the execution is not
+  checked (EXEC-8).
 
 ## Density
 

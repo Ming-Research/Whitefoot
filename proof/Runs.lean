@@ -1,15 +1,16 @@
 import Lean.Data.Json
-import WhitefootProof.Parser
-import Fixtures.OldFragment
+import Fixtures.Provisional
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
 `spec/next/` (the library `Whitefoot`) on the conformance cases of the older
-model's fragment (`fragment-cases.txt`), through the provisional rows of
-`Fixtures/OldFragment.lean`. Each `run` case must end its execution with its
-expected exit status, and each `accept` case must reach no stuck stop within
-the step budget. The other cases are not run: a `reject` case has no
-execution.
+model's fragment (`fragment-cases.txt`). Each case's source passes the
+syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
+a source (`readSource`), and the machine executes the construct table's rows
+(`Rows.lean`) under the provisional parameters of `Fixtures/Provisional.lean`.
+Each `run` case must end its execution with its expected exit status, and
+each `accept` case must reach no stuck stop within the step budget. The other
+cases are not run: a `reject` case has no execution.
 -/
 
 open Kernel
@@ -26,7 +27,7 @@ def stopText : Stop → String
   | .ended => "ended"
   | .stuck why => s!"stuck: {why}"
 
-def describe : Outcome Fixture.Pt → String
+def describe : Outcome SourcePt → String
   | .ended _ _ => "ended with a value that reports no exit status"
   | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
   | .outOfFuel _ => s!"took {budget} steps without ending"
@@ -51,11 +52,10 @@ def main : IO UInt32 := do
     let some expect := (json.getObjVal? "expect").toOption | continue
     let some kind := (expect.getObjValAs? String "kind").toOption | continue
     unless kind == "run" || kind == "accept" do continue
-    let src ← IO.FS.readFile s!"../tests/conformance/cases/{id}.wf"
-    match Whitefoot.parseProgram src with
-    | .error _ => problems := problems.push s!"{id} ({kind}): the older model's parser does not read it"
-    | .ok p =>
-      let o := Kernel.run (Fixture.Prog.mk p) {} budget false
+    let bytes := (← IO.FS.readBinFile s!"../tests/conformance/cases/{id}.wf").toList.map (·.toNat)
+    match judgeRecord .source bytes with
+    | .derived tree _ =>
+      let o := Kernel.run (Fixture.codeOf (readSource tree)) {} budget false
       if kind == "run" then
         runCases := runCases + 1
         let expected := (expect.getObjValAs? Int "exit").toOption.getD 0
@@ -75,6 +75,7 @@ def main : IO UInt32 := do
             problems := problems.push s!"{id} (accept): {describe o}"
           else accepted := accepted + 1
         | _ => accepted := accepted + 1
+    | _ => problems := problems.push s!"{id} ({kind}): the syntactic stages reject it"
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
   if problems.isEmpty then
