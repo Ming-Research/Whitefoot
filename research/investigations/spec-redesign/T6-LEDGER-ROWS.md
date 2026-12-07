@@ -134,6 +134,10 @@ ledger test showed on the revision that wrote them, so they are in the ledger an
 for them. The draft rules accept the first of them although the active OWN-7 text compares the two places at
 the first differing position and overlaps them: the compiler is the more precise of the two there.
 
+The exchange of #217 has its refusal already: `op11-neg-wildcard-ancestor-exchange` (first rule REF-1, so T6's,
+citing REF-1, REF-2, OWN-7 and OP-11, which are kept) rejects the exchange of a place with its own ancestor by OP-11, so
+it has no entry and is not rewritten.
+
 ## Rows the draft rules cannot judge yet
 
 A row here is a complete ledger line. The ledger test judges each entry of `t6.jsonl` under the draft rules and
