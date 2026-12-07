@@ -463,24 +463,28 @@ fn outline_one(
             .collect::<Result<Vec<_>, _>>()?,
         ..Layout::default()
     };
-    // An atomic statement in the loop is lowered in the chunk, and its lock
-    // ledger with it.
-    let (inside, outside) = std::mem::take(&mut layout.ledgers)
-        .into_iter()
-        .partition::<Vec<_>, _>(|ledger| ledger.body_entry.is_some_and(|block| position.contains_key(&block)));
-    layout.ledgers = outside;
-    for mut ledger in inside {
-        let lost = std::cell::Cell::new(false);
-        ledger.renumber(|block| {
-            renumber(block).unwrap_or_else(|_| {
-                lost.set(true);
-                block
-            })
+    // What follows the loop goes on where the loop was entered, an atomic
+    // statement's ledger that begins there included. An atomic statement in
+    // the loop is lowered in the chunk, and its ledger with it: every block
+    // it names is the loop's.
+    let mut ledgers = std::mem::take(&mut layout.ledgers);
+    for ledger in &mut ledgers {
+        ledger.renumber(|block| if block == exit { entry } else { block });
+    }
+    for mut ledger in ledgers {
+        let outside = std::cell::Cell::new(ledger.body_entry.is_none());
+        ledger.clone().renumber(|block| {
+            if !position.contains_key(&block) {
+                outside.set(true);
+            }
+            block
         });
-        if lost.get() {
-            return Err(RewriteFailure::malformed());
+        if outside.get() {
+            layout.ledgers.push(ledger);
+        } else {
+            ledger.renumber(|block| renumber(block).unwrap_or(block));
+            chunk_layout.ledgers.push(ledger);
         }
-        chunk_layout.ledgers.push(ledger);
     }
     for counted in &layout.counted {
         if counted.blocks.start >= range.start && counted.blocks.end <= range.end {

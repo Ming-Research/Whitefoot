@@ -702,6 +702,12 @@ fn dump_values() {
         &["reduce"],
         OverlapLowering::On,
     );
+    dump(
+        "paged",
+        include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place.wf"),
+        &["main"],
+        OverlapLowering::Off,
+    );
 }
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
