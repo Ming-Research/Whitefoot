@@ -1051,8 +1051,8 @@ fn every_host_contract_forms_under_the_new_relation_language() {
             continue;
         };
         functions += bearing.len();
-        let (records, outcome) = records(&format!("alias anchor = std::{module}::{first};\n"));
-        assert_eq!(outcome, "accepted", "the program naming std::{module} checks");
+        let (records, checked) = records(&format!("alias anchor = std::{module}::{first};\n"));
+        assert_eq!(checked, "accepted", "the program naming std::{module} checks");
         for function in &bearing {
             let own = records
                 .iter()

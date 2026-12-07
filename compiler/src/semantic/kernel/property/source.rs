@@ -12,10 +12,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-/// The property table's columns after Type form, each with the field of
-/// `Cells` it fills, the Rust enum of its values, and each value's spelling
-/// with its variant. `(N, N)` is the one value with numbers.
-const COLUMNS: &[(&str, &str, &str, &[(&str, &str)])] = &[
+/// A column's header, the field of `Cells` it fills, the Rust enum of its
+/// values, and each value's spelling with its variant.
+type Column = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+/// The property table's columns after Type form. `(N, N)` is the one value
+/// with numbers.
+const COLUMNS: &[Column] = &[
     (
         "Parts",
         "parts",
