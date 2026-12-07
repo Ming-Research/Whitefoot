@@ -572,3 +572,27 @@ fn draft_rules_form_a_range_disequality_of_two_bools() {
     let (failure, _) = rejected(source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
 }
+
+/// [REL-3] a generic function's relation is formed at its symbolic instance,
+/// a value of a type parameter taken as an integer, and again at each
+/// concrete instance, where a form its use does not admit makes that
+/// instance inactive: `value <= value` over `T: copy` forms, and its
+/// instance at `Bool` is no rejection. A form the symbolic instance refuses
+/// is one.
+#[test]
+fn draft_rules_judge_a_generic_relation_at_its_symbolic_instance() {
+    let probe = |clause: &str| {
+        format!(
+            "fn probe<T: copy>(value: T) -> result: u8 pure contract {{\n  requires {clause};\n}} {{\n  return 0_u8;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let value = True();\n  let code = probe::<Bool>(value: value);\n  return std::process::exit_status(code: code);\n}}\n"
+        )
+    };
+    assert_accepted(
+        &probe("forall reflexive(q in 0_u64..1_u64): value <= value"),
+        RuleSet::Draft,
+    );
+    let source = probe(
+        "forall all(a in 0_u64..1_u64, b in 0_u64..1_u64, c in 0_u64..1_u64): value <= value",
+    );
+    let (failure, _) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+}

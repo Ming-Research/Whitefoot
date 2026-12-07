@@ -204,19 +204,28 @@ condition the draft fails, or a formed relation, or a limit.
 counted under `NoTwoVersions` above. The three conditions marked new refuse
 only relations the active checker refuses too, so
 `every_relation_the_active_checker_forms_the_new_formation_forms` loses none.
-The draft's rules print a refusal only where every type argument of the
-site's function is substituted: a generic form's instance is judged with its
-arguments substituted [OP-16], so at a template's own symbolic instance a
-refusal may follow from the type parameter alone. The prelude's
-`array_filled` states `result[k] == value` over `T: copy`, which is no
-equality type until an instance substitutes `T`; printing its refusal at
-the template stopped every program that fills an array
-(fast run 47923278304, ledger test). A function's type parameters are read
-from its template, since a generic function may be judged with no
-substitution at all (`share2-pos-binding-named-only-in-inactive-*-one-object`,
-fast run 47925865369). An equality over an array whose length is a symbolic
-const stops at the limit `EqualityParts`: OP-16 makes such an array of an
-equality element an equality type, but no finite list gives its parts
+A generic function's relation is formed at its symbolic instance, a value
+of a type parameter taken as an integer, and again at each concrete
+instance, where a form its use does not admit makes that instance inactive,
+owed nowhere and holding nowhere (`spec/next/kernel-spec.md`, REL-3's
+bullet on generic functions). The draft's rules therefore print a refusal
+only at a nongeneric function or at a template's symbolic instance, where no
+type parameter has an argument other than a type parameter, read from the
+function's template, and the formation takes every value of a type
+parameter as an integer. Two earlier readings failed the ledger test:
+printing at every instance stopped the prelude's `array_filled`, whose
+`result[k] == value` over `T: copy` is no equality at the template
+(fast run 47923278304), and printing only at concrete instances refused
+`value <= value` at `probe::<Bool>` in the three
+`share2-pos-binding-named-only-in-inactive-*-one-object` cases (fast runs
+47925865369 and 47930431663). A type invariant of a type with type
+parameters is still judged at every instance, where REL-3 makes a refused
+concrete instance inactive too; the formation does not yet tell its
+instances apart, and the ledger test meets no such case.
+
+An equality over an array whose length is a symbolic const stops at the
+limit `EqualityParts`: OP-16 makes such an array of an equality element an
+equality type, but no finite list gives its parts
 (`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`).
 
 A disequality of two non-integer values in a range clause forms where the

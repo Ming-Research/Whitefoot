@@ -152,7 +152,7 @@ impl Checker<'_, '_> {
             )
         };
         let new = formed_at(&site);
-        let draft = if draft && self.types_substituted(&site) {
+        let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
             None
@@ -211,14 +211,15 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// Whether every type argument of the site's function is substituted. A
-    /// generic form's instance is judged with its arguments substituted
-    /// [OP-16], so where a type parameter is still open, as at a generic
-    /// template's own symbolic instance, a refusal may follow from the
-    /// parameter alone, such as an equality of values of a type parameter
-    /// that each instance's argument gives; the draft's rules judge the
-    /// relation at the instances that substitute it.
-    fn types_substituted(&self, site: &RelationSite<'_>) -> bool {
+    /// Whether the site judges its function at the symbolic instance: no
+    /// type parameter of the function has an argument other than a type
+    /// parameter, as at a nongeneric function or a generic template's own
+    /// instance. A generic function's relation is formed at its symbolic
+    /// instance, a value of a type parameter taken as an integer, and again at
+    /// each concrete instance, where a form its use does not admit makes that
+    /// instance inactive, owed nowhere and holding nowhere [REL-3]: a refusal
+    /// there is no rejection.
+    fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
         site.function.is_none_or(|function| {
             let Some(template) = self
                 .types
@@ -235,7 +236,14 @@ impl Checker<'_, '_> {
                     GenericParameter::Type { declaration, .. } => function
                         .substitution
                         .type_argument(*declaration)
-                        .is_some_and(|ty| ty.is_concrete(&self.types.elements)),
+                        .is_none_or(|ty| {
+                            matches!(
+                                ty,
+                                CheckedType::Generic(_)
+                                    | CheckedType::GenericInt(_)
+                                    | CheckedType::GenericFloat(_)
+                            )
+                        }),
                     GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
                 })
         })
@@ -373,12 +381,6 @@ const VALUE_ROLES: [LexicalUseRole; 3] = [
 impl Environment<'_, '_> {
     fn tree_view(&self) -> &SyntaxView<'_> {
         &self.types.declarations.tree
-    }
-
-    fn symbolic(&self) -> bool {
-        self.site
-            .function
-            .is_some_and(|function| function.substitution.is_symbolic())
     }
 
     fn used(&self, node: NodeId, roles: &[LexicalUseRole]) -> Option<(DeclarationId, DeclarationClass)> {
@@ -1032,7 +1034,8 @@ impl Env for Environment<'_, '_> {
     fn parts(&self, ty: CheckedType) -> Parts {
         match ty {
             CheckedType::Integer(_) | CheckedType::GenericInt(_) => Parts::Integer,
-            CheckedType::Generic(_) if self.symbolic() => Parts::Integer,
+            // [REL-3] a value of a type parameter is taken as an integer.
+            CheckedType::Generic(_) => Parts::Integer,
             CheckedType::Unit => Parts::Struct(Vec::new()),
             // [PRE-1] Bool is True first, False second.
             CheckedType::Bool => Parts::Enum(vec![(0, Vec::new()), (1, Vec::new())]),
