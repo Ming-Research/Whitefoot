@@ -27,6 +27,11 @@ RangeDecided L7 open
 FormalBindingRefines L7 open
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 open
+CarriedEnumerates L11 open
+CarriedOrdered L11 open
+LiftMeansParts L11 open
+StoredPartKeepsCarried L11 open
+StepsOfAreOwnedParts L11 open
 TableNamesDistinct L3 open
 EveryTypeOneRow L3 open
 CellsCommuteWithSubstitution L3 open

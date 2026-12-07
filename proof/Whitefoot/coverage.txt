@@ -280,7 +280,8 @@ pending DER-3 L9
 pending CALL-6 L8
 pending PRF-1 L10
 pending PRF-2 L10
-pending INV-2 L11
+rule INV-2
+outside INV-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 12, concurrency and overlap permission: part L12.
 pending LEAD.overlap-permission L12
