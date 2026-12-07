@@ -16,7 +16,7 @@
 | `04-storage.md` | 存储：`Array`、`Slots`、`Ring`、`Box`、`Segments`、`Paged`，窗口操作，下标的界 | 待写 |
 | [`05-ownership.md`](05-ownership.md) | 所有权：谁拥有一个值，怎样交出去，什么时候要亲手交 | 已写 |
 | [`06-references.md`](06-references.md) | 引用和区间：怎样形成、什么让它失效、为什么不能存进值里 | 已写 |
-| `07-operations.md` | 运算和转换：整数的几种模式、浮点、位运算、`cvt` | 待写 |
+| [`07-operations.md`](07-operations.md) | 运算和转换：整数的几种模式、浮点、位运算、`cvt` | 已写 |
 | [`08-functions.md`](08-functions.md) | 函数边界：效果行、调用处实参不能重叠、递归和尾调用 | 已写 |
 | `09-contracts.md` | 契约：`requires`、`ensures`、类型不变式 | 待写 |
 | `10-proof.md` | 证明：自动得到的事实、循环不变式、`use` 证书、整段区间的事实、多余的测试 | 待写 |
@@ -24,7 +24,7 @@
 | `12-concurrency.md` | 并发：`spawn`、`waits`、共享对象和 `atomic`、守卫、冻结对象、并发表、子上下文在哪汇合 | 待写 |
 | `13-parallel.md` | 并行（`--par`）：相邻语句、计数循环、归约、`apart` | 待写 |
 | [`14-host.md`](14-host.md) | 宿主和标准库：`Inputs`、文件和目录、套接字、一次传多少、时钟、期限和取消、容器 | 已写 |
-| `15-after-acceptance.md` | 接受以后还要查什么：接受不证明的事（会停、栈够用、够快），各个账本命令查什么 | 待写 |
+| [`15-after-acceptance.md`](15-after-acceptance.md) | 接受以后还要查什么：接受不证明的事（会停、栈够用、够快），各个账本命令查什么 | 已写 |
 
 换核（把判定换到新检查器和新规范）以前，手册只写今天的编译器核对得了的写法；新旧规范判得不一样的写法等换核以后再写。
 
@@ -69,3 +69,5 @@
 - “怎样选”只留选错了要重写或明显变慢的选择。
 
 篇幅有三个上限，`make static` 守着，超了就失败，调高是主人的决定：每个例子不超过 20 行，每个文件不超过 16 KiB，整本不超过 160 KiB。围栏上的记号、`file=` 属性和 `run exit=N` 的约定同 [`docs/guide/README.md`](../guide/README.md#writing-examples)。
+
+第 15 章讲的是编译器接受也不证明的事，没有编译器会拒的一侧，所以它不配成对的“能过”“被拒”例子；这是主人定的例外。
