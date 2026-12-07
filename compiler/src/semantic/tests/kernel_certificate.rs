@@ -389,7 +389,7 @@ fn a_step_s_comparison_forms_as_an_invariant() {
 /// them, and an operand unbounded on a side derives none.
 #[test]
 fn the_exact_multiplication_s_domain_is_its_four_corners() {
-    let items = "fn inner(a: i64, b: i64, c: i64, u: u64) -> r: i64 pure contract {\n  requires a >= -10_i64;\n  requires a <= 10_i64;\n  requires b >= -1000_i64;\n  requires b <= 1000_i64;\n  requires c >= -1000000000000000000_i64;\n  requires c <= 1000000000000000000_i64;\n  requires u <= 1000_u64;\n} {\n  let small = a * b;\n  let large = a * c;\n  let free = a * r0(x: b);\n  let scaled = 3_u64 * u;\n  return small;\n}\nfn r0(x: i64) -> r: i64 pure {\n  return x;\n}\n";
+    let items = "fn inner(a: i64, b: i64, c: i64, u: u64) -> r: i64 pure contract {\n  requires a >= -10_i64;\n  requires a <= 10_i64;\n  requires b >= -1000_i64;\n  requires b <= 1000_i64;\n  requires c >= -1000000000000000000_i64;\n  requires c <= 1000000000000000000_i64;\n  requires u <= 1000_u64;\n} {\n  let small = a * b;\n  let large = a * c;\n  let rb = r0(x: b);\n  let free = a * rb;\n  let scaled = 3_u64 * u;\n  return small;\n}\nfn r0(x: i64) -> r: i64 pure {\n  return x;\n}\n";
     let fixture = fixture(items, "inner");
     let mut state = fixture.kept.state().expect("the state forms");
     walk_with(&fixture.kept.form, &fixture.kept.function, fixture.sources(), &mut state, Mode::Strict);
@@ -421,7 +421,7 @@ fn the_exact_multiplication_s_domain_is_its_four_corners() {
     assert_eq!(
         domains,
         vec![Domain::Derived, Domain::NotDerived, Domain::NotDerived, Domain::Derived],
-        "a * b fits, a * c leaves i64, a * r0(b) is unbounded, 3 * u is linear"
+        "a * b fits, a * c leaves i64, a * r0(b) spans i64, 3 * u is linear"
     );
 }
 
