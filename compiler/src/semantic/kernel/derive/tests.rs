@@ -386,8 +386,10 @@ fn a_near_join_is_probed_and_one_that_is_not_near_is_named() {
         choices: vec![choice(vec![v])],
         ..Problem::default()
     };
-    let (outcome, work) = near.decide();
-    assert_eq!(outcome, Verdict::Open { undecided: vec![] });
+    assert_eq!(near.decide().0, Verdict::Open { undecided: vec![] });
+    // The root's probing alone decides it.
+    let (undecided, work) = near.undecided();
+    assert_eq!(undecided, Vec::<u32>::new());
     assert_eq!(work.decided_by_probes, 1);
     // With s != 1 beside it, probing refutes both cases.
     let mut refuted = near.clone();
@@ -462,8 +464,10 @@ fn probing_repeats_until_nothing_changes() {
         ],
         ..Problem::default()
     };
-    let (outcome, work) = problem.decide();
-    assert_eq!(outcome, Verdict::Open { undecided: vec![] });
+    assert_eq!(problem.decide().0, Verdict::Open { undecided: vec![] });
+    // The root's probing alone decides both.
+    let (undecided, work) = problem.undecided();
+    assert_eq!(undecided, Vec::<u32>::new());
     assert_eq!(work.decided_by_probes, 2);
 }
 
