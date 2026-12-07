@@ -120,7 +120,7 @@ def PlaceCtx.atNode {σ : RelSetting} (c : PlaceCtx σ) (tyIn : Ty → σ.Ty) (b
   { c with
     params := b.params.filterMap fun (x, _, m) =>
       if (m == .own && st.live.contains x) || (m == .ref && held.contains x) then typed x else none
-    live := ((st.scope.filter fun x => !isParam x && binder != some x) ++
+    live := ((st.live.filter fun x => !isParam x && binder != some x) ++
       held.filter fun x => !isParam x).filterMap typed
     counted := binder.bind typed }
 
