@@ -1,0 +1,225 @@
+import Whitefoot.Modules.Composition
+
+/-!
+# The statements of part L13
+
+The sentences of chapter 5 that state a consequence rather than a
+definition, each written as a closed `Prop`. `theorems.txt` lists each with
+its part and whether it is proved.
+-/
+
+namespace Kernel.Modules
+
+/-- A relation's transitive closure. -/
+inductive Reaches {α : Type} (r : α → α → Prop) : α → α → Prop
+  | step {a b : α} : r a b → Reaches r a b
+  | trans {a b c : α} : r a b → Reaches r b c → Reaches r a c
+
+/-- MOD-8, line 1, over the scope the owner's answer to `module-verdict-scope`
+fixes: a module's source verdict, for every list of the other chapters'
+judgments that read only the interfaces reachable along its rows and every
+conforming choice of DIAG-4, is the same in two programs that agree on the
+graph, the module's own records and the interfaces reachable from it; no
+other module's implementation record takes part. -/
+def ModuleVerdictReadsOnlyInterfaces : Prop :=
+  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment),
+    SelectsByContent sel → (∀ j ∈ others, ReadsOnly closureScope j) →
+    ∀ (p p' : Program) (m : ModId),
+      ScopeView.of closureScope p m = ScopeView.of closureScope p' m →
+      moduleVerdict pr sel others p m = moduleVerdict pr sel others p' m
+
+-- spec MOD-8 fb116de2629b2955
+/-- MOD-8, line 1, over its literal scope for this chapter's own judgments:
+each reads only the module's records, the graph, the prelude and the
+interfaces of the modules the module may name. -/
+def Ch5JudgmentsReadNamedInterfaces : Prop :=
+  ∀ pr : Params, ∀ j ∈ chapter5Judgments pr, ReadsOnly namedScope j
+
+/-- What of a program is the standard library's: its root, its graph, the
+host's entries below its root and its records. -/
+structure StdPart where
+  root : DirId
+  graph : Option GraphRecord
+  dirs : List DirId
+  files : List FileId
+  links : List (DirId × DirId)
+  records : List (FileId × RecordView)
+
+def stdPart (p : Program) : StdPart :=
+  let below (d : DirId) : Bool := p.stdRoot.isPrefixOf d
+  { root := p.stdRoot, graph := p.graphs.lookup p.stdRoot,
+    dirs := p.host.dirs.filter below,
+    files := p.host.files.filter (fun f => below f.1),
+    links := p.host.links.filter (fun l => below l.1),
+    records := p.records.filter (fun r => below r.1.1) }
+
+/-- A judgment of a standard library module reads only the standard
+library, in a program whose own root is another directory. -/
+def ReadsOnlyStd (j : ModuleJudgment) : Prop :=
+  ∀ (p p' : Program) (m : ModId), m.pkg = p.stdRoot → p.stdRoot ≠ p.ownRoot → p'.stdRoot ≠ p'.ownRoot →
+    stdPart p = stdPart p' → List.Perm (j.judge p m) (j.judge p' m)
+
+-- spec MOD-10 382c86c3775ac21e
+/-- MOD-10, line 6: a standard library module's verdict depends only on the
+standard library's records and graph and the prelude, never on the program
+that selects it. -/
+def StdVerdictIndependentOfProgram : Prop :=
+  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment),
+    SelectsByContent sel → (∀ j ∈ others, ReadsOnlyStd j) →
+    ∀ (p p' : Program) (m : ModId), m.pkg = p.stdRoot → p.stdRoot ≠ p.ownRoot →
+      p'.stdRoot ≠ p'.ownRoot → (p.graphAt p.stdRoot).bindings = [] → stdPart p = stdPart p' →
+      moduleVerdict pr sel others p m = moduleVerdict pr sel others p' m
+
+/-- MOD-10, line 5: a program record's ordinal does not depend on which
+packages or standard library modules the program selects. -/
+def ProgramOrdinalsStable : Prop :=
+  ∀ (p p' : Program) (u u' : BoundUnit) (r : DirId),
+    p.main = .graph r → p'.main = .graph r → boundUnit p = .ok u → boundUnit p' = .ok u' →
+    (p.graphAt r).rows = (p'.graphAt r).rows → p.host.files = p'.host.files →
+    ∀ (m : ModId) (f : FileId), m ∈ u.modules → m.pkg = r → f ∈ p.recordsOf m → u.ordinal f = u'.ordinal f
+
+/-- A module lists another in its row. -/
+def DependsOn (p : Program) (m n : ModId) : Prop := n ∈ p.deps m
+
+/-- MOD-1, line 4: once graph formation succeeds, no module of a package
+the program reads reaches itself along the rows. -/
+def AcceptedGraphAcyclic : Prop :=
+  ∀ (p : Program) (r : DirId) (w : Walk), graphFormation p r = .ok w →
+    ∀ d ∈ w.order, ∀ c ∈ registeredIn (p.graphAt d), ¬ Reaches (DependsOn p) ⟨d, c⟩ ⟨d, c⟩
+
+/-- MOD-11, line 4: the package order reaches each package once. -/
+def PackageOrderNoRepeat : Prop :=
+  ∀ (p : Program) (r : DirId) (w : Walk), graphFormation p r = .ok w → w.order.Pairwise (· ≠ ·)
+
+/-- MOD-11, line 7: no two bound packages take one label. -/
+def LabelsDistinct : Prop :=
+  ∀ (p : Program) (r : DirId) (w : Walk), graphFormation p r = .ok w →
+    ((labels w).map (·.2)).Pairwise (· ≠ ·)
+
+-- spec MOD-11 e77f7d3ce9b419e2
+/-- MOD-11, line 3: bindings whose locations reach one directory, from
+whichever graphs, bind one package, whose modules are the same whichever
+name each binding gives it. -/
+def OneDirectoryOnePackage : Prop :=
+  ∀ (p : Program) (d₁ d₂ : DirId) (n₁ n₂ : String) (comps : List String),
+    p.boundPackage d₁ n₁ = p.boundPackage d₂ n₂ →
+    p.pathModule d₁ ⟨.ident n₁, comps⟩ = p.pathModule d₂ ⟨.ident n₂, comps⟩
+
+theorem oneDirectoryOnePackage : OneDirectoryOnePackage := by
+  intro p d₁ d₂ n₁ n₂ comps h
+  simp [Program.pathModule, Program.rootPackage, h]
+
+/-- A declaration that `name` names in module `n` in a domain, seen from
+record `f` of module `m`. -/
+def Declares (p : Program) (m : ModId) (f : FileId) (n : ModId) (name : String) (dom : Domain)
+    (d : DeclView) : Prop :=
+  d ∈ (if n == m then visibleDecls p m f else (p.view n.interfaceFile).decls) ∧
+    d.name = name ∧ d.kind.domain = dom
+
+/-- A module's inventory declares each spelling once in each domain, TYPE-6's
+judgment (part L3). -/
+def InventoryOnce (p : Program) (n : ModId) : Prop :=
+  ∀ x ∈ inventory p n, ∀ y ∈ inventory p n, x.2.name = y.2.name → x.2.kind.domain = y.2.kind.domain → x = y
+
+/-- MOD-5, line 4: when a module's inventory declares each spelling once in
+each domain, a final name resolves in it to at most one declaration. -/
+def ResolutionAtMostOne : Prop :=
+  ∀ (p : Program) (m : ModId) (f : FileId) (n : ModId) (name : String) (dom : Domain) (d₁ d₂ : DeclView),
+    InventoryOnce p n → Declares p m f n name dom d₁ → Declares p m f n name dom d₂ → d₁ = d₂
+
+/-- MOD-14: when a module's public signatures pass MOD-14, every path they
+write that resolves names a prelude declaration or a public declaration of
+the module or of a module its row lists. -/
+def PublicSignatureVisibleToClients : Prop :=
+  ∀ (pr : Params) (p : Program) (m : ModId), mod14 pr p m = [] →
+    ∀ d ∈ (p.view m.interfaceFile).decls, d.isPublic = true →
+      ∀ uf ∈ d.clientNames, uf.2 = none → ∀ (dom : Domain) (q : Path) (t : Target),
+        uf.1.kind = .path dom q → resolvePath pr p m m.interfaceFile dom q = some t →
+        p.isBundleModule m = false → clientTarget p m t = true
+
+/-- MOD-15: correspondence between a declaration and a definition is an
+equivalence. -/
+def CorrespondenceEquivalence : Prop := Equivalence Corresponds
+
+theorem correspondenceEquivalence : CorrespondenceEquivalence := by
+  unfold CorrespondenceEquivalence
+  exact ⟨fun _ => rfl, fun h => Eq.symm h, fun h₁ h₂ => Eq.trans h₁ h₂⟩
+
+/-- MOD-8, line 4: an entry that composes has a definition, or one the build
+supplies, for every function of its execution closure, once the closure's
+walk has ended. -/
+def ComposedClosureDefined : Prop :=
+  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+    (p : Program) (u : BoundUnit) (e : EntryDecl),
+    SelectsByContent sel → boundUnit p = .ok u →
+    composes pr sel others instanceCheck supplied p u e = none →
+    closureEnds pr p (entryFunction p.ownRoot e) = true →
+    ∀ x ∈ closure pr p (entryFunction p.ownRoot e),
+      (definitionOf p x.1.fn).isSome = true ∨ supplied x.1.fn = true ∨ ∃ n, x.1.fn = .prel n
+
+/-- MOD-17: an entry that states the no-heap requirement and composes has no
+function in its execution closure that uses the heap on its own. -/
+def NoHeapClosureSound : Prop :=
+  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+    (p : Program) (u : BoundUnit) (e : EntryDecl),
+    SelectsByContent sel → boundUnit p = .ok u → e.noHeap = true →
+    composes pr sel others instanceCheck supplied p u e = none →
+    closureEnds pr p (entryFunction p.ownRoot e) = true →
+    ∀ x ∈ closure pr p (entryFunction p.ownRoot e), usesHeapOnOwn pr p x.1 = false
+
+/-- MOD-17, its Rejection line: the function a no-heap rejection names is in
+the entry's closure and uses the heap on its own. -/
+def NoHeapReportUsesHeap : Prop :=
+  ∀ (pr : Params) (p : Program) (e : DeclRef) (r : Rejection), noHeapReport pr p e = some r →
+    ∃ x ∈ closure pr p e, usesHeapOnOwn pr p x.1 = true ∧ r.site = declSite p x.1.fn
+
+/-- The program with its own graph's entries replaced. -/
+def withEntries (p : Program) (es : List EntryDecl) : Program :=
+  { p with graphs := p.graphs.map fun x => if x.1 == p.ownRoot then (x.1, { x.2 with entries := es }) else x }
+
+-- spec MOD-9 0845ba02273d2bbb
+/-- MOD-9, line 3: entries of one graph impose no requirement on one another:
+an entry's composition is the same whatever the graph's other entries are,
+for judgments that do not read the entries. -/
+def EntriesIndependent : Prop :=
+  ∀ (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+    (p : Program) (u : BoundUnit) (e : EntryDecl) (es : List EntryDecl),
+    (∀ j ∈ others, ∀ (q : Program) (m : ModId) (fs : List EntryDecl), j.judge (withEntries q fs) m = j.judge q m) →
+    (∀ (q : Program) (i : Inst) (fs : List EntryDecl), instanceCheck (withEntries q fs) i = instanceCheck q i) →
+    composes pr sel others instanceCheck supplied p u e =
+      composes pr sel others instanceCheck supplied (withEntries p es) u e
+
+-- spec PROG-1 22906eca39a893e7
+/-- PROG-1, line 1: every name a module's record writes that resolves to a
+declaration of a module it may name resolves to one of the program's
+modules: its own, a bound package's or a selected standard library
+module. -/
+def ClosedWorld : Prop :=
+  ∀ (pr : Params) (p : Program) (u : BoundUnit) (m : ModId) (f : FileId) (dom : Domain) (q : Path)
+    (n : ModId) (name : String) (d : DeclView),
+    boundUnit p = .ok u → m ∈ u.modules → f ∈ p.recordsOf m → q ∈ (p.view f).paths →
+    resolvePath pr p m f dom q = some (.decl (.decl n name) d) → p.mayName m n = true → n ∈ u.modules
+
+/-- Two graph records alike but for the order of each row's dependencies. -/
+def SameUpToDepOrder (g g' : GraphRecord) : Prop :=
+  g.bindings = g'.bindings ∧ g.entries = g'.entries ∧ g.rows.length = g'.rows.length ∧
+    ∀ (i : Nat) (r r' : Row), g.rows[i]? = some r → g'.rows[i]? = some r' →
+      r.path = r'.path ∧ r.site = r'.site ∧ List.Perm r.deps r'.deps
+
+-- spec MOD-1 55ebc0059ae93c01
+/-- MOD-1, line 6: the meaning of a graph does not depend on the written
+order of a row's dependencies: two programs whose graphs differ only in it
+read the same packages, and each module lists the same modules. -/
+def GraphMeaningOrderFree : Prop :=
+  ∀ (p p' : Program) (w w' : Walk) (r : DirId),
+    p.host = p'.host → p.stdRoot = p'.stdRoot → p.main = p'.main → p.records = p'.records →
+    p.graphs.map (·.1) = p'.graphs.map (·.1) →
+    (∀ (d : DirId) (g g' : GraphRecord), p.graphs.lookup d = some g → p'.graphs.lookup d = some g' →
+      SameUpToDepOrder g g') →
+    graphFormation p r = .ok w → graphFormation p' r = .ok w' →
+    w = w' ∧ ∀ m : ModId, List.Perm (p.deps m) (p'.deps m)
+
+end Kernel.Modules
