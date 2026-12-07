@@ -1,0 +1,101 @@
+import Whitefoot.Store
+
+/-!
+# What the relation language reads from other chapters (part L7)
+
+The relation language of chapter 10 reads values and places as the machine of
+chapter 2 holds them: `Owned`, `Held`, `Place` and `Store`. Everything else it
+reads is stated by chapters the model does not cover yet, and `RelSetting`
+collects it. Each field names the rule that states it and the part of the
+model that will define it; until that part does, every statement of part L7
+quantifies over all settings, and a fixture gives a setting of its own.
+
+What chapter 9 gives a place (its parameters and their modes, the rows that
+write a referent, the instance after substitution and a formal's binding) is
+not here: it is `PlaceCtx` in `Contract.lean`, which part L6 will fill.
+-/
+
+namespace Kernel
+
+/-- A value as a relation reads it [REL-2]: an integer is its mathematical
+value, whatever its width and signedness, and any other value is the
+machine's value. -/
+inductive Val where
+  | int (z : Int)
+  | other (v : Owned)
+
+namespace Val
+
+/-- The value a relation reads from a machine value. -/
+def ofOwned : Owned → Val
+  | .int _ _ z => .int z
+  | v => .other v
+
+/-- The integer, for an integer value. -/
+def asInt : Val → Option Int
+  | .int z => some z
+  | .other _ => none
+
+end Val
+
+/-- What chapter 10 reads from the chapters the model does not cover yet. -/
+structure RelSetting where
+  /-- A type (chapter 6, part L3). -/
+  Ty : Type
+  /-- Whether two types are one type (L3). -/
+  sameTy : Ty → Ty → Bool
+  /-- The type a written type name or type argument names, after
+  substitution [FN-2] (L3, L6). -/
+  named : String → Option Ty
+  /-- The integer type of a width and a signedness, the type of a typed
+  integer literal (L3). -/
+  int : Nat → Bool → Ty
+  /-- Whether a type is an integer type (L3). -/
+  isInteger : Ty → Bool
+  /-- Whether a type is an equality type [OP-16] (L5). -/
+  isEquality : Ty → Bool
+  /-- The variants of a type that has them, in declaration order; a value
+  holding the `k`th is an aggregate with tag `k` [TYPE-12] (L3). -/
+  variants : Ty → Option (List String)
+  /-- A declared field of a type: the index of its part and its type (L3). -/
+  field : Ty → String → Option (Nat × Ty)
+  /-- A declared field of a variant of a type: the index of its part and its
+  type (L3). -/
+  payloadField : Ty → String → String → Option (Nat × Ty)
+  /-- Whether a field of a type is accessible where the relation is written
+  [MOD-5] (L13). -/
+  accessible : Ty → String → Bool
+  /-- The referent's type of a reference type [TYPE-7] (L3, L4). -/
+  referent : Ty → Option Ty
+  /-- The element type of a type a subscript selects in (L3). -/
+  element : Ty → Option Ty
+  /-- TYPE-12's slot map: the part a subscript value selects in a value of
+  the type, when that slot exists (L3). -/
+  slot : Ty → Owned → Int → Option Nat
+  /-- Whether a type has a measure of a name, TYPE-12's measures column (L3). -/
+  hasMeasure : Ty → String → Bool
+  /-- A measure's value in a value of the type (L3). -/
+  measure : Ty → String → Owned → Option Int
+  /-- What part L4 defines over the execution so far, which reference
+  validity reads [REF-2]. -/
+  History : Type
+  /-- Whether the reference a root holds is valid [REF-2] (L4). Validity is a
+  fact about the reference, established where it is formed, so it is no
+  function of the target place and the store. -/
+  refValid : History → Root → Bool
+  /-- An operation table row's result type at its type arguments and operand
+  types, when the row admits them [OP-17] (L5). -/
+  rowType : String → List Ty → List Ty → Option Ty
+  /-- Whether a row's domain holds for every operand of its operand types at
+  its type arguments [REL-2] (L5). -/
+  rowTotal : String → List Ty → Bool
+  /-- Whether a row is a domain query [OP-17] (L5). -/
+  rowQuery : String → Bool
+  /-- A row's Result value at its type arguments and operand values, where
+  its Domain admits them [OP-17] (L5). -/
+  rowValue : String → List Ty → List Val → Option Val
+  /-- The type and value of a named const [CONST-2] or an integer const
+  generic [MSR-6] (L3). -/
+  constant : String → Option (Ty × Int)
+
+end Kernel

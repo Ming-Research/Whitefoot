@@ -1,0 +1,799 @@
+import Whitefoot.RelMeaning
+
+/-!
+# Where a relation is written, when it is formed, and what it owes
+(REL-3, MSR-3, REL-5, REL-6)
+
+The place table gives each of the five places a relation is written in its
+roots, versions, the state that proves its reads' domains, what an instance
+substitutes and where an instance is owed. Formation holds a written relation
+to REL-5's seven conditions. An owed instance is an obligation, and so is the
+definedness of each read it owes; whether an obligation is derived is the
+derivation's (chapter 11, parts L8 and L9), which `Derivation` stands for.
+-/
+
+namespace Kernel
+
+/-- The five places a relation is written in. -/
+inductive PlaceKind where
+  | requirement
+  | postcondition
+  | typeInvariant
+  | headerInvariant
+  | localInvariant
+  deriving DecidableEq, Repr
+
+/-- The kinds of root a place's reads may begin at. -/
+inductive RootKind where
+  | parameter
+  | constant
+  | definition
+  | result
+  | routeField
+  | binder
+  | live
+  | counted
+  deriving DecidableEq, Repr
+
+-- spec MSR-3 a3aed1492b7bf9e4
+/-- The version a root is read at. A read names its version, so a read at
+the entry version and the same read at the exit version are two reads, with
+distinct values even where their contents are equal: no rule identifies them
+by their spelling. -/
+inductive Version where
+  /-- The function's entry. -/
+  | entry
+  /-- The selected exit. -/
+  | exit
+  /-- The value the site gives. -/
+  | site
+  /-- The current values at the point. -/
+  | current
+  deriving DecidableEq, Repr
+
+/-- The state that proves a read's domain outside a range clause. -/
+inductive DomainState where
+  | entryAfterEarlier
+  | selectedExitOrEntry
+  | binderFunction
+  | eachHeaderInput
+  | entering
+  deriving DecidableEq, Repr
+
+/-- What an instance substitutes for the roots. -/
+inductive Substitutes where
+  | argumentsBeforeCall
+  | bodyAtExitOrCallValues
+  | siteValue
+  | inputValues
+  | currentValues
+  deriving DecidableEq, Repr
+
+/-- Where an instance is owed. -/
+inductive OwedAt where
+  | eachCall
+  | eachSelectedExit
+  | typeSites
+  | headerInputs
+  | itsPoint
+  deriving DecidableEq, Repr
+
+-- spec REL-3 8d6169e0b9eb2ddb
+-- spec REL-3 41323c0d46e9e05d
+-- spec REL-3 dd60fecaf602d313
+/-- One row of the place table: the roots a place's reads begin at, the
+version each root is read at, the state that proves a read's domain outside a
+range clause, what an instance substitutes for the roots, and the points
+where an instance is owed. -/
+structure PlaceRow where
+  roots : List RootKind
+  version : RootKind → Version
+  domain : DomainState
+  substitutes : Substitutes
+  owedAt : OwedAt
+
+-- spec REL-3 f1c8e3c6f5dfdac6
+-- spec REL-3 1d01c676eb91b31e
+-- spec REL-3 bc265f2980300f4a
+-- spec REL-3 9d34ec3fb1ebebf1
+-- spec REL-3 f4a07e4978c05836
+-- spec MSR-3 dc1ae5fc8e19624a
+/-- The place table. A requirement reads the parameters, named consts and
+const generics, and its block's definitions, at entry; its domains are
+proved in the entry state after the earlier requirements; an instance
+substitutes the arguments' values before the call and is owed at each call,
+each requirement on its own, in written order. A postcondition reads a
+requirement's roots, each result binder, and a route's field binders in place
+of its routed result binder, a parameter at entry and a result binder at the
+exit; its domains are proved in the selected exit's state, a read at the
+entry version in the entry state; it is owed at each exit its route
+selects. A type invariant reads its binder at the value the site gives, its
+domains proved as a requirement of a function whose one parameter is the
+binder. A loop header invariant reads the bindings live before the loop and
+a counted loop's binder at the header's current values, proved and owed at
+each input, all of the header's invariants as one batch. A local invariant
+reads the bindings live where it is written, at its point. The parameters
+are read at their entry version by every place, a declaration whose
+definition the build supplies included. -/
+def PlaceKind.row : PlaceKind → PlaceRow
+  | .requirement =>
+    { roots := [.parameter, .constant, .definition], version := fun _ => .entry,
+      domain := .entryAfterEarlier, substitutes := .argumentsBeforeCall, owedAt := .eachCall }
+  | .postcondition =>
+    { roots := [.parameter, .constant, .definition, .result, .routeField],
+      version := fun k =>
+        match k with
+        | .result => .exit
+        | .routeField => .exit
+        | _ => .entry,
+      domain := .selectedExitOrEntry, substitutes := .bodyAtExitOrCallValues,
+      owedAt := .eachSelectedExit }
+  | .typeInvariant =>
+    { roots := [.binder], version := fun _ => .site, domain := .binderFunction,
+      substitutes := .siteValue, owedAt := .typeSites }
+  | .headerInvariant =>
+    { roots := [.live, .counted], version := fun _ => .current, domain := .eachHeaderInput,
+      substitutes := .inputValues, owedAt := .headerInputs }
+  | .localInvariant =>
+    { roots := [.live], version := fun _ => .current, domain := .entering,
+      substitutes := .currentValues, owedAt := .itsPoint }
+
+-- spec MSR-3 692b9dd4a1fab4e9
+/-- What chapters 6 and 9 give a place: the parameters with their types after
+substitution [FN-2], the reference parameters whose declared row writes the
+referent [EFF-1], the named consts and const generics in scope, the block's
+definitions, the result binders, a route's field binders, a type invariant's
+binder, the bindings live at a header or an invariant, a counted loop's
+binder, whether the build supplies the function's definition [SCOPE-3],
+which changes neither the spelling nor the versions of its parameters'
+reads, and for a type invariant whether its declaring type admits one
+[MOD-6]. Part L6 gives the function's part, L3 the types'. -/
+structure PlaceCtx (σ : RelSetting) where
+  params : List (String × σ.Ty) := []
+  written : List String := []
+  consts : List String := []
+  defines : List String := []
+  results : List (String × σ.Ty) := []
+  routeFields : List (String × σ.Ty) := []
+  binder : Option (String × σ.Ty) := none
+  live : List (String × σ.Ty) := []
+  counted : Option (String × σ.Ty) := none
+  supplied : Bool := false
+  declAdmits : Bool := true
+
+namespace PlaceCtx
+
+variable {σ : RelSetting}
+
+/-- The roots of one kind. -/
+def ofKind (c : PlaceCtx σ) : RootKind → List (String × σ.Ty)
+  | .parameter => c.params
+  | .constant => c.consts.filterMap fun x => (σ.constant x).map fun (ty, _) => (x, ty)
+  | .definition => []
+  | .result => c.results
+  | .routeField => c.routeFields
+  | .binder => c.binder.toList
+  | .live => c.live
+  | .counted => c.counted.toList
+
+/-- The type of a root a place admits, with the bound variables in scope. -/
+def rootTy (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) :
+    Option σ.Ty :=
+  if bound.contains x then some (σ.int 64 true)
+  else ((k.row.roots.flatMap c.ofKind).find? (·.1 == x)).map (·.2)
+
+end PlaceCtx
+
+/-- The four stages that judge formation [DIAG-4]. -/
+inductive Stage where
+  | contractPresence
+  | inventory
+  | resolution
+  | semantic
+  deriving DecidableEq, Repr
+
+-- spec REL-5 d2b19115aad5349a
+/-- A REL-5 rejection: the place, the condition its smallest failing node
+fails, the form, and the stage that judges it. -/
+structure Failure where
+  place : PlaceKind
+  condition : Nat
+  form : String
+  stage : Stage
+  deriving Repr
+
+-- spec REL-5 5c665e5f6808e027
+/-- The stage that judges a failed condition: condition 6 the contract
+presence stage, the distinct invariant names of condition 4 the inventory
+stage, a route of condition 3 and the lookup of the root name of an
+invariant's read of condition 1 the resolution stage, and every other the
+semantic stage. -/
+def stageOf (place : PlaceKind) (condition : Nat) (names lookup : Bool) : Stage :=
+  if condition == 6 then .contractPresence
+  else if condition == 4 && names then .inventory
+  else if condition == 3 then .resolution
+  else if condition == 1 && lookup &&
+      (place == .typeInvariant || place == .headerInvariant || place == .localInvariant) then
+    .resolution
+  else .semantic
+
+/-- A failure, with its stage. -/
+def fail (place : PlaceKind) (condition : Nat) (form : String) (names lookup : Bool := false) :
+    Failure :=
+  { place, condition, form, stage := stageOf place condition names lookup }
+
+/-- Conditions 1 and 2 on the two sides of a sum, a difference or a product,
+each an integer, given the failures of the two sides themselves. -/
+def affineFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String)
+    (a b : Term) (fa fb : Option Failure) : Option Failure :=
+  match fa, fb with
+  | some e, _ => some e
+  | none, some e => some e
+  | none, none =>
+    match typeOf σ (ctx.rootTy k bound) a, typeOf σ (ctx.rootTy k bound) b with
+    | some ta, some tb =>
+      if σ.isInteger ta && σ.isInteger tb then none
+      else some (fail k 1 "an affine expression over a value that is not an integer")
+    | _, _ => some (fail k 1 "an affine expression over a term with no type")
+
+-- spec REL-5 6113ab28ba3f45c5
+-- spec REL-2 fee7e61072dbcb5d
+-- spec REL-2 989d26092b0dd913
+-- spec REL-2 b170446c0ce6d27a
+-- spec REL-1 43778037fd105b7e
+-- spec MSR-3 3c4ed22c0a4ef3ad
+mutual
+/-- Conditions 1 and 2 on a term, at its smallest failing node: each form is
+one REL-1 and REL-2 admit, each read begins at a root the place admits, each
+field selection is accessible, a row applied to values is one whose domain
+holds for every operand, `*` has a constant expression as a factor, and the
+entry former names a reference parameter whose row writes it and appears
+only in a postcondition. -/
+def termFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Term → Option Failure
+  | .lit .. => none
+  | .name x =>
+    if (ctx.rootTy k bound x).isSome then none
+    else some (fail k 1 s!"{x} is no root of this place" (lookup := true))
+  | .entry t =>
+    if k != .postcondition then some (fail k 2 "an entry former outside a postcondition")
+    else
+      match t.root? with
+      | some x =>
+        if ctx.written.contains x then termFailure σ ctx k bound t
+        else some (fail k 2 s!"an entry former of {x}, which is no written reference parameter")
+      | none => some (fail k 1 "an entry former of no read")
+  | .field t fl =>
+    match termFailure σ ctx k bound t with
+    | some e => some e
+    | none =>
+      match typeOf σ (ctx.rootTy k bound) t with
+      | some ty =>
+        if (σ.field ty fl).isNone then some (fail k 1 s!"no field {fl}")
+        else if !σ.accessible ty fl then some (fail k 1 s!"the field {fl} is not accessible here")
+        else none
+      | none => some (fail k 1 s!"a field selection {fl} of a term with no type")
+  | .payload t v fl =>
+    match termFailure σ ctx k bound t with
+    | some e => some e
+    | none =>
+      match typeOf σ (ctx.rootTy k bound) t with
+      | some ty =>
+        if (σ.payloadField ty v fl).isNone then some (fail k 1 s!"no field {fl} of variant {v}")
+        else if !σ.accessible ty fl then some (fail k 1 s!"the field {fl} is not accessible here")
+        else none
+      | none => some (fail k 1 s!"a payload selection .{v}.{fl} of a term with no type")
+  | .deref t =>
+    match termFailure σ ctx k bound t with
+    | some e => some e
+    | none =>
+      match (typeOf σ (ctx.rootTy k bound) t).bind σ.referent with
+      | some _ => none
+      | none => some (fail k 1 "a referent selection of no reference")
+  | .index t i =>
+    match termFailure σ ctx k bound t, termFailure σ ctx k bound i with
+    | some e, _ => some e
+    | none, some e => some e
+    | none, none =>
+      match (typeOf σ (ctx.rootTy k bound) t).bind σ.element,
+          typeOf σ (ctx.rootTy k bound) i with
+      | some _, some ti =>
+        if σ.isInteger ti then none else some (fail k 1 "a subscript that is not an integer")
+      | _, _ => some (fail k 1 "a subscript of a value with no slots")
+  | .measure t m =>
+    match termFailure σ ctx k bound t with
+    | some e => some e
+    | none =>
+      match typeOf σ (ctx.rootTy k bound) t with
+      | some ty => if σ.hasMeasure ty m then none else some (fail k 1 s!"no measure {m}")
+      | none => some (fail k 1 s!"a measure {m} of a term with no type")
+  | .row r tys args =>
+    match termsFailure σ ctx k bound args with
+    | some e => some e
+    | none =>
+      match tys.mapM σ.named, typesOf σ (ctx.rootTy k bound) args with
+      | some ts, some ats =>
+        if (σ.rowType r ts ats).isNone then some (fail k 1 s!"{r} is no row at these operands")
+        else if !σ.rowTotal r ts then
+          some (fail k 1 s!"{r}'s domain does not hold for every operand; it enters only through its domain atom")
+        else none
+      | _, _ => some (fail k 1 s!"the operands of {r} have no type")
+  | .add a b =>
+    affineFailure σ ctx k bound a b (termFailure σ ctx k bound a) (termFailure σ ctx k bound b)
+  | .sub a b =>
+    affineFailure σ ctx k bound a b (termFailure σ ctx k bound a) (termFailure σ ctx k bound b)
+  | .mul a b =>
+    match affineFailure σ ctx k bound a b (termFailure σ ctx k bound a)
+        (termFailure σ ctx k bound b) with
+    | some e => some e
+    | none =>
+      if (a.foldConst σ).isSome || (b.foldConst σ).isSome then none
+      else some (fail k 1 "a product with no constant expression as a factor")
+
+/-- Conditions 1 and 2 on a row's operands. -/
+def termsFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Terms → Option Failure
+  | .nil => none
+  | .cons t r =>
+    match termFailure σ ctx k bound t with
+    | some e => some e
+    | none => termsFailure σ ctx k bound r
+
+end
+
+-- spec REL-5 716c0f9f7342771f
+-- spec REL-2 4b0e5a11f74f756c
+-- spec MSR-3 40c25f7548a22d8f
+/-- Conditions 1 and 2 on a relation: a truth row applied to as many
+relations as it takes; a comparison of two integers, or `==` and `!=` of two
+values of one equality type that is not an integer; a variant atom whose
+operand is a read whose type has variants, V one of them; `unchanged` of a
+read of a referent with two versions, in a postcondition, of any type; and a
+relation that is a value alone only as a domain query row applied to values,
+so that a read whose value is a truth value is a relation only as the
+operand of a variant atom. -/
+def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) : Rel → Option Failure
+  | .truth1 r a =>
+    if r != .bnot then some (fail k 1 "a truth row that takes two relations applied to one")
+    else relFailure σ ctx k bound a
+  | .truth2 r a b =>
+    if r == .bnot then some (fail k 1 "bnot applied to two relations")
+    else
+      match relFailure σ ctx k bound a with
+      | some e => some e
+      | none => relFailure σ ctx k bound b
+  | .cmp op a b =>
+    match termFailure σ ctx k bound a, termFailure σ ctx k bound b with
+    | some e, _ => some e
+    | none, some e => some e
+    | none, none =>
+      match typeOf σ (ctx.rootTy k bound) a, typeOf σ (ctx.rootTy k bound) b with
+      | some ta, some tb =>
+        if σ.isInteger ta && σ.isInteger tb then none
+        else if (op == .eq || op == .ne) && σ.sameTy ta tb && σ.isEquality ta && !σ.isInteger ta then
+          none
+        else some (fail k 2 "a value equality of two sides of different types, or of no equality type")
+      | _, _ => some (fail k 1 "a comparison of a term with no type")
+  | .defined q a b =>
+    if !σ.rowQuery q then some (fail k 1 s!"{q} is no domain query row")
+    else
+      match termFailure σ ctx k bound a, termFailure σ ctx k bound b with
+      | some e, _ => some e
+      | none, some e => some e
+      | none, none => none
+  | .isV t _ v =>
+    if !t.isRead then some (fail k 2 "a variant atom of a value that is no read")
+    else
+      match termFailure σ ctx k bound t with
+      | some e => some e
+      | none =>
+        match (typeOf σ (ctx.rootTy k bound) t).bind σ.variants with
+        | some vs => if vs.contains v then none else some (fail k 2 s!"{v} is no variant of the type")
+        | none => some (fail k 2 "a variant atom of a type with no variants")
+  | .unchanged t =>
+    if k != .postcondition then some (fail k 2 "unchanged outside a postcondition")
+    else
+      match t.root? with
+      | some x =>
+        if ctx.written.contains x && t.isRead then termFailure σ ctx k bound t
+        else some (fail k 2 s!"unchanged of {x}, which has no two versions")
+      | none => some (fail k 2 "unchanged of no read")
+  | .bare t =>
+    match t with
+    | .row q _ _ =>
+      if σ.rowQuery q then termFailure σ ctx k bound t
+      else some (fail k 1 "a value that is no relation")
+    | _ => some (fail k 1 "a value that is no relation")
+
+-- spec REL-5 c6aa95e9de471201
+/-- Condition 5's second half: no conclusion requires two variants at one
+key or a variant its guards exclude. A conclusion requires the variant of
+each payload selection in its own reads and its guards' reads and of each
+guard `e is V`, and excludes the variant of each guard `e is not V`, keyed
+by the read up to the value with variants; two keys are one exactly where
+they are written identically after formation. -/
+def impossibleConclusion (guards : List Rel) (c : Rel) : Bool :=
+  let required := c.payloads ++ guards.flatMap Rel.payloads ++
+    guards.filterMap fun g =>
+      match g with
+      | .isV e false v => some (e, v)
+      | _ => none
+  let excluded := guards.filterMap fun g =>
+    match g with
+    | .isV e true v => some (e, v)
+    | _ => none
+  required.any (fun (e, v) => required.any fun (e', v') => e.beq e' && v != v') ||
+    required.any fun (e, v) => excluded.any fun (e', v') => e.beq e' && v == v'
+
+-- spec REL-3 8f704866abb8bb24
+-- spec REL-5 c6aa95e9de471201
+/-- Condition 5 and conditions 1 and 2 on a range clause: one or two bound
+variables and at least one conclusion; each bound variable joins the roots,
+in scope in the ranges after its own, in the guards and in the conclusions;
+and no impossible conclusion. -/
+def rangeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : List String) (c : RangeClause) : Option Failure :=
+  if c.binders.length == 0 || c.binders.length > 2 then
+    some (fail k 5 "a range clause with no bound variable, or with more than two")
+  else if c.concl.isEmpty then some (fail k 5 "a range clause with no conclusion")
+  else
+    let rec ranges (inScope : List String) : List Binder → Option Failure
+      | [] => none
+      | b :: bs =>
+        match termFailure σ ctx k inScope b.lo, termFailure σ ctx k inScope b.hi with
+        | some e, _ => some e
+        | none, some e => some e
+        | none, none => ranges (b.var :: inScope) bs
+    match ranges bound c.binders with
+    | some e => some e
+    | none =>
+      let all := c.binders.map (·.var) ++ bound
+      match (c.guards ++ c.concl).findSome? (relFailure σ ctx k all) with
+      | some e => some e
+      | none =>
+        if c.concl.any (impossibleConclusion c.guards) then
+          some (fail k 5 "a conclusion that requires two variants at one key, or one its guards exclude")
+        else none
+
+-- spec REL-5 6e052901f8b16e2f
+-- spec REL-2 b912d1cb8027b4d1
+/-- A relation written at a place is formed exactly when every condition
+holds; the failure names the first condition a node fails. A relation is
+formed over at most 4096 expression nodes once its definitions are
+substituted. -/
+def statedFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Stated) : Option Failure :=
+  match s with
+  | .rel r =>
+    if r.size > 4096 then some (fail k 1 "a relation of more than 4096 expression nodes")
+    else relFailure σ ctx k [] r
+  | .range c =>
+    let n := (c.guards ++ c.concl).foldl (fun acc r => acc + r.size) 0
+    if n > 4096 then some (fail k 1 "a range clause of more than 4096 expression nodes")
+    else rangeFailure σ ctx k [] c
+
+-- spec REL-3 9adbf936ae5973b8
+/-- A definition reads the roots of the requirement row and the earlier
+definitions of its block, which are substituted before it is formed. -/
+def defineFailure (σ : RelSetting) (ctx : PlaceCtx σ) (earlier : List Define) (d : Define) :
+    Option Failure :=
+  match d.rhs.expand earlier with
+  | .bare t => termFailure σ ctx .requirement [] t
+  | r => relFailure σ ctx .requirement [] r
+
+-- spec REL-5 799873598e23b845
+/-- Condition 3: a route names one result of the function whose type after
+substitution has variants, one variant V of that type and distinct declared
+fields of V, each bound to a fresh name; it may leave out the result's
+binder exactly when one result has that type. -/
+def routeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (rt : Route) : Option Failure :=
+  let withVariant := ctx.results.filter fun (_, ty) =>
+    match σ.variants ty with
+    | some vs => vs.contains rt.variant
+    | none => false
+  let target : Option (String × σ.Ty) :=
+    match rt.result with
+    | some x => withVariant.find? (·.1 == x)
+    | none => if withVariant.length == 1 then withVariant.head? else none
+  match target with
+  | none => some (fail .postcondition 3 s!"a route that names no one result with the variant {rt.variant}")
+  | some (_, ty) =>
+    let fields := rt.binds.map (·.field)
+    if fields.eraseDups.length != fields.length then
+      some (fail .postcondition 3 "a route that binds one field twice")
+    else if rt.binds.any (fun b => (σ.payloadField ty rt.variant b.field).isNone) then
+      some (fail .postcondition 3 "a route that binds a field the variant does not declare")
+    else if rt.binds.any (fun b => (ctx.rootTy .postcondition [] b.bound).isSome) ||
+        (rt.binds.map (·.bound)).eraseDups.length != rt.binds.length then
+      some (fail .postcondition 3 "a route that binds a name that is not fresh")
+    else none
+
+/-- The place context of a routed postcondition: the route's field binders in
+place of its routed result binder. -/
+def routedCtx (σ : RelSetting) (ctx : PlaceCtx σ) (rt : Route) : PlaceCtx σ :=
+  let withVariant := ctx.results.filter fun (_, ty) =>
+    match σ.variants ty with
+    | some vs => vs.contains rt.variant
+    | none => false
+  let target : Option (String × σ.Ty) :=
+    match rt.result with
+    | some x => withVariant.find? (·.1 == x)
+    | none => if withVariant.length == 1 then withVariant.head? else none
+  match target with
+  | some (x, ty) =>
+    { ctx with
+      results := ctx.results.filter (·.1 != x),
+      routeFields := rt.binds.filterMap fun b =>
+        (σ.payloadField ty rt.variant b.field).map fun (_, fty) => (b.bound, fty) }
+  | none => ctx
+
+-- spec REL-5 91c711854d65d68d
+/-- Condition 4: a type invariant's declaring type declares no generic
+parameters, is not opaque, and has each field private or public and
+readonly, which the context's `declAdmits` says; its invariant names are
+distinct; and its relation reads its binder. -/
+def typeInvariantFailure (σ : RelSetting) (ctx : PlaceCtx σ) (all : List TypeInvariant)
+    (inv : TypeInvariant) : Option Failure :=
+  let names := all.filterMap fun i =>
+    match i with
+    | .rel n _ _ => some n
+    | .range _ c => some c.name
+  if !ctx.declAdmits then
+    some (fail .typeInvariant 4 "a type invariant of a type that admits none")
+  else if names.eraseDups.length != names.length then
+    some (fail .typeInvariant 4 "two type invariants of one name" (names := true))
+  else
+    match inv with
+    | .rel _ b r =>
+      if r.mentions b then statedFailure σ ctx .typeInvariant (.rel r)
+      else some (fail .typeInvariant 4 "a type invariant that does not read its binder")
+    | .range b c =>
+      if (c.guards ++ c.concl).any (·.mentions b) then statedFailure σ ctx .typeInvariant (.range c)
+      else some (fail .typeInvariant 4 "a type invariant that does not read its binder")
+
+-- spec REL-5 1953e2ff89a92889
+/-- Condition 6: a contract block holds at least one requirement or
+postcondition. -/
+def blockFailure (b : ContractBlock) : Option Failure :=
+  if b.requires.isEmpty && b.ensures.isEmpty then
+    some (fail .requirement 6 "a contract block with no requirement and no postcondition")
+  else none
+
+/-- A contract block's failure: condition 6, then each definition, each
+requirement and each postcondition in written order. -/
+def blockFormed (σ : RelSetting) (ctx : PlaceCtx σ) (b : ContractBlock) : Option Failure :=
+  match blockFailure b with
+  | some e => some e
+  | none =>
+    let rec defs (earlier : List Define) : List Define → Option Failure
+      | [] => none
+      | d :: ds =>
+        match defineFailure σ ctx earlier d with
+        | some e => some e
+        | none => defs (earlier ++ [d]) ds
+    match defs [] b.defines with
+    | some e => some e
+    | none =>
+      match b.requires.findSome? fun s => statedFailure σ ctx .requirement (s.expand b.defines) with
+      | some e => some e
+      | none =>
+        b.ensures.findSome? fun e =>
+          match e.route with
+          | some rt =>
+            match routeFailure σ ctx rt with
+            | some f => some f
+            | none => statedFailure σ (routedCtx σ ctx rt) .postcondition (e.body.expand b.defines)
+          | none => statedFailure σ ctx .postcondition (e.body.expand b.defines)
+
+/-- An exit of a body: the numbers of the variants its returned value may
+hold, `none` when any, and whether it is an error exit, which a caller
+continues from as from any other. -/
+structure ExitInfo where
+  mayHold : Option (List Nat)
+  error : Bool := false
+
+/-- Whether an exit selects a postcondition: an unrouted one at every exit,
+a routed one at each exit whose returned value may hold its variant. -/
+def ExitInfo.selects (ex : ExitInfo) (variant : Option Nat) : Bool :=
+  match variant, ex.mayHold with
+  | none, _ => true
+  | some _, none => true
+  | some n, some ns => ns.contains n
+
+-- spec REL-5 03ddb8ec3b9896d5
+/-- Condition 7: at an instance whose entry state is not contradictory, each
+written postcondition and each unrouted type invariant postcondition is
+selected by at least one exit of the body. `variants` gives each written
+postcondition's routed variant number, `none` for an unrouted one. -/
+def selectionFailure (contradictory : Bool) (exits : List ExitInfo) (variants : List (Option Nat))
+    (invariantPosts : Nat) : Option Failure :=
+  if contradictory then none
+  else if variants.any (fun v => !exits.any (·.selects v)) then
+    some (fail .postcondition 7 "a postcondition no exit of the body selects")
+  else if invariantPosts > 0 && exits.isEmpty then
+    some (fail .typeInvariant 7 "a type invariant postcondition no exit of the body selects")
+  else none
+
+-- spec REL-3 35503342afb4244a
+/-- A type invariant's positions at a function boundary, judged on the
+instance's types after substitution: as a requirement, each parameter of the
+declaring type or a reference to it; as a postcondition, each result of that
+type and each written reference to it, unless the build supplies the
+definition, which owes the requirements and gains none of these. -/
+def invariantPositions (σ : RelSetting) (ctx : PlaceCtx σ) (decl : σ.Ty) :
+    List (String × PlaceKind) :=
+  let isDecl := fun (ty : σ.Ty) => σ.sameTy ty decl
+  let isRefTo := fun (ty : σ.Ty) =>
+    match σ.referent ty with
+    | some r => σ.sameTy r decl
+    | none => false
+  let reqs := ctx.params.filterMap fun (x, ty) =>
+    if isDecl ty || isRefTo ty then some (x, PlaceKind.requirement) else none
+  let posts :=
+    if ctx.supplied then []
+    else
+      ctx.results.filterMap (fun (x, ty) => if isDecl ty then some (x, PlaceKind.postcondition) else none) ++
+        ctx.params.filterMap fun (x, ty) =>
+          if isRefTo ty && ctx.written.contains x then some (x, PlaceKind.postcondition) else none
+  reqs ++ posts
+
+-- spec REL-3 d8c952ca1fb7015b
+/-- An instance at which a relation is formed: a generic function's symbolic
+instance, where a value whose type is a type parameter is an integer, and
+each concrete instance, where `==` over a type that is not an integer is
+value equality. A concrete instance in which such a value's type is one its
+use does not admit is inactive: it owes nothing and holds nowhere. -/
+inductive Instance (Ty : Type) where
+  | symbolic
+  | concrete (tys : List Ty) (active : Bool)
+
+/-- The obligations an instance owes: none at an inactive one. -/
+def Instance.owes {Ty : Type} {α : Type} (i : Instance Ty) (os : List α) : List α :=
+  match i with
+  | .concrete _ false => []
+  | _ => os
+
+-- spec REL-6 4e37cfe44de95632
+-- spec REL-6 2f172f6676399008
+/-- An obligation: a relation that must be derived at one program point
+[DER-1]. `defined` is the definedness of a read an instance owes; `holds` an
+instance with its row's substitution made, with the certificate an
+invariant writes, which chapter 11 checks with the same derivation;
+`routed` a routed postcondition's instance, derived in the state where the
+returned value holds the variant; `entails` what a function formal's
+contract owes at a binding, a goal derived from premises. -/
+inductive Obligation where
+  | defined (place : PlaceKind) (clause : Nat) (read : Term)
+  | holds (place : PlaceKind) (clause : Nat) (stated : Stated) (certificate : Option (List String))
+  | routed (clause : Nat) (variant : Nat) (stated : Stated)
+  | entails (premises : List Stated) (goal : Stated)
+
+-- spec REL-4 cdc646b3fdb4267b
+/-- The obligations a list of clauses owes at a point, clause by clause in
+written order: the definedness of each read the clause owes, outside a range
+clause and in a range clause's ranges, before the clause's own instance. -/
+def owedFrom (k : PlaceKind) : Nat → List Stated → List Obligation
+  | _, [] => []
+  | i, s :: rest =>
+    s.owedReads.map (Obligation.defined k i) ++ [.holds k i s none] ++ owedFrom k (i + 1) rest
+
+/-- A function's contract as a call reads it: its parameters in order, and
+its clauses with its block's definitions substituted. -/
+structure Contract where
+  params : List String
+  requires : List Stated
+  ensures : List Ensures
+
+/-- The contract a block gives a function with these parameters. -/
+def ContractBlock.contract (b : ContractBlock) (params : List String) : Contract :=
+  { params,
+    requires := b.requires.map (·.expand b.defines),
+    ensures := b.ensures.map fun e => { e with body := e.body.expand b.defines } }
+
+-- spec REL-6 c2ff1bbd001b0b01
+/-- What a call owes: each requirement of its callee, with the arguments'
+values before the call substituted for the parameters, each on its own and
+in written order, a contradictory one included. All are derived in the one
+state before the call's transfer, so a requirement derived at the call adds
+no fact for a later one, and nothing reaches the callee before all are. -/
+def owedAtCall (c : Contract) (args : List Term) : List Obligation :=
+  owedFrom .requirement 0 (c.requires.map (·.substMany (c.params.zip args)))
+
+-- spec REL-6 ec2356111529ce18
+-- spec REL-6 d7e9a688e7b3f8a0
+/-- What an exit owes: each unrouted postcondition at every exit the caller
+continues from, error exits included, and each routed postcondition at each
+exit whose returned value may hold its variant, in the state where it holds
+that variant, so at no exit whose returned value holds another. A function
+whose definition the build supplies has no exit that owes them. Recursion,
+forward calls and every concrete generic instance owe by this same rule.
+`variantOf` gives a route's variant number. -/
+def owedAtExit (c : Contract) (ex : ExitInfo) (supplied : Bool)
+    (variantOf : Route → Option Nat) : List Obligation :=
+  if supplied then []
+  else
+    let rec go : Nat → List Ensures → List Obligation
+      | _, [] => []
+      | i, e :: rest =>
+        let here :=
+          match e.route with
+          | none =>
+            e.body.owedReads.map (Obligation.defined .postcondition i) ++
+              [.holds .postcondition i e.body none]
+          | some rt =>
+            match variantOf rt with
+            | some n =>
+              if ex.selects (some n) then
+                e.body.owedReads.map (Obligation.defined .postcondition i) ++ [.routed i n e.body]
+              else []
+            | none => []
+        here ++ go (i + 1) rest
+    go 0 c.ensures
+
+-- spec REL-6 3d07e1dde16c220a
+/-- What binding an actual to a function formal owes: each of the actual's
+requirements derived from the formal's requirements, and each of the
+formal's postconditions from the actual's postconditions, or, for a
+postcondition that an integer read ends equal to its entry value, from the
+actual's row writing nothing that overlaps that read [OWN-7], which `keeps`
+says. The actual's parameters are named by the formal's. -/
+def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obligation :=
+  let rename := actual.params.zip (formal.params.map Term.name)
+  let actualReqs := actual.requires.map (·.substMany rename)
+  let actualPosts := actual.ensures.map (·.body.substMany rename)
+  let framed := fun (e : Ensures) =>
+    match e.route, e.body with
+    | none, .rel (.cmp .eq a b) =>
+      (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
+        keeps (if a.hasEntry then b else a)
+    | _, _ => false
+  actualReqs.map (Obligation.entails formal.requires ·) ++
+    (formal.ensures.filter (fun e => !framed e)).map fun e => Obligation.entails actualPosts e.body
+
+/-- The local invariant's obligation at its point, with its certificate. -/
+def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
+  let s := Stated.rel inv.rel
+  s.owedReads.map (Obligation.defined .localInvariant 0) ++
+    [.holds .localInvariant 0 s inv.certificate]
+
+/-- The derivation of chapter 11, which parts L8 and L9 define: whether an
+obligation is derived in a state, and STATE-1's meaning of a state, the
+frames of the arrivals it describes. -/
+structure Derivation (σ : RelSetting) where
+  State : Type
+  derives : State → Obligation → Bool
+  models : State → RelFrame σ → Prop
+
+/-- What an obligation says of a frame. -/
+def ObligationHolds (σ : RelSetting) (f : RelFrame σ) : Obligation → Prop
+  | .defined _ _ t => t.definedIn σ f = true
+  | .holds _ _ s _ => Holds σ f s
+  | .routed _ _ s => Holds σ f s
+  | .entails ps g => (∀ p ∈ ps, Holds σ f p) → Holds σ f g
+
+/-- A derivation is sound when what it derives in a state holds in every
+frame the state describes. -/
+def DerivationSound (σ : RelSetting) (D : Derivation σ) : Prop :=
+  ∀ (st : D.State) (o : Obligation) (f : RelFrame σ),
+    D.derives st o = true → D.models st f → ObligationHolds σ f o
+
+-- spec REL-6 f1ddeebb896af379
+/-- The obligation a site's rejection names: the first not derived, in the
+order the place's row gives, requirements before postconditions, so a site
+lists its requirements' obligations first. -/
+def firstUnderived {σ : RelSetting} (D : Derivation σ) (st : D.State) (os : List Obligation) :
+    Option Obligation :=
+  os.find? fun o => !D.derives st o
+
+-- spec REL-6 21ab60044be41602
+-- spec REL-6 619decc97abdc4de
+/-- A REL-6 rejection, judged in the semantic stage: at the site the place's
+row names, the place, the clause, the instance and its first atom not
+derived, and its disposition, which DIAG-1 defines. -/
+structure Rejection6 where
+  site : String
+  obligation : Obligation
+  stage : Stage := .semantic
+
+/-- A site's rejection, if an obligation it owes is not derived. -/
+def rejectAt {σ : RelSetting} (D : Derivation σ) (st : D.State) (site : String)
+    (os : List Obligation) : Option Rejection6 :=
+  (firstUnderived D st os).map fun o => { site, obligation := o }
+
+end Kernel
