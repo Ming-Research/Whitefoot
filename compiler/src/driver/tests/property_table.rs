@@ -5,10 +5,12 @@
 //! Every type property the active checker decides while it checks a case,
 //! on a whole type or where a type is written, is recorded with what the
 //! table gives for the same type (`semantic::check::property_shadow`). The
-//! two agree, or the difference is one the redesign made on purpose: an
+//! two agree, or the difference is one the redesign made on purpose, an
 //! entry of [`EXPECTED`] that names the one cell, row membership or site it
-//! changed. Where such a difference decides a case's rejection, the case
-//! has an entry in the verdict ledger, `tests/conformance/next/ledger`.
+//! changed, or the one deviation of the active checker from the active rules
+//! that a decision keeps. Where such a difference decides a case's
+//! rejection, the case has an entry in the verdict ledger,
+//! `tests/conformance/next/ledger`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -91,8 +93,11 @@ fn case_records(path: &Path) -> (Option<String>, Vec<Record>) {
 fn expected_for(record: &Record) -> Option<usize> {
     (0..EXPECTED.len()).find(|&index| match EXPECTED[index].change {
         // Setting the one cell or row membership back to what the active
-        // rules give gives the active answer.
-        Change::Table(_) => record.under.get(index) == Some(&Some(record.old)),
+        // rules give, or applying the active checker's deviation, gives the
+        // active answer.
+        Change::Table(_) | Change::Active(_) => {
+            record.under.get(index) == Some(&Some(record.old))
+        }
         Change::Site {
             question,
             type_prefix,
@@ -130,8 +135,9 @@ fn line(case: &str, record: &Record) -> String {
 /// [TYPE-12] every type property the active checker decides on a type a
 /// conformance case forms, accepted or stopped, the type property table
 /// gives alike, except where an entry of [`EXPECTED`] names the one cell, row
-/// membership or site whose change the redesign made: setting that cell or
-/// membership back to the active rules' value must give the active answer,
+/// membership or site whose change the redesign made, or the active
+/// checker's deviation: setting that cell or membership back to the active
+/// rules' value, or applying that deviation, must give the active answer,
 /// and every entry must excuse some record. A case whose manifest rejection
 /// such a difference decides has a verdict ledger entry, and every
 /// `property-cell` entry of the ledger is such a case. The test prints

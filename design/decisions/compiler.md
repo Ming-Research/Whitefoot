@@ -20,6 +20,11 @@ The front end forms and judges a unit under the active rules or the draft's shar
 - rejected: an agent proposed bringing the draft's shared-state rules to the front end, lowering, emitter and runtime in one work, as pull request 523 did; the owner rejected it, because six to seven thousand lines across four modules take long to review and to hold the merge order.
 - rejected: an agent proposed merging only the research record and bringing the one-object statement with its lowering after the new checker's state table, derivation and invariants; the owner rejected it, because its lowering would be rewritten and the ledger would have no checker until then.
 
+### decision active-copy-walk-keeps-runtime-arrays-out-of-bindings
+The active copy walk gives a runtime-capacity Array no copy, and the type property comparison excuses that one answer where the draft's table gives it its element's copy.
+- rejected: an agent proposed giving it its element's copy, with a TYPE-9 check at each binding and in each generic instance's body and an active-spec amendment naming where it is reported; the owner rejected it, because the work would grow and the new checker deletes that code at the switch.
+- rejected: an agent proposed a draft in which a runtime-capacity form has no copy; the owner rejected it, because it changes the language: such an Array could never meet a copy bound, even read only through a reference, and copying one cell's content over another's would go.
+
 ### decision unimplemented-source-stops-as-unsupported
 Valid source that the compiler has not implemented stops as an explicit unsupported capability and is never reported as invalid source.
 - rejected: an agent proposed reporting valid source the compiler has not implemented as invalid source; the owner rejected it, because a compiler gap reported as a language rejection rewrites the language from the implementation side.

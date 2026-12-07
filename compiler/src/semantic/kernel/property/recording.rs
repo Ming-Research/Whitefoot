@@ -73,8 +73,9 @@ pub(crate) struct Record {
     pub(crate) old: bool,
     /// The table's answer; `None` where it cannot read the type.
     pub(crate) new: Option<bool>,
-    /// The table's answer under each table of [`expected_tables`], in the
-    /// order of [`EXPECTED`].
+    /// The answer each entry of [`EXPECTED`] predicts, in its order: the
+    /// table's answer under that entry's table of [`expected_tables`], or,
+    /// for a [`Change::Active`] entry, the answer its deviation gives.
     pub(crate) under: Vec<Option<bool>>,
 }
 
@@ -101,6 +102,24 @@ pub(crate) enum Change {
         type_prefix: &'static str,
         admitted: &'static [Place],
     },
+    /// An answer of the active checker that differs from the active rules
+    /// as well as from the table: the disagreement is this entry's when the
+    /// deviation, applied to the table's answer, gives the active answer.
+    Active(Deviation),
+}
+
+/// An answer the active checker gives against the active rules, kept by a
+/// decision until the new checker replaces it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Deviation {
+    /// The copy walk answers no copy for a runtime-capacity `Array<T>`,
+    /// which OWN-1 gives its element's capabilities: the active checker
+    /// judges no TYPE-9 home at a binding, and that answer keeps a copy of a
+    /// cell's content out of one (decision
+    /// `active-copy-walk-keeps-runtime-arrays-out-of-bindings`). It predicts
+    /// no copy only where the table gives the type its element's Copy
+    /// answer, so a wrong cell or resolution still disagrees.
+    RuntimeArrayCopy,
 }
 
 /// The differences between the active rules and the table, each with its
@@ -125,10 +144,15 @@ pub(crate) static EXPECTED: &[Expected] = &[
             admitted: &[Place::SharedState, Place::Reference, Place::Exchange],
         },
     },
+    Expected {
+        name: "a runtime-capacity Array's copy",
+        ground: "OWN-1 and the draft's `Array<T>` row give a runtime-capacity Array its element's copy; the active copy walk answers no copy, which keeps a copy of a cell's content out of a binding, where the active checker judges no TYPE-9 home (DESIGN.md section 15, the owner's decision)",
+        change: Change::Active(Deviation::RuntimeArrayCopy),
+    },
 ];
 
 /// The table changed by each entry of [`EXPECTED`], in order; an entry of
-/// [`Change::Site`] reads the table unchanged.
+/// [`Change::Site`] or [`Change::Active`] reads the table unchanged.
 pub(crate) fn expected_tables() -> &'static [Table] {
     static TABLES: LazyLock<Vec<Table>> = LazyLock::new(|| {
         EXPECTED

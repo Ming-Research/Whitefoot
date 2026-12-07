@@ -652,7 +652,12 @@ referent, so without the signatures its cell was never asked.
   active checker judges TYPE-9's homes only at written types, at type
   arguments and at a move out of a cell, so the walk's false is what keeps a
   copy of a cell's runtime-capacity content out of a binding. The change was
-  taken back.
+  taken back. The owner chose to keep the active answer until the switch, and
+  the comparison excuses exactly these records: its entry "a runtime-capacity
+  Array's copy" predicts no copy only for a runtime-capacity `Array<T>` whose
+  Copy the table gives as its element's, so a wrong cell or resolution still
+  disagrees (decision
+  `active-copy-walk-keeps-runtime-arrays-out-of-bindings`).
 - At 8c8a787a4 one guard record answered otherwise, from
   `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first
