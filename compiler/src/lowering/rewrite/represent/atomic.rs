@@ -3,7 +3,7 @@
 //! each placeholder the expansion left turned into the runtime operation
 //! today's lowering emits for it.
 
-use super::{Representation, RewriteFailure, lowered};
+use super::{Deferred, Representation, RewriteFailure, lowered};
 use crate::{
     IrAddressed, IrAtomicStep, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
     IrNominalKind, IrOperation, IrRecord, IrRootId, IrShared, IrTableTake, IrType, IrValueId,
@@ -27,11 +27,12 @@ pub(super) struct Table {
 }
 
 /// A map target's state address, kept from its hold for its table step,
-/// with the content its hold gave the binding.
-#[derive(Clone, Copy)]
+/// with the content its hold gave the binding and the instructions that
+/// evaluate its key, which today's lowering evaluates after the table.
 pub(super) struct MapState {
     state: IrValueId,
     content: IrValueId,
+    key: Deferred,
 }
 
 impl Representation<'_, '_> {
@@ -52,6 +53,8 @@ impl Representation<'_, '_> {
         let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
             return Err(RewriteFailure::Unsupported("a target handle that is not an address"));
         };
+        // A map target's key or key set, evaluated where its table is read.
+        let taken = self.take_values(out, key.into_iter().collect());
         let mut object = self.define(
             out,
             IrType::Nominal(nominal),
@@ -72,6 +75,9 @@ impl Representation<'_, '_> {
             _ => None,
         };
         let Some(state_type) = map_state else {
+            if taken.iter().any(|(_, group)| !group.is_empty()) {
+                return Err(RewriteFailure::Malformed);
+            }
             let checked = self.function.analysis.roots[root.index()].ty;
             let state_type = lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?;
             let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
@@ -99,6 +105,7 @@ impl Representation<'_, '_> {
             MapState {
                 state,
                 content: new_content,
+                key: taken,
             },
         );
         Ok(())
@@ -414,7 +421,7 @@ impl Representation<'_, '_> {
             // A map target's table, read from its state, and a key set's
             // entries record, its binding's content.
             IrAtomicStep::Table { root, take } => {
-                let map_state = *self.map_states.get(&root).ok_or(RewriteFailure::Malformed)?;
+                let mut map_state = self.map_states.remove(&root).ok_or(RewriteFailure::Malformed)?;
                 let IrType::Address(referent @ IrAddressed::Nominal(map)) = self.value_type(map_state.state)? else {
                     return Err(RewriteFailure::Malformed);
                 };
@@ -426,6 +433,16 @@ impl Representation<'_, '_> {
                         referent,
                     },
                 )?;
+                let key = match &take {
+                    IrTableTake::Entry { key, .. } | IrTableTake::Hold { key: Some(key), .. } => Some(*key),
+                    IrTableTake::Hold { set, .. } => set.map(|(set, _)| set),
+                };
+                if let Some(key) = key {
+                    Self::put_offset(out, &mut map_state.key, key);
+                }
+                if !Self::all_put(&map_state.key) {
+                    return Err(RewriteFailure::Malformed);
+                }
                 let entries = match &take {
                     IrTableTake::Hold {
                         set: Some((_, record)),

@@ -1964,7 +1964,12 @@ fn map_targets_compare_equal_with_todays_lowering() {
     assert_eq!(forms("both"), (vec!["key", "key"], 2));
     assert_eq!(forms("main"), (vec!["set", "whole"], 0));
     assert_rewritten_equal(MAPS, OverlapLowering::Off, &["put", "count", "take", "both", "main"]);
+    // A key formed by an expression of several instructions, which today's
+    // lowering evaluates after it reads the map's table.
+    assert_rewritten_equal(MARKS, OverlapLowering::Off, &["mark", "unmark", "is_marked"]);
 }
+
+const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
 
 /// A field of an element of one segment of a `Segments` run, read through a
 /// reference and written below a `Box`, each through the segment's range.

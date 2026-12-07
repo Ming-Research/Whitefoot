@@ -3030,6 +3030,13 @@ impl Representation<'_, '_> {
                 _ => Vec::new(),
             })
             .collect();
+        self.take_values(out, values)
+    }
+
+    /// The instructions that evaluate `values`, taken off the end of `out`
+    /// as [`Self::take_offsets`] takes a place's offsets, each group with
+    /// the value it evaluates.
+    fn take_values(&self, out: &mut Vec<IrInstruction>, values: Vec<IrValueId>) -> Deferred {
         let mut owner: HashMap<IrValueId, usize> = HashMap::new();
         for (group, value) in values.iter().enumerate() {
             owner.entry(*value).or_insert(group);
