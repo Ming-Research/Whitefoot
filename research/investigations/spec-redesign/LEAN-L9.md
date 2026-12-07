@@ -112,7 +112,36 @@ narrower set:
   clash only where their components are equal.
 - **Near.** A join's choice is near when a value it names is named by an
   open item: an open definition names its value and the values its cases
-  name, and an open pair of reads its two reads.
+  name, and an open pair of reads its two reads. A value is named where an
+  atom that is one value with it at every solution is, as the theory step
+  makes two reads at agreeing subscripts one value: a join condition over
+  such a read stays near through a literal over the other.
+- **A family's values from an exclusion.** An exclusion or membership
+  compares its expression with each member of its set.
+- **Reads in a fact's subscripts.** A range fact's read may be subscripted by
+  its earlier reads, as in `inv[perm[k]]`; an instance replaces them in
+  order, and REL-1's meaning gives each its value the same way.
+
+Three smaller readings, each the narrower one:
+
+- The outcome is over a ceiling when the obligation's problem, the one with
+  its negation, exceeds one. The problem with the obligation in its place,
+  asked only for refuted, is not refuted where it exceeds one.
+- The second round of instances forms the tuples every bound variable of
+  which a read of the first round's instances selects, not tuples that mix
+  those values with the first round's.
+- A join's bounds are the forms `F <= c` that STATE-4 records, so a bound
+  holds no combination, disequality or exclusion to split.
+
+One question stays open for the item that owns chapter 11. DER-1 step 4
+argues that the order of splits and probes does not change the outcome from
+contradiction being monotone and every split covering its cases. Nearness is
+not monotone along a branch: an open item that named a value stops naming it
+once it is split, so a choice may be probed in one order and not in
+another. The testing's problem `nearOrder` showed the outcome differing when
+near compared atoms; with near by value it agrees in every order, but no
+argument shows that every problem does. `DerChoiceFree` states the rule's
+claim and stays open for item 511.
 
 ## What the other parts hand to this one
 
@@ -163,6 +192,20 @@ with `#guard`, under three strategies:
 | `sameRead`, `sameGoal` | `P unchanged` after a call, and owed | proved |
 | `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
 | `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
+| `famExcl` | a family instantiated at an exclusion's member | proved |
+| `nearOrder` | a join condition over a read one value with a read a literal names | proved in every order; the state is contradictory |
+| `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
+
+`proof/Fixtures/DerivationTesting.lean`, written by the testing, checks the
+model against REL-1's meaning evaluated at every point of a box that holds
+every value a problem's ranges allow: the theory step over 455 sets of
+literals under five orders (soundness, order, monotonicity), integer
+solving, tightening and Fourier-Motzkin against integer and rational points,
+the derivation over 330 integer problems and 25 problems of a join (one
+outcome in three orders, no point against proved or refuted, the
+contradictory state and the basis), a two-variable range clause, a read
+below a written aggregate, and DER-2's ceilings at 4096/4097 atoms and
+256/257 instances.
 
 The rest check DER-1 step 3's arithmetic (integer solving in both orders,
 tightening, no tightening after elimination), the exclusion gaps, DER-2's
