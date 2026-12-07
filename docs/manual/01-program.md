@@ -1,0 +1,347 @@
+# 1. 程序的样子
+
+一个源文件是一串顶层项目：先是别名，再是声明，项目之间空一行。构建从 `main` 开始。本章讲一个文件能怎么写；里面的语句在第 2 章。
+
+## 排版只有一种：缩进和空行都由编译器定死
+
+每层大括号缩进两个空格，顶层项目之间恰好空一行，没有制表符，没有行尾空格。编译器只判断，不替你改；要改成这一种排版，运行 `whitefootc --format`。
+
+能过：
+
+```whitefoot
+fn keep(x: u8) -> result: u8 pure {
+  return x;
+}
+
+fn other(x: u8) -> result: u8 pure {
+  return x;
+}
+```
+
+被拒：缩进成了四格。
+
+```whitefoot reject FORM-2
+fn keep(x: u8) -> result: u8 pure {
+    return x;
+}
+
+fn other(x: u8) -> result: u8 pure {
+  return x;
+}
+```
+
+被拒：两个函数之间少了空行。
+
+```whitefoot reject FORM-2
+fn keep(x: u8) -> result: u8 pure {
+  return x;
+}
+fn other(x: u8) -> result: u8 pure {
+  return x;
+}
+```
+
+## 没有注释，说明写在 `doc` 里
+
+`doc` 是声明的一个字段，写在函数体的开头。检查器只看它的字符是否合法，不看内容。
+
+能过：
+
+```whitefoot
+fn keep(x: u8) -> result: u8 pure {
+  doc "Returns its argument.";
+  return x;
+}
+```
+
+被拒：`//` 开头的注释。
+
+```whitefoot reject FORM-4
+fn keep(x: u8) -> result: u8 pure {
+  // Returns its argument.
+  return x;
+}
+```
+
+## 函数头要写全：结果名和效果行都不能省
+
+头的样子是 `fn 名字(参数) -> 结果名: 类型 效果行`；没有效果就写 `pure`。
+
+能过：
+
+```whitefoot
+fn keep(x: u8) -> result: u8 pure {
+  return x;
+}
+```
+
+被拒：没有结果名。
+
+```whitefoot reject FORM-3
+fn keep(x: u8) -> u8 pure {
+  return x;
+}
+```
+
+被拒：没有效果行。
+
+```whitefoot reject EFF-1
+fn keep(x: u8) -> result: u8 {
+  return x;
+}
+```
+
+## 参数写 `名字: 类型`，结果前不写 `own`
+
+结果一律是自己拥有的值，所以不写 `own`；写了就是多一种写法，被拒。
+
+能过：
+
+```whitefoot
+fn identity(value: u64) -> result: u64 pure {
+  return value;
+}
+```
+
+被拒：结果前写了 `own`。
+
+```whitefoot reject GRAM-3
+fn identity(value: u64) -> result: own u64 pure {
+  return value;
+}
+```
+
+## `main` 是普通函数，退出码是它返回的状态
+
+`main` 可以没有参数，也可以收一个 `inputs: Inputs`。收 `Inputs` 时，里面的目录句柄不能丢，每条路上都要亲手关掉。
+
+能过：返回状态 7。
+
+```whitefoot run exit=7
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 7_u8);
+}
+```
+
+能过：收 `Inputs`，把两个目录句柄都关掉。
+
+```whitefoot
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias close_directory = std::fs::close_directory;
+alias exit_status = std::process::exit_status;
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  let Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: err, handles: factory, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &factory, directory: move cwd_write);
+  close_directory(factory: &factory, directory: move cwd);
+  return exit_status(code: 0_u8);
+}
+```
+
+被拒：没关可写的那个句柄。
+
+```whitefoot reject PROV-6
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias close_directory = std::fs::close_directory;
+alias exit_status = std::process::exit_status;
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  let Inputs(args: args, drivers: unused_driver_count, cwd: cwd_directory, stdout: out, stderr: err, handles: factory, stdin: input, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  close_directory(factory: &factory, directory: move cwd);
+  return exit_status(code: 0_u8);
+}
+```
+
+## 别名只能写在文件最前面
+
+别名把一条完整路径绑给一个短名字，只在这个文件里有效，不带来依赖。小写别名绑模块、函数、常量，大写别名绑类型。
+
+能过：
+
+```whitefoot
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn main() -> status: ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：一个别名挪到了函数后面。
+
+```whitefoot reject MOD-4
+alias ExitStatus = std::process::ExitStatus;
+
+fn main() -> status: ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+
+alias exit_status = std::process::exit_status;
+```
+
+## 名字有固定的形状
+
+值、函数、字段的名字只用小写字母、数字和 `_`，以小写字母开头，所以 `myValue` 不是名字；类型名以大写字母开头，只用字母和数字，不带 `_`。
+
+能过：
+
+```whitefoot
+fn keep(flag_1: u8) -> result: u8 pure {
+  return flag_1;
+}
+```
+
+被拒：函数名以大写字母开头。
+
+```whitefoot reject FORM-3
+fn Keep(flag_1: u8) -> result: u8 pure {
+  return flag_1;
+}
+```
+
+## 保留字不能当名字
+
+语法词在哪里都不能当名字。运算名和模式词不能当函数、常量、参数、结果、`let`、`for`、`atomic`、`define`、字段的名字，当循环不变式的名字是可以的。
+
+能过：
+
+```whitefoot
+fn keep(flag: u8) -> result: u8 pure {
+  return flag;
+}
+```
+
+能过：运算名和模式词可以当循环不变式的名字。
+
+```whitefoot
+fn probe(limit: u64) -> result: unit pure {
+  invariant checked: limit <= limit;
+  return unit;
+}
+```
+
+被拒：`not` 是语法词。
+
+```whitefoot reject FORM-3
+fn keep(not: u8) -> result: u8 pure {
+  return not;
+}
+```
+
+保留字表，由门禁对着编译器和规范核对：
+
+```text
+grammar: alias apart atomic binding break const continue contract copy define doc drop else ensures entry enum f32 f64 fn for forall give held i16 i32 i64 i8 if in interface invariant is let loop match move musttail no_heap nocopy nodrop not opaque package pkg program propagate public pure readonly reads requires return set spawn std struct times u16 u32 u64 u8 unchanged unit use waits when writes
+operations: band bnot bor bxor cvt fabs fceil fcopysign feq ffloor fge fgt finf fle flt fmax fmin fnan fne fneg frem froundeven ftrunc iabs iand ibswap iclz ictz imax imin imulhi ineg inot ior ipopcount irotl irotr ishl ishr ixor reinterpret
+modes: checked defined nearest sat strict wrap
+```
+
+## 整数字面量带后缀、十进制、不带前导零、不越界
+
+后缀写出类型，如 `255_u8`；十进制，不带前导零。
+
+能过：
+
+```whitefoot
+fn top() -> result: u8 pure {
+  return 255_u8;
+}
+```
+
+被拒：没有后缀。
+
+```whitefoot reject FORM-5
+fn top() -> result: u8 pure {
+  return 255;
+}
+```
+
+被拒：超出 `u8` 的范围。
+
+```whitefoot reject FORM-7
+fn top() -> result: u8 pure {
+  return 256_u8;
+}
+```
+
+## 浮点字面量只有一种写法
+
+同一个值有很多种小数写法，只认最短的，一样短就认字典序最小的：500 写成 `5.0e2_f64`。
+
+能过：
+
+```whitefoot
+fn size() -> result: f64 pure {
+  return 5.0e2_f64;
+}
+```
+
+被拒：`500.0_f64` 是另一种写法。
+
+```whitefoot reject FORM-7
+fn size() -> result: f64 pure {
+  return 500.0_f64;
+}
+```
+
+## 字符字面量是整数，`u8` 字符只能是 ASCII
+
+`'a'_u8` 就是 97。引号里只放可打印的 ASCII，其余字符写成 `\u{十六进制}`；非 ASCII 字符要用 `u32`。
+
+能过：
+
+```whitefoot
+fn letters() -> result: u32 pure {
+  let ascii = 'a'_u8;
+  let wide = '\u{e9}'_u32;
+  return wide;
+}
+```
+
+被拒：`u8` 装不下 U+00E9。
+
+```whitefoot reject FORM-7
+fn letters() -> result: u32 pure {
+  let ascii = 'a'_u8;
+  let wide = '\u{e9}'_u8;
+  return wide;
+}
+```
+
+## 字符串不是表达式
+
+源码里的字符串只出现在 `doc`、常量的值和包的位置，不能当表达式用。
+
+能过：
+
+```whitefoot
+const text: Array<u8, 2> = "hi";
+
+fn size() -> result: u8 pure {
+  return 2_u8;
+}
+```
+
+被拒：把字符串放在 `let` 右边。
+
+```whitefoot reject GRAM-4
+const text: Array<u8, 2> = "hi";
+
+fn size() -> result: u8 pure {
+  let other = "hi";
+  return 2_u8;
+}
+```
+
+## 接受了也要看
+
+- 静默（说错了没人发现）：`doc` 的文字不被检查，说错了照样接受。
+
+## 怎样选
+
+- 一个字节值写 `97_u8` 还是 `'a'_u8`：两种都能过。是文本（分隔符、字母）就写字符，是算术或位掩码就写数字。
+- 要说明一个函数：写 `doc`，不要写注释；写完用 `whitefootc --format` 排版。
