@@ -2400,3 +2400,26 @@ fn guard_functions_and_split_helpers_are_synthesized_in_statement_order() {
     });
     assert_rewritten_equal(GUARDS_AND_SPLITS, OverlapLowering::On, &["ordered_test_owned_absent"]);
 }
+
+/// A split loop in an atomic block past the block's take: today's lowering
+/// enters the blocks of a take with no parameter for each binding, so the
+/// chunk still gets the function's read-only reference parameters as such.
+const READ_ONLY_PAST_A_TAKE: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference.wf");
+
+#[test]
+fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {
+    with_checked(READ_ONLY_PAST_A_TAKE, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        let chunk = program
+            .functions()
+            .iter()
+            .find(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+            .expect("the fixture's loop is split");
+        assert!(
+            !chunk.readonly_reference_parameters.is_empty(),
+            "today's chunk takes read-only reference parameters"
+        );
+    });
+    assert_rewritten_equal(READ_ONLY_PAST_A_TAKE, OverlapLowering::On, &["fill"]);
+}

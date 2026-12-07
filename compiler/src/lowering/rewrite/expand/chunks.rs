@@ -463,6 +463,11 @@ fn outline_one(
             .collect::<Result<Vec<_>, _>>()?,
         ..Layout::default()
     };
+    chunk_layout.added = layout
+        .added
+        .iter()
+        .filter_map(|block| renumber(*block).ok())
+        .collect();
     // What follows the loop goes on where the loop was entered, an atomic
     // statement's ledger that begins there included. An atomic statement in
     // the loop is lowered in the chunk, and its ledger with it: every block
@@ -670,6 +675,7 @@ pub(super) fn remove_blocks(
     for counted in &mut layout.counted {
         counted.continuation = renumber(counted.continuation)?;
     }
+    layout.added = layout.added.iter().filter_map(|block| renumber(*block).ok()).collect();
     // An atomic statement's ledger keeps its blocks, unless it was in what
     // went.
     let lost = std::cell::Cell::new(false);

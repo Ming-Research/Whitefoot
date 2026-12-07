@@ -112,6 +112,9 @@ pub(crate) struct Layout {
     /// The records of each borrow of the entries a key set names in a map
     /// an atomic statement holds whole, by the key set's value.
     pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
+    /// The blocks the expansions added, which today's lowering enters with
+    /// no parameter for each binding in scope, as it enters a join.
+    pub(crate) added: std::collections::HashSet<IrBlockId>,
 }
 
 /// The records today's lowering numbers for one borrow of the entries a key
@@ -224,6 +227,7 @@ pub(crate) fn expand(
     } else {
         None
     };
+    let original = function.blocks.len();
     let regions = Regions::of(function)?;
     let statements = statements(checked);
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
@@ -246,6 +250,9 @@ pub(crate) fn expand(
         held_entries,
     } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
     probe::probes(function, checked, &statements, &mut placement)?;
+    let added = (original..function.blocks.len())
+        .filter_map(IrBlockId::from_index)
+        .collect();
     let mut walk = Walk {
         function,
         regions: &regions,
@@ -263,6 +270,7 @@ pub(crate) fn expand(
             awaited,
             guards: Vec::new(),
             held_entries,
+            added,
         },
         updates: Vec::new(),
     };

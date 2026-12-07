@@ -273,7 +273,7 @@ pub(crate) fn represent<'c>(
         }
     }
 
-    let rejoined = rejoined(&function.blocks);
+    let rejoined = rejoined(&function.blocks, &layout.added);
     let held = held_values(function);
     let callbacks = std::mem::take(&mut layout.callbacks).into_iter().map(Some).collect();
     let mut representation = Representation {
@@ -622,8 +622,8 @@ fn reverse_postorder(blocks: &[crate::IrBlock]) -> Vec<usize> {
 /// Whether each block, or a block that dominates it, is entered by a jump:
 /// a join or a loop header, which today's lowering enters with a parameter
 /// for every binding in scope, so that past one a binding no longer holds
-/// the function's own parameter.
-fn rejoined(blocks: &[crate::IrBlock]) -> Vec<bool> {
+/// the function's own parameter. A block an expansion `added` is not one.
+fn rejoined(blocks: &[crate::IrBlock], added: &std::collections::HashSet<IrBlockId>) -> Vec<bool> {
     let count = blocks.len();
     let order = reverse_postorder(blocks);
     let mut position = vec![usize::MAX; count];
@@ -634,6 +634,7 @@ fn rejoined(blocks: &[crate::IrBlock]) -> Vec<bool> {
     let mut jumped = vec![false; count];
     for (block, body) in blocks.iter().enumerate() {
         if let IrTerminator::Jump { target, .. } = &body.terminator
+            && !added.contains(target)
             && let Some(entered) = jumped.get_mut(target.index())
         {
             *entered = true;
