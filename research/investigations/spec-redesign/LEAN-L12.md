@@ -218,7 +218,10 @@ block of their own. Each sentence of this one maps to these definitions:
   `HostOrderAdmits` allows (`hostAccumulate`), and a close gives no state to
   a frozen value or a read-only statement's state (`closeIntoFrozen`,
   `closeInReadOnly`) while a writing statement's close does
-  (`closeInStatement`).
+  (`closeInStatement`). With the machine and the history before these
+  changes, the guards of `hostAccumulate` and of both refused closes failed
+  and every other guard passed (tmp-proof-l12 run 47832208736 on f4e341f0d,
+  against 47832209350 on eadc19ff6).
 - `Fixtures/ConcurrencyCases.lean` transcribes 31 cases: 23 rejects, 3
   accepts and 5 runs, the runs with starts, a guard and a frozen object. One,
   `share2-neg-waiting-host-call-in-atomic`, is a case the redesign adds, in the
@@ -235,12 +238,12 @@ block of their own. Each sentence of this one maps to these definitions:
 
 | Measure | Value |
 | --- | --- |
-| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,139 |
-| Lean lines the part added to L1's machine files, net | 356 |
+| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,214 |
+| Lean lines the part added to L1's machine files, net | 360 |
 | counted lines of chapter 12 (9 rules) | 71, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
-| Lean lines per counted line, the machine's lines included | 21.1 (24.1 per line that states behavior or a verdict) |
+| Lean lines per counted line, the machine's lines included | 22.2 (25.4 per line that states behavior or a verdict) |
 | statements | 16, 2 proved |
-| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 961 |
+| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 1,243 |
 
 Lines are counted as `wc -l` gives them, comments included, as in
 `LEAN-L1.md`.
