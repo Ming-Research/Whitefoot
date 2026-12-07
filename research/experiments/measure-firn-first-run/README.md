@@ -394,3 +394,55 @@ five fit within 40 minutes, so the default of `firn-bytes` is `cold-build` and t
 five rebuild scenarios, and `ten-builds` is asked for by name. The estimate is a
 guess for the unprobed scenarios (it takes `edit-function-body`'s 83.6 s for each)
 and the final run checks it.
+
+### Final runs
+
+Each is the first request on its commit, so the candidate's compiler was built
+cold. The two commits differ only in `wf-agents.toml`, which no script of the
+measurements reads. Step times are from GitHub's public jobs API.
+
+**`firn-build`, default arguments** (`cold-check`, `cpus=4`), `resolution` wall
+0.005 for this run only, on commit 466d481da. Two slices, 12 rounds; the engine
+held the NUC 2016 s after 1264 s of waiting for its turn.
+
+| job | run | Prepare | Time | job |
+| --- | --- | --- | --- | --- |
+| slice 1, rounds 1 to 6 | 47936541530 | 309 s | 761 s | 1083 s |
+| slice 2, rounds 7 to 12 | 47943277841 | 125 s | 761 s | 900 s |
+
+- `S` = 309 + 761 = 1070 s, 17.8 minutes (the slice-0 job). The compiler wall
+  medians over 12 rounds were 42.15 s (base), 42.19 s (twin) and 42.05 s
+  (candidate), `t_4(cold-check)` = 42.3 s by the time step over 18 (761 / 18).
+- The engine started the second slice because its estimate fitted the hour left. At
+  12 rounds the twin's wall interval is -0.69 to +0.53 in a hundred (it holds 1),
+  and the candidate's -1.03 to +0.59; the one comparison that decides ended "for
+  time" (about 90 rounds more were needed), higher or lower in 0 of 1. No slice was
+  cut, so no piece is of kind A, B or C.
+- **Resolution.** `d` = max(|-0.69|, |+0.53|) = 0.69 in a hundred, 0.0069; rounded up
+  to the next 0.005 it is **0.01**.
+
+**`firn-bytes`, default arguments** (`cold-build` and the five rebuild scenarios),
+on commit 36f7ce3c5. One slice, 6 rounds, 378 rows; run 47939693964.
+
+| job | run | Prepare | Time | job |
+| --- | --- | --- | --- | --- |
+| slice 1, rounds 1 to 6 | 47939693964 | 1117 s | 41 s | 1172 s |
+
+- `S` = 1117 + 41 = 1158 s, 19.3 minutes, against the estimate of 36.5 minutes
+  (`E_bytes(5)`): the rebuilds of `firn-bytes` take about 32 s each, from
+  (1158 - 778) / (3 sides x 4 more rebuilds), against the 83.6 s the estimate took
+  from `firn-build`.
+- Every twin value equals the base's in every piece with a nonzero base value, so
+  `d` = 0 for each; the pieces whose base value is 0 are `cold-build:llvm_differs`,
+  `cold-build:program_differs`, `none:fragment_text`, `none:cache_written`,
+  `edit-doc-interface:fragment_text` and `edit-doc-body:fragment_text`, and they are
+  left out of `d`. The candidate's values equal the base's too, the commit's
+  compiler being the base's tree plus the measurement's own files. No value is set
+  from `d`; `firn-bytes` keeps `resolution = {}`.
+
+**`too_long` by the rule as written** (`min(60 min, ceil5(1.5 x S))`): `firn-build`
+1.5 x 17.8 = 26.8 minutes, so 30 minutes; `firn-bytes` 1.5 x 19.3 = 29.0, so 30
+minutes. That `firn-build` value would cancel a request that names
+`edit-function-body`, whose first slice takes up to 34 minutes (probe 1), which the
+owner's answer lets a request name; the plan's rule sizes `too_long` from the
+default alone. The values wait for the plan's writer on this.
