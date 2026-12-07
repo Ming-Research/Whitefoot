@@ -165,6 +165,12 @@ The gate's Linux jobs on GitHub's hosted x86-64 runners use one LLVM major from 
 - replaced: Ubuntu's default clang was on main; the owner changed it, because the owner wants a recent clang held at one version, and under Ubuntu 24.04's clang 18 no gate job reached the `preserve_none` dispatch path (data: `research/investigations/match-dispatch/DESIGN.md`).
 - rejected: an agent proposed a floating latest LLVM version; the owner rejected it, because a new LLVM release would change the probed forms and generated code under a revision that had passed.
 
+### decision sanitizer-job-installs-without-recommended-packages
+The sanitizer job installs clang, lld, llvm (with llvm-symbolizer) and the sanitizer runtimes of the pinned LLVM major from its own apt source, without recommended packages, so no lldb or clangd.
+- replaced: The apt.llvm.org installer's full package set, with lldb, clangd and their recommended packages, was on main; the owner changed it, because the owner reported one job of a full check failing to install libipt2, which liblldb-22 needs, while six jobs with the same step passed.
+- rejected: an agent proposed retrying the apt install on failure; the owner rejected it, because a retry can hide a real error, and the failure's cause is unconfirmed.
+- rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the version logic would then be written in two places, and the self-test would not cover the sanitizer install command.
+
 ### decision gate-runs-where-a-merge-is-decided
 The gate and the I/O host checks run for a push to main, a push to a branch with an open ready pull request, a ready pull request's opening or reopening, the ready event and a manual run.
 - replaced: Running the gate for every push was on main; the owner changed it, because about a third of the gate runs for branch pushes were for a branch with no open pull request, whose results nobody uses (data: `research/investigations/test-economy/time-budgets.md`).
