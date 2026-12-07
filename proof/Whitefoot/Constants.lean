@@ -88,7 +88,7 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault 
   | .ident x, t =>
     match env.find? (·.1 == x) with
     | some (_, t', v) =>
-      if (rowOf inv t).parts == .noStep && t' == t then .ok v else .error (.noValue (.ident x) t)
+      if t' == t then .ok v else .error (.noValue (.ident x) t)
     | none => .error (.noValue (.ident x) t)
   | .list items, t =>
     match (rowOf inv t).measures, elementType inv t, constCapacityOf t with
