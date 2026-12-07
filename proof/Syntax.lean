@@ -27,7 +27,8 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    rule that file gives it, the one the draft's text cites, which the
    ledger does not hold while the draft front end does not reach it; a
    listed case whose overlay already cites that rule is a difference, so a
-   line leaves the list when its entry enters the ledger.
+   line leaves the list when its entry enters the ledger or its case
+   changes.
 
 It exits 1 on any difference, and prints the cases it leaves uncompared.
 -/

@@ -33,17 +33,17 @@ specification:
 | 3616 | SNAP-3 | snapshot memory is not charged | retired with SNAP-3 |
 | 3785 | MSR-1 | the measure table | the measures column of the type property table (S3) |
 | 3981 | ENT-3 | truth rows and non-integer `==` give no L0 comparison origin | gone: REL-1 admits every truth row and value equality in every place, and the L0 projection leaves the specification |
-| 4029 | ENT-3.S5 | no commit image beyond the listed rows | gone with values: a write gives the place a new value (STATE-1, S8) |
+| 4029 | ENT-3.S5 | no commit image beyond the listed rows | gone with values: a write gives the place's root a new version (STATE-3, S8) |
 | 4094 | ENT-3.S9 | deeper const shapes establish nothing | gone with values: a const's value is a value (STATE-2, S8) |
 | 4188 | ENT-4 | no `bxor` or Boolean-equivalence introduction | gone: `bxor` is a truth row of REL-1, and the one derivation reads the combination (DER-1) |
-| 4289 | ENT-5 | an enum held in a field, an element, a borrowed selection or a multi-result call adds no conditional transport | gone with values (STATE-1, S8) |
+| 4289 | ENT-5 | an enum held in a field, an element, a borrowed selection or a multi-result call adds no conditional transport | gone with values (STATE-3, S8) |
 | 4542 | MSR-4 | the numeric relation families | retired with MSR-4 |
 | 4630 | INV-1 | runtime forms are not affine atoms | REL-2's positive list of values |
 | 4609 | INV-1 | `!=` in an invariant | gone: REL-1 admits every comparison in every place; the certificate premise's own form is PRF-1's |
 | 4611 | INV-1 | disequality and every other truth-valued root are outside the invariant surface | gone: REL-1 |
 | 1534 | FN-9 | the complete admitted side shapes | gone: REL-2's affine expressions |
 | 1536 | FN-9 | no exact operation, subscript, connective or projection is a relation datum | gone: REL-2's values and reads, REL-1's truth rows |
-| 1547 | FN-9 | a returned call evaluates to no term | gone with values: a call's result is a value (STATE-1) |
+| 1547 | FN-9 | a returned call evaluates to no term | gone with values: a call's result is a value (STATE-3, CALL-6) |
 | 1606 | CALL-4 | a payload step, a subscript and a step below a type parameter supply no datum | gone: REL-2's reads take every step; a type parameter's value is an integer at the symbolic instance (REL-3) |
 | 4773 | RANGE-1 | no range clause in a function formal's contract | gone: REL-3 rows hold for every function, formals included; REL-6 states what a binding owes |
 | 4781 | RANGE-1 | `unchanged` only as a range postcondition's conclusion | REL-5 condition 2: wherever a referent has two versions (MSR-3) |
@@ -98,10 +98,10 @@ Chapter 10 defines `contract_block`, `contract_define`, `requires_clause`,
 `affine_add_op`. `held_clause` is gone.
 
 It only references `atom`, `call`, `compare_op`, `place` and `pbase` (with
-the entry former, whose meaning MSR-3 gives), `fieldbind`, `proof_use` and
-`use_premise`, and the terminals `IDENT`, `TYPEID` and `OPNAME`. Its
-`clause_op` takes the six comparisons through `compare_op`, so FORM-2's
-spacing of a `<` or `>` that `compare_op` selects holds in a relation too.
+the entry former, whose meaning MSR-3 gives), `fieldbind` and `proof_use`,
+and the terminals `IDENT`, `TYPEID` and `OPNAME`. Its `clause_op` takes the
+six comparisons through `compare_op`, so FORM-2's spacing of a `<` or `>`
+that `compare_op` selects holds in a relation too.
 
 Chapter 4 owes three things for this to be a strong LL(2) grammar with one
 derivation for each relation:
@@ -132,12 +132,15 @@ cite REL-6 in their obligations column:
 
 Function entry gives requirements as facts: STATE-2, chapter 11.
 
-## A restriction kept
+## The positions a type invariant reaches
 
-A type invariant reaches a variant field of an own parameter or result only
-when it has no bound variables, as today's TYPE-11 and decision
-`payload-invariant-positions` hold: a range invariant, a container's elements
-and nested payloads stay outside, and no owner question widened them.
+Chapter 10 kept today's restriction that a type invariant reaches a variant
+field of an own parameter or result only when it has no bound variables.
+Chapter 11 replaced it by the owner's answer to item 464's question
+`invariant-positions`: a type carries the invariants of its parts, through
+fields, payloads under their variant, Box contents and container elements,
+until a nominal type repeats or a third bound variable would be needed
+(INV-2), and REL-3's type invariant row owes and gives each of them.
 
 ## The design tree at the switch
 

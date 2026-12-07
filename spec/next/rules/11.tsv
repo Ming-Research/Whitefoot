@@ -4,7 +4,7 @@ ENT-2	all	merge	STATE-1	S8	the ProofContext becomes the state; its parts (d) (e)
 ENT-3	all	merge	STATE-2	S8	the fact state's sources become the sources of facts on values; each sub-id has its own row (#352 section 6)
 ENT-3.S1	all	merge	STATE-2	S8	branch facts: the edge a branch takes publishes its condition
 ENT-3.S4	all	merge	STATE-2	S8	requires facts at a function's entry
-ENT-3.S5	all	merge	STATE-2	S8	a copy is the same value; a conversion's equality is a result fact of its operation table row (OP-17)
+ENT-3.S5	all	merge	STATE-3	S8	a copy is the same value, one read of one version along one path; a conversion's equality is a result fact of its operation table row (OP-17)
 ENT-3.S6	all	merge	STATE-2	S8	length facts: measures of a value
 ENT-3.S9	all	merge	STATE-2	S8	element ranges of a constant array
 ENT-3.S11	all	merge	STATE-2	S8	structural facts of a counted range
@@ -16,13 +16,20 @@ ENT-3.S17	all	merge	STATE-2	S8	integer selection facts
 ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
 ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
 CALL-6	all	keep	CALL-6	S8	
-PRF-1	all	keep	PRF-1	S8	one of the three redundancy rules; its redundant-block rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the proof block; TYPE-6's role table selects its premise and multiplicity lookup rejections: stage resolution, at the use
+PRF-1	all	keep	PRF-1	S8	three step forms, each derived in the entering state and then added to the target's problem; products fold by value (STATE-3); the sum S, DIRECT, a named earlier invariant and a decimal multiplicity leave; redundancy by the basis (DER-3), disposition redundant (DIAG-1), whose repair deletes the steps (DIAG-3); TYPE-6's role table selects the multiplicity lookup: stage resolution, at the step
 RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
 RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-1	S8	the state definition
 -	-	new	STATE-2	S8	the sources of facts: each publishes facts about values at one instruction or edge
--	-	new	DER-2	S8	the structural ceiling N, set after experiment E1
+-	-	new	DER-2	S8	the two structural ceilings of a problem, 4096 atoms and 256 instances of one fact, and no ceiling N (#450, research/investigations/derivation-ceiling/DESIGN.md, Version 2); the outcome over a ceiling by the obligation's class
 DIAG-1	311-312	merge	PRF-1	S8	the certificate's rejection precedence; stage semantic; Rejection: [PRF-1] at the failed condition's site (the smallest source node), payload condition, goal, disposition, residual, with the conditions in the order of line 311
-DIAG-1	309-310	merge	STATE-2	S8	the order of one invariant's judgments: its name and formation (REL-5), then the base batch, each backedge batch and the exhaustion export at the loop header, an instance not derived being REL-6's rejection; stage semantic
+DIAG-1	309-310	merge	STATE-5	S8	the order of one invariant's judgments: its name and formation (REL-5), then the base batch, each backedge batch and the exhaustion export at the loop header, an instance not derived being REL-6's rejection; stage semantic
 DIAG-1	313-313	merge	STATE-2	S8	no written invariant conclusion enters the state before its judgment succeeds, and no later invariant gives evidence to an earlier one
-DIAG-2	22-24	merge	STATE-2	S8	the induction hypotheses within one recursive component, and when a proved invariant enters the state
+DIAG-2	22-23	merge	CALL-6	S8	the induction hypotheses within one recursive component of the call graph, by induction on the order of returns
+DIAG-2	24-24	merge	STATE-5	S8	when a proved header invariant enters the state: after its base batch
+-	-	new	STATE-3	S8	versions: each root holds a version, a write gives its root a new version defined by cases and removes nothing (the owner's answer to #464 question write-versions); values equal without proof; absorbs #309 and #216
+-	-	new	STATE-6	S8	a reference parameter's referent is known at entry only on the paths its effect row and relations name (SKELETON.md, the C2 interface)
+-	-	new	STATE-4	S8	joins: the owner's join rule of #450 (derivation-ceiling DESIGN.md, Version 2): bounds by state, transition, interval and arm forms, no split; absorbs #226
+-	-	new	STATE-5	S8	loop headers: by STATE-3's cases over each place written on a path to a next-header input, judged with no fact and any subscript value, a header version is a value of its own along a path that may be at or below such a place, composed from its parts along a path above one, and the read on entering the loop elsewhere; the counted binder; the header invariants' batch
+-	-	new	DER-3	S8	the redundancy basis: the state's facts and type ranges by the theory step alone, which OP-5 and PRF-1 read (#450 redundancy-basis, #464 certificate-redundancy-basis)
+-	-	new	INV-2	S8	the finite set of invariants a type carries through its owned parts, a container's elements as a range fact (#147; #464 invariant-positions)

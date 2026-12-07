@@ -722,7 +722,7 @@ def selectArm (prm : Params) (src : Source) (arms : List Node) (v : Owned) : Exc
 -- spec TABLE.construct 4abeced7991339a0
 -- spec TABLE.construct 2fd344c066e51b46
 -- spec TABLE.construct a504ba84ede95f2f
--- spec TABLE.construct daf4d4b9c8c60e01
+-- spec TABLE.construct 356180dc6f2d1859
 -- spec TABLE.construct a9367952dde79975
 -- spec TABLE.construct bed7feaa29436862
 -- spec TABLE.construct 0c7b996e49c83ae3

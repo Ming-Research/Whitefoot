@@ -42,7 +42,9 @@ active specification's meaning:
 
 - FORM-5's literal table gained the `unit` literal.
 - Chapter 6 gained CONST-1 with its `const` fence, which GRAM-3's `targ`
-  uses.
+  uses. Its `"[0-9]+"` keeps GRAM-1's sentence on the grammar's one pattern
+  predicate, which chapter 11 had dropped with `proof_use`'s decimal
+  multiplicity.
 - GRAM-5 gained `truth_apply`, the code form that applies `band`, `bor`,
   `bxor` or `bnot` to atoms, with its construct row and GRAM-9's forbidden
   start.
@@ -95,14 +97,21 @@ Each class `lake exe syntax` found, on the overlay of the day:
 | a contract definition `a *wrap 3_u64`, which no relation derives | 1 | the ledger: `x-base64-rfc-vectors-run` is replaced by a copy writing the exact product, which the draft front end accepts |
 | a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines below |
 | a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines below |
+| a certificate step chapter 11 retires (a decimal multiplicity, a bare name or a multiplied name), which `proof_use` does not derive | 30 | waiting for the switch: `CHAPTER-11.md` lists them among the sources that change with it |
 
-The last two classes are rejections the draft's text moves from a syntactic
-rule to a later stage, which the draft front end does not reach yet: the
-ledger test reached FORM-3, GRAM-5 and GRAM-9 on them (fast run 47814223214).
+Six further cases write a retired step and already expect a rejection whose
+rules admit a failed derivation: the two `gram4-neg-*` cases of a
+multiplicity, three `inv1-neg-*` cases and
+`fn8-neg-grow-vector-free-after-push`.
+
+The reserved-name and REL-5 classes are rejections the draft's text moves
+from a syntactic rule to a later stage, which the draft front end does not
+reach yet: the ledger test reached FORM-3, GRAM-5 and GRAM-9 on them (fast run 47814223214).
 The ledger holds an entry only where the draft front end reaches its target,
 so their lines wait here, and `proof/Whitefoot/waiting.txt` lists the cases
 with the rule the draft's text cites, which `lake exe syntax` compares them
-with.
+with. The retired steps' 30 cases are listed there with GRAM-4, the rule of
+`proof_use`, until their sources change at the switch.
 
 ### Ready lines
 

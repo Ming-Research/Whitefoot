@@ -175,7 +175,7 @@ def neitherSet (x : Piece) : Bool :=
 -- spec FORM-2 204fc506d6432403
 -- spec FORM-2 f60a7ac54f28c075
 -- spec FORM-2 1467171bd9c4da67
--- spec FORM-2 ea01622797b31992
+-- spec FORM-2 f0c1da1cc79bb435
 -- spec FORM-2 0170957dfd2cb564
 -- spec FORM-2 8c5374d7f43cbe19
 -- spec FORM-2 fdea5057fd604e6d
@@ -192,7 +192,7 @@ def sameLineGap (prev next : Piece) : String :=
   let spaced :=
     (r == "(" && (next.parent == "fn_decl" || next.parent == "fn_sig") && l == "->") ||
     (r == "(" && next.parent == "let_stmt" && l == "let") ||
-    (r == "(" && next.parent == "use_premise" && (l == "use" || l == "times")) ||
+    (r == "(" && next.parent == "proof_use" && (l == "use" || l == "times")) ||
     (r == ".." && (next.parent == "let_stmt" || next.parent == "arm") && l == ",") ||
     (r == "[" && next.parent == "module_row" && l == ":") ||
     (r == "(" && (next.parent == "for_stmt" || next.parent == "loop_stmt"))

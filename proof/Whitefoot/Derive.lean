@@ -14,7 +14,7 @@ needs no deep recursion.
 
 namespace Kernel
 
--- spec GRAM-1 ee68ef17f7f3dc5c
+-- spec GRAM-1 d52277df76464631
 -- spec GRAM-1 b6827a7eb1261cb3
 /-- The token sequences an EBNF right-hand side derives, every production
 reference standing for its production's right-hand side [GRAM-1]. -/

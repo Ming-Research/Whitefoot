@@ -17,7 +17,7 @@ A terminal is a predicate over one formed token, not a token kind [GRAM-1];
 
 namespace Kernel
 
--- spec GRAM-1 ee68ef17f7f3dc5c
+-- spec GRAM-1 d52277df76464631
 -- spec GRAM-1 b6827a7eb1261cb3
 /-- A terminal predicate of the grammar [GRAM-1]: a quoted fixed atom, which a
 token satisfies when its bytes equal the atom; the sole pattern predicate
@@ -192,10 +192,8 @@ def grammar : List Production := [
   ⟨"for_stmt", "GRAM-4", .seq [k "for", .opt (.term .label), k "(", r "for_binding", .star (.seq [k ",", r "header_invariant"]), .opt (.seq [k ",", r "apart_clause"]), k ")", k "{", .star (r "stmt"), k "}"]⟩,
   -- spec GRAM-4 0462d51e954c9416
   ⟨"for_binding", "GRAM-4", .seq [.term .ident, k "in", r "atom", k "..", r "atom"]⟩,
-  -- spec GRAM-4 ce987551e18cff81
-  ⟨"proof_use", "GRAM-4", .seq [k "use", .opt (.seq [.alt [.term .digits, .term .ident], k "times"]), r "use_premise", k ";"]⟩,
-  -- spec GRAM-4 ea005b6d44a528da
-  ⟨"use_premise", "GRAM-4", .alt [.seq [.term .ident, .opt (.seq [k "(", r "atom_list", k ")"])], .seq [k "(", r "affine_expr", r "compare_op", r "affine_expr", k ")"]]⟩,
+  -- spec GRAM-4 f14da44e0cfccff8
+  ⟨"proof_use", "GRAM-4", .seq [k "use", .alt [.seq [.term .ident, k "(", r "atom_list", k ")"], .seq [.opt (.seq [.term .ident, k "times"]), k "(", r "affine_expr", r "compare_op", r "affine_expr", k ")"]], k ";"]⟩,
   -- spec GRAM-4 55f1d9e8a8cf71f5
   ⟨"break_stmt", "GRAM-4", .seq [k "break", .opt (.term .label), k ";"]⟩,
   -- spec GRAM-4 dccff615ca049f81

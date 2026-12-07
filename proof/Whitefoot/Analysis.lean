@@ -259,7 +259,7 @@ def arms : Array (List (List ISym × Array Nat)) :=
 def termsArray : Array Term := grammarTerms.toArray
 
 -- spec GRAM-1 b6827a7eb1261cb3
--- spec GRAM-1 ee68ef17f7f3dc5c
+-- spec GRAM-1 d52277df76464631
 /-- Whether two lookahead symbols can match one token: equal symbols; a fixed
 atom and an external predicate that the atom's one raw formed token
 satisfies, as `"unit"` and `literal`. Distinct external predicates admit

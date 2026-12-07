@@ -56,7 +56,7 @@ def SegmentLocal : Prop :=
   ∀ (kind : RecordKind) (pos : Nat) (bs : Bytes),
     (judgeSegment kind pos bs).1.isEmpty = (judgeSegment kind 0 bs).1.isEmpty
 
--- spec GRAM-1 ee68ef17f7f3dc5c
+-- spec GRAM-1 d52277df76464631
 /-- GRAM-1: every choice, optional and repetition decision of the grammar has
 pairwise-disjoint strong-LL(2) `SELECT_2` languages. -/
 def GrammarStrongLL2 : Prop := strongLL2 = true
@@ -78,7 +78,7 @@ inductive Shapes : Ebnf → List Node → Prop
   | starCons {x : Ebnf} {a b : List Node} : Shapes x a → Shapes (.star x) b → Shapes (.star x) (a ++ b)
   | plus {x : Ebnf} {a b : List Node} : Shapes x a → Shapes (.star x) b → Shapes (.plus x) (a ++ b)
 
--- spec GRAM-1 ee68ef17f7f3dc5c
+-- spec GRAM-1 d52277df76464631
 /-- GRAM-1: the grammar is unambiguous: a token sequence has at most one
 derivation tree from a production. -/
 def GrammarUnambiguous : Prop :=

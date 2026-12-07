@@ -36,7 +36,7 @@ def literalShape? (t : Tok) : Option LiteralShape :=
 
 -- spec FORM-3 a83cfbc809ae01dc
 -- spec GRAM-1 b6827a7eb1261cb3
--- spec GRAM-1 ee68ef17f7f3dc5c
+-- spec GRAM-1 d52277df76464631
 -- spec FORM-5 23b4157ec39b2e5a
 -- spec FORM-5 2312036cb07cbfdf
 /-- Whether a formed token satisfies a terminal predicate: a fixed atom by its
