@@ -253,7 +253,14 @@ self_test() {
     [ -f "$work/background/status" ] || { echo 'self-test: wait returned before the install ended' >&2; return 1; }
     # The printed wait is read from the clock: it agrees with an outside clock
     # read around the same wait. Each reading is whole seconds, so each of the
-    # two differences can be a second off: the bound is two seconds.
+    # two differences can be a second off: the bound is two seconds. The polls
+    # of this wait run through a sleep that costs 0.3 s more than it is asked
+    # for, as the shell's own work does on a busy machine, so a count of polls
+    # falls far short of the clock and this case fails it on any host.
+    real_sleep=$(command -v sleep) || return 1
+    mkdir -p "$work/slow-poll" || return 1
+    printf '#!/bin/sh\n%s "$1"\n%s 0.3\n' "$real_sleep" "$real_sleep" > "$work/slow-poll/sleep" || return 1
+    chmod +x "$work/slow-poll/sleep" || return 1
     HOST_TOOLCHAIN_DIR=$work/clock
     HOST_TOOLCHAIN_INSTALL='sleep 6'
     HOST_TOOLCHAIN_CHECK=true
@@ -262,7 +269,7 @@ self_test() {
     export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
     sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the clock case failed to start' >&2; return 1; }
     t0=$(date +%s)
-    sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
+    PATH=$work/slow-poll:$PATH sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
     t1=$(date +%s)
     printed=$(sed -n 's/^host toolchain: waited \([0-9][0-9]*\) s for the install$/\1/p' "$work/clock-out")
     [ -n "$printed" ] || { echo 'self-test: the wait prints no waited time' >&2; return 1; }
