@@ -10,9 +10,8 @@ opaque struct such as `Box` or a host module's opaque struct such as
 modifier and fields alike.
 
 The rules that define declarations, modifiers, bounds and name resolution
-(TYPE-1 to TYPE-8, FN-2 to FN-6) are not in the draft yet; item #763 writes
-them and #764 models them. Until then this file takes what chapter 6's rules
-read of them as data: a declaration's kind, its modifier (`nocopy` or
+(TYPE-1 to TYPE-8, FN-2 to FN-6) are not modeled yet; #764 models them. Until
+then this file takes what chapter 6's rules read of them as data: a declaration's kind, its modifier (`nocopy` or
 `nodrop`), whether it is opaque, its type parameters' bounds, its fields and
 its variants. The prelude's and the host modules' declarations are fixed data
 here (`Prelude.decls`, `Host.decls`): appendix A's fence (PRE-1, part L13) and

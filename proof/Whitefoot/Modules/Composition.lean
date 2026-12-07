@@ -306,7 +306,7 @@ def closure (pr : Params) (p : Program) (e : DeclRef) : List (Inst × Option Nat
   (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).1
 
 /-- Whether an entry's closure walk ended within its fuel: finite
-instantiation is FN-6's (part L6), and a statement over the closure takes
+instantiation is FN-6's (part L3), and a statement over the closure takes
 it as a premise. -/
 def closureEnds (pr : Params) (p : Program) (e : DeclRef) : Bool :=
   (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).2
@@ -420,7 +420,7 @@ def pendingDecls (p : Program) (supplied : DeclRef → Bool) (m : ModId) : List 
 
 /-- An entry's own conditions, each judged in the semantic stage: every
 declared function has its definition, every required concrete instance
-checks (`instanceCheck`, FN-2 and FN-6, part L6, which reports at the
+checks (`instanceCheck`, FN-2 and FN-6, part L3, which reports at the
 template's source and names a call that requested the instance), and the
 entry's no-heap requirement over its own closure. -/
 def entryConditions (pr : Params) (instanceCheck : Program → Inst → List Rejection)
