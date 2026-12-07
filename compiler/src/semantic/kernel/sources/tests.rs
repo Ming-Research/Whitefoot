@@ -1282,7 +1282,12 @@ fn payloads_spell_values_as_written() {
             instructions(&form.form)
                 .into_iter()
                 .find_map(|(at, instruction)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Write { .. }) if at > read_at => Some(next(at)),
+                    // `stale` is one block: a later write is later in it.
+                    IrInstruction::Analysis(IrAnalysisInstruction::Write { .. })
+                        if at.block == read_at.block && at.index > read_at.index =>
+                    {
+                        Some(next(at))
+                    }
                     _ => None,
                 })
                 .expect("a later write")
