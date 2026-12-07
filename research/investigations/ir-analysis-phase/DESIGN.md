@@ -248,3 +248,65 @@ criterion holds for each run:
    the candidate's.
 3. If `unfixed`'s interval lies wholly below the candidate's, the testing
    fixes added the difference, and their code is where to look first.
+
+### The split and the profile
+
+The three variants were built on `da65c2cdd`, the head with this record's
+reading committed, and measured on 2026-12-06 against the same base:
+
+| Variant | Commit | Runs | Rounds | base | twin | variant | r(twin), interval | r(variant), interval | Engine |
+|---|---|---|---:|---:|---:|---:|---|---|---|
+| `bare` | `3ffd0ede5` | 47721514601, 47723622466 | 12 | 12.412 s | 12.430 s | 12.516 s | 1.0014, +0.01 to +0.41 | 1.0084, +0.56 to +1.15 | no conclusion |
+| `off` | `0535db990` | 47722220403, 47724170323 | 12 | 12.442 s | 12.421 s | 12.262 s | 0.9983, −0.39 to −0.11 | 0.9855, −1.70 to −1.32 | no conclusion |
+| `unfixed` | `c36a27fd9` | 47722926472 | 6 | 12.399 s | 12.417 s | 12.701 s | 1.0015, −0.27 to +0.33 | 1.0244, +2.24 to +2.68 | higher |
+
+At the resolution of 0.005 the twins of `bare` and `off` read 0.14 and 0.17
+in a hundred off their base and their intervals held no 1, so the engine
+drew no conclusion for those two. By rule 1 of the criterion they are not
+settled results; their medians are readings.
+
+The reading as fixed above:
+
+1. `off`'s interval lies wholly below +1.0, so rule 1 of the reading is met in
+   its letter. But `off` does exactly the base's work: its compiler builds no
+   form, and it reads 1.45 in a hundred faster than the base. Its binary
+   differs from the base's by more than 1 in a hundred with no difference in
+   the work done, so this comparison cannot tell the form's work from the
+   rest of the binary. Code placement is the likely cause; this is a guess,
+   not measured.
+2. `bare` reads 1.6 in a hundred below the candidate, four times the
+   validator's own time measured below (0.28 in a hundred). The same binary
+   effect is in this gap.
+3. `unfixed`'s interval overlaps the candidate's: the testing fixes did not
+   add the difference.
+
+**Profile.** The NUC has no `perf`. Throwaway commit `10f58b002` is
+`da65c2cdd` with each form's building, its removal of parameters of one
+definition and each validator stage timed in the process, per function, into
+a file named by an environment variable. Its measurement script, in the
+candidate's untimed prepare phase, ran one more check of Firn's entry with
+that file set, pinned to the measuring core, and wrote the totals as notices,
+which job 146321999595 of run 47725271847 keeps as annotations. The timed
+rounds of the same run read `r(candidate)` 1.0242, interval +1.51 to +2.66,
+twin 1.0000, so the instrument left the comparison as it was.
+
+| What | Seconds | Share of 12.42 s |
+|---|---:|---:|
+| Building 1381 forms (19,457 blocks, 98,338 values, 94,058 instructions) | 0.1044 | 0.84 |
+| of which removing parameters of one definition | 0.0085 | 0.07 |
+| Validating them | 0.0345 | 0.28 |
+| of which: phase 0.0045, origins 0.0006, definitions 0.0034, immediate dominators 0.0044, dominance 0.0057, contents 0.0094, new contents 0.0048, trivial parameters 0.0017 | | |
+| Building and validating | 0.1389 | 1.12 |
+
+Time follows size with no outlier. The 15 most costly functions hold 0.116
+of the building time and 0.091 of the validating time; the largest,
+Firn's `execute` (749 blocks, 2,860 instructions), builds in 2.7 ms and
+validates in 0.67 ms, about 1 µs per instruction. The 1141 functions under
+100 instructions take 0.051 s to build and 0.019 s to validate.
+
+So the form's own work is 1.1 in a hundred of Firn's check, and
+validating it 0.28. The measured `r(candidate)` of 1.024 is above the 2 in a
+hundred of rule 2 of the criterion. The part above 1.1 comes from how the
+binaries differ besides that work, which `off` shows can move this check by
+1.45 in a hundred with no difference in work. By rule 2 the cost goes to the
+owner with these numbers.
