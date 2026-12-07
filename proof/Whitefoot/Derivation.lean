@@ -238,12 +238,13 @@ def Step.subst (σ : List (Atom × Affine)) : Step → Step
   | .sel l => .sel l
   | .sub e => .sub (e.bind (substGet σ))
 
-/-- The bound variables replaced by `ts` and each of the fact's reads by the
-problem's read at the replaced path, registered where the problem has none. -/
+/-- The bound variables replaced by `ts` and each of the fact's reads, in
+order, by the problem's read at its path with the bound variables and the
+fact's earlier reads replaced, registered where the problem has none. -/
 def bindSchema (st : St) (s : Schema) (ts : List Affine) : List (Atom × Affine) × St :=
   let σ0 := (s.vars.map (·.atom)).zip ts
   s.reads.foldl (fun (acc : List (Atom × Affine) × St) r =>
-    let (a, st') := acc.2.register r.ver (r.path.map (Step.subst σ0))
+    let (a, st') := acc.2.register r.ver (r.path.map (Step.subst acc.1))
     ((r.atom, Affine.var a) :: acc.1, st')) (σ0, st)
 
 /-- The literals that put the bound variables, replaced by `ts`, within
@@ -293,17 +294,18 @@ def triggerValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
         if e == Affine.var x then acc2 ++ reads.filterMap (matchAt s t k) else acc2
       | _ => acc2) []) []
 
-/-- The values a literal compares the value `a` with. -/
+/-- The values a literal compares the value `a` with: the other side of a
+comparison in which `a` stands alone, and each member of an exclusion or
+membership over such an expression, which compares it with each member. -/
 def familyValues (a : Atom) (ls : List Lit) : List Affine :=
-  ls.filterMap (fun l =>
-    let e? : Option Affine := (match l with
-      | .le e | .eq e | .ne e => some e
-      | _ => none)
-    match e? with
-    | some e =>
+  ls.flatMap (fun l =>
+    let compared : List Affine := (match l with
+      | .le e | .eq e | .ne e => [e]
+      | .excl e s | .inSet e s => s.map (fun m => e - Affine.ofConst m)
+      | _ => [])
+    compared.filterMap (fun e =>
       let c := e.coeff a
-      if c == 1 || c == -1 then some (Affine.scale (-c) (e - Affine.term a c)) else none
-    | none => none)
+      if c == 1 || c == -1 then some (Affine.scale (-c) (e - Affine.term a c)) else none))
 
 /-- Every tuple taking one value of each list. -/
 def tuples : List (List Affine) → List (List Affine)
@@ -524,22 +526,30 @@ among them; by an instance; or by an open item: a definition with no case
 among the literals, by its value and the values its cases name, and a pair
 of reads open in the branch, by its two reads. A combination, exclusion or
 disequality that is open is a literal of the branch. -/
-def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
+def Ctx.nearAtoms (c : Ctx) (b : Branch) (sol? : Option Sol) : List Atom :=
   let openDefs := c.defs.filter (fun d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))))
-  let openPairs : List (Read × Read) := match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
+  let openPairs : List (Read × Read) := match sol? with
     | none => []
     | some sol => (readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))
   litAtoms b.lits ++ implAtoms c.insts ++ openDefs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     openPairs.flatMap (fun pr => [pr.1.atom, pr.2.atom])
 
+/-- Whether a value is named by one of the near atoms: an atom that is one
+value with it at every solution names it, as two reads the theory step makes
+one value are one value. -/
+def nearValue (near : List Atom) (sol? : Option Sol) (a : Atom) : Bool :=
+  match sol? with
+  | none => near.contains a
+  | some sol => near.any (fun n => sol.apply (Affine.var a - Affine.var n) == 0)
+
 /-- Probes one join choice: when it is near, every case the theory step
 finds contradictory with the literals is dropped, and a choice left with one
 case adds it. A choice is near when the value it defines, or a value its
-inputs' facts or conditions name, is among the near atoms; its selector
-makes it near only through those. -/
-def Ctx.probeOne (c : Ctx) (near : List Atom) (b : Branch) (ch : Choice) : Branch :=
+inputs' facts or conditions name, is a near value; its selector makes it
+near only through those. -/
+def Ctx.probeOne (c : Ctx) (near : Atom → Bool) (b : Branch) (ch : Choice) : Branch :=
   let names := ch.atom :: ch.names ++ (casesAtoms ch.cases).filter (fun a => a != ch.sel && a != ch.atom)
-  if names.any (fun a => near.contains a) then
+  if names.any near then
     let left := ch.cases.filter (fun cs => !c.contra (b.lits ++ cs))
     (match left with
     | [cs] => { b with lits := b.lits ++ cs }
@@ -548,7 +558,7 @@ def Ctx.probeOne (c : Ctx) (near : List Atom) (b : Branch) (ch : Choice) : Branc
 
 /-- Probes the choices not tried yet in this round, the next one each time
 the one the strategy picks. -/
-def Ctx.probeEach (c : Ctx) (near : List Atom) (b : Branch) (todo : List Choice) : Branch :=
+def Ctx.probeEach (c : Ctx) (near : Atom → Bool) (b : Branch) (todo : List Choice) : Branch :=
   match takeAt todo (c.strat.probe todo % todo.length) with
   | none => b
   | some (ch, ⟨rest, _h⟩) => c.probeEach near (c.probeOne near b ch) rest
@@ -556,9 +566,10 @@ termination_by todo.length
 
 -- spec DER-1 2325f15d2ac81433
 /-- One round of probing: every join choice of the branch, in the order the
-strategy picks, against the near atoms of the branch at the round's start. -/
+strategy picks, against the values near at the round's start. -/
 def Ctx.probePass (c : Ctx) (b : Branch) : Branch :=
-  c.probeEach (c.nearAtoms b) { b with choices := [] } b.choices
+  let sol? := solve c.strat.theory c.reads (c.bounds ++ b.lits)
+  c.probeEach (nearValue (c.nearAtoms b sol?) sol?) { b with choices := [] } b.choices
 
 /-- What is left to settle: facts and instances not asserted, and the cases
 and choices of the joins not decided. -/

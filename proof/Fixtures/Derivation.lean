@@ -377,6 +377,26 @@ def nearByDef : Problem :=
 
 #guard outcome nearByDef == some (.undecided [])
 
+-- A join's input condition names `c`, the read of version 9 at `m`, which
+-- the theory step makes one value with `e`, the read at `n`, as `m == n`;
+-- `e` is 3 or 4, and the two inputs' conditions `c <= 0` and `c >= 10` both
+-- fail, so the state has no valuation. The choice is the old version's read
+-- `o` that the read `r` of the written version 2 opens to where `i != p`.
+-- Split first, the definition of `r` no longer names `o` where `i == p`; the
+-- choice stays near there because `c` is one value with `e`, which a literal
+-- names, and every order proves the obligation. Atoms: 0 the join's
+-- selector, 1 `c`, 2 `e`, 3 `m`, 4 `n`, 5 `r`, 6 `i`, 7 `p`, 8 the written
+-- `w`, 9 an unconstrained `g`.
+def nearOrder : Problem :=
+  { facts := [([], .eq (v 3 - v 4)), ([], .bor (.eq (v 2 - 3)) (.eq (v 2 - 4))), ([], ofCmp .le (v 5) 1000)],
+    reads := [⟨1, 9, [.sub (v 3)]⟩, ⟨2, 9, [.sub (v 4)]⟩, ⟨5, 2, [.sub (v 6)]⟩],
+    vers := [(2, .write 3 [.sub (v 7)] (.atom 8)), (3, .joined 7 [some 4, some 5])],
+    joins := [{ id := 7, sel := 0, cases := [[.le (v 1)], [.le (10 - v 1)]] }],
+    goal := .rel (ofCmp .le (v 9) 0), next := 10 }
+
+#guard outcome nearOrder == some .proved
+#guard strategies.all (fun s => contradictoryState s nearOrder)
+
 /-! ## Families -/
 
 -- A family is instantiated at a value that only a fact with a condition
@@ -389,6 +409,33 @@ def famCond : Problem :=
     goal := .rel Lit.top, next := 21 }
 
 #guard strategies.all (fun s => contradictoryState s famCond)
+
+-- An exclusion compares its expression with each member: `a`, atom 0, is
+-- not 5, and the family `for each integer j >= 0: a + j != 7` instantiated at
+-- 5 says `a != 2`. The negation `a == 2` alone would instantiate it at 2 only.
+def famExcl : Problem :=
+  { facts := [([], .excl (v 0) [5])],
+    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.ne (v 0 + v 20 - 7), [])], family := some 0 }],
+    goal := .rel (.ne (v 0 - 2)), next := 21 }
+
+#guard outcome famExcl == some .proved
+
+/-! ## Reads in a range fact's subscripts -/
+
+-- `forall (k in 0..2): a[b[k]] == k`, read at `b[0]` and `b[1]`: its two
+-- instances are about the two reads `a[b[0]]` and `a[b[1]]`, which `b = [0,
+-- 1]`, `a = [0, 1]` make true while `b[0] == 5` fails, so the goal is open
+-- and the state is not contradictory. Atoms: 0 `b[0]`, 1 `b[1]`;
+-- placeholders 10 `k`, 11 `b[k]`, 12 `a[b[k]]`.
+def nestedRead : Problem :=
+  { facts := [],
+    schemas := [{ vars := [⟨10, 0, some (k 2)⟩], concls := [(.eq (v 12 - v 10), [])],
+                  reads := [⟨11, 1, [.sub (v 10)]⟩, ⟨12, 0, [.sub (v 11)]⟩] }],
+    reads := [⟨0, 1, [.sub 0]⟩, ⟨1, 1, [.sub 1]⟩],
+    goal := .rel (.eq (v 0 - 5)), next := 13 }
+
+#guard outcome nestedRead == some (.undecided [])
+#guard strategies.all (fun s => !contradictoryState s nestedRead)
 
 /-! ## The order of splits -/
 

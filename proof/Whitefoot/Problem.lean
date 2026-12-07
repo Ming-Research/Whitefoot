@@ -305,8 +305,10 @@ structure BVar where
 bound variables and its reads are placeholder atoms: `reads` gives each read
 of the fact with a path over the bound variables. Each conclusion comes with
 the definedness of the reads it depends on [REL-4], a payload read's
-including that its value holds the payload's variant. A family names the
-value it is a fact about in `family` and has one bound variable. -/
+including that its value holds the payload's variant. A read's subscripts
+may name the bound variables and the fact's earlier reads, as in
+`inv[perm[k]]`. A family names the value it is a fact about in `family` and
+has one bound variable. -/
 structure Schema where
   vars : List BVar
   guards : List Lit := []
@@ -383,13 +385,23 @@ def Schema.varVal (s : Schema) (I : Interp) (xs : List Int) (a : Atom) : Int :=
   | some p => p.2
   | none => I.val a
 
+/-- The values of the fact's reads at a tuple, in order: each the content
+of its version along its path, its subscripts taking the bound variables at
+the tuple and the fact's earlier reads at their values. -/
+def Schema.readVals (s : Schema) (I : Interp) (xs : List Int) : List (Atom × Int) :=
+  s.reads.foldl (fun acc r =>
+    let val : Atom → Int := fun a => match acc.find? (fun p => p.1 == a) with
+      | some p => p.2
+      | none => s.varVal I xs a
+    acc ++ [(r.atom, I.mem r.ver (r.path.map (Step.val val)))]) []
+
 /-- The interpretation at a tuple of the bound variables: each bound
-variable takes its value in the tuple and each of the fact's reads the
-content of its version along its path there. -/
+variable takes its value in the tuple and each of the fact's reads its value
+there. -/
 def Schema.atTuple (s : Schema) (I : Interp) (xs : List Int) : Interp :=
   { I with val := fun a =>
-      match s.reads.find? (fun r => r.atom == a) with
-      | some r => I.mem r.ver (r.path.map (Step.val (s.varVal I xs)))
+      match (s.readVals I xs).find? (fun p => p.1 == a) with
+      | some p => p.2
       | none => s.varVal I xs a }
 
 /-- REL-1's meaning of a range clause at one tuple: within the ranges and
