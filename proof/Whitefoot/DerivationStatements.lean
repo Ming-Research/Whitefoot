@@ -83,6 +83,13 @@ def DerCeilingIsProblemSize : Prop :=
     derive s p = .over c ↔
       ceilingOf (elaborate p .negated).atomCount (elaborate p .negated).mostInstances = some c
 
+/-- The outcomes `derive` gives where no ceiling is exceeded are no
+ceiling. -/
+theorem decidedNotOver (b1 b2 : Bool) (js : List Nat) (c : Ceiling) :
+    (if b1 = true then Outcome.proved else if b2 = true then Outcome.refuted else Outcome.undecided js) ≠
+      Outcome.over c := by
+  cases b1 <;> cases b2 <;> simp
+
 /-- The derivation is over a ceiling only in its first case, where the
 completed problem's count names one; its other outcomes are no ceiling. -/
 theorem derCeilingIsProblemSize : DerCeilingIsProblemSize := by
@@ -92,11 +99,7 @@ theorem derCeilingIsProblemSize : DerCeilingIsProblemSize := by
   · simp_all
   · constructor
     · intro h
-      split at h
-      · exact Outcome.noConfusion h
-      · split at h
-        · exact Outcome.noConfusion h
-        · exact Outcome.noConfusion h
+      exact absurd h (decidedNotOver _ _ _ c)
     · intro h
       simp_all
 

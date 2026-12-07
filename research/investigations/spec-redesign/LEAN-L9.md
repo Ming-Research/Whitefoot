@@ -122,7 +122,9 @@ with `#guard`, under three strategies:
 | --- | --- | --- |
 | `twoX` | chapter 11's row `x != 2` and `2x != 4` | proved; the basis decides it |
 | `range2` | `range2-neg-ordinary-disjunction`, the call `need(x: x)` | proved |
-| `rows216` | #216, a write under another outer subscript | proved |
+| `rows216` | #216, a write under another outer subscript, the fact read at an equal subscript | proved |
+| `writeUnder` with `k < l` | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (not yet in the ledger) | proved |
+| `writeUnder` with `k <= l` | `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (not yet in the ledger) | open |
 | `msr3` | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`, `take_back` after `place_back` | proved; not redundant |
 | `op5` | `op5-neg-redundant-literal` (target reject OP-5) | redundant |
 | `fn8` | `fn8-pos-offset-range-lengths-are-equal` (target run, exit 0) | proved |

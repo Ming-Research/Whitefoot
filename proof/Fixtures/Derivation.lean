@@ -149,6 +149,27 @@ def rows216 : Problem :=
 
 #guard outcome rows216 == some .proved
 
+-- `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` and its
+-- control `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact`,
+-- not yet in the verdict ledger: in `probe`, `set rows^[a][k] = 255_u8`,
+-- then `after + 100_u8`, owed in the branch where `before < 100`. Atoms: 0
+-- `a`, 1 `b`, 2 `k`, 3 `l`, 4 `before`, the read of version 0 at `[b][l]`,
+-- 5 `after`, the read of version 1 at `[b][l]`, 6 the stored 255. With
+-- `k < l` the read after the write is the old version's, which is `before`,
+-- so the addition's domain `after + 100 <= 255` is proved; with `k <= l` the
+-- two places can be one, `after` can be 255, and it is open.
+def writeUnder (kl : Lit) : Problem :=
+  { facts := [([], ofCmp .lt (v 0) 4), ([], ofCmp .lt (v 1) 4), ([], kl), ([], ofCmp .lt (v 3) 4),
+              ([], ofCmp .lt (v 4) 100), ([], .eq (v 6 - 255))],
+    ranges := [(0, 0, u64), (1, 0, u64), (2, 0, u64), (3, 0, u64), (4, 0, 255), (5, 0, 255)],
+    reads := [⟨4, 0, [.sub (v 1), .sub (v 3)]⟩, ⟨5, 1, [.sub (v 1), .sub (v 3)]⟩],
+    vers := [(1, .write 0 [.sub (v 0), .sub (v 2)] (.atom 6))],
+    goal := .rel (ofCmp .le (v 5 + 100) 255),
+    next := 7 }
+
+#guard outcome (writeUnder (ofCmp .lt (v 2) (v 3))) == some .proved
+#guard outcome (writeUnder (ofCmp .le (v 2) (v 3))) == some (.undecided [])
+
 -- `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`: `take_back`
 -- reads the value `place_back` put in. Version 1 writes the element at the
 -- old length, version 2 the length. Atoms: 0 the old length (the read of
