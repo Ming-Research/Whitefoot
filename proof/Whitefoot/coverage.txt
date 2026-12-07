@@ -274,9 +274,9 @@ rule STATE-6
 rule STATE-2
 rule STATE-4
 rule STATE-5
-pending DER-1 L9
-pending DER-2 L9
-pending DER-3 L9
+rule DER-1
+rule DER-2
+rule DER-3
 rule CALL-6
 pending PRF-1 L10
 pending PRF-2 L10
@@ -289,6 +289,12 @@ outside STATE-6 53e87809fe712882 Rejection: none. states no behavior of the mach
 outside STATE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside STATE-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside STATE-5 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# Lines of DER-1, DER-2 and DER-3 that state nothing of the derivation's
+# behavior.
+outside DER-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside DER-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside DER-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 12, concurrency and overlap permission: part L12.
 pending LEAD.overlap-permission L12

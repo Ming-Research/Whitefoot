@@ -1,4 +1,5 @@
 import Whitefoot.StateCall
+import Whitefoot.Interpreter
 
 /-!
 # A program's symbolic code and the states its points hold (part L8)

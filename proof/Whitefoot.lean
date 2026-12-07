@@ -31,6 +31,10 @@ import Whitefoot.Equality
 import Whitefoot.Constants
 import Whitefoot.Judgments
 import Whitefoot.StatementsL3
+import Whitefoot.Problem
+import Whitefoot.Theory
+import Whitefoot.Derivation
+import Whitefoot.DerivationStatements
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -50,8 +54,10 @@ on L1's values and places, with what other chapters give it collected in
 fact sources, joins, loop headers and call continuations, whose facts are
 L7's relations and which fills L7's `Derivation` with its states and what
 they describe, with what other parts give it collected in `StateSetting`;
-part L13, under `Modules/`, chapter 5's module
-graph, packages, module verdicts and composition.
+part L9 the one derivation of chapter 11, its ceilings and the redundancy
+basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`); part L13, under
+`Modules/`, chapter 5's module graph, packages, module verdicts and
+composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
