@@ -625,7 +625,7 @@ pub(crate) fn with_ir_mode<ResultValue>(
     })
 }
 
-fn with_checked<ResultValue>(
+pub(crate) fn with_checked<ResultValue>(
     source: &[u8],
     run: impl FnOnce(crate::semantic::CheckedProgram) -> ResultValue,
 ) -> ResultValue {

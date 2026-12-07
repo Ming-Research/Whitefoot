@@ -59,6 +59,54 @@ pub(crate) fn check_form(
     Ok(())
 }
 
+/// The program tables a build reads, made once from a checked program for
+/// the rewrites that take each function's analysis phase to the run phase.
+/// Only tests read it until the driver runs the rewrites.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct ProgramAnalysis<'a> {
+    callees: Vec<EntailmentCallee>,
+    constants: &'a [CheckedConstant],
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl<'a> ProgramAnalysis<'a> {
+    /// Each function's callee row from its own checked signature: its
+    /// parameters' declarations, modes and types and its declared writes,
+    /// which are all a build reads of a row.
+    pub(crate) fn of(data: &'a super::model::CheckedProgramData) -> Self {
+        let callees = data
+            .functions
+            .iter()
+            .map(|function| {
+                EntailmentCallee::from_signature(
+                    function
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
+                    &function.declared_state_writes,
+                    None,
+                )
+            })
+            .collect();
+        Self {
+            callees,
+            constants: &data.constants,
+        }
+    }
+
+    /// Builds `function`'s analysis phase, as the checker built it before
+    /// its proof analysis.
+    pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
+        build(
+            function,
+            &AnalysisInputs {
+                callees: &self.callees,
+                constants: self.constants,
+            },
+        )
+    }
+}
+
 /// Builds the analysis phase of one checked function that has a body.
 pub(crate) fn build(
     function: &CheckedFunction,

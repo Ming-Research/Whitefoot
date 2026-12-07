@@ -423,6 +423,7 @@ pub(crate) const COMPILER_OWNED_PRELUDE_ROWS: [&str; 46] = [
 ];
 
 mod builder;
+mod rewrite;
 
 #[cfg(test)]
 pub(crate) mod tests;

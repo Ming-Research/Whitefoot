@@ -28,13 +28,32 @@ use crate::semantic::model::{
 use crate::semantic::CheckedPlaceRoot;
 
 /// Which stage of the one IR a function is in [`super::IrFunction::phase`].
+///
+/// The rewrites take a function from each stage to the next, in place:
+/// attaching erases the proof instructions, expanding replaces the
+/// statement-structure lowerings with their placeholders, and representing
+/// gives every root its storage and every type its target form.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum IrPhase {
     /// Built from a checked function and proved; never given to the backend.
     Analysis,
+    /// The analysis phase with its proof instructions erased.
+    Attached,
+    /// The attached phase with the expansions that read statement structure
+    /// done; regions are not read after it.
+    Expanded,
     /// The shape the backend reads.
     #[default]
     Run,
+}
+
+impl IrPhase {
+    /// Whether a function of this phase has roots, places, regions and
+    /// checked types in place of storage and target types.
+    #[must_use]
+    pub const fn is_symbolic(self) -> bool {
+        !matches!(self, Self::Run)
+    }
 }
 
 /// The phases one [`super::IrOperation`] may appear in.
@@ -526,6 +545,16 @@ impl IrAnalysisInstruction {
     /// value may be an operand of.
     pub(crate) const fn is_proof(&self) -> bool {
         matches!(self, Self::Proof(_))
+    }
+
+    /// Whether a function of `phase` may hold the instruction: a proof
+    /// instruction only before it is attached, the other kinds in every
+    /// phase that keeps roots and places.
+    pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
+        match self {
+            Self::Proof(_) => matches!(phase, IrPhase::Analysis),
+            _ => phase.is_symbolic(),
+        }
     }
 
     /// Every value read directly, apart from the place's step values.
