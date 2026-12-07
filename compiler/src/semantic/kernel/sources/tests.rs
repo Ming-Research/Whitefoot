@@ -1420,7 +1420,8 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
     let builds = |count: usize| {
         let mut body = String::from("fn chain(a: u64) -> r: u64 pure {\n  let s = 0_u64;\n");
         for step in 1..=count {
-            body.push_str(&format!("  if a < {step}_u64 {{\n    set s = {step}_u64;\n  }}\n"));
+            // Each arm's `+wrap` adds its result facts in its block.
+            body.push_str(&format!("  if a < {step}_u64 {{\n    set s = a +wrap {step}_u64;\n  }}\n"));
         }
         body.push_str("  return s;\n}\n");
         let forms = forms_of(&body, &["chain"]);
@@ -1480,24 +1481,29 @@ fn row_values_named_by_facts_are_the_programs_values() {
 
 /// [STATE-2] a record whose goal reads a value the state does not name, as
 /// a const generic the instance does not fix, is listed as an unsupported
-/// stop, never passed over.
+/// stop, never passed over: a postcondition owed at the exits, and a call
+/// requirement owed once.
 #[test]
 fn an_unmapped_read_lists_its_record_as_unsupported() {
-    let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n";
-    with_sources_of(items, "under", &mut proved(), |kept, _, sources| {
-        let record = kept
+    let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
+    let forms = forms_of(items, &["under", "caller"]);
+    for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
+        let form = kept(&forms, name);
+        let mut state = form.state().expect("the state forms");
+        let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+        let record = form
             .function
             .obligations
             .iter()
-            .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
-            .expect("a postcondition record");
+            .position(|record| super::obligations::kind(&form.function, record) == kind)
+            .unwrap_or_else(|| panic!("{name} has a {kind:?} record"));
         let record = u32::try_from(record).expect("a record number");
         assert!(
             sources.unanswered.iter().any(|(listed, why)| *listed == record
                 && matches!(why, Unsupported::NoValue(_) | Unsupported::Unformed(_))),
-            "{:?}",
+            "{name}: {:?}",
             sources.unanswered
         );
-    });
+    }
 }
 
