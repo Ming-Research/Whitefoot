@@ -397,6 +397,23 @@ def nearOrder : Problem :=
 #guard outcome nearOrder == some .proved
 #guard strategies.all (fun s => contradictoryState s nearOrder)
 
+-- The problem of `nearOrder` with a fact `s == g` about the join's selector
+-- `s`, atom 0, in place of the reads `c` and `e`. A selector is no value but
+-- the form of a condition over the branches taken (reading (b)), and no
+-- state's fact names it, so the problem is not well formed: the statements
+-- speak of no such problem. Probing reaches the choice only through the
+-- selector, which names no value, so the outcome would depend on the order
+-- of splits. Atoms: 1 `g`, 5 `r`, 6 `i`, 7 `p`, 8 `w`, 9 an unconstrained
+-- `h`.
+def nearSelector : Problem :=
+  { facts := [([], .eq (v 0 - v 1)), ([], .bor (.eq (v 1 - 5)) (.eq (v 1 - 6))), ([], ofCmp .le (v 5) 1000)],
+    reads := [⟨5, 2, [.sub (v 6)]⟩],
+    vers := [(2, .write 3 [.sub (v 7)] (.atom 8)), (3, .joined 7 [some 4, some 5])],
+    joins := [{ id := 7, sel := 0, cases := [[], []] }],
+    goal := .rel (ofCmp .le (v 9) 0), next := 10 }
+
+#guard !decide nearSelector.WellFormed
+
 /-! ## Families -/
 
 -- A family is instantiated at a value that only a fact with a condition
@@ -463,5 +480,24 @@ def sixOrders : List Strategy :=
 
 #guard sixOrders.all (fun s => derive s (threeItems 6) == .proved)
 #guard sixOrders.all (fun s => derive s (threeItems 7) == .undecided [])
+
+/-! ## The problems are well formed -/
+
+/-- Every problem above but `nearSelector`, by name. -/
+def problems : List (String × Problem) :=
+  [("twoX", twoX), ("domXor", domXor), ("sameRead", sameRead), ("sameGoal", sameGoal),
+   ("gapThree", gapThree), ("exclCount", exclCount), ("range2", range2), ("rows216", rows216),
+   ("writeUnder k < l", writeUnder (ofCmp .lt (v 2) (v 3))),
+   ("writeUnder k <= l", writeUnder (ofCmp .le (v 2) (v 3))), ("msr3", msr3), ("op5", op5),
+   ("fn8", fn8), ("sharePos", sharePos), ("shareNeg", shareNeg), ("innerRange", innerRange),
+   ("manyAtoms", manyAtoms), ("manyInstances", manyInstances), ("bothCeilings", bothCeilings),
+   ("joined", joined []), ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),
+   ("famExcl", famExcl), ("nestedRead", nestedRead), ("threeItems", threeItems 6)]
+
+-- Each is well formed, so each is a problem the statements of
+-- `DerivationStatements.lean` speak of; the list names any that is not.
+/-- info: [] -/
+#guard_msgs in
+#eval (problems.filter (fun np => !decide np.2.WellFormed)).map (·.1)
 
 end DerProbe

@@ -19,7 +19,8 @@ Three readings, where the rules leave something open (recorded in
   equalities, one for each join it depends on and the case it took
   (`Join`). A fact with a condition holds in a branch once the branch's
   literals entail its condition, as an instance's premises are entailed, so
-  no join's choice is split for it.
+  no join's choice is split for it. A selector is no value, and a
+  well-formed problem names it only in conditions (`Problem.WellFormed`).
 - (c) The negation of an owed range clause: fresh values for its bound
   variables, each within its range, the guards holding, and the disjunction,
   over the conclusions, of that conclusion's own reads defined and the

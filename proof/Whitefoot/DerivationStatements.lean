@@ -58,9 +58,9 @@ def DerContradictionMonotone : Prop :=
     theory ch reads ls = true → theory ch (reads ++ rs) (ls ++ ms) = true
 
 /-- DER-1 step 4: the order of splits and probes, and the theory step's
-choices, do not change the outcome. -/
+choices, do not change the outcome of a well-formed problem. -/
 def DerChoiceFree : Prop :=
-  ∀ (s s' : Strategy) (p : Problem), derive s p = derive s' p
+  ∀ (s s' : Strategy) (p : Problem), p.WellFormed → derive s p = derive s' p
 
 /-- DER-1, the outcome: an obligation proved holds, and one refuted fails,
 for every valuation that makes the state true. -/
@@ -112,7 +112,7 @@ def DerBasisSound : Prop :=
 /-- DER-3: what the basis decides, the derivation proves, unless the problem
 is over a ceiling; so a stronger derivation decides no further redundancy. -/
 def DerBasisWithinDerivation : Prop :=
-  ∀ (s : Strategy) (p : Problem),
+  ∀ (s : Strategy) (p : Problem), p.WellFormed →
     basis s.theory p = true → (elaborate p .negated).ceiling = none → derive s p = .proved
 
 end Kernel

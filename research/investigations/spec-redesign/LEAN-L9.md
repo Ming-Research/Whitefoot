@@ -67,7 +67,10 @@ it is for the item that owns chapter 11. This work changes no rule.
   `joins-record-their-bypasses` names `selector == arm`), and a fact with a
   condition holds in a branch once the branch's literals entail its
   condition, as an instance's premises are entailed. So no join's choice is
-  split for a fact's condition, as DER-1 step 4 requires.
+  split for a fact's condition, as DER-1 step 4 requires. A selector is the
+  form of a condition, not a value, so a well-formed problem
+  (`Problem.WellFormed`) names it only in the conditions of facts and of
+  joins' cases; the statements speak only of such problems.
 - **(c) The negation of an owed range clause.** REL-1 gives a range clause
   the meaning of a bounded `forall`, REL-6 makes its instance an
   obligation, and DER-1 says only "the obligation's negation". The active
@@ -141,8 +144,11 @@ not monotone along a branch: an open item that named a value stops naming it
 once it is split, so a choice may be probed in one order and not in
 another. The testing's problem `nearOrder` showed the outcome differing when
 near compared atoms; with near by value it agrees in every order, but no
-argument shows that every problem does. `DerChoiceFree` states the rule's
-claim and stays open for item 511.
+argument shows that every problem does. The testing's `nearSelector` reaches
+the same difference through a fact about a join's selector, which names no
+value, so no probing reaches the choice; it is outside `Problem.WellFormed`,
+which `DerChoiceFree` and `DerBasisWithinDerivation` take as a premise.
+`DerChoiceFree` states the rule's claim and stays open for item 511.
 
 ## What the other parts hand to this one
 
@@ -196,6 +202,10 @@ with `#guard`, under three strategies:
 | `famExcl` | a family instantiated at an exclusion's member | proved |
 | `nearOrder` | a join condition over a read one value with a read a literal names | proved in every order; the state is contradictory |
 | `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
+| `nearSelector` | a fact about a join's selector, which no state has | not well formed |
+
+Every other problem there is checked to be well formed, so each is one the
+statements speak of.
 
 `proof/Fixtures/DerivationTesting.lean`, written by the testing, checks the
 model against REL-1's meaning evaluated at every point of a box that holds

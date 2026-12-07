@@ -285,7 +285,8 @@ inductive VerDef where
 execution took: case `i` holds the conditions `cases[i]`, a taken input's or a
 bypass's. `values` gives each joined value with the value each case passes
 (`none` for a bypass), and `names` the values its inputs' facts name. A fact's
-condition over the branches taken is a list of selector equalities. -/
+condition over the branches taken is a list of selector equalities. A
+selector is no value: a well-formed problem names it only in conditions. -/
 structure Join where
   id : Nat
   sel : Atom
@@ -472,25 +473,53 @@ def Schema.atoms (s : Schema) : List Atom :=
     s.concls.foldl (fun acc c => acc ++ c.1.atoms ++ c.2.foldl (fun a l => a ++ l.atoms) []) [] ++
     s.reads.foldl (fun acc r => acc ++ r.atoms) [] ++ (s.family.map (fun a => [a])).getD []
 
-/-- Every atom the problem names, its range facts' placeholders included. -/
-def Problem.atoms (p : Problem) : List Atom :=
-  p.facts.foldl (fun acc f => acc ++ f.1.foldl (fun a l => a ++ l.atoms) [] ++ f.2.atoms) [] ++
+/-- The atoms a version's definition names: its written place's subscripts
+and the value written there. -/
+def VerDef.atoms : VerDef → List Atom
+  | .write _ place w =>
+    pathAtoms place ++
+      (match w with
+      | .atom a => [a]
+      | .read _ path => pathAtoms path
+      | .own => [])
+  | .joined _ _ => []
+
+/-- The atoms the problem names as values: everything it names but the
+conditions of its facts and of its joins' cases, its range facts'
+placeholders included. -/
+def Problem.valueAtoms (p : Problem) : List Atom :=
+  p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ++
     p.bounds.foldl (fun acc l => acc ++ l.atoms) [] ++ p.ranges.map (·.1) ++
     p.schemas.foldl (fun acc s => acc ++ s.atoms) [] ++
     p.reads.foldl (fun acc r => acc ++ r.atoms) [] ++
-    p.joins.foldl (fun acc j => acc ++ j.sel :: j.names ++
-      j.cases.foldl (fun a c => a ++ c.foldl (fun b l => b ++ l.atoms) []) [] ++
+    p.vers.foldl (fun acc d => acc ++ d.2.atoms) [] ++
+    p.joins.foldl (fun acc j => acc ++ j.names ++
       j.values.foldl (fun a v => a ++ v.1 :: v.2.foldl (fun b x => b ++ (x.map Affine.atoms).getD []) []) []) [] ++
     (match p.goal with
       | .rel l => l.atoms
       | .clause s => s.atoms)
 
+/-- Every atom the problem names: its values, its joins' selectors, and the
+atoms of the conditions of its facts and of its joins' cases. -/
+def Problem.atoms (p : Problem) : List Atom :=
+  p.valueAtoms ++
+    p.facts.foldl (fun acc f => acc ++ f.1.foldl (fun a l => a ++ l.atoms) []) [] ++
+    p.joins.foldl (fun acc j => acc ++ j.sel ::
+      j.cases.foldl (fun a c => a ++ c.foldl (fun b l => b ++ l.atoms) []) []) []
+
 /-- The problem's atoms are all below `next`, so the atoms the derivation
-introduces are fresh, and a range fact's placeholders are named by nothing
-outside it. -/
+introduces are fresh; a range fact's placeholders are named by nothing
+outside it; and a join's selector, which is no value but the form of a
+condition over the branches taken (reading (b)), is named only in the
+conditions of facts and of joins' cases. -/
 def Problem.WellFormed (p : Problem) : Prop :=
   (∀ a ∈ p.atoms, a < p.next) ∧
-  ∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom),
-    a ∉ p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ∧ a ∉ p.reads.foldl (fun acc r => acc ++ r.atoms) []
+  (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom),
+    a ∉ p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ∧ a ∉ p.reads.foldl (fun acc r => acc ++ r.atoms) []) ∧
+  ∀ j ∈ p.joins, j.sel ∉ p.valueAtoms
+
+instance (p : Problem) : Decidable p.WellFormed := by
+  unfold Problem.WellFormed
+  exact inferInstance
 
 end Kernel.Der
