@@ -335,6 +335,19 @@ pub(crate) fn run_command(command: &mut Command) -> Output {
         .unwrap_or_else(|error| panic!("run native test command: {error}"))
 }
 
+/// Makes a blocking call again while a signal interrupts it. Every other result,
+/// a timeout included, is returned as the call gave it.
+pub(crate) fn retry_interrupted<T>(
+    mut call: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    loop {
+        match call() {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            other => return other,
+        }
+    }
+}
+
 /// Reads one output channel to its end and keeps every byte. Each chunk goes to
 /// `seen` and `first` as it arrives, and an error ends the channel.
 fn collect_output(
@@ -345,7 +358,7 @@ fn collect_output(
     let mut bytes = Vec::new();
     let mut chunk = [0_u8; 4096];
     loop {
-        let read = match reader.read(&mut chunk) {
+        let read = match retry_interrupted(|| reader.read(&mut chunk)) {
             Ok(read) => read,
             Err(error) => {
                 if let Some(seen) = &seen {
@@ -372,9 +385,47 @@ fn collect_output(
 
 #[cfg(test)]
 mod tests {
-    use super::collect_output;
+    use super::{collect_output, retry_interrupted};
     use std::collections::VecDeque;
     use std::io::{ErrorKind, Read};
+
+    /// Runs `retry_interrupted` over scripted results and returns its result with
+    /// the number of calls it made.
+    fn scripted_call(results: Vec<std::io::Result<usize>>) -> (std::io::Result<usize>, usize) {
+        let mut results = results.into_iter();
+        let mut calls = 0;
+        let result = retry_interrupted(|| {
+            calls += 1;
+            results.next().expect("the call is scripted")
+        });
+        (result, calls)
+    }
+
+    fn interrupted() -> std::io::Error {
+        std::io::Error::from(ErrorKind::Interrupted)
+    }
+
+    #[test]
+    fn an_interrupted_call_is_retried_until_it_completes() {
+        let (result, calls) = scripted_call(vec![Err(interrupted()), Err(interrupted()), Ok(2)]);
+        assert_eq!(
+            result.expect("the call completes after two interruptions"),
+            2
+        );
+        assert_eq!(calls, 3, "each interruption is followed by one more call");
+
+        let (result, calls) = scripted_call(vec![
+            Err(interrupted()),
+            Err(std::io::Error::from(ErrorKind::TimedOut)),
+        ]);
+        let error = result.expect_err("a timeout after an interruption is reported");
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert_eq!(calls, 2, "a timeout is not retried");
+
+        let (result, calls) = scripted_call(vec![Ok(0)]);
+        assert_eq!(result.expect("the end of the stream"), 0);
+        assert_eq!(calls, 1);
+    }
 
     /// A reader that gives its scripted results in turn, then the end of the
     /// stream.
