@@ -442,7 +442,7 @@ def unitVerdicts (pr : Params) (sel : Select) (others : List ModuleJudgment) (p 
   let judged (m : ModId) := tagged (chapter5Judgments pr ++ others) p m
   match sel (front ++ (ms.flatMap judged).filter (·.1 != .semantic)) with
   | some r => some r
-  | none => ms.findSome? fun m => sel ((judged m).filter (·.1 == .semantic))
+  | none => sel ((ms.flatMap judged).filter (·.1 == .semantic))
 
 -- spec MOD-8 59fa0e4e137f95da
 -- spec MOD-8 21ab60044be41602
