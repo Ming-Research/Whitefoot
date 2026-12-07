@@ -68,7 +68,7 @@ def type9 (id : String) (own : List (String × Decl)) (qs : List PlaceQuestion) 
 def type9Probes : List Probe :=
   [ type9 "type9-neg-segments-parameter" []
       [⟨.value (Ty.prelude "Segments" [u64]), .valueParam, .type⟩, ⟨.value u64, .result, .type⟩],
-    type9 "type9-neg-paged-field" [("Inline", { fields := [fld "elements" (box (Ty.prelude "Paged" [u64]))] })] [],
+    type9 "type9-neg-paged-field" [("Inline", { fields := [fld "elements" (Ty.prelude "Paged" [u64])] })] [],
     -- `consume<T: drop>(x: T)`, called as `consume::<Slots<u8>>(x: move cell.inner)`.
     type9 "type9-neg-runtime-capacity-type-argument-value" []
       (instQuestions boxSlotsNew [u8] [] .targ ++
