@@ -2,7 +2,7 @@
 # the work's branch, or of the engine's try branches of it, it runs `lake exe runs` on the branch's merge base with main
 # (the baseline the machine's interface changes must keep), then the steps of
 # proof.yml's job as the branch has them, then each reverted fault commit of the
-# branch (subject `Fault <n> [<tool>]:`) with the tool the fault is for, and
+# branch (subject `Fault <n> [<tool>]:`, the newest of each number) with the tool the fault is for, and
 # reports each output as check annotations, which the work reads without the
 # job's log.
 name: tmp-proof-l4
@@ -90,7 +90,7 @@ jobs:
           . "$RUNNER_TEMP/report.sh"
           head=$(git rev-parse HEAD)
           status=0
-          git log --format='%H %s' origin/main..HEAD | grep -E '^[0-9a-f]+ Fault [0-9a-z]+ \[[a-z]+\]:' > "$RUNNER_TEMP/faults.txt" || true
+          git log --format='%H %s' origin/main..HEAD | grep -E '^[0-9a-f]+ Fault [0-9a-z]+ \[[a-z]+\]:' | awk '!seen[$3]++' > "$RUNNER_TEMP/faults.txt" || true
           while read -r sha word n tool rest; do
             tool=${tool#[}
             tool=${tool%]:}

@@ -712,9 +712,11 @@ consumed, `p` is not valid by the trace, and the read through it is stuck. -/
 #guard (let r := checkRun useAfterMove.low; r.stuck useAfterMove.low && !r.refValidAt ([], 0) "p")
 
 /- `StaticValidityIsRefValid`: a reference parameter is valid by the trace
-inside the callee (its clean run above), and not after its activation
-returns, its roots having left scope. -/
-#guard !(checkRun indexResult.low).refValidAt ([], 1) "values"
+at the callee's return, and not once its activation has returned, its roots
+having left scope, before the caller's scope exit releases the storage it
+selects. -/
+#guard (checkRunUntil indexResult.low (· == (1, 1))).refValidAt ([], 1) "values" &&
+  !(checkRunUntil indexResult.low (· == (0, 3))).refValidAt ([], 1) "values"
 
 /- `NoHoleObserved`: after the removal, the slot at offset 1 holds no value
 though `1 < s.len` was stated, and the read of it is stuck. -/
