@@ -101,7 +101,7 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
 
 /-- The walk of the derived release of a value of type `t`. -/
 def releaseWalk (tc : TypeCells Ty) (t : Ty) (v : Owned) : List ObjId :=
-  v.handles
+  walkF tc (v.size + 1) t v
 
 -- spec STOR-3 ed2fea8a6bceb48e
 /-- The types a compile-time judgment of the derived release reads, each
