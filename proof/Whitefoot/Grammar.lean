@@ -230,7 +230,7 @@ def grammar : List Production := [
   ⟨"infix_op", "GRAM-5", .alt [k "+", k "+wrap", k "+defined", k "+checked", k "+sat", k "-", k "-wrap", k "-defined", k "-checked", k "-sat", k "*", k "*wrap", k "*defined", k "*checked", k "*sat", k "/", k "/defined", k "/checked", k "%", k "%defined", k "%checked"]⟩,
   -- spec GRAM-5 ef8657ec7b8bd511
   -- spec GRAM-6 342549758e94ef89
-  ⟨"compare_op", "GRAM-5", .alt [k "==", k "!=", k "<", k "<=", k ">", k ">="]⟩,
+  ⟨"compare_op", "GRAM-5", .alt [k "!=", k "==", k "<", k "<=", k ">", k ">="]⟩,
   -- spec GRAM-5 e79cfb23ed89bd34
   ⟨"atom", "GRAM-5", .alt [.term .literal, .seq [k "move", r "place"], r "place", r "borrow_expr"]⟩,
   -- spec GRAM-5 59341df70b21cda7
