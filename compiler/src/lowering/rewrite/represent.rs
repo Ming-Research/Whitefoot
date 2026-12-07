@@ -2980,9 +2980,40 @@ impl Representation<'_, '_> {
                     referent: WORD,
                 });
             }
+            // [SHARE-2] a group of several objects is taken through its
+            // record: each target entered, then the whole group taken.
+            IrAtomicStep::Take {
+                group:
+                    crate::IrAtomicGroup {
+                        targets,
+                        record: Some(record),
+                    },
+                first,
+            } => {
+                for (index, (root, wrote)) in targets.iter().enumerate() {
+                    let (object, _) = self.object(*root)?;
+                    self.define(
+                        out,
+                        IrType::Unit,
+                        IrOperation::AtomicGroupTarget {
+                            record,
+                            index: u32::try_from(index).map_err(|_| RewriteFailure::Malformed)?,
+                            object,
+                            hold: None,
+                            wrote: *wrote,
+                        },
+                    )?;
+                }
+                let operation = if first {
+                    IrOperation::AtomicGroupAcquire { record }
+                } else {
+                    IrOperation::AtomicGroupTake { record }
+                };
+                self.define(out, IrType::Unit, operation)?;
+            }
             IrAtomicStep::Take { group, first } => {
                 let [(root, _)] = group.targets.as_slice() else {
-                    return Err(RewriteFailure::Unsupported("a group of several objects"));
+                    return Err(RewriteFailure::Malformed);
                 };
                 let (object, _) = self.object(*root)?;
                 let operation = if first {
@@ -2992,9 +3023,21 @@ impl Representation<'_, '_> {
                 };
                 self.define(out, IrType::Unit, operation)?;
             }
+            IrAtomicStep::Release {
+                group: crate::IrAtomicGroup {
+                    record: Some(record), ..
+                },
+                ..
+            } => {
+                self.define(
+                    out,
+                    IrType::Unit,
+                    IrOperation::AtomicGroupRelease { record, nominal: None },
+                )?;
+            }
             IrAtomicStep::Release { group, watched } => {
                 let [(root, wrote)] = group.targets.as_slice() else {
-                    return Err(RewriteFailure::Unsupported("a group of several objects"));
+                    return Err(RewriteFailure::Malformed);
                 };
                 let (object, _) = self.object(*root)?;
                 self.define(

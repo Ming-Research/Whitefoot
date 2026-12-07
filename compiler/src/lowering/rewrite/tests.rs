@@ -1668,3 +1668,35 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
 fn atomic_statements_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(ATOMICS, OverlapLowering::Off, &["wait_until_set", "main"]);
 }
+
+/// An atomic statement over two objects of one type, which form one lock
+/// group taken through a record [SHARE-2].
+const GROUPS: &[u8] = br#"fn exchange(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
+  atomic left = &first, right = &second {
+    let kept = left^;
+    set left^ = right^;
+    set right^ = kept;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let first = shared_new::<u64>(value: 1_u64);
+  let second = shared_new::<u64>(value: 2_u64);
+  let one = shared_share::<u64>(shared: &first);
+  let two = shared_share::<u64>(shared: &second);
+  exchange(first: move one, second: move two);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn a_group_of_two_objects_compares_equal_with_todays_lowering() {
+    let steps = atomic_steps(&expanded_of(GROUPS, "exchange"));
+    let grouped = steps.iter().flatten().any(|step| {
+        matches!(step, crate::IrAtomicStep::Take { group, .. }
+            if group.targets.len() == 2 && group.record.is_some())
+    });
+    assert!(grouped, "exchange takes its two objects as one group: {steps:?}");
+    assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "main"]);
+}

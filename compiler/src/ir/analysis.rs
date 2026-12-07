@@ -553,10 +553,12 @@ pub enum IrAtomicStep {
 }
 
 /// The targets of one lock group, in order, each with whether the
-/// statement's block or guard may write its state.
+/// statement's block or guard may write its state, and the record a group
+/// of several targets is taken and given up through.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrAtomicGroup {
     pub(crate) targets: Vec<(IrRootId, bool)>,
+    pub(crate) record: Option<crate::IrRecord>,
 }
 
 impl IrAtomicStep {

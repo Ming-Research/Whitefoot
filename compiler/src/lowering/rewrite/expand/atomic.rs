@@ -22,8 +22,8 @@ use crate::semantic::{
 };
 use crate::{
     IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
-    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrRegionId,
-    IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
+    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrRecord,
+    IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
     IrWakeAtom, IrWakeCode, IrWakeOperand, IrWakeTest, NodePath, SourceDescription,
 };
 
@@ -45,6 +45,8 @@ pub(super) fn atomics(
         .filter(|(_, region)| matches!(region.kind, IrRegionKind::Atomic))
         .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed))
         .collect::<Result<Vec<_>, _>>()?;
+    // The function's records, numbered across its statements.
+    let mut records = 0;
     for region in atomics {
         let mut expansion = Expansion {
             function: &mut *function,
@@ -52,8 +54,10 @@ pub(super) fn atomics(
             regions,
             statements,
             placement: &mut *placement,
+            records,
         };
         let ledger = expansion.atomic(region)?;
+        records = expansion.records;
         ledgers.push(ledger);
     }
     Ok(())
@@ -70,6 +74,8 @@ struct Target<'a> {
 struct Group {
     targets: Vec<usize>,
     flag: Option<IrValueId>,
+    /// The record a group of several targets is taken through.
+    record: Option<IrRecord>,
 }
 
 /// One atomic statement as its expansion reads it.
@@ -94,6 +100,7 @@ impl Statement<'_> {
                     (target.root, !target.checked.reads)
                 })
                 .collect(),
+            record: self.groups[index].record,
         }
     }
 
@@ -111,6 +118,8 @@ struct Expansion<'f, 'c, 'a> {
     regions: &'f Regions,
     statements: &'f HashMap<&'a NodePath, &'a CheckedStatement>,
     placement: &'f mut Placement,
+    /// How many records the function has made so far.
+    records: u32,
 }
 
 /// Where control is while a sequence is written: a block and the place in
@@ -152,6 +161,13 @@ impl<'a> Expansion<'_, '_, 'a> {
         let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
         self.function.values.push(ty);
         Ok(value)
+    }
+
+    /// The function's next record, of `kind`.
+    fn record(&mut self, kind: IrRecordKind) -> Result<IrRecord, RewriteFailure> {
+        let index = self.records;
+        self.records = index.checked_add(1).ok_or(RewriteFailure::Malformed)?;
+        Ok(IrRecord { index, kind })
     }
 
     fn new_block(&mut self) -> Result<IrBlockId, RewriteFailure> {
@@ -434,9 +450,6 @@ impl<'a> Expansion<'_, '_, 'a> {
             statement
                 .ledger
                 .push_group(names, targets[indexes[0]].ledger_state.clone());
-            if indexes.len() > 1 {
-                return Err(RewriteFailure::Unsupported("a group of several objects"));
-            }
             for index in &indexes {
                 setup.extend(runs[*index].iter().cloned());
                 statement.bindings.insert(targets[*index].binding, group);
@@ -453,9 +466,18 @@ impl<'a> Expansion<'_, '_, 'a> {
                 ));
                 Some(flag)
             };
+            // A function numbers its records in the order today's lowering
+            // makes them: a group's after its targets' and its taken word.
+            let record = if indexes.len() > 1 {
+                let count = u32::try_from(indexes.len()).map_err(|_| RewriteFailure::Malformed)?;
+                Some(self.record(IrRecordKind::AtomicGroup { count })?)
+            } else {
+                None
+            };
             statement.groups.push(Group {
                 targets: indexes,
                 flag,
+                record,
             });
         }
         let block = &mut self.function.blocks[entry.index()];
