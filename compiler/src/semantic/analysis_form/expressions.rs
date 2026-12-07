@@ -240,7 +240,7 @@ impl Builder<'_> {
                     .with(IrStep::Range { start, end });
                 self.offer(obligation)?;
                 self.owe_at_carrier(expression)?;
-                self.borrow(parts, ty, node, CheckedMode::Range, None)
+                self.borrow(parts, ty, node, CheckedMode::Range, None, Vec::new())
             }
             CheckedExpression::RangeMeasure { measure, root } => {
                 let parts = self
@@ -263,7 +263,7 @@ impl Builder<'_> {
             CheckedExpression::BorrowRangeIndex { place, .. } => {
                 let parts = self.range_element_parts(place, node)?;
                 self.owe_at_carrier(expression)?;
-                self.borrow(parts, ty, node, CheckedMode::Reference, None)
+                self.borrow(parts, ty, node, CheckedMode::Reference, None, Vec::new())
             }
             CheckedExpression::ContainerMeasure { measure, root } => {
                 let parts = self
@@ -296,7 +296,7 @@ impl Builder<'_> {
             CheckedExpression::BorrowSegment { root, segment, .. } => {
                 let parts = self.segment_parts(root, segment, node)?;
                 self.owe_at_carrier(expression)?;
-                self.borrow(parts, ty, node, CheckedMode::Range, None)
+                self.borrow(parts, ty, node, CheckedMode::Range, None, Vec::new())
             }
             CheckedExpression::BoxDeref { value, .. } => {
                 match self.expression_parts(value, node)? {
@@ -322,7 +322,7 @@ impl Builder<'_> {
                     parts.possible = self.exact_roots(write_places)?;
                 }
                 self.owe_at_carrier(expression)?;
-                self.borrow(parts, ty, node, CheckedMode::Reference, Some(*writable))
+                self.borrow(parts, ty, node, CheckedMode::Reference, Some(*writable), write_places.clone())
             }
             CheckedExpression::DerefAddressed { binding, proof, .. } => {
                 let parts = self.binding_parts(*binding, proof.as_ref())?;
@@ -506,6 +506,7 @@ impl Builder<'_> {
         node: IrNodeId,
         mode: CheckedMode,
         writable: Option<bool>,
+        write_places: Vec<super::super::CheckedResolvedPlace>,
     ) -> Built<IrValueId> {
         let named = parts.possible.clone();
         let place = self.place(parts)?;
@@ -518,6 +519,7 @@ impl Builder<'_> {
                 place,
                 mode,
                 writable,
+                write_places,
             },
         );
         Ok(result)

@@ -242,7 +242,7 @@ pub(crate) fn expand(
         return Err(RewriteFailure::Unsupported("an atomic statement beside a guarded call"));
     }
     let candidates = chunks::candidates(function, overlap, permissions)?;
-    let split = candidates.iter().map(|(region, ..)| *region).collect::<Vec<_>>();
+    let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {
         ledgers,

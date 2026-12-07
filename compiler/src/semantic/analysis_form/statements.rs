@@ -593,7 +593,7 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, mode, None)?;
+                        let path = self.borrow(parts, binder.ty, binder_node, mode, None, Vec::new())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {

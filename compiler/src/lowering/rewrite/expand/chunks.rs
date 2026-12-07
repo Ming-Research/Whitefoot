@@ -48,9 +48,13 @@ pub(crate) struct Outlined {
     pub(crate) indexed: Vec<(IrPlaceId, IndexedReduction)>,
 }
 
-/// One counted loop a range split outlines: its region, how the split
-/// combines its leaves, and the indexed families each leaf keeps private.
-pub(super) type Candidate = (IrRegionId, LoopActualization, Vec<IndexedReduction>);
+/// One counted loop a range split outlines: its region, the permission
+/// that splits it, and how the split combines its leaves.
+pub(super) struct Candidate<'p> {
+    pub(super) region: IrRegionId,
+    permission: &'p LoopPermission,
+    actualization: LoopActualization,
+}
 
 /// The bindings in scope at the statement `target` within `statements`, the
 /// enclosing scopes' included, or `None` where `target` is not there.
@@ -179,11 +183,11 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 /// Each counted loop of `function` that today's lowering would split under
 /// `overlap`, as `permissions` permit, with its actualization, in statement
 /// order.
-pub(super) fn candidates(
+pub(super) fn candidates<'p>(
     function: &IrFunction,
     overlap: OverlapLowering,
-    permissions: Option<&FunctionPermissions>,
-) -> Result<Vec<Candidate>, RewriteFailure> {
+    permissions: Option<&'p FunctionPermissions>,
+) -> Result<Vec<Candidate<'p>>, RewriteFailure> {
     let mut candidates = Vec::new();
     if overlap != OverlapLowering::On {
         return Ok(candidates);
@@ -222,17 +226,17 @@ pub(super) fn candidates(
                 return Err(RewriteFailure::Unsupported("a split with an indexed family below a payload"));
             }
         }
-        candidates.push((
-            IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
+        candidates.push(Candidate {
+            region: IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
+            permission,
             actualization,
-            permission.indexed.clone(),
-        ));
+        });
     }
     // A candidate inside another is outlined with it, into its chunk.
-    for (region, ..) in &candidates {
+    for Candidate { region, .. } in &candidates {
         let mut parent = function.analysis.regions[region.index()].parent;
         while let Some(enclosing) = parent {
-            if candidates.iter().any(|(candidate, ..)| *candidate == enclosing) {
+            if candidates.iter().any(|candidate| candidate.region == enclosing) {
                 return Err(RewriteFailure::Unsupported("a split inside a split"));
             }
             parent = function.analysis.regions[enclosing.index()].parent;
@@ -250,11 +254,11 @@ pub(super) fn outline(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     layout: &mut Layout,
-    candidates: Vec<Candidate>,
+    candidates: Vec<Candidate<'_>>,
 ) -> Result<HashSet<IrBlockId>, RewriteFailure> {
     let mut removed = HashSet::new();
     let mut outlined = Vec::with_capacity(candidates.len());
-    for (chunk, (region, actualization, indexed)) in candidates.into_iter().enumerate() {
+    for (chunk, candidate) in candidates.into_iter().enumerate() {
         let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::malformed())?;
         outlined.push(outline_one(
             function,
@@ -262,7 +266,7 @@ pub(super) fn outline(
             regions,
             statements,
             layout,
-            (region, actualization, indexed),
+            candidate,
             chunk,
             &mut removed,
         )?);
@@ -280,7 +284,11 @@ fn outline_one(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     layout: &mut Layout,
-    (region, actualization, indexed): Candidate,
+    Candidate {
+        region,
+        permission,
+        actualization,
+    }: Candidate<'_>,
     chunk: u32,
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
@@ -359,9 +367,10 @@ fn outline_one(
 
     // Each indexed family's run, by a place the function and the chunk
     // share.
-    let indexed = indexed
-        .into_iter()
-        .map(|family| Ok((family_run(function, &family)?, family)))
+    let indexed = permission
+        .indexed
+        .iter()
+        .map(|family| Ok((family_run(function, family)?, family.clone())))
         .collect::<Result<Vec<_>, RewriteFailure>>()?;
 
     // The chunk: a copy of the function's tables and values, with the
@@ -472,6 +481,23 @@ fn outline_one(
             };
         } else {
             retarget(&mut copy.terminator, renumber)?;
+        }
+        // [PAR-2] the chunk writes through a borrow of a place in scope at
+        // the loop only where the loop writes it, as today's lowering builds
+        // a chunk.
+        for instruction in &mut copy.instructions {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+                writable: writable @ Some(true),
+                write_places,
+                ..
+            }) = instruction
+                && write_places.iter().any(|place| {
+                    matches!(place.root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding))
+                        && !permission.writes_overlap(place)
+                })
+            {
+                *writable = Some(false);
+            }
         }
         for (value, _) in &copy.parameters {
             defined.insert(*value);

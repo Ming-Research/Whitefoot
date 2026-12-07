@@ -1492,6 +1492,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 place,
                 mode: CheckedMode::Reference,
                 writable: Some(false),
+                write_places: Vec::new(),
             }),
             origin,
         );
