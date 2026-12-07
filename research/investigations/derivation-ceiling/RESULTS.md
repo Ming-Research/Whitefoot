@@ -81,8 +81,10 @@ the join keeps the bounds every arm proves.
     step;
   - reading near only: unproved, 5 probes, 221 literals.
 
-  The study predicted the second answer for its shallow-reach candidate,
-  which loses this chain from two joins on. With the switch present but
+  The study predicted the second answer: its shallow-reach candidate with
+  no split, `v3-shallow-d`, loses this chain from three joins on
+  (`data/model-check.csv` at `d4b01a3c7`; from six with a split). With the
+  switch present but
   wired to nothing, the check fails, reporting the near-only judgment proved
   (run [47772654646](https://github.com/Ming-Research/Whitefoot/actions/runs/47772654646),
   `a06750507`).
@@ -230,8 +232,10 @@ Runs: `chainsym` [47707472291](https://github.com/Ming-Research/Whitefoot/action
 (the measured commit) and 128 [47712089421](https://github.com/Ming-Research/Whitefoot/actions/runs/47712089421)
 (`73a3bc582`). The commits between them add tests, switches that are off
 by default and a split of the saturation loop into functions; `guarded` gave the same counts at k = 8 to 64 on
-`6c24bdb0e` and on the measured commit. `guarded` at 256 needs more than the
-fast workflow's 15 minutes and was not run.
+`6c24bdb0e` and on the measured commit. `guarded` at 256 and 512, which
+`DESIGN.md` names, was not run: at 128 it already takes 366 s of judging and
+its counts grow about 7.7 times per doubling, so 256 needs more than the
+fast workflow's 15 minutes.
 
 **On `guarded`, the literals handed to the theory step grow 7.70 times from
 k = 64 to 128, above the line of 5, so "no worse than quadratic" is rejected
@@ -326,7 +330,8 @@ Over the 15,843 records the chosen walk judged:
 | N3, those connected to the goal | 0 | 2 | 10 | 55 |
 
 - 14,163 records are proved: 13,649 by the root's saturation alone, 514 with
-  a split, all of the kinds the rule still splits: a disequality (503), a
+  a split, all of the kinds the rule still splits. By kind, a record that
+  splits on more than one kind counted under each: a disequality (503), a
   choice of [RANGE-3]'s own (32), a read pair (4), an exclusion (2).
 - Splits in all: 1,398 disequalities, 177 choices, 176 read pairs, 11
   exclusions. No join was split.
