@@ -600,8 +600,7 @@ def typeInvariantFailure (σ : RelSetting) (ctx : PlaceCtx σ) (all : List TypeI
       if r.mentions b then statedFailure σ ctx .typeInvariant (.rel r)
       else some (fail .typeInvariant 4 "a type invariant that does not read its binder")
     | .range b c =>
-      let inRanges := c.binders.any fun bd =>
-        (bd.lo.reads ++ bd.hi.reads).any (·.root? == some b)
+      let inRanges := false
       if inRanges || (c.guards ++ c.concl).any (·.mentions b) then
         statedFailure σ ctx .typeInvariant (.range c)
       else some (fail .typeInvariant 4 "a type invariant that does not read its binder")
