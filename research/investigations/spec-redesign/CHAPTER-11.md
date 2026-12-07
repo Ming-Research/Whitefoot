@@ -110,7 +110,7 @@ cites one needs a ledger entry whose `rules` names the ids it exercises
 affine_expr compare_op affine_expr ")") ";"`, and `use_premise` is gone. A
 decimal multiplicity, a bare name and a multiplied name no longer parse, so
 GRAM-1's pattern predicate `"[0-9]+"` is left only to the `const` production
-of CONST-1, which item 490 wrote back into chapter 6. The construct table's
+of CONST-1 in chapter 6. The construct table's
 `proof_use` row cites PRF-1 and PRF-2.
 
 ## Sources that use the retired step forms

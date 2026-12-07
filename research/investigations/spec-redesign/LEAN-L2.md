@@ -46,9 +46,10 @@ active specification's meaning:
 
 - FORM-5's literal table gained the `unit` literal.
 - Chapter 6 gained CONST-1 with its `const` fence, which GRAM-3's `targ`
-  uses. Its `"[0-9]+"` keeps GRAM-1's sentence on the grammar's one pattern
-  predicate, which chapter 11 had dropped with `proof_use`'s decimal
-  multiplicity.
+  uses; the chapter 6 rules item (PR663) then wrote the rule's text in full
+  with the same fence, and the merge takes its text. Its `"[0-9]+"` keeps
+  GRAM-1's sentence on the grammar's one pattern predicate, which chapter 11
+  had dropped with `proof_use`'s decimal multiplicity.
 - GRAM-5 gained `truth_apply`, the code form that applies `band`, `bor`,
   `bxor` or `bnot` to atoms, with its construct row and GRAM-9's forbidden
   start.

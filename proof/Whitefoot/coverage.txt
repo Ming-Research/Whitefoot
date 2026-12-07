@@ -188,15 +188,15 @@ outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee i
 outside PROG-5 db3f4a4a35fc5d87 a rejection's repair is DIAG-5's (part L14)
 outside MOD-13 7ab9d78becf7dede a rejection's repair is DIAG-5's (part L14)
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
-outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L6), and layout STOR-6's (part L14)
+outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L3), and layout STOR-6's (part L14)
 
-# Chapter 6, types, the type property table and constants: part L3.
+# Chapter 6, types, the type property table, typing, name resolution, constants
+# and generics: part L3.
 rule TYPE-12
 rule TYPE-9
 rule MSR-1
 rule OP-9
 rule OP-16
-pending CONST-1 L3
 rule CONST-2
 # CONST-2's float half is outside the model until part L5 (#493) gives the
 # machine float values. A const of a float type, which takes a numeric literal
@@ -217,6 +217,24 @@ rule CONST-2
 #   Whitefoot/Equality.lean   `HasType`, by a case for a float type's values
 #   Fixtures/Types.lean       the guard that a float const gets `outside`, by
 #                             one that it is accepted with its value
+
+pending TYPE-1 L3
+pending TYPE-2 L3
+pending TYPE-3 L3
+pending TYPE-4 L3
+pending TYPE-8 L3
+pending TYPE-10 L3
+pending TYPE-7 L3
+pending TYPE-5 L3
+pending SET-1 L3
+pending TYPE-6 L3
+pending MSR-6 L3
+pending CONST-1 L3
+pending FN-2 L3
+pending FN-3 L3
+pending FN-4 L3
+pending FN-5 L3
+pending FN-6 L3
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
