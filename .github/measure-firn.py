@@ -68,9 +68,14 @@ BUILD_SCENARIOS = (
     "edit-doc-body",
     "edit-function-body",
 )
-# What a request that names no scenario of `firn-build` gets: a build from nothing builds the whole program in each side
-# and each round, and is asked for by name.
-DEFAULT_BUILD_SCENARIOS = BUILD_SCENARIOS[1:]
+# What a request that names no scenario of `firn-build` gets: the check from a fresh cache, on the CPUs 0 to 3. The first
+# slice of a request is six rounds of every scenario on three sides, and on the NUC the first slice of `cold-check` takes
+# 15 minutes with the compilers kept and at most about 22 with them built, that of `edit-function-body` about 34 on a new
+# commit; the declaration's `too_long` is sized from a first slice of at most 40 minutes, so a default that held both
+# would pass it. Every other scenario is asked for by name, one to a request
+# (`research/experiments/measure-firn-first-run/`).
+DEFAULT_BUILD_SCENARIOS = ("cold-check",)
+DEFAULT_BUILD_CPUS = 4
 BYTES_SCENARIOS = (
     "cold-build",
     "none",
@@ -208,7 +213,7 @@ def parse_arguments(text: str, measure: str) -> Arguments:
     scenarios_of = BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
     allowed = ("program=", "fragments=", "scenarios=") + (("cpus=",) if measure == "firn-build" else ())
     known = "; ".join(f"{word}..." for word in allowed)
-    program, fragments, cpus = DEFAULT_PROGRAM, None, 1
+    program, fragments, cpus = DEFAULT_PROGRAM, None, DEFAULT_BUILD_CPUS
     scenarios = DEFAULT_BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
     seen = set()
     for word in text.split():
@@ -1033,8 +1038,8 @@ class SelfTest(unittest.TestCase):
     # arguments and pieces
     def test_arguments_default_and_accepted(self):
         got = parse_arguments("", "firn-build")
-        self.assertEqual((got.program, got.cpus, got.scenarios), ("firn-test", 1, DEFAULT_BUILD_SCENARIOS))
-        self.assertNotIn("cold-build", got.scenarios)
+        self.assertEqual((got.program, got.cpus, got.scenarios), ("firn-test", 4, ("cold-check",)))
+        self.assertEqual(parse_arguments("cpus=1", "firn-build").cpus, 1)
         got = parse_arguments("program=halo-e2e fragments=function scenarios=edit-line,none cpus=4", "firn-build")
         self.assertEqual((got.program, got.fragments, got.scenarios, got.cpus), ("halo-e2e", "function", ("none", "edit-line"), 4))
         self.assertEqual(parse_arguments("program=firn-test", "firn-bytes").program, "firn-test")
@@ -1260,9 +1265,9 @@ class SelfTest(unittest.TestCase):
 
     # a whole firn-build, with the stand-in compiler
     def test_prepare_and_time_give_one_fixed_set_of_metrics(self):
-        env = self.side("base", "program=firn-test", pieces=" ".join(DEFAULT_BUILD_SCENARIOS))
+        env = self.side("base", "program=firn-test", pieces=" ".join(BUILD_SCENARIOS[1:]))
         prepare_build(env)
-        for scenario in DEFAULT_BUILD_SCENARIOS:
+        for scenario in BUILD_SCENARIOS[1:]:
             metrics = time_build(dict(env, MEASURE_PIECE=scenario))
             self.assertEqual(tuple(metrics), BUILD_METRICS, scenario)
             self.assertGreater(metrics["wall"], 0)

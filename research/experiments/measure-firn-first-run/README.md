@@ -343,3 +343,32 @@ value that disagrees with these rules computed from the recorded readings.
   owner is asked whether to raise the hour. The scenarios after
   `edit-function-body` were not probed, as the rule stops at the first prefix over
   40 minutes.
+
+**The owner's answer to the stop** (question `raise-the-hour`, option 1). The hour
+and the 40-minute line stay, and the workflow is not changed. The default of
+`firn-build` is `cold-check` on four CPUs, 21.8 minutes by the estimate above; every
+other scenario is asked for by name, one to a request. The answer names four CPUs, so
+the one-CPU request of `cold-check` the rule leaves open for a tie is not run.
+
+**The rule for the default of `firn-bytes`** (written before its probe). The
+estimate of the order above cannot be evaluated: it needed a first probe that built
+the compilers and a later one that built the kept builds, but probe 1 built both in
+one preparation of 539 s, so `P_compilers` and `cold` are not apart. One probe of
+`firn-bytes` itself takes their place, on the probe commit: `scenarios=cold-build,
+edit-function-body`, which makes in each side one build from nothing, one
+`--emit-llvm` and one rebuild. `S_probe` is its slice-0 job's prepare step plus time
+step, as for the probes of `firn-build`, with the compilers kept.
+
+- `E_bytes(k) = S_probe + C + 3 x (k - 1) x 83.6 s`, with `k` the number of rebuild
+  scenarios in the default, `83.6 s` the `t_4(edit-function-body)` of probe 1 taken
+  for each rebuild of `firn-bytes`, and `C` = 539 - 128 = 411 s, what probe 1 took
+  beyond a preparation with everything kept. `C` stands for the build of a new
+  commit's compiler, and it holds a cold build of `firn-test` as well, which
+  `S_probe` already holds, so `E_bytes` errs large.
+- The default is `cold-build` and the rebuild scenarios, with the largest `k` whose
+  `E_bytes(k)` is at most 40 minutes; scenarios are kept in the order
+  `edit-function-body`, `none`, `edit-line`, `edit-doc-body`, `edit-doc-interface`.
+  `ten-builds` is not in the default. If `E_bytes(1)` is above 40 minutes, the
+  default is `cold-build` alone.
+- The final run of the default checks it: a slice-0 job above 40 minutes, or a run
+  cancelled, drops the last kept scenario and repeats, as for `firn-build`.
