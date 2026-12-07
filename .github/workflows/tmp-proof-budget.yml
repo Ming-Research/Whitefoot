@@ -1,0 +1,53 @@
+# Temporary, for work 492 only, removed before its full check: on each push of
+# the work's branch, or of the engine's try branches of it, it runs the stages
+# of proof.yml's job as the branch has them, with proof.yml's time-budget
+# record and verdict, and reports each stage's time, its budget line and its
+# summary lines as check annotations, which the work reads without the job's
+# log. The fast check `proof` runs the same stages but holds none of them to
+# its budget.
+name: tmp-proof-budget
+
+on:
+  push:
+    branches: [work-492-26e0fade, 'wf-try/work-492-26e0fade/**']
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Lean models and proofs
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
+
+      - name: Report each stage's time and summary
+        if: always()
+        run: |
+          for label in proof-coverage proof-build proof-theorems proof-conformance proof-runs; do
+            log="$RUNNER_TEMP/proof-logs/$label.log"
+            [ -f "$log" ] || { echo "::error title=$label::no log"; continue; }
+            body=$(grep -E '== (END|BUDGET)|coverage of|statements listed|declarations of|^runs|^probes|agree|problems' "$log" \
+              | head -c 6000 | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::notice title=$label::$body"
+          done
+          if [ -s "$WHITEFOOT_TIME_BUDGET_RECORD" ]; then
+            body=$(sed -e 's/%/%25/g' "$WHITEFOOT_TIME_BUDGET_RECORD" | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::warning title=time-budget record::$body"
+          fi
+
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
