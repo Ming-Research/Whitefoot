@@ -132,7 +132,7 @@ pub(crate) fn delete_redundant(
     }
 }
 
-fn with_bytes<'b>(inputs: &[SourceInput<'_>], sources: &'b [Vec<u8>]) -> Vec<SourceInput<'b>> {
+fn with_bytes<'b>(inputs: &[SourceInput<'b>], sources: &'b [Vec<u8>]) -> Vec<SourceInput<'b>> {
     inputs
         .iter()
         .zip(sources)

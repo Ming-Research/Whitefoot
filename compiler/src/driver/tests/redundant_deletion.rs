@@ -496,7 +496,8 @@ fn a_collision_after_a_round_is_reported_with_the_round_written() {
     );
     let outcome = one("collision.wf", source.as_bytes());
     assert_eq!(outcome.rounds, 1);
-    assert_eq!(rule_of(&outcome), Some("TYPE-6"), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    let rejection = outcome.rejection.as_ref().map(ToString::to_string);
+    assert_eq!(rule_of(&outcome), Some("TYPE-6"), "{rejection:?}");
     assert_eq!(
         text(&outcome.sources[0]),
         with_main("fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = 1_u64;\n  let y = x;\n  return y;\n}\n")
