@@ -23,7 +23,11 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    lexical formation, terminal membership, the value of a literal,
    derivation or the canonical rendering. Which rule a class's failure cites,
    and which of several defects comes first, attribute a rejection and are
-   not compared.
+   not compared. A case `Whitefoot/waiting.txt` lists is compared with the
+   rule that file gives it, the one the draft's text cites, which the
+   ledger does not hold while the draft front end does not reach it; a
+   listed case whose overlay already cites that rule is a difference, so a
+   line leaves the list when its entry enters the ledger.
 
 It exits 1 on any difference, and prints the cases it leaves uncompared.
 -/
@@ -345,6 +349,15 @@ def main (args : List String) : IO UInt32 := do
         if !ntNames.contains m then problems := problems.push s!"grammar: {r.lhs} refers to {m}, which no production defines"
   IO.println s!"syntax: strongLL2 = {strongLL2}"
   -- 3. The cases.
+  -- The cases whose draft verdict waits for the draft front end.
+  let mut waiting : List (String × String) := []
+  for line in (← IO.FS.readFile "Whitefoot/waiting.txt").splitOn "\n" do
+    let ws := (line.splitOn " ").filter (· != "")
+    if ws.isEmpty || (ws.headD "").startsWith "#" then continue
+    match ws with
+    | [id, rule] => waiting := waiting ++ [(id, rule)]
+    | _ => problems := problems.push s!"waiting: not `CASE RULE`: {line}"
+  let mut waitingSeen : List String := []
   match args with
   | [overlay] =>
     let mut compared := 0
@@ -364,6 +377,14 @@ def main (args : List String) : IO UInt32 := do
         match (json.getObjValAs? (Array Lean.Json) "rejections").toOption with
         | some rs => rs.toList.map fun r => ((r.getObjValAs? (Array String) "rules").toOption.getD #[]).toList
         | none => []
+      let mut expect := expect
+      let mut rejections := rejections
+      if let some rule := List.lookup id waiting then
+        waitingSeen := id :: waitingSeen
+        if rejections.any (·.contains rule) then
+          problems := problems.push s!"waiting: the overlay of {id} already cites {rule}; remove its line"
+        expect := "reject"
+        rejections := [[rule]]
       let records ← caseRecords source
       let judged := judgeCase records
       compared := compared + 1
@@ -386,6 +407,9 @@ def main (args : List String) : IO UInt32 := do
     IO.println (s!"syntax: {compared} cases judged, {differences.size} differ; {uncompared.size} cases pass the " ++
       s!"syntactic stages and wait for the context of parts L3 and L13 for {", ".intercalate contextRules}")
     for d in differences do problems := problems.push s!"case {d}"
+    for (id, _) in waiting do
+      if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
+    IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
   | _ =>
     problems := problems.push "usage: lake exe syntax OVERLAY, the file check-spec-next.py --overlay writes"
   if problems.isEmpty then

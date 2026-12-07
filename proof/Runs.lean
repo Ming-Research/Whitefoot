@@ -42,6 +42,7 @@ def main : IO UInt32 := do
   let mut ran := 0
   let mut acceptCases := 0
   let mut accepted := 0
+  let mut times : Array (String × Nat) := #[]
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -55,7 +56,13 @@ def main : IO UInt32 := do
     let bytes := (← IO.FS.readBinFile s!"../tests/conformance/cases/{id}.wf").toList.map (·.toNat)
     match judgeRecord .source bytes with
     | .derived tree _ =>
+      let started ← IO.monoMsNow
       let o := Kernel.run (Fixture.codeOf (readSource tree)) {} budget false
+      let kept := match o with
+        | .ended _ _ => "ended"
+        | .stopped _ _ => "stopped"
+        | .outOfFuel _ => "out of steps"
+      times := times.push (s!"{id} ({kept})", (← IO.monoMsNow) - started)
       if kind == "run" then
         runCases := runCases + 1
         let expected := (expect.getObjValAs? Int "exit").toOption.getD 0
@@ -78,6 +85,8 @@ def main : IO UInt32 := do
     | _ => problems := problems.push s!"{id} ({kind}): the syntactic stages reject it"
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
+  let slowest := (times.qsort fun a b => a.2 > b.2).toList.take 5
+  IO.println ("runs: the slowest cases: " ++ ", ".intercalate (slowest.map fun (c, ms) => s!"{c} {ms} ms"))
   if problems.isEmpty then
     return 0
   for p in problems do

@@ -7,7 +7,10 @@ Programs that reach the construct rows no conformance case of `lake exe
 runs` reaches: a value match with arm binders, a statement match on an
 integer, a counted loop with a continue, a value conditional chain, a struct
 destructuring, a result list bound by name, a propagation on success and on
-failure, a borrow read through its referent, and the exchange. Each runs on
+failure, a borrow read through its referent, the exchange, an in-place
+update by an operation call with a truth application and a move, an ordinary
+loop left by a break past an erased invariant with a proof block, and a
+subscript of an array an operation fills. Each runs on
 the machine under the provisional parameters, and its `#guard` fails the
 build when it ends with another exit status.
 -/
@@ -87,5 +90,22 @@ def intMatch (x : String) : String :=
 -- The exchange writes each of its two places.
 #guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 1_u8;\n  let y = 2_u8;\n" ++
   "  swap(left: &x, right: &y);\n  let s = x *wrap 10_u8;\n  let t = s +wrap y;\n" ++ exitWith "t") == some 21
+
+-- An in-place `set` by an operation call, a truth application, and a `move`.
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 5_i8;\n" ++
+  "  set x = ineg.wrap(x);\n  let negated = x == -5_i8;\n  let small = x < 0_i8;\n" ++
+  "  let both = band(negated, small);\n  let code = 1_u8;\n  let kept = move code;\n" ++
+  "  if both {\n    return std::process::exit_status(code: kept);\n  } else {\n" ++
+  "    return std::process::exit_status(code: 0_u8);\n  }\n}\n") == some 1
+
+-- `loop_stmt` and `break_stmt`, past an `invariant_stmt` with a proof block,
+-- which is erased.
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let n = 0_u8;\n  loop {\n" ++
+  "    set n = n +wrap 1_u8;\n    invariant bounded: n <= 3_u8 {\n      use (n <= 3_u8);\n    }\n" ++
+  "    let done = n == 3_u8;\n    if done {\n      break;\n    }\n  }\n" ++ exitWith "n") == some 3
+
+-- A subscript step of an array a call of an operation row fills.
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n" ++
+  "  let a = array_filled::<u8, 4>(value: 7_u8);\n  let v = a[2_u64];\n" ++ exitWith "v") == some 7
 
 end RowProbe

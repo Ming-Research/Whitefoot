@@ -1,5 +1,6 @@
 import Whitefoot.Constructs
 import Whitefoot.Interpreter
+import Std.Data.HashMap
 
 /-!
 # The construct table's rows on the machine (GRAM-13)
@@ -363,6 +364,62 @@ def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
     | none => []
   (scopeAt f pos).map (·.2) ++ own
 
+/-- What the rows at a statement position use that no activation changes:
+its statement, the bindings in scope there by source name, the bindings in
+scope at its points (at a counted loop's header and update, and at its other
+phases), a bound on the nesting of its nodes, and its normal successor. -/
+structure PosInfo where
+  stmt : Node
+  scope : List (String × String)
+  here : List String
+  header : List String
+  fuel : Nat
+  next : Option (SPos × Nat)
+
+/-- The position data of a statement position, if a statement is there. -/
+def posInfo (f : SourceFn) (pos : SPos) : Option PosInfo :=
+  (stmtAt f.body pos).map fun s0 =>
+    let s := s0.stmt
+    ({ stmt := s, scope := scopeAt f pos, here := scopeOfPoint f pos 0, header := scopeOfPoint f pos 2,
+       fuel := s.tokens.length * 4 + 8, next := following f.body pos } : PosInfo)
+
+/-- Every statement position of a block at `b`, each before the positions in
+its own blocks. `fuel` bounds the nesting. -/
+def positionsIn : Nat → List Node → SPos → List SPos
+  | 0, _, _ => []
+  | fuel + 1, ss, b =>
+    ((List.range ss.length).zip ss).flatMap fun (i, s) =>
+      let p := b ++ [i]
+      let blocks := blocksOf s
+      p :: ((List.range blocks.length).zip blocks).flatMap fun (k, blk) => positionsIn fuel blk (p ++ [k])
+
+/-- The position data of every statement position of a source's functions,
+computed once for its code, so that a step looks it up instead of reading it
+off the derivation tree again. -/
+abbrev Memo := Std.HashMap (String × SPos) PosInfo
+
+/-- The memo of a source. -/
+def Memo.of (src : Source) : Memo :=
+  src.fns.foldl (init := {}) fun m f =>
+    let depth := (f.body.map (·.tokens.length)).sum + 1
+    (positionsIn depth f.body []).foldl (init := m) fun m p =>
+      match posInfo f p with
+      | some i => m.insert (f.name, p) i
+      | none => m
+
+/-- The position data of a statement position: the memo's, or computed. -/
+def Memo.info (memo : Memo) (f : SourceFn) (pos : SPos) : Option PosInfo :=
+  match memo.get? (f.name, pos) with
+  | some i => some i
+  | none => posInfo f pos
+
+/-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
+memo. -/
+def Memo.pointScope (memo : Memo) (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
+  match memo.info f pos with
+  | some i => if phase ≥ 2 then i.header else i.here
+  | none => scopeOfPoint f pos phase
+
 -- spec TABLE.construct c51b75732f0b7220
 -- spec FORM-6 3db11b3e5a2c6bf7
 /-- The value of a literal [FORM-5]: an integer of its suffix's type, a
@@ -608,13 +665,13 @@ def entryOf (g : SourceFn) : SourcePt :=
 /-- An edge of an activation from a position to a point: the releases of the
 bindings whose scope it leaves, which part L4 gives, then the point
 [STOR-3, GRAM-13]. -/
-def edge (prm : Params) (f : SourceFn) (act : ActId) (fromPos : SPos) (fromPhase : Nat)
+def edge (prm : Params) (memo : Memo) (f : SourceFn) (act : ActId) (fromPos : SPos) (fromPhase : Nat)
     (target : Option (SPos × Nat)) : Row SourcePt :=
   match target with
   | none => .outside "a function body falls through"
   | some (q, ph) =>
-    let there := scopeOfPoint f q ph
-    let gone := (scopeOfPoint f fromPos fromPhase).filter fun b => !there.contains b
+    let there := memo.pointScope f q ph
+    let gone := (memo.pointScope f fromPos fromPhase).filter fun b => !there.contains b
     let next : SourcePt := { fn := f.name, pos := q, phase := ph }
     match prm.release act gone with
     | [] => .finish (.goto next)
@@ -686,20 +743,20 @@ conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]. An atomic
 statement waits for part L12, a marked call for the machine's tail transfer
 and its strand start. -/
-def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+def rowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match src.fn? pt.fn with
   | none => .outside s!"no function {pt.fn}"
   | some f =>
-    match stmtAt f.body pt.pos with
+    match memo.info f pt.pos with
     | none => .outside "a function body falls through"
-    | some s0 =>
-      let s := s0.stmt
-      let scope := scopeAt f pt.pos
-      let fuel := s.tokens.length * 4 + 8
+    | some info =>
+      let s := info.stmt
+      let scope := info.scope
+      let fuel := info.fuel
       let tmp := Place.binding act "%result"
       let point := fun (q : SPos × Nat) => ({ fn := pt.fn, pos := q.1, phase := q.2 } : SourcePt)
-      let jump := edge prm f act pt.pos pt.phase
-      let next := following f.body pt.pos
+      let jump := edge prm memo f act pt.pos pt.phase
+      let next := info.next
       let again : SourcePt := { pt with phase := 1 }
       let expr? : Node → Option Node := fun n => n.kids.find? (·.prod == "expr")
       let callTo : SourceFn → List (String × Node) → Option Place → Option SourcePt → Row SourcePt :=
@@ -739,7 +796,7 @@ def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row Sour
             writeAll binders (jump (enter f.body pt.pos k))
         | .ref _ => .outside "a scrutinee that is a reference waits for part L4"
       let returnWith : Held → Row SourcePt := fun h =>
-        match prm.release act (scopeOfPoint f pt.pos pt.phase) with
+        match prm.release act (memo.pointScope f pt.pos pt.phase) with
         | [] => .finish (.ret (some h))
         | ps => .write (Place.binding act "%ret") h (.finish (.release ps { pt with phase := 4 }))
       match s.prod, pt.phase with
@@ -924,16 +981,18 @@ def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row Sour
       | "atomic_stmt", _ => .outside "an atomic statement waits for part L12"
       | _, _ => .outside "no row at this point"
 
-/-- A source's code under the parameters the later parts give. -/
+/-- A source's code under the parameters the later parts give, with the
+position data its steps look up. -/
 structure SourceCode where
   source : Source
   params : Params
+  memo : Memo := Memo.of source
 
 instance : Code SourceCode SourcePt where
   entry c :=
     match c.source.fn? "main" with
     | some f => entryOf f
     | none => { fn := "main", pos := [] }
-  rowAt c pt act := rowOf c.params c.source pt act
+  rowAt c pt act := rowOf c.params c.source c.memo pt act
 
 end Kernel
