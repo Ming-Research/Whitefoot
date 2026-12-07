@@ -25,7 +25,7 @@ graph LR
 - `Front.lean` judges a record by its segments, then derives it whole
   (`judgeRecord`); `Render.lean` gives the canonical rendering it is compared
   with byte for byte.
-- `SyntaxStatements.lean` states the seventeen statements of part L2, each
+- `SyntaxStatements.lean` states the eighteen statements of part L2, each
   `open` in `Whitefoot/theorems.txt`.
 - `lake exe syntax` (`proof/Syntax.lean`) compares the grammar data with the
   draft's fences, checks strong LL(2) and judges every case of the overlay

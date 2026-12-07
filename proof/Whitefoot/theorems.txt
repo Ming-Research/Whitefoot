@@ -29,6 +29,7 @@ RenderParseInverse L2 open
 IntegerSpellingUnique L2 open
 TextItemSpellingUnique L2 open
 FloatSpellingUnique L2 open
+FloatCanonicalIsLeast L2 open
 AtomOnlyPositionsDeriveNoCall L2 open
 ConditionalFormsNeverCompete L2 open
 DeliveryRecursionExact L2 open

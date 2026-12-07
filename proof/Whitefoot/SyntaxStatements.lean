@@ -160,6 +160,28 @@ def FloatSpellingUnique : Prop :=
   ∀ (a b : String) (sa sb : LiteralShape), numericShape a = some sa → numericShape b = some sb →
     sa.legal = true → sb.legal = true → (floatDenotes sa).isSome = true → floatDenotes sa = floatDenotes sb → a = b
 
+-- spec FORM-5 29930012a4d0a6f2
+/-- FORM-5: a candidate spelling, the bytes before `_suffix`, of a nonzero
+finite bit pattern `b`: a matching decimal that rounds to `b`, whose integer
+component is one nonzero digit when it has an exponent. -/
+def FloatCandidate (suffix : String) (b : FloatBits) (s : List Char) : Prop :=
+  ∃ (neg : Bool) (whole frac : List Char) (exp : Option (Bool × List Char)),
+    numericShape (charsText (s ++ '_' :: suffix.toList)) = some (.float neg whole frac exp suffix) ∧
+    (exp.isSome = true → whole.length = 1 ∧ whole ≠ ['0']) ∧
+    floatDenotes (.float neg whole frac exp suffix) = some (suffix, neg, some b)
+
+-- spec FORM-5 29930012a4d0a6f2
+/-- FORM-5: the spelling `canonicalFloat` gives a nonzero finite bit pattern
+is a candidate, and no other candidate has fewer bytes or, with as many, less
+bytes. `canonicalFloat` compares only the candidates with the fewest
+significant digits and with one more, so this states that no candidate with
+still more digits comes first. -/
+def FloatCanonicalIsLeast : Prop :=
+  ∀ (suffix : String) (f : FloatFormat) (b : FloatBits) (s : List Char),
+    floatFormat? suffix = some f → FloatCandidate suffix b s →
+    FloatCandidate suffix b (canonicalFloat f b) ∧
+    (s = canonicalFloat f b ∨ spellingBefore (canonicalFloat f b) s = true)
+
 mutual
 /-- The production references of a right-hand side. -/
 def Ebnf.refs : Ebnf → List String
