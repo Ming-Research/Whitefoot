@@ -355,8 +355,10 @@ pub(crate) fn complete<'c>(
     for guard in guards {
         guard.file(function, context, symbol, overlap)?;
     }
-    // From the last place in each block first, so the others' places hold.
-    completions.sort_by_key(|(split, _)| Reverse((split.block, split.at)));
+    // From the last place in each block first, so the others' places hold,
+    // and of two at one place the later loop first, so that the earlier
+    // one's instructions go before its.
+    completions.sort_by_key(|(split, _)| Reverse((split.block, split.at, split.chunk)));
     let mut placed = Vec::new();
     for (split, completion) in completions {
         match completion {

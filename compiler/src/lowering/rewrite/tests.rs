@@ -2339,6 +2339,46 @@ fn consecutive_split_loops_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(CONSECUTIVE_SPLITS, OverlapLowering::On, &["main"]);
 }
 
+/// Two split loops one after the other whose endpoints are bindings, so that
+/// no instruction stands between their placeholders: the first loop's split
+/// comes first [PAR-2].
+const ADJACENT_SPLITS: &[u8] = br#"fn write_twice(input: &[u64], output: &[u64], other: &[u64]) -> result: unit reads(input), writes(output), writes(other) contract {
+  requires input^.len <= 1024_u64;
+  requires output^.len >= input^.len;
+  requires other^.len >= input^.len;
+} {
+  let start = 0_u64;
+  let count = input^.len;
+  for (i in start..count) {
+    let upper = input^[i];
+    set output^[i] = upper +wrap 1_u64;
+  }
+  for (j in start..count) {
+    let lower = input^[j];
+    set other^[j] = lower +wrap 2_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn adjacent_split_loops_compare_equal_with_todays_lowering() {
+    with_checked(ADJACENT_SPLITS, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        let chunks = program
+            .functions()
+            .iter()
+            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+            .count();
+        assert_eq!(chunks, 2, "both loops are split");
+    });
+    assert_rewritten_equal(ADJACENT_SPLITS, OverlapLowering::On, &["write_twice"]);
+}
+
 /// References to measure cells [MSR-1, MSR-2]: a runtime array's length, a
 /// window's capacity and the length of a run in a `Box`.
 const MEASURE_CELLS: [&[u8]; 2] = [
