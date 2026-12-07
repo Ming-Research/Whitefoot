@@ -655,11 +655,13 @@ def integerMidpoint : Case :=
 #guard match run { state := decided fitsTarget, target := fitsTarget, steps := [] } with
   | .ok rels => rels.isEmpty
   | .error _ => false
--- Redundancy is reported before a repeated step.
+-- Redundancy is reported before a repeated step, and before a count over
+-- 4096 steps.
 #guard failsAt
   (run { state := decided fitsTarget, target := fitsTarget,
          steps := [.cmp .lt (v "j") (v "n"), .cmp .lt (v "j") (v "n")] })
   "PRF-1" .certificate "redundant"
+#guard failsAt (run { overCapacity with state := decided fitsTarget }) "PRF-1" .certificate "redundant"
 -- `x <= y` and `y >= x` are one comparison once written as DER-1 writes it.
 #guard repeatOf (run { state := binderState, target := fitsTarget,
                        steps := [.cmp .le (v "x") (v "y"), .cmp .ge (v "y") (v "x")] }) == some 0
