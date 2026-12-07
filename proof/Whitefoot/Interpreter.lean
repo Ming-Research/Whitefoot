@@ -118,7 +118,7 @@ def inOrderMembers (m : Machine P) (origin : StrandId) (site : Nat) (k : Nat) :
                 members := m.members ++ [(child, { origin, site, index := k, taken := false })] } :
         Machine P).setCounts origin { c with started := c.started + 1 }
     let (m'', fs) := inOrderMembers m' origin site (k + 1) rest
-    (m'', { point := entry, act, origin := child } :: fs)
+    (m'', { point := entry, act, origin := origin } :: fs)
 
 -- spec WAIT-2 b9f9ca221f21ee68
 -- spec PAR-4 ce48f978ad046b8d
