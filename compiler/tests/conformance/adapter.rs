@@ -63,6 +63,7 @@ use super::json;
 
 mod draft_runs;
 mod ledger;
+mod new_runs;
 mod uncalled_readers;
 
 static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
