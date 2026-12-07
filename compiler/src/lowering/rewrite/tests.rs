@@ -1973,3 +1973,26 @@ fn segment_and_entry_elements_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(SEGMENTS, OverlapLowering::Off, &["read_byte", "main"]);
     assert_rewritten_equal(ENTRIES, OverlapLowering::Off, &["replace_held", "main"]);
 }
+
+/// Moves out of a `Box`'s content, of a whole cell's content and of one
+/// field of it, each leaving its cell to be freed and its other parts to be
+/// released.
+const BOX_MOVES: &[u8] = include_bytes!("../../../../tests/programs/owned_link_cursors.wf");
+
+/// A destructuring of a moved `Box`'s content, whose cell the move frees.
+const BOX_DESTRUCTURES: &[u8] = include_bytes!("../../../../tests/conformance/cases/msr3-pos-owned-descendant-measures.wf");
+
+#[test]
+fn moves_out_of_a_box_compare_equal_with_todays_lowering() {
+    let cleaned = analysis_of(BOX_MOVES, "without_first")
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .any(|instruction| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Take { cleanup, .. })
+                if !cleanup.is_empty())
+        });
+    assert!(cleaned, "without_first's move leaves its cell to be freed");
+    assert_rewritten_equal(BOX_MOVES, OverlapLowering::Off, &["without_first", "list", "main"]);
+    assert_rewritten_equal(BOX_DESTRUCTURES, OverlapLowering::Off, &["main"]);
+}

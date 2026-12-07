@@ -1024,6 +1024,68 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
+    /// [TYPE-9] a move out of a `Box`'s content, as today's lowering moves
+    /// one: the selected value loaded from the address its path projects
+    /// from the binding's storage, then each cell and part the move leaves
+    /// released from the address its own path projects there, a part by its
+    /// release and a cell freed without its content.
+    fn box_take(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        result: IrValueId,
+        place: &IrPlace,
+        cleanup: &[crate::semantic::CheckedOwnedTakeCleanup],
+        state: &State,
+    ) -> Result<(), RewriteFailure> {
+        let (root, base, steps) = self.place_base(out, place, state)?;
+        let mut deferred = Deferred::new();
+        let (address, referent) = self.project_steps(out, root, base, steps, &mut deferred)?;
+        self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
+        for action in cleanup {
+            match action {
+                crate::semantic::CheckedOwnedTakeCleanup::Drop { path, ty } => {
+                    let steps = Self::cleanup_steps(path)?;
+                    let (address, referent) = self.project_steps(out, root, base, &steps, &mut deferred)?;
+                    let ty = lower_type(self.context.erasure, *ty).map_err(RewriteFailure::Lowering)?;
+                    if referent.ty() != ty {
+                        return Err(RewriteFailure::Malformed);
+                    }
+                    out.push(IrInstruction::Drops(vec![IrDrop {
+                        subject: IrDropSubject::Place(address),
+                        ty,
+                    }]));
+                }
+                crate::semantic::CheckedOwnedTakeCleanup::BoxShell { path, nominal, .. } => {
+                    let steps = Self::cleanup_steps(path)?;
+                    let (address, referent) = self.project_steps(out, root, base, &steps, &mut deferred)?;
+                    let owner = self.define(out, referent.ty(), IrOperation::Load { address, referent })?;
+                    let nominal = super::super::erased_nominal(self.context.erasure, *nominal)
+                        .map_err(RewriteFailure::Lowering)?;
+                    self.define(out, IrType::Unit, IrOperation::CellFree { nominal, value: owner })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The steps of a path a `Box` move's cleanup names, which selects
+    /// fields, payloads and `Box` contents only.
+    fn cleanup_steps(path: &[crate::semantic::CheckedPlaceStep]) -> Result<Vec<IrStep>, RewriteFailure> {
+        path.iter()
+            .map(|step| match step {
+                crate::semantic::CheckedPlaceStep::Field(field) => Ok(IrStep::Field(*field)),
+                crate::semantic::CheckedPlaceStep::Payload { variant, field, .. } => Ok(IrStep::Payload {
+                    variant: *variant,
+                    field: *field,
+                }),
+                crate::semantic::CheckedPlaceStep::BoxReferent(_) => Ok(IrStep::Deref),
+                crate::semantic::CheckedPlaceStep::Measure(_) | crate::semantic::CheckedPlaceStep::Subscript(_) => {
+                    Err(RewriteFailure::Unsupported("a Box move's cleanup below a measure or a subscript"))
+                }
+            })
+            .collect()
+    }
+
     /// `aggregate` with the field path `fields` replaced by `replacement`,
     /// rebuilt from the innermost field out as today's lowering rebuilds a
     /// binding it holds as a value; the outermost value is `into` when given.
@@ -1585,9 +1647,11 @@ impl Representation<'_, '_> {
                 } => {
                     let taken = self.place(place)?.clone();
                     if !cleanup.is_empty() {
-                        return Err(RewriteFailure::Unsupported("a move that leaves cleanup"));
-                    }
-                    if !taken.steps.is_empty() {
+                        if !residual_drops.is_empty() {
+                            return Err(RewriteFailure::Malformed);
+                        }
+                        self.box_take(&mut rewritten, result, &taken, &cleanup, &state)?;
+                    } else if !taken.steps.is_empty() {
                         self.take_fields(&mut rewritten, result, &taken, &residual_drops, &state)?;
                     } else if !residual_drops.is_empty() {
                         return Err(RewriteFailure::Malformed);
