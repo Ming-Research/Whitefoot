@@ -684,21 +684,27 @@ fn main() -> status: std::process::ExitStatus pure {
 #[ignore = "prints the two forms for reading"]
 fn dump_values() {
     dump(
-        "payload",
-        include_bytes!("../../../../tests/conformance/cases/ref1-pos-body-payload-read.wf"),
-        &["first"],
+        "holder",
+        include_bytes!("../../../../tests/conformance/cases/own13-pos-range-element-payload-match.wf"),
+        &["option_byte"],
         OverlapLowering::Off,
     );
     dump(
-        "exits",
-        include_bytes!("../../../../tests/conformance/cases/share-pos-exits-release-the-object.wf"),
-        &["tried"],
+        "state",
+        include_bytes!("../../../../tests/conformance/cases/share-pos-map-as-the-state.wf"),
+        &["main"],
         OverlapLowering::Off,
     );
     dump(
-        "layout",
-        include_bytes!("../../../../tests/programs/par_layout.wf"),
-        &["layout"],
+        "selected",
+        include_bytes!("../../../../tests/conformance/cases/ref1-pos-body-payload-write.wf"),
+        &["write_selected"],
+        OverlapLowering::Off,
+    );
+    dump(
+        "mark",
+        include_bytes!("../../../../tests/programs/unit_set.wf"),
+        &["mark"],
         OverlapLowering::Off,
     );
 }
