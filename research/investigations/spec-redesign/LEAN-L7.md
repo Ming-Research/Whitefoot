@@ -111,6 +111,17 @@ comment of the definition that makes it.
 - **A range whose ends are not defined does not hold** (`holdsFrom`): its
   reads are owed by REL-4 outside the clause, so an instance is never judged
   over an undefined range.
+- **A binding derives each of the formal's postconditions only from the
+  actual's postconditions that hold at the same exits** (`bindingOwed`).
+  REL-6 says "from the actual's postconditions"; an unrouted postcondition
+  of the formal, owed at every exit, is derived from the actual's unrouted
+  ones, and a routed one from its variant, the actual's unrouted ones and
+  the actual's routed ones of that variant, each read through the result
+  binder, the actual's named by the formal's (`Ensures.atResult`). A
+  promise about one exit does not stand for one about another.
+- **An error exit is an exit whose returned value holds the error variant**
+  (`ExitInfo.propagated`), which is how REL-6's route of the error variant
+  is selected there, by the same rule as any routed postcondition.
 
 ## What the checks on the conformance fragment cover
 
