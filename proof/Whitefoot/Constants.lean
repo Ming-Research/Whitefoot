@@ -14,14 +14,16 @@ namespace Kernel
 -- spec CONST-2 7540e216b91f44fa
 -- spec CONST-2 2553b7d1ae37a189
 -- spec CONST-2 63d0058011aaf646
-/-- A `cvalue`: an integer, float or unit literal, a STRING, an IDENT naming
-another const, a list `[cvalue, ...]`, or a construction naming its type, for
-an enum its variant, and each field's value in order. A float literal is kept
-as its text: the machine's values hold no float until part L5 gives the float
-rows, so the value of a float type is outside this model (`CFault.float`). -/
+/-- A `cvalue`: an integer literal with the type its suffix names [FORM-5], a
+float literal with its suffix's width, a unit literal, a STRING, an IDENT
+naming another const, a list `[cvalue, ...]`, or a construction naming its
+type, for an enum its variant, and each field's value in order. A float
+literal is kept as its text: the machine's values hold no float until part L5
+gives the float rows, so the value of a float type is outside this model
+(`CFault.float`). -/
 inductive CValue where
-  | num (n : Int)
-  | floatLit (text : String)
+  | num (n : Int) (suffix : Ty)
+  | floatLit (text : String) (bits : Nat)
   | unitLit
   | str (text : String)
   | ident (name : String)
@@ -73,8 +75,9 @@ inductive CFault where
 mutual
 -- spec CONST-2 1bb1cdecb03bdf0e
 /-- The value a `cvalue` defines at a type, or the fault where it defines none:
-a type whose Parts cell is `none` takes a literal of its range, or an IDENT
-naming a const of exactly that type; a type whose Measures cell is `len
+a type whose Parts cell is `none` takes a literal whose suffix names exactly
+that type, its value in the type's range, or an IDENT naming a const of
+exactly that type; a type whose Measures cell is `len
 constant` takes exactly `len` entries of its element type, or, for `u8`
 elements, a STRING whose UTF-8 byte length is `len`; a type whose Parts cell
 is `fields owned` takes the construction naming exactly that type and writing
@@ -83,7 +86,8 @@ owned`, the construction of one of its variants writing every payload field
 in declared order. -/
 def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault Owned
   | _, .float _ => .error .float
-  | .num n, .int b s => if inRange b s n then .ok (.int b s n) else .error (.noValue (.num n) (.int b s))
+  | .num n suffix, .int b s =>
+    if suffix == .int b s && inRange b s n then .ok (.int b s n) else .error (.noValue (.num n suffix) (.int b s))
   | .unitLit, .unit => .ok .unit
   | .ident x, t =>
     match env.find? (·.1 == x) with

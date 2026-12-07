@@ -134,16 +134,16 @@ def cafeText : String := "café😀" ++ String.singleton (Char.ofNat 0)
 
 def const2Probes : List Probe :=
   [ const2 "const2-neg-a-cell-is-not-const-eligible" []
-      { items := [{ name := "bad", ty := box i32, value := .num 3 }] },
+      { items := [{ name := "bad", ty := box i32, value := .num 3 i32 }] },
     const2 "const2-neg-generic-struct-window" [("Cell", { tparams := [.none], fields := [fld "value" (.param 0)] })]
       { items := [
           { name := "cell", ty := prog "Cell" [sized "Slots" u64 2],
-            value := .construct (prog "Cell" [sized "Slots" u64 2]) none ["value"] [.list [.num 3, .num 5]] }] },
+            value := .construct (prog "Cell" [sized "Slots" u64 2]) none ["value"] [.list [.num 3 u64, .num 5 u64]] }] },
     const2 "const2-neg-fielded-opaque-zero-array"
       [("Hidden", { isOpaque := true, fields := [fld "value" u64] })]
       { items := [{ name := "empty", ty := sized "Array" (prog "Hidden") 0, value := .list [] }] },
     const2 "const2-neg-a-fixed-vector-const-short-of-its-capacity" []
-      { items := [{ name := "table", ty := sized "Array" u8 4, value := .list [.num 10, .num 20] }] },
+      { items := [{ name := "table", ty := sized "Array" u8 4, value := .list [.num 10 u8, .num 20 u8] }] },
     const2 "const2-neg-string-utf8-length" []
       { items := [{ name := "word", ty := sized "Array" u8 4, value := .str "café" }] },
     const2 "const2-neg-string-for-u32-array" []
@@ -153,15 +153,15 @@ def const2Probes : List Probe :=
           { name := "marker", ty := prog "Marker" [u8] [.lit 2],
             value := .construct (prog "Marker" [u64] [.lit 2]) none [] [] }] },
     const2 "const2-neg-set-target" []
-      { items := [{ name := "answer", ty := i32, value := .num 1 }], writes := ["answer"] },
+      { items := [{ name := "answer", ty := i32, value := .num 1 i32 }], writes := ["answer"] },
     const2 "const2-pos-struct-const" [("Window", { fields := [fld "width" u64, fld "height" u64] })]
       { items := [
           { name := "frame", ty := prog "Window",
-            value := .construct (prog "Window") none ["width", "height"] [.num 3, .num 2] }] },
+            value := .construct (prog "Window") none ["width", "height"] [.num 3 u64, .num 2 u64] }] },
     const2 "const2-pos-string-utf8-encoding" []
       { items := [{ name := "word", ty := sized "Array" u8 10, value := .str cafeText }] },
     const2 "const2-pos-linear-struct-field-read" [("Token", { modifier := .nodrop, fields := [fld "id" u64] })]
-      { items := [{ name := "token", ty := prog "Token", value := .construct (prog "Token") none ["id"] [.num 3] }] } ]
+      { items := [{ name := "token", ty := prog "Token", value := .construct (prog "Token") none ["id"] [.num 3 u64] }] } ]
 
 /-! ## OP-16 -/
 
@@ -249,7 +249,7 @@ def verdictOf (id : String) : Verdict := ((probes.find? (·.id == id)).map (·.v
 /-- `struct Window { width: u64, height: u64 }`. -/
 def windowDecls : List (String × Decl) := [("Window", { fields := [fld "width" u64, fld "height" u64] })]
 
-def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "height"] [.num w, .num h]
+def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "height"] [.num w u64, .num h u64]
 
 -- An IDENT names a const only at a type whose Parts cell is `none`: a struct
 -- const takes its construction, so `const b: Window = a;` defines no value.
@@ -260,9 +260,9 @@ def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "he
   | _ => false
 -- An IDENT at an integer type names a const of exactly that type.
 #guard (judgeConst2 (Inventory.of [])
-    { items := [{ name := "a", ty := u8, value := .num 4 }, { name := "b", ty := u8, value := .ident "a" }] }).accepts
+    { items := [{ name := "a", ty := u8, value := .num 4 u8 }, { name := "b", ty := u8, value := .ident "a" }] }).accepts
 #guard match judgeConst2 (Inventory.of [])
-    { items := [{ name := "a", ty := u32, value := .num 4 }, { name := "b", ty := u8, value := .ident "a" }] } with
+    { items := [{ name := "a", ty := u32, value := .num 4 u32 }, { name := "b", ty := u8, value := .ident "a" }] } with
   | .reject "CONST-2" .semantic "cvalue" _ _ => true
   | _ => false
 -- A const of another module that the lookup sees has its value, so a const
@@ -284,11 +284,11 @@ def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "he
   | _ => false
 -- A float const gets no verdict, as the machine holds no float value; a float
 -- literal at an integer type defines no value.
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" }] } with
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }] } with
   | .outside _ => true
   | _ => false
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "n", ty := u32, value := .floatLit "1.5" }] } with
-  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.floatLit "1.5") _)) _ => true
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "n", ty := u32, value := .floatLit "1.5" 64 }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.floatLit "1.5" 64) _)) _ => true
   | _ => false
 -- The first const in item order on a dependency cycle.
 #guard match judgeConst2 (Inventory.of [])
@@ -359,5 +359,32 @@ def nestValueDecls : List (String × Decl) :=
 -- TYPE-9: a runtime-capacity shape is placed only as a cell's content.
 #guard decidePlacement (Inventory.of []) (box (Ty.prelude "Slots" [u8])) .binding
 #guard !decidePlacement (Inventory.of []) (Ty.prelude "Slots" [u8]) .binding
+
+-- CONST-2: an integer literal defines a value only of the type its suffix
+-- names, so `const a: u16 = 5_u8;` is refused and `5_u16` defines it.
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := .int 16 false, value := .num 5 u8 }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.num 5 _) _)) _ => true
+  | _ => false
+#guard (judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := .int 16 false, value := .num 5 (.int 16 false) }] }).accepts
+-- A float const the model cannot judge hides no rejection it can: a list for
+-- a `u8` after it is refused.
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "f", ty := f64, value := .floatLit "1.5" 64 }, { name := "n", ty := u8, value := .list [.num 1 u8] }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.list _) _)) _ => true
+  | _ => false
+
+/-- `struct D1<T> { f: D2<D2<T>> }` to `struct D11<T> { f: D12<D12<T>> }`, and
+`struct D12<T> { f: T }`: reaching `T` from `D1<T>` descends 2^12 fields. -/
+def deepChainDecls : List (String × Decl) :=
+  (List.range 12).map fun i =>
+    if i + 1 < 12 then
+      (s!"D{i + 1}", ({ tparams := [.none], fields := [fld "f" (prog s!"D{i + 2}" [prog s!"D{i + 2}" [.param 0]])] } : Decl))
+    else (s!"D{i + 1}", ({ tparams := [.none], fields := [fld "f" (.param 0)] } : Decl))
+
+-- TYPE-9 names the refused part however deep it lies: `Slots<u8>` at the
+-- field of `D12`, whose Placement cell admits only a cell's content.
+#guard match judgeType9 (Inventory.of deepChainDecls) [⟨.value (prog "D1" [Ty.prelude "Slots" [u8]]), .binding, .type⟩] with
+  | .reject "TYPE-9" .semantic "type" (.placement t .field [.cellContent]) _ => t == Ty.prelude "Slots" [u8]
+  | _ => false
 
 end TypeProbe

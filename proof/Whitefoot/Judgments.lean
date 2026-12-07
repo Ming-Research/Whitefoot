@@ -149,45 +149,76 @@ parameter takes in the declaration's fields. -/
 def PlacementHolds (inv : Inventory) (t : Ty) (s : Site) : Prop :=
   ∀ u s', PlaceReach inv t s u s' → (rowOf inv u).placement.admits s' = true
 
+/-- What a type at a place reaches of TYPE-9: a type at or below it whose
+Placement cell refuses the place it takes, with that place, and which pairs of
+a type parameter and a place (`k * siteCount + idx`) it reaches. -/
+structure PlaceSum where
+  refused : Option (Ty × Site) := none
+  needs : List Nat := []
+  deriving BEq, Repr
+
+/-- Two summaries joined: the first refused type, and every pair either reaches. -/
+def PlaceSum.join (a b : PlaceSum) : PlaceSum := ⟨a.refused <|> b.refused, unionSorted a.needs b.needs⟩
+
+/-- The placement summary table: one summary per declaration and capacity
+form, its refused type written in the declaration's own parameters. -/
+abbrev PlaceTable := List ((DeclId × Cap) × PlaceSum)
+
+def PlaceTable.get (S : PlaceTable) (k : DeclId × Cap) : PlaceSum :=
+  ((S.find? (·.1 == k)).map (·.2)).getD {}
+
+/-- A type's summary at a place where its own row decides it: the type itself
+where its Placement cell refuses the place. -/
+def ownPlaceSum (inv : Inventory) (t : Ty) (s : Site) : PlaceSum :=
+  if (rowOf inv t).placement.admits s then {} else { refused := some (t, s) }
+
 mutual
-/-- A type's summaries at every place, in index order, under a table: whether
-some type at or below it refuses the place it takes, and which pairs of a
-type parameter and a place (`k * siteCount + idx`) it reaches. -/
-def placeSums (inv : Inventory) (S : Table) : Ty → List Summary
-  | .param k => Site.all.map fun s => ({ needs := [k * siteCount + s.idx] } : Summary)
+/-- A type's summaries at every place, in index order, under a table. The
+refused type is the type itself where its row refuses the place; else the one
+its declaration's summary names, read at its arguments; else the first its
+arguments give at a pair of a parameter and a place the declaration reaches. -/
+def placeSums (inv : Inventory) (S : PlaceTable) : Ty → List PlaceSum
+  | .param k => Site.all.map fun s => ({ needs := [k * siteCount + s.idx] } : PlaceSum)
   | .named d ts cs =>
     let args := placeSumsList inv S ts
     let inner := S.get (d, capOf cs)
     let below := inner.needs.foldl
-      (fun (acc : Summary) n => acc.join ((args.getD (n / siteCount) []).getD (n % siteCount) {}))
-      ({ hit := inner.hit } : Summary)
-    Site.all.map fun s =>
-      ({ hit := !(rowOf inv (.named d ts cs)).placement.admits s } : Summary).join below
-  | .int b s => Site.all.map fun p => ({ hit := !(rowOf inv (.int b s)).placement.admits p } : Summary)
-  | .float b => Site.all.map fun p => ({ hit := !(rowOf inv (.float b)).placement.admits p } : Summary)
-  | .unit => Site.all.map fun p => ({ hit := !(rowOf inv .unit).placement.admits p } : Summary)
-  | .run q e => Site.all.map fun p => ({ hit := !(rowOf inv (.run q e)).placement.admits p } : Summary)
+      (fun (acc : PlaceSum) n => acc.join ((args.getD (n / siteCount) []).getD (n % siteCount) {}))
+      ({ refused := inner.refused.map fun (u, s') => (u.subst ts cs, s') } : PlaceSum)
+    Site.all.map fun s => (ownPlaceSum inv (.named d ts cs) s).join below
+  | .int b s => Site.all.map (ownPlaceSum inv (.int b s))
+  | .float b => Site.all.map (ownPlaceSum inv (.float b))
+  | .unit => Site.all.map (ownPlaceSum inv .unit)
+  | .run q e => Site.all.map (ownPlaceSum inv (.run q e))
 
 /-- `placeSums` over a list, in order. -/
-def placeSumsList (inv : Inventory) (S : Table) : List Ty → List (List Summary)
+def placeSumsList (inv : Inventory) (S : PlaceTable) : List Ty → List (List PlaceSum)
   | [] => []
   | t :: ts => placeSums inv S t :: placeSumsList inv S ts
 end
 
 /-- One round of the placement summaries: each key's summary over the types
-one step below its generic instance, each at the place its step gives. -/
-def placeRound (inv : Inventory) (S : Table) : Table :=
+one step below its generic instance, each at the place its step gives. A
+key's refused type, once found, stays: so it is one that the fewest rounds
+reach, the first in step order among them, and each round that changes a key
+turns its refused type from none to some or adds a pair to its `needs`. -/
+def placeRound (inv : Inventory) (S : PlaceTable) : PlaceTable :=
   (keys inv).map fun k =>
-    (k, (placeStepTys inv (keyTy inv k)).foldl
-      (fun (acc : Summary) (u, s) => acc.join ((placeSums inv S u).getD s.idx {})) ({} : Summary))
+    let found := (placeStepTys inv (keyTy inv k)).foldl
+      (fun (acc : PlaceSum) (u, s) => acc.join ((placeSums inv S u).getD s.idx {})) ({} : PlaceSum)
+    (k, { found with refused := (S.get k).refused <|> found.refused })
 
 /-- The placement summaries: the least fixed point of `placeRound`. -/
-def placeSummaries (inv : Inventory) : Table :=
-  iterateRounds (placeRound inv) (roundBoundBy inv siteCount) (initTable inv)
+def placeSummaries (inv : Inventory) : PlaceTable :=
+  iterateRounds (placeRound inv) (roundBoundBy inv siteCount) ((keys inv).map fun k => (k, ({} : PlaceSum)))
+
+/-- A type's summary at a place, under the placement summaries. -/
+def placeSumAt (inv : Inventory) (t : Ty) (s : Site) : PlaceSum :=
+  (placeSums inv (placeSummaries inv) t).getD s.idx {}
 
 /-- Whether a value of a type may take a place: `PlacementHolds`, computed. -/
 def decidePlacement (inv : Inventory) (t : Ty) (s : Site) : Bool :=
-  !((placeSums inv (placeSummaries inv) t).getD s.idx {}).hit
+  (placeSumAt inv t s).refused.isNone
 
 -- spec TYPE-9 5cc920af2ad11b35
 /-- What takes a place: a value of a type, or a reference, which takes no
@@ -247,22 +278,12 @@ def moveQuestion (t : Ty) (dest : Site) : PlaceQuestion := ⟨.value t, dest, .c
 def Type9At.text : Type9At → String
   | .type => "type" | .targ => "targ" | .call => "call" | .consumed => "place"
 
-/-- A type and the place it would take that its Placement cell refuses,
-reached from `t` at `s` through steps to places `decidePlacement` refuses,
-first in step order, within `fuel` steps. -/
-def placeFault (inv : Inventory) : Nat → Ty → Site → Option (Ty × Site)
-  | 0, _, _ => none
-  | fuel + 1, t, s =>
-    if !(rowOf inv t).placement.admits s then some (t, s)
-    else ((placeStepTys inv t).filter fun (u, s') => !decidePlacement inv u s').findSome?
-      fun (u, s') => placeFault inv fuel u s'
-
 /-- The type a TYPE-9 rejection names, and the place it would take: the
-refused type `placeFault` reaches within as many steps as the placement
-rounds and the type's depth, the rounds' bound on how deep a refusal lies, or
-else the question's own type and place. -/
+refused type `placeSumAt` gives, reached from the question's type at its place
+(`PlaceFaultReached`), or the question's own type and place where it gives
+none, which no rejection meets. -/
 def placeFaultOf (inv : Inventory) (t : Ty) (s : Site) : Ty × Site :=
-  (placeFault inv (roundBoundBy inv siteCount + t.depth) t s).getD (t, s)
+  (placeSumAt inv t s).refused.getD (t, s)
 
 -- spec TYPE-9 21ab60044be41602
 -- spec TYPE-9 998e88cee4269034
@@ -275,9 +296,9 @@ def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
     match q.placed with
     | .reference _ => .accept
     | .value t =>
-      if decidePlacement inv t q.site then .accept
-      else
-        let (u, s) := placeFaultOf inv t q.site
+      match (placeSumAt inv t q.site).refused with
+      | none => .accept
+      | some (u, s) =>
         .reject "TYPE-9" .semantic q.at_.text
           (.placement u s (Site.all.filter (rowOf inv u).placement.admits)) (some .given))
 
@@ -350,9 +371,12 @@ def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
     | _, _ => .given
   | _, _ => .given
 
-/-- The fault of a const that has no value: of the first in item order whose
-named consts all have values, the fault of its own `cvalue`; where there is
-none, of the first without a value, whose `cvalue` names a const that has
+/-- The fault of a const that has no value, among the consts whose named
+consts all have values: the first in item order whose `cvalue` defines no
+value of its type, and where none does, the float fault of the first at a
+float type, so a float const the model cannot judge hides no rejection it can
+judge. Where no const without a value names only consts with values, the
+fault of the first without a value, whose `cvalue` names a const that has
 none. So a module with a const that has no value is never accepted. -/
 def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
   let missing := items.filter fun c => !env.any (·.1 == c.name)
@@ -360,9 +384,11 @@ def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Opt
     match evalCV inv env c.value c.ty with
     | .error f => some f
     | .ok _ => none
-  match missing.find? (·.value.idents.all fun x => env.any (·.1 == x)) with
-  | some c => fault c
-  | none => missing.head?.bind fault
+  let faults := (missing.filter (·.value.idents.all fun x => env.any (·.1 == x))).filterMap fault
+  match faults.find? (fun | .noValue .. => true | .float => false), faults.head? with
+  | some f, _ => some f
+  | none, some f => some f
+  | none, none => missing.head?.bind fault
 
 -- spec CONST-2 1e1f091c366696a8
 -- spec CONST-2 f681d11e91ef2889

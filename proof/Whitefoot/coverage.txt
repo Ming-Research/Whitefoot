@@ -136,13 +136,15 @@ rule CONST-2
 # them the verdict `outside`, neither accepted nor rejected. When #493 adds
 # float values it replaces, under proof/:
 #   Whitefoot/Constants.lean  `evalCV`'s first case, `_, .float _`, by the
-#                             value of a float literal (`CValue.floatLit`) and
-#                             of each numeric literal FORM-5 admits at a float
-#                             type, an IDENT taking its own case; and
-#                             `CFault.float`, which nothing then gives
+#                             value of a float literal (`CValue.floatLit`)
+#                             whose suffix's width is the type's, an IDENT
+#                             taking its own case; and `CFault.float`, which
+#                             nothing then gives
 #   Whitefoot/Judgments.lean  `judgeConst2`'s branch `some .float`, and
 #                             `Verdict.outside`, which nothing else gives,
-#                             with the case of `Runs.lean` that reports it
+#                             with the case of `Runs.lean` that reports it;
+#                             and `firstFault`'s preference of a fault it can
+#                             judge over the float fault
 #   Whitefoot/Equality.lean   `HasType`, by a case for a float type's values
 #   Fixtures/Types.lean       the guard that a float const gets `outside`, by
 #                             one that it is accepted with its value

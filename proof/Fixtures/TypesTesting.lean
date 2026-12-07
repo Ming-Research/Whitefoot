@@ -63,11 +63,14 @@ def chainDecls : List (String × Decl) :=
 -- and their number", and its block "holds one more boundary than the list has
 -- lengths and that total of elements" (OP-13's construction of segments). Two
 -- segments of five elements hold one more boundary than one segment of ten,
--- so their sizes differ.
-#guard segmentsSize (2 ^ 40) [5, 5] 8 != segmentsSize (2 ^ 40) [10] 8
+-- so their sizes differ. The block's bytes are the target's (STOR-6); here
+-- each boundary and each `u64` element takes eight.
+def block8 (lengths total : Nat) : Nat := (lengths + 1) * 8 + total * 8
+
+#guard segmentsSize (2 ^ 40) block8 [5, 5] != segmentsSize (2 ^ 40) block8 [10]
 -- Ten `u64` elements alone fill an eighty-byte maximum, so with their
 -- boundaries the block is a size the target cannot allocate.
-#guard (segmentsSize 80 [10] 8).exhausts
+#guard (segmentsSize 80 block8 [10]).exhausts
 
 /-! ## OP-9: ceiling pairs the table of values gives -/
 
@@ -171,7 +174,7 @@ def eqBoundDecls : List (String × Decl) := [("S", { tparams := [.eq], fields :=
 #guard (judgeConst2 (Inventory.of [("Message", { fields := [fld "code" u8, fld "text" (sized "Array" u8 8)] })])
     { items := [
         { name := "quoted", ty := prog "Message",
-          value := .construct (prog "Message") none ["code", "text"] [.num 7, .str "it's \"x\""] },
+          value := .construct (prog "Message") none ["code", "text"] [.num 7 u8, .str "it's \"x\""] },
         { name := "rows", ty := sized "Array" (sized "Array" u8 2) 2,
           value := .list [.str "ab", .str "\\\n"] }] }).accepts
 
@@ -183,7 +186,7 @@ def pairDecls : List (String × Decl) :=
       { tparams := [.copy], cparams := 1,
         fields := [fld "tag" u8, fld "values" (Ty.prelude "Array" [.param 0] [.param 0])] })]
 
-def pairOf (t : Ty) (a b : Int) : CValue := .construct (prog "Pair" [t]) none ["left", "right"] [.num a, .num b]
+def pairOf (t : Ty) (a b : Int) : CValue := .construct (prog "Pair" [t]) none ["left", "right"] [.num a t, .num b t]
 
 def packetTy : Ty := prog "Packet" [prog "Pair" [u64]] [.lit 2]
 
@@ -191,10 +194,10 @@ def packetTy : Ty := prog "Packet" [prog "Pair" [u64]] [.lit 2]
 written as its value. -/
 def genericConsts : ConstProgram :=
   { items := [
-      { name := "count", ty := u64, value := .num 2 },
+      { name := "count", ty := u64, value := .num 2 u64 },
       { name := "small", ty := prog "Pair" [u8], value := pairOf u8 5 7 },
       { name := "packet", ty := packetTy,
-        value := .construct packetTy none ["tag", "values"] [.num 11, .list [pairOf u64 13 17, pairOf u64 19 23]] }] }
+        value := .construct packetTy none ["tag", "values"] [.num 11 u8, .list [pairOf u64 13 17, pairOf u64 19 23]] }] }
 
 def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int 64 false a), some (Owned.int 64 false b)])
 
@@ -217,7 +220,7 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
   | _ => false
 -- const2-neg-noneligible (reject CONST-2): `const bad: Box<Slots<i32>> = 0_i32;`
 -- is refused at the const item for its type.
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "bad", ty := box (Ty.prelude "Slots" [i32]), value := .num 0 }] } with
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "bad", ty := box (Ty.prelude "Slots" [i32]), value := .num 0 i32 }] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.typeNotAdmitted "bad" _)) _ => true
   | _ => false
 -- An owned part whose Placement excludes a const item, at any depth.
@@ -235,9 +238,9 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
 -- Consts are visible throughout their module [MOD-3]: a const may name a
 -- later one, and takes its value.
 #guard (judgeConst2 (Inventory.of [])
-    { items := [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 }] }).accepts
+    { items := [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }] }).accepts
 #guard match (evalConsts (Inventory.of [])  []
-    [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 }]).find? (·.1 == "b") with
+    [{ name := "b", ty := u8, value := .ident "a" }, { name := "a", ty := u8, value := .num 4 u8 }]).find? (·.1 == "b") with
   | some (_, _, v) => eqValue v (.int 8 false 4)
   | none => false
 

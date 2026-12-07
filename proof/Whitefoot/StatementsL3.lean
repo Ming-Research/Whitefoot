@@ -71,13 +71,16 @@ def CeilingWellFormed : Prop :=
 
 /-- OP-9, lines 2 and 3: every count is admitted, and the size computed is the
 exact product within the target's greatest allocation or heap exhaustion;
-the size of segmented storage is the sum of its lengths times the stride. -/
+the size of segmented storage is the target's block for the number of its
+lengths and their sum, and a sum that wraps `u64` is heap exhaustion. -/
 def AllocSizeTotal : Prop :=
   (∀ target count stride : Nat,
     (count * stride ≤ target → allocSize target count stride = .size (count * stride)) ∧
       (target < count * stride → allocSize target count stride = .exhausted)) ∧
-    ∀ (target stride : Nat) (lengths : List Nat) (n : Nat),
-      segmentsSize target lengths stride = .size n → n = lengths.foldl (· + ·) 0 * stride ∧ n ≤ target
+    ∀ (target : Nat) (block : Nat → Nat → Nat) (lengths : List Nat),
+      (∀ n, segmentsSize target block lengths = .size n →
+        n = block lengths.length (lengths.foldl (· + ·) 0) ∧ n ≤ target) ∧
+      (u64Max < lengths.foldl (· + ·) 0 → segmentsSize target block lengths = .exhausted)
 
 /-- CONST-2, line 3: the value a const's `cvalue` defines is a value of its
 type, when the consts of other modules it may name hold values of theirs. -/
@@ -144,10 +147,26 @@ def ConstAdmittedDecides : Prop :=
 
 /-- The computed placement decides `PlacementHolds`, as `CopyDecides` says of
 copy, its rounds reaching a fixed point within `roundBoundBy` at the width of
-the places. -/
+the places; each changing round finds a key's refused type or adds a pair to
+its `needs`. -/
 def PlacementDecides : Prop :=
   ∀ own : List (String × Decl), let inv := Inventory.of own
     inv.WellFormed → placeRound inv (placeSummaries inv) = placeSummaries inv ∧
       ∀ (t : Ty) (s : Site), inv.Applies t → (decidePlacement inv t s = true ↔ PlacementHolds inv t s)
+
+/-- TYPE-9's payload: the type a rejection names is one at or below the
+question's type, at the place it would take there, and its Placement cell
+refuses that place. -/
+def PlaceFaultReached : Prop :=
+  ∀ (own : List (String × Decl)) (t u : Ty) (s s' : Site), let inv := Inventory.of own
+    inv.WellFormed → inv.Applies t → (placeSumAt inv t s).refused = some (u, s') →
+      PlaceReach inv t s u s' ∧ (rowOf inv u).placement.admits s' = false
+
+/-- The computed ceiling pair decides `HasLayout`: `layoutOf` gives a type's
+pair exactly when `layoutPair` reaches it at some depth, so its bound on the
+walk loses no pair. -/
+def LayoutDecides : Prop :=
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → ∀ (t : Ty) (p : Nat × Nat), inv.Applies t → (layoutOf inv t = some p ↔ HasLayout inv t p)
 
 end Kernel

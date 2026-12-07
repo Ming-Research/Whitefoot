@@ -145,7 +145,7 @@ def roundBound (inv : Inventory) : Nat := roundBoundBy inv 1
 
 /-- Rounds of `step` from `S` until one changes nothing, at most `fuel` of
 them. -/
-def iterateRounds (step : Table → Table) : Nat → Table → Table
+def iterateRounds {α : Type} [BEq α] (step : α → α) : Nat → α → α
   | 0, S => S
   | n + 1, S =>
     let S' := step S

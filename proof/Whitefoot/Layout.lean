@@ -1,4 +1,4 @@
-import Whitefoot.PropertyTable
+import Whitefoot.Summaries
 import Whitefoot.Heap
 
 /-!
@@ -32,11 +32,17 @@ greatest allocation being `target`, is heap exhaustion. -/
 def allocSize (target count stride : Nat) : SizeOutcome :=
   if count * stride ≤ target then .size (count * stride) else .exhausted
 
-/-- The byte size of segmented storage: the sum of its lengths, a sum that
-wraps `u64` being heap exhaustion, times the stride. -/
-def segmentsSize (target : Nat) (lengths : List Nat) (stride : Nat) : SizeOutcome :=
+/-- The byte size of segmented storage, computed from the number of its
+lengths and their sum: the bytes of the block that holds one more boundary
+than there are lengths and that total of elements, which the target's
+checked arithmetic (`block`, STOR-6's, part L14) gives from the two, within
+the target's greatest allocation `target`. A sum that wraps `u64`, or a block
+the target cannot allocate, is heap exhaustion. -/
+def segmentsSize (target : Nat) (block : Nat → Nat → Nat) (lengths : List Nat) : SizeOutcome :=
   let total := lengths.foldl (· + ·) 0
-  if total ≤ u64Max then allocSize target total stride else .exhausted
+  if total ≤ u64Max then
+    if block lengths.length total ≤ target then .size (block lengths.length total) else .exhausted
+  else .exhausted
 
 /-- Whether a step meets exhaustion: a size outcome the heap cannot serve. The
 machine takes exhaustion from the trusted base (`Exhaust`), never as a value. -/
@@ -91,6 +97,37 @@ def constCapacity : List CArg → Option Nat
   | [.lit n] => some n
   | _ => none
 
+/-- The pair a Layout ceiling cell writes, if it writes one. -/
+def LayoutCell.pair? : LayoutCell → Option (Nat × Nat)
+  | .pair s a => some (s, a)
+  | _ => none
+
+/-- What a nominal type's Layout ceiling cell gives, its declaration being
+`decl`, the types one step below it `steps`, its element type `elem` and its
+const arguments `cs`, each type paired by `pairOf`: a pair as written; the
+sequence rule over the steps' pairs; a tag then the variants' payloads; or the
+element's pair repeated once per slot of its constant capacity, then a length
+word or a length and an origin word. -/
+def cellPair (cell : LayoutCell) (decl : Option Decl) (steps : List Ty) (elem : Option Ty)
+    (cs : List CArg) (pairOf : Ty → Option (Nat × Nat)) : Option (Nat × Nat) :=
+  match cell with
+  | .pair s a => some (s, a)
+  | .fieldsInSequence => (steps.mapM pairOf).map seqRule
+  | .tagThenPayloads => tagLayout decl steps pairOf
+  | .elementsRepeated => do
+    let p ← elem.bind pairOf
+    let k ← constCapacity cs
+    pure (seqRule (List.replicate k p))
+  | .elementsRepeatedThenWord => do
+    let p ← elem.bind pairOf
+    let k ← constCapacity cs
+    pure (seqRule [seqRule (List.replicate k p), (8, 8)])
+  | .elementsRepeatedThenTwoWords => do
+    let p ← elem.bind pairOf
+    let k ← constCapacity cs
+    pure (seqRule [seqRule (List.replicate k p), (8, 8), (8, 8)])
+  | _ => none
+
 -- spec TYPE-12 60af658b4545ac7a
 -- spec TYPE-12 7138576a9b81ec74
 -- spec TYPE-12 9bb7f2fcc361aedc
@@ -102,39 +139,67 @@ def constCapacity : List CArg → Option Nat
 -- spec OP-9 f43284d735b13277
 -- spec OP-9 abe5f6f0f0c6be5f
 /-- A type's `(size, alignment)` ceiling pair, the one its Layout ceiling cell
-gives read at its arguments: a pair as written, expanding none of its parts;
-the sequence rule over its fields' pairs; a tag then the variants' payloads;
-its element type's pair repeated once per slot of its constant capacity,
-then a length word or a length and an origin word. A type parameter's pair is
-its argument's, in each instance, and a constant capacity is fixed at
-monomorphization, so a form at a parameter has no pair until then; a run has
-none. `fuel` bounds the nesting the walk descends (`layoutOf`). -/
+gives read at its arguments (`cellPair`): a pair as written, expanding none of
+its parts; the sequence rule over its fields' pairs; a tag then the variants'
+payloads; its element type's pair repeated once per slot of its constant
+capacity, then a length word or a length and an origin word. A type
+parameter's pair is its argument's, in each instance, and a constant capacity
+is fixed at monomorphization, so a form at a parameter has no pair until then;
+a run has none. `fuel` bounds the nesting the walk descends (`HasLayout`). -/
 def layoutPair (inv : Inventory) : Nat → Ty → Option (Nat × Nat)
   | 0, _ => none
-  | n + 1, t =>
-    match (rowOf inv t).layout, t with
-    | .pair s a, _ => some (s, a)
-    | .fieldsInSequence, _ =>
-      (ownedStepTys inv t).mapM (layoutPair inv n) |>.map seqRule
-    | .tagThenPayloads, _ => tagLayout (inv.declOf t) (ownedStepTys inv t) (layoutPair inv n)
-    | .elementsRepeated, .named _ (e :: _) cs => do
-      let p ← layoutPair inv n e
-      let k ← constCapacity cs
-      pure (seqRule (List.replicate k p))
-    | .elementsRepeatedThenWord, .named _ (e :: _) cs => do
-      let p ← layoutPair inv n e
-      let k ← constCapacity cs
-      pure (seqRule [seqRule (List.replicate k p), (8, 8)])
-    | .elementsRepeatedThenTwoWords, .named _ (e :: _) cs => do
-      let p ← layoutPair inv n e
-      let k ← constCapacity cs
-      pure (seqRule [seqRule (List.replicate k p), (8, 8), (8, 8)])
-    | _, _ => none
+  | n + 1, .named d ts cs =>
+    cellPair (rowOf inv (.named d ts cs)).layout (inv.find? d) (ownedStepTys inv (.named d ts cs)) ts.head? cs
+      (layoutPair inv n)
+  | _ + 1, t => (rowOf inv t).layout.pair?
 
-/-- A type's ceiling pair, walking at most as deep as the declarations and
-the type's own nesting allow. -/
+/-- A type's ceiling pair: the pair `layoutPair` reaches at some depth. -/
+def HasLayout (inv : Inventory) (t : Ty) (p : Nat × Nat) : Prop := ∃ n, layoutPair inv n t = some p
+
+/-- The types whose pairs a type's Layout ceiling cell reads one step below
+it: its owned parts' types for `fields in sequence` and `tag then payloads`,
+and its element type for the cells that repeat elements. -/
+def layoutStepTys (inv : Inventory) (t : Ty) : List Ty :=
+  match (rowOf inv t).layout, t with
+  | .fieldsInSequence, _ => ownedStepTys inv t
+  | .tagThenPayloads, _ => ownedStepTys inv t
+  | .elementsRepeated, .named _ ts _ => ts.take 1
+  | .elementsRepeatedThenWord, .named _ ts _ => ts.take 1
+  | .elementsRepeatedThenTwoWords, .named _ ts _ => ts.take 1
+  | _, _ => []
+
+/-- Which type parameters' pairs a declaration's Layout ceiling cell reads, at
+each capacity form: the summaries' `needs` over `layoutStepTys`. -/
+def layoutFollow : Follow :=
+  { steps := layoutStepTys, hitAt := fun _ _ => false, paramHit := fun _ => false }
+
+/-- A type's ceiling pair in the scope of a declaration whose type parameters
+have the pairs `env`: a parameter's pair is the one `env` gives it, and a
+nominal type's pair is its cell read in its declaration's own scope
+(`cellPair`), its arguments' pairs being that scope's `env`. Only the
+arguments whose pairs the cell reads are paired (`R`, the summaries of
+`layoutFollow`), so an argument a cell expands none of, as a cell's content,
+is never walked. -/
+def layoutIn (inv : Inventory) (R : Table) : Nat → List (Option (Nat × Nat)) → Ty → Option (Nat × Nat)
+  | 0, _, _ => none
+  | _ + 1, env, .param k => env.getD k none
+  | n + 1, env, .named d ts cs =>
+    let needs := (R.get (d, capOf cs)).needs
+    let env' := (List.range ts.length).map fun j =>
+      if needs.contains j then layoutIn inv R n env (ts.getD j .unit) else none
+    let generic : Ty := .named d ((List.range ts.length).map Ty.param) cs
+    cellPair (rowOf inv generic).layout (inv.find? d) (ownedStepTys inv generic) (ts.head?.map fun _ => Ty.param 0) cs
+      (layoutIn inv R n env')
+  | _ + 1, _, t => (rowOf inv t).layout.pair?
+
+/-- A type's ceiling pair, computed (`LayoutDecides`): `layoutIn` from the
+type's own scope. A walk that enters the scope of one declaration at one
+capacity form again before leaving it repeats that path without end, so a
+type that has a pair is reached through at most one scope per such key, each
+descending at most as deep as the type's or a field's nesting. -/
 def layoutOf (inv : Inventory) (t : Ty) : Option (Nat × Nat) :=
-  layoutPair inv ((inv.decls.length + 1) * (t.depth + inv.fieldDepth + 1)) t
+  layoutIn inv (summaries layoutFollow inv)
+    (((keys inv).length + 1) * (max t.depth (max inv.fieldDepth 2) + 2)) [] t
 
 -- spec OP-9 1e4cedc57d90e25d
 -- spec OP-9 584ba0fc21e83b48
