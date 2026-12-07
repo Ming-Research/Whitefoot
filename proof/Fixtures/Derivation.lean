@@ -464,7 +464,7 @@ def threeItems (bound : Int) : Problem :=
   { facts := [([], .bor (.eq (v 0 - 1)) (.eq (v 0 - 2))),
               ([], .ne (v 1)), ([], .le (0 - v 1)), ([], .le (v 1 - 1)),
               ([], .excl (v 2) [5]), ([], .le (4 - v 2)), ([], .le (v 2 - 6))],
-    goal := .rel (ofCmp .ge (v 0 + v 1 + v 2) (k bound)), next := 3 }
+    goal := .rel (ofCmp .ge (v 0 + v 1 + v 2) (k bound)), next := 2 }
 
 #guard outcome (threeItems 6) == some .proved
 #guard outcome (threeItems 7) == some (.undecided [])
