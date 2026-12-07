@@ -149,24 +149,23 @@ fn render(function: &IrFunction) -> String {
     out
 }
 
-/// Fails with the attached form of every named function of `source` beside
-/// today's lowering of it under `overlap`, every synthesized function after.
-fn dump(source: &[u8], names: &[&str], overlap: crate::OverlapLowering) {
-    let mut out = String::new();
+/// Prints the attached form of every named function of `source` beside
+/// today's lowering of it under `overlap`, every synthesized function after,
+/// each under a line `@@@ <title>`.
+fn dump(label: &str, source: &[u8], names: &[&str], overlap: crate::OverlapLowering) {
     for name in names {
         let mut attached = analysis_of(source, name);
         attach(&mut attached).expect("attaches");
-        out.push_str(&render(&attached));
+        println!("@@@ {label} {name} attached\n{}", render(&attached));
     }
     with_checked(source, |checked| {
         let program = crate::lowering::lower_checked(checked, overlap).expect("lowers");
         for function in program.functions() {
             if names.contains(&function.name()) || function.synthesis.is_some() {
-                out.push_str(&render(function));
+                println!("@@@ {label} {} lowered\n{}", function.name(), render(function));
             }
         }
     });
-    panic!("\n{out}");
 }
 
 const BASICS: &[u8] = br#"fn helper(value: u64) -> result: u64 pure {
@@ -199,20 +198,24 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
+#[ignore = "prints the two forms for reading"]
 fn dump_basics() {
-    dump(BASICS, &["helper", "basics"], crate::OverlapLowering::Off);
+    dump("basics", BASICS, &["helper", "basics"], crate::OverlapLowering::Off);
 }
 
 const BYTE_WALK: &[u8] = b"fn main() -> status: std::process::ExitStatus pure {\n  let data = box_array_filled::<u8>(count: 64_u64, value: 97_u8);\n  let mark = 88_u8;\n  let seen = 0_u64;\n  let stop = data.inner.len;\n  let cursor = 0_u64;\n  loop @walk {\n    let done = cursor >= stop;\n    if done {\n      break @walk;\n    }\n    let byte = data.inner[cursor];\n    let newline = byte == 10_u8;\n    if newline {\n      set seen = seen +wrap 1_u64;\n    }\n    let lead = byte == mark;\n    if lead {\n      set seen = seen +wrap 2_u64;\n    }\n    set cursor = cursor +wrap 1_u64;\n  }\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 #[test]
+#[ignore = "prints the two forms for reading"]
 fn dump_byte_walk() {
-    dump(BYTE_WALK, &["main"], crate::OverlapLowering::Off);
+    dump("walk", BYTE_WALK, &["main"], crate::OverlapLowering::Off);
 }
 
 #[test]
+#[ignore = "prints the two forms for reading"]
 fn dump_context_and_atomic() {
     dump(
+        "context",
         include_bytes!("../../../../tests/programs/bound_context_block_end.wf"),
         &["wait_until_set", "main"],
         crate::OverlapLowering::Off,
@@ -237,6 +240,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
+#[ignore = "prints the two forms for reading"]
 fn dump_chunks() {
-    dump(CHUNKS, &["write_work"], crate::OverlapLowering::On);
+    dump("chunks", CHUNKS, &["write_work"], crate::OverlapLowering::On);
 }

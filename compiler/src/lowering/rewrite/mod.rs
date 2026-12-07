@@ -8,7 +8,7 @@
 //! each step's output against its phase. Today's lowering stays the path
 //! that generates code, and `crate::ir::compare` checks the rewrites' output
 //! against it.
-#![cfg_attr(not(test), allow(dead_code))]
+#![cfg_attr(not(test), allow(dead_code, unused_imports))]
 
 mod attach;
 
