@@ -1119,7 +1119,3 @@ fn main() -> status: ExitStatus pure {
 ```
 
 Rejection: none.
-
-## B. Host module interfaces
-
-A second line under a heading of the same title.
