@@ -51,6 +51,7 @@ pub(crate) struct Outlined {
 /// One indexed family of an outlined loop [PAR-2]: the place of its run in
 /// the function and in the chunk, which the families of one run share, and
 /// the storage the run resolves to [OWN-7].
+#[derive(Clone, Debug)]
 pub(crate) struct OutlinedFamily {
     pub(crate) run: IrPlaceId,
     pub(crate) family: IndexedReduction,
