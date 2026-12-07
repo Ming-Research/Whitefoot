@@ -339,11 +339,12 @@ fn verdict(source: &str, goals: usize, expected: bool) {
     assert!(proved == expected && own.is_empty(), "proved {proved}, expected {expected}: {outcomes:?}\n{source}");
 }
 
-/// [DER-1, STATE-4] each probe of the derivation study gets the verdict the
-/// study records for the chosen rule: proved where its cases are told apart
-/// by a join's recorded bounds or by probing one join's choice at a time, and
-/// unproved where they are told apart only by two joins' choices together;
-/// a probe's own invariants are each proved.
+/// [DER-1, STATE-4] each probe of the derivation study gets the verdict
+/// DER-1 gives it, which is the one the study records for the chosen rule
+/// except where a probe says otherwise: proved where its cases are told
+/// apart by a join's recorded bounds or by probing one join's choice at a
+/// time, and unproved where they are told apart only by two joins' choices
+/// together; a probe's own invariants are each proved.
 macro_rules! probes {
     ($($name:ident: $probe:expr => $expected:expr;)*) => {
         $(
@@ -375,8 +376,12 @@ probes! {
     q_tie_k4: tie(4) => true;
     q_matchshapes_m16: matchshapes(16) => true;
     q_minsel_k1: minsel(1, false) => true;
-    q_minsel_k2: minsel(2, false) => false;
-    q_minsel_k8: minsel(8, false) => false;
+    // The study measured these unproved. Under DER-1 as written the first
+    // join is near, since the goal names `a1` and its input's condition
+    // `a1 < m0` names it too, and each later join records `m <= x0`, so
+    // probing the first join's choice refutes both of its cases.
+    q_minsel_k2: minsel(2, false) => true;
+    q_minsel_k8: minsel(8, false) => true;
     q_minsel_inv_k8: minsel(8, true) => true;
 }
 
@@ -394,7 +399,7 @@ fn counts(work: &Work) -> [usize; 3] {
 type Generator = fn(usize) -> (String, usize);
 
 /// The lengths each chain is judged at.
-const LENGTHS: [usize; 3] = [4, 8, 16];
+const LENGTHS: [usize; 3] = [16, 32, 64];
 
 /// [DER-1, STATE-4] with facts added in program order, the derivation's
 /// work on a chain of joins, its joins' bounds included, grows at most

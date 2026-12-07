@@ -338,17 +338,22 @@ impl<'s, 'f> Former<'s, 'f> {
         for (join, _) in &guards {
             self.join_names.entry(*join).or_default().extend(named.iter().copied());
         }
+        // A fact under one join's condition is a case of that join's choice
+        // [DER-1]; under several, or with several alternatives, it is
+        // asserted where its conditions are entailed.
         if let ([(join, excluded)], [conclusions]) = (guards.as_slice(), alternatives.as_slice()) {
             self.joins
                 .entry(join.0)
                 .or_default()
                 .facts
                 .push((excluded.clone(), conclusions.clone()));
+            return Ok(());
         }
         if let [conclusions] = alternatives.as_slice() {
             self.problem.rules.push(Rule {
                 guards: premises,
                 conclusions: conclusions.clone(),
+                reaches: false,
             });
         } else {
             // A guarded disjunction: some guard fails, or some alternative
@@ -654,6 +659,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.problem.rules.push(Rule {
                     guards: vec![guard],
                     conclusions: vec![conclusion],
+                    reaches: false,
                 });
             }
         }

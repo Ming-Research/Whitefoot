@@ -341,6 +341,7 @@ fn a_rule_fires_only_on_entailed_premises() {
     let rule = Rule {
         guards: vec![Literal::at_most(&c(3), &x(a))],
         conclusions: vec![Literal::equal(&x(b), &c(0))],
+        reaches: true,
     };
     let with = |lower| Problem {
         atoms: plain(2),
@@ -646,6 +647,7 @@ fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
             problem.rules.push(Rule {
                 guards: vec![guard],
                 conclusions: vec![conclusion],
+                reaches: true,
             });
             reference.rules.push(old::Rule {
                 guards: vec![old_guard],

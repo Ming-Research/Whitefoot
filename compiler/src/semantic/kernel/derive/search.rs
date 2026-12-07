@@ -49,11 +49,14 @@ pub(crate) struct Choice {
     pub(crate) join: Option<JoinChoice>,
 }
 
-/// `guards => conclusions`.
+/// `guards => conclusions`. An instance's rule makes the values it names
+/// reached [DER-1]; a fact under a join's condition, or a bypass, names its
+/// values only once its guards are entailed and it asserts its conclusions.
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
     pub(crate) guards: Vec<Literal>,
     pub(crate) conclusions: Vec<Literal>,
+    pub(crate) reaches: bool,
 }
 
 /// A literal of the problem, and whether it makes the values it names
@@ -138,7 +141,7 @@ impl Problem {
                 reached.extend(given.literal.atoms());
             }
         }
-        for rule in &self.rules {
+        for rule in self.rules.iter().filter(|rule| rule.reaches) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
                 reached.extend(literal.atoms());
             }
@@ -263,6 +266,9 @@ impl Run<'_> {
                 let rule = &problem.rules[index];
                 if let Some(because) = self.entailment(&branch.units, &rule.guards, depth) {
                     branch.units.extend(Unit::resting_on(&rule.conclusions, &because));
+                    for literal in &rule.conclusions {
+                        branch.reached.extend(literal.atoms());
+                    }
                     branch.fired[index] = true;
                     changed = true;
                 }

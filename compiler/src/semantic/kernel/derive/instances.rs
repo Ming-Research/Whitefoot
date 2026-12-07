@@ -251,6 +251,7 @@ impl Problem {
                     self.rules.push(Rule {
                         guards,
                         conclusions: vec![literal],
+                        reaches: true,
                     });
                 }
             }
