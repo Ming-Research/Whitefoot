@@ -1,8 +1,10 @@
 # Temporary: times the sanitizer job's install step under main's command (old)
 # and under the sanitizers mode of the host toolchain script (new), five runs
 # each on fresh runners, and records what each arm leaves installed, and whether
-# a sanitizer report of a small program names its frames. It exists for the
-# change's measurement and is removed before the full check (AGENTS.md, Checks).
+# a sanitizer report of a small program names its frames. Each record is written
+# to the step summary and to the log, so `gh run view --log` shows it too. It
+# exists for the change's measurement and is removed before the full check
+# (AGENTS.md, Checks).
 name: tmp-install-ab
 
 on:
@@ -52,15 +54,20 @@ jobs:
         if: always()
         run: |
           version=$(tr -d '[:space:]' < .github/llvm-major)
+          runtimes=$(/usr/bin/clang -print-resource-dir 2>/dev/null)/lib/linux
           {
             echo "### ${{ matrix.arm }} ${{ matrix.repeat }}"
             echo "install seconds: ${INSTALL_SECONDS:-not timed}"
             echo "installed lldb, clangd, liblldb or libipt2 packages:"
             dpkg-query -W -f='${Package}\n' | grep -E 'lldb|clangd|liblldb|libipt2' || echo "(none)"
             echo "llvm-symbolizer on PATH: $(command -v llvm-symbolizer || echo missing)"
+            echo "llvm-symbolizer target: $(readlink -f "$(command -v llvm-symbolizer || echo /nonexistent)" 2>/dev/null)"
+            for f in libclang_rt.asan-x86_64.a libclang_rt.ubsan_standalone-x86_64.a libclang_rt.tsan-x86_64.a; do
+              if test -f "$runtimes/$f"; then echo "runtime present: $f"; else echo "runtime missing: $f"; fi
+            done
             echo "llvm-$version bin listing:"
             ls "/usr/lib/llvm-$version/bin" | sort
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Sanitizer report of a small program
         if: success()
@@ -72,5 +79,10 @@ jobs:
           ASAN_OPTIONS=detect_leaks=0 ./t > out.txt 2> report.txt || true
           {
             echo "### sanitizer report, ${{ matrix.arm }} ${{ matrix.repeat }}"
-            grep -E 'in main|t\.c:' report.txt | head -5 || echo "(no frame of main named)"
-          } >> "$GITHUB_STEP_SUMMARY"
+            grep -E 'ERROR: AddressSanitizer|#[0-9]+ ' report.txt | head -8
+            if grep -q ' in main ' report.txt && grep -q 't\.c:[0-9]' report.txt; then
+              echo "frames: main and a t.c line are named"
+            else
+              echo "frames: main or a t.c line is NOT named"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"

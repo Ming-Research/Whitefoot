@@ -160,8 +160,7 @@ The gate's Linux jobs on GitHub's hosted x86-64 runners use one LLVM major from 
 ### decision sanitizer-job-installs-only-what-it-runs
 The sanitizer job installs only clang, lld, llvm (for its symbolizer) and the sanitizer runtimes of the pinned LLVM major, without recommended packages, so no lldb or clangd.
 - replaced: The apt.llvm.org installer's full package set, with lldb, clangd and their recommended packages, was on main; the owner changed it, because one job's install failed on libipt2, which liblldb-22 needs, while six jobs with the same step passed.
-- rejected: an agent proposed overlapping the sanitizer install with the compile; the owner rejected it, because the gain was unmeasured and it would move install work into the timed corpus stage.
-- rejected: an agent proposed retrying the apt install on failure; the owner rejected it, because the failure's cause is unconfirmed and a retry can hide a real error.
+- rejected: an agent proposed retrying the apt install on failure; the owner rejected it, because a retry can hide a real error, and the failure's cause is unconfirmed.
 - rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the apt source and the pinned major would then be defined twice.
 
 ### decision gate-runs-where-a-merge-is-decided

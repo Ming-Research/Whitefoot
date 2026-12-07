@@ -224,12 +224,21 @@ self_test() {
     *'--no-install-recommends clang-'*' lld-'*' llvm-'*' libclang-rt-'*'-dev'*) ;;
     *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; return 1 ;;
     esac
+    # Each link the sanitizer job uses is made: clang, ld.lld and llvm-symbolizer.
+    for part in "' /usr/bin/clang" "' /usr/bin/ld.lld" "' /usr/bin/llvm-symbolizer"; do
+        case "$sanitizer_install" in
+        *"$part"*) ;;
+        *) echo "self-test: the sanitizer install lacks the link $part" >&2; return 1 ;;
+        esac
+    done
     # The gate's install is still apt.llvm.org's installer, with clang and ld.lld linked.
     default_install=$(sh "$me" install-command) || { echo 'self-test: the gate install command is not printed' >&2; return 1; }
-    case "$default_install" in
-    *'apt.llvm.org/llvm.sh'*'/usr/bin/clang'*'/usr/bin/ld.lld'*) ;;
-    *) echo 'self-test: the gate install command changed shape' >&2; return 1 ;;
-    esac
+    for part in 'apt.llvm.org/llvm.sh' "sudo ln -sf '/usr/bin/clang-" "' /usr/bin/clang" "sudo ln -sf '/usr/bin/ld.lld-" "' /usr/bin/ld.lld"; do
+        case "$default_install" in
+        *"$part"*) ;;
+        *) echo "self-test: the gate install command lacks $part" >&2; return 1 ;;
+        esac
+    done
     echo "host-toolchain self-test: ok"
 }
 

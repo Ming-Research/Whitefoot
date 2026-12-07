@@ -71,7 +71,7 @@ README.zh-CN.md                           read        read
 .github/gate-scope.sh                     read        read
 .github/change-scope.sh                   read        read
 .github/llvm-major                        read        read
-.github/host-toolchain.sh                 read        read
+.github/host-toolchain.sh                 read        -
 .github/run-check.pl                      read        read
 .github/time-budgets.txt                  read        read
 .github/junit.py                          read        read
