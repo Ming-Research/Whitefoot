@@ -1,0 +1,116 @@
+# Temporary: builds the base's and the candidate's wasm interpreter source with
+# this work's compiler on a hosted runner, for the commit pushed to one of this
+# work's wf-try branches, and reads the machine code of the sequential handlers
+# of both images. It takes no timing. The counts and the text of two handlers
+# are written as workflow annotations, which the check-runs API gives without a
+# login. Remove this file before the full check (the gate's `No temporary
+# workflow` job fails while it exists).
+name: tmp-v2h-seq-bounds
+
+on:
+  push:
+    branches: ['wf-try/work-237-26e0fade/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  hosted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CANDIDATE: ${{ github.sha }}
+      BASE: ""
+      RUNNER_KIND: github
+      MODE: time
+      ITERATIONS: "2000"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install the host toolchain
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
+          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
+          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
+          rustup default stable
+          echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+
+      - name: Check the tools
+        run: bash research/experiments/interpreter-compare/run.sh tools
+
+      # The candidate's compiler builds the base source (the merge base with
+      # main) and the candidate source. A rejection of the candidate source by
+      # the compiler stops here with its diagnostic.
+      - name: Build the compiler and both interpreters
+        run: perl .github/run-check.pl tmp-v2h-seq-bounds/build bash research/experiments/interpreter-compare/run.sh build
+
+      - name: Count the successor comparison in the sequential handlers
+        run: |
+          cat > "$RUNNER_TEMP/handlers.py" <<'PY'
+          import importlib.util
+          import os
+          import re
+          import subprocess
+          import sys
+
+          out = sys.argv[1]
+          spec = importlib.util.spec_from_file_location(
+              "handler_samples", "research/experiments/interpreter-compare/handler_samples.py")
+          samples = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(samples)
+
+          def annotate(title, text):
+              escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title={title}::{escaped}", flush=True)
+
+          WANTED = ["Copy", "Copy2", "I32Add", "I32AddA", "I32AddD", "I32AddAD", "BrIf", "BrUnless", "BrIfC", "BrUnlessC", "Jump"]
+          COND = re.compile(r"\sj(?!mp)[a-z]+\s")
+          CMP = re.compile(r"\s(cmp|test)[a-z]*\s")
+          rows = []
+          asm = {}
+          lines = []
+          for arm in ("base", "candidate"):
+              image = os.path.join(out, "images", f"v2h-{arm}")
+              source = open(os.path.join(out, "inputs", f"v2h-{arm}.wf")).read()
+              lines.append(f"{arm}: source `if next < n` {source.count('if next < n')}, lines {source.count(chr(10))}")
+              arms = samples.source_arms(source)
+              nm = subprocess.run(["nm", "-S", "--defined-only", "--format=posix", image],
+                                  capture_output=True, text=True, check=True).stdout
+              handlers = samples.handler_map(samples.parse_nm(nm), arms)
+              for name in WANTED:
+                  if name not in arms:
+                      lines.append(f"{arm}: no arm {name}")
+                      continue
+                  found = sorted(s for s, h in handlers.items() if h == name)
+                  if not found:
+                      lines.append(f"{arm}: arm {name} not located in the image")
+                  for symbol in found:
+                      text = subprocess.run(["objdump", "-d", "--no-show-raw-insn", f"--disassemble={symbol}", image],
+                                            capture_output=True, text=True, check=True).stdout
+                      body = [l for l in text.splitlines() if re.match(r"\s+[0-9a-f]+:\t", l)]
+                      rows.append((arm, name, symbol, len(body),
+                                   sum(1 for l in body if CMP.search(l + " ")),
+                                   sum(1 for l in body if COND.search(l + " "))))
+                      asm[(arm, name)] = text
+          lines.append("arm handler symbol instructions cmp_or_test conditional_jumps")
+          for row in rows:
+              lines.append(" ".join(map(str, row)))
+          annotate("handler counts", "\n".join(lines))
+          for name in ("Copy", "BrIf"):
+              for arm in ("base", "candidate"):
+                  annotate(f"{arm} {name}", asm.get((arm, name), "not located"))
+          print("\n".join(lines))
+          PY
+          python3 -B "$RUNNER_TEMP/handlers.py" "$OUT"

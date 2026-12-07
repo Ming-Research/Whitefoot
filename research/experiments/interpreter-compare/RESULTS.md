@@ -96,6 +96,24 @@ bounds proved at load". The measurement `interpreter-compare` that replaced
 that workflow judges `wall` against its own twin at the declared resolution and
 takes no floor or residual limit, so these values do not carry over to it.
 
+## NUC requests of the measurement `interpreter-compare`
+
+Two requests on 2026-12-07 (UTC) through `run_tests`, on commit 164f552c4 (base
+1834f51b7), one slice of six rounds each on the NUC's one core, every job
+passed. The twin is the base's own source, so its ratio to the base is the
+run's noise; the comparison they were made for, and the candidate's ratios, are
+in `research/investigations/match-dispatch/DESIGN.md`, "Sequential successor
+bounds proved at load".
+
+| run | iterations | twin/base `wall` (95%) | twin/base `cpu` (95%) |
+| --- | --- | --- | --- |
+| 47771172312 | 2000 | 1.0003 [0.9691, 1.0435] | 1.0005 [0.9696, 1.0070] |
+| 47771625941 | 20000 | 1.0010 [0.9910, 1.0124] | 0.9991 [0.9944, 1.0160] |
+
+The 2000 interval's upper end comes from one round (round 5: the twin launch's
+wall time was 0.8038 s, 0.0285 s above its CPU time). The 14900K floors above
+do not carry to these requests.
+
 ## Before the fix
 
 The first `compiler-compare` rounds on the 14900K read all 30 fib launches at

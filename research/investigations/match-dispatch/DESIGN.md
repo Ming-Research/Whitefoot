@@ -1828,9 +1828,9 @@ and no failing test case is added.
 **Comparison fixed before measuring.** The comparison is the measurement
 `interpreter-compare` of `wf-agents.toml` (`measure/interpreter-compare`), run
 by the engine on the NUC and requested through `run_tests`; its first
-two attempts (below) failed in the prepare step for lack of `/usr/bin/clang`,
-and no timing of it has been taken. Everything in this section is written
-before any counted run of it.
+two attempts (below) failed in the prepare step for lack of `/usr/bin/clang`
+and took no timing. Everything in this section was committed (07c05d929 and
+164f552c4) before the counted requests below were made.
 
 - Two requests on the commit that carries this record, with
   `iterations=2000` and with `iterations=20000`. The base is the commit the
@@ -1985,13 +1985,10 @@ of `fast` runs 45822829834 (14900k-6, from 12:46:44 to 12:56:21), 45823391755
 (14900k-4, 12:50:28 to 12:52:23) and 45823582922 (14900k-5, 12:51:46 to
 12:53:16), and for the 2000 timing (12:57:07 UTC) two further `tests` jobs
 (from 12:56:09 and 12:57:59). So the machine was not quiet in either run, and
-neither run's numbers are read. No deciding run counts, so the proposal is
-neither kept nor withdrawn on timing yet; the ratios of the not-counted runs
-(0.9893 and 0.9183) and of the two floor runs (0.9194 and 0.9329) are not
-evidence. What the machine-code and hosted-run results above show, and what the
-unjudged floor runs hint at (candidate launches about 7% shorter in the rounds
-where base, twin and candidate agree on the machine's state), does not stand in
-for the decision.
+neither run's numbers are read. No 14900K deciding run counts; the ratios of
+the not-counted runs (0.9893 and 0.9183) and of the two floor runs (0.9194 and
+0.9329) are not evidence, and the decision rests on the two NUC requests
+recorded below.
 
 
 **Result: NUC requests, prepare step failed.** Two requests of the measurement
@@ -2004,6 +2001,44 @@ compile failure as the candidate's compiler refusing the base's source, which
 is not what happened here). No timing was taken. The owner installs clang and
 lld on the NUC and the two requests are made again on the commit that carries
 the criterion above.
+
+**Result: NUC requests, counted.** The two requests were made again on commit
+164f552c4 (the commit that carries the criterion above; base 1834f51b7, the
+commit the change began from), `iterations=2000` as workflow run 47771172312
+and `iterations=20000` as run 47771625941, one slice of six rounds each, one
+core. Every job of both passed: the prepare step built the base's source (and
+so the twin's) and the candidate's with the candidate's compiler, which
+accepted the candidate's source, and every launch passed `measure_run.py`'s
+check of the list, matrix, state and final CRCs (a wrong value raises there).
+The compiler is the same on this branch's head: the merge of main after
+164f552c4 changed no file under `compiler/`. The requests held the NUC for 208 s
+and 264 s with no wait. Ratios are candidate or twin over base, median of the
+six per-round ratios and its 95% interval (with six rounds, the range of the
+ratios); the base's and candidate's medians are in seconds.
+
+| iterations | metric | base median | candidate median | candidate/base | twin/base | printed verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2000 | `wall` | 0.772637 | 0.722316 | 0.9339 [0.9226, 0.9405] | 1.0003 [0.9691, 1.0435] | lower; the twin's interval holds 1 |
+| 2000 | `cpu` | 0.772033 | 0.721812 | 0.9339 [0.9229, 0.9407] | 1.0005 [0.9696, 1.0070] | reported, decides nothing |
+| 20000 | `wall` | 7.4237 | 6.912777 | 0.9303 [0.9237, 0.9342] | 1.0010 [0.9910, 1.0124] | lower; the twin's interval holds 1 |
+| 20000 | `cpu` | 7.422659 | 6.898175 | 0.9298 [0.9271, 0.9307] | 0.9991 [0.9944, 1.0160] | reported, decides nothing |
+
+The candidate's launch was shorter than the base's of the same round in all six
+rounds at both sizes, and its whole interval lies below the twin's at both. At
+2000 the twin's interval is wide, to 1.0435, because of one round: its twin
+launch took 0.8038 s of wall time against 0.7753 s of CPU time, while the other
+five twin ratios lie between 0.9691 and 1.0038; the measurement counts the
+request and the candidate's interval is clear of the twin's either way. Both
+requests are counted: no twin was told apart from the base, no step failed.
+
+The gain, 6% to 8% of the base's `wall` at each size, is more than the 2% to 3%
+estimated before the change from the handlers' share of the dispatches. The
+measurement does not isolate why. A reading that agrees with the hosted machine
+code above is that the removed compare and conditional jump are about half of
+each sequential handler (`Copy` 20 instructions to 9), more than the estimate's
+per-dispatch step; the images' code layout also changed, and no layout control
+was run (the code-placement controls cover the compute kernels only). Both are
+guesses, and nothing here measures a part of the gain.
 
 ### Constructor and runtime-boundary audit
 
