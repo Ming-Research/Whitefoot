@@ -338,7 +338,7 @@ def unresolvedIdent (p : ConstProgram) : Option Payload :=
   ((p.items.flatMap (·.value.idents)).find? (!seen.contains ·)).map fun x =>
     let origins := (p.hidden.filter (·.1 == x)).map (·.2)
     .lookup x "value" "const"
-      (.classes ((p.declared.filter (·.1 == x)).map (·.2)))
+      (if origins.isEmpty then .classes ((p.declared.filter (·.1 == x)).map (·.2)) else .origins origins)
 
 /-- The repair of a `cvalue` that defines no value: for a STRING judged at a
 type of `len constant` with `u8` elements, one that states the STRING's byte
