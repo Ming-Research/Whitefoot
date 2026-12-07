@@ -539,7 +539,7 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
       if j == 0 then (entryState b, [])
       else if (heads b).contains j then
         let (s, rs) := joinLive c ps
-        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
+        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, [])
       else
         let (s, rs) := joinLive c ps
         ({ s with holders := joined }, rs)
