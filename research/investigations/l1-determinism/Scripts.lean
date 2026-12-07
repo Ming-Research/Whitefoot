@@ -47,10 +47,14 @@ def anyStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
     | .stop (.stuck _) => true
     | _ => false
 
-/-- The inputs with no order: every step a strand has is allowed. -/
+/-- The inputs with no order and a trusted base that reports no exhaustion:
+every step a strand has is allowed. It is `Env.unordered` of `Statement.lean`,
+written again here because the two files are checked apart. -/
 def free (env : Env) : Env :=
-  { env with inputs := { env.inputs with hostOrder := [], sharedOrder := [],
-                                         handleEndOrder := fun _ => [], firstEnd := [] } }
+  { env with
+    inputs := { env.inputs with hostOrder := [], sharedOrder := [],
+                                handleEndOrder := fun _ => [], firstEnd := [] },
+    exhaust := Exhaust.never }
 
 /-- Every machine an execution under `env` may pass through from `m` within
 `fuel` steps, one entry for each sequence of steps. -/
@@ -297,14 +301,18 @@ def strandSame (s t : Strand Pt) : Bool :=
     s.hostCalls == t.hostCalls && s.inputs == t.inputs
 
 /-- Whether two machines hold the same state: the same value at each root, the
-same objects and strands whatever the order of their lists, the same counts
-and end, the same external history and the same events of each strand. -/
+same activations that exist, the same objects and strands, whatever the order
+of their lists, the same counts and end, the same external history and the
+same events of each strand. It tests the equivalence `eqv` of the record's
+division of the proof. -/
 def same (m n : Machine Pt) : Bool :=
   let within (a b : Store) : Bool := a.roots.all fun (r, h) =>
     match b.root? r with
     | some h' => heldSame h h'
     | none => false
   within m.store n.store && within n.store m.store &&
+    m.store.acts.all (fun a => n.store.acts.contains a) &&
+    n.store.acts.all (fun a => m.store.acts.contains a) &&
     m.objects.all (fun (o, ob) => n.obj? o == some ob) &&
     n.objects.all (fun (o, ob) => m.obj? o == some ob) &&
     m.strands.all (fun st =>
@@ -371,7 +379,9 @@ def commutesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
        | _, _ => true)
 
 /-- From `m`, a step of one strand that ends the execution is, after a step
-of another strand that does not, still a step that ends it the same way. -/
+of another strand that does not, still a step that ends it, with the same
+status, the same external history and the same events of the ending strand.
+It tests the field `kept` of `Ending` in `Confluence.lean`. -/
 def endKeptAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   let ids := m.strands.map (·.id)
   ids.all fun a => ids.all fun b =>
@@ -380,7 +390,10 @@ def endKeptAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
        | some ma, some mb =>
          !(ma.ended.isSome && covers env ma && covers env mb) ||
            (match stepBy c env mb a with
-            | some mba => mba.ended.isSome && endCode mba == endCode ma
+            | some mba =>
+              mba.ended.isSome && endCode mba == endCode ma &&
+                history mba.trace == history ma.trace &&
+                strandEvents mba.trace a == strandEvents ma.trace a
             | none => false)
        | _, _ => true)
 
