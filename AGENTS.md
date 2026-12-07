@@ -60,6 +60,9 @@ describe evidence, not a workflow step.
 - The completion report also shows every specification change rule by rule,
   with its before and after behavior and the card that selected it or why it
   needed none.
+- A change that makes some form pass or fail changes that entry of the manual
+  (`docs/manual/`) in the same change, and the completion report names the
+  entries changed (review item V4).
 - Programs in this repository were written to exercise the compiler
   (decision `language-choices-are-made-on-merits` in
   `design/decisions/language.md`): a program that fails still witnesses a
@@ -196,8 +199,12 @@ read.
 - `spec/kernel-spec.md`: normative syntax, semantics, judgments, boundaries
   and examples; not compiler convenience presented as law or editing history.
   `spec/log.md` holds its change log.
-- Whitefoot-kit's [writing guide](https://github.com/Ming-Research/Whitefoot-kit/blob/main/docs/writing.md): writer
-  problems, usable forms, examples, applicability and costs, for agents.
+- `docs/manual/`: the language manual, which says what Whitefoot code may and
+  may not be written and shows each boundary with an accepted and a rejected
+  program the gate checks; for the owner reviewing a change and for agents
+  writing Whitefoot programs. It is in Chinese, the owner's one exception to
+  English repository artifacts, under ASCII file names; it is the only such
+  manual, and `docs/manual/README.md` indexes it and gives an entry's shape.
 - `docs/safety-claims.md`: each safety claim with the specification rules and
   conformance cases it rests on, what the specification does not promise, and
   the trusted base; not a claim the specification does not state.
@@ -238,14 +245,17 @@ program execution.
   lint check: repository invariants, the specification
   archives, the draft specification's form, its rule map and its verdict
   ledger, the README and its translation changed together, prose
-  integrity, guidance references, Rust sources under `compiler/src/` over
+  integrity, guidance references, the manual's size limits (an example of 20
+  lines, a file of 16 KiB, the whole of 160 KiB; the owner raises them), Rust
+  sources under `compiler/src/` over
   4,000 lines listed in `.github/oversized-sources.txt`, the safety claims
   page against the specification and the conformance manifest, and the
   `design/skill` submodule's own tests. The wf-agents engine checks the design
   tree's form before it merges a work.
 - `make check`, on the revision to merge: the static group plus the compiler
   build, tests, the conformance adapter and the runtime. Its corpus group
-  compiles the example programs in `docs/guide/` and both READMEs under the
+  compiles the example programs in `docs/guide/`, `docs/manual/` and both
+  READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
   lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main`, a
   push to a branch with an open ready pull request, the opening or reopening
