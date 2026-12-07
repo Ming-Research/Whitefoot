@@ -315,7 +315,7 @@ def affineCall : Case where
 
 /-- A whole assignment revives a consumed binding [OWN-17]. -/
 def revives : Case where
-  id := some "own17-neg-a-field-write-to-a-dead-binding"
+  id := some "own17-pos-a-whole-assignment-revives-a-dead-binding"
   kind := "accept"
   modelRule := none
   low := { prog := [{
