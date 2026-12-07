@@ -347,7 +347,7 @@ Safe, fast and small are the core. These are the other things worth knowing.
   `SET` and `GET` at least as fast as `redis-server` on the same two cores of
   one four-CPU host under `redis-benchmark`, with and without pipelining
   ([Experiment 7](research/investigations/io-model/SHARED.md#experiment-7-a-redis-subset)).
-  It has grown into firn (`apps/firn`), a server of Redis's protocol whose
+  It has grown into firn ([Firn-wf](https://github.com/Ming-Research/Firn-wf)), a server of Redis's protocol whose
   lists, sets, hashes and sorted sets let it run every test of
   `redis-benchmark`'s default suite
   ([firn](research/investigations/firn/DESIGN.md)). Still open: a statement

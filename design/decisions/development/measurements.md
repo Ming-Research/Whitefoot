@@ -22,6 +22,6 @@ A measurement does not record where a kernel's data is mapped or set a kernel as
 - rejected: an agent proposed keeping the mapping record and reporting a data-placement flag as an extra metric; the owner rejected it, because the script would keep strace and its record logic, and each slice's preparation would add a kernel record.
 
 ### decision compiler-build-is-measured-on-the-downstream-programs
-The compiler's build seconds and bytes are measured on Firn's `firn-test` and Halo's end-to-end program at commits this repository pins; `apps/firn` only checks that the output is unchanged.
-- rejected: the owner proposed measuring `apps/firn` alone; the owner rejected it, because it is enough only to check that the output is unchanged.
+The compiler's build, the Firn server's speed and Firn's check are measured on Firn's `firn-test` and Halo's end-to-end program at commits this repository pins, one source for every side.
+- replaced: Measuring this repository's own copy of Firn, `apps/firn`, for the server's speed and check time was on main; the owner changed it, because 28 of its 30 files differed from Firn-wf's, and a move of the language's rules would move one program twice.
 - rejected: an agent proposed fetching the newest commit of each downstream's default branch on every run; the owner rejected it, because two runs then measure different sources and cannot be compared, and a downstream that breaks fails the whole measurement.

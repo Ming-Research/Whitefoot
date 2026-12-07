@@ -6,6 +6,7 @@
     measure-firn.py pieces MEASURE         the pieces the request names, one a line (the pieces phase)
     measure-firn.py prepare MEASURE        the untimed step in one side's checkout (the prepare phase)
     measure-firn.py time MEASURE           one run of one piece in one side's checkout (the time phase)
+    measure-firn.py source PROGRAM         the directory of the pinned source of a downstream program, one line
 
 `measure/firn-build` and `measure/firn-bytes` call it, as the measure workflow runs them in the three checkouts
 (`.github/workflows/measure.yml`, `ci/measure.py`); the environment is what that harness gives a measurement. What a
@@ -14,7 +15,10 @@ script gives it besides is the compiler of the side: `$MEASURE_SCRATCH/compiler-
 
 The programs are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own repositories and
 are fetched at the commits `.github/measure-programs.pin` names. Every side builds the same source, read at one path, with
-the compiler of its own commit.
+the compiler of its own commit. The `source` command gives that path to the scripts that are not of this file's two
+measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time` and the
+manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
+keeps the fetched copy where `firn-build` keeps it.
 
 `firn-build` times the compiler. A piece is a scenario: a build from nothing (`cold-build`), a check from nothing
 (`cold-check`), a rebuild with no edit (`none`) and a rebuild after one edit of a constant (`edit-line`), of the `doc`
@@ -496,6 +500,16 @@ def program_source(name: str, pins: dict, root: Path) -> Source:
     return Source(entry / "source", commit)
 
 
+def source_of(name: str, candidate: str) -> Source:
+    """The pinned source of the program `name`, fetched into the machine's kept copies if it is not there: the pin file
+    is the one of the checkout `candidate` names."""
+    if name not in PROGRAMS:
+        raise Failure(f"source: {name} is no program: it takes {', '.join(PROGRAMS)}")
+    if not candidate:
+        raise Failure("source: MEASURE_CANDIDATE names no checkout, so there is no pin file to read")
+    return program_source(name, read_pins(Path(candidate)), cache_root())
+
+
 def compile_argv(compiler: Path, program: Program, src: Path, fragments, *, cache=None, check=False, llvm=None, out=None, report=True) -> list:
     """The compiler's command line: a build of the program into `out` with a cache, a check, or its LLVM text in `llvm`."""
     argv = [str(compiler)]
@@ -747,17 +761,22 @@ def command_line(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument("phase", nargs="?", choices=("pieces", "prepare", "time"))
-    parser.add_argument("measure", nargs="?", choices=MEASURES)
+    parser.add_argument("phase", nargs="?", choices=("pieces", "prepare", "time", "source"))
+    parser.add_argument("target", nargs="?", help="the measurement of a phase, or the program `source` names")
     options = parser.parse_args(argv)
     try:
         if options.self_test:
             return self_test()
-        if options.phase is None or options.measure is None:
+        if options.phase is None or options.target is None:
             parser.print_usage(sys.stderr)
             return 2
         env = dict(os.environ)
-        measure = options.measure
+        if options.phase == "source":
+            print(source_of(options.target, env.get("MEASURE_CANDIDATE", "")).root)
+            return 0
+        if options.target not in MEASURES:
+            parser.error(f"argument target: invalid choice: {options.target!r} (choose from {', '.join(MEASURES)})")
+        measure = options.target
         if options.phase == "pieces":
             for piece in pieces_of(measure, parse_arguments(env.get("MEASURE_ARGUMENTS", ""), measure)):
                 print(piece)
@@ -811,6 +830,23 @@ exit 0
 """
 
 
+def write_firn_fixture(root: Path) -> None:
+    """At `root`, the files of firn-test that the edits change, each holding the text its edits replace, once; and
+    its graph. It is the stand-in compiler's whole source: the fit of the edits to the real pinned source is checked
+    by `check_edits` against the fetched copy."""
+    program = PROGRAMS["firn-test"]
+    texts = {}
+    for edit in list(program.edits.values()) + [growth_edit(program, 1)]:
+        wanted = edit.file.removeprefix("firn/")
+        if edit.old not in texts.setdefault(wanted, []):
+            texts[wanted].append(edit.old)
+    shutil.rmtree(root, ignore_errors=True)
+    for file, olds in texts.items():
+        (root / file).parent.mkdir(parents=True, exist_ok=True)
+        (root / file).write_text("\n".join(olds) + "\n", encoding="utf-8")
+    (root / "modules.wfg").write_text("pkg: [];\n\nentry firn = pkg::main;\n", encoding="utf-8")
+
+
 class SelfTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -823,10 +859,10 @@ class SelfTest(unittest.TestCase):
         pin = mock.patch.object(sys.modules[__name__], "pinned", lambda cpus: [])
         pin.start()
         self.addCleanup(pin.stop)
-        # Firn's source is the repository's own apps/firn, laid out where Firn's repository has it (under firn/), so no
-        # test fetches. A test that changes the source changes this copy before the build reads it.
+        # Firn's source is a fixture holding the text of each of the edits, laid out where Firn's repository has it (under
+        # firn/), so no test fetches. A test that changes the source changes this copy before the build reads it.
         self.firn_src = self.tmp / "firn-source"
-        copy_tree(REPO / "apps" / "firn", self.firn_src)
+        write_firn_fixture(self.firn_src)
         real_fetch = fetch_program
         self.real_fetch = real_fetch
 
@@ -939,17 +975,6 @@ class SelfTest(unittest.TestCase):
             self.assertEqual((root / "f").read_text(), "a c a")
         self.assertEqual((root / "f").read_text(), "a b a")
 
-    def test_the_edits_of_firn_test_match_once_and_change_the_file(self):
-        program = PROGRAMS["firn-test"]
-        edits = list(program.edits.values()) + [growth_edit(program, n) for n in (1, GROWTH_BUILDS)]
-        for edit in edits:
-            root = self.tmp / "firn"
-            copy_tree(REPO / "apps" / "firn", root / "firn")
-            before = (root / edit.file).read_text()
-            with Edited(root, edit, "firn-test"):
-                self.assertNotEqual((root / edit.file).read_text(), before, edit.file)
-            self.assertEqual((root / edit.file).read_text(), before)
-
     def test_the_growth_edit_gives_other_text_each_build(self):
         for name, program in PROGRAMS.items():
             texts = {growth_edit(program, n).new for n in range(1, GROWTH_BUILDS + 1)}
@@ -957,7 +982,7 @@ class SelfTest(unittest.TestCase):
 
     def test_check_edits_refuses_a_source_the_edits_do_not_fit(self):
         root = self.tmp / "firn"
-        copy_tree(REPO / "apps" / "firn", root / "firn")
+        write_firn_fixture(root / "firn")
         check_edits(root, "firn-test", BUILD_SCENARIOS + ("ten-builds",))
         path = root / "firn" / "bytes" / "bytes.wf"
         path.write_text(path.read_text().replace("if length <= 24_u64 {", "if length <= 25_u64 {"))
@@ -1041,7 +1066,7 @@ class SelfTest(unittest.TestCase):
             self.assertEqual((again.root / "one").read_text(), "changed in place")
 
     def test_fetch_program_fetches_firn_test_with_its_submodule_and_leaves_no_git(self):
-        # setUp replaces the fetch of firn-test with a copy of apps/firn, so this test calls the real fetch. Its
+        # setUp replaces the fetch of firn-test with the fixture, so this test calls the real fetch. Its
         # submodule's source is a local path, which git refuses unless the file protocol is allowed by configuration.
         allowed = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always",
                    "GIT_ALLOW_PROTOCOL": "file"}
@@ -1086,6 +1111,32 @@ class SelfTest(unittest.TestCase):
         self.assertNotEqual(key, warm_key(other, args, Source(Path("."), "a" * 40)))
         # base and twin hold one compiler tree, so they share the kept build.
         self.assertEqual(key, warm_key(place._replace(side="twin"), args, Source(Path("."), "a" * 40)))
+
+    # the pinned source for the scripts that build or check firn-test themselves
+    def test_source_gives_the_directory_of_the_pinned_program_and_keeps_it(self):
+        candidate = self.candidate()
+        source = source_of("firn-test", str(candidate))
+        self.assertEqual(source.ident, read_pins(candidate)["firn-test"][1])
+        self.assertTrue((source.root / "firn" / "modules.wfg").is_file())
+        self.assertEqual(source_of("firn-test", str(candidate)).root, source.root)
+        with self.assertRaisesRegex(Failure, "other is no program"):
+            source_of("other", str(candidate))
+        with self.assertRaisesRegex(Failure, "MEASURE_CANDIDATE names no checkout"):
+            source_of("firn-test", "")
+
+    def test_the_command_line_prints_the_source_directory_and_nothing_else(self):
+        with mock.patch.dict(os.environ, {"MEASURE_CANDIDATE": str(self.candidate())}):
+            with open(self.tmp / "out", "w") as written, contextlib.redirect_stdout(written):
+                self.assertEqual(command_line(["source", "firn-test"]), 0)
+            printed = (self.tmp / "out").read_text()
+            self.assertEqual(printed, str(source_of("firn-test", str(self.candidate())).root) + "\n")
+            with open(self.tmp / "err", "w") as written, contextlib.redirect_stderr(written):
+                self.assertEqual(command_line(["source", "other"]), 1)
+                with self.assertRaises(SystemExit):
+                    command_line(["prepare", "other"])
+        with mock.patch.dict(os.environ, {"MEASURE_CANDIDATE": ""}):
+            with open(self.tmp / "err", "w") as written, contextlib.redirect_stderr(written):
+                self.assertEqual(command_line(["source", "firn-test"]), 1)
 
     def test_trim_keeps_the_newest_finished_entries(self):
         directory = self.tmp / "entries"

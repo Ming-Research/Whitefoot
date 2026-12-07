@@ -1,9 +1,11 @@
 # research-boundary: manual-only
-# The measurement `compare-firn`: Firn, the Redis-compatible server, built from
-# each side's own commit with that commit's compiler, against redis-benchmark
-# (research/experiments/io-completion-bench/redis-bench.sh, mode compare). The
-# twin's commit is the base's, so its image is the base's and its ratio to the
-# base is this run's noise. The sides run one after the other on the machine the
+# The measurement `compare-firn`: Firn, the Redis-compatible server, the
+# `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names,
+# built by each side's compiler, against redis-benchmark
+# (research/experiments/io-completion-bench/redis-bench.sh, mode compare). Every
+# side builds the same source, so a difference between two images comes from
+# the compilers. The twin's compiler is the base's, so its image is the base's
+# and its ratio to the base is this run's noise. The sides run one after the other on the machine the
 # engine has emptied, and the server and the client use the CPUs `place` of
 # placement.sh gives them: the server's on distinct physical cores other than
 # CPU 0's, the client's four on the rest, so a run uses the server's CPUs and
@@ -81,7 +83,8 @@ case "$MEASURE_PHASE" in
     tree=$(measure_tree "$(git rev-parse HEAD)")
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     mkdir -p "$MEASURE_SCRATCH/images"
-    "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$tree/apps/firn/modules.wfg" --entry firn \
+    src=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test)
+    "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$src/firn/modules.wfg" --entry firn \
       -o "$MEASURE_SCRATCH/images/firn"
     echo "measure-image side=$MEASURE_SIDE image=$(measure_image_digest "$MEASURE_SCRATCH/images/firn")"
     ;;
