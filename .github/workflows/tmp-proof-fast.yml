@@ -1,0 +1,67 @@
+# Temporary, for work 780 only, removed before its full check: runs the steps of
+# the fast workflow's job `proof` on each push of the branch, on the branch head
+# and on two scratch edits of it (a false theorem, a theorem table with a
+# statement the library lacks), and reports each output as a check annotation.
+name: tmp-proof-fast
+
+on:
+  push:
+    branches: [work-780-26e0fade]
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: The three scenarios
+        run: |
+          report() {
+            body=$(printf '%s' "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::$1 title=$2::$body"
+          }
+          status=0
+          # Scenario 1: the branch head, which must pass.
+          if bash .github/proof-check.sh "$RUNNER_TEMP/logs-head" > "$RUNNER_TEMP/head.txt" 2>&1; then
+            report notice "1 head passes" "$(cat "$RUNNER_TEMP/logs-head/stages")"
+          else
+            report error "1 head FAILED" "$(tail -c 4000 "$RUNNER_TEMP/head.txt")"
+            status=1
+          fi
+          # Scenario 2: a false theorem, which must fail with its file, line and column in the last 4000 bytes.
+          printf 'theorem tmp_broken : (1 : Nat) = 2 := by decide\n' > proof/WhitefootProof/TmpBroken.lean
+          sed -i '1i import WhitefootProof.TmpBroken' proof/WhitefootProof.lean
+          if bash .github/proof-check.sh "$RUNNER_TEMP/logs-broken" > "$RUNNER_TEMP/broken.txt" 2>&1; then
+            report error "2 false theorem NOT detected" "$(tail -c 4000 "$RUNNER_TEMP/broken.txt")"
+            status=1
+          else
+            tail -c 4000 "$RUNNER_TEMP/broken.txt" > "$RUNNER_TEMP/broken-tail.txt"
+            if grep -q 'TmpBroken.lean:1:' "$RUNNER_TEMP/broken-tail.txt"; then
+              report notice "2 false theorem: location in the last 4000 bytes" "$(cat "$RUNNER_TEMP/broken-tail.txt"; echo; cat "$RUNNER_TEMP/logs-broken/stages")"
+            else
+              report error "2 false theorem: location NOT in the last 4000 bytes" "$(cat "$RUNNER_TEMP/broken-tail.txt")"
+              status=1
+            fi
+          fi
+          git checkout -q -- proof
+          rm -f proof/WhitefootProof/TmpBroken.lean
+          # Scenario 3: a theorem table naming a statement the library lacks; no Lean error to parse.
+          echo 'NoSuchStatement L1 open' >> proof/Whitefoot/theorems.txt
+          if bash .github/proof-check.sh "$RUNNER_TEMP/logs-table" > "$RUNNER_TEMP/table.txt" 2>&1; then
+            report error "3 bad theorem table NOT detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt")"
+            status=1
+          else
+            report notice "3 bad theorem table detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt"; echo; cat "$RUNNER_TEMP/logs-table/stages")"
+          fi
+          exit $status
