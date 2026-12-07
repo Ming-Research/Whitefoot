@@ -75,11 +75,12 @@ pub(crate) struct Named {
     pub(crate) name: String,
     pub(crate) values: Result<Vec<Operand>, FormationFailure>,
     /// The range fact the lexical lookup found: a range requirement of the
-    /// function or a range invariant of an enclosing loop header.
-    pub(crate) lexical: Option<Formed<Read>>,
+    /// function or a range invariant of an enclosing loop header; `Err`
+    /// where the name is found and the new formation formed no fact for it.
+    pub(crate) lexical: Option<Result<Formed<Read>, String>>,
     /// The invariant the type of the first value declares under that name,
-    /// over its binder as the parameter 0.
-    pub(crate) by_type: Option<Formed<Read>>,
+    /// over its binder as the parameter 0, or why it is not formed.
+    pub(crate) by_type: Option<Result<Formed<Read>, String>>,
 }
 
 /// A step's written multiplicity.
@@ -562,6 +563,9 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
             ));
         }
     };
+    // A name found whose fact the new formation did not form is the
+    // compiler's gap, never a lookup's failure.
+    let found = found.as_ref().map_err(|why| Fault::Unsupported(format!("{}: {why}", named.name)))?;
     let bound = match found {
         Formed::Plain(_) => 0,
         Formed::Forall(clause) => clause.binders.len(),

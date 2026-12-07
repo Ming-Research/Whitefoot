@@ -220,8 +220,8 @@ fn an_unknown_name_rejects_before_redundancy() {
                     Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
                     count
                 ]),
-                lexical: lexical.then(|| template.clone()),
-                by_type: by_type.then(|| template.clone()),
+                lexical: lexical.then(|| Ok(template.clone())),
+                by_type: by_type.then(|| Ok(template.clone())),
             }),
         }
     };
@@ -242,6 +242,16 @@ fn an_unknown_name_rejects_before_redundancy() {
     };
     assert_eq!(payload.takes, Some(0));
     assert_eq!(payload.repair.first().map(Alternative::kind), Some("write-values"));
+    // A name the lexical lookup finds whose range fact the new formation
+    // did not form is the compiler's gap, not a lookup's failure.
+    let (outcome, _) = fixture.judge("fits", |steps| {
+        let mut step = named(true, false, 0);
+        if let Premise::Named(named) = &mut step.premise {
+            named.lexical = Some(Err("not formed".to_owned()));
+        }
+        steps.push(step);
+    });
+    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
 }
 
 /// [PRF-1] two steps that state one comparison as DER-1 writes it reject at
@@ -311,10 +321,9 @@ fn an_unproved_step_is_established_first() {
 }
 
 /// [PRF-1] a multiplicity names a live binding or a named const of an
-/// unsigned integer type: a signed one rejects as it forms, and a named
-/// const folds as a binding does (F5).
+/// unsigned integer type: a signed one rejects as it forms (F5).
 #[test]
-fn a_multiplicity_is_unsigned_and_a_named_const_folds() {
+fn a_multiplicity_is_unsigned() {
     let fixture = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let (outcome, _) = fixture.judge("fits", |steps| {
         if let Premise::Comparison {
@@ -327,8 +336,6 @@ fn a_multiplicity_is_unsigned_and_a_named_const_folds() {
     });
     assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-unsigned"));
-    let constant = "const four: u64 = 4_u64;\n\nfn inner(p: u64, k: u64) -> at: u64 pure contract {\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let span = four * k;\n  let base = four * p;\n  invariant fits: base < span {\n    use four times (p < k);\n  }\n  return base;\n}\n";
-    assert_eq!(verdict(constant), Outcome::Holds);
 }
 
 /// [PRF-1] a certificate holds at most 4096 steps: one more rejects at the

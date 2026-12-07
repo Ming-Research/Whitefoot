@@ -196,9 +196,10 @@ impl Records {
                     WrittenPremise::Named { name, values, lexical } => Premise::Named(Named {
                         name: name.clone(),
                         values: values.clone(),
-                        lexical: lexical.as_ref().and_then(|node| {
+                        lexical: lexical.as_ref().map(|node| {
                             formed(relations, &[Site::Requires, Site::HeaderInvariant], node)
                                 .filter(|formed| matches!(formed, Formed::Forall(_)))
+                                .ok_or_else(|| "the new formation formed no range fact for the name".to_owned())
                         }),
                         by_type: self.type_lookup(name, values.as_ref().ok(), relations),
                     }),
@@ -214,7 +215,12 @@ impl Records {
 
     /// The invariant named `name` that the type of the first written value
     /// declares [PRF-2].
-    fn type_lookup(&self, name: &str, values: Option<&Vec<Operand>>, relations: &[FormationRecord]) -> Option<Formed<Read>> {
+    fn type_lookup(
+        &self,
+        name: &str,
+        values: Option<&Vec<Operand>>,
+        relations: &[FormationRecord],
+    ) -> Option<Result<Formed<Read>, String>> {
         let Operand::Place(_, CheckedType::Nominal(nominal)) = values?.first()? else {
             return None;
         };
@@ -222,7 +228,10 @@ impl Records {
             .type_invariants
             .iter()
             .find(|declared| declared.nominal == *nominal && declared.name == name)?;
-        formed(relations, &[Site::TypeInvariant], &declared.node)
+        Some(
+            formed(relations, &[Site::TypeInvariant], &declared.node)
+                .ok_or_else(|| "the new formation formed no invariant for the name".to_owned()),
+        )
     }
 }
 
