@@ -99,7 +99,7 @@ mutual
 some type at or below it refuses the place it takes, and which pairs of a
 type parameter and a place (`k * siteCount + idx`) it reaches. -/
 def placeSums (inv : Inventory) (S : Table) : Ty → List Summary
-  | .param k => Site.all.map fun s => { needs := [k * siteCount + s.idx] }
+  | .param k => Site.all.map fun s => ({ needs := [k * siteCount + s.idx] } : Summary)
   | .named d ts cs =>
     let args := placeSumsList inv S ts
     let inner := S.get (d, capOf cs)
@@ -108,10 +108,10 @@ def placeSums (inv : Inventory) (S : Table) : Ty → List Summary
       ({ hit := inner.hit } : Summary)
     Site.all.map fun s =>
       ({ hit := !(rowOf inv (.named d ts cs)).placement.admits s } : Summary).join below
-  | .int b s => Site.all.map fun p => { hit := !(rowOf inv (.int b s)).placement.admits p }
-  | .float b => Site.all.map fun p => { hit := !(rowOf inv (.float b)).placement.admits p }
-  | .unit => Site.all.map fun p => { hit := !(rowOf inv .unit).placement.admits p }
-  | .run q e => Site.all.map fun p => { hit := !(rowOf inv (.run q e)).placement.admits p }
+  | .int b s => Site.all.map fun p => ({ hit := !(rowOf inv (.int b s)).placement.admits p } : Summary)
+  | .float b => Site.all.map fun p => ({ hit := !(rowOf inv (.float b)).placement.admits p } : Summary)
+  | .unit => Site.all.map fun p => ({ hit := !(rowOf inv .unit).placement.admits p } : Summary)
+  | .run q e => Site.all.map fun p => ({ hit := !(rowOf inv (.run q e)).placement.admits p } : Summary)
 
 /-- `placeSums` over a list, in order. -/
 def placeSumsList (inv : Inventory) (S : Table) : List Ty → List (List Summary)
@@ -172,15 +172,15 @@ instance's type arguments `args` and const arguments `cargs`, reported at a
 written `targ` or at the `call` whose operands supply them. -/
 def instQuestions (places : FnPlaces) (args : List Ty) (cargs : List CArg) (at_ : Type9At) :
     List PlaceQuestion :=
-  places.map fun (t, s) => ⟨.value (t.subst args cargs), s, at_⟩
+  places.map fun (t, s) => (⟨.value (t.subst args cargs), s, at_⟩ : PlaceQuestion)
 
 /-- The questions of a program's own declarations: each field type at a
 field, and each payload field type at a payload field, reported at the
 `type` written there. -/
 def declQuestions (own : List (String × Decl)) : List PlaceQuestion :=
   own.flatMap fun (_, d) =>
-    d.fields.map (fun f => ⟨.value f.ty, .field, .type⟩) ++
-      (d.variants.flatMap (·.fields)).map fun f => ⟨.value f.ty, .payloadField, .type⟩
+    d.fields.map (fun f => (⟨.value f.ty, .field, .type⟩ : PlaceQuestion)) ++
+      (d.variants.flatMap (·.fields)).map fun f => (⟨.value f.ty, .payloadField, .type⟩ : PlaceQuestion)
 
 -- spec TYPE-9 656f45a032f0d80a
 /-- The question a move asks: the moved value takes the place it moves to,

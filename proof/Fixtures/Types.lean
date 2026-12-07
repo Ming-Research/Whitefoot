@@ -136,8 +136,9 @@ def const2Probes : List Probe :=
   [ const2 "const2-neg-a-cell-is-not-const-eligible" []
       { items := [{ name := "bad", ty := box i32, value := .num 3 }] },
     const2 "const2-neg-generic-struct-window" [("Cell", { tparams := [.none], fields := [fld "value" (.param 0)] })]
-      { items := [{ name := "cell", ty := prog "Cell" [sized "Slots" u64 2],
-          value := .construct (prog "Cell" [sized "Slots" u64 2]) none ["value"] [.list [.num 3, .num 5]] }] },
+      { items := [
+          { name := "cell", ty := prog "Cell" [sized "Slots" u64 2],
+            value := .construct (prog "Cell" [sized "Slots" u64 2]) none ["value"] [.list [.num 3, .num 5]] }] },
     const2 "const2-neg-fielded-opaque-zero-array"
       [("Hidden", { isOpaque := true, fields := [fld "value" u64] })]
       { items := [{ name := "empty", ty := sized "Array" (prog "Hidden") 0, value := .list [] }] },
@@ -148,13 +149,15 @@ def const2Probes : List Probe :=
     const2 "const2-neg-string-for-u32-array" []
       { items := [{ name := "text", ty := sized "Array" u32 4, value := .str "text" }] },
     const2 "const2-neg-generic-struct-instance" [("Marker", { tparams := [.none], cparams := 1 })]
-      { items := [{ name := "marker", ty := prog "Marker" [u8] [.lit 2],
-          value := .construct (prog "Marker" [u64] [.lit 2]) none [] [] }] },
+      { items := [
+          { name := "marker", ty := prog "Marker" [u8] [.lit 2],
+            value := .construct (prog "Marker" [u64] [.lit 2]) none [] [] }] },
     const2 "const2-neg-set-target" []
       { items := [{ name := "answer", ty := i32, value := .num 1 }], writes := ["answer"] },
     const2 "const2-pos-struct-const" [("Window", { fields := [fld "width" u64, fld "height" u64] })]
-      { items := [{ name := "frame", ty := prog "Window",
-          value := .construct (prog "Window") none ["width", "height"] [.num 3, .num 2] }] },
+      { items := [
+          { name := "frame", ty := prog "Window",
+            value := .construct (prog "Window") none ["width", "height"] [.num 3, .num 2] }] },
     const2 "const2-pos-string-utf8-encoding" []
       { items := [{ name := "word", ty := sized "Array" u8 10, value := .str cafeText }] },
     const2 "const2-pos-linear-struct-field-read" [("Token", { modifier := .nodrop, fields := [fld "id" u64] })]
@@ -177,8 +180,9 @@ def op16Probes : List Probe :=
     op16 "op16-neg-nocopy-struct" [("EqOwned", { modifier := .nocopy, fields := [fld "value" u32] })] []
       (prog "EqOwned"),
     op16 "op16-neg-nocopy-enum"
-      [("PayloadEq", { kind := .enum, modifier := .nocopy,
-        variants := [{ name := "PayloadEmpty" }, { name := "PayloadValue", fields := [fld "value" u32] }] })]
+      [("PayloadEq",
+        { kind := .enum, modifier := .nocopy,
+          variants := [{ name := "PayloadEmpty" }, { name := "PayloadValue", fields := [fld "value" u32] }] })]
       [] (prog "PayloadEq"),
     op16 "op16-neg-generic-copy-bound" [] [.copy] (.param 0),
     op16 "op16-pos-equality-bool-parameters" [] [] Ty.bool,
@@ -206,8 +210,9 @@ def notProbed : List (String × String) :=
 
 /-- `enum List { Cons(next: Box<List>), Nil }`. -/
 def listDecls : List (String × Decl) :=
-  [("List", { kind := .enum,
-    variants := [{ name := "Cons", fields := [fld "next" (box (prog "List"))] }, { name := "Nil" }] })]
+  [("List",
+    { kind := .enum,
+      variants := [{ name := "Cons", fields := [fld "next" (box (prog "List"))] }, { name := "Nil" }] })]
 
 -- A recursive enum through a cell has drop: its owned parts, `List` and
 -- `Box<List>`, each have drop by their own rows. A reading of "by parts" that
@@ -230,10 +235,25 @@ def nestDecls : List (String × Decl) :=
   summaries copyFollow (Inventory.of nestDecls)
 #guard decideDrop (Inventory.of nestDecls) [] (prog "S" [u8])
 #guard !decideCopy (Inventory.of nestDecls) [] (prog "S" [u8])
--- A parameter without a bound is reached through the cell: the generic form
--- has drop only with a bound that grants it.
-#guard !decideDrop (Inventory.of nestDecls) [.none] (prog "S" [.param 0])
-#guard decideDrop (Inventory.of nestDecls) [.drop] (prog "S" [.param 0])
+-- `T` is no owned part of `S<T>`: it is only an argument of the parts' types,
+-- `Box<S<Box<T>>>`, `S<Box<T>>` and so on, never a part itself. So the
+-- generic form has drop whatever its bound, which only the least fixed point
+-- gives; a round that starts from every parameter reached would keep it.
+#guard decideDrop (Inventory.of nestDecls) [.none] (prog "S" [.param 0])
+
+/-- `struct R<T> { b: Box<R<Box<T>>>, v: T }`: the same recursion, with the
+parameter itself an owned part. -/
+def nestValueDecls : List (String × Decl) :=
+  [("R", { tparams := [.none], fields := [fld "b" (box (prog "R" [box (.param 0)])), fld "v" (.param 0)] })]
+
+-- The parameter is reached, so the generic form has drop only with a bound
+-- that grants it, and each instance as its argument has drop.
+#guard round dropFollow (Inventory.of nestValueDecls) (summaries dropFollow (Inventory.of nestValueDecls)) ==
+  summaries dropFollow (Inventory.of nestValueDecls)
+#guard !decideDrop (Inventory.of nestValueDecls) [.none] (prog "R" [.param 0])
+#guard decideDrop (Inventory.of nestValueDecls) [.drop] (prog "R" [.param 0])
+#guard decideDrop (Inventory.of nestValueDecls) [] (prog "R" [u8])
+#guard !decideDrop (Inventory.of nestValueDecls) [] (prog "R" [.named (.host "std::fs::ReadFile") [] []])
 
 -- op9-neg-inline-run-boundary-plus-one: `Slots<u64, 2>` has stride ceiling
 -- twenty-four, two `u64` slots and the length word.

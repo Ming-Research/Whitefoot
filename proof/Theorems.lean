@@ -83,7 +83,7 @@ def sameSet (a b : List String) : Bool :=
 /-- The problems of one table's rows against the library's rows. -/
 def rowProblems (place : String) (spec : Array (List String)) (model : List Kernel.TypeRow) :
     Array String := Id.run do
-  let mut problems := #[]
+  let mut problems : Array String := #[]
   if spec.size != model.length then
     problems := problems.push s!"{place}: the draft has {spec.size} rows, the library {model.length}"
   for (cells, row) in spec.toList.zip model do
@@ -156,7 +156,7 @@ each enum of appendix A, has a library declaration of its kind, modifier,
 type parameters' bounds and number of const parameters, and the library
 declares nothing else. -/
 def declProblems (appendix : String) : Array String := Id.run do
-  let mut problems := #[]
+  let mut problems : Array String := #[]
   let mut seen : Array String := #[]
   let mut inA := false
   let mut number := 0
@@ -198,7 +198,7 @@ def declProblems (appendix : String) : Array String := Id.run do
 
 /-- The problems of the library's property table against the draft's text. -/
 def tableProblems (spec appendix : String) : Array String := Id.run do
-  let mut problems := #[]
+  let mut problems : Array String := #[]
   let head := "| Type form |"
   match tablesHeaded spec head, tablesHeaded appendix head with
   | #[(h, rows)], #[(_, hostRows)] =>

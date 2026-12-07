@@ -82,7 +82,7 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Option Owned
     match (rowOf inv t).measures, elementType inv t, constCapacityOf t with
     | [.lenConstant], some e, some n =>
       if items.length == n then
-        (evalList inv env items e).map fun vs => .agg false 0 (Parts.ofList (vs.map some))
+        (evalList inv env items e).map fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
       else none
     | _, _, _ => none
   | .str text, t =>
@@ -97,14 +97,14 @@ def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Option Owned
     | .fieldsOwned, some decl, .named _ ts cs, none =>
       if names == decl.fields.map (·.name) then
         (evalFields inv env values (decl.fields.map fun f => f.ty.subst ts cs)).map
-          fun vs => .agg false 0 (Parts.ofList (vs.map some))
+          fun vs => Owned.agg false 0 (Parts.ofList (vs.map some))
       else none
     | .payloadFieldsOwned, some decl, .named _ ts cs, some vn =>
       match variantIndex decl.variants vn, decl.variants.find? (·.name == vn) with
       | some tag, some v =>
         if names == v.fields.map (·.name) then
           (evalFields inv env values (v.fields.map fun f => f.ty.subst ts cs)).map
-            fun vs => .agg false tag (Parts.ofList (vs.map some))
+            fun vs => Owned.agg false tag (Parts.ofList (vs.map some))
         else none
       | _, _ => none
     | _, _, _, _ => none

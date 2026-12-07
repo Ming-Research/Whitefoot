@@ -217,12 +217,14 @@ def enum_ : TypeRow :=
 
 -- spec TYPE-12 067e571a1f57b252
 def opaqueFields : TypeRow :=
-  { struct_ with form := "an opaque struct with fields that no row names",
+  { struct_ with
+    form := "an opaque struct with fields that no row names",
     placement := .anyButConst, changes := .byHostTable }
 
 -- spec TYPE-12 5f266a9edd6fe0b1
 def opaqueFieldless : TypeRow :=
-  { struct_ with form := "a fieldless opaque struct that no row names", parts := .noStep,
+  { struct_ with
+    form := "a fieldless opaque struct that no row names", parts := .noStep,
     placement := .anyButConst, release := .no, changes := .byHostTable, layout := .pair 32 16 }
 
 -- spec TYPE-12 75cc7cdd79a8b63a
@@ -235,39 +237,46 @@ def arrayConst : TypeRow :=
 
 -- spec TYPE-12 be4d16660473f92c
 def arrayRuntime : TypeRow :=
-  { arrayConst with form := "`Array<T>`", eq := .no, placement := .cellContent,
+  { arrayConst with
+    form := "`Array<T>`", eq := .no, placement := .cellContent,
     storage := [.inACell, .staticAtZero], measures := [.lenExact], layout := .pair 16 8 }
 
 -- spec TYPE-12 9aed58ec241f14b7
 def slotsConst : TypeRow :=
-  { arrayConst with form := "`Slots<T, N>`", eq := .no, placement := .anyButConst,
+  { arrayConst with
+    form := "`Slots<T, N>`", eq := .no, placement := .anyButConst,
     measures := [.lenExact, .capConstant], layout := .elementsRepeatedThenWord }
 
 -- spec TYPE-12 74dbed286909ea83
 def slotsRuntime : TypeRow :=
-  { arrayRuntime with form := "`Slots<T>`", measures := [.lenExact, .capExact],
+  { arrayRuntime with
+    form := "`Slots<T>`", measures := [.lenExact, .capExact],
     layout := .pair 24 8 }
 
 -- spec TYPE-12 4353291fd070f05c
 def ringConst : TypeRow :=
-  { slotsConst with form := "`Ring<T, N>`", subscript := [.offset, .injective],
+  { slotsConst with
+    form := "`Ring<T, N>`", subscript := [.offset, .injective],
     measures := [.lenExact, .capConstant, .headBounded], layout := .elementsRepeatedThenTwoWords,
     origin := .noOrigin }
 
 -- spec TYPE-12 07c3f59894c66c71
 def ringRuntime : TypeRow :=
-  { slotsRuntime with form := "`Ring<T>`", subscript := [.offset, .injective],
+  { slotsRuntime with
+    form := "`Ring<T>`", subscript := [.offset, .injective],
     measures := [.lenExact, .capExact, .headBounded], layout := .pair 32 8, origin := .noOrigin }
 
 -- spec TYPE-12 92e95a4d197753b5
 def segments : TypeRow :=
-  { arrayRuntime with form := "`Segments<T>`", storage := [.inACell],
+  { arrayRuntime with
+    form := "`Segments<T>`", storage := [.inACell],
     subscript := [.segmentOffset, .injective, .contiguous], measures := [.lenExact],
     origin := .noOrigin }
 
 -- spec TYPE-12 2b38a31018e8edf9
 def paged : TypeRow :=
-  { arrayRuntime with form := "`Paged<T>`", storage := [.inACellWithPages, .staticAtZero],
+  { arrayRuntime with
+    form := "`Paged<T>`", storage := [.inACellWithPages, .staticAtZero],
     subscript := [.offset, .injective, .page], measures := [.lenExact, .capExact, .pageCount],
     release := .partsThenPages, layout := .pair 32 8, origin := .run }
 
@@ -280,7 +289,8 @@ def box : TypeRow :=
 
 -- spec TYPE-12 74eb6e26566bea8c
 def shared : TypeRow :=
-  { box with form := "`Shared<T>`", parts := .stateReached, drop := .asState, eq := .byParts,
+  { box with
+    form := "`Shared<T>`", parts := .stateReached, drop := .asState, eq := .byParts,
     storage := [.runtime], release := .handle, shared := .sharedHandle }
 
 -- spec TYPE-12 39bdeb5df8979fa6
@@ -292,17 +302,20 @@ def frozen : TypeRow :=
 
 -- spec TYPE-12 226f9195b0bbaba2
 def concurrentHashMap : TypeRow :=
-  { frozen with form := "`ConcurrentHashMap<V>`", parts := .entriesOwned, subscript := [.key],
+  { frozen with
+    form := "`ConcurrentHashMap<V>`", parts := .entriesOwned, subscript := [.key],
     release := .partsThenStorage }
 
 -- spec TYPE-12 5b43c12a57edc24f
 def keySet : TypeRow :=
-  { frozen with form := "`KeySet`", parts := .noStep,
+  { frozen with
+    form := "`KeySet`", parts := .noStep,
     measures := [.lenBounded, .bytesBounded], release := .storage, layout := .pair 16 8 }
 
 -- spec TYPE-12 23a3cf0e4fa3f5e5
 def entries : TypeRow :=
-  { frozen with form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset],
+  { frozen with
+    form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset],
     measures := [.lenExact], release := .no, layout := .pair 24 8 }
 
 -- spec TYPE-12 2759cb27f8e78c0e
@@ -318,7 +331,8 @@ def runSlice : TypeRow :=
 
 -- spec TYPE-12 01f8809bd7b2ea74
 def runPaged : TypeRow :=
-  { runSlice with form := "the run a `&Run<T>` names", subscript := [.offset, .injective],
+  { runSlice with
+    form := "the run a `&Run<T>` names", subscript := [.offset, .injective],
     origin := .run }
 
 -- spec TYPE-12 e13efafb1cbef22b
