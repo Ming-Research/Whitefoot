@@ -96,7 +96,7 @@ structure CarryInputs (base : RelSetting) where
   list. -/
   declares : base.Ty → List TypeInvariant
   /-- The program's type instances, which are finite [FN-6] (part L3). -/
-  universe : List base.Ty
+  instances : List base.Ty
   /-- The subscripts whose slot holds a part in a value of the type, which
   TYPE-12's slot map and measures give (parts L3 and L4); `SlotsPresent`
   states what it lists. -/
@@ -225,7 +225,7 @@ def decideWalk (σ : RelSetting) (present : σ.Ty → Owned → List Int) (f : R
 
 /-- A path being built: its steps, the types on it from the carrying type
 on, and the type it reaches. -/
-structure Reach (Ty : Type) where
+structure CarryPath (Ty : Type) where
   path : List (Nat × PartStep Ty)
   tys : List Ty
   last : Ty
@@ -234,24 +234,24 @@ structure Reach (Ty : Type) where
 before a part whose type is already on the path, and a path takes no third
 subscript, below which no invariant is lifted. Paths of one length come out
 in the declaration order of their steps. -/
-def nextLevel (base : RelSetting) (inp : CarryInputs base) (rs : List (Reach base.Ty)) :
-    List (Reach base.Ty) :=
+def nextLevel (base : RelSetting) (inp : CarryInputs base) (rs : List (CarryPath base.Ty)) :
+    List (CarryPath base.Ty) :=
   rs.flatMap fun r =>
     (inp.steps r.last).zipIdx.filterMap fun (s, k) =>
       if r.tys.any (fun u => base.sameTy s.ty u) then none
       else if s.isIndex && decide (2 ≤ subscriptsOf r.path) then none
-      else some ({ path := r.path ++ [(k, s)], tys := r.tys ++ [s.ty], last := s.ty } : Reach base.Ty)
+      else some ({ path := r.path ++ [(k, s)], tys := r.tys ++ [s.ty], last := s.ty } : CarryPath base.Ty)
 
 /-- The paths of `n` lengths from `rs` on, a shorter path first. -/
 def reachLevels (base : RelSetting) (inp : CarryInputs base) :
-    Nat → List (Reach base.Ty) → List (Reach base.Ty)
+    Nat → List (CarryPath base.Ty) → List (CarryPath base.Ty)
   | 0, _ => []
   | n + 1, rs => rs ++ reachLevels base inp n (nextLevel base inp rs)
 
 /-- The invariants the part a path reaches declares, lifted to the path, in
 their declaring type's order, where their own bound variables and the
 path's subscripts number at most two. -/
-def liftedAt (base : RelSetting) (inp : CarryInputs base) (r : Reach base.Ty) :
+def liftedAt (base : RelSetting) (inp : CarryInputs base) (r : CarryPath base.Ty) :
     List (Lifted base.Ty) :=
   (inp.declares r.last).zipIdx.filterMap fun (i, k) =>
     if i.ownBinders + subscriptsOf r.path ≤ 2 then
@@ -270,8 +270,8 @@ the path's subscripts number at most two. A path without repeated types
 visits each type instance at most once, so the program's instances bound the
 lengths the levels need. -/
 def carried (base : RelSetting) (inp : CarryInputs base) (T : base.Ty) : List (Lifted base.Ty) :=
-  let root : Reach base.Ty := { path := [], tys := [T], last := T }
-  (reachLevels base inp (inp.universe.length + 1) [root]).flatMap (liftedAt base inp)
+  let root : CarryPath base.Ty := { path := [], tys := [T], last := T }
+  (reachLevels base inp (inp.instances.length + 1) [root]).flatMap (liftedAt base inp)
 
 -- spec INV-2 0b4a968527141eca
 /-- Part L7's setting with the carried set filled in: `Carried` is `Lifted`
@@ -312,7 +312,7 @@ def carriedBefore {Ty : Type} (a b : Lifted Ty) : Prop :=
 /-- The program's instances are closed under owned-part steps, and every
 type is the same type as itself. -/
 def Closed (base : RelSetting) (inp : CarryInputs base) : Prop :=
-  (∀ T ∈ inp.universe, ∀ s ∈ inp.steps T, s.ty ∈ inp.universe) ∧ ∀ T, base.sameTy T T = true
+  (∀ T ∈ inp.instances, ∀ s ∈ inp.steps T, s.ty ∈ inp.instances) ∧ ∀ T, base.sameTy T T = true
 
 /-- `present` lists exactly the subscripts whose slot, by TYPE-12's slot
 map, holds a part of the value. -/

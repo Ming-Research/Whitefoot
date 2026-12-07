@@ -151,7 +151,7 @@ def tPresent : T → Owned → List Int
 def inputs : CarryInputs base where
   steps := tSteps
   declares := tDeclares
-  universe :=
+  instances :=
     ([u64, .window, .zeroes, .holder, .twin, .node, .opt .window, .opt .zeroes, .opt (.box .node),
       .box .node, .arr u64, .arr .window, .arr .zeroes, .arr (.arr .window), .arr (.arr .zeroes)] :
       List T)

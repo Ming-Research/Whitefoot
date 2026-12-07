@@ -25,7 +25,7 @@ What INV-2 reads beyond `RelSetting` is `CarryInputs`:
 | --- | --- | --- | --- |
 | `steps` | the owned-part steps of a type, in declaration order | OWN-15, TYPE-12's Parts cell | L3: `stepsOf`, over L3's `Decl.fields`, `Decl.variants` and `rowOf … .parts`; `StepsOfAreOwnedParts` states that their types are `ownedStepTys`'s |
 | `declares` | the invariants a type declares, formed at its instance | REL-3, FN-2 | no merged part: L3's `Decl` has no invariant list; it is filled where a declaration's `type_invariant` items (L7's `TypeInvariant` tree, from L2's parse) are attached to L3's `Decl` and substituted at the instance by `Ty.subst` |
-| `universe` | the program's type instances | FN-6 | L3 (FN-6 is pending there) |
+| `instances` | the program's type instances | FN-6 | L3 (FN-6 is pending there) |
 | `present` | the subscripts whose slot holds a part of a value; `SlotsPresent` states what it lists | TYPE-12's slot map and measures | L3, L4 |
 
 L7 keeps `Ty` abstract, so L11 reads types through L7's setting even though

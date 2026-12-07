@@ -14,7 +14,7 @@ computed list is exactly INV-2's carried set, each member once: the bound on
 the levels never cuts a path. -/
 def CarriedEnumerates : Prop :=
   ∀ (base : RelSetting) (inp : CarryInputs base) (T : base.Ty),
-    Closed base inp → T ∈ inp.universe →
+    Closed base inp → T ∈ inp.instances →
       (∀ c, c ∈ carried base inp T ↔ Carries base inp T c) ∧ (carried base inp T).Nodup
 
 /-- The computed list is in the carried set's order. -/
