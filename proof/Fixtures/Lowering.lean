@@ -455,7 +455,7 @@ def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
     ends.filterMap fun r =>
       match store.root? r with
       | some (.owned v) =>
-        if v.releaseWork && !(rel.map (·.1)).contains ⟨r, []⟩ then
+        if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then
           some ("ReleasedExactlyOnce", s!"{here}: a scope exit ends an owner it does not release")
         else none
       | _ => none

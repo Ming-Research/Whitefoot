@@ -214,9 +214,10 @@ column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
 and `hi <= len` are proved in the state before the step [DER-1]; a step that
 fails either is REF-4's rejection, the rule that owns them. -/
 def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
-  let (d, written) := writtenSteps c p
-  (List.range written.length).findSome? fun n =>
-    match written[n]? with
+  let d : Nat := (writtenSteps c p).1
+  let written : List (StepR Ty) := (writtenSteps c p).2
+  (List.range written.length).findSome? fun (n : Nat) =>
+    match (written[n]? : Option (StepR Ty)) with
     | some (.range t lo hi) =>
       match c.tc.rangeKind t with
       | none => some (c.reject "REF-4" "a range step over a base whose row gives no range kind")
