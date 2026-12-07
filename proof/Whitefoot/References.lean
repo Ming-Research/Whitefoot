@@ -379,7 +379,10 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
     match accessRejection c st p with
     | some r => (st, [r])
     | none =>
-      (writeEffect c st p, [])
+      let (st, rs) := callStep c (writeEffect c st p) args writes none
+      match accessRejection c st p with
+      | some r => (st, rs ++ [r])
+      | none => (st, rs)
   | .swap p q =>
     match accessRejection c st p, accessRejection c st q with
     | some r, _ => (st, [r])
