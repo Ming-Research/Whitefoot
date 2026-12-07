@@ -62,7 +62,8 @@ array, a struct and an enum, a reference to an array, and the live bindings
 `i`, a counted loop's binder, and `stride`, a `let`. -/
 def names64 : List String :=
   ["p", "k", "j", "n", "base", "span", "x", "y", "scaled_x", "scaled_y", "height", "row",
-   "width", "sum", "limit", "count", "value", "at", "first_at", "a0", "b0", "a1", "b1", "a2", "b2"]
+   "width", "sum", "limit", "count", "value", "at", "first_at", "a0", "b0", "a1", "b1", "a2", "b2",
+   "middle", "lo", "hi", "half", "mid", "t", "a", "idx", "bound_room"]
 
 def names8 : List String :=
   ["first", "first_limit", "second", "second_limit", "third", "third_limit"]
@@ -70,7 +71,7 @@ def names8 : List String :=
 def ctx : PlaceCtx cs :=
   { params := names64.map (fun x => (x, u64)) ++ names8.map (fun x => (x, u8T)) ++
       [("values", T.arr u64), ("pr", T.pair), ("limits", T.pair), ("op", T.insn),
-       ("arena", T.ref (T.arr u64))],
+       ("arena", T.ref (T.arr u64)), ("targets", T.ref (T.arr u64))],
     live := [("i", u64), ("stride", u64)],
     consts := ["N", "two", "three", "five", "NEG"] }
 
@@ -125,6 +126,14 @@ def scRangeUse : Scope cs :=
   { ctx,
     requires := [.range { name := "small", binders := [{ var := "k", lo := l64 0, hi := len (v "values") }],
                           guards := [], concl := [.cmp .lt (.index (v "values") (v "k")) (v "limit")] }] }
+
+/-- `inv1-neg-false-target-with-range-fact`'s requirement `valid`: every
+element of `targets^` is below 4. -/
+def validFact : RangeClause :=
+  { name := "valid", binders := [{ var := "j", lo := l64 0, hi := l64 4 }], guards := [],
+    concl := [.cmp .lt (.index (.deref (v "targets")) (v "j")) (l64 4)] }
+
+def scValid : Scope cs := { ctx, requires := [.range validFact] }
 
 /-! ## The toy derivation -/
 
@@ -226,6 +235,23 @@ def entersOnlyTarget (c : Case) : Bool :=
   match facts c with
   | [t] => t.sameWritten c.target
   | _ => false
+
+/-- The rule of a local invariant's rejection: none, PRF-1's or PRF-2's, or
+the place's, REL-6, for its relation or for a read it owes first. -/
+def ruleOf : Option (PrfRejection ⊕ Rejection6) → String
+  | none => "none"
+  | some (.inl r) => r.rule
+  | some (.inr r) =>
+    match r.obligation with
+    | .defined .. => "REL-6 defined"
+    | _ => "REL-6"
+
+/-- The rule of the rejection a local invariant gives whose relation is the
+case's target and whose certificate is its steps (`invariantRejection`). -/
+def atPlace (c : Case) : String :=
+  match c.target with
+  | .rel r => ruleOf (invariantRejection toyC c.scope c.state "inv" { name := "inv", rel := r, certificate := some c.steps })
+  | .range _ => "no invariant"
 
 /-- What `n * e` folds to against `0`, written as `deriveSteps` gives it. -/
 def scaledLe (e : Term) : Stated := .rel (.cmp .le e (.lit 64 true 0))
@@ -543,6 +569,63 @@ def replacedImage : Case :=
   | .error r => r.goal.isSome && r.disposition == some .unproved
   | .ok _ => false
 
+-- `prf1-neg-unproved-premise`, T3 ledger: reject PRF-1. No requirement gives
+-- `x <= middle`, so the first step is not derived in the entering state, and
+-- the invariant's rejection is PRF-1's, not the place's.
+def premiseSteps : List ProofUse := [.cmp .le (v "x") (v "middle"), .cmp .le (v "middle") (l64 254)]
+def unprovedPremise : Case :=
+  { state := { derives := among [rel .le (v "middle") (l64 254)] }, target := rel .le (v "x") (l64 254),
+    steps := premiseSteps }
+#guard failsAt (run unprovedPremise) "PRF-1" (.step 0) "not derived"
+#guard atPlace unprovedPremise == "PRF-1"
+
+-- `prf1-neg-inexact-combination`, T3 ready line: reject REL-6. Both steps are
+-- derived and the basis does not decide `x <= 253`; the target is not derived
+-- with them, which is the rejection of the place that owes it.
+def inexactCombination : Case :=
+  { state := { derives := among [rel .le (v "x") (v "middle"), rel .le (v "middle") (l64 254)] },
+    target := rel .le (v "x") (l64 253), steps := premiseSteps }
+#guard acceptsWith inexactCombination [rel .le (v "x") (v "middle"), rel .le (v "middle") (l64 254)]
+#guard atPlace inexactCombination == "REL-6"
+#guard (facts inexactCombination).isEmpty
+
+-- `prf1-neg-wrapped-index-certificate`, T3 ready line: reject REL-6. The step
+-- is derived from the requirement, the basis does not decide `idx <
+-- bound_room`, and the target is not derived with the step.
+def wrappedIndex : Case :=
+  { state := { derives := among [rel .le (v "a") (v "bound_room")] },
+    target := rel .lt (v "idx") (v "bound_room"), steps := [.cmp .le (v "a") (v "bound_room")] }
+#guard acceptsWith wrappedIndex [rel .le (v "a") (v "bound_room")]
+#guard atPlace wrappedIndex == "REL-6"
+
+-- `inv1-neg-false-target-with-range-fact`, T3 ready line: reject REL-6.
+-- `valid(i)` is found lexically among the requirements, with the one value it
+-- takes, and its instance is derived; the false target `t < 0` is not derived
+-- with it.
+def falseTargetRangeFact : Case :=
+  { scope := scValid, state := { derives := fun _ => true }, target := rel .lt (v "t") (l64 0),
+    steps := [.named "valid" [v "i"]] }
+#guard acceptsWith falseTargetRangeFact [rangeInstance validFact [] [v "i"]]
+#guard atPlace falseTargetRangeFact == "REL-6"
+
+-- `prf1-pos-integer-tightening-midpoint`, T3 ledger: run, exit 0. The basis
+-- does not decide `mid < hi`; both steps are derived, and the target is
+-- derived with them.
+def integerMidpoint : Case :=
+  { state := { derives := among [rel .lt (v "lo") (v "hi"), rel .le (.mul (l64 2) (v "half")) (v "span")],
+               entails := among [rel .lt (v "mid") (v "hi")] },
+    target := rel .lt (v "mid") (v "hi"),
+    steps := [.cmp .lt (v "lo") (v "hi"), .cmp .le (.mul (l64 2) (v "half")) (v "span")] }
+#guard acceptsWith integerMidpoint [rel .lt (v "lo") (v "hi"), rel .le (.mul (l64 2) (v "half")) (v "span")]
+#guard entersOnlyTarget integerMidpoint
+#guard atPlace integerMidpoint == "none"
+
+-- `prf1-neg-fact-killed-by-write-needs-certificate`, T3 ledger: reject OP-17.
+-- Its certificate is `prf1-pos-term-multiplicity`'s, which holds; the
+-- rejection is the later addition's domain after `set base`, which is no
+-- part of the certificate's judgment [OP-17, STATE-3].
+#guard atPlace termMultiplicity == "none"
+
 /-! ## Each condition of PRF-1, in order and with its stage -/
 
 -- Formation comes first, before redundancy: a root the place does not admit,
@@ -580,6 +663,12 @@ def replacedImage : Case :=
 -- `x <= y` and `y >= x` are one comparison once written as DER-1 writes it.
 #guard repeatOf (run { state := binderState, target := fitsTarget,
                        steps := [.cmp .le (v "x") (v "y"), .cmp .ge (v "y") (v "x")] }) == some 0
+-- The writing compares written terms, not their values: `x + 0 < y` and
+-- `x < y` are two comparisons (LEAN-L10.md, the readings).
+#guard match run { state := { derives := fun _ => true }, target := fitsTarget,
+                   steps := [.cmp .lt (.add (v "x") (l64 0)) (v "y"), .cmp .lt (v "x") (v "y")] } with
+  | .ok rels => rels.length == 2
+  | .error _ => false
 -- A named step's lookup fails before a later repeated step is judged.
 #guard failsAt
   (run { state := termState, target := fitsTarget,
@@ -679,14 +768,6 @@ def longFrame (i : Int) : RelFrame cs :=
 #guard !decideStated cs (longFrame 2) (rangeInstance keptFact [] [v "i"])
 
 /-! ## The one rejection of an obligation with a certificate -/
-
-def ruleOf : Option (PrfRejection ⊕ Rejection6) → String
-  | none => "none"
-  | some (.inl r) => r.rule
-  | some (.inr r) =>
-    match r.obligation with
-    | .defined .. => "REL-6 defined"
-    | _ => "REL-6"
 
 def fitsInvariant (steps : List ProofUse) : LocalInvariant :=
   { name := "fits", rel := .cmp .lt (.add (v "base") (v "j")) (v "span"), certificate := some steps }
