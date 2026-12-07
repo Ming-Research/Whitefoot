@@ -9,7 +9,7 @@ name: tmp-lowering-dump
 
 on:
   push:
-    branches: ['wf-try/work-526-26e0fade/**']
+    branches: ['wf-try/work-526-26e0fade/**', 'work-526-26e0fade']
 
 permissions:
   contents: read

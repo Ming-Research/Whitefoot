@@ -2,7 +2,7 @@
 # `--lowering-comparison`, plain and with `--par`, over the conformance run
 # cases, tests/programs, apps/firn, Halo-wf at the commit
 # measure/compiler-compare pins and Snowghost-wf's main, for the commit
-# pushed to one of this work's wf-try branches, on a hosted runner. Its
+# pushed to one of this work's wf-try branches or to its branch, on a hosted runner. Its
 # summaries are workflow annotations, which the check-runs API gives without
 # a login. Remove this file before the full check (the gate's `No temporary
 # workflow` job fails while it exists).
@@ -10,7 +10,7 @@ name: tmp-lowering-comparison
 
 on:
   push:
-    branches: ['wf-try/work-526-26e0fade/**']
+    branches: ['wf-try/work-526-26e0fade/**', 'work-526-26e0fade']
 
 permissions:
   contents: read
