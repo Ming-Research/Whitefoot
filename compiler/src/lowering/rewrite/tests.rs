@@ -489,6 +489,66 @@ fn kept_range_splits_compare_equal_with_todays_lowering() {
     }
 }
 
+/// Two reductions over a read-only range parameter: one split where the
+/// function begins, whose chunk takes the parameter as read-only, and one
+/// after an `if`, past whose join today's lowering holds the binding in a
+/// join parameter, so its chunk does not.
+const REFERENCE_SPLITS: &[u8] = br#"fn summed(values: &[u64]) -> result: u64 reads(values) {
+  let total = 0_u64;
+  let length = values^.len;
+  for @items (i in 0_u64..length) {
+    let item = values^[i];
+    set total = total +wrap item;
+  }
+  return total;
+}
+
+fn biased(values: &[u64], bias: u64) -> result: u64 reads(values) {
+  let total = 0_u64;
+  if bias > 3_u64 {
+    set total = bias;
+  }
+  let length = values^.len;
+  for @items (i in 0_u64..length) {
+    let item = values^[i];
+    set total = total +wrap item;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn a_split_captures_a_read_only_parameter_only_before_any_join() {
+    let mut names = Vec::new();
+    for name in ["summed", "biased"] {
+        names.push(name.to_owned());
+        names.push(format!("_par_split_{name}.0"));
+        names.push(format!("_par_chunk_{name}.1"));
+    }
+    let names = names.iter().map(String::as_str).collect::<Vec<_>>();
+    assert_rewritten_equal(REFERENCE_SPLITS, OverlapLowering::On, &names);
+    with_checked(REFERENCE_SPLITS, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
+        let readonly = |name: &str| {
+            rewritten
+                .program
+                .functions
+                .iter()
+                .find(|function| function.name() == name)
+                .unwrap_or_else(|| panic!("{name} is rewritten"))
+                .readonly_reference_parameters
+                .len()
+        };
+        assert_eq!(readonly("_par_chunk_summed.1"), 1, "summed's chunk reads its range read-only");
+        assert_eq!(readonly("_par_chunk_biased.1"), 0, "biased's chunk takes a join parameter");
+    });
+}
+
 /// A reduction whose frame does not fit even with only the captures its
 /// chunk uses: today's lowering declines the split and puts the chunk's
 /// blocks back into the function, and the rewrite does the same.
@@ -628,9 +688,10 @@ fn dump_values() {
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
 /// one kept in a slot because it is borrowed, a move of one field of a
-/// struct whose other field the move leaves to be released, and an element
+/// struct whose other field the move leaves to be released, an element
 /// written and read at constant subscripts, each offset evaluated after the
-/// base it indexes [SET-1].
+/// base it indexes [SET-1], and a `Box`'s content read from a root kept in a
+/// slot, through a reference, and from a root held as a value.
 const PLACES: &[u8] = br#"struct Pair {
   first: u64;
   second: u64;
@@ -690,6 +751,23 @@ fn element(record: Record) -> result: u8 pure {
   return local.values[1_u64];
 }
 
+fn peek_box(cell: &Box<u64>) -> result: u64 reads(cell) {
+  return cell^.inner;
+}
+
+fn boxed_reads(value: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: value);
+  let seen = peek_box(cell: &cell);
+  let inner = cell.inner;
+  return inner +wrap seen;
+}
+
+fn held_reads(value: u64) -> result: u64 pure {
+  let made = pair(value: value);
+  let cell = box_new::<Pair>(value: made);
+  return cell.inner.first;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -721,7 +799,17 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(
         PLACES,
         OverlapLowering::Off,
-        &["written", "peek", "stored", "two", "taken", "element"],
+        &[
+            "written",
+            "peek",
+            "stored",
+            "two",
+            "taken",
+            "element",
+            "peek_box",
+            "boxed_reads",
+            "held_reads",
+        ],
     );
 }
 

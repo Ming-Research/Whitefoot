@@ -236,6 +236,7 @@ pub(crate) fn represent<'c>(
         entry_values.insert(key, value);
     }
 
+    let rejoined = rejoined(&function.blocks);
     let mut representation = Representation {
         function,
         context,
@@ -251,6 +252,7 @@ pub(crate) fn represent<'c>(
         objects: HashMap::new(),
         captured,
         splits: Vec::new(),
+        rejoined,
     };
     representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
@@ -367,6 +369,8 @@ struct Representation<'f, 'c> {
     /// In a chunk, the parameter each captured root comes in by, and how.
     captured: HashMap<IrRootId, (IrValueId, CaptureSource)>,
     splits: Vec<PendingSplit>,
+    /// Whether each block is past a join or a loop header ([`rejoined`]).
+    rejoined: Vec<bool>,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -382,6 +386,105 @@ fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
             .chain(*default)
             .collect(),
     }
+}
+
+/// The blocks reachable from the entry, in reverse postorder.
+fn reverse_postorder(blocks: &[crate::IrBlock]) -> Vec<usize> {
+    let count = blocks.len();
+    let mut order = Vec::with_capacity(count);
+    let mut visited = vec![false; count];
+    if count == 0 {
+        return order;
+    }
+    let mut stack = vec![(0_usize, 0_usize)];
+    visited[0] = true;
+    while let Some((block, cursor)) = stack.last_mut() {
+        let next = successors(&blocks[*block].terminator);
+        if let Some(successor) = next.get(*cursor).map(|target| target.index()) {
+            *cursor += 1;
+            if successor < count && !visited[successor] {
+                visited[successor] = true;
+                stack.push((successor, 0));
+            }
+        } else {
+            order.push(*block);
+            stack.pop();
+        }
+    }
+    order.reverse();
+    order
+}
+
+/// Whether each block, or a block that dominates it, is entered by a jump:
+/// a join or a loop header, which today's lowering enters with a parameter
+/// for every binding in scope, so that past one a binding no longer holds
+/// the function's own parameter.
+fn rejoined(blocks: &[crate::IrBlock]) -> Vec<bool> {
+    let count = blocks.len();
+    let order = reverse_postorder(blocks);
+    let mut position = vec![usize::MAX; count];
+    for (index, block) in order.iter().enumerate() {
+        position[*block] = index;
+    }
+    let mut predecessors = vec![Vec::new(); count];
+    let mut jumped = vec![false; count];
+    for (block, body) in blocks.iter().enumerate() {
+        if let IrTerminator::Jump { target, .. } = &body.terminator
+            && let Some(entered) = jumped.get_mut(target.index())
+        {
+            *entered = true;
+        }
+        for successor in successors(&body.terminator) {
+            if let Some(list) = predecessors.get_mut(successor.index()) {
+                list.push(block);
+            }
+        }
+    }
+    // Immediate dominators (Cooper, Harvey and Kennedy), the entry its own.
+    let mut dominator: Vec<Option<usize>> = vec![None; count];
+    if let Some(entry) = dominator.first_mut() {
+        *entry = Some(0);
+    }
+    let intersect = |dominator: &[Option<usize>], mut first: usize, mut second: usize| {
+        while first != second {
+            while position[first] > position[second] {
+                first = dominator[first].unwrap_or(0);
+            }
+            while position[second] > position[first] {
+                second = dominator[second].unwrap_or(0);
+            }
+        }
+        first
+    };
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &block in order.iter().skip(1) {
+            let mut found = None;
+            for &predecessor in &predecessors[block] {
+                if dominator[predecessor].is_none() {
+                    continue;
+                }
+                found = Some(match found {
+                    None => predecessor,
+                    Some(other) => intersect(&dominator, predecessor, other),
+                });
+            }
+            if found != dominator[block] {
+                dominator[block] = found;
+                changed = true;
+            }
+        }
+    }
+    let mut rejoined = vec![false; count];
+    for &block in &order {
+        let above = match dominator[block] {
+            Some(parent) if parent != block => rejoined[parent],
+            _ => false,
+        };
+        rejoined[block] = jumped[block] || above;
+    }
+    rejoined
 }
 
 impl Representation<'_, '_> {
@@ -446,24 +549,7 @@ impl Representation<'_, '_> {
     fn entry_states(&self) -> Result<Vec<Option<State>>, RewriteFailure> {
         let blocks = &self.function.blocks;
         let count = blocks.len();
-        let mut order = Vec::with_capacity(count);
-        let mut visited = vec![false; count];
-        let mut stack = vec![(0_usize, 0_usize)];
-        visited[0] = true;
-        while let Some((block, cursor)) = stack.last_mut() {
-            let next = successors(&blocks[*block].terminator);
-            if let Some(successor) = next.get(*cursor).map(|target| target.index()) {
-                *cursor += 1;
-                if successor < count && !visited[successor] {
-                    visited[successor] = true;
-                    stack.push((successor, 0));
-                }
-            } else {
-                order.push(*block);
-                stack.pop();
-            }
-        }
-        order.reverse();
+        let order = reverse_postorder(blocks);
         let mut predecessors = vec![Vec::new(); count];
         for (block, body) in blocks.iter().enumerate() {
             for successor in successors(&body.terminator) {
@@ -1569,7 +1655,7 @@ impl Representation<'_, '_> {
                 } => {
                     let captures = captures
                         .iter()
-                        .map(|root| self.capture(*root, &state))
+                        .map(|root| self.capture(*root, &state, block))
                         .collect::<Result<Vec<_>, _>>()?;
                     let seed = match accumulator {
                         Some(root) => Some(
@@ -1719,6 +1805,35 @@ impl Representation<'_, '_> {
                 possible_roots: place.possible_roots.clone(),
             };
             return self.read_measure(out, result, *measure, &run, state);
+        }
+        // [TYPE-9] a `Box`'s content reached through fields alone is an
+        // expression chain in today's lowering: the value below the first
+        // content step is read whole, loaded from its address when the root
+        // is kept in a slot or reached through a reference, and each step
+        // from there on projects that value.
+        let through = usize::from(place.steps.first() == Some(&IrStep::Referent));
+        let below = &place.steps[through..];
+        if let Some(first) = below.iter().position(|step| *step == IrStep::Deref)
+            && below
+                .iter()
+                .all(|step| matches!(step, IrStep::Field(_) | IrStep::Deref))
+            && !self.held_as_value(place)?
+        {
+            let whole = if through == 1 || self.storage(place.base)? == Storage::Memory {
+                let prefix = IrPlace {
+                    base: place.base,
+                    steps: place.steps[..through + first].to_vec(),
+                    possible_roots: place.possible_roots.clone(),
+                };
+                let (address, referent) = self.place_address(out, &prefix, state)?;
+                self.define(out, referent.ty(), IrOperation::Load { address, referent })?
+            } else {
+                let (address, referent) = self.address(place.base)?;
+                let root = self.define(out, referent.ty(), IrOperation::Load { address, referent })?;
+                self.value_path(out, root, &below[..first], &mut Vec::new(), None)?
+            };
+            self.value_path(out, whole, &below[first..], &mut Vec::new(), Some(result))?;
+            return Ok(());
         }
         if self.held_as_value(place)? {
             let mut deferred = Self::take_offsets(out, place);
@@ -1871,7 +1986,7 @@ impl Representation<'_, '_> {
             let referent = IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?;
             ty = match (step, referent) {
                 (
-                    IrStep::Field(_) | IrStep::Payload { .. },
+                    IrStep::Field(_) | IrStep::Payload { .. } | IrStep::Deref,
                     IrAddressed::Nominal(_),
                 )
                 | (
@@ -1906,6 +2021,21 @@ impl Representation<'_, '_> {
                         return Err(RewriteFailure::Malformed);
                     };
                     self.variant_projection(value, nominal, *variant, *field)?
+                }
+                IrStep::Deref => {
+                    let IrType::Nominal(nominal) = self.value_type(value)? else {
+                        return Err(RewriteFailure::Malformed);
+                    };
+                    let IrNominalKind::Box { referent, .. } = self
+                        .context
+                        .nominals
+                        .get(nominal.index())
+                        .ok_or(RewriteFailure::Malformed)?
+                        .kind
+                    else {
+                        return Err(RewriteFailure::Malformed);
+                    };
+                    (referent, IrOperation::BoxDeref { nominal, value })
                 }
                 IrStep::Index {
                     offset,
@@ -2294,7 +2424,7 @@ impl Representation<'_, '_> {
 
     /// How root `root`, whose content at a split is in `state`, is captured,
     /// as today's lowering captures a binding in scope.
-    fn capture(&self, root: IrRootId, state: &State) -> Result<Capture, RewriteFailure> {
+    fn capture(&self, root: IrRootId, state: &State, block: usize) -> Result<Capture, RewriteFailure> {
         let (source, ty, readonly) = match self.storage(root)? {
             Storage::Value => {
                 let value = self.resolve(
@@ -2304,7 +2434,10 @@ impl Representation<'_, '_> {
                         .flatten()
                         .ok_or(RewriteFailure::Malformed)?,
                 );
-                let readonly = self.function.readonly_reference_parameters.contains(&value);
+                // A read-only reference parameter stays one only while the
+                // binding still holds the function's own parameter.
+                let readonly = self.function.readonly_reference_parameters.contains(&value)
+                    && !self.rejoined.get(block).copied().unwrap_or(true);
                 (CaptureSource::Direct(value), self.value_type(value)?, readonly)
             }
             Storage::Address => {
