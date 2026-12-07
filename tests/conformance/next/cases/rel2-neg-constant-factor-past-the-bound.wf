@@ -1,12 +1,12 @@
 fn need_bounded(source: &[u64]) -> result: unit pure contract {
-  requires forall bounded(k in 0_u64..source^.len): (2_u64 * 3_u64) *(source^[k] * 1_u64) <= 60_u64;
+  requires forall bounded(k in 0_u64..source^.len):(2_u64 * 3_u64) *(source^[k] * 1_u64) <= 60_u64;
 } {
   doc "The factor (2 * 3) is a constant expression that folds to 6, so the clause is 6 * source^[k] <= 60.";
   return unit;
 }
 
 fn forward(source: &[u64]) -> result: unit pure contract {
-  requires forall held(k in 0_u64..source^.len): source^[k] <= 11_u64;
+  requires forall capped(k in 0_u64..source^.len): source^[k] <= 11_u64;
 } {
   doc "An element may be 11, six times which is 66, so the callee's requirement is not derived at the call.";
   need_bounded(source: source);

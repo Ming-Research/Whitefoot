@@ -1,11 +1,12 @@
-fn same<T: copy>(targets: &[T], value: T) -> result: unit pure contract {
-  requires forall same(k in 0_u64..targets^.len): targets^[k] == value;
+fn need(targets: &[Array<u8, 4091>], expected: u8) -> result: unit pure contract {
+  requires forall last(k in 0_u64..targets^.len): targets^[k][4090_u64] == expected;
 } {
   return unit;
 }
 
-fn forward(targets: &[Array<u8, 4091>], value: Array<u8, 4091>) -> result: unit pure {
-  same::<Array<u8, 4091>>(targets: targets, value: value);
+fn forward(value: Array<u8, 4091>) -> result: unit pure {
+  let targets = array_filled::<Array<u8, 4091>, 1>(value: value);
+  need(targets: &targets[0_u64..1_u64], expected: value[4090_u64]);
   return unit;
 }
 
