@@ -1,0 +1,485 @@
+import Whitefoot.Modules.Correspondence
+import Whitefoot.Step
+
+/-!
+# Module verdicts, composition and the no-heap requirement (part L13)
+
+A module's source verdict is every judgment on its records [MOD-8]: the
+judgments of this chapter and those of the other chapters, which enter as a
+parameter. Each judgment gives every rejection it establishes; which one is
+reported is DIAG-4's choice (part L14), a parameter `Select`. A program
+composes when its selected modules' verdicts hold, every declared function
+has its definition, every required instance checks and its entry's target
+requirement holds [MOD-8, MOD-9, MOD-17]. Execution starts at the selected
+function [PROG-3]; a source bundle's heap declaration withdraws the heap
+[PROG-5].
+-/
+
+namespace Kernel.Modules
+
+/-- A judgment on a module's records, of this chapter or another: the stage
+that judges it, and every rejection it establishes on the module's records,
+one for each subject its rule names, in no meaningful order. -/
+structure ModuleJudgment where
+  stage : Stage
+  judge : Program → ModId → List Rejection
+
+/-- DIAG-4's choice of the reported rejection among those established, each
+with its stage (part L14): stage precedence, each stage's order of sites,
+the citation at one node of the rule this specification defines first, and
+the semantic stage's implementation-defined order at distinct nodes. It is
+a parameter here: a statement holds for every choice `SelectsByContent`
+admits. -/
+abbrev Select := List (Stage × Rejection) → Option Rejection
+
+/-- A choice reads the rejections by content alone: it does not depend on
+their order in the list, it gives one of them, and it gives none only when
+there is none. -/
+def SelectsByContent (sel : Select) : Prop :=
+  (∀ l l' : List (Stage × Rejection), List.Perm l l' → sel l = sel l') ∧
+  (∀ (l : List (Stage × Rejection)) (r : Rejection), sel l = some r → ∃ s, (s, r) ∈ l) ∧
+  (∀ l : List (Stage × Rejection), sel l = none ↔ l = [])
+
+/-! ## The heap -/
+
+/-- A type's text, for payloads. -/
+def tyText (t : TyRef) : String :=
+  " ".intercalate (t.map fun
+    | .param k => s!"T{k}"
+    | .head n _ => n)
+
+-- spec PROG-5 25dd7a40886c1091
+/-- A heap-allocating operation: a construction record whose declared
+result type, before any type argument is substituted, is a type whose own
+storage is on the heap, or a row that grows a window. -/
+def heapAllocating (pr : Params) : OpKind → TyRef → Bool
+  | .construction, t => pr.ownStorageOnHeap t
+  | .growsWindow, _ => true
+  | .other, _ => false
+
+/-- The walk of a type's parts: whether one has its own storage on the
+heap. -/
+def partsLoop (pr : Params) : Nat → List TyRef → List TyRef → Bool
+  | _, [], _ => false
+  | 0, _ :: _, _ => false
+  | k + 1, t :: ts, seen =>
+    if pr.ownStorageOnHeap t then true
+    else
+      let new := dedup ((pr.partStep t).filter (!seen.contains ·))
+      partsLoop pr k (ts ++ new) (seen ++ new)
+
+/-- Whether the walk of a type's parts ends within the fuel. -/
+def partsEndLoop (pr : Params) : Nat → List TyRef → List TyRef → Bool
+  | _, [], _ => true
+  | 0, _ :: _, _ => false
+  | k + 1, t :: ts, seen =>
+    let new := dedup ((pr.partStep t).filter (!seen.contains ·))
+    partsEndLoop pr k (ts ++ new) (seen ++ new)
+
+/-- Whether a type holds, as itself, a field, a payload field or an element
+at any depth, private fields included, a type whose own storage is on the
+heap [TYPE-12]. -/
+def holdsHeap (pr : Params) (t : TyRef) : Bool := partsLoop pr pr.fuel [t] [t]
+
+/-- Whether a source bundle carries the heap declaration. -/
+def Program.heapFree (p : Program) (m : ModId) : Bool :=
+  p.isBundleModule m && !(heapItems p m).isEmpty
+
+-- spec PROG-5 2d583f2c479c018d
+-- spec PROG-5 782310db33c992be
+-- spec PROG-5 218b3ba4e38b7278
+/-- Every complete written type, a type argument included, whose own storage
+is on the heap, and every call of a heap-allocating operation, in a source
+bundle that carries the heap declaration. It withdraws exactly those: an
+object whose storage the runtime holds [SHARE-1] is not a type whose own
+storage is on the heap, so it stays available. -/
+def prog5 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
+  if !p.heapFree m then []
+  else (p.recordsOf m).flatMap fun f => (p.view f).decls.flatMap fun d =>
+    (d.written.filterMap fun ts =>
+      if pr.ownStorageOnHeap ts.1 then some (rej "PROG-5" ts.2 [tyText ts.1]) else none) ++
+    d.calls.filterMap fun c =>
+      match c.callee with
+      | .op k t => if heapAllocating pr k t then some (rej "PROG-5" c.site [tyText t]) else none
+      | _ => none
+
+/-! ## Chapter 5's judgments -/
+
+-- spec PROG-4 cc4202e55760da46
+def prog4BundleJudgment : ModuleJudgment := { stage := .declarationPlacement, judge := prog4Bundle }
+
+-- spec PROG-4 cc4202e55760da46
+def prog4ModulesJudgment : ModuleJudgment := { stage := .moduleForms, judge := prog4Modules }
+
+-- spec MOD-12 ad1317dbdd0af1b1
+def mod12Judgment : ModuleJudgment := { stage := .moduleForms, judge := mod12 }
+
+-- spec MOD-6 ad1317dbdd0af1b1
+def mod6Judgment : ModuleJudgment := { stage := .moduleForms, judge := mod6 }
+
+-- spec MOD-7 ad1317dbdd0af1b1
+def mod7Judgment : ModuleJudgment := { stage := .moduleForms, judge := mod7 }
+
+-- spec MOD-3 747e12b41846b002
+def mod3Judgment : ModuleJudgment := { stage := .inventory, judge := mod3 }
+
+-- spec MOD-4 747e12b41846b002
+def mod4Judgment (pr : Params) : ModuleJudgment := { stage := .inventory, judge := mod4 pr }
+
+-- spec MOD-5 1ebd81c4d5ff4414
+def mod5Judgment : ModuleJudgment := { stage := .resolution, judge := mod5 }
+
+-- spec MOD-10 f71e6a07550a2c70
+def mod10Judgment : ModuleJudgment := { stage := .resolution, judge := mod10StdPrefix }
+
+-- spec MOD-13 13f91179d6756f6d
+def mod13SegmentJudgment : ModuleJudgment := { stage := .segmentDerivation, judge := mod13 false }
+
+-- spec MOD-13 13f91179d6756f6d
+def mod13CompleteJudgment : ModuleJudgment := { stage := .completeDerivation, judge := mod13 true }
+
+-- spec MOD-14 0cccbe1412da4ce1
+def mod14Judgment (pr : Params) : ModuleJudgment := { stage := .signatureClosure, judge := mod14 pr }
+
+-- spec MOD-15 9c2750426cd05809
+def mod15Judgment (pr : Params) : ModuleJudgment := { stage := .interfaceCorrespondence, judge := mod15 pr }
+
+-- spec PROG-5 21ab60044be41602
+def prog5Judgment (pr : Params) : ModuleJudgment := { stage := .semantic, judge := prog5 pr }
+
+/-- The judgments chapter 5 makes on a module's records. -/
+def chapter5Judgments (pr : Params) : List ModuleJudgment :=
+  [prog4BundleJudgment, prog4ModulesJudgment, mod12Judgment, mod6Judgment, mod7Judgment,
+    mod3Judgment, mod4Judgment pr, mod5Judgment, mod10Judgment, mod13SegmentJudgment,
+    mod13CompleteJudgment, mod14Judgment pr, mod15Judgment pr, prog5Judgment pr]
+
+/-- Every rejection a list of judgments establishes on a module, with its
+judgment's stage. -/
+def tagged (js : List ModuleJudgment) (p : Program) (m : ModId) : List (Stage × Rejection) :=
+  js.flatMap fun j => (j.judge p m).map fun r => (j.stage, r)
+
+-- spec MOD-8 fb116de2629b2955
+/-- A module's source verdict: every judgment on its records, this chapter's
+and the other chapters', the one DIAG-4 selects reported. It reads no other
+module's implementation record. -/
+def moduleVerdict (pr : Params) (sel : Select) (others : List ModuleJudgment) (p : Program) (m : ModId) :
+    Option Rejection :=
+  sel (tagged (chapter5Judgments pr ++ others) p m)
+
+/-! ## What a verdict reads -/
+
+/-- What a module's verdict may read: the build's selection, the host's tree
+and every graph record, the module's own records, and the interface record
+of each module of a scope. -/
+structure ScopeView where
+  main : Main
+  stdRoot : DirId
+  host : Host
+  graphs : List (DirId × GraphRecord)
+  records : List (FileId × Option RecordView)
+  interfaces : List (ModId × Option RecordView)
+  deriving BEq
+
+def ScopeView.of (scope : Program → ModId → List ModId) (p : Program) (m : ModId) : ScopeView :=
+  { main := p.main, stdRoot := p.stdRoot, host := p.host, graphs := p.graphs,
+    records := (p.recordsOf m).map (fun f => (f, p.records.lookup f)),
+    interfaces := (scope p m).map (fun n => (n, p.records.lookup n.interfaceFile)) }
+
+/-- A judgment reads only a scope's view: two programs with one view of a
+module give it the same rejections, up to their order. -/
+def ReadsOnly (scope : Program → ModId → List ModId) (j : ModuleJudgment) : Prop :=
+  ∀ (p p' : Program) (m : ModId),
+    ScopeView.of scope p m = ScopeView.of scope p' m → List.Perm (j.judge p m) (j.judge p' m)
+
+/-! ## Instances and the execution closure -/
+
+/-- A function-kind actual: a function and its type arguments. -/
+structure FnRef where
+  fn : DeclRef
+  tys : List TyRef
+  deriving Repr, BEq, DecidableEq
+
+/-- A concrete instance of a function: the function, its type actuals and
+its function-kind actuals. -/
+structure Inst where
+  fn : DeclRef
+  tys : List TyRef := []
+  fns : List FnRef := []
+  deriving Repr, BEq, DecidableEq
+
+/-- A type with the instance's type actuals put for its type parameters. -/
+def substTy (actuals : List TyRef) (t : TyRef) : TyRef :=
+  t.flatMap fun
+    | .param k => actuals[k]?.getD [.param k]
+    | tok => [tok]
+
+/-- The definition of a function: the declaration that writes its body, in
+its module's implementation records or a source bundle's. A pending
+declaration and a function the build supplies have none here. -/
+def definitionOf (p : Program) (r : DeclRef) : Option (ModId × FileId × DeclView) :=
+  match r with
+  | .prel _ => none
+  | .decl n name =>
+    (p.implRecords n).findSome? fun f =>
+      ((p.view f).decls.find? fun d => d.name == name && d.kind == .func && d.body).map fun d => (n, f, d)
+
+/-- The function a callee path names in record `f` of module `m`. -/
+def resolveFn (pr : Params) (p : Program) (m : ModId) (f : FileId) (q : Path) : Option DeclRef :=
+  match resolvePath pr p m f .callable q with
+  | some (.decl r _) => some r
+  | some (.prelude name _) => some (.prel name)
+  | _ => none
+
+/-- What one call of an instance's body gives: the instance it calls, or an
+operation with its declared result type before substitution. -/
+inductive CallStep where
+  | inst (i : Inst) (site : Site)
+  | op (kind : OpKind) (declared : TyRef) (site : Site)
+
+/-- A function-kind argument of a call, in an instance's body. -/
+def fnActual (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) : FnArg → Option FnRef
+  | .path q tys => (resolveFn pr p m f q).map fun r => ⟨r, tys.map (substTy i.tys)⟩
+  | .formal k => i.fns[k]?
+
+-- spec MOD-17 ac8bf43f6b80f14f
+/-- What an instance's checked body calls, in every branch: each call of a
+function as the concrete instance the call selects [FN-6], its type
+arguments with the instance's actuals substituted; each call of a
+function-kind formal as the function-kind actual the instance names; and
+each operation. An erased proof annotation writes no call. -/
+def callsOf (pr : Params) (p : Program) (i : Inst) : List CallStep :=
+  match definitionOf p i.fn with
+  | none => []
+  | some (n, f, d) =>
+    d.calls.filterMap fun c =>
+      match c.callee with
+      | .formal k => (i.fns[k]?).map fun a => .inst ⟨a.fn, a.tys, []⟩ c.site
+      | .func q tys fns =>
+        (resolveFn pr p n f q).map fun r =>
+          .inst ⟨r, tys.map (substTy i.tys), fns.filterMap (fnActual pr p n f i)⟩ c.site
+      | .op k t => some (.op k t c.site)
+
+/-- The concrete types of an instance's parameters, results and the values
+its body evaluates, binds or releases. -/
+def typesOf (p : Program) (i : Inst) : List TyRef :=
+  match definitionOf p i.fn with
+  | none => []
+  | some (_, _, d) => d.types.map (substTy i.tys)
+
+-- spec MOD-17 c7f3b04a8b413f4c
+/-- An instance uses the heap on its own when its body calls a
+heap-allocating operation, or when a concrete type of its parameters,
+results or values holds a type whose own storage is on the heap, since
+releasing such a value frees heap storage [STOR-3]. -/
+def usesHeapOnOwn (pr : Params) (p : Program) (i : Inst) : Bool :=
+  (callsOf pr p i).any (fun
+    | .op k t _ => heapAllocating pr k t
+    | _ => false) ||
+  (typesOf p i).any (holdsHeap pr)
+
+/-- The instances an instance calls. -/
+def succsOf (pr : Params) (p : Program) (i : Inst) : List Inst :=
+  dedup ((callsOf pr p i).filterMap fun
+    | .inst j _ => some j
+    | _ => none)
+
+/-- The breadth-first walk from an entry: each instance reached, with the
+position of the instance that first called it, and whether the walk ended
+within its fuel. -/
+def closureLoop (pr : Params) (p : Program) :
+    Nat → List Nat → List (Inst × Option Nat) → List (Inst × Option Nat) × Bool
+  | _, [], vs => (vs, true)
+  | 0, _ :: _, vs => (vs, false)
+  | k + 1, q :: qs, vs =>
+    match vs[q]? with
+    | none => closureLoop pr p k qs vs
+    | some iv =>
+      let new := (succsOf pr p iv.1).filter fun j => !(vs.any fun x => x.1 == j)
+      closureLoop pr p k (qs ++ (List.range new.length).map (· + vs.length))
+        (vs ++ new.map fun j => (j, some q))
+
+-- spec MOD-17 ac8bf43f6b80f14f
+/-- An entry's execution closure, in breadth-first order from the entry:
+the entry function and every instance its checked body reaches through its
+calls. Definitions it does not reach impose nothing on the entry. -/
+def closure (pr : Params) (p : Program) (e : DeclRef) : List (Inst × Option Nat) :=
+  (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).1
+
+/-- Whether an entry's closure walk ended within its fuel: finite
+instantiation is FN-6's (part L6), and a statement over the closure takes
+it as a premise. -/
+def closureEnds (pr : Params) (p : Program) (e : DeclRef) : Bool :=
+  (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).2
+
+/-- The instances among `insts` that require the heap: those that use it on
+their own, and those that call one that requires it. -/
+def requiresSet (next : Inst → List Inst) (own : List Inst) (insts : List Inst) : List Inst :=
+  (List.range insts.length).foldl
+    (fun s _ => dedup (s ++ insts.filter fun i => (next i).any s.contains)) own
+
+/-- The instances reachable from `i` among `insts`, `i` included. -/
+def reachesWithin (next : Inst → List Inst) (insts : List Inst) (i : Inst) : List Inst :=
+  (List.range insts.length).foldl
+    (fun s _ => dedup (s ++ s.flatMap fun x => (next x).filter insts.contains)) [i]
+
+/-- The component of the closure's call graph that holds `i`. -/
+def componentOf (next : Inst → List Inst) (insts : List Inst) (i : Inst) : List Inst :=
+  (reachesWithin next insts i).filter fun j => (reachesWithin next insts j).contains i
+
+-- spec MOD-17 276a9679bc4bd074
+/-- A component introduces the requirement of the heap when its functions
+require it and no function of another component that they call does. -/
+def introduces (next : Inst → List Inst) (req : List Inst) (c : List Inst) : Bool :=
+  c.all req.contains && c.all fun x => (next x).all fun y => c.contains y || !req.contains y
+
+/-- The site of a function's declaration: its definition's. -/
+def declSite (p : Program) (r : DeclRef) : Site :=
+  match definitionOf p r with
+  | some (_, _, d) => d.site
+  | none => default
+
+/-- The instances on the walk's path from the entry to position `k`. -/
+def pathLoop (vs : List (Inst × Option Nat)) : Nat → Nat → List Inst → List Inst
+  | 0, _, acc => acc
+  | fuel + 1, k, acc =>
+    match vs[k]? with
+    | none => acc
+    | some (i, none) => i :: acc
+    | some (i, some q) => pathLoop vs fuel q (i :: acc)
+
+/-- The call path from the entry to position `k`, each instance named by
+its function. -/
+def callPath (vs : List (Inst × Option Nat)) (k : Nat) : List String :=
+  (pathLoop vs (vs.length + 1) k []).map fun i => i.fn.name
+
+-- spec MOD-17 1e56031bf7490afa
+-- spec MOD-17 de127320f804f1a9
+/-- MOD-17's one rejection for an entry that states the no-heap requirement:
+of the first introducing component a breadth-first walk from the entry
+reaches, the first function in that walk that uses the heap on its own,
+with the call path from the entry. -/
+def noHeapReport (pr : Params) (p : Program) (e : DeclRef) : Option Rejection :=
+  let vs := closure pr p e
+  let insts := vs.map (·.1)
+  let succs := insts.map fun i => (i, (succsOf pr p i).filter insts.contains)
+  let next (i : Inst) : List Inst := (succs.lookup i).getD []
+  let req := requiresSet next (insts.filter (usesHeapOnOwn pr p)) insts
+  match insts.find? (fun i => introduces next req (componentOf next insts i)) with
+  | none => none
+  | some i0 =>
+    let c := componentOf next insts i0
+    match (indexed vs).find? (fun kv => c.contains kv.2.1 && usesHeapOnOwn pr p kv.2.1) with
+    | none => none
+    | some kv => some (rej "MOD-17" (declSite p kv.2.1.fn) (callPath vs kv.1))
+
+/-! ## Entries and composition -/
+
+-- spec MOD-9 013c4cee41e450d3
+/-- The function an entry names: its path's last component in the module its
+other components name. -/
+def entryFunction (d : DirId) (e : EntryDecl) : DeclRef :=
+  .decl ⟨d, e.path.comps.dropLast⟩ (e.path.comps.getLast?.getD "")
+
+/-- The entries a program's build may select: its own graph's named entries,
+since a bound package's select nothing, or a source bundle's `main`
+[PROG-3]. -/
+def namedEntries (p : Program) : List EntryDecl :=
+  match p.main with
+  | .bundle _ => [{ name := "main", path := ⟨.pkg, ["main"]⟩, site := default }]
+  | .graph r => (p.graphAt r).entries
+
+-- spec MOD-9 c836b3c20d964484
+/-- The resolution-stage half of MOD-9: an entry names a public, ordinary,
+nongeneric function, which the module's interface declares. -/
+def entryFunctionFailure (p : Program) (e : EntryDecl) : Option Rejection :=
+  match p.main with
+  | .bundle _ => none
+  | .graph r =>
+    let n : ModId := ⟨r, e.path.comps.dropLast⟩
+    let name := e.path.comps.getLast?.getD ""
+    match (p.view n.interfaceFile).decls.find? (fun d => d.name == name && d.kind == .func) with
+    | none => some (rej "MOD-9" e.site [e.name, s!"{n.text} declares no public function {name}"])
+    | some d =>
+      if !d.isPublic then some (rej "MOD-9" e.site [e.name, s!"{name} is not public"])
+      else if d.generic then some (rej "MOD-9" e.site [e.name, s!"{name} is generic"])
+      else none
+
+-- spec MOD-8 6f3444dc38591fc2
+-- spec MOD-8 377c4c0540b0763e
+-- spec MOD-10 6db2d13ac92f9d0f
+/-- Every interface function declaration of a module without a definition:
+no body in its module's implementation records and no definition the build
+supplies for a host function, which the host modules that appendix B gives
+declare [PRE-2]. Such a declaration is pending: callers use its written
+boundary, and it blocks only composition. -/
+def pendingDecls (p : Program) (supplied : DeclRef → Bool) (m : ModId) : List Rejection :=
+  if p.isBundleModule m then []
+  else ((p.view m.interfaceFile).decls.filter (·.kind == .func)).filterMap fun d =>
+    if (definitionOf p (.decl m d.name)).isSome || supplied (.decl m d.name) then none
+    else some (rej "MOD-8" d.site [m.text])
+
+-- spec MOD-8 59fa0e4e137f95da
+-- spec MOD-8 21ab60044be41602
+-- spec MOD-17 21ab60044be41602
+-- spec MOD-9 0845ba02273d2bbb
+-- spec MOD-10 382c86c3775ac21e
+/-- An entry's composition: the selected modules' verdicts in the bound
+unit's module order, the first rejection reported; then its own
+conditions, judged in the semantic stage: every declared function has its
+definition, every required concrete instance checks (`instanceCheck`, FN-2
+and FN-6, part L6, which reports at the template's source and names a call
+that requested the instance), and the entry's no-heap requirement over its
+own closure, which imposes nothing on another entry. A standard library
+module's verdict reads only the library. -/
+def composes (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
+    (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
+  match u.modules.findSome? (moduleVerdict pr sel others p) with
+  | some r => some r
+  | none =>
+    let fn := entryFunction p.ownRoot e
+    let insts := (closure pr p fn).map (·.1)
+    sel ((u.modules.flatMap (pendingDecls p supplied)).map (fun r => (Stage.semantic, r)) ++
+      (insts.flatMap (instanceCheck p)).map (fun r => (Stage.semantic, r)) ++
+      (if e.noHeap then (noHeapReport pr p fn).toList.map (fun r => (Stage.semantic, r)) else []))
+
+/-- What checking a program gives. -/
+inductive Verdict where
+  | accept
+  | reject (r : Rejection)
+  /-- An input-envelope failure [BUILD-1], not a source-language rejection. -/
+  | input (why : String)
+  deriving Repr, BEq
+
+-- spec MOD-8 d7594ec68c130e72
+/-- A program's check: graph formation; then the verdict of every module of
+its own package and of every package it binds, with each named entry's
+function judged in the resolution stage, the rejection DIAG-4 selects
+reported; then each named entry's composition. A standard library module's
+verdict is judged with the library. -/
+def check (pr : Params) (sel : Select) (others : List ModuleJudgment)
+    (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
+  match boundUnit p with
+  | .input why => .input why
+  | .reject r => .reject r
+  | .ok u =>
+    let source := (u.own.flatMap (tagged (chapter5Judgments pr ++ others) p)) ++
+      ((namedEntries p).filterMap (entryFunctionFailure p)).map (fun r => (Stage.resolution, r))
+    match sel source with
+    | some r => .reject r
+    | none =>
+      match (namedEntries p).findSome? (composes pr sel others instanceCheck supplied p u) with
+      | some r => .reject r
+      | none => .accept
+
+-- spec PROG-3 646d7783975bd649
+-- spec PROG-3 a5e0cfd39fa5f289
+/-- Execution starts by an ordinary call of the build-selected function, a
+source bundle's `main` or a module program's entry (`entryFunction`): the
+machine of chapter 2 starts at its code's entry point, where a program's
+code makes that call with arguments of the function's ordinary signature.
+The selection places no condition on which admitted signature the function
+has, and nothing in a call spells the heap. -/
+def startCall {C P : Type} [Code C P] (c : C) : P := Code.entry c
+
+end Kernel.Modules

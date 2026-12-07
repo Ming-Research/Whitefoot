@@ -94,28 +94,41 @@ pending GRAM-13 L2
 pending TABLE.construct L2
 
 # Chapter 5, modules, packages and programs: part L13.
-pending PROG-1 L13
-pending PROG-2 L13
-pending PROG-3 L13
-pending PROG-4 L13
-pending PROG-5 L13
-pending MOD-1 L13
-pending MOD-2 L13
-pending MOD-3 L13
-pending MOD-12 L13
-pending MOD-4 L13
-pending MOD-5 L13
-pending MOD-13 L13
-pending MOD-6 L13
-pending MOD-14 L13
-pending MOD-7 L13
-pending MOD-15 L13
-pending MOD-8 L13
-pending MOD-9 L13
-pending MOD-17 L13
-pending MOD-10 L13
-pending MOD-11 L13
-pending MOD-16 L13
+rule PROG-1
+rule PROG-2
+rule PROG-3
+rule PROG-4
+rule PROG-5
+rule MOD-1
+rule MOD-2
+rule MOD-3
+rule MOD-12
+rule MOD-4
+rule MOD-5
+rule MOD-13
+rule MOD-6
+rule MOD-14
+rule MOD-7
+rule MOD-15
+rule MOD-8
+rule MOD-9
+rule MOD-17
+rule MOD-10
+rule MOD-11
+rule MOD-16
+
+# Lines of chapter 5 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside PROG-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PROG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PROG-3 48c5d3950837d64d the call ABI, result transfer and an engine's internal waiting are BUILD-1's (part L14)
+outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
+outside PROG-5 db3f4a4a35fc5d87 a rejection's repair is DIAG-5's (part L14)
+outside MOD-13 7ab9d78becf7dede a rejection's repair is DIAG-5's (part L14)
+outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
+outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L6), and layout STOR-6's (part L14)
 
 # Chapter 6, types, the type property table and constants: part L3.
 pending TYPE-12 L3
