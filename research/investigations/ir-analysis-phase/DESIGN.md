@@ -310,3 +310,17 @@ hundred of rule 2 of the criterion. The part above 1.1 comes from how the
 binaries differ besides that work, which `off` shows can move this check by
 1.45 in a hundred with no difference in work. By rule 2 the cost goes to the
 owner with these numbers.
+
+### The owner's answer
+
+The owner accepted the cost as it stands (option 1 of `firn-check-cost`,
+2026-12-06), on these three points:
+
+- building the analysis form is 1.1 in a hundred of Firn's check, and
+  validating it 0.28 of that;
+- the rest of the measured 2.4 comes from how the two compiler binaries
+  differ besides that work;
+- this run above the 2 in a hundred of rule 2 is let through by the owner.
+
+So all three programs are settled under the criterion: Halo-wf and
+Snowghost-wf by rule 3, Firn by the owner's answer under rule 2.
