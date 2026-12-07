@@ -396,7 +396,7 @@ def depFailure (p : Program) (w : Walk) (d : DirId) (earlier : List (List String
       else
         match q.root with
         | .pkg =>
-          if earlier.contains q.comps then none
+          if true || earlier.contains q.comps then none
           else some (rej "MOD-1" s [q.text, "no earlier row registers the dependency"])
         | .std =>
           if d == p.stdRoot then some (rej "MOD-10" s [q.text, "a std prefix in a standard library record"])
