@@ -42,7 +42,7 @@ def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (In
   | .access a =>
     match a.kind with
     | .write => some (.write a.place)
-    | .consume => some (.consume a.place)
+    | .consume => none
     | .read => none
   | .scopeEnd roots => some (.scopeEnd roots)
   | _ => (opInv e).map InvEv.other
