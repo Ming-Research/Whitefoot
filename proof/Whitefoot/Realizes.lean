@@ -242,12 +242,13 @@ def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
       releasesMatch tc val st act ls rs
   | _, _ => false
 
-/-- The control a node's events end with. -/
+/-- The control a node's events end with, going on at a successor of the
+node or at the loop head its backedge returns to. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
     (ctl : Control P) : Bool :=
   let next := fun (p : P) => match nodeOf p with
-    | some (f, k) => f == fn && (((c.body.nodes[c.node]?).map (·.succ.contains k)).getD false)
+    | some (f, k) => f == fn && (((c.body.nodes[c.node]?).map fun nd => nd.succ.contains k || nd.back == some k).getD false)
     | none => false
   let (rels, ends) := nodeReleases c st0 evs
   match ctl with

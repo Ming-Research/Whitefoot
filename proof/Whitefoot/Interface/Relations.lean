@@ -50,10 +50,13 @@ def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (In
 /-- The last reference the trace put into root `r`: the index of its event
 and the places it selects. -/
 def lastBind (h : History) (r : Root) : Option (Nat × List Place) :=
-  (List.range h.size).foldl (fun acc i =>
-    match h[i]? with
-    | some ⟨_, .refBind r' ts⟩ => if r' == r then some (i, ts) else acc
-    | _ => acc) none
+  (List.range h.size).foldl (fun (acc : Option (Nat × List Place)) (i : Nat) =>
+    match (h[i]? : Option Event) with
+    | some e =>
+      match e.kind with
+      | .refBind r' ts => if r' == r then some (i, ts) else acc
+      | _ => acc
+    | none => acc) none
 
 /-- Whether the reference root `r` holds is valid after the history `h`
 [REF-2]: the trace put one into `r`, and no later event ends it, read by
@@ -63,8 +66,8 @@ def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : 
   match lastBind h r with
   | none => false
   | some (i, ts) =>
-    ((List.range h.size).filter (i < ·)).all fun k =>
-      match h[k]? with
+    ((List.range h.size).filter (i < ·)).all fun (k : Nat) =>
+      match (h[k]? : Option Event) with
       | some e =>
         match invEvOf opInv e with
         | some ev =>

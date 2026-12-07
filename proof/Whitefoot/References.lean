@@ -170,7 +170,9 @@ def Src.leaves : Src Ty → List (Leaf Ty)
 -- spec REF-1 9f62f0068c7b9130
 /-- A newly written payload step needs the state's current variant fact
 [STATE-2]: each payload step of a formed place, on each location it resolves
-to, asks whether the enum before it holds that variant. -/
+to, asks whether the enum before it holds that variant, and a step whose
+variant is not proved is REF-1's rejection, the rule that owns the
+obligation. -/
 def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option Rejection :=
   let written : List (StepR Ty) :=
     match p.steps with
@@ -187,7 +189,7 @@ def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option 
     | .cover _ _ suf => suf.any fun
       | .payload .. => true
       | _ => false
-  if missing then some (c.reject "STATE-2" "a payload step without the state's current variant fact") else none
+  if missing then some (c.reject "REF-1" "a payload step without the state's current variant fact") else none
 
 -- spec REF-1 d12bff70b29c58ed
 -- spec REF-1 57a887e1916c3e22
@@ -237,7 +239,8 @@ exactly when the base type's reference-origin column gives a range kind, the
 contiguous kind or the run kind, and is the rejection otherwise; a range over
 a range reference's referent has its origin's type and so its kind. Its
 obligation `lo <= hi` and `hi <= b.len` must be proved in the state before
-the step [DER-1]. The formation, wherever it is written, captures its
+the step [DER-1], and one that is not proved is REF-4's rejection, the rule
+that owns it. The formation, wherever it is written, captures its
 endpoints once as symbols, and its location is the base extended by the range
 step. -/
 def formRange (c : Ctx Ty) (st : AState Ty) (r : String) (b : RPlace Ty) (lo hi : Sym) :
@@ -254,7 +257,7 @@ def formRange (c : Ctx Ty) (st : AState Ty) (r : String) (b : RPlace Ty) (lo hi 
         let ls := resolve st b
         if c.proves (.le lo hi) && ls.all (fun l => c.proves (.leLen hi l.known)) then
           (st.bindRef r (ls.map (·.extend [.range t lo hi])), [])
-        else (st, [c.reject "DER-1" "the range obligation lo <= hi <= len is not proved"])
+        else (st, [c.reject "REF-4" "the range obligation lo <= hi <= len is not proved"])
 
 -- spec REF-3 45227286d0030ef0
 -- spec REF-3 ce51afeccaa2e3b5
