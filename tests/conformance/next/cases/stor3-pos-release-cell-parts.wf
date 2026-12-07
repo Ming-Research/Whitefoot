@@ -14,8 +14,8 @@ fn hold(meter: &MemoryMeter, before: u64) -> result: u8 writes(meter) {
   let registry = Registry(names: move names, table: move table, pages: move pages);
   grow_paged(cell: &registry.pages, capacity: 1_u64);
   place_back(window: &registry.pages.inner, value: 73_u64);
-  let held = std::process::heap_in_use(meter: meter);
-  if held <= before {
+  let peak = std::process::heap_in_use(meter: meter);
+  if peak <= before {
     return 1_u8;
   }
   release::<Registry>(value: move registry);
