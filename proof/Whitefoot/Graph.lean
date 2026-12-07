@@ -13,22 +13,23 @@ variable {T : Type}
 
 /-- The nodes reachable from `frontier` within `fuel` rounds, `seen` already
 reached. -/
-def reachFrom (b : Body T) : Nat → List Nat → List Nat → List Nat
+def bodyReach (b : Body T) : Nat → List Nat → List Nat → List Nat
   | 0, _, seen => seen
   | _ + 1, [], seen => seen
   | fuel + 1, frontier, seen =>
     let next := (frontier.flatMap b.succ).filter fun n => !seen.contains n
-    reachFrom b fuel next.eraseDups (seen ++ next.eraseDups)
+    bodyReach b fuel next.eraseDups (seen ++ next.eraseDups)
 
 -- spec FN-11 b01bfb65b97c903a
 /-- The nodes reachable from the body's entry on its structural graph. A
 round adds at least one new node or ends the search, so as many rounds as
-the body has nodes reach every reachable node. An unreachable statement is
+the graph has nodes, the body's nodes with its entry, normal exit and return
+sink where they are numbered apart, reach every reachable node. An unreachable statement is
 rejected before any invariant of the function is judged, and only a
 reachable loop header or invariant statement is judged as one [REL-6]: part
 L7 reads this set. -/
 def reachable (b : Body T) : List Nat :=
-  reachFrom b (b.nodes.length + 1) [b.entry] [b.entry]
+  bodyReach b (b.nodes.length + 3) [b.entry] [b.entry]
 
 /-- Which of FN-11's two conditions fails. -/
 inductive Fn11Fail where

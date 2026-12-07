@@ -93,22 +93,24 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
       (match prog.fn? site.callee with
        | some callee =>
          if callee.host then
-           RowEnds (fun ctl => ∃ args dest writes next,
+           RowEnds (fun ctl => ∃ (args : List Owned) (dest : Place) (writes : List Place) (next : P),
                ctl = .host callee.name args callee.boundary.waits dest writes next ∧
                writes = hostWritePlaces (r.place act)
                  ((substRow callee.boundary site.args).map (·.access))) notL6 row
          else
-           RowEnds (fun ctl => ∃ e args dests resume,
+           RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (dests : List Place) (resume : P),
                ctl = .call e args dests resume ∧ r.entry site.callee = some e ∧
                dests.length = callee.boundary.results.length) notL6 row
        | none => False)
     | .ret _ =>
-      RowEnds (fun ctl => ∃ rs, ctl = .ret rs ∧ rs.length = f.boundary.results.length) notL6 row
+      RowEnds (fun ctl => ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length) notL6 row
     | .tail _ _ =>
-      RowEnds (fun ctl => ∃ e args rel, ctl = .tail e args rel ∧ r.entry f.name = some e) notL6 row
-    | .propagate _ _ => ∃ operand dest next, row = propagateRow r.okTag r.errTag operand dest next
+      RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (rel : List Place),
+          ctl = .tail e args rel ∧ r.entry f.name = some e) notL6 row
+    | .propagate _ _ =>
+      ∃ (operand dest : Place) (next : P), row = propagateRow r.okTag r.errTag operand dest next
     | .matchOn t arms hasElse =>
-      ∃ p k, row = .read p k ∧
+      ∃ (p : Place) (k : Held → Row P), row = .read p k ∧
         ∀ v : Owned, k (.owned v) = .outside whyNoArm → armSelects (r.variantOf t v) v.intValue arms hasElse = false
     | .other => RowEnds (fun _ => True) notL6 row
 
@@ -133,7 +135,7 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
     prog.fn? fn = some f → f.body = some b → r.entry fn = some e → r.site e = some (fn, b.entry)) ∧
   ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : Body T),
     r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-    RowEnds (fun ctl => ∀ n, ctl = .goto n → ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i)
+    RowEnds (fun ctl => ∀ n : P, ctl = .goto n → ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i)
       (fun _ => True) (Code.rowAt c pt act)
 
 /-- The type of the value a node's row reads first: a match's scrutinee or a

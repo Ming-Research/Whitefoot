@@ -368,7 +368,7 @@ def ints (vs : List Held) : List Int :=
 
 /-- Whether a list of integers never decreases. -/
 def nondecreasing : List Int → Bool
-  | a :: b :: rest => decide (a ≤ b) && nondecreasing (b :: rest)
+  | a :: rest@(b :: _) => decide (a ≤ b) && nondecreasing rest
   | _ => true
 
 /-- An example of what `std::time` permits: the monotonic clock's readings
@@ -417,6 +417,43 @@ def sleepThenNow : Script := ⟨[[
 #guard !wellFormedFrom [] [] [] false
   [ Event.mk [0] (.hostCall "read" [] 0), Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []),
     Event.mk [0] (.hostProduce 0 (.owned (u8 0)) []), Event.mk [0] (.hostResume 0) ]
+
+/-- A context's waiting `read`, then the root context's waiting `cancel`:
+the context writes what it read through its reference into the root's
+`out`, and the root returns it after the join. -/
+def cancelAfterOutcome : Script := ⟨[
+  [ fun a => .write (v a "out") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "out"))] (0, 2)),
+    fun a => .finish (.host "cancel" [] true (v a "c") [] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun a => .read (v a "out") fun x =>
+      match x with
+      | .owned (.int _ _ c) => .finish (.ret [status c])
+      | _ => .outside "not a u8" ],
+  [ fun a => .finish (.host "read" [] true (v a "got") [] (1, 1)),
+    fun a => .read (v a "got") fun g => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .write p g (.finish (.goto (1, 2)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The host produces the read's outcome, 9, before the root calls `cancel`,
+whose own outcome is 0; the context resumes with the read's outcome last. -/
+def cancelLate : Env :=
+  { inputs := { hostOrder := [[0], [0], [], [], [], [0], []],
+                hostOutcome := fun s _ => .owned (u8 (if s == [0] then 9 else 0)) } }
+
+-- SKELETON H2, the permitted side: a cancellation after an outcome is
+-- produced changes nothing. The context resumes with the produced 9 after
+-- the cancel call and its outcome, and the read has one produced outcome.
+#guard exitOf (run cancelAfterOutcome cancelLate) == some 9
+#guard history (traceOf (run cancelAfterOutcome cancelLate)) ==
+  [ Event.mk [0] (.hostCall "read" [] 0), Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []),
+    Event.mk [] (.hostCall "cancel" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 0)) []),
+    Event.mk [] (.hostResume 0), Event.mk [0] (.hostResume 0), Event.mk [] .ended ]
+#guard outcomesOf "read" (history (traceOf (run cancelAfterOutcome cancelLate))) == [.owned (u8 9)]
+#guard wellFormedFrom [] [] [] false (history (traceOf (run cancelAfterOutcome cancelLate)))
 
 /-- What `exit_now` permits: a history whose context end follows a call of
 `exit_now` by the same context, and which ends there. -/

@@ -152,9 +152,10 @@ overlap. -/
 instance : PathOverlap Unit where
   judge _ _ _ := .overlap
 
-/-- A program of the fragment as a program of part L6, with the host
-function `exit_status` and the prelude's `array_filled` as definitions the
-build supplies. -/
+/-- A program of the fragment as a program of part L6: its own functions.
+A call reaches chapter 9 only as a call node, and this reading gives none
+(`bodyOf`), so the host function `exit_status` and the prelude's
+`array_filled` that the fragment calls need no boundary here. -/
 def progOf (p : Whitefoot.Program) : Prog Whitefoot.Ty Unit :=
   p.fns.map fun f =>
     { name := f.name,

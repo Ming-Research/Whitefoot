@@ -118,7 +118,7 @@ def TailTransferAsCall : Prop :=
     m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
     Code.rowAt c f.point f.act = .finish (.tail e args rel) →
     stepBy c env m s = some m' →
-    ∃ st' f', m'.strand? s = some st' ∧ st'.frames = f' :: callers ∧ f'.point = e ∧
+    ∃ (st' : Strand P) (f' : Frame P), m'.strand? s = some st' ∧ st'.frames = f' :: callers ∧ f'.point = e ∧
       f'.dests = f.dests ∧ (∀ a ∈ args, m'.store.get? (Place.binding f'.act a.1) = some a.2) ∧
       st'.pending = st.pending ++ rel.map Pending.release ++ [Pending.drop f.act]
 
@@ -254,9 +254,9 @@ def DedupedAt {T C P : Type} [Code C P] (c c' : C) (r : Realization T P) (fn : S
     ∃ (src dst : List Place) (resume : P), src.length = dst.length ∧
       Code.rowAt c' pt act = copyRow src dst resume ∧
       (∀ pt' : P, r.site pt' = some (fn, i) →
-        RowEnds (fun ctl => ∃ e args res, ctl = .call e args src res) (fun _ => True)
+        RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (res : P), ctl = .call e args src res) (fun _ => True)
           (Code.rowAt c pt' act)) ∧
-      RowEnds (fun ctl => ∃ e args, ctl = .call e args dst resume) (fun _ => True) (Code.rowAt c pt act)
+      RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)), ctl = .call e args dst resume) (fun _ => True) (Code.rowAt c pt act)
 
 /-- The two calls at nodes `i` and `j` of function `fn` receive equal
 arguments in each activation: no write between them reaches what they
