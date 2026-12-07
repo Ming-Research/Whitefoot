@@ -76,7 +76,7 @@ sub errors {
             my ($before, $file, $row, $column, $after, $text) = ($1, $2, $3, $4, $5, $6);
             $file =~ s{^(?:\./)+}{};
             $current = { severity => $before // $after // 'error', where => "$file:$row:$column", lines => [$text] };
-        } elsif (progress($line) || $line =~ /^(?:error|warning|info): / || $line =~ /^Some required builds/) {
+        } elsif (progress($line) || $line =~ /^(?:error|warning|info|trace): / || $line =~ /^Some required /) {
             $end->();
         } elsif ($current && @{ $current->{lines} } < LINES) {
             push @{ $current->{lines} }, $line;
@@ -188,7 +188,7 @@ sub self_test {
     $stages->($dir, 'proof-coverage 0', 'proof-build 1', 'proof-theorems 1', 'proof-runs 0');
     $log->($dir, 'proof-coverage', "coverage ok\n");
     $log->($dir, 'proof-build', $run_lines . $progress->() . $first . $progress->() . $second
-        . "error: build failed\nSome required builds logged failures:\n- WhitefootProof.Sealing\n== END proof-build: 90.00 s, exit 1 ==\n");
+        . "error: build failed\nSome required targets logged failures:\n- WhitefootProof.Sealing\n== END proof-build: 90.00 s, exit 1 ==\n");
     $log->($dir, 'proof-theorems', $run_lines . $progress->() . $first . $second . "error: build failed\n== END proof-theorems: 5.00 s, exit 1 ==\n");
     my $text = $run->($dir);
     my $step_output = join '', map { 'x' x 100 . "\n" } 1 .. 60;
@@ -245,6 +245,28 @@ sub self_test {
     $log->($dir, 'proof-build', "error: A.lean:1:2: boom\n== END proof-build: 1.00 s, exit 1 ==\n");
     $text = $run->($dir);
     $check->('a message ends at the line run-check prints after the stage', scalar($text =~ /A\.lean:1:2: boom/ && $text !~ /== END/));
+
+    # Lake's own output of a failed build, as the fast workflow's check showed it
+    # for a false theorem (Lean v4.35.0): the trace line of the failed command
+    # before the error, and after it Lake's list of the failed targets, which is
+    # no part of the message.
+    my $lake_head = "== START proof-build (limit 1800s): lake build ==\n\x{2716} [82/91] Building WhitefootProof.TmpBroken (195ms)\n"
+        . "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/WhitefootProof/TmpBroken.lean -o /proof/.lake/build/lib/lean/WhitefootProof/TmpBroken.olean --json\n";
+    my $lake_tail = "Some required targets logged failures:\n- WhitefootProof.TmpBroken\nerror: build failed\nreal 0.70\n== END proof-build: 0.70 s, exit 1 ==\n";
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 1');
+    $log->($dir, 'proof-build', $lake_head . "error: WhitefootProof/TmpBroken.lean:1:41: Tactic `decide` proved that the proposition\n  1 = 2\nis false\n" . $lake_tail);
+    $text = $run->($dir);
+    $check->('a multi-line Lake error is shown with its lines',
+        scalar($text =~ /^WhitefootProof\/TmpBroken\.lean:1:41: Tactic `decide` proved that the proposition\n    1 = 2\n  is false\n\z/m));
+    $check->('Lake\'s trace line is not shown', scalar($text !~ /LEAN_PATH/));
+    $log->($dir, 'proof-build', $lake_head . "error: WhitefootProof/TmpBroken.lean:1:41: unknown identifier 'foo'\n" . $lake_tail);
+    $text = $run->($dir);
+    $check->('a one-line Lake error is shown', scalar($text =~ /^WhitefootProof\/TmpBroken\.lean:1:41: unknown identifier 'foo'$/m));
+    $check->('Lake\'s list of the failed targets is no part of the message',
+        scalar($text !~ /Some required targets/ && $text !~ /- WhitefootProof\.TmpBroken/ && $text !~ /build failed/));
+    $log->($dir, 'proof-build', $lake_head . "error: WhitefootProof/TmpBroken.lean:1:41: unknown identifier 'foo'\n" . "trace: .> a later command\n" . $lake_tail);
+    $check->('a trace line ends a message', scalar($run->($dir) !~ /later command/));
 
     # Many errors: the summary keeps its limit and counts what it leaves out.
     $dir = tempdir(CLEANUP => 1);

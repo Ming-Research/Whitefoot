@@ -24,7 +24,10 @@ fi
 case ",$FAKE_LAKE_FAILS," in
 *",$stage,"*)
     if [ "$stage" = build ]; then
+        echo "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/WhitefootProof/Sealing.lean --json"
         echo "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals"
+        echo "Some required targets logged failures:"
+        echo "- WhitefootProof.Sealing"
         echo "error: build failed"
     else
         echo "the stage $stage failed"
@@ -63,8 +66,8 @@ FAKE_LAKE_FAILS="build,exe theorems" bash "$script" "$work/logs-bad" > "$work/ba
 [ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 5 ] || fail "a failed stage stopped the ones after it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 grep -q '^proof-build 1$' "$work/logs-bad/stages" || fail "the failed build is not in the stages file"
 grep -q '^proof-runs 0$' "$work/logs-bad/stages" || fail "the stage after the failure did not run"
-last_end=$(grep -n '^== END proof-runs' "$work/bad.txt" | cut -d: -f1)
-summary=$(grep -n '^proof check failed in: proof-build (exit 1)' "$work/bad.txt" | cut -d: -f1)
+last_end=$(grep -n '^== END proof-runs' "$work/bad.txt" | cut -d: -f1 || true)
+summary=$(grep -n '^proof check failed in: proof-build (exit 1)' "$work/bad.txt" | cut -d: -f1 || true)
 [ -n "$last_end" ] && [ -n "$summary" ] && [ "$summary" -gt "$last_end" ] || fail "the summary is not after the last stage's output"
 tail -c 4000 "$work/bad.txt" | grep -q 'WhitefootProof/Sealing.lean:12:3: unsolved goals' || fail "the error is not in the last 4000 bytes of the output"
 [ -s "$work/logs-bad/proof-build.log" ] || fail "the build's output was not kept"
