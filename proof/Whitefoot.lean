@@ -8,6 +8,11 @@ import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
+import Whitefoot.RelSetting
+import Whitefoot.Relation
+import Whitefoot.RelMeaning
+import Whitefoot.Contract
+import Whitefoot.RelStatements
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
@@ -32,8 +37,10 @@ The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
 the types of chapter 6, the type property table, layout ceilings, value
-equality and const items; part L12 the judgments and statements of chapter
-12, concurrency and overlap permission; part L13, under `Modules/`,
+equality and const items; part L7 the relation language of chapter 10, read
+on L1's values and places, with what other chapters give it collected in
+`RelSetting` and `PlaceCtx`; part L12 the judgments and statements of
+chapter 12, concurrency and overlap permission; part L13, under `Modules/`,
 chapter 5's module graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
