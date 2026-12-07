@@ -1,0 +1,38 @@
+struct Holder {
+  held: Result<u64, Overflow>;
+}
+
+fn bounded() -> outcome: Result<u64, Overflow> pure contract {
+  ensures when Ok(value: reported): reported <= 5_u64;
+} {
+  let found = 3_u64;
+  return Ok<u64, Overflow>(value: found);
+}
+
+fn plain() -> outcome: Result<u64, Overflow> pure {
+  let found = 3_u64;
+  return Ok<u64, Overflow>(value: found);
+}
+
+fn needs_five(bound: u64) -> ok: unit pure contract {
+  requires bound <= 5_u64;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "The control of the case that reads the stored call result: the field is then written with the result of a call that promises nothing, so the read after the write is the written value [STATE-3], whose payload only its own sources bound, and the requirement at most five is not derived [REL-6].";
+  let outcome = bounded();
+  let holder = Holder(held: outcome);
+  let other = plain();
+  set holder.held = other;
+  match holder.held {
+    Ok(value: reported) => {
+      let confirmed = needs_five(bound: reported);
+    }
+    Err(error: failure) => {
+      return std::process::exit_status(code: 1_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
