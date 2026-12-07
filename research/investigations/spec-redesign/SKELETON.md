@@ -80,7 +80,8 @@ overlapped execution that `PAR-1` cites, and it keeps its number in chapter
 definitions; chapter 7 keeps the one overlap relation `OWN-7`, which `EXEC-3`
 cites. The sources of facts, today's ENT-3 and its sub-ids, are the new rule
 `STATE-2` in chapter 11, except ENT-3.S7, whose operation facts become the
-result facts of the operation table's rows. That an atomic statement counts as
+result facts of the operation table's rows, and ENT-3.S5, whose copy is one
+value by `STATE-3`. That an atomic statement counts as
 a handle on its object is already in SHARE-1 (v0.174), so S1 and S9 carry it
 with SHARE-1 and no new id is reserved for it.
 
@@ -126,7 +127,9 @@ STATE-1's sentence, which the C2 interface below uses as its meaning:
 - A write through a reference gives each possible target a conditional
   content: the new value on the edges that select it, the old one elsewhere.
 - A join does not take a fact from one arm unconditionally; a loop header
-  forgets a fact by its support.
+  gives a value of its own only along paths that may be at or below a place
+  the body writes on a path back to the header, and composes a path above
+  one from its parts (STATE-5).
 - The state holds no fact about object identity, on two grounds. An atomic
   statement touches one shared object, so no judgment has to prove two
   objects apart. And the second rejected line of decision
@@ -356,9 +359,9 @@ permission derivation.
 | C3 derivation | `kernel/derive` | the one derivation, its ceilings, the interval of a value, the shortcuts |
 | C4 fact sources | `kernel/sources` | facts from operation table rows, type ranges, branch edges, `match`, measures and contracts |
 | C5 relation language | `kernel/relation` | forming the five places a relation is written, the domain atom and the reads' domains |
-| C6 certificates | `kernel/certificate` | `use` steps, products, range fact instances, `apart` |
+| C6 certificates | `kernel/certificate` | `use` steps, products, range fact and type invariant instances, `apart` |
 | C7 invariants | `kernel/invariant` | loop, local and type invariants |
-| C8 redundancy | `kernel/redundancy` | OP-5, PRF-1 and EFF-2 judged by the one derivation; the deletion command |
+| C8 redundancy | `kernel/redundancy` | OP-5 and PRF-1, `apart` included, judged by their basis (DER-3); EFF-2; the deletion command |
 | C9 permission | `kernel/permission` | overlap permission by accesses and by values |
 | C10 concurrency | runtime and checker | one shared object per atomic statement, a map a field of a shared state, from PR 523's code |
 | C11 property table | `kernel/property` | the type property table read in place of type-name branches |
@@ -443,10 +446,12 @@ reference parameters may name disjoint parts of one object, so an unwritten
 this as a concept of the state; S8 writes its rule.
 
 A fact is about values, never about a place's name. A write gives the written
-root a new content and removes from the table every place that may overlap
-it (OWN-7); a call does the same for each place its substituted effect row
-writes, then adds its postcondition as facts relating the arguments' values,
-the result and the new contents.
+root a new version, whose read along a path is defined by cases over where
+the path meets the written place (OWN-7), and removes nothing (STATE-3, the
+owner's answer to item 464's question `write-versions`); a call does the same
+for each place its substituted effect row writes, then adds its postcondition
+as facts relating the arguments' values, the result and the new versions
+(CALL-6).
 
 The derivation answers only proved, refuted, open, or over a named ceiling.
 Its shortcuts can be switched off in tests, and on and off give the same
@@ -463,17 +468,15 @@ tries; or a target-stage obligation such as STOR-6's.
 
 - 352 section 4's claim of constant work per obligation and linear work in
   all is withdrawn; it is a cost goal still to be argued.
-- A2 and E1 first fix how a problem is formed from the source program; that
-  deduplication and counting happen on the formed problem, independent of the
-  order in which it is solved; and which ceiling is reported when several are
-  exceeded.
-- The experiment compares keeping the common bound at a join with expanding
-  by arm, over consecutive joins, joins of many arms and branches unrelated to
-  the goal, at N−1, N and N+1. For each kind of program the old checker
-  accepts and a ceiling rejects, it gives a rewrite that passes under the same
-  N; an `invariant` written after a join is such a rewrite only if its own
-  proof does not reach the same N first. It reports program size, problem
-  construction time and solving time apart.
+- There is no structural ceiling N. Item 450 measured the owner's join rule
+  (`research/investigations/derivation-ceiling/DESIGN.md`, section "Version
+  2"), and the owner's answers there keep only an obligation's own problem's
+  two ceilings: 4,096 atoms, counted after its definitions are added, and 256
+  instances of one fact (DER-2). A join has no ceiling: its bound is computed
+  over its forms alone, and what a derivation leaves out of reach is open,
+  naming the joins it left undecided (DER-1).
+- DER-2 states how a problem is counted and that the atoms' ceiling is named
+  where both are exceeded.
 - The outcomes over a ceiling are the owner's choice listed above.
 
 ## The side-by-side comparison
@@ -727,7 +730,7 @@ names the checker block whose merge moves it into the ledger (T6's is
 
 | Item | Owes |
 | --- | --- |
-| A2, E1 | the definition of how a problem is formed and counted, and which ceiling is reported first; the measurements above, with every rejected kind's rewrite that passes; E1 first delivers Snowghost's reference and the Rust and C++ comparison terms |
+| A2, E1 | the definition of how a problem is formed and counted, and which ceiling is reported first; the measurements of `research/investigations/derivation-ceiling/DESIGN.md`, with every rejected kind's rewrite that passes; E1 first delivers Snowghost's reference and the Rust and C++ comparison terms |
 | A1 | the baselines by resolvable commit, tag and release asset; the migration build's name and the change to the release flow, before D1 |
 | R1 | snapshot export's form as an ordinary host function instance (research only) |
 | the slice item | the case, the old rejection's rule and span, and the new verdict |
@@ -736,6 +739,7 @@ names the checker block whose merge moves it into the ledger (T6's is
 | C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below |
 | L1 | the theorem table's check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
 | S7 | chapter 10's hand-offs in `CHAPTER-10.md`: the exclusions' destinations, the collected items' examples for T2 and T3, the map's ambiguous ids by case kind for T2, T3 and C5, the grammar split and the construct table's cells for S2 |
+| S8 | chapter 11's hand-offs in `CHAPTER-11.md`: the owner's answers and where each is written, 352 section 5's six examples traced to their rules, the collected items' examples for T1 to T3, the map's ambiguous ids by case kind, the certificate grammar for S2, the sources that use the retired step forms, and the repair C12 owes |
 
 C13 makes these entries of the design tree true or removes them, when the code
 it merges makes the change:
@@ -803,3 +807,60 @@ it merges makes the change:
   records the owner's answers to item
   463's questions `i128-bound`, `own-entry-value` and
   `boolean-combination-spelling`.
+- for chapter 11 (`CHAPTER-11.md`), it rewrites or removes the decisions
+  that versions, the one derivation, its basis and the carried invariants
+  replace, and records the owner's answers to item 450's join questions and
+  item 464's questions:
+  - facts kept by kills, supports and identities give way to versions
+    (STATE-3) and joins (STATE-4): the decisions of
+    `language/checks-and-proofs/join-relations.md`,
+    `language/checks-and-proofs/proof-identity.md` and
+    `language/checks-and-proofs/obligation-discharge/origin-transport.md`;
+    the image, projection, join and exclusion decisions of
+    `language/checks-and-proofs/automatic-facts.md`, such as
+    `weakest-bound-outcome-joins`, `invariant-bounds-enter-l0`,
+    `give-binds-like-let`, `return-reads-computed-value`,
+    `finite-join-disequality-candidates` and `exclusion-fact-lifetime`;
+    `call-writes-kill-overlapping-facts` in `language/effects.md` (a call's
+    write gives a new version); and those of
+    `compiler/checker/facts.md` and `compiler/checker/entailment.md`, which go
+    with the old checker;
+  - `pre-loop-facts-survive-exits`, `head-kill-without-facts` and
+    `header-conclusions-leave-loop` in
+    `language/checks-and-proofs/obligation-discharge/loop-fact-retention.md`
+    stay true and are reworded from kills to header versions (STATE-5);
+  - in `language/checks-and-proofs/range-facts.md`, beside the range
+    decisions above, `fixed-range-derivation` (one derivation proves every
+    obligation, DER-1) and `split-on-any-open-item` (a join's choice is
+    probed and never split, the answer to `join-split`);
+    `two-instantiation-rounds` stays true;
+  - in `language/checks-and-proofs/certificate-fold.md`,
+    `fold-matches-by-declaration` becomes a fold by value, its rejected line
+    becoming a replaced one (the answer to `fold-by-value`), and
+    `fold-handle-only-at-fold` is deleted, since no handle is left;
+    `certificate-steps-share-context` in
+    `language/checks-and-proofs/obligation-discharge.md` stays true: each
+    step is derived in the entering state and only the target enters the
+    state (PRF-1);
+  - `redundant-certificate-rejected` in `language/checks-and-proofs.md` and
+    `decided-conditions-rejected` in
+    `language/checks-and-proofs/redundant-tests.md` judge redundancy by the
+    basis (DER-3; the answers to `redundancy-basis` and
+    `certificate-redundancy-basis`), and in the same file
+    `contradictory-state-test-admitted` admits a condition whose entering
+    state the basis finds contradictory (OP-5), not one that only the full
+    derivation finds contradictory (the answers to `forced-cases` and
+    `redundancy-basis`);
+  - a decision for the three certificate step forms and the retired ones
+    (the answer to `certificate-step-forms`), and one for naming a type
+    invariant as `use NAME(value, ...)` (the answer to `type-invariant-use`);
+  - in `language/checks-and-proofs.md`, `payload-invariant-positions` and
+    `invariants-through-enum-payloads` give way to the carried set (INV-2,
+    the answer to `invariant-positions`) and `struct-type-invariants`
+    reaches the carried parts; in `language/checks-and-proofs/range-facts.md`,
+    `range-type-invariants` reaches them too, and
+    `generic-range-clause-instances` covers the invariants of a type with
+    type parameters (the answer to `generic-type-invariants`);
+  - `bounded-range-facts` in `language/checks-and-proofs.md` says range facts
+    are proved by the one derivation (DER-1), not by a separate range
+    judgment.
