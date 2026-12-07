@@ -77,11 +77,11 @@ use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
     IrAddressed, IrBlock, IrBlockId, IrBooleanOperation, IrConstant, IrEnumType, IrFunction,
     IrInstruction, IrIntegerOperation, IrMatchTarget, IrNominalKind, IrOperation, IrOverlap,
-    IrSynthesis, IrTerminator, IrType, IrValueId, LoweringFailure, NodePath,
+    IrSynthesis, IrTerminator, IrType, IrValueId, LoweringFailure, NodePath, OverlapLowering,
 };
 
 use super::loops::U64;
-use super::{BuildingBlock, IrBuilder};
+use super::{BuildingBlock, IrBuilder, LoweringContext};
 
 /// The widest scalar the backend puts in a frame, and so the alignment every
 /// frame field is conservatively charged.
@@ -205,6 +205,11 @@ impl Synthesis {
         }
     }
 
+    /// Notes one actualization ledger line.
+    pub(in crate::lowering) fn note(&mut self, line: String) {
+        self.ledger.push(line);
+    }
+
     pub(crate) fn new(base: u32) -> Self {
         Self {
             base,
@@ -239,7 +244,7 @@ impl Synthesis {
     /// and the stable part of its symbol, which numbers it among `parent`'s
     /// own, so that an unchanged function's helpers keep their symbols when
     /// another function gains or loses a split [MOD-8].
-    pub(super) fn reserve(&mut self, parent: &str) -> Result<(u32, String), LoweringFailure> {
+    pub(in crate::lowering) fn reserve(&mut self, parent: &str) -> Result<(u32, String), LoweringFailure> {
         let ordinal = u32::try_from(self.functions.len())
             .ok()
             .and_then(|offset| self.base.checked_add(offset))
@@ -253,7 +258,7 @@ impl Synthesis {
         Ok((ordinal, name))
     }
 
-    pub(super) fn file(
+    pub(in crate::lowering) fn file(
         &mut self,
         ordinal: u32,
         function: IrFunction,
@@ -730,7 +735,10 @@ impl<'program> IrBuilder<'program> {
             Some(seed) => seed,
             None => self.define(IrType::Unit, IrOperation::Constant(IrConstant::Unit))?,
         };
-        let splitter_function = self.build_splitter(
+        let splitter_function = Self::build_splitter(
+            self.context(),
+            self.overlap,
+            self.function_name,
             (splitter, &splitter_name),
             chunk,
             actualization,
@@ -763,23 +771,7 @@ impl<'program> IrBuilder<'program> {
         if let LoopActualization::Reduction { accumulator, .. } = actualization {
             self.bindings.insert(accumulator, result);
         }
-        let captured = if captures.len() == 1 {
-            "binding"
-        } else {
-            "bindings"
-        };
-        let detail = match actualization {
-            LoopActualization::IndependentMap => format!(
-                "split independent map over {} captured {captured}",
-                captures.len()
-            ),
-            LoopActualization::Reduction { combine, .. } => format!(
-                "split under {} over {} captured {captured}",
-                combine.spelling(),
-                captures.len()
-            ),
-        };
-        self.note(node_path, &detail);
+        self.note(node_path, &split_detail(actualization, captures.len()));
         Ok(true)
     }
 
@@ -850,11 +842,7 @@ impl<'program> IrBuilder<'program> {
         // Keep this estimate as the established capture-pruning and helper-
         // reservation boundary. A final estimated refusal consults the shared
         // selected-target layout before declining the completed candidate.
-        let mut bytes = 3 * FRAME_FIELD_ALIGN + 2 * frame_bytes(result_type)?;
-        for capture in captures {
-            let ty = capture.ty;
-            bytes = bytes.saturating_add(frame_bytes(ty)?);
-        }
+        let bytes = frame_estimate(result_type, captures.iter().map(|capture| capture.ty))?;
         Ok((bytes > LANE_FRAME_BYTES).then_some(Decline::FrameTooWide {
             bytes,
             captures: captures.len(),
@@ -863,16 +851,9 @@ impl<'program> IrBuilder<'program> {
 
     /// One actualization ledger line.
     fn note(&self, node_path: &NodePath, detail: &str) {
-        let path = node_path
-            .components()
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(".");
-        self.synthesis.borrow_mut().ledger.push(format!(
-            "PAR split       {}  loop at {path}  {detail}",
-            self.function_name
-        ));
+        self.synthesis
+            .borrow_mut()
+            .note(split_line(self.function_name, node_path, detail));
     }
 
     /// The loop itself, outlined. A reduction chunk folds the half-open
@@ -1264,8 +1245,11 @@ impl<'program> IrBuilder<'program> {
     /// the window judgment to have looked at. Everything downstream — the
     /// lane acquisition, the frame, the thunk, the deque, and the join — is
     /// the machinery a permitted pair already uses, unchanged.
+    #[allow(clippy::too_many_arguments)]
     fn build_splitter(
-        &self,
+        context: LoweringContext<'program>,
+        overlap: OverlapLowering,
+        function_name: &'program str,
         (ordinal, name): (u32, &str),
         chunk: u32,
         actualization: LoopActualization,
@@ -1274,12 +1258,12 @@ impl<'program> IrBuilder<'program> {
         indexed: &[crate::ir::IrIndexedReduction],
     ) -> Result<IrFunction, LoweringFailure> {
         let mut builder = IrBuilder::new(
-            self.context(),
+            context,
             result_type,
             std::collections::HashSet::new(),
             None,
-            self.overlap,
-            self.function_name,
+            overlap,
+            function_name,
         )?;
         let seed = builder.new_parameter(result_type)?;
         let lower = builder.new_parameter(U64)?;
@@ -1573,7 +1557,34 @@ impl<'program> IrBuilder<'program> {
 /// The worklist visits each needed value once. Cyclic loop-carried forwarding
 /// therefore terminates without mistaking an unobserved phi cycle for a read.
 /// Value IDs stay stable for source-call, overlap and counted-range metadata.
-fn prune_capture_parameters(
+/// Today's splitter of a split whose chunk is physical function `chunk`,
+/// as [`IrBuilder::build_splitter`] builds it for a function named
+/// `function_name`.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::lowering) fn splitter<'program>(
+    context: LoweringContext<'program>,
+    overlap: OverlapLowering,
+    function_name: &'program str,
+    ordinal_name: (u32, &str),
+    chunk: u32,
+    actualization: LoopActualization,
+    result_type: IrType,
+    capture_types: &[IrType],
+) -> Result<IrFunction, LoweringFailure> {
+    IrBuilder::build_splitter(
+        context,
+        overlap,
+        function_name,
+        ordinal_name,
+        chunk,
+        actualization,
+        result_type,
+        capture_types,
+        &[],
+    )
+}
+
+pub(in crate::lowering) fn prune_capture_parameters(
     function: &mut IrFunction,
     reconstruction_count: usize,
     retained: &[IrValueId],
@@ -1622,7 +1633,7 @@ const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBoolean
 /// what makes seeding a chunk legal at all. The table is total over the
 /// admitted set, and every integer entry is that type's own extreme rather than
 /// a width-independent constant, so widening the set has to extend it here.
-const fn identity(combine: LoopCombine, ty: IrType) -> Option<IrConstant> {
+pub(in crate::lowering) const fn identity(combine: LoopCombine, ty: IrType) -> Option<IrConstant> {
     let (width, signed) = match ty {
         IrType::Integer { width, signed } => (width, signed),
         IrType::Bool => {
@@ -1666,11 +1677,37 @@ const fn identity(combine: LoopCombine, ty: IrType) -> Option<IrConstant> {
 /// Both live in the `wf__par_` namespace [FORM-3] puts out of reach of every
 /// source IDENT, so a synthesized function can never collide with a declared
 /// one.
-fn splitter_symbol(name: &str) -> String {
+/// One actualization ledger line about the loop at `node_path` in the
+/// function named `function_name`.
+pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath, detail: &str) -> String {
+    let path = node_path
+        .components()
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(".");
+    format!("PAR split       {function_name}  loop at {path}  {detail}")
+}
+
+/// What the ledger says of a loop split over `captures` captured bindings.
+pub(in crate::lowering) fn split_detail(actualization: LoopActualization, captures: usize) -> String {
+    let captured = if captures == 1 { "binding" } else { "bindings" };
+    match actualization {
+        LoopActualization::IndependentMap => {
+            format!("split independent map over {captures} captured {captured}")
+        }
+        LoopActualization::Reduction { combine, .. } => format!(
+            "split under {} over {captures} captured {captured}",
+            combine.spelling()
+        ),
+    }
+}
+
+pub(in crate::lowering) fn splitter_symbol(name: &str) -> String {
     format!("_par_split_{name}")
 }
 
-fn chunk_symbol(name: &str) -> String {
+pub(in crate::lowering) fn chunk_symbol(name: &str) -> String {
     format!("_par_chunk_{name}")
 }
 
@@ -1681,6 +1718,21 @@ fn chunk_symbol(name: &str) -> String {
 /// holds, which is what the emitted struct's own layout does for the scalar and
 /// pointer types a call passes. Aggregates are charged field by field. An
 /// analysis-phase type has no frame representation and is an invalid program.
+/// The conservative frame estimate of a split whose seed and result are of
+/// `result_type`, over captures of `captures`' types:
+/// `{ seed, lo, hi, captures…, budget, result }`, each field charged its own
+/// size rounded up to the widest scalar the backend puts in a frame.
+pub(in crate::lowering) fn frame_estimate(
+    result_type: IrType,
+    captures: impl Iterator<Item = IrType>,
+) -> Result<u64, LoweringFailure> {
+    let mut bytes = 3 * FRAME_FIELD_ALIGN + 2 * frame_bytes(result_type)?;
+    for ty in captures {
+        bytes = bytes.saturating_add(frame_bytes(ty)?);
+    }
+    Ok(bytes)
+}
+
 fn frame_bytes(ty: IrType) -> Result<u64, LoweringFailure> {
     let raw = match ty {
         IrType::Unit | IrType::Bool => 1,

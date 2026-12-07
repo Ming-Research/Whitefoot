@@ -3,19 +3,22 @@
 //!
 //! Attaching erases the proof instructions ([`attach`]). The later steps
 //! expand the lowerings that read statement structure into placeholders,
-//! give every root its storage and every type its target form, and put the
-//! blocks in the order the backend's estimates read. The validator checks
+//! give every root its storage and every type its target form, complete the
+//! range splits whose frames fit, and put the blocks in the order the
+//! backend's estimates read. The validator checks
 //! each step's output against its phase. Today's lowering stays the path
 //! that generates code, and `crate::ir::compare` checks the rewrites' output
 //! against it.
 #![cfg_attr(not(test), allow(dead_code, unused_imports))]
 
 mod attach;
+mod complete;
 mod expand;
 mod order;
 mod represent;
 
 pub(crate) use attach::attach;
+pub(crate) use complete::complete;
 pub(crate) use expand::expand;
 pub(crate) use order::order;
 pub(crate) use represent::represent;
@@ -105,17 +108,27 @@ fn rewrite_function(
     for chunk in &layout.chunks {
         validated(&chunk.function)?;
     }
-    if !layout.chunks.is_empty() {
-        return Err(RewriteFailure::Unsupported("a range split"));
-    }
-    represent(
+    let chunks = std::mem::take(&mut layout.chunks);
+    let symbol = &setup.symbols[index];
+    let splits = represent(
         &mut function,
         &mut layout,
         checked,
         &context,
         setup.overlap,
         index,
-        &setup.symbols[index],
+        symbol,
+        None,
+    )?;
+    complete(
+        &mut function,
+        chunks,
+        splits,
+        checked,
+        &context,
+        setup.overlap,
+        index,
+        symbol,
     )?;
     order(&mut function, &layout)?;
     validated(&function)?;

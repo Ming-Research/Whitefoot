@@ -61,8 +61,64 @@ fn flush(out: &mut Vec<IrInstruction>, drops: &mut Vec<IrDrop>) {
 /// The content of each root at one point, by root id.
 type State = Vec<Option<IrValueId>>;
 
+/// How a function passes one capture to a chunk it splits a loop into, as
+/// today's lowering passes each binding in scope.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CaptureSource {
+    /// The content, or the slot of a root kept in one, passed as it is.
+    Direct(IrValueId),
+    /// A `Box` owner's slot: the owner is passed, and the chunk keeps it in
+    /// a slot of its own.
+    BoxSlot {
+        address: IrValueId,
+        referent: IrAddressed,
+    },
+    /// A `Box` of a runtime array's slot: the element base is passed, and the
+    /// chunk rebuilds the owner from it.
+    Payload {
+        address: IrValueId,
+        nominal: crate::IrNominalId,
+        referent: IrAddressed,
+    },
+}
+
+/// One capture of a split: its root, how it is passed, the type passed, and
+/// whether it is a reference parameter only read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Capture {
+    pub(crate) root: IrRootId,
+    pub(crate) source: CaptureSource,
+    pub(crate) ty: IrType,
+    pub(crate) readonly: bool,
+}
+
+/// What a chunk takes: its seed's and result's type and its captures.
+#[derive(Clone, Debug)]
+pub(crate) struct ChunkSignature {
+    pub(crate) result: IrType,
+    pub(crate) captures: Vec<Capture>,
+}
+
+/// A range split the representing step met: where its placeholder stood,
+/// and what the completing step needs to put the split there.
+#[derive(Clone, Debug)]
+pub(crate) struct PendingSplit {
+    pub(crate) block: usize,
+    pub(crate) at: usize,
+    pub(crate) chunk: u32,
+    pub(crate) result: IrValueId,
+    pub(crate) lower: IrValueId,
+    pub(crate) upper: IrValueId,
+    /// The accumulator's content where the loop is entered.
+    pub(crate) seed: Option<IrValueId>,
+    pub(crate) signature: ChunkSignature,
+}
+
 /// Represents `function`, the physical function `index` of `checked`, whose
-/// symbol is `symbol`, as today's lowering lowers it under `overlap`.
+/// symbol is `symbol`, as today's lowering lowers it under `overlap`; or,
+/// with `chunk`, a chunk outlined from it. Gives the range splits whose
+/// placeholders it met.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn represent<'c>(
     function: &mut IrFunction,
     layout: &mut Layout,
@@ -71,7 +127,8 @@ pub(crate) fn represent<'c>(
     overlap: OverlapLowering,
     index: usize,
     symbol: &'c str,
-) -> Result<(), RewriteFailure> {
+    chunk: Option<&ChunkSignature>,
+) -> Result<Vec<PendingSplit>, RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
     let addressed = collect_addressed_bindings(checked);
     let reference_parameters = checked
@@ -122,10 +179,27 @@ pub(crate) fn represent<'c>(
     }
 
     // The signature: one parameter for each checked parameter, which is the
-    // entry content of the root its binding's value is.
+    // entry content of the root its binding's value is; or a chunk's seed,
+    // endpoints and captures.
     let mut parameters = Vec::with_capacity(checked.parameters.len());
     let mut entry_values = HashMap::new();
-    for parameter in &checked.parameters {
+    let mut captured = HashMap::new();
+    if let Some(chunk) = chunk {
+        let given = std::mem::take(&mut function.parameters);
+        for ((value, _), ty) in given.iter().zip([chunk.result, U64, U64]) {
+            parameters.push((*value, ty));
+        }
+        for capture in &chunk.captures {
+            let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            function.values.push(capture.ty);
+            parameters.push((value, capture.ty));
+            if capture.readonly {
+                function.readonly_reference_parameters.push(value);
+            }
+            captured.insert(capture.root, (value, capture.source));
+        }
+    }
+    for parameter in checked.parameters.iter().filter(|_| chunk.is_none()) {
         let ty = lower_parameter_type(context.erasure, parameter, context.nominals)
             .map_err(RewriteFailure::Lowering)?;
         let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
@@ -163,6 +237,8 @@ pub(crate) fn represent<'c>(
         awaited: HashMap::new(),
         addresses,
         objects: HashMap::new(),
+        captured,
+        splits: Vec::new(),
     };
     representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
@@ -175,6 +251,7 @@ pub(crate) fn represent<'c>(
         function,
         substitute,
         source_calls,
+        mut splits,
         ..
     } = representation;
 
@@ -186,6 +263,11 @@ pub(crate) fn represent<'c>(
     };
     function.source_calls = source_calls;
     function.remap_values(resolve);
+    for split in &mut splits {
+        split.lower = resolve(split.lower);
+        split.upper = resolve(split.upper);
+        split.seed = split.seed.map(resolve);
+    }
     for counted in &mut layout.counted {
         counted.lower = resolve(counted.lower);
         counted.upper = resolve(counted.upper);
@@ -210,12 +292,21 @@ pub(crate) fn represent<'c>(
         block.parameter_roles.clear();
     }
     function.parameters = parameters;
+    function.analysis = IrAnalysisTables::default();
+    function.phase = IrPhase::Run;
+    if let Some(chunk) = chunk {
+        // Named once the completing step gives it its ordinal.
+        function.result = chunk.result;
+        function.name = String::new();
+        function.waits = false;
+        function.source_signature = None;
+        return Ok(splits);
+    }
     function.result = *context
         .function_results
         .get(index)
         .ok_or(RewriteFailure::Malformed)?;
     function.name = symbol.to_owned();
-    function.analysis = IrAnalysisTables::default();
     function.waits = checked.waiting.waits;
     function.source_signature = Some(IrSourceSignature {
         parameters: checked
@@ -225,8 +316,7 @@ pub(crate) fn represent<'c>(
             .collect(),
         result: lower_source_mode(checked.result_mode),
     });
-    function.phase = IrPhase::Run;
-    Ok(())
+    Ok(splits)
 }
 
 /// The run-phase form of an analysis-phase type.
@@ -262,6 +352,9 @@ struct Representation<'f, 'c> {
     addresses: HashMap<IrRootId, IrValueId>,
     /// The object and nominal each atomic target's hold loaded.
     objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
+    /// In a chunk, the parameter each captured root comes in by, and how.
+    captured: HashMap<IrRootId, (IrValueId, CaptureSource)>,
+    splits: Vec<PendingSplit>,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -553,6 +646,56 @@ impl Representation<'_, '_> {
             }
             let new_contents = analysis.new_contents();
             match analysis {
+                IrAnalysisInstruction::EntryContent { result, root }
+                    if self.captured.contains_key(&root) =>
+                {
+                    let (parameter, source) = self.captured[&root];
+                    match (self.storage(root)?, source) {
+                        (Storage::Value, CaptureSource::Direct(_)) => {
+                            self.substitute.insert(result, parameter);
+                        }
+                        (Storage::Address, CaptureSource::Direct(_)) => {
+                            let (address, _) = self.address(root)?;
+                            self.substitute.insert(address, parameter);
+                        }
+                        (Storage::Address, CaptureSource::BoxSlot { referent, .. }) => {
+                            let (address, _) = self.address(root)?;
+                            rewritten.push(IrInstruction::Define {
+                                result: address,
+                                ty: IrType::Address(referent),
+                                operation: IrOperation::AddressOf {
+                                    value: parameter,
+                                    referent,
+                                },
+                            });
+                        }
+                        (
+                            Storage::Address,
+                            CaptureSource::Payload {
+                                nominal, referent, ..
+                            },
+                        ) => {
+                            let owner = self.define(
+                                &mut rewritten,
+                                IrType::Nominal(nominal),
+                                IrOperation::RuntimeBoxOwner {
+                                    nominal,
+                                    payload: parameter,
+                                },
+                            )?;
+                            let (address, _) = self.address(root)?;
+                            rewritten.push(IrInstruction::Define {
+                                result: address,
+                                ty: IrType::Address(referent),
+                                operation: IrOperation::AddressOf {
+                                    value: owner,
+                                    referent,
+                                },
+                            });
+                        }
+                        _ => return Err(RewriteFailure::Malformed),
+                    }
+                }
                 IrAnalysisInstruction::EntryContent { result, root } => {
                     let key = self.function.analysis.roots[root.index()].key;
                     match self.storage(root)? {
@@ -953,8 +1096,49 @@ impl Representation<'_, '_> {
                         },
                     )?;
                 }
-                IrAnalysisInstruction::LoopSplit { .. } => {
-                    return Err(RewriteFailure::Unsupported("a range split"));
+                IrAnalysisInstruction::LoopSplit {
+                    result,
+                    chunk,
+                    lower,
+                    upper,
+                    captures,
+                    accumulator,
+                    new_contents,
+                } => {
+                    let captures = captures
+                        .iter()
+                        .map(|root| self.capture(*root, &state))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let seed = match accumulator {
+                        Some(root) => Some(
+                            state
+                                .get(root.index())
+                                .copied()
+                                .flatten()
+                                .ok_or(RewriteFailure::Malformed)?,
+                        ),
+                        None => None,
+                    };
+                    // The accumulator's value after the loop is the split's;
+                    // a split loop carries no other value.
+                    for write in &new_contents {
+                        if Some(write.root) == accumulator {
+                            self.substitute.insert(write.content, result);
+                        } else if self.storage(write.root)? != Storage::Memory {
+                            return Err(RewriteFailure::Unsupported("a split loop that carries a value"));
+                        }
+                    }
+                    let ty = self.value_type(result)?;
+                    self.splits.push(PendingSplit {
+                        block,
+                        at: rewritten.len(),
+                        chunk,
+                        result,
+                        lower,
+                        upper,
+                        seed,
+                        signature: ChunkSignature { result: ty, captures },
+                    });
                 }
                 IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::Malformed),
             }
@@ -1233,6 +1417,57 @@ impl Representation<'_, '_> {
             referent = next;
         }
         Ok((address, referent))
+    }
+
+    /// How root `root`, whose content at a split is in `state`, is captured,
+    /// as today's lowering captures a binding in scope.
+    fn capture(&self, root: IrRootId, state: &State) -> Result<Capture, RewriteFailure> {
+        let (source, ty, readonly) = match self.storage(root)? {
+            Storage::Value => {
+                let value = self.resolve(
+                    state
+                        .get(root.index())
+                        .copied()
+                        .flatten()
+                        .ok_or(RewriteFailure::Malformed)?,
+                );
+                let readonly = self.function.readonly_reference_parameters.contains(&value);
+                (CaptureSource::Direct(value), self.value_type(value)?, readonly)
+            }
+            Storage::Address => {
+                let (address, referent) = self.address(root)?;
+                let boxed = match referent {
+                    IrAddressed::Nominal(nominal) => match self.context.nominals.get(nominal.index()) {
+                        Some(crate::IrNominal {
+                            kind: IrNominalKind::Box { referent: inner, .. },
+                            ..
+                        }) => Some((nominal, matches!(inner, IrType::Buffer { .. }))),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match boxed {
+                    Some((nominal, true)) => (
+                        CaptureSource::Payload {
+                            address,
+                            nominal,
+                            referent,
+                        },
+                        IrType::RuntimeBoxPayload { nominal },
+                        false,
+                    ),
+                    Some((_, false)) => (CaptureSource::BoxSlot { address, referent }, referent.ty(), false),
+                    None => (CaptureSource::Direct(address), IrType::Address(referent), false),
+                }
+            }
+            Storage::Memory => return Err(RewriteFailure::Malformed),
+        };
+        Ok(Capture {
+            root,
+            source,
+            ty,
+            readonly,
+        })
     }
 
     /// One step of an atomic statement, in the run phase.

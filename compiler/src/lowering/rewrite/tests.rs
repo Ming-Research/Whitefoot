@@ -164,6 +164,16 @@ fn dump(label: &str, source: &[u8], names: &[&str], overlap: crate::OverlapLower
         println!("@@@ {label} {name} attached\n{}", render(&attached));
     }
     with_checked(source, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let rewritten = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
+        for (name, failure) in &rewritten.failures {
+            println!("@@@ {label} {name} not rewritten\n{failure:?}");
+        }
+        for function in rewritten.program.functions() {
+            if names.contains(&function.name()) || function.synthesis.is_some() {
+                println!("@@@ {label} {} rewritten\n{}", function.name(), render(function));
+            }
+        }
         let program = crate::lowering::lower_checked(checked, overlap).expect("lowers");
         for function in program.functions() {
             if names.contains(&function.name()) || function.synthesis.is_some() {
@@ -447,6 +457,42 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
             "{name}: a map gives back its seed, a reduction its accumulator"
         );
     }
+}
+
+/// A reduction over `count` parameters, of which every iteration reads one.
+fn fitting_reduction(count: usize) -> Vec<u8> {
+    let parameters = (0..count)
+        .map(|index| format!("a{index}: u64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "fn folded({parameters}) -> result: u64 pure {{\n  let total = 0_u64;\n  for @items (i in 0_u64..2_u64) {{\n    set total = total +wrap a0;\n  }}\n  return total;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    )
+    .into_bytes()
+}
+
+/// Loops today's lowering splits, compared end to end with their chunks and
+/// splitters: a map over two ranges whose frame fits with every capture, a
+/// reduction whose frame fits with every capture, and one with a capture
+/// more, whose frame fits only with the one capture its chunk uses.
+#[test]
+fn kept_range_splits_compare_equal_with_todays_lowering() {
+    let helpers = |name: &str| [format!("_par_split_{name}.0"), format!("_par_chunk_{name}.1")];
+    for (label, source, name) in [
+        ("a map", CHUNKS.to_vec(), "write_work"),
+        ("a fitting reduction", fitting_reduction(27), "folded"),
+        ("a pruned reduction", fitting_reduction(28), "folded"),
+    ] {
+        println!("{label}");
+        let [splitter, chunk] = helpers(name);
+        assert_rewritten_equal(&source, OverlapLowering::On, &[name, &splitter, &chunk]);
+    }
+}
+
+#[test]
+#[ignore = "prints the two forms for reading"]
+fn dump_pruned_reduction() {
+    dump("pruned", &fitting_reduction(28), &["folded"], crate::OverlapLowering::On);
 }
 
 /// Without overlap the counted loop over two range references is an

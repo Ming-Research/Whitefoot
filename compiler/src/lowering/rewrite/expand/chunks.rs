@@ -34,6 +34,8 @@ pub(crate) struct Outlined {
     /// in binding order: the chunk's captures before any is pruned.
     pub(crate) captures: Vec<IrRootId>,
     pub(crate) actualization: LoopActualization,
+    /// The loop statement, which the actualization ledger names.
+    pub(crate) statement: NodePath,
 }
 
 /// The bindings in scope at the statement `target` within `statements`, the
@@ -542,6 +544,7 @@ fn outline_one(
         layout: chunk_layout,
         captures,
         actualization,
+        statement: path,
     })
 }
 
