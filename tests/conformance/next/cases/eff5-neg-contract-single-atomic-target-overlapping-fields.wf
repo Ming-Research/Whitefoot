@@ -1,0 +1,25 @@
+struct Pair {
+  marker: u64;
+  value: u64;
+}
+
+fn helper(frame: &Pair, other: &Pair) -> result: unit writes(frame.marker), writes(other.value) contract {
+  requires frame^.value == 0_u64;
+  ensures frame^.value == 0_u64;
+} {
+  set frame^.marker = 1_u64;
+  set other^.value = 1_u64;
+  return unit;
+}
+
+fn caller(first: Shared<Pair>) -> result: unit pure waits {
+  doc "EFF-5: the one binding of an atomic statement is the whole state, so both arguments name one root, and the contract read of frame.value overlaps the other argument's write of value.";
+  atomic a = &first when a^.value == 0_u64 {
+    helper(frame: a, other: a);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

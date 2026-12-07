@@ -143,13 +143,6 @@ OP-4 today; its control (a') is rejected in both. Both cite OWN-7.
 The case of probe (b), citing OP-11 and OWN-7: accepted today and in the
 redesigned language.
 
-### #486 (T6, ownership, references and effects)
-
-OWN-1 and REF-4 have several destinations now. A case citing OWN-1 names one
-or more of OWN-1 (consumption of a place not rooted in an own-mode binding),
-OWN-16 (the spelling of a consumption), OWN-17 (a dead binding), TYPE-12 and
-FN-2; a case citing REF-4 names REF-4 and, for the origin table, TYPE-12.
-
 ### #487 (T7, parallelism and shared state)
 
 Reach over owned parts tightens two walks at their edges. L2438 also follows

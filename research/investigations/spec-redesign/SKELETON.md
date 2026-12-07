@@ -714,6 +714,15 @@ STOR, PROV, WIN, LIV and CONST; T5 OP and SET; T6 OWN, REF, EFF and ERR; T7
 PAR, SHARE and WAIT; T8 GRAM, FORM, MOD, PROG, DIAG, PRE, SNAP and SCOPE. Each
 T item writes `tests/conformance/next/ledger/tN.jsonl`.
 
+A case belongs to the T item of the family of the first rule in its manifest
+list. A case whose first rule is another family's, but which cites an id this
+item changes, is listed for the item of its family in this item's research
+record and written by that item only. A target the draft rules do not reach
+today stays out of the ledger, because the ledger test judges every entry under
+them: the item holds it as a ready ledger row in its research record, and
+names the checker block whose merge moves it into the ledger (T6's is
+`T6-LEDGER-ROWS.md`).
+
 ### What each item owes besides its code
 
 | Item | Owes |
