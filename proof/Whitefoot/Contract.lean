@@ -570,8 +570,9 @@ def typeInvariantFailure (σ : RelSetting) (ctx : PlaceCtx σ) (all : List TypeI
 /-- Condition 6: a contract block holds at least one requirement or
 postcondition. -/
 def blockFailure (b : ContractBlock) : Option Failure :=
-  let _ := b
-  none
+  if b.requires.isEmpty && b.ensures.isEmpty then
+    some (fail .requirement 6 "a contract block with no requirement and no postcondition")
+  else none
 
 /-- A contract block's failure: condition 6, then each definition, each
 requirement and each postcondition in written order. -/
