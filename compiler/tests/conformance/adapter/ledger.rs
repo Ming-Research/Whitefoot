@@ -310,9 +310,11 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
     );
     assert!(
         report.failures.is_empty(),
-        "{} ledger entries miss their target under the draft's rules\n{}",
+        "{} ledger entries miss their target under the draft's rules\n{}\nunsupported {}\n{}",
         report.failures.len(),
-        report.failures.join("\n")
+        report.failures.join("\n"),
+        report.unsupported.len(),
+        report.unsupported.join("\n")
     );
 }
 

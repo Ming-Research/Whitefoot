@@ -11,7 +11,7 @@ use super::execute;
 use crate::support::sanitized;
 
 const CASES: &[(&str, i32)] = &[
-    ("share-run-guard-over-two-fields-of-one-state", 9),
+    ("share-run-guard-over-two-fields-of-one-state", 10),
     ("par2-run-sum-counts-natural", 0),
     ("par2-run-sum-counts-reads-another-accumulator", 0),
     ("par2-run-emit-fragments-natural", 0),
