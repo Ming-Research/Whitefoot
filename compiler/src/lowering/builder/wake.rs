@@ -675,11 +675,6 @@ impl<'program> WakeScope<'program> for IrBuilder<'program> {
 }
 
 impl<'program> IrBuilder<'program> {
-    /// The scalar types an atom compares, which the runtime loads by width.
-    fn wake_scalar(&self, ty: IrType) -> bool {
-        wake_scalar(self.nominals, ty)
-    }
-
     /// The wake test of `guard` for the object target `binding`, whose state
     /// is at `state`, among the statement's `targets`; `None` when the guard
     /// implies no condition the runtime can check on that state.
