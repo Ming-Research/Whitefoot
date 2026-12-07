@@ -6,7 +6,8 @@
 #       p with p mod N == i-1, run by exact name.
 #   shard-tests.pl corpus walk-i/N CARGO
 #       The conformance walk, the one test that checks every manifest case,
-#       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD).
+#       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD), and
+#       beside it the verdict ledger's test over every N-th entry from the i-th.
 #   shard-tests.pl corpus receipts CARGO
 #       The proof-receipt test alone, over every case in one process.
 #   shard-tests.pl corpus rest CARGO
@@ -16,7 +17,7 @@
 # libtest has no shard option, so this uses its list and exact names. Every
 # shard checks that libtest reported as many results (passed, failed and
 # ignored) as it selected, so a name that matched no test, or one that matched
-# more, fails the shard instead of passing it with less coverage. The two
+# more, fails the shard instead of passing it with less coverage. The three
 # manifest-wide tests are named in full and must each be listed exactly once:
 # a renamed test stops the corpus parts instead of leaving them to run it twice
 # or not at all. A filter is always exact: a test whose name only contains one
@@ -27,6 +28,7 @@ use warnings;
 my $usage = "usage: shard-tests.pl unit I/N CARGO | corpus walk-I/N CARGO | corpus receipts CARGO | corpus rest CARGO | --self-test\n";
 my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path';
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
+my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
 my @corpus_targets = ('--bins', '--test', '*');
 my $quiet = 0;
 exit main(@ARGV);
@@ -174,20 +176,20 @@ sub run_corpus {
     my ($listing, $status) = $runner->(0, @test, '--', '--list', '--format', 'terse');
     return listing_failed($listing, $status) if $status;
     my @names = listed_names($listing);
-    for my $name ($walk, $receipts) {
+    for my $name ($walk, $receipts, $ledger) {
         my $listed = grep { $_ eq $name } @names;
         $listed == 1 or die "test shards: corpus: the test '$name' is listed $listed times, expected once\n";
     }
     if ($part eq 'walk') {
-        return run_selected($runner, "corpus walk $index/$count", 1, "$index/$count",
-            @test, '--', '--exact', '--nocapture', $walk);
+        return run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
+            @test, '--', '--exact', '--nocapture', $walk, $ledger);
     }
     if ($part eq 'receipts') {
         return run_selected($runner, 'corpus receipts', 1, undef,
             @test, '--', '--exact', '--nocapture', $receipts);
     }
-    return run_selected($runner, 'corpus rest', scalar(@names) - 2, undef,
-        @test, '--', '--exact', '--skip', $walk, '--skip', $receipts);
+    return run_selected($runner, 'corpus rest', scalar(@names) - 3, undef,
+        @test, '--', '--exact', '--skip', $walk, '--skip', $receipts, '--skip', $ledger);
 }
 
 # The same orchestration against a stand-in for cargo and libtest, which
@@ -283,16 +285,16 @@ sub self_test {
     %listing_of = ('--lib' => ['m::t0', 'm::t0']);
     dies_with(sub { run_unit('cargo', 1, 1, $runner) }, qr/listed twice/, 'a name listed twice');
 
-    # Corpus: the walk and receipt tests named in full, and a longer name that
-    # merely contains the walk's.
+    # Corpus: the walk, receipt and ledger tests named in full, and a longer
+    # name that merely contains the walk's.
     my $longer = "$walk" . '_with_more';
-    my @corpus = ('a::one', 'b::two', $walk, $receipts, $longer, "x::$receipts");
+    my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts");
     %listing_of = (corpus => [@corpus]);
     @calls = ();
     check(run_corpus('cargo', ['walk', 2, 3], $runner) == 0, 'the walk part passes');
     @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
-    check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --bins --test * --locked --offline -- --exact --nocapture $walk",
-        'the walk part runs the walk by exact full name');
+    check(join(' ', @{$run_call[0]{command}}) eq "cargo test --profile gate --bins --test * --locked --offline -- --exact --nocapture $walk $ledger",
+        'the walk part runs the walk and the ledger test by exact full name');
     check($run_call[0]{shard} eq '2/3', 'the walk part carries its shard');
     @calls = ();
     check(run_corpus('cargo', ['receipts'], $runner) == 0, 'the receipts part passes');
@@ -305,15 +307,15 @@ sub self_test {
         check(run_corpus('cargo', ['rest'], $runner) == 0, 'the rest part passes');
         @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
         check(!$run_call[0]{present}, 'the rest part clears an ambient walk variable');
-        check(join(' ', @{$run_call[0]{command}}[-6 .. -1]) eq "-- --exact --skip $walk --skip $receipts",
-            'the rest part skips the two tests by exact full name');
+        check(join(' ', @{$run_call[0]{command}}[-8 .. -1]) eq "-- --exact --skip $walk --skip $receipts --skip $ledger",
+            'the rest part skips the three tests by exact full name');
     }
     {
         local $ENV{SELF_TEST_REPORT_SHORT} = 1;
         dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/selected 4 tests, libtest reported 3/,
             'a corpus part that reports fewer tests');
     }
-    for my $missing ($walk, $receipts) {
+    for my $missing ($walk, $receipts, $ledger) {
         %listing_of = (corpus => [grep { $_ ne $missing } @corpus]);
         dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/listed 0 times/, 'a renamed test');
     }

@@ -1031,6 +1031,21 @@ pub(super) fn atomic_exit_invariant(case: &GoalCase<'_>) -> String {
     }
 }
 
+/// [TYPE-11] under the draft's rules, a type invariant of an object's state
+/// at an edge that leaves an atomic block whose `set` on `line` rebinds the
+/// binding: after it no place names the state [ENT-2], so no write and no
+/// `invariant` proves it there.
+pub(super) fn atomic_exit_rebound_invariant(
+    case: &GoalCase<'_>,
+    binding: &str,
+    line: u64,
+) -> String {
+    format!(
+        "`{}` is not proved where the block leaves the object's state, because the `set` on line {line} rebinds `{binding}` and no place names the state after it: keep `{binding}` bound to the state, and name the other value through a reference variable of its own",
+        case.text
+    )
+}
+
 /// [FN-9] a normal-result relation at one selected return; `called` says
 /// whether the returned value reads a value a user call returned.
 pub(super) fn postcondition(disposition: Disposition, called: bool) -> &'static str {
@@ -1645,7 +1660,13 @@ const PROGRAM_OPAQUE_STRUCT: &str = "no value of an opaque struct the program de
 /// Every host handle comes from a host function of its module, or from the
 /// program's entry in `std::process::Inputs` [PRE-2], so the one alternative
 /// names both sources.
-pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
+///
+/// Under the draft's rules a map is an ordinary value `map_new` makes, so its
+/// repair names that function [`crate::RuleSet::Draft`].
+pub(super) fn opaque_struct_constructed(
+    opaque: OpaqueStruct,
+    rule_set: crate::RuleSet,
+) -> &'static str {
     match opaque {
         OpaqueStruct::DecisionCell => "replace this construction with `decision_cell_new()` [PRE-1]",
         OpaqueStruct::Frozen => {
@@ -1656,6 +1677,9 @@ pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
         }
         OpaqueStruct::SharedRead => {
             "replace this construction with `shared_read::<T>(shared: &h)` for an existing Shared<T> handle [SHARE-1]"
+        }
+        OpaqueStruct::ConcurrentHashMap if rule_set == crate::RuleSet::Draft => {
+            "replace this construction with `map_new::<V>(capacity: n)` [SHARE-1]"
         }
         OpaqueStruct::ConcurrentHashMap => {
             "replace this construction with `shared_map_new::<V>(capacity: n)` and reach the map through an atomic target in a function marked `waits` [SHARE-1, SHARE-2]"
@@ -1675,7 +1699,14 @@ pub(super) fn opaque_struct_constructed(opaque: OpaqueStruct) -> &'static str {
 /// handle has nothing to take apart, so the statement goes; a `nodrop` one
 /// this function owns is then still owed its closing call [PROV-6], which
 /// nothing makes through a reference or an element [OWN-1, WIN-3].
-pub(super) fn opaque_struct_taken_apart(opaque: OpaqueStruct, owned: bool) -> &'static str {
+///
+/// Under the draft's rules a map's entries are reached through its subscripts
+/// wherever the map is [`crate::RuleSet::Draft`].
+pub(super) fn opaque_struct_taken_apart(
+    opaque: OpaqueStruct,
+    owned: bool,
+    rule_set: crate::RuleSet,
+) -> &'static str {
     match opaque {
         OpaqueStruct::DecisionCell => "keep the decision cell handle intact and read its verdict with `decision_cell_read(cell: &h)` [PRE-1]",
         OpaqueStruct::Frozen => {
@@ -1686,6 +1717,9 @@ pub(super) fn opaque_struct_taken_apart(opaque: OpaqueStruct, owned: bool) -> &'
         }
         OpaqueStruct::SharedRead => {
             "keep the readonly handle formed by `shared_read` intact; replace this destructuring with a readonly atomic target to read the state, adapting uses of the destructured bindings to those reads and marking the enclosing function `waits` [SHARE-1, SHARE-2]"
+        }
+        OpaqueStruct::ConcurrentHashMap if rule_set == crate::RuleSet::Draft => {
+            "a map has no fields to take apart: remove this destructuring statement and reach the map's entries through its subscripts `t[k]` [SHARE-1, OP-4]"
         }
         OpaqueStruct::ConcurrentHashMap => {
             "remove this destructuring statement and reach the map through an atomic target over a handle formed by `shared_map_new` [SHARE-1, SHARE-2]"
