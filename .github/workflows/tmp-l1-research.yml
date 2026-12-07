@@ -27,19 +27,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # elan installs the release `proof/lean-toolchain` pins.
+      # elan installs the release `proof/lean-toolchain` pins, and the first
+      # use of `lake` downloads it, here as in proof.yml, before a stage is timed.
       - name: Install the pinned Lean toolchain
         working-directory: proof
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
 
       - name: The stages of proof.yml's job and each research file
         working-directory: proof
         run: |
+          # GitHub keeps the first 4 KiB of an annotation, so report the end of
+          # an output, which holds the stage's time and its exit status.
           report() {
-            body=$(tail -c 12000 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            body=$(tail -c 3500 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
             echo "::$1 title=$2::$body"
           }
           status=0
