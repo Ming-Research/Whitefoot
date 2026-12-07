@@ -1051,8 +1051,22 @@ fn every_host_contract_forms_under_the_new_relation_language() {
             continue;
         };
         functions += bearing.len();
-        let (records, checked) = records(&format!("alias anchor = std::{module}::{first};\n"));
-        assert_eq!(checked, "accepted", "the program naming std::{module} checks");
+        // The alias joins the program's alias group, which FORM-2 writes
+        // with no blank line inside it.
+        let source = format!(
+            "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\nalias anchor = std::{module}::{first};\n\nfn main() -> status: ExitStatus pure {{\n  return exit_status(code: 0_u8);\n}}\n"
+        );
+        let recording = Recording::start();
+        let checked = check(
+            &[SourceInput::new("host.wf", source.as_bytes())],
+            CompilerLimits::default(),
+        );
+        let records = recording.finish();
+        assert!(
+            checked.is_ok(),
+            "the program naming std::{module} checks: {}",
+            checked.err().map(|failure| failure.to_string()).unwrap_or_default()
+        );
         for function in &bearing {
             let own = records
                 .iter()

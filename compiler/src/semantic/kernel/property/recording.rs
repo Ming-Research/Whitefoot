@@ -117,17 +117,6 @@ pub(crate) static EXPECTED: &[Expected] = &[
         }),
     },
     Expected {
-        name: "the snapshot module's structs",
-        ground: "PRE-2 lists six host modules and SNAP-1 retires, so `std::snapshot::Reserve` and `std::snapshot::Job` take the fieldless class row; the active rules count them host handles (the owner's words in item 352; SKELETON.md, the owner's choices)",
-        change: Change::Table(|table| {
-            for name in ["Reserve", "Job"] {
-                table
-                    .host_row_names
-                    .push(("snapshot".to_owned(), name.to_owned()));
-            }
-        }),
-    },
-    Expected {
         name: "a map's places",
         ground: "TYPE-9 reads `ConcurrentHashMap<V>`'s Placement `any but const item`; the active rules admit a map only as a shared object's state, a reference's referent and an exchange (DESIGN.md section 7 row 3, item 111)",
         change: Change::Site {

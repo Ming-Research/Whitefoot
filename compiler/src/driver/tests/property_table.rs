@@ -146,7 +146,7 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     let ledger = ledger_ids();
     let mut used = vec![0_usize; EXPECTED.len()];
     let mut compared = BTreeMap::<String, (usize, usize)>::new();
-    let mut unexcused = Vec::new();
+    let mut unexcused = BTreeMap::<String, BTreeSet<String>>::new();
     let mut unresolved = Vec::new();
     let mut owed = BTreeSet::new();
     let mut decided = BTreeSet::new();
@@ -164,7 +164,10 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
             }
             counts.1 += 1;
             let Some(entry) = expected_for(record) else {
-                unexcused.push(line(&case, record));
+                unexcused
+                    .entry(format!("{:?}", record.question))
+                    .or_default()
+                    .insert(line(&case, record));
                 continue;
             };
             used[entry] += 1;
@@ -189,7 +192,7 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
             }
         }
     }
-    println!("## records compared, and differences excused, by question");
+    println!("## records compared, and those the table answers otherwise, by question");
     for (question, (records, differences)) in &compared {
         println!("{question}\t{records}\t{differences}");
     }
@@ -207,15 +210,20 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
         .filter(|(_, count)| **count == 0)
         .map(|(expected, _)| expected.name)
         .collect::<Vec<_>>();
-    unexcused.sort();
-    unexcused.dedup();
+    // The first lines of each question's unexcused differences.
+    let unexcused_lines = unexcused
+        .iter()
+        .map(|(question, lines)| {
+            let first = lines.iter().take(12).cloned().collect::<Vec<_>>();
+            format!("{question}: {}\n{}", lines.len(), first.join("\n"))
+        })
+        .collect::<Vec<_>>();
     unresolved.sort();
     unresolved.dedup();
     assert!(
         unexcused.is_empty() && unresolved.is_empty() && unused.is_empty() && owed.is_empty(),
-        "{} records the table answers otherwise with no expected difference:\n{}\n{} records the table cannot read:\n{}\nexpected differences that excuse no record: {unused:?}\ncases whose rejection a difference decides with no ledger entry: {owed:?}",
-        unexcused.len(),
-        unexcused.iter().take(60).cloned().collect::<Vec<_>>().join("\n"),
+        "records the table answers otherwise with no expected difference, by question:\n{}\n{} records the table cannot read:\n{}\nexpected differences that excuse no record: {unused:?}\ncases whose rejection a difference decides with no ledger entry: {owed:?}",
+        unexcused_lines.join("\n"),
         unresolved.len(),
         unresolved.iter().take(30).cloned().collect::<Vec<_>>().join("\n"),
     );

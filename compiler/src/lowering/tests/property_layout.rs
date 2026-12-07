@@ -81,13 +81,19 @@ impl Types for IrView<'_> {
             },
             IrType::Nominal(id) => {
                 let nominal = self.nominals.get(id.index())?;
-                // A struct a host module declares, by its module-qualified
-                // spelling `std::<module>::<Name>`.
-                let host = nominal.stable.as_deref().and_then(|stable| {
-                    let rest = stable.strip_prefix("std::")?;
-                    let (module, name) = rest.rsplit_once("::")?;
-                    Some((module.to_owned(), name.to_owned()))
-                });
+                // A host struct appendix B names: its name, and its module in
+                // its stable module-qualified spelling.
+                let host = TABLE
+                    .host_row_names
+                    .iter()
+                    .find(|(module, name)| {
+                        *name == nominal.name
+                            && nominal
+                                .stable
+                                .as_deref()
+                                .is_some_and(|stable| stable.contains(module.as_str()))
+                    })
+                    .cloned();
                 match &nominal.kind {
                     IrNominalKind::Struct { fields } => Kind::Struct {
                         declared: Declared {
@@ -221,12 +227,7 @@ fn layout_ceiling_cells_are_the_ceilings_lowering_computes() {
                 table: &TABLE,
                 types: &view,
             };
-            let types = program
-                .nominals()
-                .iter()
-                .map(|nominal| IrType::Nominal(nominal.id))
-                .chain(program.elements().iter().copied());
-            for ty in types {
+            for ty in program_types(program) {
                 let Some(kind) = view.kind(ty) else {
                     continue;
                 };
@@ -254,7 +255,47 @@ fn layout_ceiling_cells_are_the_ceilings_lowering_computes() {
         .collect::<Vec<_>>();
     assert!(
         unlike.is_empty() && missing.is_empty(),
-        "ceilings that differ:\n{}\nrows no program compared: {missing:?}",
+        "ceilings that differ:\n{}\nrows no program compared: {missing:?}; rows compared: {met:?}",
         unlike.join("\n")
     );
+}
+
+/// Every type a lowered program holds: each nominal, the types of its
+/// fields, payloads, content, state and entries, each element type, and the
+/// types each function's parameters and result take or address.
+fn program_types(program: &crate::IrProgram) -> Vec<IrType> {
+    let mut types = Vec::new();
+    for nominal in program.nominals() {
+        types.push(IrType::Nominal(nominal.id));
+        match &nominal.kind {
+            IrNominalKind::Struct { fields } => types.extend(fields.iter().map(crate::IrField::ty)),
+            IrNominalKind::Enum { variants } => types.extend(
+                variants
+                    .iter()
+                    .flat_map(|variant| variant.fields().iter().map(crate::IrField::ty)),
+            ),
+            IrNominalKind::Box { referent, .. } => types.push(*referent),
+            IrNominalKind::Shared { state, shape } => {
+                types.push(*state);
+                if let IrShared::Map { entry } = shape {
+                    types.push(*entry);
+                }
+            }
+            IrNominalKind::Opaque => {}
+        }
+    }
+    types.extend(program.elements().iter().copied());
+    for function in program.functions() {
+        types.extend(function.parameters.iter().map(|(_, ty)| *ty));
+        types.push(function.result);
+    }
+    let mut seen = std::collections::HashSet::new();
+    types
+        .into_iter()
+        .map(|ty| match ty {
+            IrType::Address(addressed) => addressed.ty(),
+            ty => ty,
+        })
+        .filter(|ty| seen.insert(*ty))
+        .collect()
 }
