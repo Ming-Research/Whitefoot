@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use super::super::kernel::certificate::recording::{self as certificate_recording, TypeInvariantName};
 use super::super::kernel::relation::Selected;
 use super::super::kernel::relation::recording::Site;
 use super::relation_shadow::{RelationSite, recorded};
@@ -153,6 +154,15 @@ impl<'unit> Checker<'_, 'unit> {
                     );
                 }
                 names.push(name.clone());
+                if certificate_recording::active()
+                    && let Ok(node) = self.types.declarations.tree.path(invariant)
+                {
+                    certificate_recording::record_type_invariant(TypeInvariantName {
+                        nominal,
+                        name: name.clone(),
+                        node: node.clone(),
+                    });
+                }
                 let binder = self
                     .types
                     .declarations

@@ -32,7 +32,7 @@ use crate::{DeclarationId, NodePath};
 use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
 
 pub(crate) use exact::Exact;
-pub(crate) use form::{CallForm, Connective, Env, Literal, Name, Parts, Selected, StepForm, form};
+pub(crate) use form::{CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, form, form_atoms};
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]

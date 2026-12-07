@@ -18,6 +18,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+pub(crate) mod domain;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
@@ -67,13 +68,27 @@ pub(crate) struct Judgment {
 
 /// Derives `goal` at `point` [DER-1].
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
-    let (outcome, work) = decide(state, point, Some(goal))?;
+    judge_with(state, point, &[], goal)
+}
+
+/// Derives `goal` at `point` with `extra` among the facts there: a
+/// certificate's steps added to its target's problem [PRF-1]. The extra
+/// facts enter this problem alone; the state keeps none of them.
+pub(crate) fn judge_with(
+    state: &mut State<'_>,
+    point: Point,
+    extra: &[Fact],
+    goal: &Relation<ValueId>,
+) -> Result<Judgment, StateFailure> {
+    let mut facts = state.facts(point)?;
+    facts.extend(extra.iter().cloned());
+    let (outcome, work) = decide_with(state, point, &facts, Some(goal))?;
     let residual = match (&outcome, goal) {
         (Outcome::Proved, _) => Vec::new(),
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                if decide(state, point, Some(part))?.0 != Outcome::Proved {
+                if decide_with(state, point, &facts, Some(part))?.0 != Outcome::Proved {
                     left.push(part.clone());
                 }
             }
@@ -147,15 +162,9 @@ fn form(
     Ok(Formed::Problems { negation, affirmed })
 }
 
-/// The problem of `goal` at `point`, or of none, decided: proved where the
-/// problem with the goal's negation is contradictory, refuted where the one
-/// with the goal is.
-fn decide(state: &mut State<'_>, point: Point, goal: Option<&Relation<ValueId>>) -> Result<(Outcome, Work), StateFailure> {
-    let facts = state.facts(point)?;
-    decide_with(state, point, &facts, goal)
-}
-
-/// `decide` over the given facts of the state at `point`.
+/// The problem of `goal`, or of none, over the given facts of the state at
+/// `point`, decided: proved where the problem with the goal's negation is
+/// contradictory, refuted where the one with the goal is.
 fn decide_with(
     state: &mut State<'_>,
     point: Point,

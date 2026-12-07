@@ -10,7 +10,6 @@
 
 mod adversarial;
 mod probes;
-mod stand_in;
 
 use std::collections::BTreeMap;
 
@@ -24,6 +23,7 @@ use crate::semantic::kernel::relation::{Atom, Exact, Formed, Linear, Read, Relat
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::{Node, ValueId};
+use crate::semantic::kernel::stand_in;
 use crate::semantic::kernel::state::{Point, State};
 
 use super::with_semantics;

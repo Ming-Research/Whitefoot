@@ -146,16 +146,34 @@ pub(crate) enum Connective {
 }
 
 /// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
-/// a `header_invariant`, an `invariant_stmt` or a `type_invariant`.
+/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
+/// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    let mut former = Former {
-        env,
-        binders: HashMap::new(),
-        domain: env.domain_side(),
-        defines: Vec::new(),
-        in_range_relation: false,
-    };
+    let mut former = Former::new(env);
     former.formed(node).map_err(|failure| failure.at(env.tree(), node))
+}
+
+/// One value a named certificate step writes [PRF-2]: an affine integer
+/// sum at its integer type, or a non-integer value read through its
+/// projections.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Operand {
+    Integer(Linear<Read>, CheckedType),
+    Place(Read, CheckedType),
+}
+
+/// Forms the values `atoms` of a named certificate step, in order, each as
+/// a relation's atom forms [REL-1].
+pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>, FormationFailure> {
+    let mut former = Former::new(env);
+    atoms
+        .iter()
+        .map(|&node| {
+            former
+                .operand(node)
+                .map_err(|failure| failure.at(env.tree(), node))
+        })
+        .collect()
 }
 
 /// A failure before its node is known: the node it arose at, if any.
@@ -265,6 +283,27 @@ struct Former<'env> {
     in_range_relation: bool,
 }
 
+impl<'env> Former<'env> {
+    fn new(env: &'env dyn Env) -> Self {
+        Self {
+            env,
+            binders: HashMap::new(),
+            domain: env.domain_side(),
+            defines: Vec::new(),
+            in_range_relation: false,
+        }
+    }
+
+    /// One written value of a named step.
+    fn operand(&mut self, node: NodeId) -> Formation<Operand> {
+        match self.atom(node)? {
+            Value::Integer(sum, ty) => Ok(Operand::Integer(self.linear(node, &sum)?, ty)),
+            Value::Place(read, ty) => Ok(Operand::Place(read, ty)),
+            Value::Relation(_) => Err(Failure::refused(node, Refusal::NonAffine)),
+        }
+    }
+}
+
 impl Former<'_> {
     fn tree(&self) -> &SyntaxView<'_> {
         self.env.tree()
@@ -284,6 +323,12 @@ impl Former<'_> {
                 Ok(Formed::Plain(self.comparison_node(node)?))
             }
             Production::InvariantStmt => Ok(Formed::Plain(self.comparison_node(node)?)),
+            // A step's comparison in parentheses forms as a local
+            // invariant's relation forms [PRF-1]; a named premise is no
+            // relation of its own.
+            Production::UsePremise if !self.tree().children_with(node, Production::AffineExpr)?.is_empty() => {
+                Ok(Formed::Plain(self.comparison_node(node)?))
+            }
             _ => Err(Failure::refused(node, Refusal::NoSiteAdmits)),
         }
     }

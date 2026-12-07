@@ -129,6 +129,14 @@ pub(crate) fn record(record: FormationRecord) {
     }
 }
 
+/// `read` over the records of this thread's recording, where a test
+/// records.
+pub(crate) fn with_records<T>(read: impl FnOnce(&[FormationRecord]) -> T) -> Option<T> {
+    let Sink(records) = current()?;
+    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(read(&records))
+}
+
 /// The relation this thread's recording last formed at `site` at `node`.
 pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
     let Sink(records) = current()?;

@@ -1,0 +1,302 @@
+//! The rejections a certificate carries [PRF-1, PRF-2, REL-6]: each rule's
+//! payload [DIAG-1] and its repair's alternatives [DIAG-5]. The repairs'
+//! words are the compiler's and live with every other repair's
+//! ([`crate::semantic::check::repairs`]).
+
+use super::super::derive::instances::Ceiling;
+use super::super::derive::{Judgment, Outcome as Derived};
+use super::Target;
+use crate::NodePath;
+use crate::semantic::check::repairs::certificate_repair;
+
+/// A certificate's own rejection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Rejection {
+    Prf1(Prf1),
+    Prf2(Prf2),
+}
+
+impl Rejection {
+    pub(crate) const fn rule(&self) -> &'static str {
+        match self {
+            Self::Prf1(_) => "PRF-1",
+            Self::Prf2(_) => "PRF-2",
+        }
+    }
+
+    pub(crate) fn repair(&self) -> &[Alternative] {
+        match self {
+            Self::Prf1(payload) => &payload.repair,
+            Self::Prf2(payload) => &payload.repair,
+        }
+    }
+
+    /// The rejection as the payload lines and repair a writer reads.
+    pub(crate) fn render(&self) -> String {
+        let mut lines = vec![format!("[{}]", self.rule())];
+        match self {
+            Self::Prf1(payload) => {
+                if let Some(step) = &payload.step {
+                    lines.push(format!("step: {step}"));
+                }
+                lines.push(format!("condition: {}", payload.condition.describe()));
+                if let Some(derivation) = &payload.derivation {
+                    lines.push(format!("goal: {}", derivation.goal));
+                    lines.push(format!("disposition: {}", derivation.disposition.describe()));
+                    lines.push(format!("residual: {}", derivation.residual.join(", ")));
+                }
+            }
+            Self::Prf2(payload) => {
+                lines.push(format!("name: {}", payload.name));
+                lines.push(format!(
+                    "found by: {}",
+                    if payload.found_by.is_empty() {
+                        "no lookup".to_owned()
+                    } else {
+                        payload
+                            .found_by
+                            .iter()
+                            .map(|lookup| lookup.describe())
+                            .collect::<Vec<_>>()
+                            .join(" and ")
+                    }
+                ));
+                if let Some(takes) = payload.takes {
+                    lines.push(format!("values its instance takes: {takes}"));
+                }
+            }
+        }
+        for alternative in self.repair() {
+            lines.push(format!("repair: {}", certificate_repair(alternative)));
+        }
+        lines.join("\n")
+    }
+}
+
+/// [PRF-1]'s payload: the step, the condition it fails and, for a
+/// derivation, its goal, disposition and residual.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Prf1 {
+    /// The smallest node of the failure.
+    pub(crate) node: NodePath,
+    /// The step as written; none for a condition of the whole certificate.
+    pub(crate) step: Option<String>,
+    pub(crate) condition: Condition,
+    pub(crate) derivation: Option<Derivation>,
+    pub(crate) repair: Vec<Alternative>,
+}
+
+/// The conditions of [PRF-1], in the order its rejection names the first
+/// failure.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Condition {
+    /// The step does not form as a local invariant's relation forms.
+    Formation,
+    /// The multiplicity names no live binding or named const of an unsigned
+    /// integer type, or comes before a comparison other than the five.
+    Multiplicity { reason: &'static str },
+    /// The basis decides the target with no step.
+    Redundant,
+    Count { steps: usize },
+    /// The step states what an earlier step states.
+    Repeated { earlier: String },
+    /// The step is not derived in the entering state.
+    Derivation,
+    /// The product of the multiplicity with the term numbered `term` (from
+    /// 1) folds to no exact multiplication.
+    Fold { term: usize },
+}
+
+impl Condition {
+    fn describe(&self) -> String {
+        match self {
+            Self::Formation => "the step does not form".to_owned(),
+            Self::Multiplicity { reason } => (*reason).to_owned(),
+            Self::Redundant => "the certificate is redundant".to_owned(),
+            Self::Count { steps } => format!("the certificate holds {steps} steps, more than 4096"),
+            Self::Repeated { earlier } => format!("the step states what the earlier step {earlier} states"),
+            Self::Derivation => "the step is not derived in the entering state".to_owned(),
+            Self::Fold { term } => format!(
+                "the product of the multiplicity with the step's term {term} is the result of no exact multiplication applied on every path to the step with its domain derived"
+            ),
+        }
+    }
+}
+
+/// A derivation's goal, disposition and residual, each as written.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Derivation {
+    pub(crate) goal: String,
+    pub(crate) disposition: Disposition,
+    pub(crate) residual: Vec<String>,
+}
+
+/// [DIAG-1]'s dispositions a certificate's rejection names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Disposition {
+    Unproved,
+    Refuted,
+    OverCeiling(Ceiling),
+    Redundant,
+}
+
+impl Disposition {
+    pub(crate) const fn describe(self) -> &'static str {
+        match self {
+            Self::Unproved => "unproved",
+            Self::Refuted => "refuted",
+            Self::OverCeiling(Ceiling::Atoms) => "over the ceiling of 4096 atoms",
+            Self::OverCeiling(Ceiling::Instances) => "over the ceiling of 256 instances of one fact",
+            Self::Redundant => "redundant",
+        }
+    }
+}
+
+/// [PRF-2]'s payload: the name, the lookups that found it and the number of
+/// values its instance takes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Prf2 {
+    pub(crate) node: NodePath,
+    pub(crate) name: String,
+    pub(crate) found_by: Vec<Lookup>,
+    /// The values the instance takes, where one lookup found the name.
+    pub(crate) takes: Option<usize>,
+    pub(crate) repair: Vec<Alternative>,
+}
+
+/// The two lookups of a step's name [PRF-2].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Lookup {
+    Lexical,
+    Type,
+}
+
+impl Lookup {
+    const fn describe(self) -> &'static str {
+        match self {
+            Self::Lexical => "the lexical lookup",
+            Self::Type => "the type lookup",
+        }
+    }
+}
+
+/// [REL-6]'s payload for a local invariant whose target is not derived with
+/// its certificate's steps: the place, the clause, the first atom not
+/// derived, the disposition and the residual.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Rel6 {
+    pub(crate) node: NodePath,
+    /// The local invariant's name.
+    pub(crate) place: String,
+    /// The target as written.
+    pub(crate) clause: String,
+    pub(crate) first_atom: String,
+    pub(crate) disposition: Disposition,
+    pub(crate) residual: Vec<String>,
+    pub(crate) repair: Vec<Alternative>,
+}
+
+impl Rel6 {
+    /// The rejection of a local invariant named `place` whose target the
+    /// certificate's steps do not derive [REL-6]. A residual part with no
+    /// spelling of its own is described in words between marks.
+    pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
+        let disposition = match &judgment.outcome {
+            Derived::Refuted => Disposition::Refuted,
+            Derived::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
+            Derived::Open { .. } | Derived::Proved => Disposition::Unproved,
+        };
+        let residual = if judgment.residual.len() <= 1 {
+            vec![target.spelling.clone()]
+        } else {
+            (1..=judgment.residual.len())
+                .map(|part| format!("\u{ab}part {part} of the target\u{bb}"))
+                .collect()
+        };
+        Self {
+            node: target.node.clone(),
+            place: place.to_owned(),
+            clause: target.spelling.clone(),
+            first_atom: residual[0].clone(),
+            disposition,
+            residual,
+            repair: vec![Alternative::AddStep {
+                clause: target.spelling.clone(),
+            }],
+        }
+    }
+
+    pub(crate) fn render(&self) -> String {
+        let mut lines = vec![
+            "[REL-6]".to_owned(),
+            format!("place: invariant {}", self.place),
+            format!("clause: {}", self.clause),
+            format!("first atom not derived: {}", self.first_atom),
+            format!("disposition: {}", self.disposition.describe()),
+            format!("residual: {}", self.residual.join(", ")),
+        ];
+        for alternative in &self.repair {
+            lines.push(format!("repair: {}", certificate_repair(alternative)));
+        }
+        lines.join("\n")
+    }
+}
+
+/// One alternative of a certificate rejection's repair, each one source
+/// change at the rejected construct [DIAG-5].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Alternative {
+    /// A step that does not form: spell its values with bindings live here.
+    UseLiveSpelling { step: String },
+    DeleteStep { step: String },
+    /// A multiplicity of no unsigned integer type: bind it to one first.
+    BindUnsigned { multiplicity: String },
+    /// A name neither lookup finds: name a range fact in scope or an
+    /// invariant of the first value's type.
+    NameFound { name: String },
+    /// A name both lookups find: rename one of the two facts.
+    NameOneFact { name: String },
+    /// A count of values other than the instance takes.
+    WriteValues { name: String, takes: usize },
+    /// A redundant certificate: delete its steps.
+    DeleteSteps,
+    /// More than 4096 steps: split the target into several invariants.
+    SplitTarget,
+    /// An unproved step: establish it first, by an earlier invariant or a
+    /// requirement.
+    ProveStepFirst { step: String },
+    /// A refuted step: replace it or delete it.
+    ReplaceOrDeleteStep { step: String },
+    /// A step over a ceiling: split it into smaller steps or invariants.
+    SplitStepProblem { step: String },
+    /// A product that folds to no multiplication: bind the product before
+    /// the invariant, where its domain is derived.
+    BindProduct {
+        multiplicity: String,
+        term: usize,
+        step: String,
+    },
+    /// A target not derived with its steps: add the step that derives it.
+    AddStep { clause: String },
+}
+
+impl Alternative {
+    /// The kind of an alternative, for the test that every kind is pinned.
+    pub(crate) const fn kind(&self) -> &'static str {
+        match self {
+            Self::UseLiveSpelling { .. } => "use-live-spelling",
+            Self::DeleteStep { .. } => "delete-step",
+            Self::BindUnsigned { .. } => "bind-unsigned",
+            Self::NameFound { .. } => "name-found",
+            Self::NameOneFact { .. } => "name-one-fact",
+            Self::WriteValues { .. } => "write-values",
+            Self::DeleteSteps => "delete-steps",
+            Self::SplitTarget => "split-target",
+            Self::ProveStepFirst { .. } => "prove-step-first",
+            Self::ReplaceOrDeleteStep { .. } => "replace-or-delete-step",
+            Self::SplitStepProblem { .. } => "split-step-problem",
+            Self::BindProduct { .. } => "bind-product",
+            Self::AddStep { .. } => "add-step",
+        }
+    }
+}

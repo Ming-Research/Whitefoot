@@ -21,7 +21,12 @@ use super::super::super::model::{
 };
 use super::super::references::RequiredReferent;
 use super::super::types::SelectedPlaceType;
+use super::super::super::kernel::certificate::Multiplicity;
+use super::super::super::kernel::certificate::recording::{
+    self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
+};
 use super::super::super::kernel::relation::recording::Site;
+use super::super::super::kernel::relation::{DomainSide, Read, Root, Version};
 use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
@@ -79,6 +84,11 @@ impl<'unit> Checker<'_, 'unit> {
         }
 
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
+        // Every step is recorded before the active checker judges the
+        // target or any step, since it stops at the first that fails.
+        if certificate_recording::active() {
+            self.shadow_certificate(context, node, &name, bindings);
+        }
         let shadow = self.shadow_relation(
             RelationSite {
                 site: Site::LocalInvariant,
@@ -194,6 +204,183 @@ impl<'unit> Checker<'_, 'unit> {
             }),
             EffectSet::NONE,
         ))
+    }
+
+    /// Records the certificate written after the local invariant at `node`
+    /// as the new checker reads it [PRF-1, PRF-2], where a test records.
+    fn shadow_certificate(
+        &self,
+        context: FunctionContext<'_, '_>,
+        node: NodeId,
+        name: &str,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) {
+        let tree = &self.types.declarations.tree;
+        let Ok(uses) = tree.children_with(node, Production::ProofUse) else {
+            return;
+        };
+        if uses.is_empty() {
+            return;
+        }
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context: context.check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            binder: None,
+        };
+        let mut steps = Vec::with_capacity(uses.len());
+        for step in uses {
+            let Some(written) = self.written_step(site, step, bindings) else {
+                return;
+            };
+            steps.push(written);
+        }
+        let Ok(invariant) = tree.path(node) else {
+            return;
+        };
+        certificate_recording::record_certificate(WrittenCertificate {
+            invariant: invariant.clone(),
+            name: name.to_owned(),
+            steps,
+        });
+    }
+
+    /// One `proof_use` as written: its premise formed in the local
+    /// invariant's environment, its name's lexical lookup, and its
+    /// multiplicity; `None` where the canonical tree breaks its shape.
+    fn written_step(
+        &self,
+        site: RelationSite<'_>,
+        step: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<WrittenStep> {
+        let tree = &self.types.declarations.tree;
+        let premises = tree.children_with(step, Production::UsePremise).ok()?;
+        let [premise] = premises.as_slice() else {
+            return None;
+        };
+        let premise = *premise;
+        let decimal = tree
+            .direct_token_with(step, crate::syntax::terminal::TerminalPredicate::Digits)
+            .ok()?
+            .is_some();
+        let multiplied = !tree.direct_identifiers(step).ok()?.is_empty();
+        let comparison = !tree.children_with(premise, Production::AffineExpr).ok()?.is_empty();
+        let applied = tree.first_child_with(premise, Production::AtomList).ok()?;
+        let written = if decimal {
+            WrittenPremise::Retired(Retired::DecimalMultiplicity)
+        } else if comparison {
+            WrittenPremise::Comparison(self.form_in(site, premise))
+        } else if multiplied {
+            WrittenPremise::Retired(Retired::MultipliedName)
+        } else if let Some(list) = applied {
+            let identifiers = tree.direct_identifiers(premise).ok()?;
+            let name = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
+                .ok()?
+                .to_owned();
+            let atoms = tree.children_with(list, Production::Atom).ok()?;
+            WrittenPremise::Named {
+                name,
+                values: self.form_atoms_in(site, &atoms),
+                lexical: self.lexical_range_fact(site, premise),
+            }
+        } else {
+            WrittenPremise::Retired(Retired::BareName)
+        };
+        let multiplicity = if multiplied && comparison && !decimal {
+            Some(self.written_multiplicity(site, step, bindings)?)
+        } else {
+            None
+        };
+        Some(WrittenStep {
+            node: tree.path(step).ok()?.clone(),
+            spelling: tree.source_spelling(step).ok()?,
+            premise: written,
+            multiplicity,
+        })
+    }
+
+    /// The node of the range fact a named step's name resolves to in its
+    /// scope, the lexical lookup [PRF-2]: a range requirement of the
+    /// function or a range invariant of an enclosing loop header.
+    fn lexical_range_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<crate::NodePath> {
+        let usage = self
+            .types
+            .declarations
+            .use_at(site.check_context, premise, LexicalUseRole::InvariantFact)
+            .ok()?;
+        let ResolvedTarget::Source { declaration, .. } = usage.target() else {
+            return None;
+        };
+        let record = self.types.declarations.resolved.declaration(declaration)?;
+        (record.role() == crate::DeclarationRole::RangeFact).then(|| record.origin().node().clone())
+    }
+
+    /// A multiplied step's multiplicity, resolved as the draft reads it
+    /// [PRF-1]: a binding, read where the step is, or a named const.
+    fn written_multiplicity(
+        &self,
+        site: RelationSite<'_>,
+        step: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<Multiplicity> {
+        let tree = &self.types.declarations.tree;
+        let identifiers = tree.direct_identifiers(step).ok()?;
+        let spelling = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
+            .ok()?
+            .to_owned();
+        let usage = self
+            .types
+            .declarations
+            .use_at(site.check_context, step, LexicalUseRole::ProofValue)
+            .ok()?;
+        match usage.target() {
+            ResolvedTarget::Source {
+                declaration,
+                class: DeclarationClass::NamedConst,
+            } => Some(
+                match self
+                    .types
+                    .affine_named_const(declaration, step, AffineProofOwner::ProofUse)
+                {
+                    Ok((value, ty)) => Multiplicity::Const {
+                        spelling,
+                        value,
+                        ty: CheckedType::Integer(ty),
+                    },
+                    Err(_) => Multiplicity::NotInteger { spelling },
+                },
+            ),
+            ResolvedTarget::Source {
+                declaration,
+                class: DeclarationClass::Value,
+            } => {
+                let local = bindings.get(&declaration)?;
+                let root = site
+                    .function
+                    .and_then(|function| {
+                        function
+                            .parameters
+                            .iter()
+                            .position(|parameter| parameter.declaration == declaration)
+                    })
+                    .and_then(|position| u32::try_from(position).ok())
+                    .map_or(Root::Local(local.binding), Root::Parameter);
+                Some(Multiplicity::Binding {
+                    spelling,
+                    read: Read {
+                        root,
+                        steps: Vec::new(),
+                        version: Version::AtPoint,
+                        domain: DomainSide::ProvedBefore,
+                    },
+                    ty: local.ty,
+                    live: local.live,
+                })
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn check_ordered_affine_relation(

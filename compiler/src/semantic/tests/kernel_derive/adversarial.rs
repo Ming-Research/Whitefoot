@@ -15,7 +15,7 @@ use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
-use super::stand_in::walk;
+use crate::semantic::kernel::stand_in::walk;
 use super::{SPREAD, at_most, checked, constant, each_invariant, the_join, values_of};
 
 /// One deterministic stream of small numbers.

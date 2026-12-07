@@ -7,14 +7,21 @@
 //! computed twice, the second time on a state formed again, and a
 //! difference is a failure.
 //!
+//! A local invariant with a certificate is judged with its certificate
+//! [PRF-1] on the facts the stand-in gives, for every function with one;
+//! its target alone is posed as any other invariant's.
+//!
 //! A postcondition is posed where it needs no fact source to form its goal:
 //! an unrouted clause, at every return of a function with one result, its
 //! result read as the returned value with no step below it and its
 //! parameters read at entry or at the return. Any other clause is counted as
 //! not posed.
 
-use super::super::relation::recording::{Site, formed_at, formed_below};
-use super::super::relation::{Formed, Linear, Read, Relation, Root};
+use super::super::certificate::over_values;
+use super::super::certificate::recording::{self as certificates, Records};
+use super::super::relation::recording::{self as relations, FormationRecord, Site, formed_at, formed_below};
+use super::super::relation::{Formed, Root};
+use super::super::stand_in::{self, Certified, Mode, Sources};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure, Types};
@@ -38,12 +45,21 @@ pub(crate) struct Summary {
     /// Each postcondition clause, in source order, with its outcome at each
     /// return whose state is not contradictory.
     pub(crate) postconditions: Vec<Clause>,
+    /// Each local invariant with a certificate, in program order, judged
+    /// with it on the stand-in's facts.
+    pub(crate) certified: Vec<Certified>,
+    /// The stand-in's facts the certificates' walk skipped.
+    pub(crate) skipped: usize,
 }
 
 /// One local invariant posed at its point.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Posed {
     pub(crate) name: String,
+    pub(crate) node: crate::NodePath,
+    /// Whether a certificate is written after it: its outcome then is the
+    /// target's with no step, and its verdict is among the certified.
+    pub(crate) certificate: bool,
     /// `None` where the new formation formed no plain relation, or the state
     /// names no value for one of its reads.
     pub(crate) outcome: Option<Outcome>,
@@ -146,7 +162,34 @@ fn summarize(
             }
         }
     }
+    (summary.certified, summary.skipped) = certified(form, function, &mut State::new(form, function.id, callees, types)?);
     Ok(summary)
+}
+
+/// Each local invariant of `form` with a certificate, judged with it on the
+/// stand-in's facts, in its lenient mode, and the facts it skipped.
+fn certified(form: &IrFunction, function: &CheckedFunction, state: &mut State<'_>) -> (Vec<Certified>, usize) {
+    let walk = |relations: &[FormationRecord], certificates: &Records| {
+        let has_certificate = form.blocks.iter().flat_map(|body| &body.instructions).any(|instruction| {
+            matches!(
+                instruction,
+                IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof)))
+                    if certificates.certificate(&proof.node_path).is_some()
+            )
+        });
+        if !has_certificate {
+            return (Vec::new(), 0);
+        }
+        let sources = Sources {
+            relations,
+            certificates,
+        };
+        let walked = stand_in::walk_with(form, function, sources, state, Mode::Lenient);
+        (walked.certified, walked.skipped)
+    };
+    relations::with_records(|relations| certificates::with_records(|certificates| walk(relations, certificates)))
+        .flatten()
+        .unwrap_or_default()
 }
 
 /// Whether a postcondition clause can be posed with no fact source: an
@@ -162,12 +205,22 @@ fn formable(clause: &CheckedPostcondition) -> bool {
 /// its point.
 fn pose(state: &mut State<'_>, point: Point, proof: &CheckedSourceProof) -> Result<Posed, StateFailure> {
     let name = proof.name.clone();
+    let node = proof.node_path.clone();
+    let certificate =
+        certificates::with_records(|records| records.certificate(&proof.node_path).is_some()).unwrap_or(false);
     let Some(Formed::Plain(relation)) = formed_at(Site::LocalInvariant, &proof.node_path) else {
-        return Ok(Posed { name, outcome: None });
+        return Ok(Posed {
+            name,
+            node,
+            certificate,
+            outcome: None,
+        });
     };
     let goal = over_values(&relation, &mut |read| state.value_of(point, read))?;
     Ok(Posed {
         name,
+        node,
+        certificate,
         outcome: match goal {
             Some(goal) => Some(judge(state, point, &goal)?.outcome),
             None => None,
@@ -195,33 +248,5 @@ fn ensure(
     match goal {
         Some(goal) => Ok(Some(judge(state, point, &goal)?.outcome)),
         None => Ok(None),
-    }
-}
-
-/// A relation over the values `value` names for its reads; `None` where a
-/// read names none or a coefficient leaves i128.
-fn over_values(
-    relation: &Relation<Read>,
-    value: &mut dyn FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
-) -> Result<Option<Relation<ValueId>>, StateFailure> {
-    let mut missing = None;
-    let mapped = relation.map_keys(&mut |read| match value(read) {
-        Ok(Some(value)) => Linear {
-            terms: vec![(value, 1)],
-            constant: 0,
-        },
-        Ok(None) => {
-            missing.get_or_insert(Ok(()));
-            Linear::<ValueId>::constant(0)
-        }
-        Err(failure) => {
-            missing = Some(Err(failure));
-            Linear::<ValueId>::constant(0)
-        }
-    });
-    match (missing, mapped) {
-        (Some(Err(failure)), _) => Err(failure),
-        (Some(Ok(())), _) | (None, Err(_)) => Ok(None),
-        (None, Ok(goal)) => Ok(Some(goal)),
     }
 }

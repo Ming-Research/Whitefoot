@@ -4,13 +4,16 @@
 //! checker, which stays the acceptance path. These tests read what the
 //! recordings saw, and the property test also each case's first refusal.
 
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use super::conformance_walk::{check_case, conformance_cases, over_cases};
+use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
+use crate::semantic::kernel::certificate::Outcome as Certified;
+use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
+use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Recording as Properties};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
-use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
 
 /// What one case's check recorded, and its first refusal, if any.
@@ -185,11 +188,12 @@ const fn outcome_name(outcome: &Outcome) -> &'static str {
     }
 }
 
-/// [DER-1] the new derivation proves no local invariant or postcondition the
-/// active checker refutes. A case the active checker refuses at a local
-/// invariant, naming it as refuted, has no function whose state is not
-/// contradictory there and whose invariant of that name the new derivation
-/// proves. A case it refuses at a postcondition as refuted [FN-9] has no
+/// [DER-1, PRF-1] the new derivation proves no local invariant or
+/// postcondition the active checker refutes. A case the active checker
+/// refuses at a local invariant, naming it as refuted, has no function whose
+/// state is not contradictory there and whose invariant of that name the new
+/// derivation proves, or, for an invariant with a certificate, whose
+/// certificate holds on the stand-in's facts. A case it refuses at a postcondition as refuted [FN-9] has no
 /// function it names whose posed clause the new derivation proves at every
 /// return whose state is not contradictory. Call requirements are not
 /// posed: their arguments enter with the call-site contract.
@@ -213,7 +217,15 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
             };
             if at_invariant {
                 for posed in &summary.invariants {
-                    if posed.outcome == Some(Outcome::Proved) && refusal.contains(&posed.name) {
+                    let proved = if posed.certificate {
+                        summary
+                            .certified
+                            .iter()
+                            .any(|row| row.node == posed.node && row.verdict == Ok(Certified::Holds))
+                    } else {
+                        posed.outcome == Some(Outcome::Proved)
+                    };
+                    if proved && refusal.contains(&posed.name) {
                         proved.push(format!("{}\t{}\t{}\t{refusal}", case_name(case), record.function, posed.name));
                     }
                 }
@@ -245,4 +257,229 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
         invariants > 0 && postconditions > 0,
         "the corpus has cases refused at a refuted local invariant ({invariants}) and functions refused at a refuted postcondition ({postconditions})"
     );
+}
+
+/// What one case that writes a certificate step recorded.
+struct CertificateCase {
+    case: PathBuf,
+    refusal: Option<String>,
+    states: Vec<StateRecord>,
+    certificates: CertificateRecords,
+}
+
+/// Every case of both case directories whose source writes a `use` step or
+/// an `apart` certificate, checked once per test process.
+fn certificate_corpus() -> &'static [CertificateCase] {
+    static CORPUS: OnceLock<Vec<CertificateCase>> = OnceLock::new();
+    CORPUS.get_or_init(|| {
+        let mut cases = Vec::new();
+        for directory in ["tests/conformance/cases", "tests/conformance/next/cases"] {
+            cases.extend(cases_in(directory, writes_a_step));
+        }
+        over_cases(&cases, |path| {
+            let relations = Relations::start();
+            let states = States::start();
+            let certificates = Certificates::start();
+            let refusal = check_case(path);
+            let (states, _) = states.finish();
+            let certificates = certificates.finish();
+            relations.finish();
+            (refusal, states, certificates)
+        })
+        .into_iter()
+        .map(|(case, (refusal, states, certificates))| CertificateCase {
+            case,
+            refusal,
+            states,
+            certificates,
+        })
+        .collect()
+    })
+}
+
+/// Whether a case's source, a file or a module program's files, writes a
+/// certificate step.
+fn writes_a_step(path: &Path) -> bool {
+    if path.is_dir() {
+        return std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| writes_a_step(&entry.path()));
+    }
+    path.extension().is_some_and(|extension| extension == "wf")
+        && std::fs::read(path).is_ok_and(|bytes| {
+            bytes.windows(4).any(|window| window == b"use ") || bytes.windows(6).any(|window| window == b"apart(")
+        })
+}
+
+/// A case's id: its file's stem, or its directory's name.
+fn case_id(case: &Path) -> String {
+    case.file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("?")
+        .to_owned()
+}
+
+/// The verdict ledger's target of each case it holds, by case id: its kind
+/// and, for a rejection, its rule.
+fn ledger_targets() -> BTreeMap<String, (String, Option<String>)> {
+    let ledger = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+        .join("tests/conformance/next/ledger");
+    let mut targets = BTreeMap::new();
+    for entry in std::fs::read_dir(ledger).expect("the ledger reads").flatten() {
+        let text = std::fs::read_to_string(entry.path()).expect("a ledger file reads");
+        for line in text.lines() {
+            let (Some(id), Some(at)) = (json_string(line, "id"), line.find("\"target\"")) else {
+                continue;
+            };
+            let target = &line[at..];
+            let target = &target[..target.find('}').unwrap_or(target.len())];
+            if let Some(kind) = json_string(target, "kind") {
+                targets.insert(id, (kind, json_string(target, "rule")));
+            }
+        }
+    }
+    targets
+}
+
+/// The string value of `key` in one line of JSON, spaced or not.
+fn json_string(text: &str, key: &str) -> Option<String> {
+    let at = text.find(&format!("\"{key}\""))? + key.len() + 2;
+    let rest = text[at..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    Some(rest[..rest.find('"')?].to_owned())
+}
+
+/// The rule a refusal's text cites first, as `[RULE-N]`.
+fn cited_rule(refusal: &str) -> Option<&str> {
+    refusal.match_indices('[').find_map(|(at, _)| {
+        let rest = &refusal[at + 1..];
+        let rule = &rest[..rest.find(']')?];
+        let (family, number) = rule.split_once('-')?;
+        (!family.is_empty()
+            && family.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+            && !number.is_empty()
+            && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(rule)
+    })
+}
+
+/// The new checker's verdict on one certificate, in words.
+fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
+    match verdict {
+        Ok(Certified::Holds) => "holds".to_owned(),
+        Ok(Certified::Rejected(rejection)) => {
+            let render = rejection.render();
+            let condition = render
+                .lines()
+                .find_map(|line| line.strip_prefix("condition: ").or_else(|| line.strip_prefix("name: ")))
+                .unwrap_or_default()
+                .to_owned();
+            format!("rejects {}: {condition}", rejection.rule())
+        }
+        Ok(Certified::TargetNotDerived(judgment)) => format!("REL-6: target not derived ({:?})", judgment.outcome),
+        Ok(Certified::Unsupported(why)) => format!("not judged: {why}"),
+        Err(NotPosed::Retired(retired)) => format!("not posed: the draft grammar refuses a {retired:?} step"),
+    }
+}
+
+/// [PRF-1, PRF-2] every certificate of both case directories is judged
+/// beside the active checker and against its target: each local
+/// invariant's certificate is judged on the stand-in's facts twice, the
+/// second time on a state formed again, with no internal failure and the
+/// same verdict; no case whose ledger target rejects citing PRF-1 or PRF-2
+/// has every certificate it judges holding; and no local invariant the
+/// active checker refuses as refuted has its certificate holding. A row per
+/// certificate gives its case, function, invariant, the active checker's
+/// conclusion, the target and the new verdict.
+#[test]
+fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
+    let targets = ledger_targets();
+    let mut rows = BTreeSet::new();
+    let mut failures = Vec::new();
+    let mut tally = BTreeMap::<String, usize>::new();
+    let (mut judged, mut skipped) = (0_usize, 0_usize);
+    for case in certificate_corpus() {
+        let id = case_id(&case.case);
+        let target = targets.get(&id);
+        let target_words = target.map_or_else(
+            || "no ledger entry".to_owned(),
+            |(kind, rule)| format!("{kind}{}", rule.as_deref().map_or_else(String::new, |rule| format!(" {rule}"))),
+        );
+        let old = case.refusal.as_deref().map_or_else(
+            || "accepts".to_owned(),
+            |refusal| format!("rejects {}", cited_rule(refusal).unwrap_or("?")),
+        );
+        let old_refuted = |name: &str| {
+            case.refusal.as_deref().is_some_and(|refusal| {
+                refusal.to_lowercase().contains("refuted")
+                    && (refusal.contains("INV-1") || refusal.contains("PRF-1"))
+                    && refusal.contains(name)
+            })
+        };
+        let mut verdicts = Vec::new();
+        let mut reached = BTreeSet::new();
+        for record in &case.states {
+            let summary = match &record.derivation {
+                Ok(summary) => summary,
+                Err(failure) if record.outcome.is_ok() => {
+                    failures.push(format!("{id}\t{}\tthe judgment fails: {}", record.function, failure.0));
+                    continue;
+                }
+                Err(_) => continue,
+            };
+            skipped += summary.skipped;
+            for row in &summary.certified {
+                reached.insert(row.node.clone());
+                let words = verdict_words(&row.verdict);
+                *tally
+                    .entry(words.split(':').next().unwrap_or_default().to_owned())
+                    .or_default() += 1;
+                if let Ok(verdict) = &row.verdict
+                    && !matches!(verdict, Certified::Unsupported(_))
+                {
+                    judged += 1;
+                    verdicts.push(verdict.clone());
+                }
+                if row.verdict == Ok(Certified::Holds) && old_refuted(&row.name) {
+                    failures.push(format!(
+                        "{id}\t{}\t{}\tthe active checker refutes it and its certificate holds",
+                        record.function, row.name
+                    ));
+                }
+                rows.insert(format!("{id}\t{}\t{}\t{old}\t{target_words}\t{words}", record.function, row.name));
+            }
+        }
+        for certificate in &case.certificates.certificates {
+            if !reached.contains(&certificate.invariant) {
+                rows.insert(format!(
+                    "{id}\t-\t{}\t{old}\t{target_words}\tnot reached: no state of its function is judged",
+                    certificate.name
+                ));
+            }
+        }
+        if let Some((kind, Some(rule))) = target
+            && kind == "reject"
+            && (rule == "PRF-1" || rule == "PRF-2")
+            && !verdicts.is_empty()
+            && verdicts.iter().all(|verdict| *verdict == Certified::Holds)
+        {
+            failures.push(format!("{id}\tits target rejects citing {rule} and every certificate it judges holds"));
+        }
+    }
+    eprintln!(
+        "certificates over the corpus: {} cases, {} rows, {judged} judged, {skipped} stand-in facts skipped, {tally:?}\ncase\tfunction\tinvariant\tactive checker\ttarget\tnew checker\n{}",
+        certificate_corpus().len(),
+        rows.len(),
+        rows.iter().cloned().collect::<Vec<_>>().join("\n")
+    );
+    assert!(
+        failures.is_empty(),
+        "{} certificate failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+    assert!(judged > 0, "the corpus judges certificates");
 }

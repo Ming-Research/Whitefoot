@@ -140,6 +140,21 @@ impl<'f> State<'f> {
         self.graph.reachable(block.index())
     }
 
+    /// The analysis-phase function the state is of.
+    pub(crate) const fn form(&self) -> &'f IrFunction {
+        self.form
+    }
+
+    /// The blocks `block`'s terminator may go to.
+    pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
+        self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
+            graph::successors(&body.terminator)
+                .into_iter()
+                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+                .collect()
+        })
+    }
+
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)

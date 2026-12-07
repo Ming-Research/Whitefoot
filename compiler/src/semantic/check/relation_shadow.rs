@@ -19,8 +19,8 @@ use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::relation::{
-    CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Literal, Name, Parts,
-    Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Version, form,
+    CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Literal, Name, Operand,
+    Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Version, form, form_atoms,
 };
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
@@ -164,6 +164,36 @@ impl Checker<'_, '_> {
             new: formed_at(&site),
             elsewhere,
         })
+    }
+}
+
+impl Checker<'_, '_> {
+    /// The new formation of the relation at `node` in `site`'s environment,
+    /// recorded nowhere: a certificate step's comparison [PRF-1].
+    pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
+        form(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// The new formation of the values a named certificate step writes, in
+    /// `site`'s environment [PRF-2].
+    pub(super) fn form_atoms_in(
+        &self,
+        site: RelationSite<'_>,
+        atoms: &[NodeId],
+    ) -> Result<Vec<Operand>, FormationFailure> {
+        form_atoms(
+            atoms,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
     }
 }
 
