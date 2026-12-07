@@ -221,7 +221,11 @@ printing at every instance stopped the prelude's `array_filled`, whose
 47925865369 and 47930431663). A type invariant of a type with type
 parameters is still judged at every instance, where REL-3 makes a refused
 concrete instance inactive too; the formation does not yet tell its
-instances apart, and the ledger test meets no such case.
+instances apart, and the ledger test meets no such case. Where a concrete instance is judged
+before its template's symbolic instance and the active checker refuses it
+there, the unit stops at the active rule before the draft's rules reach
+the symbolic instance: `probe::<Bool>` over a three-binder clause stops at
+RANGE-1 (fast run 47931881463), whose rule map rows include REL-5.
 
 An equality over an array whose length is a symbolic const stops at the
 limit `EqualityParts`: OP-16 makes such an array of an equality element an
@@ -264,6 +268,11 @@ Printing REL-5 under the draft's rules met one more target whose rule judges
 no requirement: `op5-neg-unused-formal-formation-3` (`t5.jsonl`) writes
 `requires value;` over a `u64`, which states no atom, and targeted OP-5,
 which judges branch conditions; it now targets REL-5, condition 1.
+Forming a generic function's relation at its symbolic instance met another:
+`call4-neg-type-parameter-step` (`t1.jsonl`) writes `result.item.count`
+where `item` is a value of `T`, taken as an integer there, so REL-5
+condition 1 rejects the step `.count`; it targeted REL-6, which judges an
+instance that is formed (fast run 47931881463), and now targets REL-5.
 
 The matcher compares a target of RANGE-1's rows by the rule map, whose
 RANGE-1 rows include REL-5, so a REL-5 target of a case whose relation the

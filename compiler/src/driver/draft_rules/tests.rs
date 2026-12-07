@@ -578,21 +578,17 @@ fn draft_rules_form_a_range_disequality_of_two_bools() {
 /// concrete instance, where a form its use does not admit makes that
 /// instance inactive: `value <= value` over `T: copy` forms, and its
 /// instance at `Bool` is no rejection. A form the symbolic instance refuses
-/// is one.
+/// is one: `.count` below a value of `T` selects nothing an integer has.
+/// The template is called at no instance, whose active judgment could stop
+/// the unit before the symbolic instance is judged.
 #[test]
 fn draft_rules_judge_a_generic_relation_at_its_symbolic_instance() {
-    let probe = |clause: &str| {
-        format!(
-            "fn probe<T: copy>(value: T) -> result: u8 pure contract {{\n  requires {clause};\n}} {{\n  return 0_u8;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let value = True();\n  let code = probe::<Bool>(value: value);\n  return std::process::exit_status(code: code);\n}}\n"
-        )
-    };
-    assert_accepted(
-        &probe("forall reflexive(q in 0_u64..1_u64): value <= value"),
-        RuleSet::Draft,
+    let source = "fn probe<T: copy>(value: T) -> result: u8 pure contract {\n  requires forall reflexive(q in 0_u64..1_u64): value <= value;\n} {\n  return 0_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let value = True();\n  let code = probe::<Bool>(value: value);\n  return std::process::exit_status(code: code);\n}\n";
+    assert_accepted(source, RuleSet::Draft);
+    let source = format!(
+        "struct Holder<T> {{\n  item: T;\n  serial: u64;\n}}\n\nfn hold<T>(item: T) -> result: Holder<T> pure contract {{\n  ensures result.item.count == 0_u64;\n}} {{\n  let made = Holder<T>(item: move item, serial: 0_u64);\n  return move made;\n}}\n{MAIN}"
     );
-    let source = probe(
-        "forall all(a in 0_u64..1_u64, b in 0_u64..1_u64, c in 0_u64..1_u64): value <= value",
-    );
-    let (failure, _) = rejected(&source, RuleSet::Draft);
+    let (failure, cited) = rejected(&source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+    assert_eq!(cited, ".count", "{failure}");
 }
