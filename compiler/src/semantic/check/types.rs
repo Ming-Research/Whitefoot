@@ -1718,7 +1718,11 @@ impl<'unit> TypeContext<'unit> {
                     | CheckedType::Segments { .. }
                     | CheckedType::Window { capacity: None, .. }
             );
-            let map = matches!(ty, CheckedType::Nominal(id) if matches!(cx.nominals[id.0 as usize].kind, CheckedNominalKind::Shared { shape: super::super::model::CheckedShared::Map { .. }, .. }));
+            // [TYPE-9] a map is only a shared object's state under the active
+            // rules; under the draft's it is an ordinary affine value, placed
+            // wherever one may be.
+            let map = cx.declarations.rule_set() == crate::RuleSet::Active
+                && matches!(ty, CheckedType::Nominal(id) if matches!(cx.nominals[id.0 as usize].kind, CheckedNominalKind::Shared { shape: super::super::model::CheckedShared::Map { .. }, .. }));
             if runtime && !matches!(position, Placement::BoxContent | Placement::Reference)
                 || map
                     && !matches!(

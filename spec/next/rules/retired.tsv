@@ -21,6 +21,7 @@ HOLD-1	all	retire	-	S7	held contracts leave the core (the owner's answer held-co
 SNAP-1	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
 SNAP-2	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
 SNAP-3	all	retire	-	S11	snapshot export leaves the core and the appendix; its form as an ordinary host function is research item R1 (the owner's words in #352)
+DIAG-2	31-54	retire	-	S8	the derivation-record kinds of the old checker (OperationFact, RequirementAffineImage, the Postcondition and ResultTransport records, the delivery join); the one derivation and its proof record (DER-1) replace them, delivery leaves with ENT-5, and their atomic commit is DIAG-2's general atomicity
 GRAM-2	24-24	retire	-	S2	held_clause leaves with HOLD-1 (held-contracts in #352)
 GIVE-1	14-22	retire	-	S2	the carrier part retires; the move it describes is a change of the state table
 ERR-2	10-11	retire	-	S6	restates GRAM-6 and GRAM-12: a match on a Boolean is refused there, and a conditional is the one spelling of a Boolean choice

@@ -308,12 +308,27 @@ pub(super) fn emit_llvm_with_window_address_facts(
     )
 }
 
+/// The backend reads run-phase functions alone: an analysis-phase function
+/// reaching it is a compiler defect, refused before any of it is read.
+pub(super) fn require_run_phase(program: &IrProgram) -> Result<(), BackendFailure> {
+    if program
+        .functions()
+        .iter()
+        .all(|function| function.phase() == crate::IrPhase::Run)
+    {
+        Ok(())
+    } else {
+        Err(BackendFailure::InvalidIr)
+    }
+}
+
 fn emit_module(
     program: &IrProgram,
     target: TargetLayout,
     window_address_facts: WindowAddressFacts,
     dispatch_layout: &handler_words::DispatchLayoutPlan,
 ) -> Result<LlvmModule, BackendFailure> {
+    require_run_phase(program)?;
     crate::toolchain::prepare_toolchain().map_err(|_| BackendFailure::Toolchain)?;
     if snapshot::required(program) && target.triple() != "x86_64-unknown-linux-gnu" {
         return Err(BackendFailure::SnapshotTargetUnsupported);
@@ -2552,6 +2567,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             }
             IrInstruction::Drops(_) => {}
             IrInstruction::Define { .. } => {}
+            IrInstruction::Analysis(_) => return Err(BackendFailure::InvalidIr),
         }
         self.emit_instruction_body(block, index, instruction)?;
         Ok(())
@@ -2599,6 +2615,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 referent,
             } => self.emit_store(*address, *value, *referent),
             IrInstruction::Drops(drops) => self.emit_drops(drops),
+            IrInstruction::Analysis(_) => Err(BackendFailure::InvalidIr),
         }
     }
 
@@ -3325,6 +3342,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         enum_type: IrEnumType,
     ) -> Result<(String, String), BackendFailure> {
         match enum_type {
+            IrEnumType::Source(_) => Err(BackendFailure::InvalidIr),
             IrEnumType::Bool => {
                 if self.value_type(scrutinee) != Some(IrType::Bool) {
                     return Err(BackendFailure::InvalidIr);
@@ -3716,6 +3734,7 @@ pub(super) fn llvm_type_with_references(
             })
         }
         IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => Ok("ptr".to_owned()),
+        IrType::Checked(_) => Err(BackendFailure::InvalidIr),
         IrType::Nominal(id) => {
             let nominal = program.nominal(id).ok_or(BackendFailure::InvalidIr)?;
             if matches!(
