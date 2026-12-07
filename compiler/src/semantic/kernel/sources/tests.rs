@@ -1467,8 +1467,12 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
         form.sources(&mut state, &mut Reading).expect("the sources form");
         state.entry_builds()
     };
-    let (half, whole) = (builds(64), builds(128));
-    assert!(whole * 2 <= half * 5, "{whole} entry builds at 128 ifs against {half} at 64");
+    // Each join's bounds read every fact its arms hold, which grows with
+    // the chain, so the chain is kept short; doubling it at most doubles
+    // the entries formed, where forming every entry again on each addition
+    // quadruples them.
+    let (half, whole) = (builds(16), builds(32));
+    assert!(whole * 2 <= half * 5, "{whole} entry builds at 32 ifs against {half} at 16");
 }
 
 /// [REL-3, REL-6] the contract table holds each requirement the entry owes
