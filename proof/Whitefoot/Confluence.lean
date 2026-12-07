@@ -124,6 +124,25 @@ theorem bisimPath (h : Commuting step eqv good) {m n : M} {w : List L} (hp : Pat
     obtain ⟨n', hp', e'⟩ := ih m1' (h.goodStep m m1 a g ha) (h.goodStep m' m1' a g' ha') e1
     exact ⟨n', Path.cons m' m1' n' a w ha' hp', e'⟩
 
+/-- A step of a label stays possible along a path that takes none of that
+label, and may be taken before the path instead of after it. -/
+theorem strip (h : Commuting step eqv good) {a : L} {m n : M} {u : List L}
+    (hp : Path step m u n) :
+    ∀ ma, good m → step m a = some ma → a ∉ u →
+      ∃ na n', step n a = some na ∧ Path step ma u n' ∧ eqv na n' := by
+  induction hp with
+  | nil m => intro ma _ ha _; exact ⟨ma, ma, ha, Path.nil ma, h.refl ma⟩
+  | cons m mb n b u hb _ ih =>
+    intro ma hg ha hnot
+    have hab : a ≠ b := by intro e; exact hnot (by simp [e])
+    have hnot' : a ∉ u := by intro hm; exact hnot (by simp [hm])
+    obtain ⟨mab, mba, h1, h2, e⟩ := h.diamond m ma mb a b hg hab ha hb
+    have gb : good mb := h.goodStep m mb b hg hb
+    obtain ⟨na, n2, hna, hp2, e2⟩ := ih mba gb h2 hnot'
+    obtain ⟨n3, hp3, e3⟩ := bisimPath h hp2 mab (h.goodStep mb mba a gb h2)
+      (h.goodStep ma mab b (h.goodStep m ma a hg ha) h1) (h.symm mab mba e)
+    exact ⟨na, n3, hna, Path.cons ma mab n3 b u h1 hp3, h.trans na n2 n3 e2 e3⟩
+
 variable [DecidableEq L]
 
 /-- How often a label occurs in a list. -/
@@ -163,25 +182,6 @@ theorem firstSplit {a : L} : ∀ (w : List L), a ∈ w → ∃ s t, w = s ++ a :
       rcases List.mem_cons.mp hm with h1 | h1
       · exact e h1.symm
       · exact hs h1
-
-/-- A step of a label stays possible along a path that takes none of that
-label, and may be taken before the path instead of after it. -/
-theorem strip (h : Commuting step eqv good) {a : L} {m n : M} {u : List L}
-    (hp : Path step m u n) :
-    ∀ ma, good m → step m a = some ma → a ∉ u →
-      ∃ na n', step n a = some na ∧ Path step ma u n' ∧ eqv na n' := by
-  induction hp with
-  | nil m => intro ma _ ha _; exact ⟨ma, ma, ha, Path.nil ma, h.refl ma⟩
-  | cons m mb n b u hb _ ih =>
-    intro ma hg ha hnot
-    have hab : a ≠ b := by intro e; exact hnot (by simp [e])
-    have hnot' : a ∉ u := by intro hm; exact hnot (by simp [hm])
-    obtain ⟨mab, mba, h1, h2, e⟩ := h.diamond m ma mb a b hg hab ha hb
-    have gb : good mb := h.goodStep m mb b hg hb
-    obtain ⟨na, n2, hna, hp2, e2⟩ := ih mba gb h2 hnot'
-    obtain ⟨n3, hp3, e3⟩ := bisimPath h hp2 mab (h.goodStep mb mba a gb h2)
-      (h.goodStep ma mab b (h.goodStep m ma a hg ha) h1) (h.symm mab mba e)
-    exact ⟨na, n3, hna, Path.cons ma mab n3 b u h1 hp3, h.trans na n2 n3 e2 e3⟩
 
 /-- Two paths from one good state: each can be continued by the steps the
 other took and it did not, to equivalent states. -/

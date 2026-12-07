@@ -186,6 +186,13 @@ pins, against the library built at that commit.
    - At 07e567275 (run 47807371364) the build was taken in two parts,
      `lake build Whitefoot MachineFixtures` 21.03 s and then the rest of
      `lake build` 62.34 s, which is not the time of the one build.
+   - At d39032655 (run 47827175440), with the files moved into the library
+     and its fixtures, the same stages in the same order: `lake exe coverage`
+     3.30 s, the one cold `lake build` 72.06 s, `lake exe theorems` 0.70 s,
+     `lake exe conformance` 5.01 s, `lake exe runs` 16.22 s. Lake reports
+     `Fixtures.Determinism` 4.9 s, `Whitefoot.StepShape` 1.5 s and
+     `Whitefoot.Determinism` 0.98 s of the build, which runs its modules in
+     parallel.
 
 ## What follows
 
