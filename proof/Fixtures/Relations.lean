@@ -406,6 +406,9 @@ def failsWith (k : PlaceKind) (s : Stated) (condition : Nat) (stage : Stage) : B
 #guard failsWith .requirement (.rel (.isV (n "i") false "Jump")) 2 .semantic
 #guard failsWith .requirement (.rel (.isV (n "op") false "Nope")) 2 .semantic
 #guard formed .requirement (.rel (.isV (n "op") false "Jump"))
+-- Condition 1: an ordered comparison of two sides that are no integers is
+-- no form of REL-1.
+#guard failsWith .requirement (.rel (.cmp .lt (n "op") (n "other"))) 1 .semantic
 -- Condition 2: a value equality of two types, and of a type with no `==`.
 #guard failsWith .requirement (.rel (.cmp .eq (n "op") (n "p"))) 2 .semantic
 #guard failsWith .requirement (.rel (.cmp .eq (deref "values") (deref "source"))) 2 .semantic
@@ -418,6 +421,9 @@ def failsWith (k : PlaceKind) (s : Stated) (condition : Nat) (stage : Stage) : B
 #guard formed .postcondition (.rel (.cmp .eq (len (deref "values")) (len (.deref (.entry (n "values"))))))
 #guard failsWith .requirement (.rel (.unchanged (deref "values"))) 2 .semantic
 #guard formed .postcondition (.rel (.unchanged (deref "values")))
+-- Condition 2: `unchanged` of the reference itself reads no referent, which
+-- alone has two versions.
+#guard failsWith .postcondition (.rel (.unchanged (n "values"))) 2 .semantic
 -- Condition 5: one or two bound variables and a conclusion.
 #guard failsWith .requirement (.range { overCode [] with concl := [] }) 5 .semantic
 #guard failsWith .requirement
@@ -546,12 +552,27 @@ def tableClauses : List Stated :=
 #guard tableClauses.all fun s => formed .requirement s
 #guard (owedFrom .requirement 0 tableClauses).map tag == ["defined 0", "holds 0", "defined 1", "holds 1"]
 -- At a call the arguments' values replace the parameters.
-def callee : Contract := { params := ["x"], requires := [.rel (.cmp .lt (n "x") (lit 5))], ensures := [] }
+def callee : Contract :=
+  { params := ["x"], result := "res", requires := [.rel (.cmp .lt (n "x") (lit 5))], ensures := [] }
 #guard match owedAtCall callee [n "i"] with
   | [.holds _ 0 (.rel r) none] => isTrue r
   | _ => false
 #guard match owedAtCall callee [n "j"] with
   | [.holds _ 0 (.rel r) none] => isFalse r
+  | _ => false
+-- An argument whose read names a requirement's bound variable is not
+-- captured by it: `all(j in 0..3): a[j] > m` at `a: values, m: j` is
+-- `values[j'] > 5`, false at `values[0] = 3`, where the captured
+-- `values[j] > j` would hold.
+def overA : RangeClause :=
+  { name := "above", binders := [{ var := "j", lo := lit 0, hi := lit 3 }], guards := [],
+    concl := [.cmp .gt (.index (n "a") (n "j")) (n "m")] }
+def rangeCallee : Contract := { params := ["a", "m"], result := "res", requires := [.range overA], ensures := [] }
+#guard match owedAtCall rangeCallee [n "values", n "j"] with
+  | [.holds _ 0 (.range c) none] => !decideRange setting fr c
+  | _ => false
+#guard match owedAtCall rangeCallee [n "values", n "k"] with
+  | [.holds _ 0 (.range c) none] => decideRange setting fr c
   | _ => false
 -- The first obligation not derived names the rejection.
 def onlyInstances : Derivation setting :=
@@ -561,7 +582,7 @@ def onlyInstances : Derivation setting :=
 -- An unrouted postcondition is owed at every exit; a routed one at an exit
 -- whose returned value may hold its variant, and at no other.
 def posts : Contract :=
-  { params := [], requires := [],
+  { params := [], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.cmp .lt (n "i") (lit 9)) },
                 { route := some { result := none, variant := "Branch", binds := [] },
                   body := .rel (.cmp .lt (n "i") (lit 9)) }] }
@@ -570,16 +591,56 @@ def branchNumber (rt : Route) : Option Nat := indexIn rt.variant ["Jump", "Branc
 #guard (owedAtExit posts { mayHold := some [1] } false branchNumber).map tag == ["holds 0", "routed 1 1"]
 #guard (owedAtExit posts { mayHold := none } false branchNumber).map tag == ["holds 0", "routed 1 1"]
 #guard (owedAtExit posts { mayHold := some [1] } true branchNumber).isEmpty
+-- A route whose variant is the error variant is owed at each error exit,
+-- where the returned value holds that variant, and another route is not.
+#guard (owedAtExit posts (ExitInfo.propagated 1) false branchNumber).map tag == ["holds 0", "routed 1 1"]
+#guard (owedAtExit posts (ExitInfo.propagated 0) false branchNumber).map tag == ["holds 0"]
 -- A formal's postcondition that a read ends equal to its entry value is owed
 -- from the actual's postconditions unless the actual's row keeps the read.
 def framed : Contract :=
-  { params := ["x"], requires := [],
+  { params := ["x"], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.cmp .eq (len (deref "x")) (.entry (len (deref "x")))) }] }
-def actual : Contract := { params := ["y"], requires := [.rel (.cmp .lt (n "y") (lit 1))], ensures := [] }
+def actual : Contract :=
+  { params := ["y"], result := "out", requires := [.rel (.cmp .lt (n "y") (lit 1))], ensures := [] }
 #guard (bindingOwed framed actual fun _ => true).map tag == ["entails"]
 #guard (bindingOwed framed actual fun _ => false).map tag == ["entails", "entails"]
 #guard match bindingOwed framed actual (fun _ => true) with
   | [.entails [] (.rel (.cmp .lt (.name "x") _))] => true
+  | _ => false
+-- The actual's result binder is named by the formal's: `out < 5` gives the
+-- formal's `r < 10` as `r < 5`.
+def resultFormal : Contract :=
+  { params := [], result := "r", requires := [],
+    ensures := [{ route := none, body := .rel (.cmp .lt (n "r") (lit 10)) }] }
+def resultActual : Contract :=
+  { params := [], result := "out", requires := [],
+    ensures := [{ route := none, body := .rel (.cmp .lt (n "out") (lit 5)) }] }
+#guard match bindingOwed resultFormal resultActual (fun _ => false) with
+  | [.entails [.rel (.cmp .lt (.name "r") _)] (.rel (.cmp .lt (.name "r") _))] => true
+  | _ => false
+-- A routed postcondition of the formal is derived where the result holds its
+-- variant, from the actual's postconditions that hold there: a routed one of
+-- another variant is no premise, and one of the same variant reads its field
+-- through the result, as the goal does.
+def routedFormal : Contract :=
+  { params := [], result := "r", requires := [],
+    ensures := [{ route := some { result := none, variant := "Branch", binds := [{ field := "c", bound := "x" }] },
+                  body := .rel (.cmp .lt (n "x") (lit 10)) }] }
+def jumpActual : Contract :=
+  { params := [], result := "out", requires := [],
+    ensures := [{ route := some { result := none, variant := "Jump", binds := [{ field := "t", bound := "x" }] },
+                  body := .rel (.cmp .lt (n "x") (lit 5)) }] }
+def branchActual : Contract :=
+  { params := [], result := "out", requires := [],
+    ensures := [{ route := some { result := none, variant := "Branch", binds := [{ field := "c", bound := "y" }] },
+                  body := .rel (.cmp .lt (n "y") (lit 5)) }] }
+#guard match bindingOwed routedFormal jumpActual (fun _ => false) with
+  | [.entails [.rel (.isV (.name "r") false "Branch")] _] => true
+  | _ => false
+#guard match bindingOwed routedFormal branchActual (fun _ => false) with
+  | [.entails [.rel (.isV (.name "r") false "Branch"),
+               .rel (.cmp .lt (.payload (.name "r") "Branch" "c") _)]
+      (.rel (.cmp .lt (.payload (.name "r") "Branch" "c") _))] => true
   | _ => false
 
 end RelProbe

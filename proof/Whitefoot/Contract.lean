@@ -387,8 +387,9 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
       match typeOf σ (ctx.rootTy k bound) a, typeOf σ (ctx.rootTy k bound) b with
       | some ta, some tb =>
         if σ.isInteger ta && σ.isInteger tb then none
-        else if (op == .eq || op == .ne) && σ.sameTy ta tb && σ.isEquality ta && !σ.isInteger ta then
-          none
+        else if op != .eq && op != .ne then
+          some (fail k 1 "an ordered comparison of a side that is no integer, which is no form of REL-1")
+        else if σ.sameTy ta tb && σ.isEquality ta then none
         else some (fail k 2 "a value equality of two sides of different types, or of no equality type")
       | _, _ => some (fail k 1 "a comparison of a term with no type")
   | .defined q a b =>
@@ -412,8 +413,8 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
     else
       match t.root? with
       | some x =>
-        if ctx.written.contains x && t.isRead then termFailure σ ctx k bound t
-        else some (fail k 2 s!"unchanged of {x}, which has no two versions")
+        if ctx.written.contains x && t.isRead && t.selectsReferent then termFailure σ ctx k bound t
+        else some (fail k 2 s!"unchanged of a read of {x} with no two versions: no referent it writes")
       | none => some (fail k 2 "unchanged of no read")
   | .bare t =>
     match t with
@@ -600,11 +601,15 @@ def blockFormed (σ : RelSetting) (ctx : PlaceCtx σ) (b : ContractBlock) : Opti
           | none => statedFailure σ ctx .postcondition (e.body.expand b.defines)
 
 /-- An exit of a body: the numbers of the variants its returned value may
-hold, `none` when any, and whether it is an error exit, which a caller
-continues from as from any other. -/
+hold, `none` when any. An error exit, which a caller continues from as from
+any other, is `ExitInfo.propagated`. -/
 structure ExitInfo where
   mayHold : Option (List Nat)
-  error : Bool := false
+
+/-- A propagated error exit: its returned value holds the error variant, and
+only it. -/
+def ExitInfo.propagated (errorVariant : Nat) : ExitInfo :=
+  { mayHold := some [errorVariant] }
 
 /-- Whether an exit selects a postcondition: an unrouted one at every exit,
 a routed one at each exit whose returned value may hold its variant. -/
@@ -693,16 +698,18 @@ def owedFrom (k : PlaceKind) : Nat → List Stated → List Obligation
   | i, s :: rest =>
     s.owedReads.map (Obligation.defined k i) ++ [.holds k i s none] ++ owedFrom k (i + 1) rest
 
-/-- A function's contract as a call reads it: its parameters in order, and
-its clauses with its block's definitions substituted. -/
+/-- A function's contract as a call reads it: its parameters in order, its
+result binder, and its clauses with its block's definitions substituted. -/
 structure Contract where
   params : List String
+  result : String
   requires : List Stated
   ensures : List Ensures
 
-/-- The contract a block gives a function with these parameters. -/
-def ContractBlock.contract (b : ContractBlock) (params : List String) : Contract :=
-  { params,
+/-- The contract a block gives a function with these parameters and this
+result binder. -/
+def ContractBlock.contract (b : ContractBlock) (params : List String) (result : String) : Contract :=
+  { params, result,
     requires := b.requires.map (·.expand b.defines),
     ensures := b.ensures.map fun e => { e with body := e.body.expand b.defines } }
 
@@ -720,7 +727,9 @@ def owedAtCall (c : Contract) (args : List Term) : List Obligation :=
 /-- What an exit owes: each unrouted postcondition at every exit the caller
 continues from, error exits included, and each routed postcondition at each
 exit whose returned value may hold its variant, in the state where it holds
-that variant, so at no exit whose returned value holds another. A function
+that variant, so at no exit whose returned value holds another, and a route
+whose variant is the error variant at each error exit, whose returned value
+holds it (`ExitInfo.propagated`). A function
 whose definition the build supplies has no exit that owes them. Recursion,
 forward calls and every concrete generic instance owe by this same rule.
 `variantOf` gives a route's variant number. -/
@@ -746,17 +755,40 @@ def owedAtExit (c : Contract) (ex : ExitInfo) (supplied : Bool)
         here ++ go (i + 1) rest
     go 0 c.ensures
 
+/-- A postcondition as a clause over its function's result binder: a routed
+one reads each field its route binds as the field of the result's payload in
+the route's variant, since the field binders stand in place of the routed
+result binder [REL-3]; and the variant its route selects, `none` for an
+unrouted one. -/
+def Ensures.atResult (result : String) (e : Ensures) : Stated × Option String :=
+  match e.route with
+  | none => (e.body, none)
+  | some rt =>
+    (e.body.substMany (rt.binds.map fun b => (b.bound, Term.payload (.name result) rt.variant b.field)),
+     some rt.variant)
+
 -- spec REL-6 3d07e1dde16c220a
 /-- What binding an actual to a function formal owes: each of the actual's
 requirements derived from the formal's requirements, and each of the
-formal's postconditions from the actual's postconditions, or, for a
-postcondition that an integer read ends equal to its entry value, from the
-actual's row writing nothing that overlaps that read [OWN-7], which `keeps`
-says. The actual's parameters are named by the formal's. -/
+formal's postconditions from the actual's postconditions that hold at the
+same exits, or, for a postcondition that an integer read ends equal to its
+entry value, from the actual's row writing nothing that overlaps that read
+[OWN-7], which `keeps` says. The actual's parameters and result binder are
+named by the formal's, and each postcondition reads its routed fields
+through the result (`Ensures.atResult`). An unrouted postcondition of the
+formal, owed at every exit, is derived from the actual's unrouted ones; a
+routed one, owed where the result holds its variant, from that variant,
+the actual's unrouted ones and the actual's routed ones of that variant. -/
 def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obligation :=
   let rename := actual.params.zip (formal.params.map Term.name)
+  let renameExit := (actual.result, Term.name formal.result) :: rename
   let actualReqs := actual.requires.map (·.substMany rename)
-  let actualPosts := actual.ensures.map (·.body.substMany rename)
+  let actualPosts := actual.ensures.map fun e =>
+    let (s, v) := e.atResult actual.result
+    (s.substMany renameExit, v)
+  let unrouted := actualPosts.filterMap fun (s, v) => if v.isNone then some s else none
+  let routed := fun (variant : String) =>
+    actualPosts.filterMap fun (s, v) => if v == some variant then some s else none
   let framed := fun (e : Ensures) =>
     match e.route, e.body with
     | none, .rel (.cmp .eq a b) =>
@@ -764,7 +796,11 @@ def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obliga
         keeps (if a.hasEntry then b else a)
     | _, _ => false
   actualReqs.map (Obligation.entails formal.requires ·) ++
-    (formal.ensures.filter (fun e => !framed e)).map fun e => Obligation.entails actualPosts e.body
+    (formal.ensures.filter (fun e => !framed e)).map fun e =>
+      match e.atResult formal.result with
+      | (goal, none) => Obligation.entails unrouted goal
+      | (goal, some variant) =>
+        Obligation.entails (.rel (.isV (.name formal.result) false variant) :: unrouted ++ routed variant) goal
 
 /-- The local invariant's obligation at its point, with its certificate. -/
 def owedAtInvariant (inv : LocalInvariant) : List Obligation :=

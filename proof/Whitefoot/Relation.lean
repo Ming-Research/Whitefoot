@@ -344,6 +344,24 @@ def isRead : Term → Bool
   | .measure t _ => isRead t
   | _ => false
 
+/-- The names a term reads, its roots and its bound variables. -/
+def names (t : Term) : List String :=
+  t.reads.filterMap fun r =>
+    match r with
+    | .name x => some x
+    | _ => none
+
+/-- Whether a referent selection is on a read's spine, the step that reads
+a reference's referent [MSR-3]. -/
+def selectsReferent : Term → Bool
+  | .deref _ => true
+  | .entry t => selectsReferent t
+  | .field t _ => selectsReferent t
+  | .payload t _ _ => selectsReferent t
+  | .index t _ => selectsReferent t
+  | .measure t _ => selectsReferent t
+  | _ => false
+
 /-- Whether a read takes at least one step, so that its definedness is owed
 [REL-4]. -/
 def hasStep : Term → Bool
@@ -452,6 +470,13 @@ def payloads : Rel → List (Term × String)
   | .unchanged t => t.payloads
   | .bare t => t.payloads
 
+/-- The names a relation reads. -/
+def names (r : Rel) : List String :=
+  r.reads.filterMap fun t =>
+    match t with
+    | .name x => some x
+    | _ => none
+
 /-- Whether a relation reads a root of a name. -/
 def mentions (x : String) (r : Rel) : Bool :=
   r.reads.any fun t => t.root? == some x
@@ -477,21 +502,66 @@ def expand (ds : List Define) (r : Rel) : Rel :=
 
 end Rel
 
+/-- A name not in `used`: `x` itself, or `x` with primes added, which no
+written name has. -/
+def freshName (used : List String) (x : String) : String :=
+  let rec go : Nat → String → String
+    | 0, y => y
+    | n + 1, y => if used.contains y then go n (y ++ "'") else y
+  go (used.length + 1) x
+
+/-- The binders of a range clause, each that `avoid` names renamed to a
+fresh name, with the renaming of the binders so far applied to each later
+range, in which the earlier binders are in scope [REL-3]; and the whole
+renaming, which the guards and conclusions take. -/
+def renameBinders (avoid : List String) :
+    List (String × Term) → List String → List Binder → List Binder × List (String × Term)
+  | ren, _, [] => ([], ren)
+  | ren, used, b :: bs =>
+    let v := if avoid.contains b.var then freshName used b.var else b.var
+    let b' : Binder := { var := v, lo := b.lo.substMany ren, hi := b.hi.substMany ren }
+    let kept := ren.filter (·.1 != b.var)
+    let ren' := if v == b.var then kept else (b.var, Term.name v) :: kept
+    let (bs', ren'') := renameBinders avoid ren' (v :: used) bs
+    (b' :: bs', ren'')
+
+namespace RangeClause
+
+/-- The clause with each bound variable that `avoid` names renamed to a name
+fresh for the clause and for `avoid`, so that a substitution of the names
+`avoid` lists neither replaces a bound variable nor has a bound variable
+capture a name it puts in. The clause means the same: a bound variable is
+the clause's own root [REL-3]. -/
+def renameApart (avoid : List String) (c : RangeClause) : RangeClause :=
+  let used := avoid ++ c.binders.flatMap (fun b => b.var :: (b.lo.names ++ b.hi.names)) ++
+    c.guards.flatMap Rel.names ++ c.concl.flatMap Rel.names
+  let (bs, ren) := renameBinders avoid [] used c.binders
+  { c with binders := bs, guards := c.guards.map (·.substMany ren), concl := c.concl.map (·.substMany ren) }
+
+end RangeClause
+
 namespace Stated
 
-/-- What a clause states, with each name the list maps replaced. -/
+/-- What a clause states, with each name the list maps replaced, at once. A
+range clause's bound variables are renamed apart from the names replaced and
+from the names the replacing terms read first, so a bound variable is never
+replaced and captures no name of a replacing term. -/
 def substMany (m : List (String × Term)) : Stated → Stated
   | .rel r => .rel (r.substMany m)
   | .range c =>
+    let c := c.renameApart (m.map (·.1) ++ m.flatMap fun (_, u) => u.names)
     .range { c with
       binders := c.binders.map fun b => { b with lo := b.lo.substMany m, hi := b.hi.substMany m },
       guards := c.guards.map (·.substMany m),
       concl := c.concl.map (·.substMany m) }
 
-/-- What a clause states, with the definitions of its block substituted. -/
+/-- What a clause states, with the definitions of its block substituted. A
+range clause's bound variables are renamed apart from the definitions' names
+and from the names their right-hand sides read first, as in `substMany`. -/
 def expand (ds : List Define) : Stated → Stated
   | .rel r => .rel (r.expand ds)
   | .range c =>
+    let c := c.renameApart (ds.map (·.name) ++ ds.flatMap fun d => d.rhs.names)
     .range { c with
       binders := c.binders.map fun b => { b with lo := b.lo.expand ds, hi := b.hi.expand ds },
       guards := c.guards.map (·.expand ds),

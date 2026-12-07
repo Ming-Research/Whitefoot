@@ -74,33 +74,45 @@ gives its callers, which part L6's effect-cover lemma states. -/
 def KeepsUnwritten (σ : RelSetting) (f : RelFrame σ) (keeps : Term → Bool) : Prop :=
   ∀ t, keeps t = true → ∃ z, evalVal σ f t = some (.int z) ∧ evalVal σ f (.entry t) = some (.int z)
 
+/-- What a postcondition, as a clause over the result binder `result` with
+the variant its route selects (`Ensures.atResult`), says of an exit's frame:
+an unrouted one holds; a routed one holds where the result holds its
+variant. -/
+def ExitHolds (σ : RelSetting) (f : RelFrame σ) (result : String) : Stated × Option String → Prop
+  | (s, none) => Holds σ f s
+  | (s, some v) => evalRel σ f (.isV (.name result) false v) = some true → Holds σ f s
+
 /-- REL-6, third bullet: when what a binding owes is derived by a sound
 derivation, a call through the formal that meets the formal's requirements
 meets the actual's, and an exit at which the actual's postconditions and its
-unwritten reads hold meets the formal's postconditions. -/
+unwritten reads hold, named by the formal's parameters and result binder,
+meets the formal's postconditions. -/
 def FormalBindingRefines : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (formal actual : Contract)
     (keeps : Term → Bool) (f : RelFrame σ),
     DerivationSound σ D → (∀ o ∈ bindingOwed formal actual keeps, D.derives st o = true) →
     D.models st f →
     let rename := actual.params.zip (formal.params.map Term.name)
+    let renameExit := (actual.result, Term.name formal.result) :: rename
     ((∀ r ∈ formal.requires, Holds σ f r) → ∀ r ∈ actual.requires, Holds σ f (r.substMany rename)) ∧
-      ((∀ e ∈ actual.ensures, Holds σ f (e.body.substMany rename)) → KeepsUnwritten σ f keeps →
-        ∀ e ∈ formal.ensures, Holds σ f e.body)
+      ((∀ e ∈ actual.ensures,
+          let (s, v) := e.atResult actual.result
+          ExitHolds σ f formal.result (s.substMany renameExit, v)) →
+        KeepsUnwritten σ f keeps →
+        ∀ e ∈ formal.ensures, ExitHolds σ f formal.result (e.atResult formal.result))
 
 /-- How a callee's entry frame takes its parameters from a call: each
 argument is a read of the caller, a parameter passed by value holds the
 value the argument gives, a reference parameter the place the caller's
 reference names, with the same validity; the callee's stores are the
-caller's at the call, it has no other root and no bound variable, and no
-root takes a constant's name. -/
+caller's at the call, it has no other root, neither frame has a bound
+variable, and no root takes a constant's name. -/
 def ArgsBind (σ : RelSetting) (caller callee : RelFrame σ) (params : List String) (args : List Term) :
     Prop :=
-  params.length = args.length ∧ callee.bound = [] ∧ callee.now = caller.now ∧
+  params.length = args.length ∧ callee.bound = [] ∧ caller.bound = [] ∧ callee.now = caller.now ∧
     callee.entry = caller.now ∧
     (∀ x, (callee.lookup x).isSome = true → x ∈ params) ∧
-    (∀ x, (σ.constant x).isSome = true →
-      callee.lookup x = none ∧ caller.lookup x = none ∧ List.lookup x caller.bound = none) ∧
+    (∀ x, (σ.constant x).isSome = true → callee.lookup x = none ∧ caller.lookup x = none) ∧
     ∀ x u, (x, u) ∈ params.zip args → u.isRead = true ∧
       ∃ e, callee.lookup x = some e ∧ typeOf σ caller.tyOf u = some e.ty ∧
         ((∃ v, e.held = .owned v ∧ evalVal σ caller u = some (Val.ofOwned v)) ∨
@@ -110,15 +122,17 @@ def ArgsBind (σ : RelSetting) (caller callee : RelFrame σ) (params : List Stri
 /-- REL-6 with STATE-1: when a sound derivation derives every obligation a
 point owes, each clause owed there holds at every arrival the state
 describes, with its owed reads defined; and when it derives every obligation
-a call owes in the caller's state, each requirement holds in the callee's
-entry frame. This is part L7's share of SAFE-2. -/
+a call owes in the caller's state, each requirement of the callee, formed at
+the requirement place over the callee's parameters [REL-5], holds in the
+callee's entry frame. This is part L7's share of SAFE-2. -/
 def OwedInstancesHold : Prop :=
   (∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (k : PlaceKind) (clauses : List Stated)
       (f : RelFrame σ),
     DerivationSound σ D → (∀ o ∈ owedFrom k 0 clauses, D.derives st o = true) → D.models st f →
     ∀ s ∈ clauses, Holds σ f s ∧ ∀ t ∈ s.owedReads, t.definedIn σ f = true) ∧
   ∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (c : Contract) (args : List Term)
-    (caller callee : RelFrame σ),
+    (caller callee : RelFrame σ) (ctx : PlaceCtx σ),
+    ctx.params.map (·.1) = c.params → (∀ s ∈ c.requires, statedFailure σ ctx .requirement s = none) →
     DerivationSound σ D → (∀ o ∈ owedAtCall c args, D.derives st o = true) →
     D.models st caller → ArgsBind σ caller callee c.params args →
     ∀ s ∈ c.requires, Holds σ callee s
