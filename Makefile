@@ -199,6 +199,8 @@ repository-invariants:
 	@$(PY) .github/junit.py --self-test
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
+	@perl .github/check-manual-size.pl --self-test
+	@perl .github/check-manual-size.pl
 	@test -s AGENTS.md || { echo "AGENTS.md missing" >&2; exit 1; }
 	@mac_home="$$(printf '/%s/' Users)"; \
 	linux_home="$$(printf '/%s/' home)"; \
