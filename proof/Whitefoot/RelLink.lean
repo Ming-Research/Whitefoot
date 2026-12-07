@@ -1,34 +1,35 @@
-import Whitefoot.Interfaces
+import Whitefoot.Boundary
+import Whitefoot.Contract
 
 /-!
 # The interface layer between calls and the relation language
 
-Everything part L6 takes from the relation language of chapter 10, part L7
-(work 495), or gives to it, is in this file and nowhere else, so that of the
-two parts the one that merges later changes only this file.
+Everything part L6 takes from the relation language of chapter 10, part L7,
+or gives to it, is in this file and nowhere else, so that of the two parts
+the one that merges later changes only this file.
 
 L6 takes from a contract clause the places it reads through reference
-parameters, with what EFF-5 reads of each position on them. Work 495 defines
-the clauses themselves (`Requires`, `Ensures` and their resolved reads); when
-it merges, its clauses become instances of `ContractReads`. L6 needs no
-derivation of its own: whether two places are proved apart is OWN-7's
-judgment of the state (`PathOverlap`), which asks the state itself.
+parameters, with what EFF-5 reads of each position on them (`ContractReads`).
+Part L7's clauses (`Stated`, `Ensures`) are its instance here, as
+`RelClause`. L6 needs no derivation of its own: whether two places are
+proved apart is OWN-7's judgment of the state (`PathOverlap`), which asks
+the state itself.
 
-L6 gives to L7 what work 495 calls a place context: a function's parameters
-and modes, the row entries that write a reference's target, and whether the
-build supplies its definition. When work 495 has merged, a map from
-`Boundary` (`Boundary.lean`) onto its `PlaceCtx` is written in this file;
-until then L7 reads nothing of L6.
+L6 gives to L7 what L7 calls a place context (`PlaceCtx`): a function's
+parameters with their types, the reference parameters whose declared row
+writes the referent, its result binders and whether the build supplies its
+definition (`Boundary.toPlaceCtx`).
 -/
 
 namespace Kernel
 
 /-- What EFF-5 reads of one position on a contract footprint path: the
-values it stands for at the call, one for an index or a page and two for a
-range; whether it depends on a clause-bound variable or the result; whether
-it lies in a requirement; and whether it is formed by arithmetic from
-literals, named constants, const generics and whole by-value parameters
-alone. -/
+values it stands for, spelled in the callee's names, one for an index or a
+page and two for a range, which a call substitutes as it substitutes its
+row's position names (`footprint`); whether it depends on a clause-bound
+variable or the result; whether it lies in a requirement; and whether it is
+formed by arithmetic from literals, named constants, const generics and
+whole by-value parameters alone. -/
 structure PosFacts where
   values : List String
   boundOrResult : Bool
@@ -52,9 +53,181 @@ structure FootRead where
 
 /-- The reads of a contract clause through reference parameters: range
 clauses with their binder bounds, guards and conclusions, entry-state reads
-[MSR-3], measures, and the type invariants its parameters take, each a
-`FootRead`. Work 495's `Requires` and `Ensures` give this when they merge. -/
+[MSR-3] and measures, each a `FootRead`. -/
 class ContractReads (K : Type) where
   reads : K → List FootRead
+
+/-! ## Part L7's clauses as contract reads -/
+
+mutual
+/-- A term's spelling, one text for each written term, by which a position
+names the value it stands for. -/
+def termKey : Term → String
+  | .lit b s z => s!"{z}{if s then "i" else "u"}{b}"
+  | .name x => x
+  | .entry t => s!"entry({termKey t})"
+  | .field t f => s!"{termKey t}.{f}"
+  | .payload t v f => s!"{termKey t}.{v}.{f}"
+  | .deref t => s!"{termKey t}^"
+  | .index t i => s!"{termKey t}[{termKey i}]"
+  | .measure t m => s!"{termKey t}#{m}"
+  | .row r tys args => s!"{r}<{", ".intercalate tys}>({termsKey args})"
+  | .add a b => s!"({termKey a} + {termKey b})"
+  | .sub a b => s!"({termKey a} - {termKey b})"
+  | .mul a b => s!"({termKey a} * {termKey b})"
+
+/-- The spelling of a row's operands. -/
+def termsKey : Terms → String
+  | .nil => ""
+  | .cons t .nil => termKey t
+  | .cons t r => s!"{termKey t}, {termsKey r}"
+end
+
+mutual
+/-- The reads a term makes as wholes: each read that is no step of a longer
+read, and the reads of its subscripts and of a row's operands. A read's
+prefixes are formed reads [REL-4] but no place the read names beyond
+itself, so they join no comparison. -/
+def Term.wholeReads : Term → List Term
+  | .lit .. => []
+  | .name x => [.name x]
+  | .entry t => .entry t :: Term.belowSpine t
+  | .field t f => .field t f :: Term.belowSpine t
+  | .payload t v f => .payload t v f :: Term.belowSpine t
+  | .deref t => .deref t :: Term.belowSpine t
+  | .index t i => .index t i :: (Term.belowSpine t ++ Term.wholeReads i)
+  | .measure t m => .measure t m :: Term.belowSpine t
+  | .row _ _ args => Terms.wholeReads args
+  | .add a b => Term.wholeReads a ++ Term.wholeReads b
+  | .sub a b => Term.wholeReads a ++ Term.wholeReads b
+  | .mul a b => Term.wholeReads a ++ Term.wholeReads b
+
+/-- The whole reads below a read's spine: those of its subscripts. -/
+def Term.belowSpine : Term → List Term
+  | .lit .. => []
+  | .name _ => []
+  | .entry t => Term.belowSpine t
+  | .field t _ => Term.belowSpine t
+  | .payload t _ _ => Term.belowSpine t
+  | .deref t => Term.belowSpine t
+  | .index t i => Term.belowSpine t ++ Term.wholeReads i
+  | .measure t _ => Term.belowSpine t
+  | .row _ _ args => Terms.wholeReads args
+  | .add a b => Term.wholeReads a ++ Term.wholeReads b
+  | .sub a b => Term.wholeReads a ++ Term.wholeReads b
+  | .mul a b => Term.wholeReads a ++ Term.wholeReads b
+
+/-- The whole reads of a row's operands. -/
+def Terms.wholeReads : Terms → List Term
+  | .nil => []
+  | .cons t r => Term.wholeReads t ++ Terms.wholeReads r
+end
+
+/-- The whole reads of a relation; `P unchanged` reads `P` and its entry
+selection [REL-4]. -/
+def Rel.wholeReads : Rel → List Term
+  | .truth1 _ a => Rel.wholeReads a
+  | .truth2 _ a b => Rel.wholeReads a ++ Rel.wholeReads b
+  | .cmp _ a b => a.wholeReads ++ b.wholeReads
+  | .defined _ a b => a.wholeReads ++ b.wholeReads
+  | .isV t _ _ => t.wholeReads
+  | .unchanged t => t.wholeReads ++ (Term.entry t).wholeReads
+  | .bare t => t.wholeReads
+
+/-- The variables a clause binds: a range clause's bound variables. -/
+def Stated.boundVars : Stated → List String
+  | .rel _ => []
+  | .range rc => rc.binders.map (·.var)
+
+/-- The whole reads of a clause: a relation's, or a range clause's ranges,
+guards and conclusions. -/
+def Stated.wholeReads : Stated → List Term
+  | .rel r => r.wholeReads
+  | .range rc =>
+    rc.binders.flatMap (fun b => b.lo.wholeReads ++ b.hi.wholeReads) ++
+      rc.guards.flatMap Rel.wholeReads ++ rc.concl.flatMap Rel.wholeReads
+
+/-- Whether a term is formed by arithmetic from literals and the names of
+`closed` alone [EFF-5]. -/
+def Term.closedArith (closed : List String) : Term → Bool
+  | .lit .. => true
+  | .name x => closed.contains x
+  | .add a b => Term.closedArith closed a && Term.closedArith closed b
+  | .sub a b => Term.closedArith closed a && Term.closedArith closed b
+  | .mul a b => Term.closedArith closed a && Term.closedArith closed b
+  | _ => false
+
+/-- A contract clause of part L7 as a call reads it: whether it is a
+requirement; what it states, its block's definitions substituted [REL-1];
+the names it binds that stand for the result, the result binders and a
+route's field binders; and the names that stand for a value fixed at the
+call, the by-value parameters, named consts and const generics. The
+invariants a parameter's type carries [INV-2] are part L11's, which a
+setting gives (`RelSetting.carries`); their reads are a clause of their own
+when that part gives them. -/
+structure RelClause where
+  requirement : Bool
+  stated : Stated
+  results : List String := []
+  closed : List String := []
+
+/-- A requirement of a block, its definitions substituted. -/
+def RelClause.ofRequires (b : ContractBlock) (closed : List String) (s : Stated) : RelClause :=
+  { requirement := true, stated := s.expand b.defines, closed }
+
+/-- A postcondition of a block, its definitions substituted, binding the
+result binders and its route's field binders. -/
+def RelClause.ofEnsures (b : ContractBlock) (closed results : List String) (e : Ensures) :
+    RelClause :=
+  { requirement := false, stated := e.body.expand b.defines,
+    results := results ++ ((e.route.map fun r => r.binds.map (·.bound)).getD []), closed }
+
+/-- The footprint steps of a read: its fields, payloads and measures, and
+each subscript a position with what EFF-5 reads of it. A referent selection
+names no step, since a reference parameter's bare root already names its
+referent [EFF-1], and the entry former reads the same place at another
+version. -/
+def Term.footSteps (pos : Term → PosFacts) : Term → List FootStep
+  | .entry t => Term.footSteps pos t
+  | .deref t => Term.footSteps pos t
+  | .field t f => Term.footSteps pos t ++ [.plain (.field f)]
+  | .payload t v f => Term.footSteps pos t ++ [.plain (.payload v f)]
+  | .measure t m => Term.footSteps pos t ++ [.plain (.measure m)]
+  | .index t i => Term.footSteps pos t ++ [.position (.index (termKey i)) (pos i)]
+  | _ => []
+
+/-- The places a clause reads, each rooted at a name, with what EFF-5 reads
+of each position [EFF-5, REL-1]: outside a range clause every whole read;
+in a range clause those of its ranges, guards and conclusions, its bound
+variables counting as clause-bound. A call keeps those rooted at a
+reference parameter (`footprint`). -/
+def RelClause.reads (c : RelClause) : List FootRead :=
+  let bound := c.stated.boundVars
+  let pos : Term → PosFacts := fun i =>
+    { values := [termKey i],
+      boundOrResult := i.names.any fun x => bound.contains x || c.results.contains x,
+      inRequirement := c.requirement,
+      closedArithmetic := i.closedArith c.closed }
+  c.stated.wholeReads.filterMap fun t => t.root?.map fun x => { param := x, steps := t.footSteps pos }
+
+instance : ContractReads RelClause := ⟨RelClause.reads⟩
+
+/-! ## What part L6 gives a place of part L7 -/
+
+/-- What part L6 gives the place context of a function's contract [MSR-3,
+REL-3]: its parameters with their types after substitution, `ty` mapping a
+type of L6's to the setting's [FN-1, FN-2]; the reference parameters whose
+declared row writes the referent, those with a `writes` entry rooted at them
+[EFF-1]; its result binders with the results' types, the binders' spellings
+given since a boundary keeps none [FN-1]; and whether the build supplies its
+definition [SCOPE-3]. The consts in scope and the block's definitions are
+part L3's and the block's, and a type invariant's binder and the bindings
+live at a header or an invariant are another place's. -/
+def Boundary.toPlaceCtx {T K : Type} (σ : RelSetting) (ty : T → σ.Ty) (b : Boundary T K)
+    (resultBinders : List String) : PlaceCtx σ :=
+  { params := b.params.map fun p => (p.name, ty p.type),
+    written := b.refParams.filter fun x => b.row.any fun e => e.cat == .writes && e.root == x,
+    results := resultBinders.zip (b.results.map ty),
+    supplied := b.supplied }
 
 end Kernel

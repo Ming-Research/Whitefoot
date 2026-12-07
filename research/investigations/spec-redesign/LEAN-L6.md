@@ -12,8 +12,9 @@ switch (C13).
 ## What L6 reads of other parts
 
 Chapter 9 judges a function's resolved body, the types of its values and
-whether two places overlap. Parts L2, L3 and L4 own them and have not
-merged, so `Interfaces.lean` states the little L6 reads of each:
+whether two places overlap. Parts L2, L3 and L4 own them; L2 and L4 have not
+merged, and L6 reads L3 through the same small interface, so
+`Interfaces.lean` states the little L6 reads of each:
 
 | Interface | Owning part | What it is |
 | --- | --- | --- |
@@ -21,7 +22,7 @@ merged, so `Interfaces.lean` states the little L6 reads of each:
 | `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types |
 | `PathOverlap` | L4 (OWN-7) | OWN-7's one judgment of two places at a point: overlap, or proved disjoint |
 | `RStep`, `SPath`, `Arg` | L3, L4 (REF-1) | a resolved place and a resolved call argument |
-| `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position |
+| `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position; part L7's clauses are its instance `RelClause` |
 
 No L6 file outside `Interfaces.lean` judges whether two places overlap:
 EFF-5's own sentence on declared paths of one parameter
@@ -79,11 +80,22 @@ access gives no step taken there a new object or a shared effect.
 
 - **L7 (work 495).** The owner decided that whichever of L6 and L7 merges
   later makes the instances match the interface, touching only the interface
-  layer. Everything L6 takes from L7 is in `RelLink.lean`; when work 495 has
-  merged, its clause syntax becomes an instance of `ContractReads`, and a map
-  from L6's `Boundary` onto its `PlaceCtx` is written there. L6 needs no
-  derivation of its own: whether two positions are proved apart is asked of
-  the state by OWN-7's judgment.
+  layer. L7 merged first, so `RelLink.lean` holds both directions:
+  - `RelClause`, a requirement or a postcondition of L7's relation language
+    with its block's definitions substituted, is an instance of
+    `ContractReads`. Its reads are the clause's whole reads (a read's
+    prefixes are formed reads but name no place beyond it), each position
+    spelled in the callee's names, depending on a clause-bound variable or
+    a result binder, in a requirement or not, and formed from literals and
+    the names fixed at the call or not. A call substitutes the callee's
+    parameter names in a kept position as it does in its row
+    (`FootStep.atCall`, `Calls.lean`).
+  - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
+    types, the reference parameters whose row writes the referent, the
+    result binders and whether the build supplies the definition.
+  L6 needs no derivation of its own: whether two positions are proved apart
+  is asked of the state by OWN-7's judgment. The invariants a parameter's
+  type carries are part L11's, which L7's setting gives.
 - **L1's concurrency rework (item 500).** The owner decided that whichever of
   L6 and item 500 merges later aligns the machine. L6's host inputs are keyed
   by the context that makes the call and its count of host calls, as L1 keys

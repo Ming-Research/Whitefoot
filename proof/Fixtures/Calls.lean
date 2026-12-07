@@ -1,4 +1,5 @@
 import Fixtures.Examples
+import Fixtures.Relations
 
 /-!
 # Probes of chapter 9's judgments and of the host call layer
@@ -195,6 +196,78 @@ def contractAlias : Boundary FTy Clause :=
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
 #guard keepOrWiden [.plain (.field "items"),
     .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+
+/-! ### Part L7's clauses as contract reads, and the place context L6 gives -/
+
+/-- A contract block with nothing of its own to substitute. -/
+def emptyBlock : ContractBlock := { defines := [], requires := [], ensures := [] }
+
+/-- `b.items[i]`, a read of the relation language. -/
+def itemAt (i : Term) : Term := .index (.field (.name "b") "items") i
+
+/-- `requires b.items[i] == 0`, `i` a by-value parameter. -/
+def relReq : RelClause :=
+  RelClause.ofRequires emptyBlock ["i"] (.rel (.cmp .eq (itemAt (.name "i")) (.lit 64 false 0)))
+
+/-- `requires forall k in 0..i: b.items[k] == 0`. -/
+def relAll : RelClause :=
+  RelClause.ofRequires emptyBlock ["i"]
+    (.range { name := "all", binders := [{ var := "k", lo := .lit 64 false 0, hi := .name "i" }],
+              guards := [], concl := [.cmp .eq (itemAt (.name "k")) (.lit 64 false 0)] })
+
+/-- `ensures b.items[r] == 0`, `r` the result binder. -/
+def relEns : RelClause :=
+  RelClause.ofEnsures emptyBlock ["i"] ["r"]
+    { route := none, body := .rel (.cmp .eq (itemAt (.name "r")) (.lit 64 false 0)) }
+
+/-- `h(a, b, i)` writes `a.items` and has the contract clauses given. -/
+def relCallee (reqs ens : List RelClause) : Boundary FTy RelClause :=
+  ⟨[refP "a", refP "b", valP "i"], [.u64], [ent .writes "a" [.field "items"]], false, reqs, ens,
+    false⟩
+
+/-- `h(x, y, k)`. -/
+def relArgs (a b : String) : List Arg := [.ref [loc a], .ref [loc b], .byValue false none [] "k"]
+
+-- EFF-5, the sentence on contract reads [REL-1]: the read `b.items[i]` of
+-- a requirement is a footprint read through `b`, its position kept and
+-- standing for the value `k` the call supplies for `i`.
+#guard relReq.reads ==
+  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨["i"], false, true, true⟩]⟩, ⟨"i", []⟩]
+#guard (footprint (relCallee [relReq] []) (relArgs "x" "y")).map (·.access.path) ==
+  [loc "y" [.field "items", .index "k"]]
+-- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate
+-- over the relation language's clause.
+#guard (eff5Check ([] : Facts) (relCallee [relReq] []) { callee := "h", args := relArgs "x" "x" }).isSome
+#guard (eff5Check ([] : Facts) (relCallee [relReq] []) { callee := "h", args := relArgs "x" "y" }).isNone
+-- EFF-5: eff5-neg-contract-bound-index-alias, a range clause's bound
+-- variable widens its position to the whole run.
+#guard (footprint (relCallee [relAll] []) (relArgs "x" "y")).map (·.access.path) ==
+  [loc "y" [.field "items"]]
+-- EFF-5, the sentence on the result: a position that reads the result
+-- widens.
+#guard (footprint (relCallee [] [relEns]) (relArgs "x" "y")).map (·.access.path) ==
+  [loc "y" [.field "items"]]
+
+/-- The fixture types in part L7's probe setting. -/
+def relTy : FTy → RelProbe.setting.Ty
+  | .u8 => RelProbe.T.int 8 false
+  | _ => RelProbe.u64
+
+/-- The place context L6 gives `h`'s contract, its result bound as `r`. -/
+def relCtx : PlaceCtx RelProbe.setting := (relCallee [relReq] []).toPlaceCtx RelProbe.setting relTy ["r"]
+
+-- MSR-3 and REL-3: the place context of `h` has its parameters with their
+-- types, `a` as the one parameter whose row writes the referent, and its
+-- result binder, which a postcondition's reads may begin at and a
+-- requirement's may not.
+#guard relCtx.params.map (·.1) == ["a", "b", "i"]
+#guard (relCtx.params.map (·.2) : List RelProbe.T) ==
+  [RelProbe.T.int 8 false, RelProbe.T.int 8 false, RelProbe.u64]
+#guard relCtx.written == ["a"]
+#guard relCtx.results.map (·.1) == ["r"]
+#guard relCtx.beginsRead .requirement [] "b"
+#guard !relCtx.beginsRead .requirement [] "r"
+#guard relCtx.beginsRead .postcondition [] "r"
 
 /-- A boundary for FN-10's probes: `walk(r, n)`, `r` a reference. -/
 def walker : Boundary FTy Clause := bnd [refP "r", valP "n"] []

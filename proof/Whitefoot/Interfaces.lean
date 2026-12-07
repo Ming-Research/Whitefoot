@@ -5,11 +5,13 @@ import Whitefoot.Store
 
 Chapter 9's judgments read a function's resolved body, the types of its
 values and OWN-7's judgment of whether two places overlap. The parts that own
-them, L2 (the construct table's cells), L3 (types) and L4 (places, ownership,
-liveness), have not been built, so L6 states here the little it reads of
-each, and each part gives it when it merges: the part that merges later makes
-its definitions produce these, and the judgments of chapter 9 do not change.
-What L6 reads of the relation language, part L7, is in `RelLink.lean`.
+them are L2 (the construct table's cells), L3 (types) and L4 (places,
+ownership, liveness). L6 states here the little it reads of each, and each
+part gives it: the part that merges later makes its definitions produce
+these, and the judgments of chapter 9 do not change. L2 and L4 have not been
+built; L3 has, and an instance of `TypeSys` over its types gives what L6
+reads of it. What L6 reads of the relation language, part L7, is in
+`RelLink.lean`.
 -/
 
 namespace Kernel

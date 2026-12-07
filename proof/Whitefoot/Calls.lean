@@ -1,4 +1,5 @@
 import Whitefoot.Effects
+import Whitefoot.RelLink
 import Whitefoot.Step
 
 /-!
@@ -36,12 +37,20 @@ def keepOrWiden : List FootStep → List RStep
 
 -- spec EFF-5 ab17dd8755b9880a
 -- spec EFF-5 50e0fbafbfe29966
+/-- A footprint step with each value its position stands for taken at the
+call: a position name of the callee takes the value its own argument
+supplies, as its row's position names do (`substName`). -/
+def FootStep.atCall (callee : Boundary T K) (args : List Arg) : FootStep → FootStep
+  | .plain s => .plain s
+  | .position s f => .position s { f with values := f.values.map (substName callee args) }
+
 /-- The callee's contract-read footprint at a call: every place its
 requirements and postconditions read through a reference parameter [REL-1],
 each rooted at parameter `i` taking actual argument `i`'s path, as a read
-supplied by argument `i`. It serves only the comparison of the call's pairs;
-the row, its exactness, reference invalidation, the caller's facts and
-scheduling use the call's accesses (`callAccesses`). -/
+supplied by argument `i`, each kept position standing for its value at the
+call. It serves only the comparison of the call's pairs; the row, its
+exactness, reference invalidation, the caller's facts and scheduling use the
+call's accesses (`callAccesses`). -/
 def footprint [ContractReads K] (callee : Boundary T K) (args : List Arg) : List CallEffect :=
   (callee.requires ++ callee.ensures).flatMap fun k =>
     (ContractReads.reads k).flatMap fun r =>
@@ -51,7 +60,9 @@ def footprint [ContractReads K] (callee : Boundary T K) (args : List Arg) : List
         match (args[i]? : Option Arg) with
         | some (.ref paths) => paths.map fun p =>
             ({ arg := i, declared := none,
-               access := { write := false, path := { p with steps := p.steps ++ keepOrWiden r.steps } } }
+               access := { write := false,
+                           path := { p with steps :=
+                             p.steps ++ keepOrWiden (r.steps.map (FootStep.atCall callee args)) } } }
               : CallEffect)
         | _ => []
 

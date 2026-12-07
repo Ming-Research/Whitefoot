@@ -1,4 +1,4 @@
-import Whitefoot.RelLink
+import Whitefoot.Interfaces
 import Whitefoot.Judgments
 
 /-!

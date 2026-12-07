@@ -22,8 +22,8 @@ import Whitefoot.Constants
 import Whitefoot.Judgments
 import Whitefoot.StatementsL3
 import Whitefoot.Interfaces
-import Whitefoot.RelLink
 import Whitefoot.Boundary
+import Whitefoot.RelLink
 import Whitefoot.Graph
 import Whitefoot.Effects
 import Whitefoot.Calls
