@@ -641,12 +641,18 @@ referent, so without the signatures its cell was never asked.
   an entry in `tests/conformance/next/ledger/t4.jsonl`.
 - At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
   OWN-1 gives an `Array` of either capacity form its element's capabilities,
-  as the draft's row does, and the active copy walk answered false. Item 478
-  fixed the walk, and three conformance cases hold the fix to the active
-  rules: `own1-pos-copy-bound-takes-runtime-array-referent`, which a copy
-  bound refused before it, and the TYPE-9 refusals
-  `type9-neg-runtime-array-content-bare-copy` and
-  `type9-neg-runtime-array-copy-generic-result`.
+  as the draft's row does, and the active copy walk answers false. Giving the
+  walk the element's copy (700f41ab9) admits a copy-bounded parameter taking
+  an `Array<u8>` only as a referent, as the rules do, but it also accepts a
+  runtime-capacity value bound to a name, a place TYPE-9 refuses it:
+  `let copied = filters.inner;`, `let copied = cell^;` through a
+  `&Array<u8>`, and the same binding in a copy-bounded body instantiated at
+  `Array<u8>` (scratch 1908fa618, run 47794206955); before the change each is
+  refused under OWN-1 or PROV-6 (scratch 0e1025701, run 47794196037). The
+  active checker judges TYPE-9's homes only at written types, at type
+  arguments and at a move out of a cell, so the walk's false is what keeps a
+  copy of a cell's runtime-capacity content out of a binding. The change was
+  taken back.
 - At 8c8a787a4 one guard record answered otherwise, from
   `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first
