@@ -3017,7 +3017,8 @@ impl<'unit> TypeContext<'unit> {
                 self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
                 &signature.name,
                 || self.declarations.tree.is_prelude_node(signature.node),
-            )?);
+            )?
+            .with_reads(&signature.declared_effects.reads));
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();

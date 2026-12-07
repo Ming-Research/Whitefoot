@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::derive::recording::{Summary, exercise as derivation_of};
 use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
+use super::accesses::{AccessKind, Accessed};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
@@ -147,8 +148,9 @@ pub(crate) fn observe(
 }
 
 /// Asks the state for the class of every value, the value at every place an
-/// instruction reaches, the value of each root a relation could read at each
-/// proof instruction, and the facts where each block begins, then checks it.
+/// instruction reaches, each instruction's accesses, the value of each root a
+/// relation could read at each proof instruction, and the facts where each
+/// block begins, then checks it.
 ///
 /// A proof instruction carries no formed relation, so the reads asked there
 /// are each root's whole value at the point and each parameter's at entry.
@@ -189,6 +191,7 @@ pub(crate) fn exercise(
                     for result in analysis.results() {
                         state.class(result)?;
                     }
+                    check_accesses(&mut state, form, point, analysis)?;
                     if let Some(place) = analysis.place() {
                         state.place_value(point, place)?;
                         check_read(&mut state, form, &read_places, point, place)?;
@@ -208,6 +211,51 @@ pub(crate) fn exercise(
         state.facts(entry)?;
     }
     state.validate()
+}
+
+/// [GRAM-13] An instruction's accesses agree with what it does: every root a
+/// write, a call, a rebinding or a hold gives a new content has a write or a
+/// consumption that may lie in it, and a read's accesses are reads, at least
+/// one, of roots its place may reach.
+fn check_accesses(
+    state: &mut State<'_>,
+    form: &IrFunction,
+    point: Point,
+    instruction: &IrAnalysisInstruction,
+) -> Result<(), StateFailure> {
+    let accesses = state.accesses(point)?;
+    if !matches!(instruction, IrAnalysisInstruction::EntryContent { .. }) {
+        for written in instruction.new_contents() {
+            if !accesses
+                .iter()
+                .any(|access| access.kind.writes() && access.place.may_reach(written.root))
+            {
+                return Err(StateFailure(format!(
+                    "root {} takes a new content at {point:?} with no write access: {accesses:?}",
+                    written.root.0
+                )));
+            }
+        }
+    }
+    if let IrAnalysisInstruction::Read { place, .. } = instruction {
+        let ir_place = &form.analysis.places[place.index()];
+        let reaches = |root: IrRootId| root == ir_place.base || ir_place.possible_roots.contains(&root);
+        let reads = !accesses.is_empty()
+            && accesses.iter().all(|access| {
+                access.kind == AccessKind::Read
+                    && match &access.place {
+                        Accessed::Path { root, .. } => reaches(*root),
+                        Accessed::Unresolved { .. } => true,
+                    }
+            });
+        if !reads {
+            return Err(StateFailure(format!(
+                "the read of place {} at {point:?} has the accesses {accesses:?}",
+                place.0
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The relation root of `binding`: its parameter position, or the local.

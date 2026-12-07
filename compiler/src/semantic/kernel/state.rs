@@ -7,7 +7,9 @@
 //! atomic hold or a join's parameter. The state adds the layer below: the
 //! value a content holds at a path, looked up on demand from how the content
 //! was defined (`table`), every rule that asks whether two paths overlap
-//! reading one comparison (`compare`). Facts name values, never places, so
+//! reading one comparison (`compare`), and each instruction's accesses
+//! (`accesses`), which a loop header's write set and the overlap permission
+//! both read. Facts name values, never places, so
 //! a write changes the table and no fact. A value the rules cannot relate to
 //! another is a new value, which is always sound, so the state answers every
 //! form.
@@ -15,6 +17,7 @@
 //! The new checker is built beside the active one; until it reads the state,
 //! the compiler's tests are its only consumer.
 
+pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod facts;
 mod graph;

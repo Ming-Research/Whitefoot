@@ -18,6 +18,7 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::relation::{
     DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
 };
+use crate::semantic::kernel::state::accesses::{Access, AccessKind, Accessed};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
@@ -363,6 +364,43 @@ fn a_call_keeps_the_paths_its_row_does_not_write() {
         let start = parameter_value(kept, state, "start");
         assert_eq!(kept_value, start, "s.b: {:?}", state.node(kept_value));
         assert!(is_fresh(state, renewed), "s.a.x: {:?}", state.node(renewed));
+    });
+}
+
+/// [EFF-5, PAR-1] a call's accesses are its callee's declared row with the
+/// actual paths substituted: the read entries as well as the write entries,
+/// each at the place its reference argument names.
+#[test]
+fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
+    let items = "fn carry(from: &Outer, to: &Outer) -> result: unit reads(from.b), writes(to.a) {\n  let b = from^.b;\n  set to^.a = Inner(x: b);\n  return unit;\n}\n\nfn calls(start: u64) -> result: u64 pure {\n  let first = Inner(x: 1_u64);\n  let second = Inner(x: 2_u64);\n  let s = Outer(a: first, b: start);\n  let t = Outer(a: second, b: start);\n  carry(from: &s, to: &t);\n  return start;\n}\n";
+    with_state_of(items, "calls", |kept, state| {
+        let s = root(&kept.form, storage(let_binding(&kept.function, 2)));
+        let t = root(&kept.form, storage(let_binding(&kept.function, 3)));
+        let (point, _) = instructions(&kept.form)
+            .into_iter()
+            .find(|(_, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }))
+            .expect("the call of carry");
+        let accesses = state.accesses(point).expect("the call's accesses");
+        assert_eq!(
+            accesses,
+            vec![
+                Access {
+                    kind: AccessKind::Read,
+                    place: Accessed::Path {
+                        root: s,
+                        path: vec![Step::Field(1)],
+                    },
+                },
+                Access {
+                    kind: AccessKind::Write,
+                    place: Accessed::Path {
+                        root: t,
+                        path: vec![Step::Field(0)],
+                    },
+                },
+            ],
+            "carry(from: &s, to: &t) reads s.b and writes t.a"
+        );
     });
 }
 
