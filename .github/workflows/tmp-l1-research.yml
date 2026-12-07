@@ -1,0 +1,60 @@
+# Temporary, for work 503 only, removed before its full check: on each push of
+# the work's branch, and of a commit the engine pushes for one of the work's
+# test requests, it builds the Lean library of spec/next/ and its fixtures and
+# checks each Lean file of research/investigations/l1-determinism/ against
+# them, and reports each output as a check annotation, which the work reads
+# without the job's log.
+name: tmp-l1-research
+
+on:
+  push:
+    branches:
+      - work-503-26e0fade
+      - 'wf-try/work-503-26e0fade/**'
+
+concurrency:
+  group: tmp-l1-research-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  lean:
+    name: tmp-l1-research
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: The library, its fixtures and each research file
+        working-directory: proof
+        run: |
+          report() {
+            body=$(tail -c 12000 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::$1 title=$2::$body"
+          }
+          status=0
+          if perl ../.github/run-check.pl tmp-l1-build lake build Whitefoot MachineFixtures > "$RUNNER_TEMP/build.txt" 2>&1; then
+            report notice build "$RUNNER_TEMP/build.txt"
+          else
+            report error build "$RUNNER_TEMP/build.txt"
+            status=1
+          fi
+          for file in ../research/investigations/l1-determinism/*.lean; do
+            name=$(basename "$file" .lean)
+            if perl ../.github/run-check.pl "tmp-l1-$name" lake env lean "$file" > "$RUNNER_TEMP/$name.txt" 2>&1; then
+              report notice "$name" "$RUNNER_TEMP/$name.txt"
+            else
+              report error "$name" "$RUNNER_TEMP/$name.txt"
+              status=1
+            fi
+          done
+          exit $status
