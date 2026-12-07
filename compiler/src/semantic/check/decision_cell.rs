@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use super::super::model::{CheckedNominalKind, CheckedType, FunctionId, NominalId};
+use super::super::kernel::property::recording::{self, Question};
 use super::{CheckStop, TypeContext};
 
 impl TypeContext<'_> {
@@ -33,47 +34,70 @@ impl TypeContext<'_> {
                 continue;
             }
             let signature = &self.signatures[function.0 as usize];
-            let mut pending = signature
+            let mut boundary = signature
                 .parameters
                 .iter()
                 .map(|parameter| parameter.ty)
                 .collect::<Vec<_>>();
-            pending.extend(signature.results.iter().map(|result| result.ty));
+            boundary.extend(signature.results.iter().map(|result| result.ty));
             for argument in signature.substitution.function_arguments() {
                 functions.push(self.function_argument_instance(argument)?);
             }
-            while let Some(ty) = pending.pop() {
-                if !seen_types.insert(ty) {
-                    continue;
+            if recording::active() {
+                for &ty in &boundary {
+                    let old = self.reaches_decision_cell(ty, &mut HashSet::new())?;
+                    self.record_property(Question::OneWordCell, ty, None, old, |r| {
+                        r.reaches_one_word_cell(ty)
+                    });
                 }
-                match ty {
-                    CheckedType::Nominal(id) => {
-                        if self.is_decision_cell(id)? {
-                            return Ok(true);
-                        }
-                        match &self.nominal(id)?.kind {
-                            CheckedNominalKind::Struct { fields } => {
-                                pending.extend(fields.iter().map(|f| f.ty));
-                            }
-                            CheckedNominalKind::Enum { variants } => {
-                                pending.extend(
-                                    variants.iter().flat_map(|v| &v.fields).map(|f| f.ty),
-                                );
-                            }
-                            CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
-                            CheckedNominalKind::Shared { state, .. } => pending.push(*state),
-                            CheckedNominalKind::Opaque => {}
-                        }
+            }
+            for ty in boundary {
+                if self.reaches_decision_cell(ty, &mut seen_types)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `ty` reaches a decision cell through fields, payloads, cell
+    /// content, object states and elements, each type visited once across
+    /// the calls that share `seen`.
+    fn reaches_decision_cell(
+        &self,
+        ty: CheckedType,
+        seen: &mut HashSet<CheckedType>,
+    ) -> Result<bool, CheckStop> {
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            match ty {
+                CheckedType::Nominal(id) => {
+                    if self.is_decision_cell(id)? {
+                        return Ok(true);
                     }
-                    CheckedType::Array { element, .. }
-                    | CheckedType::Window { element, .. }
-                    | CheckedType::Buffer { element }
-                    | CheckedType::Segments { element }
-                    | CheckedType::Entries { element } => pending.push(self.element_type(element)?),
-                    // Symbolic source validation is repeated with concrete types
-                    // before it publishes an executable call or permission.
-                    _ => {}
+                    match &self.nominal(id)?.kind {
+                        CheckedNominalKind::Struct { fields } => {
+                            pending.extend(fields.iter().map(|f| f.ty));
+                        }
+                        CheckedNominalKind::Enum { variants } => {
+                            pending.extend(variants.iter().flat_map(|v| &v.fields).map(|f| f.ty));
+                        }
+                        CheckedNominalKind::Box { referent, .. } => pending.push(*referent),
+                        CheckedNominalKind::Shared { state, .. } => pending.push(*state),
+                        CheckedNominalKind::Opaque => {}
+                    }
                 }
+                CheckedType::Array { element, .. }
+                | CheckedType::Window { element, .. }
+                | CheckedType::Buffer { element }
+                | CheckedType::Segments { element }
+                | CheckedType::Entries { element } => pending.push(self.element_type(element)?),
+                // Symbolic source validation is repeated with concrete types
+                // before it publishes an executable call or permission.
+                _ => {}
             }
         }
         Ok(false)
