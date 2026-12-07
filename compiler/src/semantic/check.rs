@@ -1021,6 +1021,15 @@ impl<'unit> DeclarationInventory<'unit> {
             .file(record.origin().coordinate().source())
             .is_some_and(|file| file.prelude().is_some()))
     }
+    /// The rules the unit is judged under: the active specification's, or
+    /// the draft's shared-state rules beside them [`crate::RuleSet`].
+    pub(in crate::semantic::check) fn rule_set(&self) -> crate::RuleSet {
+        self.resolved
+            .syntax()
+            .classified_bundle()
+            .source_bundle()
+            .rule_set()
+    }
     /// The symbol base of one source function [MOD-3]: its plain name in the
     /// root module, its module path joined by `.` before the name in every
     /// other module of the program, and `std.` before that path in a

@@ -32,6 +32,13 @@ pub(in crate::semantic::check) const SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD:
 pub(in crate::semantic::check) const SHARE2_HOLD_A_HANDLE_ONCE: &str = "hold a handle whole once, or name its entries with entry and key-set targets";
 pub(in crate::semantic::check) const SHARE2_PROVE_THE_HANDLE_PLACES_APART: &str = "prove before the statement that the positions of the two handle places are distinct, such as by a `requires` clause or an `if` around the statement, or hold the second handle in an atomic statement of its own";
 pub(in crate::semantic::check) const SHARE2_USE_THE_BINDING: &str = "remove the target, or the whole statement when no target is used; a statement holds what its targets name, so a target nothing uses holds a state or entries for nothing";
+// The draft's rules [`crate::RuleSet::Draft`]: a statement names one target,
+// a handle place alone, and a map is an ordinary value made by `map_new`.
+const DRAFT_SHARE2_NAME_A_SHARED_HANDLE: &str = "name a place of type `Shared<T>` or `SharedRead<T>`: create the object with `shared_new` and give each context its own handle made with `shared_share`";
+const DRAFT_SHARE2_END_THE_OUTER_STATEMENT: &str = "end the outer statement before starting the inner one, or keep both parts in the state of one shared object and update them in one statement";
+const DRAFT_SHARE2_USE_THE_BINDING: &str = "name the binding in the guard or the block, or remove the statement: a statement holds its object's state, so one that names nothing of it holds the state for nothing";
+const DRAFT_SHARE2_ONE_TARGET: &str = "name one target: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or change the other object in an atomic statement of its own";
+const DRAFT_SHARE2_SELECT_ENTRIES_IN_THE_BLOCK: &str = "name the handle alone, `s = &h`, and select entries in the guard or the block through the binding: `s^.m[k]` for the entry under a key of a map the state holds in a field, `&s^.m[keys]` for the entries under a key set, and `s^[k]` when the state is the map itself";
 struct IndexHeader {
     atom: Option<NodeId>,
 }
@@ -64,13 +71,18 @@ impl Checker<'_, '_> {
             check_context,
             function,
         } = context;
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         if self.body.atomic_depth > 0 {
             return self.types.declarations.issue_node(
                 SemanticRule::Share2,
                 node,
                 SemanticIssueKind::WaitInsideAtomic {
                     construct: "an atomic statement",
-                    mechanical_fix: SHARE2_END_THE_OUTER_STATEMENT,
+                    mechanical_fix: if draft {
+                        DRAFT_SHARE2_END_THE_OUTER_STATEMENT
+                    } else {
+                        SHARE2_END_THE_OUTER_STATEMENT
+                    },
                 },
             );
         }
@@ -98,6 +110,19 @@ impl Checker<'_, '_> {
             .declarations_at(node, DeclarationRole::AtomicBinder)?;
         if places.len() != declarations.len() {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
+        }
+        // [SHARE-2] under the draft's rules a statement names one target, a
+        // handle place alone; the parts it changes together are its one
+        // object's state.
+        if draft && let Some(second) = places.get(1) {
+            return self.types.declarations.issue_node(
+                SemanticRule::Share2,
+                *second,
+                SemanticIssueKind::AtomicTargetNotShared {
+                    found: "a second target".to_owned(),
+                    mechanical_fix: DRAFT_SHARE2_ONE_TARGET,
+                },
+            );
         }
         let base_keys = bindings.keys().copied().collect::<Vec<_>>();
         let preserved = base_keys.iter().copied().collect::<HashSet<_>>();
@@ -142,6 +167,19 @@ impl Checker<'_, '_> {
                 }
                 _ => None,
             };
+            // [SHARE-2] under the draft's rules the target names no entries:
+            // the guard and block select them through the binding [OP-4].
+            if draft && let Some(atom) = atom {
+                return self.types.declarations.issue_node(
+                    SemanticRule::Share2,
+                    atom,
+                    SemanticIssueKind::AtomicTargetNotShared {
+                        found: "an index step on the handle place, which names map entries"
+                            .to_owned(),
+                        mechanical_fix: DRAFT_SHARE2_SELECT_ENTRIES_IN_THE_BLOCK,
+                    },
+                );
+            }
             let borrow = if atom.is_some() {
                 Self::check_place_borrow_prefix
             } else {
@@ -173,7 +211,11 @@ impl Checker<'_, '_> {
                         found: self
                             .types
                             .checked_value_name(target.mode, target.expression.ty())?,
-                        mechanical_fix: SHARE2_NAME_A_SHARED_HANDLE,
+                        mechanical_fix: if draft {
+                            DRAFT_SHARE2_NAME_A_SHARED_HANDLE
+                        } else {
+                            SHARE2_NAME_A_SHARED_HANDLE
+                        },
                     },
                 );
             };
@@ -329,6 +371,7 @@ impl Checker<'_, '_> {
                 reads: false,
                 inserts: true,
                 invariants,
+                rebound: None,
             });
             handles.push(paths);
             statement_roots.push(declaration.id());
@@ -401,7 +444,11 @@ impl Checker<'_, '_> {
                     *place,
                     SemanticIssueKind::AtomicBindingUnused {
                         binding: counters.binding_names[target.binding.0 as usize].clone(),
-                        mechanical_fix: SHARE2_USE_THE_BINDING,
+                        mechanical_fix: if draft {
+                            DRAFT_SHARE2_USE_THE_BINDING
+                        } else {
+                            SHARE2_USE_THE_BINDING
+                        },
                     },
                 );
             }
@@ -420,6 +467,16 @@ impl Checker<'_, '_> {
                     .iter()
                     .chain(guard.iter().flat_map(|g| g.1.variant_writes.iter()))
                     .any(|root| aliases.contains(root));
+            }
+            // [TYPE-11, ENT-2] under the draft's rules, once a `set` of the
+            // block, reachable or not, rebinds the binding, a place written
+            // through it names its new target and no term of the block names
+            // the state, so the state's invariants are unproved where the
+            // block leaves it.
+            if draft {
+                target.rebound =
+                    crate::semantic::model::first_rebinding(&checked.statements, target.binding)
+                        .cloned();
             }
         }
         let held = |path: &CheckedStatePath| statement_roots.contains(&path.root);

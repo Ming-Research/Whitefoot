@@ -9,6 +9,7 @@ mod contexts;
 mod indexed;
 mod lock_ledger;
 mod loops;
+mod map_values;
 mod parameters;
 mod prelude;
 pub(crate) use prelude::layout_ceiling;
@@ -115,6 +116,10 @@ pub(crate) fn lower_checked_from(
     let base_nominals = lower_nominals(base_types, &checked.data)?;
     let constants = lower_constants(base_types, &checked.data)?;
     let physical = specialize::PhysicalFunctions::build_from(&checked.data, roots)?;
+    map_values::refuse_map_values(
+        &checked.data,
+        physical.variants.iter().map(|variant| variant.source),
+    )?;
     let mut types = physical_types::PhysicalTypes::new(
         &checked.data,
         base_nominals,

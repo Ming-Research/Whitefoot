@@ -1,0 +1,134 @@
+//! The front end under a named rule set [`RuleSet`]: the draft's rules run
+//! beside the active ones, which alone are the acceptance path. The entries
+//! here take no build cache, since a proof receipt's key holds no rule set
+//! and one function can have a verdict under each.
+
+use super::{
+    BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, admit_entry, composition_inputs,
+    entry_selection, require_module_verdicts, with_checked_program_using, with_library_records,
+};
+use crate::{RuleSet, SourceInput};
+
+/// The rules one front-end run judges under and the cache it may use: the
+/// active rules, reusing and recording proof receipts in a cache when one is
+/// given, or the draft's rules, which no cache serves.
+#[derive(Clone, Copy)]
+pub(super) enum FrontEnd<'cache> {
+    Active(Option<&'cache BuildCache>),
+    Draft,
+}
+
+impl<'cache> FrontEnd<'cache> {
+    /// The run's rules with no cache.
+    pub(super) const fn under(rule_set: RuleSet) -> Self {
+        match rule_set {
+            RuleSet::Active => Self::Active(None),
+            RuleSet::Draft => Self::Draft,
+        }
+    }
+
+    /// The cache whose proof receipts the run reuses and records.
+    pub(super) const fn cache(self) -> Option<&'cache BuildCache> {
+        match self {
+            Self::Active(cache) => cache,
+            Self::Draft => None,
+        }
+    }
+
+    /// The rules the run forms and judges its unit under.
+    pub(super) const fn rule_set(self) -> RuleSet {
+        match self {
+            Self::Active(_) => RuleSet::Active,
+            Self::Draft => RuleSet::Draft,
+        }
+    }
+}
+
+/// [`super::check`] under `rule_set`, with no cache.
+///
+/// # Errors
+///
+/// Returns the check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_under(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<(), CompilationFailure> {
+    with_checked_program_using(inputs, None, limits, FrontEnd::under(rule_set), |_, _| {
+        Ok(())
+    })
+}
+
+/// [`super::check_module_program`] under `rule_set`, with no cache.
+///
+/// # Errors
+///
+/// Returns the program check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_program_under(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<(), CompilationFailure> {
+    let inputs = &with_library_records(graph, inputs);
+    let modules = graph.program_modules().collect::<Vec<_>>();
+    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::under(rule_set))
+}
+
+/// [`super::check_module_entry`] under `rule_set`, with no cache.
+///
+/// # Errors
+///
+/// Returns the entry check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_entry_under(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    entry: ModuleEntry<'_>,
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<(), CompilationFailure> {
+    let front = FrontEnd::under(rule_set);
+    let inputs = &with_library_records(graph, inputs);
+    let selection = entry_selection(graph, entry)?;
+    let (modules, selected) = composition_inputs(graph, inputs, selection.module);
+    require_module_verdicts(graph, inputs, &modules, limits, front)?;
+    with_checked_program_using(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        front,
+        |checked, resolved| admit_entry(&checked, resolved, &selection),
+    )
+}
+
+/// [`super::compile`] under `rule_set`, with no cache: the module a source
+/// bundle's `main` lowers to, sequentially.
+#[cfg(test)]
+pub(crate) fn compile_under(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<crate::LlvmModule, CompilationFailure> {
+    super::compile_selected(
+        inputs,
+        None,
+        limits,
+        crate::OverlapLowering::Off,
+        &super::Selection {
+            module: crate::ModuleId::BUNDLE_ROOT,
+            name: "main",
+            no_heap: false,
+            public: false,
+            written: None,
+            fragments: false,
+        },
+        FrontEnd::under(rule_set),
+    )
+    .map(|reported| reported.module)
+}
+
+#[cfg(test)]
+mod tests;
