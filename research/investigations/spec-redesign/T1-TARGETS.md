@@ -98,8 +98,10 @@ this reading and not by a run.
   rules also withhold) and is confirmed only when the old and new conclusions are compared case by case before
   the switch.
 - **The draft compiler's reach**: the ledger test (`conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`)
-  ran on the commit of the first ledger. The 13 new-case accept lines it did not reach are in section 4; every
-  other entry printed `ok`.
+  judges all 331 entries of `t1.jsonl` and passes on commit `6b745ae76` (fast run 47826643773). The 13 new-case
+  accept lines it did not reach are in section 4; they are not in the ledger. Its first run of the `state6-*` and
+  `give2-*` cases failed on the sources (an effect row out of order, a control whose row was not exhibited, a call
+  as an argument), which were then corrected, not the targets.
 
 ## 4. Ready lines: targets the draft compiler cannot reach
 
