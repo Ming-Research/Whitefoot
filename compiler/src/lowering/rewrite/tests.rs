@@ -1650,6 +1650,123 @@ fn spawns_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(SPAWNS, OverlapLowering::Off, &["tick", "fire", "spawns", "main"]);
 }
 
+/// Sibling calls a permitted run hands out together [PAR-1]: two calls
+/// around a statement that is not a call; two whose second binding is kept
+/// in a slot because it is borrowed later, which it may be only as the
+/// group's last member, and two whose first is, which ends its group alone;
+/// a run an implicit await cuts in two; and a conditional call beside
+/// another, handed out as a call of its guard function, once with a call
+/// that writes nothing and once with one that writes through a reference.
+const OVERLAPS: &[u8] = br#"fn heavy(n: u64) -> result: u64 pure {
+  return n +wrap 1_u64;
+}
+
+fn read_one(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn fetch(n: u64) -> result: u64 pure waits {
+  return n;
+}
+
+fn touch(n: u64) -> result: unit pure {
+  return unit;
+}
+
+fn fill(v: &[u64]) -> result: unit writes(v) {
+  let n = v^.len;
+  if n > 0_u64 {
+    set v^[0_u64] = 7_u64;
+  }
+  return unit;
+}
+
+fn guarded(n: u64, go: Bool) -> result: u64 pure {
+  if go {
+    touch(n: n);
+  }
+  touch(n: n);
+  return n;
+}
+
+fn both(a: &[u64], b: &[u64], go: Bool) -> result: unit writes(a), writes(b) {
+  if go {
+    fill(v: a);
+  }
+  fill(v: b);
+  return unit;
+}
+
+fn pair(n: u64) -> result: u64 pure {
+  let a = heavy(n: n);
+  let k = n +wrap 2_u64;
+  let b = heavy(n: n);
+  let ab = a +wrap b;
+  return ab +wrap k;
+}
+
+fn kept_last(n: u64) -> result: u64 pure {
+  let a = heavy(n: n);
+  let b = heavy(n: n);
+  let seen = read_one(value: &b);
+  return a +wrap seen;
+}
+
+fn kept_first(n: u64) -> result: u64 pure {
+  let a = heavy(n: n);
+  let b = heavy(n: n);
+  let seen = read_one(value: &a);
+  return b +wrap seen;
+}
+
+fn awaited(n: u64) -> result: u64 pure waits {
+  let delayed = spawn fetch(n: n);
+  let a = heavy(n: n);
+  let b = heavy(n: n);
+  let c = heavy(n: delayed);
+  let d = heavy(n: n);
+  let ab = a +wrap b;
+  let cd = c +wrap d;
+  return ab +wrap cd;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let outcome = spawn awaited(n: 4_u64);
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn overlap_groups_compare_equal_with_todays_lowering() {
+    with_checked(OVERLAPS, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        let groups = |name: &str| {
+            program
+                .functions()
+                .iter()
+                .find(|function| function.name() == name)
+                .map(|function| function.overlaps.iter().map(|group| group.members.len()).collect::<Vec<_>>())
+        };
+        // The fixture gives the cases the groups they are about.
+        assert_eq!(groups("pair"), Some(vec![2]));
+        assert_eq!(groups("kept_last"), Some(vec![2]));
+        assert_eq!(groups("awaited"), Some(vec![2, 2]));
+        assert_eq!(groups("guarded"), Some(vec![2]));
+        assert_eq!(groups("both"), Some(vec![2]));
+        let guards = program
+            .functions()
+            .iter()
+            .filter(|function| function.name().starts_with("_par_cond_"))
+            .count();
+        assert_eq!(guards, 2, "each conditional call is a guard function's");
+    });
+    assert_rewritten_equal(
+        OVERLAPS,
+        OverlapLowering::On,
+        &["pair", "kept_last", "kept_first", "awaited", "guarded", "both", "main"],
+    );
+}
+
 /// An atomic statement with a guard over one object, and one whose object
 /// its block takes lazily, beside a bound spawn awaited at the loop body's
 /// end.

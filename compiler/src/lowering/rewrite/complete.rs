@@ -10,7 +10,7 @@ use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, retarget};
 use super::represent::{Capture, CaptureSource, PendingSplit, represent};
-use super::{RewriteFailure, order, validated};
+use super::{Groups, RewriteFailure, order, validated};
 use crate::lowering::builder::{
     LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
     prune_capture_parameters, split_detail, split_line, splitter,
@@ -19,7 +19,7 @@ use crate::semantic::{CheckedFunction, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
     IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrTerminator, IrType,
-    IrValueId, OverlapLowering,
+    IrValueId, NodePath, OverlapLowering,
 };
 
 const U64: IrType = IrType::Integer {
@@ -66,6 +66,8 @@ struct Refused {
     captures: Vec<Capture>,
     position: usize,
     counted_at: usize,
+    /// The chunk's guarded calls, by their occurrences.
+    guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// A refused split's blocks in the function, which its layout does not
@@ -77,10 +79,13 @@ struct Placed {
     blocks: Vec<IrBlockId>,
     /// The chunk's counted loops, their ranges from the first of `blocks`.
     counted: Vec<CountedLoop>,
+    /// The chunk's guarded calls, with the function's values for them.
+    guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// Completes every range split of `function`, the physical function `index`
-/// of `checked` whose symbol is `symbol` and whose block order is `layout`:
+/// of `checked` whose symbol is `symbol`, whose block order is `layout` and
+/// whose bodies' overlap groups `groups` selects:
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
 /// name.
@@ -93,6 +98,7 @@ pub(crate) fn complete<'c>(
     checked: &CheckedFunction,
     context: &LoweringContext<'c>,
     overlap: OverlapLowering,
+    groups: &Groups<'_>,
     index: usize,
     symbol: &'c str,
 ) -> Result<(), RewriteFailure> {
@@ -154,6 +160,10 @@ pub(crate) fn complete<'c>(
         }
         validated(&chunk)?;
         order(&mut chunk, &chunk_layout)?;
+        // A pair inside the loop body is permitted as it was before the
+        // split, so the chunk's groups are selected as the body's, before its
+        // captures are pruned.
+        chunk.overlaps = groups.select(&chunk, &chunk_layout.guards, context, symbol);
         validated(&chunk)?;
         let reconstructions = signature
             .captures
@@ -200,6 +210,7 @@ pub(crate) fn complete<'c>(
                     captures,
                     position,
                     counted_at,
+                    guards: std::mem::take(&mut chunk_layout.guards),
                 })),
             ));
             continue;
@@ -356,6 +367,7 @@ fn splice(
         captures,
         position,
         counted_at,
+        guards,
     } = refused;
     let mut out = Vec::new();
     let seed = match split.seed {
@@ -404,6 +416,10 @@ fn splice(
     }
     entry.instructions.drain(..rebuilt);
     chunk.remap_values(|value| values[value.index()]);
+    let guards = guards
+        .into_iter()
+        .map(|(site, result)| (site, values[result.index()]))
+        .collect();
 
     let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
     let first = continuation.index() + 1;
@@ -481,6 +497,7 @@ fn splice(
         counted_at,
         blocks,
         counted,
+        guards,
     })
 }
 
@@ -494,8 +511,10 @@ fn place(layout: &mut Layout, placed: Placed) -> Result<(), RewriteFailure> {
         counted_at,
         blocks,
         counted,
+        guards,
         ..
     } = placed;
+    layout.guards.extend(guards);
     if position > layout.order.len() || counted_at > layout.counted.len() {
         return Err(RewriteFailure::Malformed);
     }

@@ -8,15 +8,17 @@
 //! ([`contexts`]); an atomic statement takes and gives up its targets as
 //! today's lowering orders them ([`atomic`]), and a guard that calls a
 //! helper gets the callback a writer's wake calls ([`callback`]); a
-//! byte-walk loop's header gets its wide probe ([`probe`]). The step
-//! also writes down, as a [`Layout`], the order in which today's lowering
-//! allocates the blocks, which the order step restores once the regions are
-//! gone.
+//! conditional call handed out beside other calls becomes a guarded call
+//! ([`guards`]); a byte-walk loop's header gets its wide probe ([`probe`]).
+//! The step also writes down, as a [`Layout`], the order in which today's
+//! lowering allocates the blocks, which the order step restores once the
+//! regions are gone.
 
 mod atomic;
 mod callback;
 mod chunks;
 mod contexts;
+mod guards;
 mod probe;
 
 pub(crate) use callback::Callback;
@@ -101,6 +103,12 @@ pub(crate) struct Layout {
     /// starts its body in, which each transfer jumps back to with its
     /// arguments, as today's lowering gives such a function.
     pub(crate) tail_entry: Option<IrBlockId>,
+    /// The permission site of each statement whose entry awaits a bound
+    /// context, which ends an overlap group there.
+    pub(crate) awaited: std::collections::HashSet<NodePath>,
+    /// Each guarded call's occurrence and the result of its guard's call,
+    /// which the representing step gives.
+    pub(crate) guards: Vec<(NodePath, IrValueId)>,
 }
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
@@ -205,7 +213,17 @@ pub(crate) fn expand(
     };
     let regions = Regions::of(function)?;
     let statements = statements(checked);
-    contexts::contexts(function, checked, &regions, &statements)?;
+    let awaited = contexts::contexts(function, checked, &regions, &statements)?;
+    let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
+    if !guards.regions.is_empty()
+        && function
+            .analysis
+            .regions
+            .iter()
+            .any(|region| region.kind == IrRegionKind::Atomic)
+    {
+        return Err(RewriteFailure::Unsupported("an atomic statement beside a guarded call"));
+    }
     let mut placement = Placement::default();
     let mut ledgers = Vec::new();
     let mut callbacks = Vec::new();
@@ -224,6 +242,7 @@ pub(crate) fn expand(
         regions: &regions,
         statements: &statements,
         placement: &placement,
+        guards: &guards.regions,
         layout: Layout {
             // Today's lowering allocates a tail entry right after the entry.
             order: std::iter::once(IrBlockId(0)).chain(tail_entry).collect(),
@@ -232,13 +251,18 @@ pub(crate) fn expand(
             chunks: Vec::new(),
             callbacks,
             tail_entry,
+            awaited,
+            guards: Vec::new(),
         },
         updates: Vec::new(),
     };
     walk.region(IrRegionId(0))?;
     let mut layout = walk.layout;
-    // Every block is placed once.
+    // Every block is placed once, but a guarded call's, which go.
     let mut placed = vec![false; function.blocks.len()];
+    for block in &guards.removed {
+        *placed.get_mut(block.index()).ok_or(RewriteFailure::Malformed)? = true;
+    }
     for block in &layout.order {
         let slot = placed
             .get_mut(block.index())
@@ -251,7 +275,7 @@ pub(crate) fn expand(
         return Err(RewriteFailure::Malformed);
     }
     function.phase = IrPhase::Expanded;
-    chunks::outline(
+    let mut removed = chunks::outline(
         function,
         checked,
         &regions,
@@ -260,6 +284,8 @@ pub(crate) fn expand(
         overlap,
         permissions,
     )?;
+    removed.extend(guards.removed);
+    chunks::remove_blocks(function, &mut layout, &removed)?;
     Ok(layout)
 }
 
@@ -302,6 +328,9 @@ struct Walk<'a> {
     regions: &'a Regions,
     statements: &'a HashMap<&'a NodePath, &'a CheckedStatement>,
     placement: &'a Placement,
+    /// The conditional statements expanded as guarded calls, whose blocks
+    /// went.
+    guards: &'a std::collections::HashSet<IrRegionId>,
     layout: Layout,
     /// The counted loops being walked whose update block is not placed yet.
     updates: Vec<(CheckedLoopId, Option<IrBlockId>)>,
@@ -369,6 +398,7 @@ impl<'a> Walk<'a> {
                 }
                 Ok(())
             }
+            IrRegionKind::Branch if self.guards.contains(&region) => Ok(()),
             IrRegionKind::Branch | IrRegionKind::Initializer(_) => {
                 let (arms, join) = match self.statement(region)? {
                     CheckedStatement::Match { arms, .. }

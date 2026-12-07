@@ -7,9 +7,10 @@
 //! block, which the regions still give: the statements of a block are the
 //! children of one region, in order.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::{Regions, RewriteFailure, intern};
+use crate::lowering::builder::permission_site;
 use crate::semantic::{CheckedExpression, CheckedFunction, CheckedStatement, CheckedType};
 use crate::{
     IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrNodeId, IrOrigin, IrRegionId,
@@ -17,16 +18,17 @@ use crate::{
 };
 
 /// Expands every spawn statement of `function` and the joins its returns
-/// owe.
+/// owe. Gives the permission site of each statement an await precedes.
 pub(super) fn contexts(
     function: &mut IrFunction,
     checked: &CheckedFunction,
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
-) -> Result<(), RewriteFailure> {
+) -> Result<HashSet<NodePath>, RewriteFailure> {
+    let mut awaited = HashSet::new();
     let waiting = &checked.waiting;
     if waiting.context_starts.is_empty() {
-        return Ok(());
+        return Ok(awaited);
     }
     let mut by_path = HashMap::new();
     for (index, region) in function.analysis.regions.iter().enumerate() {
@@ -52,7 +54,9 @@ pub(super) fn contexts(
             .iter()
             .find(|planned| planned.statement == *start)
             .map(|planned| planned.before);
-        expansion.start(region, before)?;
+        if let Some(site) = expansion.start(region, before)? {
+            awaited.insert(site.clone());
+        }
     }
     for (index, region) in expansion.function.analysis.regions.clone().iter().enumerate() {
         let id = IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?;
@@ -77,7 +81,7 @@ pub(super) fn contexts(
             _ => {}
         }
     }
-    Ok(())
+    Ok(awaited)
 }
 
 struct Expansion<'a> {
@@ -124,8 +128,13 @@ impl<'a> Expansion<'a> {
     /// Replaces the spawned call of the statement `region` with the start of
     /// its context. A bound spawn's binding is written where `before` awaits
     /// it; an unbound one's context releases the result the statement
-    /// discarded.
-    fn start(&mut self, region: IrRegionId, before: Option<Option<u32>>) -> Result<(), RewriteFailure> {
+    /// discarded. Gives the permission site of the statement the await
+    /// precedes, if it precedes one.
+    fn start(
+        &mut self,
+        region: IrRegionId,
+        before: Option<Option<u32>>,
+    ) -> Result<Option<&'a NodePath>, RewriteFailure> {
         let (call_path, bound) = match self.statement(region)? {
             CheckedStatement::Let {
                 value: CheckedExpression::UserCall { call, .. },
@@ -196,11 +205,11 @@ impl<'a> Expansion<'a> {
                 drops,
             });
         if !bound {
-            return Ok(());
+            return Ok(None);
         }
         let (write, write_origin) = write.ok_or(RewriteFailure::Malformed)?;
         let before = before.ok_or(RewriteFailure::Malformed)?;
-        let (at_block, at) = self.await_point(region, before)?;
+        let (at_block, at, awaited) = self.await_point(region, before)?;
         let origin = self.origin(region)?;
         let at_block = &mut self.function.blocks[at_block.index()];
         at_block.instructions.insert(at, write);
@@ -214,17 +223,18 @@ impl<'a> Expansion<'a> {
             }),
         );
         at_block.origins.insert(at, origin);
-        Ok(())
+        Ok(awaited)
     }
 
     /// Where the plan awaits the bound spawn `region`: before the statement
-    /// `before` statements after it in its block, or at the block's end,
-    /// ahead of the releases its block owes there.
+    /// `before` statements after it in its block, whose permission site is
+    /// given, or at the block's end, ahead of the releases its block owes
+    /// there.
     fn await_point(
         &self,
         region: IrRegionId,
         before: Option<u32>,
-    ) -> Result<(IrBlockId, usize), RewriteFailure> {
+    ) -> Result<(IrBlockId, usize, Option<&'a NodePath>), RewriteFailure> {
         let parent = self.function.analysis.regions[region.index()]
             .parent
             .ok_or(RewriteFailure::Malformed)?;
@@ -245,7 +255,7 @@ impl<'a> Expansion<'a> {
                     .iter()
                     .position(|origin| self.within(origin.statement, target))
                     .unwrap_or(body.instructions.len());
-                Ok((block, at))
+                Ok((block, at, permission_site(self.statement(target)?)))
             }
             None => {
                 let last = *siblings.last().ok_or(RewriteFailure::Malformed)?;
@@ -259,7 +269,7 @@ impl<'a> Expansion<'a> {
                     .rev()
                     .take_while(|origin| origin.statement == parent)
                     .count();
-                Ok((block, body.instructions.len() - trailing))
+                Ok((block, body.instructions.len() - trailing, None))
             }
         }
     }

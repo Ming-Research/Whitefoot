@@ -232,7 +232,8 @@ impl State<'_> {
             | IrAnalysisInstruction::ContextJoin { .. }
             | IrAnalysisInstruction::Atomic(_)
             | IrAnalysisInstruction::ByteProbe { .. }
-            | IrAnalysisInstruction::LoopSplit { .. } => Err(StateFailure(format!(
+            | IrAnalysisInstruction::LoopSplit { .. }
+            | IrAnalysisInstruction::GuardedCall { .. } => Err(StateFailure(format!(
                 "value {} is defined by an instruction of a later phase",
                 value.0
             ))),

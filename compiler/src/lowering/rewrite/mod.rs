@@ -15,6 +15,7 @@ mod attach;
 mod complete;
 mod expand;
 mod order;
+mod overlaps;
 mod report;
 mod represent;
 
@@ -22,10 +23,11 @@ pub(crate) use attach::attach;
 pub(crate) use complete::complete;
 pub(crate) use expand::expand;
 pub(crate) use order::order;
+pub(crate) use overlaps::Groups;
 pub(crate) use report::LoweringComparison;
 pub(crate) use represent::represent;
 
-use super::builder::{ProgramSetup, lower_program_with};
+use super::builder::{ProgramSetup, function_overlap, lower_program_with};
 use crate::ir::validate::{IrViolation, validate_function, validate_rewritten};
 use crate::semantic::{CheckedBodyDisposition, CheckedProgram, FunctionId, ProgramAnalysis};
 use crate::target::TargetLayout;
@@ -111,18 +113,15 @@ fn rewrite_function(
     index: usize,
 ) -> Result<IrFunction, RewriteFailure> {
     let checked = setup.function(index).map_err(RewriteFailure::Lowering)?;
+    let context = setup.context(index).map_err(RewriteFailure::Lowering)?;
+    let symbol = &setup.symbols[index];
+    let overlap = function_overlap(checked, symbol, &context, setup.overlap);
+    let permissions = setup.permissions(checked);
     let mut function = analysis.build(checked).map_err(|_| RewriteFailure::Build)?;
     validated(&function)?;
     attach(&mut function)?;
     validated(&function)?;
-    let context = setup.context(index).map_err(RewriteFailure::Lowering)?;
-    let mut layout = expand(
-        &mut function,
-        checked,
-        &context,
-        setup.overlap,
-        setup.permissions(checked),
-    )?;
+    let mut layout = expand(&mut function, checked, &context, overlap, permissions)?;
     validated(&function)?;
     for chunk in &layout.chunks {
         validated(&chunk.function)?;
@@ -131,13 +130,14 @@ fn rewrite_function(
         validated(&callback.function)?;
     }
     let chunks = std::mem::take(&mut layout.chunks);
-    let symbol = &setup.symbols[index];
+    let awaited = std::mem::take(&mut layout.awaited);
+    let groups = Groups::of(checked, overlap, permissions, &awaited);
     let splits = represent(
         &mut function,
         &mut layout,
         checked,
         &context,
-        setup.overlap,
+        overlap,
         index,
         symbol,
         None,
@@ -149,11 +149,13 @@ fn rewrite_function(
         splits,
         checked,
         &context,
-        setup.overlap,
+        overlap,
+        &groups,
         index,
         symbol,
     )?;
     order(&mut function, &layout)?;
+    function.overlaps = groups.select(&function, &layout.guards, &context, symbol);
     validated(&function)?;
     Ok(function)
 }

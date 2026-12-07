@@ -144,7 +144,8 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
 
 /// Outlines every counted loop of `function` that today's lowering would
 /// split under `overlap`, as `permissions` permit, into a chunk in
-/// `layout`, leaving a placeholder where it stood.
+/// `layout`, leaving a placeholder where it stood. Gives the blocks the
+/// chunks took, which [`remove_blocks`] then removes.
 pub(super) fn outline(
     function: &mut IrFunction,
     checked: &CheckedFunction,
@@ -153,12 +154,13 @@ pub(super) fn outline(
     layout: &mut Layout,
     overlap: OverlapLowering,
     permissions: Option<&FunctionPermissions>,
-) -> Result<(), RewriteFailure> {
+) -> Result<HashSet<IrBlockId>, RewriteFailure> {
+    let mut removed = HashSet::new();
     if overlap != OverlapLowering::On {
-        return Ok(());
+        return Ok(removed);
     }
     let Some(permissions) = permissions else {
-        return Ok(());
+        return Ok(removed);
     };
     let mut candidates = Vec::new();
     for (index, region) in function.analysis.regions.iter().enumerate() {
@@ -197,7 +199,6 @@ pub(super) fn outline(
         }
     }
     let mut outlined = Vec::with_capacity(candidates.len());
-    let mut removed = HashSet::new();
     for (chunk, (region, actualization)) in candidates.into_iter().enumerate() {
         let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::Malformed)?;
         outlined.push(outline_one(
@@ -212,9 +213,8 @@ pub(super) fn outline(
             &mut removed,
         )?);
     }
-    remove_blocks(function, layout, &removed)?;
     layout.chunks = outlined;
-    Ok(())
+    Ok(removed)
 }
 
 /// Outlines the counted loop region `region` into chunk number `chunk`,
@@ -591,7 +591,7 @@ pub(crate) fn retarget(
 
 /// Removes the blocks in `removed`, which no edge reaches any more, and
 /// renumbers the others in `function` and `layout`.
-fn remove_blocks(
+pub(super) fn remove_blocks(
     function: &mut IrFunction,
     layout: &mut Layout,
     removed: &HashSet<IrBlockId>,

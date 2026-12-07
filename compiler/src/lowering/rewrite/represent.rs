@@ -19,7 +19,7 @@ mod atomic;
 use self::atomic::{MapState, Table};
 use super::super::builder::{
     LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
-    join_description, lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
+    guard_function, join_description, lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
 };
 use super::super::lower_type;
 use super::RewriteFailure;
@@ -304,6 +304,7 @@ pub(crate) fn represent<'c>(
         tail_calls: HashMap::new(),
         tail_jumps: HashMap::new(),
         callbacks,
+        guards: Vec::new(),
     };
     representation.awaited_types()?;
     let mut entry_states = representation.entry_states()?;
@@ -315,6 +316,7 @@ pub(crate) fn represent<'c>(
         let state = entry_states[block].take().unwrap_or_default();
         representation.block(block, state)?;
     }
+    representation.file_guards()?;
     representation.remove_memory_parameters()?;
     representation.order_parameters()?;
     representation.tail_arguments(&parameters)?;
@@ -324,6 +326,7 @@ pub(crate) fn represent<'c>(
         substitute,
         source_calls,
         mut splits,
+        guards,
         ..
     } = representation;
 
@@ -344,6 +347,10 @@ pub(crate) fn represent<'c>(
         counted.lower = resolve(counted.lower);
         counted.upper = resolve(counted.upper);
     }
+    layout.guards = guards
+        .into_iter()
+        .map(|guard| (guard.site, resolve(guard.result)))
+        .collect();
     let types = std::mem::take(&mut function.analysis.types);
     for ty in &mut function.values {
         *ty = lowered(*ty, &types, context)?;
@@ -461,6 +468,19 @@ struct Representation<'f, 'c> {
     tail_jumps: HashMap<usize, Vec<IrValueId>>,
     /// Each helper guard's wake callback until its watch files it.
     callbacks: Vec<Option<Callback>>,
+    /// Each guarded call met, until its guard function is filed.
+    guards: Vec<PendingGuard>,
+}
+
+/// A guarded call whose guard function is not synthesized yet: its call
+/// occurrence, its result, the function it calls, the types of the
+/// condition and the arguments, and the condition's tag that calls.
+struct PendingGuard {
+    site: NodePath,
+    result: IrValueId,
+    callee: u32,
+    types: Vec<IrType>,
+    tag: u32,
 }
 
 /// The values `function` binds to holders: the content each holder root
@@ -1897,6 +1917,45 @@ impl Representation<'_, '_> {
                         returned_borrow_argument: call.returned_borrow_argument,
                     });
                 }
+                // The guard function is synthesized once the function's
+                // guarded calls are all met, in their source order.
+                IrAnalysisInstruction::GuardedCall {
+                    result,
+                    condition,
+                    tag,
+                    call,
+                } => {
+                    for write in &call.new_contents {
+                        if self.storage(write.root)? == Storage::Value {
+                            return Err(RewriteFailure::Unsupported("a call that writes a root held as a value"));
+                        }
+                    }
+                    let site = self.node(call.site)?.clone();
+                    let callee = self.callee(call.site)?;
+                    let arguments = std::iter::once(condition)
+                        .chain(call.arguments.iter().map(|argument| argument.value))
+                        .collect::<Vec<_>>();
+                    let types = arguments
+                        .iter()
+                        .map(|value| self.value_type(*value))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    self.define_as(
+                        &mut rewritten,
+                        result,
+                        IrType::Unit,
+                        IrOperation::Call {
+                            function: callee,
+                            arguments,
+                        },
+                    )?;
+                    self.guards.push(PendingGuard {
+                        site,
+                        result,
+                        callee,
+                        types,
+                        tag,
+                    });
+                }
                 // Today's lowering refuses a constant it cannot give as a
                 // scalar, so no such literal reaches it.
                 IrAnalysisInstruction::Literal { .. } => {
@@ -2275,6 +2334,40 @@ impl Representation<'_, '_> {
                 drops: std::mem::take(drops),
             };
             self.tail_jumps.insert(block, arguments);
+        }
+        Ok(())
+    }
+
+    /// Synthesizes the guard function of each guarded call, in the order of
+    /// their call occurrences in the source, as today's lowering meets them,
+    /// and points each call at its guard.
+    fn file_guards(&mut self) -> Result<(), RewriteFailure> {
+        self.guards.sort_by(|first, second| first.site.cmp(&second.site));
+        for guard in &self.guards {
+            let ordinal = guard_function(
+                *self.context,
+                self.symbol,
+                self.overlap,
+                guard.callee,
+                &guard.types,
+                guard.tag,
+            )
+            .map_err(RewriteFailure::Lowering)?;
+            let call = self
+                .function
+                .blocks
+                .iter_mut()
+                .flat_map(|block| &mut block.instructions)
+                .find_map(|instruction| match instruction {
+                    IrInstruction::Define {
+                        result,
+                        operation: IrOperation::Call { function, .. },
+                        ..
+                    } if *result == guard.result => Some(function),
+                    _ => None,
+                })
+                .ok_or(RewriteFailure::Malformed)?;
+            *call = ordinal;
         }
         Ok(())
     }

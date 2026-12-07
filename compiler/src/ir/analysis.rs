@@ -508,6 +508,17 @@ pub enum IrAnalysisInstruction {
         accumulator: Option<IrRootId>,
         new_contents: Vec<IrNewContent>,
     },
+    /// A call that a conditional statement makes only where `condition` has
+    /// the tag `tag`, handed beside its group's other calls as a call of a
+    /// synthesized guard function, which takes the condition and the call's
+    /// arguments [PAR-1]. `result` is the guard's unit result; each root the
+    /// call may write gets a new content. Only the expanded phase holds it.
+    GuardedCall {
+        result: IrValueId,
+        condition: IrValueId,
+        tag: u32,
+        call: Box<IrAnalysisCall>,
+    },
     /// One proof instruction.
     Proof(IrProof),
 }
@@ -692,9 +703,11 @@ impl IrAnalysisInstruction {
             Self::Rebind { new_content, .. } | Self::Hold { new_content, .. } => {
                 vec![*new_content]
             }
-            Self::Call { result, call } => std::iter::once(*result)
-                .chain(call.new_contents.iter().map(|write| write.content))
-                .collect(),
+            Self::Call { result, call } | Self::GuardedCall { result, call, .. } => {
+                std::iter::once(*result)
+                    .chain(call.new_contents.iter().map(|write| write.content))
+                    .collect()
+            }
             Self::Destructure { fields, .. } => fields.iter().map(|(_, value)| *value).collect(),
             Self::LoopSplit {
                 result,
@@ -720,7 +733,7 @@ impl IrAnalysisInstruction {
             Self::Write { new_contents, .. } | Self::LoopSplit { new_contents, .. } => {
                 new_contents.clone()
             }
-            Self::Call { call, .. } => call.new_contents.clone(),
+            Self::Call { call, .. } | Self::GuardedCall { call, .. } => call.new_contents.clone(),
             Self::Rebind {
                 root, new_content, ..
             }
@@ -777,6 +790,7 @@ impl IrAnalysisInstruction {
             | Self::ContextJoin { .. }
             | Self::Atomic(_)
             | Self::LoopSplit { .. }
+            | Self::GuardedCall { .. }
             | Self::Proof(_) => None,
         }
     }
@@ -799,7 +813,8 @@ impl IrAnalysisInstruction {
             | Self::ContextJoin { .. }
             | Self::Atomic(_)
             | Self::ByteProbe { .. }
-            | Self::LoopSplit { .. } => matches!(phase, IrPhase::Expanded),
+            | Self::LoopSplit { .. }
+            | Self::GuardedCall { .. } => matches!(phase, IrPhase::Expanded),
             _ => phase.is_symbolic(),
         }
     }
@@ -828,6 +843,9 @@ impl IrAnalysisInstruction {
             Self::Call { call, .. } | Self::ContextStart { call, .. } => {
                 call.arguments.iter().map(|argument| &argument.value).collect()
             }
+            Self::GuardedCall { condition, call, .. } => std::iter::once(condition)
+                .chain(call.arguments.iter().map(|argument| &argument.value))
+                .collect(),
             Self::ContextAwait { start, .. } => vec![start],
             Self::LoopSplit { lower, upper, .. } => vec![lower, upper],
             Self::Atomic(step) => step.operand_refs(),
@@ -873,6 +891,9 @@ impl IrAnalysisInstruction {
                 .arguments
                 .iter_mut()
                 .map(|argument| &mut argument.value)
+                .collect(),
+            Self::GuardedCall { condition, call, .. } => std::iter::once(condition)
+                .chain(call.arguments.iter_mut().map(|argument| &mut argument.value))
                 .collect(),
             Self::ContextAwait { start, .. } => vec![start],
             Self::LoopSplit { lower, upper, .. } => vec![lower, upper],

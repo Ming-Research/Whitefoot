@@ -21,36 +21,41 @@ use crate::{
 
 use super::IrBuilder;
 
+/// The permission site of `statement`, which names it when its entry awaits a
+/// bound context. Matches use their scrutinee or guarded call's occurrence
+/// as their permission site, since they have no statement node of their own.
+pub(in crate::lowering) fn permission_site(statement: &CheckedStatement) -> Option<&NodePath> {
+    match statement {
+        CheckedStatement::Let { node_path, .. }
+        | CheckedStatement::DestructuringLet { node_path, .. }
+        | CheckedStatement::PropagateLet { node_path, .. }
+        | CheckedStatement::Set { node_path, .. }
+        | CheckedStatement::Evaluate { node_path, .. }
+        | CheckedStatement::DropExpression { node_path, .. }
+        | CheckedStatement::Return { node_path, .. }
+        | CheckedStatement::ValueMatchLet { node_path, .. }
+        | CheckedStatement::Give { node_path, .. }
+        | CheckedStatement::Loop { node_path, .. }
+        | CheckedStatement::CountedRange { node_path, .. }
+        | CheckedStatement::Break { node_path, .. }
+        | CheckedStatement::Continue { node_path, .. }
+        | CheckedStatement::Atomic { node_path, .. } => Some(node_path),
+        CheckedStatement::Proof(proof) => Some(&proof.node_path),
+        CheckedStatement::Match {
+            scrutinee: CheckedExpression::UserCall { call, .. },
+            ..
+        } => Some(call),
+        CheckedStatement::Match { .. } => {
+            crate::semantic::permission::conditional_call(statement).map(|call| call.site)
+        }
+    }
+}
+
 impl IrBuilder<'_> {
     /// Records the permission site of a statement whose entry just awaited a
-    /// bound context. Matches use their scrutinee or guarded call's occurrence
-    /// as their permission site, since they have no statement node of their own.
+    /// bound context ([`permission_site`]).
     pub(super) fn note_awaited_site(&mut self, statement: &CheckedStatement) {
-        let site = match statement {
-            CheckedStatement::Let { node_path, .. }
-            | CheckedStatement::DestructuringLet { node_path, .. }
-            | CheckedStatement::PropagateLet { node_path, .. }
-            | CheckedStatement::Set { node_path, .. }
-            | CheckedStatement::Evaluate { node_path, .. }
-            | CheckedStatement::DropExpression { node_path, .. }
-            | CheckedStatement::Return { node_path, .. }
-            | CheckedStatement::ValueMatchLet { node_path, .. }
-            | CheckedStatement::Give { node_path, .. }
-            | CheckedStatement::Loop { node_path, .. }
-            | CheckedStatement::CountedRange { node_path, .. }
-            | CheckedStatement::Break { node_path, .. }
-            | CheckedStatement::Continue { node_path, .. }
-            | CheckedStatement::Atomic { node_path, .. } => Some(node_path),
-            CheckedStatement::Proof(proof) => Some(&proof.node_path),
-            CheckedStatement::Match {
-                scrutinee: CheckedExpression::UserCall { call, .. },
-                ..
-            } => Some(call),
-            CheckedStatement::Match { .. } => {
-                crate::semantic::permission::conditional_call(statement).map(|call| call.site)
-            }
-        };
-        if let Some(site) = site {
+        if let Some(site) = permission_site(statement) {
             self.awaited_sites.insert(site.clone());
         }
     }
