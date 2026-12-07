@@ -404,7 +404,7 @@ def depFailure (p : Program) (w : Walk) (d : DirId) (earlier : List (List String
           else some (rej "MOD-10" s [q.text, "the dependency names no standard library module"])
         | .ident n =>
           (match w.bound d n with
-           | none => some (rej "MOD-11" s [n, q.text, "the graph binds no package to the name"])
+           | none => some (rej "MOD-16" s [n, q.text, "the graph binds no package to the name"])
            | some t =>
              if (registeredIn (p.graphAt t)).contains q.comps then none
              else some (rej "MOD-16" s [n, q.text, "the bound package registers no such module"]))
