@@ -5,16 +5,18 @@
 
 use super::{Capture, CaptureSource, Deferred, Representation, RewriteFailure, State, U64};
 use crate::ir::IrIndexedProjection;
-use crate::semantic::CheckedTargetDomainObligation;
-use crate::{IrAddressed, IrConstant, IrInstruction, IrOperation, IrPlace, IrPlaceId, IrStep, IrType, IrValueId};
+use crate::semantic::{CheckedPlaceRoot, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation};
+use crate::{
+    IrAddressed, IrConstant, IrInstruction, IrOperation, IrPlace, IrPlaceId, IrRootKey, IrStep, IrType, IrValueId,
+};
 
-/// One indexed family as a chunk reaches it [PAR-2]: an element of its run,
-/// then its fields, is a cell of the range the capture at `range` gives,
-/// which the flag at `private` says is private, as today's lowering
-/// addresses it.
+/// One indexed family as a chunk reaches it [PAR-2]: an element of the run
+/// that resolves to `resolved` [OWN-7], then its fields, is a cell of the
+/// range the capture at `range` gives, which the flag at `private` says is
+/// private, as today's lowering addresses it.
 #[derive(Clone, Debug)]
 pub(crate) struct ChunkFamily {
-    pub(crate) run: IrPlaceId,
+    pub(crate) resolved: CheckedResolvedPlace,
     pub(crate) fields: Vec<u32>,
     pub(crate) range: usize,
     pub(crate) private: usize,
@@ -34,11 +36,11 @@ pub(crate) struct FamilyCaptures {
     pub(crate) count: usize,
 }
 
-/// One indexed family a chunk reaches [PAR-2]: its run, the fields from an
-/// element to a cell, and the parameters that give the leaf's range of the
-/// run and say whether the range is a private one.
+/// One indexed family a chunk reaches [PAR-2]: the storage its run resolves
+/// to, the fields from an element to a cell, and the parameters that give
+/// the leaf's range of the run and say whether the range is a private one.
 pub(super) struct Family {
-    pub(super) run: IrPlace,
+    pub(super) resolved: CheckedResolvedPlace,
     pub(super) fields: Vec<u32>,
     pub(super) slice: IrValueId,
     pub(super) private: IrValueId,
@@ -50,24 +52,43 @@ pub(super) struct Family {
 impl Representation<'_, '_> {
     /// The indexed family a cell of which `place` names in a chunk, and the
     /// cell's element offset and the target domain the element owes: an
-    /// element of the family's run, then the family's fields [PAR-2].
+    /// element of a run that resolves to the family's [OWN-7], then the
+    /// family's fields, the last such family first, as today's lowering
+    /// finds it [PAR-2].
     fn family_cell(&self, place: &IrPlace) -> Option<(usize, IrValueId, CheckedTargetDomainObligation)> {
+        let places = self.places.as_ref()?;
+        let (binding, steps) = match self.function.analysis.roots.get(place.base.index())?.key {
+            IrRootKey::Holder(binding) => (binding, place.steps.strip_prefix(&[IrStep::Referent])?),
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => (binding, place.steps.as_slice()),
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => return None,
+        };
+        let at = steps.iter().position(|step| matches!(step, IrStep::Index { .. }))?;
+        let run = steps[..at]
+            .iter()
+            .map(|step| match step {
+                IrStep::Field(field) => Some(CheckedResolvedStep::Field(*field)),
+                IrStep::Deref => Some(CheckedResolvedStep::Deref),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let resolved = places.resolve(CheckedPlaceRoot::Binding(binding), &run);
+        let [resolved] = resolved.as_slice() else {
+            return None;
+        };
+        let [
+            IrStep::Index {
+                offset,
+                target_domain: Some(domain),
+            },
+            fields @ ..,
+        ] = &steps[at..]
+        else {
+            return None;
+        };
         self.families.iter().enumerate().rev().find_map(|(index, family)| {
-            if place.base != family.run.base {
-                return None;
-            }
-            let rest = place.steps.strip_prefix(family.run.steps.as_slice())?;
-            let [
-                IrStep::Index {
-                    offset,
-                    target_domain: Some(domain),
-                },
-                fields @ ..,
-            ] = rest
-            else {
-                return None;
-            };
-            (fields.len() == family.fields.len()
+            (family.resolved.path.len() == resolved.path.len()
+                && family.resolved.contains(resolved)
+                && fields.len() == family.fields.len()
                 && fields
                     .iter()
                     .zip(&family.fields)

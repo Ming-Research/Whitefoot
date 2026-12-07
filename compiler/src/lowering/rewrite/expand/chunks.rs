@@ -12,7 +12,8 @@ use std::collections::{HashMap, HashSet};
 use super::{CountedLoop, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedFunction, CheckedPlaceRoot, CheckedPlaceStep, CheckedStatement, CheckedType,
+    BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
+    CheckedStatement, CheckedType,
     FunctionPermissions, IndexedReduction, LoopActualization, LoopPermission,
 };
 use crate::{
@@ -43,9 +44,17 @@ pub(crate) struct Outlined {
     /// refused split puts them back at.
     pub(crate) counted_at: usize,
     /// The indexed families whose cells each leaf keeps private, in the
-    /// order the loop's permission lists them, each with the place of its
-    /// run in the function and in the chunk.
-    pub(crate) indexed: Vec<(IrPlaceId, IndexedReduction)>,
+    /// order the loop's permission lists them.
+    pub(crate) indexed: Vec<OutlinedFamily>,
+}
+
+/// One indexed family of an outlined loop [PAR-2]: the place of its run in
+/// the function and in the chunk, which the families of one run share, and
+/// the storage the run resolves to [OWN-7].
+pub(crate) struct OutlinedFamily {
+    pub(crate) run: IrPlaceId,
+    pub(crate) family: IndexedReduction,
+    pub(crate) resolved: CheckedResolvedPlace,
 }
 
 /// One counted loop a range split outlines: its region, the permission
@@ -116,28 +125,56 @@ fn capture_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, R
     IrRootId::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
-/// The place of the run an indexed family's cells are in: its binding's
-/// storage, then the fields and `Box` contents to the run [PAR-2].
+/// The storage the run of an indexed family resolves to through `places`
+/// [OWN-7], which today's lowering compares the family's cells by.
+fn family_resolved(family: &IndexedReduction, places: &CheckedPlaceMap) -> Result<CheckedResolvedPlace, RewriteFailure> {
+    let steps = family.root.path.iter().map(CheckedPlaceStep::place_step).collect::<Vec<_>>();
+    match places.resolve(family.root.root, &steps).as_slice() {
+        [place] => Ok(place.clone()),
+        _ => Err(RewriteFailure::Unsupported("an indexed family's run that resolves to several places")),
+    }
+}
+
+/// The place of the run an indexed family's cells are in, as the analysis
+/// form roots it: a reference's referent or a binding's storage, then the
+/// fields and `Box` contents to the run [PAR-2].
 fn family_run(function: &mut IrFunction, family: &IndexedReduction) -> Result<IrPlaceId, RewriteFailure> {
     let CheckedPlaceRoot::Binding(binding) = family.root.root else {
         return Err(RewriteFailure::malformed());
     };
-    let base = storage_root(function, binding)?;
-    let steps = family
-        .root
-        .path
+    let holder = function
+        .analysis
+        .roots
         .iter()
-        .map(|step| match step {
-            CheckedPlaceStep::Field(field) => Ok(IrStep::Field(*field)),
-            CheckedPlaceStep::BoxReferent(_) => Ok(IrStep::Deref),
-            _ => Err(RewriteFailure::Unsupported("an indexed family's run below an element or a payload")),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+        .position(|root| root.key == IrRootKey::Holder(binding));
+    let (base, mut steps, possible_roots) = match holder {
+        Some(index) => {
+            let base = IrRootId::from_index(index).ok_or(RewriteFailure::malformed())?;
+            let possible = function
+                .analysis
+                .places
+                .iter()
+                .find(|place| place.base == base && place.steps.first() == Some(&IrStep::Referent))
+                .map_or_else(|| vec![base], |place| place.possible_roots.clone());
+            (base, vec![IrStep::Referent], possible)
+        }
+        None => {
+            let base = storage_root(function, binding)?;
+            (base, Vec::new(), vec![base])
+        }
+    };
+    for step in &family.root.path {
+        steps.push(match step {
+            CheckedPlaceStep::Field(field) => IrStep::Field(*field),
+            CheckedPlaceStep::BoxReferent(_) => IrStep::Deref,
+            _ => return Err(RewriteFailure::Unsupported("an indexed family's run below an element or a payload")),
+        });
+    }
     let place = IrPlaceId::from_index(function.analysis.places.len()).ok_or(RewriteFailure::malformed())?;
     function.analysis.places.push(IrPlace {
         base,
         steps,
-        possible_roots: vec![base],
+        possible_roots,
     });
     Ok(place)
 }
@@ -367,11 +404,25 @@ fn outline_one(
 
     // Each indexed family's run, by a place the function and the chunk
     // share.
-    let indexed = permission
-        .indexed
-        .iter()
-        .map(|family| Ok((family_run(function, family)?, family.clone())))
-        .collect::<Result<Vec<_>, RewriteFailure>>()?;
+    let places = (!permission.indexed.is_empty()).then(|| CheckedPlaceMap::for_function(checked));
+    let mut indexed: Vec<OutlinedFamily> = Vec::with_capacity(permission.indexed.len());
+    for family in &permission.indexed {
+        let resolved = family_resolved(family, places.as_ref().ok_or(RewriteFailure::malformed())?)?;
+        // The families of one run share its length, as today's lowering
+        // shares it among the families whose runs resolve alike.
+        let run = match indexed
+            .iter()
+            .find(|seen| seen.resolved.path.len() == resolved.path.len() && seen.resolved.contains(&resolved))
+        {
+            Some(seen) => seen.run,
+            None => family_run(function, family)?,
+        };
+        indexed.push(OutlinedFamily {
+            run,
+            family: family.clone(),
+            resolved,
+        });
+    }
 
     // The chunk: a copy of the function's tables and values, with the
     // loop's blocks after an entry that takes the captures' contents.
@@ -613,7 +664,7 @@ fn outline_one(
         captures: captures.clone(),
         accumulator,
         new_contents,
-        indexed: indexed.iter().map(|(run, _)| *run).collect(),
+        indexed: indexed.iter().map(|family| family.run).collect(),
     });
     let after = std::mem::replace(
         &mut function.blocks[exit.index()],

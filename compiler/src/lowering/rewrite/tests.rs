@@ -597,6 +597,60 @@ fn indexed_families_compare_equal_with_todays_lowering() {
     );
 }
 
+/// Indexed families whose runs a reference reaches [PAR-2, OWN-7]: a run
+/// behind a reference parameter, two aliases of one local reference that
+/// update one family, and a `Box`'s run behind a reference parameter whose
+/// length the loop reads. Each cell is matched to its family by the storage
+/// its run resolves to, as today's lowering matches it.
+const REFERENCED_FAMILIES: &[u8] = br#"fn mark(flags: &Box<Array<u8>>, size: u64, bits: u8) -> result: unit writes(flags) {
+  for (step in 0_u64..size) {
+    let index = step % 8_u64;
+    if index < flags^.inner.len {
+      let old = flags^.inner[index];
+      let combined = ior(old, bits);
+      set flags^.inner[index] = combined;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn indexed_families_behind_references_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-shapes.wf"),
+        OverlapLowering::On,
+        &["referenced", "slots", "several_roots"],
+    );
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf"),
+        OverlapLowering::On,
+        &["direct"],
+    );
+    with_checked(REFERENCED_FAMILIES, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        assert!(
+            program.functions().iter().any(|function| function.blocks.iter().any(|block| {
+                block.instructions.iter().any(|instruction| {
+                    matches!(
+                        instruction,
+                        crate::IrInstruction::Define {
+                            operation: crate::IrOperation::LoopSplit { indexed, .. },
+                            ..
+                        } if !indexed.is_empty()
+                    )
+                })
+            })),
+            "the fixture's loop splits with an indexed family"
+        );
+    });
+    assert_rewritten_equal(REFERENCED_FAMILIES, OverlapLowering::On, &["mark"]);
+}
+
 #[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_pruned_reduction() {
@@ -728,6 +782,7 @@ fn dump_values() {
         &["reduce"],
         OverlapLowering::On,
     );
+    dump("referenced", REFERENCED_FAMILIES, &["mark"], OverlapLowering::On);
     dump(
         "paged",
         include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place.wf"),

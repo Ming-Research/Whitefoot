@@ -8,7 +8,7 @@
 
 use std::cmp::Reverse;
 
-use super::expand::{CountedLoop, Layout, Outlined, retarget};
+use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
     Capture, CaptureSource, ChunkFamily, FamilyCaptures, PendingGuard, PendingSplit, represent,
 };
@@ -19,11 +19,11 @@ use crate::lowering::builder::{
     lower_scalar_constant, operation, prune_capture_parameters, split_detail, split_line, splitter,
 };
 use crate::lowering::lower_type;
-use crate::semantic::{CheckedFunction, IndexedFamilyKind, IndexedReduction, LoopActualization};
+use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
-    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrPlaceId, IrTerminator,
-    IrType, IrValueId, NodePath, OverlapLowering,
+    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrTerminator, IrType,
+    IrValueId, NodePath, OverlapLowering,
 };
 
 const U64: IrType = IrType::Integer {
@@ -396,13 +396,12 @@ const fn reconstruction_count(source: CaptureSource) -> usize {
     }
 }
 
-/// The indexed families of a split, each with the place of its run in
-/// `indexed` and its captures in `captures`: as its chunk reaches them, and
-/// as the split hands them to its leaves, before the chunk's unused captures
-/// are pruned [PAR-2].
+/// The indexed families of a split, `indexed`, with their captures in
+/// `captures`: as its chunk reaches them, and as the split hands them to its
+/// leaves, before the chunk's unused captures are pruned [PAR-2].
 fn families(
     context: &LoweringContext<'_>,
-    indexed: &[(IrPlaceId, IndexedReduction)],
+    indexed: &[OutlinedFamily],
     captures: &[FamilyCaptures],
 ) -> Result<(Vec<ChunkFamily>, Vec<IrIndexedReduction>), RewriteFailure> {
     if indexed.len() != captures.len() {
@@ -410,7 +409,7 @@ fn families(
     }
     let mut families = Vec::with_capacity(indexed.len());
     let mut reductions = Vec::with_capacity(indexed.len());
-    for ((run, family), at) in indexed.iter().zip(captures) {
+    for (OutlinedFamily { family, resolved, .. }, at) in indexed.iter().zip(captures) {
         let element = match lower_type(context.erasure, family.root.ty).map_err(RewriteFailure::Lowering)? {
             IrType::Array { element, .. } | IrType::Buffer { element } | IrType::Window { element, .. } => {
                 element
@@ -442,7 +441,7 @@ fn families(
             }
         };
         families.push(ChunkFamily {
-            run: *run,
+            resolved: resolved.clone(),
             fields: family.fields.clone(),
             range: at.range,
             private: at.private,

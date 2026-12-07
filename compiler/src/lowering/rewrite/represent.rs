@@ -27,7 +27,7 @@ use super::super::builder::{
 use super::super::lower_type;
 use super::RewriteFailure;
 use super::expand::{Callback, HeldEntries, Layout};
-use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceRoot, MeasureCell, MeasuredKind};
+use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
@@ -262,12 +262,7 @@ pub(crate) fn represent<'c>(
         };
         for family in &chunk.families {
             families.push(Family {
-                run: function
-                    .analysis
-                    .places
-                    .get(family.run.index())
-                    .cloned()
-                    .ok_or(RewriteFailure::malformed())?,
+                resolved: family.resolved.clone(),
                 fields: family.fields.clone(),
                 slice: parameter(family.range)?,
                 private: parameter(family.private)?,
@@ -352,6 +347,7 @@ pub(crate) fn represent<'c>(
         callbacks,
         guards: Vec::new(),
         held_entries: std::mem::take(&mut layout.held_entries),
+        places: (!families.is_empty()).then(|| CheckedPlaceMap::for_function(checked)),
         families,
     };
     representation.awaited_types()?;
@@ -535,6 +531,9 @@ struct Representation<'f, 'c> {
     held_entries: HashMap<IrValueId, HeldEntries>,
     /// The indexed families a chunk reaches through its captures.
     families: Vec<Family>,
+    /// The function's place map, where it has families, which resolves
+    /// their cells' runs [OWN-7].
+    places: Option<CheckedPlaceMap>,
 }
 
 /// A guarded call whose guard function is not synthesized yet: its call

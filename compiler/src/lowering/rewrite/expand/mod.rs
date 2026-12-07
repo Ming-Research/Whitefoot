@@ -22,7 +22,7 @@ mod guards;
 mod probe;
 
 pub(crate) use callback::Callback;
-pub(crate) use chunks::{Outlined, retarget};
+pub(crate) use chunks::{Outlined, OutlinedFamily, retarget};
 
 use std::collections::HashMap;
 
