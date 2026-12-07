@@ -165,7 +165,10 @@ reads each requirement, postcondition, loop header invariant and invariant
 statement off the derivation tree as L7's tree, and the rows' walk carries
 the loop headers and invariant statements a transfer passes (`Passed`,
 `sourceRowWith`), so that L7's monitor knows at each step what is owed.
-LEAN-L7.md records what it evaluates.
+LEAN-L7.md records what it evaluates. A monitor that finds every instance
+true cannot tell a reading that weakens a relation from a right one, so
+`Fixtures/RelRead.lean` reads each form REL-1 derives through the front end
+and compares what `RelRead` gives with L7's tree written by hand.
 
 | Row | Exercised by, or the part it waits for |
 | --- | --- |

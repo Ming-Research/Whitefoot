@@ -194,6 +194,9 @@ takes a step, and the monitor runs the case on the same rows with each point
 carrying them (`sourceRowWith`), so that each step tells it what is owed.
 Each relation is read off the case's derivation tree by `RelRead.lean`, and
 its place's types come from the tree (`Fixtures/FragmentRelations.lean`).
+`Fixtures/RelRead.lean` holds that reading to L7's tree written by hand for
+each form REL-1 derives, which the monitor cannot: a reading that weakens a
+relation leaves every instance true.
 The measurement below was made when this part merged, with the older model's
 parser and the provisional rows over its syntax tree, which part L2's front
 end and rows have since replaced.

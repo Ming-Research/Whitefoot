@@ -5,6 +5,7 @@ import Fixtures.Orders
 import Fixtures.Determinism
 import Fixtures.Relations
 import Fixtures.RelationCorners
+import Fixtures.RelRead
 import Fixtures.Syntax
 import Fixtures.Rows
 import Fixtures.Types
