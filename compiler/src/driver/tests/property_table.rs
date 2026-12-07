@@ -14,8 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::conformance_walk::{check_case, conformance_cases, over_cases};
-use crate::semantic::kernel::property::recording::{Change, EXPECTED, Record, Recording};
+use crate::semantic::kernel::property::recording::{Change, EXPECTED, Record};
 
 /// The repository root.
 fn root() -> &'static Path {
@@ -77,13 +76,11 @@ const LEDGER_OWED: &[(&str, &str)] = &[
 ];
 
 /// One case's first refusal and its records, each once.
-fn case_records(path: &Path) -> (Option<String>, Vec<Record>) {
-    let recording = Recording::start();
-    let refusal = check_case(path);
-    let mut records = recording.finish();
+fn case_records(case: &super::kernel_corpus::CaseRecords) -> (Option<String>, Vec<Record>) {
+    let mut records = case.properties.clone();
     let mut seen = BTreeSet::new();
     records.retain(|record| seen.insert(format!("{record:?}")));
-    (refusal, records)
+    (case.refusal.clone(), records)
 }
 
 /// The entry of [`EXPECTED`] that a disagreeing record is, if any.
@@ -142,11 +139,13 @@ fn line(case: &str, record: &Record) -> String {
 /// research record.
 #[test]
 fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed() {
-    let cases = conformance_cases(|path| {
-        path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
-    });
-    assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
-    let results = over_cases(&cases, case_records);
+    // The one shared check of every case.
+    let corpus = super::kernel_corpus::corpus();
+    assert!(corpus.len() > 1000, "the corpus is read: {} cases", corpus.len());
+    let results = corpus
+        .iter()
+        .map(|case| (case.case.clone(), case_records(case)))
+        .collect::<Vec<_>>();
     let rejecting = rejecting_rules();
     let mut used = vec![0_usize; EXPECTED.len()];
     let mut compared = BTreeMap::<String, (usize, usize)>::new();
