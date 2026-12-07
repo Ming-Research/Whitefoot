@@ -7,5 +7,5 @@ The new derivation runs only in the compiler's tests, judging local invariants a
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
 
 ### decision join-bounds-follow-the-drafted-rule
-The new derivation's join bounds follow the draft's STATE-4 as written: an input whose whole problem is contradictory is left out, and a state form at its fact's constant is offered again.
+The new derivation's join bounds follow the draft's STATE-4 in leaving out an input whose whole problem is contradictory and in offering again a state form at its fact's constant.
 - rejected: an agent proposed amending STATE-4 first, so that the theory step alone leaves an input out; the owner rejected it, because the derivation would wait, and offered forms would still grow one chain's work cubically (data: `research/investigations/one-derivation-on-values/RESULTS.md`).

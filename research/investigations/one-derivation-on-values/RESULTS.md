@@ -7,9 +7,10 @@ made off the work's branch for that one run.
 
 ## Question 1: the corpus
 
-Run 47864560556, on a report-only commit whose code is the branch's head
+Run 47886553833, on the report-only commit 6de827ec0 whose code is the
+branch's head cb6f41b0a
 (`driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus`
-made to print its counts), and run 47867452215 on the head itself, where the
+made to print its counts), and run 47886561220 on the head itself, where the
 test passes:
 
 | What | Count |
@@ -34,12 +35,12 @@ option 1; their arguments enter with the call-site contract of #471).
 The tripwire, `no_obligation_the_old_checker_refutes_is_proved_by_the_new`,
 covers 11 cases the active checker refuses at a refuted local invariant and 22
 functions it refuses at a refuted postcondition. The new derivation proves none
-of those obligations (run 47864560556; the test passes on the head in run
-47867452215), so question 2 is answered no.
+of those obligations (run 47886553833; the test passes on the head in run
+47886561220), so question 2 is answered no.
 
 Each obligation the new derivation decides, beside the active checker's
-verdict on its case (run 47873824295, on a report-only commit off the head that
-lists them):
+verdict on its case (run 47886553833, whose report-only commit also lists
+them):
 
 - **Refuted.** The 5 local invariants (`zero` of
   `ent3-neg-integer-earlier-arm-equality`, `selected_zero` of
@@ -101,10 +102,11 @@ k = 64, 128, 256 that "the probes, the theory-step calls of the derivation and
 of the joins, and the literals handed to the theory step at 2k are at most 5
 times those at k". The literals failed it: on q-flagchain they grow 7.7 times
 and on q-guarded 10.2 and 11.7 times per doubling (run 47854143268 on
-b9f2bc03e, and the head's counts below are the same).
+b9f2bc03e; the head's counts below grow about as much).
 
 The lengths were lowered to 16, 32 and 64 because the larger ones do not run:
-q-guarded's joins hand the theory step 28.8 million literals at 64, and at the
+q-guarded's joins handed the theory step 28.8 million literals at 64 in that
+run, and at the
 measured growth that is about 340 million at 128 and 4 billion at 256 (an
 extrapolation, not a run). The test needs three lengths to see two doublings.
 
@@ -115,26 +117,52 @@ An item is opened on STATE-4's cost on long chains.
 
 ### The counts on the head
 
-Run 47867442712, on a report-only commit off the head 22dc4844e that makes the
-chain tests print their counts. Each cell is probes, theory-step calls,
-literals; "joins" is the part spent computing join bounds.
+Run 47886553833, on the report-only commit 6de827ec0 off the head cb6f41b0a
+that makes the chain tests print their counts. Each cell is probes,
+theory-step calls, literals; "joins" is the part spent computing join bounds.
 
 | Chain | k | In all | In the joins |
 | --- | --- | --- | --- |
-| q-chainsym | 16 | 166, 394, 30105 | 132, 342, 24050 |
-| q-chainsym | 32 | 342, 794, 115953 | 276, 694, 93890 |
-| q-chainsym | 64 | 694, 1594, 454305 | 564, 1398, 370274 |
-| q-flagchain | 16 | 768, 1183, 141099 | 720, 1119, 128475 |
-| q-flagchain | 32 | 3072, 4415, 1088587 | 2976, 4287, 1038763 |
-| q-flagchain | 64 | 12288, 17023, 8548491 | 12096, 16767, 8350539 |
-| q-guarded | 16 | 752, 1369, 242178 | 720, 1320, 234836 |
-| q-guarded | 32 | 3040, 5041, 2474942 | 2976, 4944, 2437736 |
-| q-guarded | 64 | 12224, 19297, 29025910 | 12096, 19104, 28812240 |
+| q-chainsym | 16 | 166, 330, 24097 | 132, 278, 18890 |
+| q-chainsym | 32 | 342, 666, 91641 | 276, 566, 72810 |
+| q-chainsym | 64 | 694, 1338, 356521 | 564, 1142, 285098 |
+| q-flagchain | 16 | 768, 1183, 139419 | 720, 1119, 126795 |
+| q-flagchain | 32 | 3072, 4415, 1081147 | 2976, 4287, 1031323 |
+| q-flagchain | 64 | 12288, 17023, 8517243 | 12096, 16767, 8319291 |
+| q-guarded | 16 | 752, 1401, 257930 | 720, 1352, 250212 |
+| q-guarded | 32 | 3040, 5105, 2592718 | 2976, 5008, 2553992 |
+| q-guarded | 64 | 12224, 19425, 29934230 | 12096, 19232, 29714448 |
 
 Per doubling, probes grow 2.0 times on q-chainsym and 4.0 times on the other
-two, theory-step calls 2.0, 3.7 to 3.9 and 3.7 to 3.8 times, and literals 3.9,
-7.7 to 7.9 and 10.2 to 11.7 times. The goal of each chain is proved at every
-length.
+two, theory-step calls 2.0, 3.7 to 3.9 and 3.6 to 3.8 times, and literals 3.8
+to 3.9, 7.8 to 7.9 and 10.1 to 11.5 times. The goal of each chain is proved at
+every length. The runs of the two causes below were made on code before the
+head's join forms and compare with the counts of run 47854143268 on b9f2bc03e.
+
+### Arm forms from a fact every input holds
+
+[STATE-4] takes as an arm form "each comparison other than a disequality that
+a remaining input's facts state over values that all exist at the fork". Read
+literally, that includes every fact the state already held at the fork, which
+every input carries, so each join computes a bound again for every earlier
+fact. The head takes no arm form from a fact that every input of the join holds
+(`kernel::derive::join`, its arm forms); the state's join keeps such a fact
+with no condition. The two readings differ only where every remaining input
+derives a tighter bound for that fact's form than the fact states, and there
+the head's reading departs from the drafted text.
+
+The literal reading, on the commit c29a3b77b (not for merge), run 47884352619,
+at k = 16 and 32 as probes, theory-step calls and literals:
+
+| Chain | k = 16 | k = 32 | Calls, literals per doubling |
+| --- | --- | --- | --- |
+| q-chainsym | 166, 1144, 51422 | 342, 3832, 299134 | 3.35, 5.82 |
+| q-flagchain | 768, 2083, 142959 | 3072, 8259, 1096399 | 3.96, 7.67 |
+| q-guarded | 752, 4537, 781026 | 3040, 23153, 11269886 | 5.10, 14.43 |
+
+On q-guarded the theory-step calls grow more than 5 times, so that reading
+fails the bound `chain-cost` option 1 keeps on calls; the head's reading meets
+it on every chain (the table above).
 
 ### The two causes, each removed
 
@@ -182,7 +210,7 @@ choices first and then the near join choices, newest first.
 [T2-TARGETS.md](../spec-redesign/T2-TARGETS.md), section 9, lists what the
 derivation owes when it merges. Each part the derivation decides alone is a
 problem with one answer the draft's text fixes, and a unit test of
-`kernel::derive::tests` states it (all passing in run 47867452215):
+`kernel::derive::tests` states it (all passing in run 47886561220):
 
 | T2 entry | The problem | Test |
 | --- | --- | --- |
