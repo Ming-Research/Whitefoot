@@ -18,3 +18,4 @@ SHARE-2	all	keep	SHARE-2	S9	one target whose binding is the whole state (#111, P
 SHARE-3	all	keep	SHARE-3	S9	decision cells and cancellation flags are one-word cells read and claimed at their own points
 RANGE-5	all	renumber	PAR-3	S9	an apart certificate makes PAR-1's pairwise access condition over any two distinct iterations required; one without steps is never redundant
 -	-	new	PAR-4	S9	accumulation by values: the written value is the cell's previous value through a row with an accumulation identity, or one mark
+DIAG-1	315-315	merge	PAR-1	S9	a failed permission selects sequential lowering or an explicit unsupported target lowering, never a source rejection, which PAR-1 states: an obligation not proved grants no permission and changes no verdict
