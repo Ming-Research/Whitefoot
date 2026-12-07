@@ -2375,3 +2375,28 @@ fn a_split_loop_in_an_atomic_statement_compares_equal_with_todays_lowering() {
         &["main"],
     );
 }
+
+/// Guarded calls before and after split loops in one function: today's
+/// lowering synthesizes each guard function and each split's helpers where
+/// it meets their statements, so their ordinals and names follow statement
+/// order [PAR-1, PAR-2].
+const GUARDS_AND_SPLITS: &[u8] = include_bytes!("../../../../tests/programs/containers/ordered-map-program.wf");
+
+#[test]
+fn guard_functions_and_split_helpers_are_synthesized_in_statement_order() {
+    with_checked(GUARDS_AND_SPLITS, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        let helpers = program
+            .functions()
+            .iter()
+            .map(crate::IrFunction::name)
+            .filter(|name| name.contains("ordered_test_owned_absent."))
+            .collect::<Vec<_>>();
+        assert!(
+            helpers.iter().any(|name| name.starts_with("_par_cond_"))
+                && helpers.iter().any(|name| name.starts_with("_par_split_")),
+            "the function has guard functions and split helpers: {helpers:?}"
+        );
+    });
+    assert_rewritten_equal(GUARDS_AND_SPLITS, OverlapLowering::On, &["ordered_test_owned_absent"]);
+}

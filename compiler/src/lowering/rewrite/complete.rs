@@ -9,7 +9,7 @@
 use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, retarget};
-use super::represent::{Capture, CaptureSource, PendingSplit, represent};
+use super::represent::{Capture, CaptureSource, PendingGuard, PendingSplit, represent};
 use super::{Groups, RewriteFailure, order, validated};
 use crate::lowering::builder::{
     LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
@@ -88,13 +88,15 @@ struct Placed {
 /// whose bodies' overlap groups `groups` selects:
 /// `splits` are the placeholders the representing step met and `chunks` the
 /// chunks the expanding step outlined, by the chunk numbers the placeholders
-/// name.
+/// name. Each of `guards`, in statement order, is filed where today's
+/// lowering meets it among the splits.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
     function: &mut IrFunction,
     layout: &mut Layout,
     chunks: Vec<Outlined>,
     splits: Vec<PendingSplit>,
+    guards: Vec<PendingGuard>,
     checked: &CheckedFunction,
     context: &LoweringContext<'c>,
     overlap: OverlapLowering,
@@ -107,8 +109,12 @@ pub(crate) fn complete<'c>(
     }
     let mut splits = splits.into_iter().map(Some).collect::<Vec<_>>();
     let mut completions = Vec::with_capacity(chunks.len());
+    let mut guards = guards.into_iter().peekable();
     // In statement order, as today's lowering reserves the helpers.
     for (number, outlined) in chunks.into_iter().enumerate() {
+        while let Some(guard) = guards.next_if(|guard| guard.site < outlined.statement) {
+            guard.file(function, context, symbol, overlap)?;
+        }
         let split = splits
             .iter_mut()
             .find(|split| split.as_ref().is_some_and(|split| split.chunk as usize == number))
@@ -145,7 +151,7 @@ pub(crate) fn complete<'c>(
                 synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?,
             ))
         };
-        let nested = represent(
+        let (nested, _) = represent(
             &mut chunk,
             &mut chunk_layout,
             checked,
@@ -159,6 +165,9 @@ pub(crate) fn complete<'c>(
             return Err(RewriteFailure::Unsupported("a split inside a split"));
         }
         validated(&chunk)?;
+        // Today's lowering builds the chunk under the name of the function
+        // it is outlined from, which its lock ledger's lines carry.
+        symbol.clone_into(&mut chunk.name);
         order(&mut chunk, &chunk_layout)?;
         // A pair inside the loop body is permitted as it was before the
         // split, so the chunk's groups are selected as the body's, before its
@@ -312,6 +321,9 @@ pub(crate) fn complete<'c>(
             &split_detail(actualization, captures.len()),
         ));
         completions.push((split, Completion::Kept(out)));
+    }
+    for guard in guards {
+        guard.file(function, context, symbol, overlap)?;
     }
     // From the last place in each block first, so the others' places hold.
     completions.sort_by_key(|(split, _)| Reverse((split.block, split.at)));

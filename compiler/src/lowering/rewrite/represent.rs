@@ -145,7 +145,9 @@ pub(crate) struct PendingSplit {
 /// Represents `function`, the physical function `index` of `checked`, whose
 /// symbol is `symbol`, as today's lowering lowers it under `overlap`; or,
 /// with `chunk`, a chunk outlined from it. Gives the range splits whose
-/// placeholders it met.
+/// placeholders it met, and the guarded calls whose guard functions the
+/// completing step files among the splits' helpers in statement order; a
+/// chunk files its own, after the helpers of the split it is outlined for.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn represent<'c>(
     function: &mut IrFunction,
@@ -156,7 +158,7 @@ pub(crate) fn represent<'c>(
     index: usize,
     symbol: &'c str,
     chunk: Option<&ChunkSignature>,
-) -> Result<Vec<PendingSplit>, RewriteFailure> {
+) -> Result<(Vec<PendingSplit>, Vec<PendingGuard>), RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
     let addressed = collect_addressed_bindings(checked);
     let reference_parameters = checked
@@ -317,7 +319,12 @@ pub(crate) fn represent<'c>(
         let state = entry_states[block].take().unwrap_or_default();
         representation.block(block, state)?;
     }
-    representation.file_guards()?;
+    representation.guards.sort_by(|first, second| first.site.cmp(&second.site));
+    if chunk.is_some() {
+        for guard in &representation.guards {
+            guard.file(&mut *representation.function, context, symbol, overlap)?;
+        }
+    }
     representation.remove_memory_parameters()?;
     representation.order_parameters()?;
     representation.tail_arguments(&parameters)?;
@@ -348,10 +355,11 @@ pub(crate) fn represent<'c>(
         counted.lower = resolve(counted.lower);
         counted.upper = resolve(counted.upper);
     }
-    layout.guards = guards
-        .into_iter()
-        .map(|guard| (guard.site, resolve(guard.result)))
-        .collect();
+    let mut guards = guards;
+    for guard in &mut guards {
+        guard.result = resolve(guard.result);
+    }
+    layout.guards = guards.iter().map(|guard| (guard.site.clone(), guard.result)).collect();
     let types = std::mem::take(&mut function.analysis.types);
     for ty in &mut function.values {
         *ty = lowered(*ty, &types, context)?;
@@ -380,7 +388,7 @@ pub(crate) fn represent<'c>(
         function.name = String::new();
         function.waits = false;
         function.source_signature = None;
-        return Ok(splits);
+        return Ok((splits, Vec::new()));
     }
     function.result = *context
         .function_results
@@ -396,7 +404,7 @@ pub(crate) fn represent<'c>(
             .collect(),
         result: lower_source_mode(checked.result_mode),
     });
-    Ok(splits)
+    Ok((splits, guards))
 }
 
 /// The run-phase form of an analysis-phase type.
@@ -479,12 +487,43 @@ struct Representation<'f, 'c> {
 /// A guarded call whose guard function is not synthesized yet: its call
 /// occurrence, its result, the function it calls, the types of the
 /// condition and the arguments, and the condition's tag that calls.
-struct PendingGuard {
-    site: NodePath,
+pub(crate) struct PendingGuard {
+    pub(crate) site: NodePath,
     result: IrValueId,
     callee: u32,
     types: Vec<IrType>,
     tag: u32,
+}
+
+impl PendingGuard {
+    /// Synthesizes the guard function of `function`, whose symbol is
+    /// `symbol`, as today's lowering does where it lowers the conditional
+    /// statement, and has the guarded call call it.
+    pub(crate) fn file(
+        &self,
+        function: &mut IrFunction,
+        context: &LoweringContext<'_>,
+        symbol: &str,
+        overlap: OverlapLowering,
+    ) -> Result<(), RewriteFailure> {
+        let ordinal = guard_function(*context, symbol, overlap, self.callee, &self.types, self.tag)
+            .map_err(RewriteFailure::Lowering)?;
+        let call = function
+            .blocks
+            .iter_mut()
+            .flat_map(|block| &mut block.instructions)
+            .find_map(|instruction| match instruction {
+                IrInstruction::Define {
+                    result,
+                    operation: IrOperation::Call { function, .. },
+                    ..
+                } if *result == self.result => Some(function),
+                _ => None,
+            })
+            .ok_or(RewriteFailure::malformed())?;
+        *call = ordinal;
+        Ok(())
+    }
 }
 
 /// The values `function` binds to holders: the content each holder root
@@ -2343,40 +2382,6 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// Synthesizes the guard function of each guarded call, in the order of
-    /// their call occurrences in the source, as today's lowering meets them,
-    /// and points each call at its guard.
-    fn file_guards(&mut self) -> Result<(), RewriteFailure> {
-        self.guards.sort_by(|first, second| first.site.cmp(&second.site));
-        for guard in &self.guards {
-            let ordinal = guard_function(
-                *self.context,
-                self.symbol,
-                self.overlap,
-                guard.callee,
-                &guard.types,
-                guard.tag,
-            )
-            .map_err(RewriteFailure::Lowering)?;
-            let call = self
-                .function
-                .blocks
-                .iter_mut()
-                .flat_map(|block| &mut block.instructions)
-                .find_map(|instruction| match instruction {
-                    IrInstruction::Define {
-                        result,
-                        operation: IrOperation::Call { function, .. },
-                        ..
-                    } if *result == guard.result => Some(function),
-                    _ => None,
-                })
-                .ok_or(RewriteFailure::malformed())?;
-            *call = ordinal;
-        }
-        Ok(())
-    }
-
     /// Gives the tail entry its parameters, one for each of the function's,
     /// and each jump to it its arguments: the function's parameters from the
     /// entry, and a self transfer's arguments from where it returns.
@@ -2611,7 +2616,13 @@ impl Representation<'_, '_> {
                     steps: prefix.to_vec(),
                     possible_roots: place.possible_roots.clone(),
                 };
-                let (segments, referent) = match self.range_base(&run, state)? {
+                // The run is reached through a range a holder holds, through
+                // a selection before it, or from the place's base.
+                let range = match self.range_base(&run, state)? {
+                    Some(range) => Some(range),
+                    None => self.formed_below(out, &run, state, &mut deferred)?,
+                };
+                let (segments, referent) = match range {
                     Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
                     None => {
                         let (address, referent, steps) = self.place_base(out, &run, state)?;
@@ -2965,7 +2976,10 @@ impl Representation<'_, '_> {
         if self.range_base(place, state)?.is_some() {
             return Ok(None);
         }
-        let Some(position) = Self::segment_position(place) else {
+        // The last selection the place makes, of a run reached through any
+        // selection before it.
+        let Some(position) = place.steps.iter().rposition(Self::selects).filter(|position| position + 1 < place.steps.len())
+        else {
             return Ok(None);
         };
         // The element of the segment, then the steps below it, before the
@@ -2996,20 +3010,29 @@ impl Representation<'_, '_> {
         Ok(Some(referent))
     }
 
-    /// Where `place` selects a segment of a `Segments` run or a page of a
-    /// paged run before its last step, past the range a holder holds.
+    /// Where `place` first selects a segment of a `Segments` run or a page
+    /// of a paged run before its last step, past the range a holder holds.
     fn segment_position(place: &IrPlace) -> Option<usize> {
-        let position = place.steps.iter().position(|step| {
-            matches!(
-                step,
-                IrStep::Index {
-                    target_domain: None,
-                    ..
-                } | IrStep::All
-                    | IrStep::Page(_)
-            )
-        })?;
-        (position + 1 < place.steps.len()).then_some(position)
+        Self::selection(&place.steps)
+    }
+
+    /// Where `steps` first select a segment or a page before their last step.
+    fn selection(steps: &[IrStep]) -> Option<usize> {
+        let position = steps.iter().position(Self::selects)?;
+        (position + 1 < steps.len()).then_some(position)
+    }
+
+    /// Whether `step` selects a segment of a `Segments` run, every segment of
+    /// it, or a page of a paged run [REF-4, TYPE-9].
+    const fn selects(step: &IrStep) -> bool {
+        matches!(
+            step,
+            IrStep::Index {
+                target_domain: None,
+                ..
+            } | IrStep::All
+                | IrStep::Page(_)
+        )
     }
 
     /// [REF-4, TYPE-9] the segment or page `place` selects before its last
@@ -3035,8 +3058,32 @@ impl Representation<'_, '_> {
             possible_roots: place.possible_roots.clone(),
         };
         let (address, referent, steps) = self.place_base(out, &run, state)?;
-        let (segments, referent) = self.project_steps(out, address, referent, steps, deferred)?;
-        let operation = match (place.steps[position], referent) {
+        let (mut segments, mut referent) = self.project_steps(out, address, referent, steps, deferred)?;
+        let mut position = position;
+        // A selection of a run an element of an earlier one holds is formed
+        // from that element's address.
+        loop {
+            let slice = self.select(out, place.steps[position], segments, referent, deferred)?;
+            let rest = &place.steps[position + 1..];
+            let Some(next) = Self::selection(rest) else {
+                return Ok(Some((slice, rest)));
+            };
+            (segments, referent) = self.range_address(out, slice, &rest[..next], deferred)?;
+            position += 1 + next;
+        }
+    }
+
+    /// The descriptor of what `step` selects of the run at `segments`, which
+    /// holds `referent`: one segment, every segment, or one page.
+    fn select(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        step: IrStep,
+        segments: IrValueId,
+        referent: IrAddressed,
+        deferred: &mut Deferred,
+    ) -> Result<IrValueId, RewriteFailure> {
+        let operation = match (step, referent) {
             (IrStep::Index { offset, .. }, IrAddressed::Segments { .. }) => {
                 Self::put_offset(out, deferred, offset);
                 IrOperation::SegmentSlice { segments, index: offset }
@@ -3051,8 +3098,7 @@ impl Representation<'_, '_> {
         let (IrAddressed::Segments { element } | IrAddressed::Window { element, .. }) = referent else {
             return Err(RewriteFailure::malformed());
         };
-        let slice = self.define(out, IrType::Range { element }, operation)?;
-        Ok(Some((slice, &place.steps[position + 1..])))
+        self.define(out, IrType::Range { element }, operation)
     }
 
     /// The address `place`'s steps start from, what it holds, and the steps
@@ -3256,8 +3302,29 @@ impl Representation<'_, '_> {
     /// What the storage `place` names holds, without projecting to it.
     fn place_referent(&self, place: &IrPlace, state: &State) -> Result<IrAddressed, RewriteFailure> {
         let (mut referent, steps) = self.base_referent(place, state)?;
-        for step in steps {
+        let mut steps = steps.iter();
+        while let Some(step) = steps.next() {
             referent = match (step, referent) {
+                // A selection's element: what the run holds.
+                (
+                    IrStep::Page(_),
+                    IrAddressed::Window { element, .. },
+                )
+                | (
+                    IrStep::Index { target_domain: None, .. } | IrStep::All,
+                    IrAddressed::Segments { element },
+                ) => {
+                    let Some(IrStep::Index { target_domain: Some(_), .. }) = steps.next() else {
+                        return Err(RewriteFailure::Unsupported("what a selection names"));
+                    };
+                    let ty = self
+                        .context
+                        .elements
+                        .get(element.index())
+                        .copied()
+                        .ok_or(RewriteFailure::malformed())?;
+                    IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?
+                }
                 (IrStep::Index { offset, .. }, IrAddressed::Nominal(map))
                     if self.map_entry(map).is_some() && self.held_entries.contains_key(offset) =>
                 {
