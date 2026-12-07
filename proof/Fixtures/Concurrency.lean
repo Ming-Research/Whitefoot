@@ -105,14 +105,16 @@ def machineOf : Outcome Pt → Machine Pt
 abbrev Path' := List String
 
 /-- The derivation of the fixtures: two constant paths are proved disjoint
-when neither is a prefix of the other, and the listed pairs, which a loop's
-binder separates, are proved too. -/
+when neither is a prefix of the other, which the basis decides, and the
+listed pairs, which a loop's binder separates through a fact, are proved too
+but not by the basis. -/
 def pathJudges (separated : List (Path' × Path') := []) (identities : List String := ["tens"]) :
     Judges Path' :=
   let sep : Path' → Path' → Derived := fun p q =>
     if separated.contains (p, q) then .proved
     else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
   { separate := sep, separateWith := fun _ => sep,
+    basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
     body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
 
@@ -406,6 +408,29 @@ def sharedSwapped : Machine Pt :=
 #guard sharedSwapped.ended.isSome
 #guard !admits sharedSwapped (history (machineOf (run sharedHosts memberOrder)).trace)
   (history sharedSwapped.trace)
+
+/-! ## Separation certificates -/
+
+/-- An iteration that writes `out` at the binder, which a fact separates. -/
+def placedWrite : Member Path' := { accesses := [wr ["out", "k"]] }
+
+-- With steps, a certificate whose obligation the derivation proves only
+-- through a fact holds and is not redundant: its basis, which forms no
+-- instance, does not decide it [PRF-1].
+#guard (pathJudges [(["out", "k"], ["out", "k"])]).certificate
+  { iteration := placedWrite, steps := ["placed(k)"], location := "apart(i, j)" } == none
+-- Without the fact the obligation is not proved, and the certificate rejects.
+#guard ((pathJudges).certificate
+  { iteration := placedWrite, steps := ["placed(k)"], location := "apart(i, j)" }).map (·.rule) ==
+  some "PAR-3"
+-- An iteration that writes only storage it creates leaves no pair to separate,
+-- so its basis decides the obligation and steps are redundant; with no steps
+-- the certificate asks the derivation to prove it, and holds.
+def ownWrite : Member Path' := { accesses := [rd ["in"], { use := .write, place := some ["tmp"], own := true }] }
+#guard ((pathJudges).certificate
+  { iteration := ownWrite, steps := ["placed(k)"], location := "apart(i, j)" }).map (·.rule) ==
+  some "PRF-1"
+#guard (pathJudges).certificate { iteration := ownWrite, steps := [], location := "apart(i, j)" } == none
 
 /-! ## Guards and joins -/
 

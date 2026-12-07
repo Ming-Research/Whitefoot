@@ -81,6 +81,7 @@ other parts give once they exist:
 | --- | --- | --- | --- |
 | `Member.accesses` | a member's footprint: each construct-table row's parallel-footprint column, its operand evaluations, each call's declared effect row with the actual paths substituted | L2, L6 | `Covered`: every access a member makes in an execution that overlaps nothing is under a place its view's access stands for (`Denotes`), and a write is covered by a write |
 | `Judges.separate`, `Judges.separateWith` | the one derivation's verdict, with or without a certificate's steps, on two places not overlapping | L9, deciding L4's relation | `SeparationSound`: a proved obligation holds of the places its places stand for, at two distinct members |
+| `Judges.basis` | whether the basis of a separation obligation decides it, the theory step alone (DER-3) | L9 | none: only a certificate's redundancy [PRF-1] reads it |
 | `Judges.identity` | whether a row has an accumulation identity at a cell's type | L3 (OP-17) | `CellsLawful`: such a row is associative and commutative with its identity on both sides (`AccRow.Lawful`) |
 | `Judges.body`, `Judges.callees` | what a callee's body does with a reference parameter's referent | L2 | read only for a loop's permission, PAR-4 line 8 |
 | `Judges.next`, `Judges.oneWord`, `Judges.nodes` | the boundary graph of declared boundaries, and whether a type's shared-access cell is one-word cell | L6, L3 | none: the closure visits each node once |
@@ -156,7 +157,11 @@ block of their own. Each sentence of this one maps to these definitions:
   The controls are refused by the judgment and, forced to overlap, race
   (`twoWriters`) or have a history `HostOrderAdmits` refuses (`sharedHosts`).
   Probes cover a guarded consumer, a claim between a guard's word read and
-  its point, a guard that waits forever, and a binding join.
+  its point, a guard that waits forever, and a binding join; and
+  certificates: one whose steps a fact makes necessary, which holds and is
+  not redundant although the derivation proves its obligation through that
+  fact without them, since its basis does not decide it, one that fails, and
+  one whose basis decides it, redundant with steps.
 - `Fixtures/ConcurrencyCases.lean` transcribes 31 cases: 23 rejects, 3
   accepts and 5 runs, the runs with starts, a guard and a frozen object. One,
   `share2-neg-waiting-host-call-in-atomic`, is a case the redesign adds, in the
@@ -173,12 +178,12 @@ block of their own. Each sentence of this one maps to these definitions:
 
 | Measure | Value |
 | --- | --- |
-| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,129 |
-| Lean lines the part added to L1's machine files, net | 322 |
+| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,135 |
+| Lean lines the part added to L1's machine files, net | 319 |
 | counted lines of chapter 12 (9 rules) | 71, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
-| Lean lines per counted line, the machine's lines included | 20.4 (23.4 per line that states behavior or a verdict) |
+| Lean lines per counted line, the machine's lines included | 20.5 (23.5 per line that states behavior or a verdict) |
 | statements | 16, 2 proved |
-| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 873 |
+| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 898 |
 
 Lines are counted as `wc -l` gives them, comments included, as in
 `LEAN-L1.md`.

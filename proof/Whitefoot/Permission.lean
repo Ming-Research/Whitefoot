@@ -118,7 +118,7 @@ inductive BNode where
   deriving DecidableEq, Repr
 
 -- spec PAR-1 137be8030ae7fead
--- spec PAR-3 a8a6e9941925ced9
+-- spec PAR-3 9df25e941281aaa8
 /-- What the judgments of this chapter take from the parts of the model not
 built yet.
 
@@ -128,7 +128,11 @@ built yet.
   two distinct values of its binder in the loop's state after its endpoints
   are evaluated [PAR-2] (parts L9 and L4).
 * `separateWith steps p q`: the same obligation with a certificate's written
-  proof steps, checked as every certificate's steps are [PRF-2] (part L9).
+  proof steps, checked as every certificate's steps are [PRF-1] (parts L9 and
+  L10).
+* `basis p q`: whether the basis of that obligation decides it [DER-3]: the
+  derivation's theory step alone, with no instance formed, no definition
+  opened, no join probed and no case split (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
 * `body f`: what callee `f`'s body does with a reference parameter's
@@ -140,6 +144,7 @@ built yet.
 structure Judges (Q : Type) where
   separate : Q → Q → Derived
   separateWith : List String → Q → Q → Derived
+  basis : Q → Q → Bool
   identity : Nat → String → Bool
   body : String → List BodyUse
   callees : List String
@@ -350,7 +355,7 @@ def firstOverlapping (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (i
 -- spec PAR-3 6ffb4e78cbb1dabc
 -- spec PAR-3 973a480866aaba2c
 -- spec PAR-3 107e5aab0aa788ee
--- spec PAR-3 f9cc210960f95073
+-- spec PAR-3 29b1c753c13a94f8
 -- spec PAR-3 145776fea6b055ca
 /-- The judgment of a separation certificate: the obligation that, for any
 two distinct values of the binder, each pair of accesses of the two
@@ -359,9 +364,9 @@ of one cell, every call's access being its declared effect row and an
 accumulation counting only when it lies in the loop body. The certificate
 holds when the derivation proves the obligation with its steps; one that
 does not hold, over a ceiling included, rejects with the first pair left
-overlapping. A certificate with steps whose obligation is proved without
-them is redundant [PRF-1]; one without steps asks the derivation to prove
-it, and is never redundant. -/
+overlapping. A certificate with steps whose obligation its basis decides is
+redundant [PRF-1]; one without steps asks the derivation to prove it, and is
+never redundant. -/
 def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :=
   let acc := J.accOf .certificate [l.iteration]
   match firstOverlapping (J.separateWith l.steps) acc l.iteration with
@@ -369,9 +374,10 @@ def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :
     some { rule := "PAR-3", location := l.location,
            payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
   | none =>
-    if !l.steps.isEmpty && (firstOverlapping J.separate acc l.iteration).isNone then
+    let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
+    if !l.steps.isEmpty && (firstOverlapping byBasis acc l.iteration).isNone then
       some { rule := "PRF-1", location := l.location,
-             payload := "the obligation is proved without the certificate's steps" }
+             payload := "the certificate's basis decides its obligation; delete its steps" }
     else none
 
 -- spec PAR-3 adb68d8088a58db6
