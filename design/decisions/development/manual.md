@@ -3,9 +3,10 @@
 What `docs/manual/` is, how it is arranged, what it states while the compiler still judges by the active specification, and the language it is written in.
 
 ### decision manual-follows-the-entry-shape
-The manual is 15 chapters by what a writer does, each entry one boundary with an accepted and a one-place rejected one; `make static` caps an example at 20 lines, a file 16 KiB, the manual 160 KiB.
+The manual has 15 chapters by what a writer does; each entry is one boundary with an accepted and a one-place rejected example, except chapter 15, which states what acceptance does not judge.
 - rejected: an agent proposed table-style chapters, one row per form with snippets and one or two checked programs; the owner rejected it, because snippets are never compiled, so a stale one goes unnoticed and no change is forced to update the manual.
 - rejected: an agent proposed chapters matching the specification's one to one, an entry per rejecting rule titled by its number; the owner rejected it, because it follows the checker's order, not what a writer does, and a rule governing many forms does not fit one entry.
+- rejected: an agent proposed fenced pairs in chapter 15 too, for a pure loop and a musttail let-binding; the owner rejected it, because they repeat chapter 8's boundaries, need two edits at the switch, and the termination pair's rejected side teaches effects, not termination.
 
 ### decision manual-states-only-what-the-current-compiler-checks
 Until the switch to the new specification, the manual states only forms its examples let the current compiler check; forms the two specifications judge differently wait for the switch.
