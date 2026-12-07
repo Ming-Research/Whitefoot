@@ -282,8 +282,15 @@ def Type9At.text : Type9At → String
 refused type `placeSumAt` gives, reached from the question's type at its place
 (`PlaceFaultReached`), or the question's own type and place where it gives
 none, which no rejection meets. -/
+def placeFault (inv : Inventory) (S : PlaceTable) : Nat → Ty → Site → Option (Ty × Site)
+  | 0, _, _ => none
+  | fuel + 1, t, s =>
+    if !(rowOf inv t).placement.admits s then some (t, s)
+    else ((placeStepTys inv t).filter fun (u, s') => ((placeSums inv S u).getD s'.idx {}).refused.isSome).findSome?
+      fun (u, s') => placeFault inv S fuel u s'
+
 def placeFaultOf (inv : Inventory) (t : Ty) (s : Site) : Ty × Site :=
-  (placeSumAt inv t s).refused.getD (t, s)
+  (placeFault inv (placeSummaries inv) (roundBoundBy inv siteCount + t.depth) t s).getD (t, s)
 
 -- spec TYPE-9 21ab60044be41602
 -- spec TYPE-9 998e88cee4269034
@@ -296,7 +303,7 @@ def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
     match q.placed with
     | .reference _ => .accept
     | .value t =>
-      match (placeSumAt inv t q.site).refused with
+      match (placeSumAt inv t q.site).refused.map fun _ => placeFaultOf inv t q.site with
       | none => .accept
       | some (u, s) =>
         .reject "TYPE-9" .semantic q.at_.text
