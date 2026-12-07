@@ -191,8 +191,10 @@ impl Run<'_> {
         }
     }
 
-    /// The choices' order of probing: each join's choice newest first, then
-    /// every other choice in the problem's order.
+    /// The choices' order of probing: every choice that is no join's in the
+    /// problem's order, whose cases an obligation's negation and the facts
+    /// state, then each join's choice newest first. The order changes the
+    /// work, not the outcome [DER-1].
     fn probe_order(&self) -> Vec<usize> {
         let mut joins = Vec::new();
         let mut others = Vec::new();
@@ -203,7 +205,7 @@ impl Run<'_> {
             }
         }
         joins.sort_by(|left, right| right.cmp(left));
-        joins.into_iter().map(|(_, index)| index).chain(others).collect()
+        others.into_iter().chain(joins.into_iter().map(|(_, index)| index)).collect()
     }
 
     fn near(choice: &Choice, reached: &BTreeSet<AtomId>) -> bool {
