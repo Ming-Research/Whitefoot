@@ -9,9 +9,11 @@ boundary like any function; its outcome and what it writes through its
 arguments are inputs of the execution (`Inputs.hostOutcome`,
 `Inputs.hostWrites`); and the host's own steps produce outcomes and
 terminate the execution (`hostStep`). Which histories each host module of
-appendix B permits is not modeled function by function: every statement
-that reads the host takes the permitted histories as a parameter
-(`HostPermits`), so it holds of every host that meets the appendix.
+appendix B permits is not modeled function by function: a statement whose
+truth depends on the outcomes or histories the host produces takes the
+permitted histories as a parameter (`HostPermits`), so it holds of every
+host that meets the appendix, and a statement that holds for every input
+takes none.
 -/
 
 namespace Kernel

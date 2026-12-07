@@ -237,6 +237,43 @@ def dropCalls (fns : List String) : List (StrandId × Nat) → List Event → Li
       if gone.contains (e.strand, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
     | _ => e :: dropCalls fns gone rest
 
+/-- The events of a history with each context's host calls renumbered:
+`seen` holds, for each call already met, its context, its count in the
+history and its new count. A context's calls get the counts 0, 1, 2 and on
+in their order of occurrence, and a produced outcome or a resume follows its
+call's new count. -/
+def renumberHost : List (StrandId × Nat × Nat) → List Event → List Event
+  | _, [] => []
+  | seen, e :: rest =>
+    let renamed := fun (k : Nat) =>
+      ((seen.find? fun x => x.1 == e.strand && x.2.1 == k).map (·.2.2)).getD k
+    match e.kind with
+    | .hostCall fn args k =>
+      let n := (seen.filter fun x => x.1 == e.strand).length
+      { e with kind := .hostCall fn args n } :: renumberHost ((e.strand, k, n) :: seen) rest
+    | .hostProduce k v ws => { e with kind := .hostProduce (renamed k) v ws } :: renumberHost seen rest
+    | .hostResume k => { e with kind := .hostResume (renamed k) } :: renumberHost seen rest
+    | _ => e :: renumberHost seen rest
+
+/-- A history with each context's host calls numbered by their order of
+occurrence in it. Two executions whose contexts make the same host calls
+apart from some left out have equal normalized histories, wherever in each
+context the left-out calls fell. -/
+def normalizeHost (h : List Event) : List Event := renumberHost [] h
+
+/-- Two environments that agree on every input but those keyed by a count
+that a deduplication shifts: the host's outcomes and writes and the order of
+host effects (by a context's count of host calls or host effects), where the
+host terminates (by the count of host effects; the status is the same), each
+input value (by a context's count of them), and exhaustion (by a strand's
+count of steps). -/
+def OnlyCountedInputsDiffer (env env' : Env) : Prop :=
+  env'.inputs.sharedOrder = env.inputs.sharedOrder ∧
+    env'.inputs.handleEndOrder = env.inputs.handleEndOrder ∧
+    env'.inputs.firstEnd = env.inputs.firstEnd ∧
+    env'.inputs.termination.map Prod.snd = env.inputs.termination.map Prod.snd ∧
+    env'.walk = env.walk
+
 /-- The rows of a step that copies the values of `src` to `dst`, in order,
 and goes on at `next`. -/
 def copyRow {P : Type} : List Place → List Place → P → Row P
@@ -276,12 +313,26 @@ def ArgsUnchangedBetween {T C P : Type} [Code C P] (c : C) (r : Realization T P)
     args = args'
 
 /-- EFF-3: deduplicating a licensed call with an equal call with equal
-arguments changes no observable behavior, apart from the events of the
-deduplicated host call itself. A licensed callee has an empty row, reaches
-no one-word cell and creates nothing (facts parts L3 and L4 give), and does
-not wait; the host's histories are permitted ones (`HostPermits`), and a
-host function with an empty row that does not wait is deterministic
-(`HostDeterministic`, the premise appendix B does not state). -/
+arguments changes no observable behavior, apart from the host events of the
+deduplicated function. A licensed callee has an empty row, reaches no
+one-word cell and creates nothing (facts parts L3 and L4 give), and does not
+wait; the host's histories are permitted ones (`HostPermits`), and a host
+function with an empty row that does not wait is deterministic
+(`HostDeterministic`, the premise appendix B does not state).
+
+`DedupedAt` replaces node `j` in every activation, so the node may run many
+times, in a loop or in each call of its function, and each run leaves out
+host calls and shifts the later counts of its context. So the deduplicated
+code runs under inputs that differ only where those counts key them
+(`OnlyCountedInputsDiffer`), and the two histories are compared with the
+events of the deduplicated function's host calls left out of both
+(`dropCalls`) and each context's remaining host calls numbered by their
+order of occurrence (`normalizeHost`). Every other host call's outcome and
+writes are in the compared lists, so they pin the inputs `c'` runs under;
+the outcomes of the deduplicated function's kept calls are in neither list
+and reach the execution only through what it then does, which the compared
+history and end status hold, and `HostDeterministic` is what lets them be
+taken equal to those `c` received. -/
 def PureLicenceSound : Prop :=
   ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
     (prog : Prog T K) (states : String → Nat → S) (c c' : C) (r : Realization T P) (env : Env)
@@ -293,8 +344,10 @@ def PureLicenceSound : Prop :=
     boundaryOf prog site.callee = some callee → licensed callee false false = true →
     ArgsUnchangedBetween c r env fn i j → DedupedAt c c' r fn i j →
     ∀ m₁ : Machine P, Reaches c env (Machine.start c) m₁ → Final c env m₁ →
-      ∃ m₂ : Machine P, Reaches c' env (Machine.start c') m₂ ∧ Final c' env m₂ ∧
-        dropCalls [site.callee] [] (history m₂.trace) = dropCalls [site.callee] [] (history m₁.trace) ∧
+      ∃ (env' : Env) (m₂ : Machine P), OnlyCountedInputsDiffer env env' ∧
+        Reaches c' env' (Machine.start c') m₂ ∧ Final c' env' m₂ ∧
+        normalizeHost (dropCalls [site.callee] [] (history m₂.trace)) =
+          normalizeHost (dropCalls [site.callee] [] (history m₁.trace)) ∧
         m₂.ended = m₁.ended
 
 end Kernel

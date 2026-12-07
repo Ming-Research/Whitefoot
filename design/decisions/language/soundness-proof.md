@@ -14,6 +14,6 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
 ### decision the-host-layer-is-modeled-once
-The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of every theorem.
+The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the owner rejected it, because it restates POSIX and Windows behaviour in several thousand lines that help no safety theorem, and every host function change would change Lean.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.

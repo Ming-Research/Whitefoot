@@ -95,17 +95,35 @@ L6's names, replaced by L4's when both have merged.
 - **`exit_now`.** HOST-2's context end by a waiting host call is a call event
   followed by the context end event in one step (`Control.endExecution`),
   as SKELETON's S3 lists them.
-- **EFF-3's licence for host functions.** Deduplicating two calls of a host
-  function removes the events of one of them from the external history.
-  `PureLicenceSound` compares histories with the events of the deduplicated
-  function left out, and takes as a premise that such a host function is
-  deterministic (`HostDeterministic`), which appendix B does not state.
-- **EFF-1's canonical order.** The rule states the order, and its rejection
-  names three conditions, none of them the order; the model's judgment
-  checks the three. The case `eff1-neg-wrong-order-row` has no ledger entry,
-  so its overlay verdict is still a rejection by EFF-1 for the order alone;
-  the older parser does not read it, so the fragment pass does not compare
-  it, and either the rejection line or the case's verdict is to change.
+- **EFF-3's licence for host functions.** Deduplicating a call removes the
+  host calls it would make, and since the deduplicated node runs in every
+  activation, in a loop or in each call of its function, it may remove
+  several runs of a context's host calls and shift every later count of that
+  context, by runs that need not be adjacent. `PureLicenceSound` therefore
+  uses a form with no indices: the deduplicated code runs under some inputs
+  that differ from the original's only where those shifted counts key them
+  (`OnlyCountedInputsDiffer`: the host's outcomes, writes and order, the
+  count at which the host terminates, input values and exhaustion), and the
+  two histories are compared with the deduplicated function's host events
+  left out of both (`dropCalls`) and each context's remaining host calls
+  numbered by their order of occurrence (`normalizeHost`), together with
+  the end status. Every other host call's outcome and writes are in the
+  compared lists, so they pin those inputs; the outcomes of the deduplicated
+  function's kept calls are in neither list and reach the execution only
+  through what it then does. That they equal what the original received is
+  the premise that such a host function is deterministic
+  (`HostDeterministic`), which appendix B does not state.
+- **EFF-1's canonical order.** The rule states the order, every read entry
+  before every write entry, each in written argument order, and its
+  rejection line names three other conditions and not the order. A row in
+  another order is a second spelling of the same row, which the rule's own
+  sentence on the one spelling excludes, and the verdict of
+  `eff1-neg-wrong-order-row`, with no ledger entry, is a rejection by EFF-1.
+  So the model's judgment checks the order as a fourth condition, after the
+  three, at the first entry in written order that differs from the canonical
+  row's entry at that place; the rejection line gives this condition no site
+  or payload, and that site is the model's choice. The rejection line is the
+  text to change.
 
 ## Appendix B
 

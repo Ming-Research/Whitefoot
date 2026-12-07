@@ -104,6 +104,11 @@ inductive Eff1Why where
   /-- Covered by the entry of this place in written order, redundant
   [DIAG-1], repaired by deleting the covered entry [DIAG-5]. -/
   | covered (coverer : Nat)
+  /-- Not in the canonical order (`EffRow.canonical`), at the first entry in
+  written order that differs from the canonical row's entry at that place.
+  The rule states the order, and its rejection line names no site or payload
+  for this condition; the model takes that entry as the site. -/
+  | notCanonical
   deriving DecidableEq, Repr
 
 -- spec EFF-1 3da8a57bf4251d13
@@ -117,7 +122,9 @@ structure Eff1Fail where
 /-- EFF-1's judgment of a row: each entry names a path rooted at a reference
 parameter of the same callable, appears once in its category, and is covered
 by no other entry of the row; the first entry in written order that fails,
-with the first covering entry in written order. -/
+with the first covering entry in written order. A row whose entries meet
+these three conditions is then judged by its order: it is the one spelling of
+its entries, their canonical order (`Eff1Why.notCanonical`). -/
 def eff1Check (refParams : List String) (row : EffRow) : Option Eff1Fail :=
   let idx := List.range row.length
   let fails : List Eff1Fail := idx.filterMap fun (i : Nat) =>
@@ -133,7 +140,12 @@ def eff1Check (refParams : List String) (row : EffRow) : Option Eff1Fail :=
             | none => false)) with
         | some j => some ⟨i, .covered j⟩
         | none => none
-  fails.head?
+  match fails.head? with
+  | some x => some x
+  | none =>
+    let canon := EffRow.canonical refParams row
+    (idx.find? fun (i : Nat) => (row[i]? : Option Entry) != (canon[i]? : Option Entry)).map
+      fun i => ⟨i, .notCanonical⟩
 
 -- spec EFF-2 eecb334e8b6a26fc
 -- spec EFF-2 4640612369e2eed7

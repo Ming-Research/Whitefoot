@@ -227,7 +227,7 @@ structure Inputs where
 -- spec EXEC-7 9aee4b2059eb8028
 /-- The external history of an execution: its host execution events, each
 with its strand, in order. With the way the execution ends this is its
-observable behavior (`Observable` in `Statements.lean`). It is HOST-2's
+observable behavior (`observable` in `Statements.lean`). It is HOST-2's
 external history, the one list the histories appendix B permits are
 predicates over (`HostPermits` in `Host.lean`). -/
 def history (t : Array Event) : List Event :=
