@@ -675,6 +675,61 @@ Rejection: [MOD-16] at the use, the module path, payload the bound name and the 
 
 This chapter owns types, the type property table, name resolution, generics and constants.
 
+### Types
+
+[TYPE-1] A primitive type is one of the eleven types that a keyword of the grammar names [GRAM-3], each of the class and the width in bits that the table below gives.
+
+| Production keyword | Class | Width in bits |
+| --- | --- | --- |
+| `i8` | signed integer | 8 |
+| `i16` | signed integer | 16 |
+| `i32` | signed integer | 32 |
+| `i64` | signed integer | 64 |
+| `u8` | unsigned integer | 8 |
+| `u16` | unsigned integer | 16 |
+| `u32` | unsigned integer | 32 |
+| `u64` | unsigned integer | 64 |
+| `f32` | float | 32 |
+| `f64` | float | 64 |
+| `unit` | unit | none |
+
+An integer type is a primitive type of a signed or an unsigned integer class, and a float type one of the float class; the range of each integer type and the format of each float type are those of its rows of the operation table [OP-17].
+A primitive type is named by its lowercase keyword, the convention by which the unit keyword also names the unit type's one value [FORM-5].
+The truth-value type and the prelude's other enums are prelude declarations [PRE-1], not primitive types.
+Rejection: none.
+
+[TYPE-2] A struct or enum declaration [GRAM-2] declares one nominal type, whose value holds, for a struct, one value of each declared field in declaration order, and, for an enum, exactly one of its variants with one value of each of that variant's payload fields; its modifiers state the properties below.
+A declaration carries at most one capability modifier: `nodrop` removes drop and copy from its type, so that no scope drops a value of it [PROV-6], and `nocopy` removes copy alone, even where every part could be copied; neither changes a part, a layout or a construction, and the Copy and Drop cells read them [TYPE-12].
+The variants of one enum are the values that one storage holds, one at a time.
+A struct declaration may carry `opaque`, written before its capability modifier [GRAM-2]: an opaque struct has fields, and no construction or destructuring that a program writes names it. Its fields follow the ordinary field, ownership and release rules, and a consumption of a field it owns consumes its owner, as every such consumption does [WIN-3].
+A value of an opaque struct is formed only by a definition the build supplies: a construction record [OP-13] or another prelude function [PRE-1] forms the prelude's opaque structs, and a host function those of the host modules [PRE-2], so an opaque struct that a program declares has no value.
+A field may carry `readonly`, and a source field carries it only together with `public` [MOD-6]. Inside the module that declares a source struct its readonly field is an ordinary field; outside that module, and everywhere for a field the prelude declares, no place that ends at or passes through a readonly field or a measure [MSR-1] is written, neither as an assignment's target [SET-1] nor as an argument at a reference parameter whose callee's row writes it [EFF-5].
+A construction gives a readonly field its value as it gives every field [GRAM-8], a construction outside the declaring module supplying none [MOD-5], and an assignment of the whole value that holds the field replaces it; its value otherwise changes only through a prelude function whose row writes it [PRE-1, OP-10], and a row may name a readonly field among its writes, since a row reports every change its callees make [EFF-2]. `readonly` states that a field is not assignable, not that its value is constant.
+A nominal type is never among its own owned parts [OWN-15] other than below a part whose Layout ceiling cell is a pair, whose parts enter no sequence [OP-9], since its layout would otherwise hold itself. Such a cycle is the chain of fields and payload fields that reaches the type from itself, and it is judged at each instance [FN-2], so a generic nominal written with the declaring type as its argument is judged at that instance.
+The rejected conditions, each judged in the semantic stage [DIAG-4]:
+
+1. a construction whose type name names an opaque struct, at the construction;
+2. a struct destructuring whose type name names an opaque struct, at the destructuring statement;
+3. a place through a readonly field that is not ordinary where it is written, or through a measure, written as an assignment's target or as an argument at a reference parameter whose callee's row writes it, at that target place or that argument;
+4. a nominal type among its own owned parts other than below a part whose Layout ceiling cell is a pair, at the first field or payload field, in source order, on that cycle whose written type names a nominal type of the cycle.
+
+Rejection: [TYPE-2] at the failed condition's site, payload the condition and the opaque struct, the field or measure, or the cycle's nominal types in order, with a repair [DIAG-5].
+
+[TYPE-3] Every type, reference kind and effect row has one canonical, finite source spelling, and writing it requires no compiler execution [GRAM-3, EFF-1].
+A capability modifier and a capability bound are properties of a declaration, not parts of a type's name: two instances of one nominal have one name whether or not its declaration carries a modifier, and no name spells a capability, which a type's row gives [TYPE-12].
+Rejection: none.
+
+[TYPE-4] No value converts implicitly: every value has one exact type, and a value of one numeric type becomes a value of another only through an explicit call of a conversion row of the operation table [OP-17].
+Rejection: none.
+
+[TYPE-8] A reference kind is no type: a parameter whose type the grammar writes after the reference marker is of a reference kind [GRAM-3], and a form whose Placement cell is `none` [TYPE-12] is written only as the referent of such a parameter's kind.
+The three reference kinds are distinct: to one referent, to a contiguous run of elements, written in brackets, and to a run of elements that may cross page boundaries, written with the name of the form whose Placement cell is `none` and whose Reference origin cell is `run` [REF-4]; two references agree in kind exactly when they are of one kind with one referent or element type.
+That name is a prelude declaration of the nominal-type domain [PRE-1, TYPE-6] that denotes no type and declares no constructor, and it is written with exactly one type argument, an ordinary type.
+A reference kind is a parameter's, a function parameter's signature included, and a binding whose initializer forms a reference takes that kind [REF-1]; no field, payload field, element, entry, content of a cell, result or type argument is of a reference kind, at any depth and after substitution [FN-2], since the grammar writes none there and no type argument is one [GRAM-3].
+So every aggregate holds only owned values and no reference hides in a stored or generic part [EXEC-1], and the escape of a reference is [REF-3]'s.
+A form whose Placement cell is `none` written in any other position, a field's, a payload field's, a result's, a value parameter's or a type argument's, is rejected in the semantic stage [DIAG-4].
+Rejection: [TYPE-8] at the complete type that writes the form, payload the form and the position it is written in, with a repair [DIAG-5].
+
 ### The type property table
 
 [TYPE-12] Every type form has one row of the type property table, and a rule names a type only through a property in that row.
@@ -822,6 +877,12 @@ A measure that a readonly field declares is that field; a measure that no field 
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [MSR-1] at the complete `place` of the borrow, payload the measure, with a repair [DIAG-5].
 
+[TYPE-10] A window part and the page selector are names that rules read, not declarations: each occupies no declaration domain, reserves no spelling, and is admitted only where a rule that reads it states.
+The window parts are the four that [WIN-2] names, selected by the window type of the place they follow; effect rows and the overlap judgment read them [EFF-1, OWN-7], and a binding, a field of another type or a label may carry the same spelling.
+The page selector `pages` follows a place whose Subscript cell holds `page` [TYPE-12]: its length is a measure read [MSR-1], it is the base of a page subscript [OP-4], and it is a step of a page-selection effect path [EFF-1].
+A read, a borrow and a write of a window part, and every other use of the page selector, are rejected in the semantic stage [DIAG-4].
+Rejection: [TYPE-10] at the complete `place` that names the part or the selector, payload the name and its use, with a repair [DIAG-5].
+
 [OP-9] An allocation's size is computed at run time, and a size the target cannot allocate is heap exhaustion; a stored type has fixed language layout ceilings, which its Layout ceiling cell gives [TYPE-12].
 A construction and a growth whose rows compute a size [OP-13, OP-10] compute the byte size of their storage from their own count, or from the sum of their lengths and their number, with the checked arithmetic [STOR-6] fixes, and a size the selected target cannot allocate, a sum of lengths that wraps included, is a request the heap cannot serve, which is heap exhaustion [STOR-8].
 No count or length carries a static obligation, and every value of its type is admitted.
@@ -845,7 +906,169 @@ Lowering compares the held variant and then the fields, payload fields or elemen
 The ordering operations compare integers only [OP-17].
 Rejection: none.
 
+### Typing and assignment
+
+[TYPE-7] A read through a reference is written: the referent step after a place whose selected kind is a reference [TYPE-8] denotes the place that reference names, and no other construct reads, consumes or writes through a reference [TYPE-4, META-2].
+After a reference to one referent of type T, the step denotes a place of type T [GRAM-5], which a use copies when T has copy and consumes when it does not [OWN-16].
+After a reference to a run, the step denotes the run of elements that the reference names [REF-4], which is admitted only as the base of an element subscript [OP-4], of a range step [REF-4] or of its length measure [MSR-1].
+The judgment of a reference used as a value is exclusive: where condition 1 below rejects, no rule that judges that value's mode or type forms a rejection [TYPE-5, OP-7].
+The rejected conditions, each judged in the semantic stage [DIAG-4]:
+
+1. a reference binding used where a value of its referent type is required, at the place that names it;
+2. a run referent used other than as one of those three bases, a borrow of the complete run included, at the complete place, with a repair naming a binding of the reference to a second name, a borrow of one element and a borrow of a subrange;
+3. a referent step after a place whose selected kind is no reference, a cell included, at the complete place;
+4. an assignment whose target is a reference variable and whose right side forms no reference, at the target place, since only a reference that the right side forms rebinds a reference variable [REF-1].
+
+Rejection: [TYPE-7] at the failed condition's site, payload the condition and the place's kind or type, with a repair [DIAG-5].
+
+[TYPE-5] Every expression produces exactly the mode and type that its position fixes, with no conversion [TYPE-4], and every binder's mode and type are derived within its statement from its initializer alone, never written and never inferred.
+A binder takes its initializer's mode and type: an ordinary initializer's expression is self-typed, since an operand is a typed atom, a call is typed by its callee's boundary [FN-1] or by its row of the operation table [OP-17], a literal carries its suffix [FORM-5], and a construction names its nominal and writes the nominal's arguments; a forwarding initializer gives the owned success payload [ERR-3]; a value initializer gives the mode and type its deliveries agree on [GIVE-2]; a binder list takes its call's results, binder i the mode and type of result ordinal i [FN-1]; and a struct destructuring's binders take their fields' declared types after substitution, with owned mode [OWN-13]. A binder whose initializer forms a reference takes that reference kind instead [REF-1].
+This is reconstruction, not inference: no binder's mode or type depends on a later statement, an expected type or a use, and no two derivations disagree [FORM-1].
+A call whose callee resolves to a struct or a variant [TYPE-6] is a construction, which gives a new value of that struct or variant holding the value written for each field. It writes a generic nominal's type, const and function arguments directly after the nominal's name, a prelude enum's included, because a construction never consults an expected type [TYPE-6], and it is an expression, never the call that an expression statement or a binder list requires.
+A boundary states what it fixes, and nothing at a use infers it: a signature its parameters' kinds and its results' modes and types [FN-1], a construction and a call their field and parameter names [GRAM-8], a call of a generic function its arguments [FN-2], and a call of a row of the operation table whose types no operand gives, a conversion's source and destination types among them, those types as its written arguments [OP-7]. Field and parameter names are redundant explicit facts, checked and never chosen.
+A field suffix selects a field that its base's type declares, a measure that its Measures cell names included [MSR-1], and its place has that field's declared type after substitution [FN-2].
+An argument takes its parameter's declared mode and type after substitution, a construction's field value its field's declared type, an assignment's right side the owned mode of its target's selected type [SET-1], a counted loop's endpoint the owned unsigned integer type of width 64 [TYPE-1], which is its binder's mode and type [GRAM-13], and a match's scrutinee an enum or an integer type [GRAM-12]; a returned value, an operand and a delivery are judged by [FN-1], [OP-7] and [GIVE-2].
+The lookups of a type name and of a place base are this rule's: a type name admits a primitive type or an ordinary type of the nominal-type domain, and a place base the classes that [TYPE-6]'s table gives it, so an absent const generic is a place base's failed lookup [MSR-6].
+The rejected conditions:
+
+1. a type name whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
+2. a place base whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
+3. a field suffix that names no field of its base's type, in the semantic stage, at the use;
+4. an expression whose mode or type differs from the pair that its position fixes, in the semantic stage, at that expression, payload the expected and the actual mode and type; where [TYPE-7] rejects a reference binding used as a value, this condition forms no rejection;
+5. a binder list whose count differs from its call's result count, or whose callee declares one result, in the semantic stage, at the call, payload the written count and the callee's results;
+6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or differ in count from the nominal's parameters, in the semantic stage, at the construction;
+7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction.
+
+Rejection: [TYPE-5] at the failed condition's site, payload the condition and the fields that the condition names.
+
+[SET-1] An assignment evaluates its right side, then its target place, and then stores the right side's value into that place once, and it is admitted exactly when its target is a writable place of a binding in scope.
+The right side is evaluated first, on the normal continuation of the statement's entry, under its ordinary judgments [TYPE-5]. The target is then resolved and evaluated in the state the right side left, from its base outward, each subscript's base before its offset atom, without reading or consuming the value stored there [OWN-1]; a field step evaluates nothing. The one store then commits.
+At run time the right side is evaluated once, then each target component once, then the store, and nothing evaluated for the target is carried across the right side.
+Every judgment of target evaluation is made in the state that the right side leaves: the conditions below, each subscript's bound [OP-4] and the validity of each reference the target is reached through [REF-2]. An assignment that is no in-place update [OP-12] therefore means exactly binding its right side to a fresh name and assigning that binding, consumed, or copied when its type has copy.
+The target resolves to a binding in scope by the lookup of its base [TYPE-5], and an assignment declares nothing.
+This rule judges a target that holds a value, of selected type T, whose right side is of owned mode and type T [TYPE-5]; an assignment to a reference variable rebinds it when its right side forms a reference [REF-1] and is rejected otherwise [TYPE-7], and this rule forms no rejection for it.
+A target is writable-rooted when it is rooted in an owned value binding or in the state of a shared object [SHARE-1], or is the referent of a reference parameter whose declared row writes that place, or a place below it [EFF-1, EFF-5], or the referent of a local reference variable whose named path is writable-rooted; a field step or a subscript keeps the condition of its base.
+A writable-rooted target is writable exactly when its root is live or it is the complete owned binding, which the store reinitializes [OWN-17].
+A place rooted at a const item is never writable [CONST-2], a place through a readonly field or a measure is [TYPE-2]'s, and where either rule rejects the target this rule forms no rejection. A counted loop's binder is never a target.
+On a successful target evaluation the store writes the value once into the target. The old value's disposition at the store is [WIN-4]'s, and the store derives no other release, finalizer or cleanup edge [STOR-3]; the new value occupies the same place, the target's root is live after the store, and a live target keeps its previous value until the store.
+The checked program keeps the right side, the target's exact path with each check its evaluation needs and its liveness and writability judgments, made after the right side, and the one store [DIAG-2].
+The rejected conditions, each judged in the semantic stage [DIAG-4]:
+
+1. a target rooted at a counted loop's binder;
+2. a target that is not writable-rooted;
+3. a writable-rooted target whose root is dead and that is not the complete owned binding.
+
+Rejection: [SET-1] at the target place, payload the condition, the class of the target's root and the classes that are writable.
+
+### Name resolution
+
+[TYPE-6] Every name a program writes resolves, by its grammar role alone, to the one declaration that role admits in the one domain it selects, visible where the name is written; no inferred type or expected result takes part.
+
+| Domain | Declarations | Uses and the classes each admits |
+| --- | --- | --- |
+| lexical name | top-level functions, named consts and prelude functions [PRE-1]; a generic list's function parameters and const parameters; parameters, result binders, local bindings, binder-list binders, destructuring and arm field binders, counted-loop binders, atomic-statement binders [SHARE-2], contract definitions and range-clause variables [REL-3] | a callee name: a function, an in-scope function parameter or a prelude function [OP-7]; an unqualified function argument or binding entry's function: an ordinary function or a function parameter [FN-3]; a const argument's name: a const generic or a named const [CONST-1]; a const value's name and an integer arm header: a named const [CONST-2, GRAM-12]; a place base: a runtime value binding, a contract definition, an admitted result binder, a named const or a const generic [TYPE-5, MSR-6]; a certificate's multiplicity name: a value [PRF-1] |
+| nominal type | source struct and enum names; interface and binding group names; prelude nominal types and the name of the form whose Placement cell is `none` [TYPE-8]; type parameters, which overlay this domain while live | a type name and a generic numeric literal's suffix: an ordinary type [TYPE-5, FORM-5]; a written type argument: also an interface or binding group; a group use: an interface or binding group [FN-3] |
+| constructor | each source struct's constructor, under its struct's spelling, an opaque struct's included [TYPE-2]; prelude variants, each a struct constructor or an enum variant | the type name of a construction, of a const value's construction and of a struct destructuring: either class |
+| built-in bound | the integer, float and equality bounds [PRE-1] | a type parameter's bound [FN-2] |
+| label | the label of a loop or of a counted loop | the label of a break or a continue |
+| invariant name | the names of header invariants, local invariants and range clauses other than a type's [REL-3] | a certificate step that names an invariant or a range fact [PRF-1] |
+
+A source struct's declaration is one declaration event that adds its nominal type and its constructor under one spelling, and the two do not collide, since the grammar tells a type position from a construction.
+An enum adds only its nominal type, and each source variant belongs to its enum: a variant construction writes the variant after its enum, as `E::V(...)` or `E<args>::V(...)`, directly, behind a module prefix [MOD-5] or through an alias [MOD-4], and a prelude variant is written alone.
+Each of the nominal-type, constructor and built-in-bound domains holds a spelling once, and spellings do not collide across them; interface and binding group names share the nominal-type domain's collisions and are neither types nor constructors.
+Construction and matching never consult an expected type: a construction names its struct, its prelude variant or its variant's enum, and an arm's or a route's variant name reads the type that its scrutinee or its result already has, after substitution.
+A declaration is visible as the table below gives; a declaration's type parameters, parameters, fields, payload fields and variants are owner-local and enter only their owner's tables.
+
+| Declaration | Visible |
+| --- | --- |
+| a top-level declaration of a module: a function, a struct with its constructor, an enum, an interface or binding group, a named const | throughout the records of its module that [MOD-3] selects, independently of record and item order |
+| an alias | throughout its own record [MOD-4] |
+| a prelude declaration | in every module, its records contributed in the order [PRE-1] gives, with no source event or node |
+| a type parameter | from its name through the rest of its declaration's generic list, header and body |
+| a const parameter | after its complete parameter, through the rest of its declaration |
+| a function parameter of a generic list | after its complete signature, through the receiving declaration's remaining header and body; its own parameters and relations stay in its signature |
+| an interface member | nowhere by an unqualified name; a qualified member call selects it [FN-5] |
+| a function's parameter | after its complete parameter, through the function's contract and body |
+| a parameter of a function parameter's signature | after its complete parameter, through that signature's effect row and contract, never in a sibling member or in the receiving body |
+| a result binder | in its signature's postconditions [REL-3] |
+| a contract definition | after its complete definition, through the later definitions and clauses of its contract [REL-3], never in the body |
+| a local binding, a binder list's binder and a struct destructuring's binder | after the complete statement that declares it, through the end of its block |
+| an arm's field binder | in its arm's body, after the complete binder list |
+| a counted loop's binder | after its complete binding, both endpoints included, through the loop's header invariants and body |
+| an atomic statement's binder | in its guard and its block [SHARE-2] |
+| a loop's label | in that loop's body, a counted loop's label not in its binding or its header |
+| a header invariant's name | throughout its loop's body, every name of one header at once, never in the header or before the loop |
+| a local invariant's name | after its complete statement, through the rest of its block and its nested blocks |
+| a range clause's variable and its name | as [REL-3] gives |
+
+So a contract definition names parameters, named consts, live type and const parameters and earlier definitions, never itself or a later one; a body binding may take a result binder's spelling, which is not visible in the body; and adding, removing or changing a loop label changes no invariant's binding.
+An invariant name never denotes a runtime value, a place, an ownership object, a label or a callable.
+The lexical name domain has two use classes: callables, which are top-level functions, a generic list's function parameters and prelude functions, and values, which are its other entries; a module alias is in both, and any other alias in its target's class [MOD-4]. Every other domain is one use class.
+Two declarations compete when they have one spelling and one domain and either share a use class or both enter one module's inventory [MOD-3], so a binding may take a function's spelling and each use selects the declaration its role admits. A type parameter competes with every live entry of the nominal-type domain, interface and binding groups included, and constructor and built-in-bound spellings take no part.
+Two competing declarations in one module's inventory, in one record's alias header or in one scope are a redeclaration of the later one, the names of one loop header being one scope, and so are two fields of one struct, two payload fields of one variant and two variants of one enum with one spelling; declarations of unrelated owners never compete.
+A nested declaration may not shadow a competing declaration live where it is declared, a whole-module declaration or an alias whose item comes later in the source included, while disjoint expired scopes may reuse a spelling. Within one module, logical paths and record boundaries create no namespace: a module and a record's alias header are the only scopes above a declaration [MOD-3, MOD-4].
+An occurrence of a name in one grammar position is a role of one class: a declaration, a result reservation, a lexical use or a deferred use.
+A role is owned by the lowest production node whose selected right side directly contains the terminal that carries it, and a role reached only through a child production node is owned by that child, a terminal predicate such as a literal being no node.
+A role occupies a complete name or literal terminal, or the suffix that names T in a generic numeric literal [FORM-5], whose spelling excludes the underscore and whose coordinate is the suffix's byte interval; that suffix is a lexical use of a type, and the literal's value stays the literal's judgment.
+Within one owner node, the carriers of its roles are ordered left to right by their complete coordinates, carriers with identical coordinates in the class order declaration, result reservation, lexical use, deferred use, and a role's zero-based place in that order is its role ordinal.
+The subtoken ordinal is zero for a role that covers its complete carrier and numbers an embedded name role from one in byte order, so the generic numeric suffix has subtoken ordinal one; no production gives one carrier both.
+A role's coordinate is its complete token's interval, a sigil included, or the suffix's. Every role has exactly one owner, class, role ordinal and subtoken ordinal, and each role is one event, whose key is [DIAG-4]'s.
+Each declaration event and each result reservation forms an inventory candidate for each of conditions 1 to 5 below that it meets, and the inventory stage reports, at the event with the least key [DIAG-4], the first condition it meets.
+A field's and a payload field's declaration is one event that conditions 1 and 4 judge within its owner and that enters no lookup inventory; a function parameter's signature declares its parameters as declarations of that signature.
+A result binder is a result reservation that conditions 1 and 4 judge, one scope with its function's parameters, its other result binders and its contract's definitions, and a root only where [REL-3] admits it; a route's field binder is a result reservation that condition 1 alone judges, its freshness and its route's admission being [REL-5]'s, and a root only within its one postcondition [REL-3].
+When the inventory stage succeeds, the resolution stage forms one lexical-use event for each lexical use, which fixes only the declaration or the operation family that the use names [OP-7]; the type and the bound of what it names are judged later.
+The declaration classes, in this closed order, are function, function parameter, named const, const generic, value, generic type, nominal type, struct constructor, enum variant, built-in bound, interface, binding, label, invariant and operation family, and each use admits the ordered subset of them that its role admits, by the domain table above or by the rule whose text states its lookup.
+A use's candidates are the declarations of its spelling in its domain at the compilation root, together with the other declarations of its declaration-owner chain: every scope of its function, sibling and expired scopes included, so that a declaration out of scope is told from an absent one; for a parameter of a function parameter's signature, that signature and its enclosing declarations, never a sibling member's; a struct's, enum's, interface's or function's parameters only for that declaration and its descendants; never a local, parameter, generic or label of an unrelated declaration, and never a prelude declaration's owner-local parameter or field. A label's candidates are the labels of its function.
+A lookup succeeds with exactly one visible admissible candidate, and a label's with exactly one enclosing loop that carries it; a use's spelling includes any sigil, and the generic numeric suffix's is the bare parameter name. This is resolution of declaration classes, not type checking.
+A failed lookup, conditions 6 to 8 below, is the rejection of the rule whose text states that role's lookup as its own condition, with the payload this rule gives, and this rule's for every other role, a construction's and a route's type name, a label, a generic numeric literal's suffix and an integer arm header's name among them.
+A collision whose judgment another rule's text states, as [REL-5] states the distinct invariant names of one type, is that rule's and forms no candidate here; this rule judges every other collision.
+A deferred use resolves once its owner's type is known, and no domain's lookup judges it: an arm's or a route's variant name, a binding entry's member name, a qualified callee's member name, a field label of a construction, an arm or a destructuring, a field suffix's name, a payload suffix's variant and field names, a variant atom's variant name and each field named below an effect path's root, each judged by the rule that states its owner's member [GRAM-8, GRAM-12, TYPE-5, FN-3, FN-5, REF-1, REL-5, EFF-1].
+A variant name in an admitted variant arm [GRAM-12] or a route resolves among its enum's variants, a source variant by its enum's owner-local lookup and a prelude variant by its constructor declaration; the route's variant and owner are [REL-5]'s, and a function parameter's expansion keeps its written declaration and application identities and forms no second spelling.
+An unlabeled break or continue resolves to the nearest enclosing loop, ordinary or counted, and a labeled one by its label's lookup, past inner loops where need be. A loop label is an optional name, never the loop's identity: every loop has one structural identity, which the checker keeps as the resolved target.
+The rejected conditions, conditions 1 to 5 judged in the inventory stage, conditions 6 to 9 in the resolution stage and condition 10 in the semantic stage [DIAG-4]:
+
+1. a declaration in a role that [OP-7] covers whose spelling is a reserved name, at the declaration, payload the spelling, its role, its reserved class, operation name or mode word, and its ordinal in that class: an operation name's is the zero-based first occurrence among the distinct dotless spellings of the operation table [OP-17], read by rows from top to bottom and each row's spellings from left to right, and a mode word's is its place in the order wrap, defined, checked, sat, strict, nearest;
+2. a field binder of an arm or of a struct destructuring that is not fresh, its spelling being its paired field's, that of an earlier binder of the same list, or that of a competing lexical declaration live where the arm or statement begins [GRAM-8], at the binder, payload its spelling, the field's, the earlier binder's origin and those declarations' origins in event order;
+3. a declaration that competes with a prelude declaration, at the source declaration, reporting only its prelude conflicts when it also competes with a source declaration;
+4. a redeclaration, at the later declaration;
+5. a nested declaration that shadows a competing declaration live there, at the nested declaration;
+6. a lookup whose candidates include one of an admissible class but no visible one, at the use, payload the spelling, the role, the admissible classes and every invisible admissible origin in event order;
+7. a label lookup whose function has labels of its spelling but none on an enclosing loop, at the use, payload the spelling, the role and those labels' origins in event order;
+8. a lookup with no visible admissible candidate where neither condition 6 nor 7 holds, at the use, payload the spelling, the role, the admissible classes and the available classes, those of the visible candidates of its spelling in the class order, possibly none;
+9. an unlabeled break or continue outside every loop, at the construct;
+10. an arm variant whose enum is not its scrutinee's, at the use.
+
+The payload of conditions 3 to 5 is the spelling and its ordered conflicts, each conflict its domain, its declaration class and the conflicting origin, in the domain order lexical name, nominal type, constructor, built-in bound, label, invariant name, and within one domain the prelude declarations by their ordinal first and then the source declarations by event key; a struct's event may report nominal-type and constructor conflicts, in that order.
+Rejection: [TYPE-6] at the failed condition's site, payload the condition, the spelling, the origins and the classes, where classes, this rule's field, holds the conflicts' domains and classes or the admissible and the available classes.
+
+[MSR-6] A const generic is a value wherever a named const is: a place base admits an in-scope one [TYPE-6], and a relation admits it as a constant [REL-2].
+A read of a const generic is a place base with no suffix, of its parameter's written integer type and owned mode, so [TYPE-5] judges each use as it judges every read, with no widening of another judgment; reading one performs no operation, allocates nothing and has the empty effect row.
+A const generic is fixed at instantiation [FN-2], so a concrete instance reads a mathematical constant and the symbolic instance a symbolic constant [REL-2]; this rule adds a spelling and no fact.
+It adds no shadowing hazard, since a const generic is a lexical declaration and a later binding of its spelling is a redeclaration judged before any use resolves [TYPE-6], and the absence of one is a place base's failed lookup [TYPE-5].
+Rejection: none.
+
 ### Constants
+
+[CONST-1] A const argument, the const alternative of a type argument [GRAM-3], is written by the production of the fence below, and it is admitted exactly when each of its names is declared with the integer type of the parameter it is written for and its value lies in that type's range.
+
+```wf-ebnf CONST-1
+const := ("[0-9]+" | IDENT) (infix_op ("[0-9]+" | IDENT))?
+```
+
+A const argument is written for a const parameter [GRAM-2], a constant capacity among them, the argument of a form whose Measures cell holds `len constant` or `cap constant` [TYPE-12]; P names that parameter's integer type.
+A decimal literal in it is bare and read as a value of the unsigned integer type of width 64 [TYPE-1], and a name in it is an in-scope const generic, an interface's const binder [FN-3] or a top-level named const [CONST-2]: its lookup admits those classes and is this rule's [TYPE-6].
+It is at most one operation over two terms, the shape that [GRAM-6] fixes for expressions, so composition is by a named const or a forwarded const parameter, with no precedence, associativity or parentheses; its operator is one of the five bare arithmetic spellings, since constant evaluation has no runtime overflow mode.
+It is evaluated at instantiation [FN-2], exactly over the unsigned integer type of width 64, under the policy named `const-reject`: a term or an operation whose mathematical value lies outside that type's range, or whose divisor is zero, is rejected. The policy creates no obligation [DER-1], admits no `defined` mode word [OP-7], executes no runtime check and contributes no effect.
+Inside a generic template an unevaluated const argument is symbolic, and two symbolic ones are identical exactly when their operation and ordered terms are identical, with no commutation, folding or reassociation; so a const parameter forwards through the one operation, as a capacity `n` or `n * 2` forwarded as a type argument, and each concrete instance evaluates it to one value.
+A const generic's value therefore lies in its written type's range at every instance, and no instance wraps or truncates it.
+The rejected conditions:
+
+1. a name whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
+2. an operator with a mode word, in the semantic stage, at the operator;
+3. a name declared with another type than P, in the semantic stage, at the const argument;
+4. a value outside the range of the unsigned integer type of width 64, a zero divisor, or a value outside the closed range of P [FORM-7], in the semantic stage, where `const-reject` judges it: at the const argument for one that names no const generic and no interface const binder, and at the type argument of the concrete instantiation [FN-2] that evaluates a symbolic one.
+
+Rejection: [CONST-1] at the failed condition's site, payload the condition, the spelling, and for a value the value and the range it leaves.
 
 [CONST-2] A `const IDENT: type = cvalue;` item declares an immutable, program-lifetime, read-only static value, with the `cvalue` production of the fence below.
 
@@ -866,6 +1089,94 @@ This rule adds no use of a const: an arm label [GRAM-12] and a relation [REL-1] 
 An IDENT `cvalue` whose lexical lookup [TYPE-6] finds no visible const of its spelling fails this rule at the use, the IDENT, payload its spelling, its role, the const class, and either the origins of the consts of that spelling not visible there or, where there is none, the classes of the visible declarations of that spelling.
 The lookup of an IDENT `cvalue` is judged in the resolution stage, and every other condition of this rule in the semantic stage [DIAG-4].
 Rejection: [CONST-2] at the const item for a type that is not admitted, at the use for an IDENT `cvalue` that its lookup does not resolve, at the `cvalue` that does not define a value of the type, a STRING of another byte length among them, at the first const in item order on a dependency cycle, or at the target or argument that writes a const item, payload the condition that fails, with the lookup payload above for an unresolved IDENT, and with a repair [DIAG-5] that states a STRING's byte length.
+
+### Generics
+
+[FN-2] A generic function or nominal is instantiated only by monomorphization: every type, const and function argument is written explicitly, and each concrete instance, its arguments substituted, is checked again as concrete code.
+Interface and binding groups abbreviate those written parameter and argument lists, and [FN-3] expands them before any instance is formed.
+Every relation a declaration carries, its contract's definitions, requirements and postconditions and its type invariants, is formed and judged at each instance with that instance's arguments substituted, as its contract is, and which declarations may carry a type invariant is [REL-5]'s.
+Whether an instance is uninhabited [STATE-1] is judged at that instance alone, and it never carries to the instance's template or to another instance.
+Every type parameter of a function or of a nominal carries at most one bound, never inferred: a built-in bound, the integer, float or equality bound [PRE-1], or a capability bound, copy or drop [GRAM-2]; an interface or binding group is no bound and takes a position of its own [FN-3].
+A bound states what it requires of an argument and what it grants the body: no bound requires nothing and grants nothing, so its parameter is linear at the symbolic instance [PROV-6]; the drop bound requires and grants drop; the copy bound requires and grants copy and drop; the integer or the float bound admits only the integer or the float types [TYPE-1] and type parameters so bounded, selects their rows of the operation table [OP-17] and grants copy and drop; and the equality bound admits only equality types [OP-16], selects the value-equality rows and grants copy and drop.
+A type parameter has the capabilities its bound grants, so a generic nominal's capabilities are decided at each instance from its arguments [TYPE-12]; a bound selects no behavior and supplies no function argument, which function parameters supply [FN-3].
+The template is the spelling authority: a generic body is judged once at the symbolic instance of its own parameters, each read at its written bound, and a concrete instance does not judge its spellings again, so a consumption of a value whose parameter was bounded by drop or left unbounded denotes a copy at an instance whose argument has copy [OWN-16]; every other judgment is made at each instance, since each is a property of the instance and not of the spelling.
+A generic numeric literal's type [FORM-5] is a type parameter bounded by the integer or the float bound.
+The rejected conditions, each judged in the semantic stage [DIAG-4]:
+
+1. a written instantiation of a generic function or nominal whose arguments differ from its parameters in count or in kind, a construction's excepted, which [TYPE-5] judges, at the call or the type that writes it;
+2. an argument that its parameter's bound does not admit, a forwarded type parameter being judged by its own bound, at the call or the type that writes the instantiation, payload the parameter, its bound and the argument;
+3. a generic numeric literal whose type parameter has no numeric bound, at the literal, payload its spelling and the parameter's bound.
+
+Rejection: [FN-2] at the failed condition's site, payload the condition, the parameter, its kind or bound, and the argument or the literal, with a repair [DIAG-5].
+
+[FN-3] A function parameter of a generic list is one function signature [GRAM-2], an ordered callable signature with its own effect row, requirements and postconditions, and an interface or binding group abbreviates an ordered list of such parameters with type and const parameters, expanded hygienically before instantiation and the IR.
+A function parameter is a compile-time parameter, never a value, field, receiver or implicit argument.
+An interface declaration names one ordered parameter group: its header declares type and const parameters with their ordinary bounds [FN-2], and its body declares function parameters in source order, with distinct member names; its header holds no group and no function parameter, since groups are flat abbreviations, not functions that build interfaces.
+A member's parameters, results, effect row and relations are formed as an ordinary callable declaration's, with no body and no trusted proof, and its relations constrain the admissible actuals [FN-4] and are used only after those bindings are checked.
+A group introduction, written with the interface marker in a function's or a nominal's generic list, names an interface and writes one fresh type or const binder for each header parameter in order, a const binder of its header parameter's integer type; it declares those binders with the interface's bounds and then one function parameter for each member. So `fn find<interface Key<K, E>>` declares K and E with Key's bounds and one function parameter for each member of Key, and one interface may be introduced more than once with distinct written applications.
+The marker is written at every introduction, an interface with no header parameters included, and nowhere else: a group's name in a generic list without it declares an ordinary type parameter [TYPE-6] and never falls back to the group by lookup.
+A forwarding use names binders and function parameters already declared and declares nothing: `Key<K, E>` in a call's or a nominal's argument list forwards the complete expanded list. An interface application in an argument list or as a qualified member's callee names, in order, the binders that one in-scope introduction of that interface declares; concrete arguments are supplied by naming a binding, and no expected type or omitted argument supplies a behavior.
+The generated member identities are indexed by the receiving declaration, its written application and the member ordinal, and they are hygienic, introducing no unqualified name and capturing no local spelling; a group's name does not survive in type identity, so two nominal applications with one expanded type, const and function list are one instance.
+A binding declaration names one ordered argument group for its written interface application and declares no type, value, conformance or implementation attached to a type. For each member in source order it writes one entry, in that order, with the member's name and an explicitly selected function, and no function is selected by name similarity, signature search, expected result or a type's implementation.
+All entries of a binding are checked together at its declaration [FN-4], and no partial group is published; a zero-member interface and its empty binding are admitted.
+A binding's name in a written argument list, as in `find::<SeedKey>` or `Map<SeedKey>`, expands to its complete argument list. A raw function argument, `fn seed_hash` or `fn helper::<T, n>` with every argument supplied, denotes a fully instantiated ordinary function or an in-scope function parameter, never a row of the operation table, a constructor, a runtime expression or a partially applied generic function.
+A binding's member may be forwarded by its qualified name, and the dependency graph of the bindings is acyclic.
+The lookups of a type parameter's bound, of a group use's interface or binding and of an unqualified function argument's or binding entry's function are this rule's: a bound admits the built-in-bound domain, a group use an interface or binding group, and a function argument an ordinary function or a function parameter [TYPE-6].
+After resolution this rule judges the complete interface and binding tables in source order before [FN-4] publishes any binding; a name that fails to resolve keeps its resolution rejection, and a failed group publishes no partial interface or binding list.
+The rejected conditions:
+
+1. a bound, a group use or a function argument whose lookup fails, in the resolution stage, at the use, with [TYPE-6]'s lookup payload;
+2. a repeated member of an interface, in the semantic stage, at the later member's signature;
+3. a malformed interface application, a literal or a concrete type among its arguments included, or an argument of the wrong kind, in the semantic stage, at the application, with a repair naming a binding;
+4. a binding entry that is unknown, repeated, extra or out of order, in the semantic stage, at that entry;
+5. a member with no binding entry, in the semantic stage, at the binding declaration;
+6. a raw function argument that denotes no fully instantiated ordinary function and no in-scope function parameter, in the semantic stage, at the argument;
+7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle.
+
+Rejection: [FN-3] at the failed condition's site, payload the condition, the spelling and the origins, with the payload that the condition names.
+
+[FN-4] Every function argument and binding entry is checked against its instantiated formal signature before it is used, a group's entries at its declaration and a raw argument where it is written, and the supplied function may refine the formal.
+Parameter and result counts, modes and exact types agree in order, and parameter and result binder spellings take no part.
+The actual's declared row is a subset of the formal's after parameter-ordinal and path normalization, a proper subset or the empty row included, since a row states exactly what a body does [EFF-2], and the actual's own declaration satisfies [EFF-1] and exhibits exactly its own row [EFF-2].
+An actual that waits [WAIT-1] needs a formal that waits, and a formal that waits admits an actual that does not.
+The formal's relations bind each actual bound to it [REL-6], and each actual keeps its own formation and verification, prelude and host declarations included.
+A call through the formal compares only the formal's row and its contract-read footprint [EFF-5], and that suffices for the actual's own proof: that proof learns a place's value only from its requirements, its row's reads and its parameters' type invariants, its requirements are derived from the formal's alone, its row is a subset of the formal's and its parameter types are the formal's, so every place whose value it depends on is one that the call compares.
+No reflexivity, transitivity, ordering, agreement of hashing with equality or other algebraic law follows from a binding, and ownership, range proofs, initialization and cleanup hold even for inconsistent supplied behavior.
+The rejected conditions, each judged in the semantic stage [DIAG-4] at the offending binding entry, or at the raw function argument where no binding supplies it:
+
+1. a parameter or a result whose count, mode or type differs from the formal's;
+2. a declared row that is no subset of the formal's;
+3. an actual that waits for a formal that does not.
+
+Rejection: [FN-4] at the failed condition's site, payload the condition, the member or the raw argument, and the differing parameter, result ordinal or row entry, with a repair [DIAG-5].
+
+[FN-5] A program has no function values, methods, receivers, implicit receiver type, dictionaries or dynamic dispatch: a call names its function statically, and closed-set runtime dispatch is a match [GRAM-12].
+An unqualified callee name may name an in-scope function parameter [OP-7].
+A qualified member call such as `Key::hash(...)` names the member of that spelling of the one in-scope application of the interface, and where two applications of it are in scope it writes the full application, as `Key<K1, E1>::hash(...)`. Selection uses the written applications before substitution, even where their concrete types coincide, and two identically written applications need separately named function parameters instead of a group.
+A member call names its arguments by the formal's parameter names in declared order, not the actual's. The selected function's arguments were written at the binding or at the group's instantiation [FN-2], so a bound member takes no further argument.
+The relations, the effect attribution and the waiting of a bound call are the instantiated formal's [REL-6, EFF-5, WAIT-1]: a concrete instance uses the formal's contract and its authoritative row at each bound call, while the selected actual is checked on its own against them [FN-4], and a bare measure rooted at a reference parameter whose row writes it denotes the exit version, the entry former the entry version [MSR-3].
+Every concrete function binding resolves to one ordinary function instance before the IR, and lowering emits a direct call to that instance with its ordinary signature, ownership and calling convention; group expansion emits no adapter call, storage, dispatch, dependency or runtime proof check.
+Function-kind instantiation keeps the source identity of each written parameter, group application and member, its complete concrete substitution, the selected instance and its [FN-4] checks, and each bound call has one direct target and its instantiated formal [DIAG-2].
+A symbolic template may assume a function parameter's formal contract while its spelling is judged; that hypothesis proves no actual body and is never published in a concrete checked program, whose calls use only their selected actual's verified postconditions [CALL-6], and no algebraic law yields an optimization.
+The rejected conditions, each judged in the semantic stage [DIAG-4] at the callee:
+
+1. a qualified member call that names no member of its interface;
+2. a qualified member call whose interface has two in-scope applications and that does not write the full application.
+
+Rejection: [FN-5] at the callee, payload the condition, the written application and the in-scope applications of its interface.
+
+[FN-6] Recursion is permitted, and instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
+The graph's nodes are the source function and source nominal templates, and its edges are calls, instantiated nominal uses in signatures and fields, function arguments, and calls through function parameters once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
+Within every recursive component, each argument that an edge supplies at position i is either the calling declaration's own parameter at position i, of the same kind and forwarded unchanged, or a closed term: a type, const or function argument in which no type, const or function parameter of the calling declaration occurs at any depth. For a caller with the type parameter T:
+
+```
+closed:     u64   Box<u64>   fn helper::<u64>   fn inner
+not closed: Box<T>   fn helper::<T>   fn nested::<fn work>
+```
+
+The criterion rejects some finite permutation cycles. Every component of an instance key reached through a cycle comes from the entry key's component at the same position or from the finite set of closed terms that the program writes, so the instance set is finite; acyclic expansion is finite, and checking visits each admitted instance once, assuming no behavior law and using no search, depth, fuel or work budget.
+An argument on a cycle that is neither, a term built from a caller parameter or a caller parameter at another position or of another kind, is rejected in the semantic stage [DIAG-4].
+Rejection: [FN-6] at the call or the type that supplies that argument, payload the cycle of functions and nominals and the changed argument, with a repair [DIAG-5].
 
 ## 7. Places, ownership and references
 

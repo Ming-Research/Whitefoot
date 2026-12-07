@@ -64,7 +64,7 @@ INV-1	25-31	merge	REL-2	S7	constants fold exactly, mixed widths are mathematical
 INV-1	32-32	merge	REL-5	S7	formation over the structural ceiling rejects, REL-5 condition 1
 INV-1	33-34	merge	GRAM-4	S7	the loop header list is chapter 4's grammar
 INV-1	35-35	merge	PRF-1	S7	a header invariant has no certificate of its own
-INV-1	36-36	merge	REL-5	S7	invariant names in one header are distinct
+INV-1	36-36	merge	TYPE-6	S3	invariant names in one header are distinct: the header's names are one scope of TYPE-6's redeclaration condition, since REL-5's text states distinct names only for a type's invariants
 INV-1	37-60	merge	STATE-2	S7	the header batch, its base and next-header induction are chapter 11's joins and loop headers
 INV-1	61-71	merge	REL-6	S7	an invariant not derived at an input or at its point rejects there
 INV-1	72-82	merge	STATE-2	S7	a proved invariant's conclusion, joins and the counted loop's exhaustion are fact sources
@@ -76,7 +76,7 @@ MSR-3	73-74	keep	MSR-3	S7	what the rule judges
 -	-	new	REL-2	S7	values and reads
 -	-	new	REL-3	S7	the place table
 -	-	new	REL-4	S7	when a read is defined
--	-	new	REL-5	S7	formation, with chapter 10's one formation rejection; TYPE-6's tables select the invariant-name collision and lookup rejections (old INV-1, cited there): stages inventory and resolution, at the declaration or the use, payload spelling, origins and TYPE-6's classes
+-	-	new	REL-5	S7	formation, with chapter 10's one formation rejection; its text states a type's distinct invariant names (inventory stage) and the lookup of an invariant read's root (resolution stage) as its own conditions; a header or local invariant name's collision and lookup, which its text does not state, are TYPE-6's (old INV-1, cited there): stages inventory and resolution, at the declaration or the use, payload spelling, origins and TYPE-6's classes
 -	-	new	REL-6	S7	instances owed, with chapter 10's one rejection for an instance not derived
 DIAG-1	131-133	merge	REL-5	S7	contract presence, an empty or definition-only contract block: REL-5 condition 6, which REL-5 judges in the contract presence stage at the smallest node whose condition fails, the contract block
 DIAG-1	136-136	merge	REL-5	S7	a route's admission (REL-5 condition 3) is judged in the resolution stage before the reads of its clause, as REL-5 states

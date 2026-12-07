@@ -117,13 +117,30 @@ pending MOD-10 L13
 pending MOD-11 L13
 pending MOD-16 L13
 
-# Chapter 6, types, the type property table and constants: part L3.
+# Chapter 6, types, the type property table, typing, name resolution, constants and generics: part L3.
 pending TYPE-12 L3
 pending TYPE-9 L3
 pending MSR-1 L3
 pending OP-9 L3
 pending OP-16 L3
 pending CONST-2 L3
+pending TYPE-1 L3
+pending TYPE-2 L3
+pending TYPE-3 L3
+pending TYPE-4 L3
+pending TYPE-8 L3
+pending TYPE-10 L3
+pending TYPE-7 L3
+pending TYPE-5 L3
+pending SET-1 L3
+pending TYPE-6 L3
+pending MSR-6 L3
+pending CONST-1 L3
+pending FN-2 L3
+pending FN-3 L3
+pending FN-4 L3
+pending FN-5 L3
+pending FN-6 L3
 
 # Chapter 7, places, ownership and references: part L4.
 pending OWN-15 L4

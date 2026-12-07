@@ -16,7 +16,7 @@ ENT-3.S17	all	merge	STATE-2	S8	integer selection facts
 ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
 ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
 CALL-6	all	keep	CALL-6	S8	
-PRF-1	all	keep	PRF-1	S8	one of the three redundancy rules; its redundant-block rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the proof block; TYPE-6's role table selects its premise and multiplicity lookup rejections: stage resolution, at the use
+PRF-1	all	keep	PRF-1	S8	one of the three redundancy rules; its redundant-block rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the proof block; the lookups of its premise and multiplicity names are its rejections once its text states them, and TYPE-6's until then: stage resolution, at the use
 RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
 RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-1	S8	the state definition
