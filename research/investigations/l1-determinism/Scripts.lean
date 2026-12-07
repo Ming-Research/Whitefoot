@@ -467,7 +467,8 @@ The root context creates a frozen object, starts context `[0]` and releases
 the object's one handle. `[0]` shares the object, which it names with no
 handle of its own, and ends the execution. A share makes no access and takes
 no place in an order, so nothing the trace holds orders it against the end of
-the handle. -/
+the handle; it is defined only while the object has a handle that has not
+ended. -/
 
 def shareBesideLastEnd : Script := ⟨[
   [ fun a => .finish (.create .frozen (u8 3) (v a "a") (0, 1)),
@@ -485,16 +486,17 @@ def rootEndsHandle : Env :=
   { inputs := { handleEndOrder := fun o => if o == firstObject then [[]] else [],
                 hostOrder := [[0]], firstEnd := [[0]] } }
 
--- Where the root is about to end the handle and `[0]` to share: both steps
--- are allowed and neither strand is stuck, and the two orders give two
--- states, the root owing the object's end of life in one only.
+-- Where the root is about to end the handle and `[0]` to share, both steps
+-- are allowed and neither strand is stuck.
 #guard (after shareBesideLastEnd rootEndsHandle [[], [], []]).any fun m =>
-  !anyStuck shareBesideLastEnd rootEndsHandle m && !commutesAt shareBesideLastEnd rootEndsHandle m
--- After the end of the handle no strand is stuck: the share is still defined.
+  !anyStuck shareBesideLastEnd rootEndsHandle m &&
+    (stepBy shareBesideLastEnd rootEndsHandle m []).isSome &&
+    (stepBy shareBesideLastEnd rootEndsHandle m [0]).isSome
+-- After the end of the handle the share is not defined: a share is defined
+-- only for an object that has a handle that has not ended. In the machine of
+-- f33222b66 it was defined until the end of life, a step later, and the two
+-- orders of the two steps gave two states (`README.md`, result 7).
 #guard (after shareBesideLastEnd rootEndsHandle [[], [], [], []]).any fun m =>
-  !anyStuck shareBesideLastEnd rootEndsHandle m
--- After the end of life, a step later, the share is not defined.
-#guard (after shareBesideLastEnd rootEndsHandle [[], [], [], [], []]).any fun m =>
   anyStuck shareBesideLastEnd rootEndsHandle m
 #guard !safe shareBesideLastEnd (free rootEndsHandle) 10
 
