@@ -1,0 +1,21 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Mode {
+  Fast();
+  Slow();
+}
+
+fn differ(a: Mode, b: Mode) -> result: unit pure contract {
+  requires a != b;
+} {
+  doc "A disequality of two enum values compares their variant tags [REL-1].";
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  let fast = Mode::Fast();
+  let slow = Mode::Slow();
+  let done = differ(a: fast, b: slow);
+  return exit_status(code: 0_u8);
+}
