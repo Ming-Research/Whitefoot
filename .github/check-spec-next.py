@@ -1169,7 +1169,7 @@ def overlay(root, known, routes):
         lines.append(line)
     in_manifest = {case["id"] for case in cases}
     for case_id, (_, entry) in entries.items():
-        if True or entry["class"] != "new-case" or case_id in in_manifest or "target" not in entry:
+        if entry["class"] != "new-case" or case_id in in_manifest or "target" not in entry:
             continue
         target = entry["target"]
         source = (f"{NEXT_CASES}/{case_id}" if f"{case_id}/" in next_sources
