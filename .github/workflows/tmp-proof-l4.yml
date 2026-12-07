@@ -1,5 +1,5 @@
 # Temporary, for work 492 only, removed before its full check: on each push of
-# the work's branch it runs `lake exe runs` on the branch's merge base with main
+# the work's branch, or of the engine's try branches of it, it runs `lake exe runs` on the branch's merge base with main
 # (the baseline the machine's interface changes must keep), then the steps of
 # proof.yml's job as the branch has them, then each reverted fault commit of the
 # branch (subject `Fault <n> [<tool>]:`) with the tool the fault is for, and
@@ -9,7 +9,7 @@ name: tmp-proof-l4
 
 on:
   push:
-    branches: [work-492-26e0fade]
+    branches: [work-492-26e0fade, 'wf-try/work-492-26e0fade/**']
 
 jobs:
   proof:
