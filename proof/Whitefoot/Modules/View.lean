@@ -222,7 +222,7 @@ inductive Role where
   | body
   | contract
   | invariant
-  | premise
+  | certificateStep
   | effectRow
   | fnFormal
   | signature
@@ -322,7 +322,7 @@ structure Frontier where
 /-- One source record. -/
 structure RecordView where
   items : List ItemView := []
-  /-- Every use written in a body, contract, invariant, certificate premise,
+  /-- Every use written in a body, contract, invariant, certificate step,
   effect row or function-kind formal. -/
   uses : List Use := []
   /-- The spellings of the record's local declarations that would shadow a

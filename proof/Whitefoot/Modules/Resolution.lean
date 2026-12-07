@@ -121,7 +121,7 @@ def mod5Path (p : Program) (m : ModId) (f : FileId) (dom : Domain) (q : Path) (s
           if n != m && !d.isPublic then some (rej "MOD-5" site [name, s!"it is not public in {n.text}"])
           else none
 
--- spec MOD-5 0435533d701bcf5d
+-- spec MOD-5 cd09921888caad62
 /-- A field selection's rejection, if it fails MOD-5: a private field is
 accessible only in its declaring module, and a public one also in each
 module whose graph row lists that module. -/
