@@ -27,5 +27,4 @@ DerChoiceFree L9 open
 DerOutcomesHold L9 open
 DerContradictoryStateSound L9 open
 DerCeilingIsProblemSize L9 open
-DerBasisSound L9 open
 DerBasisWithinDerivation L9 open
