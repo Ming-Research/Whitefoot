@@ -114,38 +114,10 @@ impl ProgramChild {
         let mut child = start_when_not_busy(command)?;
         fn drain(
             reader: impl Read + Send + 'static,
-            mut first: Option<std::sync::mpsc::Sender<()>>,
+            first: Option<std::sync::mpsc::Sender<()>>,
             seen: Option<Arc<Seen>>,
         ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
-            std::thread::spawn(move || {
-                let mut reader = reader;
-                let mut bytes = Vec::new();
-                let mut chunk = [0_u8; 4096];
-                loop {
-                    let read = match reader.read(&mut chunk) {
-                        Ok(read) => read,
-                        Err(error) => {
-                            if let Some(seen) = &seen {
-                                seen.finish();
-                            }
-                            return Err(error);
-                        }
-                    };
-                    if read == 0 {
-                        if let Some(seen) = &seen {
-                            seen.finish();
-                        }
-                        return Ok(bytes);
-                    }
-                    bytes.extend_from_slice(&chunk[..read]);
-                    if let Some(seen) = &seen {
-                        seen.push(&chunk[..read]);
-                    }
-                    if let Some(sender) = first.take() {
-                        let _ = sender.send(());
-                    }
-                }
-            })
+            std::thread::spawn(move || collect_output(reader, first, seen))
         }
         let seen = Arc::new(Seen::default());
         Ok(Self {
@@ -361,4 +333,85 @@ pub(crate) fn output_within(command: &mut Command, limit: Duration) -> std::io::
 pub(crate) fn run_command(command: &mut Command) -> Output {
     output_within(command, PROGRAM_DEADLINE)
         .unwrap_or_else(|error| panic!("run native test command: {error}"))
+}
+
+/// Reads one output channel to its end and keeps every byte. Each chunk goes to
+/// `seen` and `first` as it arrives, and an error ends the channel.
+fn collect_output(
+    mut reader: impl Read,
+    mut first: Option<std::sync::mpsc::Sender<()>>,
+    seen: Option<Arc<Seen>>,
+) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        let read = match reader.read(&mut chunk) {
+            Ok(read) => read,
+            Err(error) => {
+                if let Some(seen) = &seen {
+                    seen.finish();
+                }
+                return Err(error);
+            }
+        };
+        if read == 0 {
+            if let Some(seen) = &seen {
+                seen.finish();
+            }
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        if let Some(seen) = &seen {
+            seen.push(&chunk[..read]);
+        }
+        if let Some(sender) = first.take() {
+            let _ = sender.send(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collect_output;
+    use std::collections::VecDeque;
+    use std::io::{ErrorKind, Read};
+
+    /// A reader that gives its scripted results in turn, then the end of the
+    /// stream.
+    struct Scripted(VecDeque<std::io::Result<Vec<u8>>>);
+
+    impl Read for Scripted {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.pop_front() {
+                Some(Ok(bytes)) => {
+                    buffer[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn collect_output_keeps_the_bytes_around_an_interrupted_read() {
+        let reader = Scripted(VecDeque::from([
+            Err(std::io::Error::from(ErrorKind::Interrupted)),
+            Ok(b"ab".to_vec()),
+            Err(std::io::Error::from(ErrorKind::Interrupted)),
+            Ok(b"c".to_vec()),
+        ]));
+        let bytes = collect_output(reader, None, None).expect("the output is read to its end");
+        assert_eq!(bytes, b"abc");
+    }
+
+    #[test]
+    fn collect_output_reports_an_error_other_than_an_interruption() {
+        let reader = Scripted(VecDeque::from([
+            Ok(b"a".to_vec()),
+            Err(std::io::Error::from(ErrorKind::TimedOut)),
+        ]));
+        let error = collect_output(reader, None, None).expect_err("the timeout ends the output");
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
 }
