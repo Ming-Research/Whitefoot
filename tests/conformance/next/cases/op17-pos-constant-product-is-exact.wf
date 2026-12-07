@@ -1,0 +1,18 @@
+fn scaled_from(scaled: u64, base: u64) -> result: unit pure contract {
+  requires scaled == 3_u64 * base;
+} {
+  return unit;
+}
+
+fn probe(x: u64) -> result: unit pure contract {
+  requires x <= 1000_u64;
+} {
+  doc "A product with a constant operand is exactly that multiple of the other operand.";
+  let tripled = 3_u64 * x;
+  scaled_from(scaled: tripled, base: x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
