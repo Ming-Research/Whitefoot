@@ -415,7 +415,8 @@ def arrayView : Case where
   kind := "accept"
   oldRules := ["REF-4", "SET-1", "OP-4"]
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("values", "Array<u8>", .own), ("view", "Range<u8>", .ref), ("seen", "u8", .own)],
       nodes := [
         nd [.init "values" (.leaf (lit (full [.int 8 false 0, .int 8 false 0])))] [1],
@@ -450,7 +451,8 @@ def indexResult : Case where
   kind := "accept"
   oldRules := ["REF-3", "REF-4", "EFF-1"]
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("a", "Array<u64>", .own), ("part", "Range<u64>", .ref), ("seen", "u64", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 6, u 6, u 6, u 6])))] [1],
@@ -490,7 +492,8 @@ def disjointIndexWrite : Case where
   kind := "accept"
   oldRules := ["ENT-5", "OWN-7", "OP-4"]
   modelRule := none
-  low := { prog := [
+  low := {
+    prog := [
       { nodes := [nd [retStatus 0] []] },
       { params := [("rows", "Range<Slots<u8>>", .ref), ("i", "u64", .own), ("j", "u64", .own), ("k", "u64", .own)],
         locals := [("value", "u8", .own)],
@@ -576,7 +579,8 @@ def liveSlot : Case where
   id := none
   kind := "accept"
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
     locals := [("s", "Slots<u64>", .own), ("x", "u64", .own)],
     nodes := [
       nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
@@ -591,7 +595,8 @@ def holeRead : Case where
   id := none
   kind := "accept"
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
     locals := [("s", "Slots<u64>", .own), ("y", "u64", .own), ("x", "u64", .own)],
     nodes := [
       nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
@@ -624,47 +629,64 @@ def cases : List Case :=
 
 /-! ## The model's verdicts -/
 
-#guard cases.all Case.agrees
+/-- Each case with its place in `cases` and its manifest case, for a check's
+message. -/
+def labeled : List (String × Case) :=
+  ((List.range cases.length).zip cases).map fun (i, c) => (s!"{i} {c.id.getD "probe"}", c)
+
+/-- Fails the module's build with `what` and each problem, unless there is
+none. -/
+def expectNone (what : String) (problems : List String) : IO Unit :=
+  if problems.isEmpty then pure () else throw (IO.userError s!"{what}: {problems}")
 
 /-- The cases whose verdict the model does not give as recorded. -/
 def disagreeing : List String :=
-  (cases.filter (!·.agrees)).map fun c => s!"{c.id.getD "probe"}: {c.verdict}"
+  (labeled.filter (!·.2.agrees)).map fun (n, c) => s!"{n}: {c.verdict}"
 
-#guard disagreeing == []
+#eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
 
 /-! ## Runs of the accepted cases
 
 Each accepted case's lowered code realizes it at every step of its run, its
-run ends with its status, and the conclusions of `ConsumedNotReused`,
-`ValidReferenceExists`, `StaticValidityIsRefValid`, `NoHoleObserved` and
-`ReleasedExactlyOnce` hold at every step. -/
+run ends, with its status where it returns one, and the conclusions of
+`ConsumedNotReused`, `ValidReferenceExists`, `StaticValidityIsRefValid`,
+`NoHoleObserved` and `ReleasedExactlyOnce` hold at every step. -/
 
-/-- A run of an accepted case that ends with `code` and has no finding. -/
-def runsClean (c : Case) (code : Nat) : Bool :=
+/-- A run of an accepted case that ends, with the status `code` where one is
+given, and has no finding. -/
+def runsClean (c : Case) (code : Option Nat) : Bool :=
   let r := checkRun c.low
-  r.exit == some code && r.findings.isEmpty && r.releasedOnce
+  r.machine.ended.isSome && (code.isNone || r.exit == code) && r.findings.isEmpty && r.releasedOnce
 
-#guard runsClean releaseBox 0
-#guard runsClean affineCall 0
-#guard runsClean revives 0
-#guard runsClean loopRestores 0
-#guard runsClean setReleasesOld 0
-#guard runsClean fieldMove 42
-#guard runsClean contentWrite 0
-#guard runsClean arrayView 0
-#guard runsClean twoReads 14
-#guard runsClean indexResult 0
-#guard runsClean liveSlot 0
-#guard runsClean (ringRelease false) 0
-#guard runsClean (ringRelease true) 0
-#guard runsClean selfTransfer 0
+/-- The accepted cases with the status each run ends with; `disjointFields`'
+entry returns unit. -/
+def acceptedRuns : List (String × Case × Option Nat) :=
+  [("releaseBox", releaseBox, some 0), ("affineCall", affineCall, some 0), ("revives", revives, some 0),
+   ("loopRestores", loopRestores, some 0), ("setReleasesOld", setReleasesOld, some 0),
+   ("fieldMove", fieldMove, some 42), ("contentWrite", contentWrite, some 0), ("arrayView", arrayView, some 0),
+   ("twoReads", twoReads, some 14), ("indexResult", indexResult, some 0), ("liveSlot", liveSlot, some 0),
+   ("ringRelease false", ringRelease false, some 0), ("ringRelease true", ringRelease true, some 0),
+   ("selfTransfer", selfTransfer, some 0), ("disjointFields", disjointFields, none),
+   ("disjointIndexWrite", disjointIndexWrite, some 0)]
 
-/- An accepted case whose entry returns unit: it ends, with no finding. -/
-#guard (let r := checkRun disjointFields; r.machine.ended.isSome && r.findings.isEmpty)
+/-- The accepted cases whose run is not clean, with what the run gave. -/
+def unclean : List String :=
+  acceptedRuns.filterMap fun (n, c, code) =>
+    if runsClean c code then none else
+    let r := checkRun c.low
+    some s!"{n}: ended {r.machine.ended.isSome}, exit {r.exit}, findings {r.findings.take 4}, released once {r.releasedOnce}"
 
-/- The lowered code of every rejected case realizes its nodes at every step
-it takes, wherever its run stops. -/
-#guard cases.all fun c => c.kind == "accept" || (checkRun c.low).findings.all (·.1 != "realizes")
+#eval expectNone "accepted cases whose run is not clean" unclean
+
+/-- The rejected cases whose lowered code does not realize their nodes at a
+step it takes, wherever its run stops. -/
+def unrealized : List String :=
+  labeled.filterMap fun (n, c) =>
+    if c.kind == "accept" then none else
+    let bad := ((checkRun c.low).findings.filter (·.1 == "realizes")).map (·.2)
+    if bad.isEmpty then none else some s!"{n}: {bad.take 3}"
+
+#eval expectNone "rejected cases whose lowering does not realize them" unrealized
 
 /-! ## The statements' instances
 
@@ -681,7 +703,7 @@ consumed, `p` is not valid by the trace, and the read through it is stuck. -/
 #guard (let r := checkRun useAfterMove.low; r.stuck useAfterMove.low && !r.refValidAt ([], 0) "p")
 
 /- `StaticValidityIsRefValid`: a reference parameter is valid by the trace
-inside the callee (`runsClean indexResult`), and not after its activation
+inside the callee (its clean run above), and not after its activation
 returns, its roots having left scope. -/
 #guard !(checkRun indexResult.low).refValidAt ([], 1) "values"
 

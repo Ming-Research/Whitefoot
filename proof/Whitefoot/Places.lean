@@ -171,7 +171,7 @@ def partPart : WinPart → WinPart → PosV
   | .filled, .last => .overlaps
   | a, b => if a == b then .identical else .separates
 
--- spec WIN-2 8c57580d5978dba8
+-- spec WIN-2 1b8d22615d70fa87
 /-- A named part beside an element index of the window `base`: `next` and
 `free` are separated from an `r[i]` exactly where `i < r.len` is proved in the
 state the two are compared in, the subscript being live there; `last` and
@@ -320,7 +320,7 @@ def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty �
   | .cover a _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
   | .path q, .cover a _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
 
--- spec OWN-7 b9995b5a09d76cc5
+-- spec OWN-7 244898c52d92d4fd
 /-- Whether two locations overlap: a pair the judgment does not separate
 overlaps. A call's substituted effect paths are compared with one another and
 with every live reference's path by this relation [EFF-5, REF-2]. -/

@@ -121,13 +121,14 @@ def AState.invalidate (c : Ctx Ty) (st : AState Ty) (e : InvEv (Loc Ty) String) 
       if h.invalid.isNone && h.targets.any (invalidates (staticRel c) e) then { h with invalid := some why }
       else h }
 
--- spec REF-2 69c902f9bcafbe37
+-- spec REF-2 5af961cdd2b75e9e
 /-- A write of a written place: a structural write invalidates every
 reference that it may be a proper prefix of, a summarized location's witness
 included unless the write is proved at or below its captured target or
 disjoint from its cover (`mayProperPrefix`). An ordinary store to a primitive
-leaf cannot remove a selected path, so it preserves every witness, while
-facts about the old contents are the state's to remove [STATE-1]. -/
+leaf cannot remove a selected path, so it preserves every witness; a read
+through it afterwards reads the write's new version, and facts about the old
+contents stay facts about the old values [STATE-3]. -/
 def writeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
   if ((c.body.placeTy c.tc p).map c.tc.primitive).getD false then st
   else (resolve st p).foldl (fun s w => s.invalidate c (.write w) "a write of a proper prefix of its path") st
