@@ -17,7 +17,9 @@ table in chapter 6 and in appendix B against `Kernel.table` and
 `Kernel.hostTable`, cell by cell; each column's values against the table of
 values; and the modifier, the type parameters' bounds and the number of const
 parameters of each opaque struct and prelude enum the appendices declare
-against `Kernel.Prelude.decls` and `Kernel.Host.decls`. It reports every
+against `Kernel.Prelude.decls` and `Kernel.Host.decls`; and each host opaque
+struct's cell in its module's table of the column Changes by itself in
+appendix B against its `changes` in `Kernel.Host.decls`. It reports every
 problem it finds.
 -/
 
@@ -196,6 +198,36 @@ def declProblems (appendix : String) : Array String := Id.run do
       problems := problems.push s!"the library declares {name}, which the appendices do not"
   return problems
 
+/-- The problems of the library's host declarations against appendix B's
+module tables of the column Changes by itself: each row names one host opaque
+struct whose `changes` is its cell, `yes` or `no`, and each host opaque struct
+has exactly one row. -/
+def changesProblems (appendix : String) : Array String := Id.run do
+  let mut problems : Array String := #[]
+  let mut named : Array String := #[]
+  for (_, rows) in tablesHeaded appendix "| Opaque struct | Changes by itself |" do
+    for cells in rows do
+      let name := unticked (cells.headD "")
+      let cell := cells.getD 1 ""
+      named := named.push name
+      match libraryDecl name with
+      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a table of Changes by itself names {name}, which the library does not declare"
+      | some d =>
+        if cell != "yes" && cell != "no" then
+          problems := problems.push s!"../spec/next/kernel-appendix.md: {name}'s cell of Changes by itself is `{cell}`, neither yes nor no"
+        else if d.changes != (cell == "yes") then
+          problems := problems.push
+            s!"../spec/next/kernel-appendix.md: {name} changes by itself `{cell}`, the library's `{if d.changes then "yes" else "no"}`"
+  for (d, _) in Kernel.Host.decls do
+    let name := match d with
+      | .host p => (p.splitOn "::").getLastD p
+      | .prelude n | .program n => n
+    let rows := (named.filter (· == name)).size
+    if rows != 1 then
+      problems := problems.push
+        s!"../spec/next/kernel-appendix.md: the tables of Changes by itself have {rows} rows of {name}, not one"
+  return problems
+
 /-- The problems of the library's property table against the draft's text. -/
 def tableProblems (spec appendix : String) : Array String := Id.run do
   let mut problems : Array String := #[]
@@ -225,7 +257,7 @@ def tableProblems (spec appendix : String) : Array String := Id.run do
           s!"../spec/next/kernel-spec.md: the table of values names a column {column} the library lacks"
   | a =>
     problems := problems.push s!"the draft has {a.size} tables of values, not one"
-  return problems ++ declProblems appendix
+  return problems ++ declProblems appendix ++ changesProblems appendix
 
 /-- The name of a declaration of namespace `Kernel`. -/
 def kernelName (s : String) : Name := (`Kernel).append s.toName
@@ -294,8 +326,8 @@ def main : IO UInt32 := do
   if problems.isEmpty then
     IO.println s!"theorems: {listed.size} statements listed, {proved} proved, {listed.size - proved} open"
     IO.println (s!"tables: {Kernel.table.length + Kernel.hostTable.length} property table rows, " ++
-      s!"{Kernel.columnValues.length} columns and {(Kernel.Prelude.decls ++ Kernel.Host.decls).length} " ++
-      "declarations agree with the draft")
+      s!"{Kernel.columnValues.length} columns, {(Kernel.Prelude.decls ++ Kernel.Host.decls).length} " ++
+      s!"declarations and {Kernel.Host.decls.length} cells of Changes by itself agree with the draft")
     return 0
   for p in problems do
     IO.eprintln p

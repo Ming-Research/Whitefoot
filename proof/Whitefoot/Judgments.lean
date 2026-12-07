@@ -18,21 +18,76 @@ inductive Stage where
   | semantic
   deriving DecidableEq, Repr
 
-/-- A verdict: acceptance, or a rejection by a rule at a site in a stage. -/
+/-- The condition of CONST-2 that fails, the payload of its rejection. -/
+inductive ConstFailure where
+  /-- The const item's type is not admitted. -/
+  | typeNotAdmitted (item : String) (ty : Ty)
+  /-- The const item is the first in item order on a dependency cycle. -/
+  | cycle (item : String)
+  /-- The `cvalue` defines no value of the type it is judged at. -/
+  | noValue (cv : CValue) (ty : Ty)
+  /-- A target or an argument writes the const item. -/
+  | written (item : String)
+  deriving Repr
+
+/-- What CONST-2's lookup payload names after the IDENT's spelling, its role
+and the const class: the origins of the consts of that spelling not visible
+at the use, or, where there is none, the classes of the visible declarations
+of that spelling. -/
+inductive LookupOthers where
+  | origins (modules : List String)
+  | classes (classes : List String)
+  deriving Repr
+
+/-- The payload of a rejection [DIAG-1], as its rule's Rejection line names
+it. -/
+inductive Payload where
+  /-- TYPE-9: the type, the place it would take and the places its Placement
+  cell admits. -/
+  | placement (ty : Ty) (place : Site) (admitted : List Site)
+  /-- MSR-1: the measure. -/
+  | measure (name : String)
+  /-- CONST-2: the condition that fails. -/
+  | constCondition (failure : ConstFailure)
+  /-- CONST-2's lookup payload: the IDENT's spelling, its role, the const
+  class, and the others its lookup names. -/
+  | lookup (spelling role constClass : String) (others : LookupOthers)
+  /-- OP-7's refusal of `==` or `!=` (part L5): the operands' type. -/
+  | operands (ty : Ty)
+  deriving Repr
+
+/-- What a rule states of the repair its rejection carries [DIAG-5]. DIAG-5
+selects a repair's alternatives (part L13); a rule states that a repair is
+carried and, where it does, what the repair states. -/
+inductive Repair where
+  /-- A repair, its alternatives as DIAG-5 selects them. -/
+  | given
+  /-- CONST-2's repair for a STRING of another byte length, which states the
+  STRING's byte length. -/
+  | stringLength (bytes : Nat)
+  /-- The repair of an `==` whose operands' type is not an equality type: the
+  part OP-16 names (`eqRepairPart`). -/
+  | eqPart (part : Ty)
+  deriving Repr
+
+/-- A verdict: acceptance; a rejection by a rule at a site in a stage, with its
+payload and the repair it carries, if any; or no verdict, where the program
+uses what the model does not hold yet. -/
 inductive Verdict where
   | accept
-  | reject (rule : String) (stage : Stage) (site : String)
-  deriving DecidableEq, Repr
+  | reject (rule : String) (stage : Stage) (site : String) (payload : Payload) (repair : Option Repair)
+  | outside (why : String)
+  deriving Repr
 
 /-- Whether a verdict accepts. -/
 def Verdict.accepts : Verdict → Bool
   | .accept => true
-  | .reject .. => false
+  | _ => false
 
 /-- The rule a rejection names, if any. -/
 def Verdict.rule? : Verdict → Option String
-  | .accept => none
-  | .reject r _ _ => some r
+  | .reject r .. => some r
+  | _ => none
 
 /-- The first rejection among verdicts, in order. -/
 def firstReject : List Verdict → Verdict
@@ -192,26 +247,49 @@ def moveQuestion (t : Ty) (dest : Site) : PlaceQuestion := ⟨.value t, dest, .c
 def Type9At.text : Type9At → String
   | .type => "type" | .targ => "targ" | .call => "call" | .consumed => "place"
 
+/-- A type and the place it would take that its Placement cell refuses,
+reached from `t` at `s` through steps to places `decidePlacement` refuses,
+first in step order, within `fuel` steps. -/
+def placeFault (inv : Inventory) : Nat → Ty → Site → Option (Ty × Site)
+  | 0, _, _ => none
+  | fuel + 1, t, s =>
+    if !(rowOf inv t).placement.admits s then some (t, s)
+    else ((placeStepTys inv t).filter fun (u, s') => !decidePlacement inv u s').findSome?
+      fun (u, s') => placeFault inv fuel u s'
+
+/-- The type a TYPE-9 rejection names, and the place it would take: the
+refused type `placeFault` reaches within as many steps as the placement
+rounds and the type's depth, the rounds' bound on how deep a refusal lies, or
+else the question's own type and place. -/
+def placeFaultOf (inv : Inventory) (t : Ty) (s : Site) : Ty × Site :=
+  (placeFault inv (roundBoundBy inv siteCount + t.depth) t s).getD (t, s)
+
 -- spec TYPE-9 21ab60044be41602
 -- spec TYPE-9 998e88cee4269034
 /-- TYPE-9 over a program's questions, in the semantic stage: the first
 question whose type refuses its place, or a type below it refuses the place
-its step gives, is rejected at its site. -/
+its step gives, is rejected at its site, with the refused type, the place it
+would take and the places its Placement cell admits, and with a repair. -/
 def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
   firstReject (qs.map fun q =>
     match q.placed with
     | .reference _ => .accept
     | .value t =>
-      if decidePlacement inv t q.site then .accept else .reject "TYPE-9" .semantic q.at_.text)
+      if decidePlacement inv t q.site then .accept
+      else
+        let (u, s) := placeFaultOf inv t q.site
+        .reject "TYPE-9" .semantic q.at_.text
+          (.placement u s (Site.all.filter (rowOf inv u).placement.admits)) (some .given))
 
 /-! ## OP-16 -/
 
 /-- What OP-16 gives an `==` or `!=` whose operands have type `t`: acceptance
 for an equality type; otherwise no row of the operation table [OP-7, part L5]
 admits the pair, a rejection whose repair names `eqRepairPart`. The rejecting
-rule is OP-7's, so the site names OP-16 only as the source of the repair. -/
+rule is OP-7's, so OP-16 is only the source of the repair. -/
 def eqVerdict (inv : Inventory) (ctx : List Bound) (t : Ty) : Verdict :=
-  if decideEq inv ctx t then .accept else .reject "OP-7" .semantic "operator"
+  if decideEq inv ctx t then .accept
+  else .reject "OP-7" .semantic "operator" (.operands t) ((eqRepairPart inv ctx t).map .eqPart)
 
 /-! ## MSR-1 -/
 
@@ -227,52 +305,89 @@ def measureNamed (inv : Inventory) (t : Ty) (name : String) : Option MeasureCell
 -- spec MSR-1 af2659873a2759bb
 /-- MSR-1 at a borrow whose complete place selects the measure `name` of a
 place of type `t`, in the semantic stage: refused when no field declares the
-measure. -/
+measure, with the measure and a repair. -/
 def judgeMsr1Borrow (inv : Inventory) (t : Ty) (name : String) : Verdict :=
   match measureNamed inv t name with
-  | some m => if m.isField then .accept else .reject "MSR-1" .semantic "place"
+  | some m => if m.isField then .accept else .reject "MSR-1" .semantic "place" (.measure name) (some .given)
   | none => .accept
 
 /-! ## CONST-2 -/
 
-/-- What CONST-2 judges of a module: its const items in item order, the
-consts its lookups see beyond them, and the const items a target or an
-argument writes. -/
+/-- What CONST-2 judges of a module: its const items in item order, what its
+lookups find beyond them, and the const items a target or an argument writes.
+What a lookup finds is TYPE-6's, an input until #764 models it: the consts of
+other modules visible to the module's lookups, each with its type and value;
+the consts not visible there, each with its spelling and origin; and the
+visible declarations of other classes, each with its spelling and class. -/
 structure ConstProgram where
   items : List ConstItem
-  /-- Consts of other modules visible to the module's lookups [TYPE-6]. -/
-  visible : List String := []
+  visible : ConstEnv := []
+  hidden : List (String × String) := []
+  declared : List (String × String) := []
   writes : List String := []
   deriving Repr
 
 -- spec CONST-2 4a03f5b2de71108a
 /-- The first IDENT `cvalue`, in item order, whose lookup finds no visible
-const of its spelling: the module's consts are visible throughout it [MOD-3]. -/
-def unresolvedIdent (p : ConstProgram) : Option String :=
-  let seen := p.items.map (·.name) ++ p.visible
-  (p.items.flatMap (·.value.idents)).find? (!seen.contains ·)
+const of its spelling, the module's consts being visible throughout it
+[MOD-3], with its lookup payload: its spelling, its role, which a `cvalue`
+gives as a value, the const class, and the origins of the consts of that
+spelling not visible there or, where there is none, the classes of the
+visible declarations of that spelling. -/
+def unresolvedIdent (p : ConstProgram) : Option Payload :=
+  let seen := p.items.map (·.name) ++ p.visible.map (·.1)
+  ((p.items.flatMap (·.value.idents)).find? (!seen.contains ·)).map fun x =>
+    let origins := (p.hidden.filter (·.1 == x)).map (·.2)
+    .lookup x "value" "const"
+      (if origins.isEmpty then .classes ((p.declared.filter (·.1 == x)).map (·.2)) else .origins origins)
+
+/-- The repair of a `cvalue` that defines no value: for a STRING judged at a
+type of `len constant` with `u8` elements, one that states the STRING's byte
+length; otherwise a repair DIAG-5 selects. -/
+def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
+  | .str text, t =>
+    match (rowOf inv t).measures, elementType inv t with
+    | [.lenConstant], some (.int 8 false) => .stringLength (stringBytes text).length
+    | _, _ => .given
+  | _, _ => .given
+
+/-- The first const in item order that has no value although every const it
+names has one, and the fault of its `cvalue`. -/
+def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
+  items.findSome? fun c =>
+    if env.any (·.1 == c.name) || !c.value.idents.all (fun x => env.any (·.1 == x)) then none
+    else match evalCV inv env c.value c.ty with
+      | .error f => some f
+      | .ok _ => none
 
 -- spec CONST-2 1e1f091c366696a8
 -- spec CONST-2 f681d11e91ef2889
 -- spec CONST-2 000f4f432c63d400
-/-- CONST-2 over a module: the lookups in the resolution stage; then, in the
-semantic stage, each const item's type admitted, the dependency graph acyclic,
-each `cvalue` defining a value of its type, and no target or argument writing
-a const item. -/
+/-- CONST-2 over a module: the lookups in the resolution stage, refused with
+the lookup payload; then, in the semantic stage, each const item's type
+admitted, the dependency graph acyclic, each `cvalue` defining a value of its
+type, and no target or argument writing a const item, each refused with the
+condition that fails. Every rejection carries a repair, one that states a
+STRING's byte length for a STRING of another byte length. A `cvalue` at a
+float type gets no verdict: the machine holds no float value yet. -/
 def judgeConst2 (inv : Inventory) (p : ConstProgram) : Verdict :=
+  let reject (site : String) (f : ConstFailure) (r : Repair) : Verdict :=
+    .reject "CONST-2" .semantic site (.constCondition f) (some r)
   match unresolvedIdent p with
-  | some _ => .reject "CONST-2" .resolution "IDENT"
+  | some payload => .reject "CONST-2" .resolution "IDENT" payload (some .given)
   | none =>
     match p.items.find? (!decideConstAdmitted inv ·.ty) with
-    | some _ => .reject "CONST-2" .semantic "const item"
+    | some c => reject "const item" (.typeNotAdmitted c.name c.ty) .given
     | none =>
       match firstOnCycle p.items with
-      | some _ => .reject "CONST-2" .semantic "const item"
+      | some x => reject "const item" (.cycle x) .given
       | none =>
-        let env := evalConsts inv p.items
-        if !p.items.all (fun c => env.any (·.1 == c.name)) then
-          .reject "CONST-2" .semantic "cvalue"
-        else if !p.writes.isEmpty then .reject "CONST-2" .semantic "target"
-        else .accept
+        match firstFault inv (evalConsts inv p.visible p.items) p.items with
+        | some .float => .outside "a value of a float type, which the machine does not hold until part L5"
+        | some (.noValue cv t) => reject "cvalue" (.noValue cv t) (cvalueRepair inv cv t)
+        | none =>
+          match p.writes with
+          | x :: _ => reject "target" (.written x) .given
+          | [] => .accept
 
 end Kernel

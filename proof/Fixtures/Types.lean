@@ -169,9 +169,12 @@ def const2Probes : List Probe :=
 case's doc names, if it names one. -/
 def op16 (id : String) (own : List (String × Decl)) (ctx : List Bound) (t : Ty) (repair : Option Ty := none) :
     Probe :=
-  let inv := Inventory.of own
-  { id, verdict := eqVerdict inv ctx t, compareRule := false,
-    repairAgrees := repair.all fun r => eqRepairPart inv ctx t == some r }
+  let v := eqVerdict (Inventory.of own) ctx t
+  { id, verdict := v, compareRule := false,
+    repairAgrees := repair.all fun r =>
+      match v with
+      | .reject _ _ _ _ (some (.eqPart part)) => part == r
+      | _ => false }
 
 def op16Probes : List Probe :=
   [ op16 "op16-neg-float-field" [("EqFloat", { fields := [fld "count" u32, fld "value" f64] })] []
@@ -205,6 +208,93 @@ def notProbed : List (String × String) :=
     ("type9-neg-map-type-argument-in-a-result", mapReason),
     ("const2-neg-enum-not-const-eligible", "the draft admits an enum const item (#459), so its " ++
       "verdict changes to acceptance; the verdict ledger records it") ]
+
+/-! ## Payloads and repairs -/
+
+/-- The verdict of the probe of a case. -/
+def verdictOf (id : String) : Verdict := ((probes.find? (·.id == id)).map (·.verdict)).getD .accept
+
+-- TYPE-9 names the refused part, below the field's type: the element of a
+-- zero-capacity array, at an element, its cell admitting only a cell's
+-- content.
+#guard match verdictOf "stor5-neg-zero-extent-array-cannot-hide-provider" with
+  | .reject "TYPE-9" .semantic "type" (.placement t .element [.cellContent]) (some .given) =>
+    t == Ty.prelude "Slots" [u8]
+  | _ => false
+-- A written type argument refused where its parameter takes a value parameter.
+#guard match verdictOf "type9-neg-runtime-capacity-type-argument-value" with
+  | .reject "TYPE-9" .semantic "targ" (.placement t .valueParam [.cellContent]) (some .given) =>
+    t == Ty.prelude "Slots" [u8]
+  | _ => false
+-- MSR-1 names the measure.
+#guard match verdictOf "msr1-neg-run-reference-length-borrow" with
+  | .reject "MSR-1" .semantic "place" (.measure "len") (some .given) => true
+  | _ => false
+-- CONST-2: a STRING of another byte length is repaired with its byte length,
+-- five for `café`; a STRING for `u32` elements has no byte length to state.
+#guard match verdictOf "const2-neg-string-utf8-length" with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.str "café") _)) (some (.stringLength 5)) => true
+  | _ => false
+#guard match verdictOf "const2-neg-string-for-u32-array" with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.str "text") _)) (some .given) => true
+  | _ => false
+#guard match verdictOf "const2-neg-set-target" with
+  | .reject "CONST-2" .semantic "target" (.constCondition (.written "answer")) (some .given) => true
+  | _ => false
+-- OP-16's repair part travels in the verdict of OP-7's refusal.
+#guard match verdictOf "op16-neg-float-field" with
+  | .reject "OP-7" .semantic "operator" (.operands _) (some (.eqPart part)) => part == f64
+  | _ => false
+
+/-- `struct Window { width: u64, height: u64 }`. -/
+def windowDecls : List (String × Decl) := [("Window", { fields := [fld "width" u64, fld "height" u64] })]
+
+def window (w h : Int) : CValue := .construct (prog "Window") none ["width", "height"] [.num w, .num h]
+
+-- An IDENT names a const only at a type whose Parts cell is `none`: a struct
+-- const takes its construction, so `const b: Window = a;` defines no value.
+#guard match judgeConst2 (Inventory.of windowDecls)
+    { items := [{ name := "a", ty := prog "Window", value := window 3 2 },
+      { name := "b", ty := prog "Window", value := .ident "a" }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.ident "a") _)) _ => true
+  | _ => false
+-- An IDENT at an integer type names a const of exactly that type.
+#guard (judgeConst2 (Inventory.of [])
+    { items := [{ name := "a", ty := u8, value := .num 4 }, { name := "b", ty := u8, value := .ident "a" }] }).accepts
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "a", ty := u32, value := .num 4 }, { name := "b", ty := u8, value := .ident "a" }] } with
+  | .reject "CONST-2" .semantic "cvalue" _ _ => true
+  | _ => false
+-- A const of another module that the lookup sees has its value, so a const
+-- naming it is defined.
+#guard (judgeConst2 (Inventory.of [])
+    { items := [{ name := "x", ty := u8, value := .ident "limit" }],
+      visible := [("limit", u8, .int 8 false 4)] }).accepts
+-- An IDENT no lookup resolves is refused in the resolution stage, its payload
+-- naming the origins of the consts of its spelling not visible there, or,
+-- where there is none, the classes of the visible declarations of it.
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "x", ty := u8, value := .ident "limit" }], hidden := [("limit", "app::limits")] } with
+  | .reject "CONST-2" .resolution "IDENT" (.lookup "limit" "value" "const" (.origins ["app::limits"])) (some .given) =>
+    true
+  | _ => false
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "x", ty := u8, value := .ident "limit" }], declared := [("limit", "function")] } with
+  | .reject "CONST-2" .resolution "IDENT" (.lookup "limit" "value" "const" (.classes ["function"])) _ => true
+  | _ => false
+-- A float const gets no verdict, as the machine holds no float value; a float
+-- literal at an integer type defines no value.
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "f", ty := f64, value := .floatLit "1.5" }] } with
+  | .outside _ => true
+  | _ => false
+#guard match judgeConst2 (Inventory.of []) { items := [{ name := "n", ty := u32, value := .floatLit "1.5" }] } with
+  | .reject "CONST-2" .semantic "cvalue" (.constCondition (.noValue (.floatLit "1.5") _)) _ => true
+  | _ => false
+-- The first const in item order on a dependency cycle.
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "a", ty := u8, value := .ident "b" }, { name := "b", ty := u8, value := .ident "a" }] } with
+  | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
+  | _ => false
 
 /-! ## Facts the summaries and the layout ceilings hold -/
 

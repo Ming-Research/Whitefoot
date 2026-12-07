@@ -80,11 +80,13 @@ def AllocSizeTotal : Prop :=
       segmentsSize target lengths stride = .size n → n = lengths.foldl (· + ·) 0 * stride ∧ n ≤ target
 
 /-- CONST-2, line 3: the value a const's `cvalue` defines is a value of its
-type. -/
+type, when the consts of other modules it may name hold values of theirs. -/
 def ConstEvalTyped : Prop :=
-  ∀ (own : List (String × Decl)) (items : List ConstItem) (name : String) (t : Ty) (v : Owned),
+  ∀ (own : List (String × Decl)) (seed : ConstEnv) (items : List ConstItem) (name : String) (t : Ty)
+    (v : Owned),
     (Inventory.of own).WellFormed → (∀ c ∈ items, (Inventory.of own).Applies c.ty) →
-    (name, t, v) ∈ evalConsts (Inventory.of own) items → HasType (Inventory.of own) t v
+    (∀ e ∈ seed, HasType (Inventory.of own) e.2.1 e.2.2) →
+    (name, t, v) ∈ evalConsts (Inventory.of own) seed items → HasType (Inventory.of own) t v
 
 /-- TYPE-12, the column Release does work: where it says a type's release
 does no work, releasing any value of the type does none [EXEC-1]. -/

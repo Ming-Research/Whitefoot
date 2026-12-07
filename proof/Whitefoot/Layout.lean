@@ -44,6 +44,14 @@ def SizeOutcome.exhausts : SizeOutcome → Bool
   | .exhausted => true
   | .size _ => false
 
+/-- Whether the step a strand takes after `steps` steps, which requests storage
+of a computed size, meets heap exhaustion: where the size is one the target
+cannot allocate, or where the trusted base decides that the heap cannot serve
+it (`Exhaust`). The construction and growth rows of part L5 take a step that
+asks this, and stop the strand `exhausted` where it holds [EXEC-8]. -/
+def sizeRequest (exhaust : Exhaust) (strand : StrandId) (steps : Nat) (outcome : SizeOutcome) : Bool :=
+  outcome.exhausts || exhaust strand steps
+
 -- spec OP-9 92b8b912e3f6fb05
 -- spec OP-9 ed8b4b3c16ca41d0
 /-- `round_up(x, a) = ceil(x / a) * a`, over unbounded naturals. An alignment
