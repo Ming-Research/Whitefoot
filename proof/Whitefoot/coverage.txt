@@ -207,9 +207,22 @@ pending REL-4 L7
 pending REL-5 L7
 pending REL-6 L7
 
-# Chapter 11, proof: the state, part L8, and the one derivation, part L9.
+# Chapter 11, proof: the state, its sources, joins, loop headers and calls,
+# part L8; the one derivation, its ceilings and the redundancy basis, part L9;
+# certificates, part L10; invariants, part L11.
 pending STATE-1 L8
+pending STATE-3 L8
+pending STATE-6 L8
+pending STATE-2 L8
+pending STATE-4 L8
+pending STATE-5 L8
 pending DER-1 L9
+pending DER-2 L9
+pending DER-3 L9
+pending CALL-6 L8
+pending PRF-1 L10
+pending PRF-2 L10
+pending INV-2 L11
 
 # Chapter 12, concurrency and overlap permission: part L12.
 pending LEAD.overlap-permission L12
