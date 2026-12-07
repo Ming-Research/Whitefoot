@@ -124,16 +124,24 @@ struct Run<'p> {
     theory: Theory<'p>,
     work: Work,
     undecided_at_root: Option<Vec<u32>>,
+    /// Whether two reads of one version are in the problem.
+    paired: bool,
 }
 
 impl Problem {
     /// Decides the problem.
     pub(crate) fn decide(&self) -> (Verdict, Work) {
+        let mut bases = BTreeSet::new();
+        let paired = self
+            .atoms
+            .iter()
+            .any(|kind| matches!(kind, AtomKind::Read { base, .. } if !bases.insert(*base)));
         let mut run = Run {
             problem: self,
             theory: Theory { atoms: &self.atoms },
             work: Work::default(),
             undecided_at_root: None,
+            paired,
         };
         let mut reached = BTreeSet::new();
         for given in &self.given {
@@ -150,14 +158,6 @@ impl Problem {
             if choice.join.is_none() {
                 for literal in choice.alternatives.iter().flatten() {
                     reached.extend(literal.atoms());
-                }
-            }
-        }
-        for (index, kind) in self.atoms.iter().enumerate() {
-            if let AtomKind::Read { subscripts, .. } = kind {
-                reached.insert(AtomId::try_from(index).unwrap_or(AtomId::MAX));
-                for subscript in subscripts {
-                    reached.extend(subscript.atoms());
                 }
             }
         }
@@ -222,6 +222,19 @@ impl Run<'_> {
         loop {
             if let Some(core) = self.contradiction(&branch.units) {
                 return Some(core);
+            }
+            // Two reads an open item pairs name their values for the
+            // nearness of a join.
+            if self.paired {
+                let solved = self.theory.solve(&branch.units);
+                for (first, second) in self.open_pairs(&branch.units, &solved) {
+                    for read in [first, second] {
+                        branch.reached.insert(read);
+                        if let Some(AtomKind::Read { subscripts, .. }) = problem.atoms.get(read as usize) {
+                            branch.reached.extend(subscripts.iter().flat_map(Lin::atoms));
+                        }
+                    }
+                }
             }
             let mut changed = false;
             for &index in &order {
@@ -419,10 +432,67 @@ impl Run<'_> {
     /// force apart at its only differing position gives that disequality,
     /// and failing those the first pair is split.
     fn open_read_pair(&mut self, units: &[Unit], solved: &super::theory::Solved, depth: usize) -> ReadPair {
-        type Class<'a> = (Vec<Lin>, &'a [Lin]);
         let problem = self.problem;
-        let mut by_base: BTreeMap<u32, Vec<Class<'_>>> = BTreeMap::new();
-        for kind in &problem.atoms {
+        let mut derived = Vec::new();
+        let mut split = None;
+        for (first, second) in self.open_pairs(units, solved) {
+            let (
+                Some(AtomKind::Read {
+                    subscripts: first_subscripts,
+                    ..
+                }),
+                Some(AtomKind::Read {
+                    subscripts: second_subscripts,
+                    ..
+                }),
+            ) = (problem.atoms.get(first as usize), problem.atoms.get(second as usize))
+            else {
+                continue;
+            };
+            let differing = first_subscripts
+                .iter()
+                .zip(second_subscripts)
+                .enumerate()
+                .filter(|(_, (left, right))| solved.substituted(left).0 != solved.substituted(right).0)
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            let equal = differing
+                .iter()
+                .map(|index| Literal::equal(&first_subscripts[*index], &second_subscripts[*index]))
+                .collect::<Vec<_>>();
+            let apart = differing
+                .iter()
+                .map(|index| Literal::unequal(&first_subscripts[*index], &second_subscripts[*index]))
+                .collect::<Vec<_>>();
+            let mut with = units.to_vec();
+            with.extend(Unit::resting_on(&equal, &Tags::single(depth)));
+            match (self.contradiction(&with), apart.as_slice()) {
+                (Some(core), [single]) => derived.push(Unit {
+                    literal: single.clone(),
+                    tags: core.without(depth),
+                }),
+                _ => {
+                    if split.is_none() {
+                        split = Some(ReadPair::Split { equal, apart });
+                    }
+                }
+            }
+        }
+        if !derived.is_empty() {
+            return ReadPair::Derived(derived);
+        }
+        split.unwrap_or(ReadPair::Settled)
+    }
+
+    /// The open items of read congruence [DER-1]: each two reads of one
+    /// version whose solved subscripts differ and are held apart at no
+    /// position, a position being held apart when its difference is
+    /// constant, or is up to sign the difference of the two sides of a
+    /// disequality or a strict comparison of the units. Reads at equal
+    /// solved subscripts count once.
+    fn open_pairs(&self, units: &[Unit], solved: &super::theory::Solved) -> Vec<(AtomId, AtomId)> {
+        let mut by_base: BTreeMap<u32, Vec<(Vec<Lin>, AtomId)>> = BTreeMap::new();
+        for (index, kind) in self.problem.atoms.iter().enumerate() {
             let AtomKind::Read { base, subscripts } = kind else {
                 continue;
             };
@@ -432,8 +502,12 @@ impl Run<'_> {
                 .collect::<Vec<_>>();
             let classes = by_base.entry(*base).or_default();
             if !classes.iter().any(|(tuple, _)| *tuple == reduced) {
-                classes.push((reduced, subscripts));
+                classes.push((reduced, AtomId::try_from(index).unwrap_or(AtomId::MAX)));
             }
+        }
+        let mut pairs = Vec::new();
+        if by_base.values().all(|classes| classes.len() < 2) {
+            return pairs;
         }
         let mut separated = BTreeSet::new();
         for unit in units {
@@ -448,57 +522,22 @@ impl Run<'_> {
             };
             separated.insert(solved.substituted(&difference).0.up_to_sign());
         }
-        let mut derived = Vec::new();
-        let mut split = None;
         for classes in by_base.values() {
-            for (position, (first, first_subscripts)) in classes.iter().enumerate() {
-                for (second, second_subscripts) in &classes[position + 1..] {
+            for (position, (first, first_read)) in classes.iter().enumerate() {
+                for (second, second_read) in &classes[position + 1..] {
                     if first.len() != second.len() {
                         continue;
                     }
-                    let mut differing = Vec::new();
-                    let mut settled = false;
-                    for (index, (left, right)) in first.iter().zip(second).enumerate() {
-                        if left == right {
-                            continue;
-                        }
+                    let held_apart = first.iter().zip(second).any(|(left, right)| {
                         let difference = left.minus(right);
-                        if difference.is_constant() || separated.contains(&difference.up_to_sign()) {
-                            settled = true;
-                            break;
-                        }
-                        differing.push(index);
-                    }
-                    if settled || differing.is_empty() {
-                        continue;
-                    }
-                    let equal = differing
-                        .iter()
-                        .map(|index| Literal::equal(&first_subscripts[*index], &second_subscripts[*index]))
-                        .collect::<Vec<_>>();
-                    let apart = differing
-                        .iter()
-                        .map(|index| Literal::unequal(&first_subscripts[*index], &second_subscripts[*index]))
-                        .collect::<Vec<_>>();
-                    let mut with = units.to_vec();
-                    with.extend(Unit::resting_on(&equal, &Tags::single(depth)));
-                    match (self.contradiction(&with), apart.as_slice()) {
-                        (Some(core), [single]) => derived.push(Unit {
-                            literal: single.clone(),
-                            tags: core.without(depth),
-                        }),
-                        _ => {
-                            if split.is_none() {
-                                split = Some(ReadPair::Split { equal, apart });
-                            }
-                        }
+                        left != right && (difference.is_constant() || separated.contains(&difference.up_to_sign()))
+                    });
+                    if !held_apart {
+                        pairs.push((*first_read, *second_read));
                     }
                 }
             }
         }
-        if !derived.is_empty() {
-            return ReadPair::Derived(derived);
-        }
-        split.unwrap_or(ReadPair::Settled)
+        pairs
     }
 }

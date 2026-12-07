@@ -994,3 +994,102 @@ fn instances_of_two_rounds_count_together_against_the_ceiling() {
     let mut over = reads(INSTANCES / 2 + 1, 0);
     assert_eq!(over.ceiling(&[reaching]), Some(Ceiling::Instances));
 }
+
+/// [DER-2] a problem over both ceilings names the atoms' even where its
+/// atoms pass theirs only through the instances past the 256th: each
+/// instance of a fact over the reads of one version reads 15 versions the
+/// problem does not read yet, so 256 instances bring the problem to 4096
+/// atoms and 257 to 4112.
+#[test]
+fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
+    let mut conclusions = vec![nonnegative(0, Vec::new())];
+    conclusions.extend((1..=15).map(|base| Conclusion {
+        literal: TemplateLiteral {
+            lin: Template {
+                terms: vec![(
+                    Key::Read {
+                        base,
+                        subscripts: vec![Template::key(Key::Bound(0))],
+                    },
+                    n(-1),
+                )],
+                constant: n(0),
+            },
+            rel: Rel::Le,
+        },
+        defined: Vec::new(),
+    }));
+    let fact = clause(conclusions);
+    let mut at = reads(INSTANCES, 0);
+    assert_eq!(at.ceiling(std::slice::from_ref(&fact)), None);
+    assert_eq!(at.size(), ATOMS);
+    let mut over = reads(INSTANCES + 1, 0);
+    assert_eq!(over.ceiling(&[fact]), Some(Ceiling::Atoms));
+}
+
+/// [DER-2] the atoms are counted with each distinct exclusion's members
+/// once, and a join's inclusion of its selector, whose members are input
+/// numbers, adds none.
+#[test]
+fn an_exclusion_counts_its_members_once_and_an_inclusion_none() {
+    let mut twice = wide(ATOMS - 3);
+    for _ in 0..2 {
+        twice.given.push(Given {
+            literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
+            reaches: true,
+        });
+    }
+    assert_eq!(twice.ceiling(&[]), None);
+    let mut included = wide(ATOMS);
+    included.given.push(Given {
+        literal: Literal::included(x(0), [n(0), n(1)]),
+        reaches: true,
+    });
+    assert_eq!(included.ceiling(&[]), None);
+}
+
+/// [DER-1] step 4: a read makes a join near only where an open item, two
+/// reads of one version held apart at no position, names it. A read named
+/// only by a join's bound leaves the join undecided; a second read of its
+/// version at a subscript nothing relates makes it near, and probing its
+/// choice refutes the problem.
+#[test]
+fn a_read_makes_a_join_near_only_in_an_open_pair() {
+    let (read, v, j) = (0, 1, 2);
+    let mut atoms = vec![AtomKind::Read {
+        base: 0,
+        subscripts: vec![c(0)],
+    }];
+    atoms.extend(plain(2));
+    let alone = Problem {
+        atoms,
+        given: vec![
+            Given {
+                literal: Literal::at_most(&x(read), &c(0)),
+                reaches: false,
+            },
+            Given {
+                literal: Literal::at_most(&c(3), &x(v)),
+                reaches: true,
+            },
+        ],
+        choices: vec![join_choice(
+            9,
+            1,
+            vec![read],
+            vec![
+                vec![Literal::equal(&x(read), &c(0)), Literal::equal(&x(v), &c(1))],
+                vec![Literal::equal(&x(read), &c(1)), Literal::equal(&x(v), &c(2))],
+            ],
+        )],
+        ..Problem::default()
+    };
+    assert_eq!(alone.decide().0, Verdict::Open { undecided: vec![9] });
+    let mut paired = alone.clone();
+    paired.atoms.push(AtomKind::Read {
+        base: 0,
+        subscripts: vec![x(j)],
+    });
+    assert!(contradictory(&paired));
+    assert!(!has_model_in_box(&paired, 3));
+}

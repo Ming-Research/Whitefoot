@@ -194,10 +194,14 @@ impl Problem {
     }
 
     /// Step 1: the clauses' instances in two rounds, each a rule per
-    /// conclusion. `Err` where one clause has more than its ceiling.
+    /// conclusion. `Err` where one clause has more than its ceiling; the
+    /// instances past it still add their reads, so that the atoms are
+    /// counted over the whole problem [DER-2], until they pass their
+    /// ceiling, and add no rule.
     pub(crate) fn instantiate(&mut self, clauses: &[Clause]) -> Result<usize, Ceiling> {
         let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
         let mut most = 0;
+        let mut over = false;
         for _round in 0..2 {
             let mut pending = Vec::new();
             for (index, clause) in clauses.iter().enumerate() {
@@ -223,11 +227,12 @@ impl Problem {
                     }
                 }
                 most = most.max(formed[index].len());
-                if formed[index].len() > INSTANCES {
-                    return Err(Ceiling::Instances);
-                }
+                over |= formed[index].len() > INSTANCES;
             }
             for (index, tuple) in pending {
+                if over && self.atoms.len() > ATOMS {
+                    return Err(Ceiling::Instances);
+                }
                 let clause = &clauses[index];
                 let mut premises = Vec::new();
                 for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
@@ -248,13 +253,18 @@ impl Problem {
                         guards.push(defined);
                     }
                     let literal = self.instance_literal(&conclusion.literal, &tuple);
-                    self.rules.push(Rule {
-                        guards,
-                        conclusions: vec![literal],
-                        reaches: true,
-                    });
+                    if !over {
+                        self.rules.push(Rule {
+                            guards,
+                            conclusions: vec![literal],
+                            reaches: true,
+                        });
+                    }
                 }
             }
+        }
+        if over {
+            return Err(Ceiling::Instances);
         }
         Ok(most)
     }
@@ -269,20 +279,22 @@ impl Problem {
         instances.err()
     }
 
-    /// The problem's size against DER-2: its atoms, an exclusion counting
-    /// one atom for each distinct member of its set.
+    /// The problem's size against DER-2: its atoms, each distinct exclusion
+    /// counting one atom for each distinct member of its set. A join's
+    /// inclusion of its selector in some inputs' numbers is no exclusion,
+    /// and its members are integers.
     pub(crate) fn size(&self) -> usize {
-        let members: usize = self
+        let exclusions: BTreeSet<(&Lin, &[Num])> = self
             .given
             .iter()
             .map(|given| &given.literal)
             .chain(self.choices.iter().flat_map(|choice| choice.alternatives.iter().flatten()))
             .chain(self.rules.iter().flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)))
-            .map(|literal| match &literal.rel {
-                Rel::Excluded(set) | Rel::Included(set) => set.len(),
-                _ => 0,
+            .filter_map(|literal| match &literal.rel {
+                Rel::Excluded(set) => Some((&literal.lin, &set[..])),
+                _ => None,
             })
-            .sum();
-        self.atoms.len() + members
+            .collect();
+        self.atoms.len() + exclusions.iter().map(|(_, set)| set.len()).sum::<usize>()
     }
 }

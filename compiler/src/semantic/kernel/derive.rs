@@ -32,6 +32,7 @@ pub(crate) mod theory;
 mod tests;
 
 use super::relation::Relation;
+use super::state::facts::Fact;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::ir::IrBlockId;
@@ -90,7 +91,18 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId
 /// Whether the state at `point` is contradictory to the derivation: its
 /// problem with no obligation is contradictory in every branch [DER-1].
 pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool, Work), StateFailure> {
-    let (outcome, work) = decide(state, point, None)?;
+    let facts = state.facts(point)?;
+    contradictory_with(state, point, &facts)
+}
+
+/// Whether a state with these facts at `point` is contradictory to the
+/// derivation [DER-1]; one whose problem is over a ceiling is not [DER-2].
+pub(crate) fn contradictory_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+) -> Result<(bool, Work), StateFailure> {
+    let (outcome, work) = decide_with(state, point, facts, None)?;
     Ok((outcome == Outcome::Proved, work))
 }
 
@@ -99,8 +111,18 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
 /// with the goal is.
 fn decide(state: &mut State<'_>, point: Point, goal: Option<&Relation<ValueId>>) -> Result<(Outcome, Work), StateFailure> {
     let facts = state.facts(point)?;
+    decide_with(state, point, &facts, goal)
+}
+
+/// `decide` over the given facts of the state at `point`.
+fn decide_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    goal: Option<&Relation<ValueId>>,
+) -> Result<(Outcome, Work), StateFailure> {
     let mut former = Former::new(state, point);
-    for fact in &facts {
+    for fact in facts {
         former.fact(fact)?;
     }
     let (negated, held) = match goal {

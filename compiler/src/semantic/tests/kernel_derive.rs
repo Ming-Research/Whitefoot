@@ -16,12 +16,13 @@ use std::collections::BTreeMap;
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
 use crate::semantic::kernel::derive::number::Num;
+use crate::semantic::kernel::derive::join::{bounded_places, bounds};
 use crate::semantic::kernel::derive::{Outcome, basis, interval, judge};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
-use crate::semantic::kernel::relation::{Atom, Formed, Linear, Read, Relation};
+use crate::semantic::kernel::relation::{Atom, Exact, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
-use crate::semantic::kernel::state::values::ValueId;
+use crate::semantic::kernel::state::values::{Node, ValueId};
 use crate::semantic::kernel::state::{Point, State};
 
 use super::with_semantics;
@@ -343,4 +344,133 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     let (point, node) = invariant_point(&kept.form, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    let join = the_join(&kept.form, &state);
+    assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
+}
+
+/// [STATE-4] a measure is a bounded place only where some input reads it:
+/// `first.len`, read only after the join, is a joined value and no place.
+#[test]
+fn a_measure_read_only_after_a_join_is_no_place_of_it() {
+    let items = "fn trade(flag: Bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return 0_u64;\n}\n";
+    let (kept, records) = checked(items, "trade");
+    let mut state = kept.state().expect("the state forms");
+    let (point, node) = invariant_point(&kept.form, "small");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    let length = only_value(&goal);
+    assert!(matches!(state.node(length), Node::Select { .. }), "{:?}", state.node(length));
+    let join = the_join(&kept.form, &state);
+    assert!(!bounded_places(&mut state, join).expect("places").contains(&length));
+}
+
+/// The one join of `form`: the block two or more edges enter.
+fn the_join(form: &IrFunction, state: &State<'_>) -> IrBlockId {
+    let joins = (0..form.blocks.len())
+        .map(block_id)
+        .filter(|block| state.arm_sources(*block).len() >= 2)
+        .collect::<Vec<_>>();
+    assert_eq!(joins.len(), 1, "one join: {joins:?}");
+    joins[0]
+}
+
+/// The values a comparison reads, in its terms' order.
+fn values_of(goal: &Relation<ValueId>) -> Vec<ValueId> {
+    let Relation::Atom(Atom::Compare(atom)) = goal else {
+        panic!("one comparison: {goal:?}");
+    };
+    atom.terms().iter().map(|(value, _)| *value).collect()
+}
+
+/// `left <= right` over values and integers.
+fn at_most(left: &Sum<ValueId>, right: &Sum<ValueId>) -> Relation<ValueId> {
+    compare(left, Written::LessEqual, right).expect("within i128")
+}
+
+fn constant(value: i128) -> Sum<ValueId> {
+    Sum::constant(Exact::from(value))
+}
+
+/// [STATE-4] an arm form is a comparison an input states over values that
+/// all exist at the fork, taken as it is: the condition `m <= n` under which
+/// one input passes `m` gives the form `m - n`, which the other input does
+/// not bound, and no form over the joined `x`, so the basis does not decide
+/// `x <= n`. Probing the join's choice proves it. The branch conditions are
+/// the stand-in's facts.
+#[test]
+fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
+    let items = "fn chosen(m: u64, n: u64, flag: Bool) -> r: u64 pure {\n  let x = 0_u64;\n  if flag {\n    if m <= n {\n      set x = m;\n    } else {\n      return 0_u64;\n    }\n  } else {\n    set x = n;\n  }\n  invariant below: x <= n;\n  return x;\n}\n";
+    let (kept, records) = checked(items, "chosen");
+    let mut state = kept.state().expect("the state forms");
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state);
+    let (point, node) = invariant_point(&kept.form, "below");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+    assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, Outcome::Proved);
+}
+
+/// [STATE-2, STATE-4] an integer selection states that its scrutinee equals
+/// the arm's literal, a comparison of each input: the arms `3` and `4` give
+/// the join `t <= 4` and `t >= 3`, which the basis reads.
+#[test]
+fn an_integer_selection_is_an_arm_form() {
+    let items = "fn chosen(t: u64) -> r: u64 pure {\n  let x = 0_u64;\n  match t {\n    3_u64 => {\n      set x = 1_u64;\n    }\n    4_u64 => {\n      set x = 2_u64;\n    }\n    else => {\n      return 0_u64;\n    }\n  }\n  invariant top: t <= 4_u64;\n  return x;\n}\n";
+    let (kept, records) = checked(items, "chosen");
+    let mut state = kept.state().expect("the state forms");
+    let (point, node) = invariant_point(&kept.form, "top");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+}
+
+const SPREAD: &str = "fn spread(n: u64, m: u64) -> r: u64 pure {\n  let x = if m < 10_u64 {\n    give n;\n  } else {\n    give 2_u64;\n  }\n  invariant first: x <= n;\n  invariant second: m <= n;\n  return x;\n}\n";
+
+/// [STATE-4, DER-1, DER-2] a join leaves out an input contradictory to the
+/// derivation, and only such an input, the facts each input ends with given
+/// here. With one input stating `m <= 3` and `m >= 5` and the other `n <= 4`,
+/// the first is left out, and `n <= 4`, a comparison over fork values that
+/// the remaining input states and the left-out one does not, is recorded as
+/// a bound. With an exclusion of 4097 members beside the first input's
+/// facts, its problem is over the atoms' ceiling and not contradictory, so
+/// it remains, and the `n` it passes, bounded by no fact of it, leaves
+/// `n <= 4` unrecorded.
+#[test]
+fn a_join_leaves_out_an_input_only_where_the_derivation_finds_it_contradictory() {
+    let mut first = Vec::new();
+    let mut checked_join = false;
+    each_invariant(SPREAD, "spread", |form, state, _, invariant, goal| {
+        if invariant == "first" {
+            first = values_of(goal);
+            return;
+        }
+        let second = values_of(goal);
+        let n = *first.iter().find(|value| second.contains(value)).expect("n in both");
+        let x = *first.iter().find(|value| **value != n).expect("x");
+        let m = *second.iter().find(|value| **value != n).expect("m");
+        let join = the_join(form, state);
+        let Node::Select { arms, .. } = state.node(x).clone() else {
+            panic!("x is joined: {:?}", state.node(x));
+        };
+        let then = arms.iter().position(|arm| *arm == n).expect("one input passes n");
+        let contradiction = vec![
+            Fact::Relation(at_most(&Sum::term(m), &constant(3))),
+            Fact::Relation(at_most(&constant(5), &Sum::term(m))),
+        ];
+        let mut over = contradiction.clone();
+        over.push(Fact::Selection {
+            value: m,
+            selected: Selected::Other((100..100 + 4097).collect()),
+        });
+        let four = at_most(&Sum::term(n), &constant(4));
+        let records_four = |state: &mut State<'_>, left: Vec<Fact>| {
+            let mut inputs = vec![vec![Fact::Relation(four.clone())]; 2];
+            inputs[then] = left;
+            let (recorded, _) = bounds(state, join, &inputs).expect("bounds");
+            recorded
+                .iter()
+                .any(|fact| matches!(fact, Fact::Bound { relation, .. } if *relation == four))
+        };
+        assert!(records_four(state, contradiction), "the contradictory input is left out");
+        assert!(!records_four(state, over), "the input over a ceiling remains");
+        checked_join = true;
+    });
+    assert!(checked_join);
 }
