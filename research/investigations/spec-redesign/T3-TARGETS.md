@@ -59,7 +59,7 @@ The classes of the conclusion's section 6, over the ledger and the ready lines t
 | accept to reject, kind 2: over the ceiling | `over-ceiling` | 0 | 0 | none: DER-2's two ceilings are 4096 atoms and 256 instances, and no T3 case has a problem near them |
 | accept to reject, kind 3: left behind of the eight items | | 0 | 0 | none found; the eight items are the derivation's and the operation table's, and the T5 and T1 cases hold them |
 | accept to reject, kind 4: `std::snapshot` or a `held` clause | `capability-retired` | 4 | 0 | the four `snapshot-neg-*` of this item, and #490's 19 rows |
-| outside the four kinds: a step in a retired spelling | `tightened` | 2 | 20 | 22 cases write a decimal multiplicity, a bare name or a multiplied name as a step; the source stops at GRAM-4 (section 6 below) |
+| outside the four kinds: a step in a retired spelling | `tightened` | 2 | 20 | 22 cases write a decimal multiplicity, a bare name or a multiplied name as a step; the source stops at GRAM-4 (section 9) |
 | rule ids change, or the reason of a rejection changes with the verdict | `renumbered` | 361 | 18 | the rest |
 
 ## 3. Where the draft front end differs from a target
@@ -79,7 +79,7 @@ The ledger test ran twice on this item's candidates (runs 47826076629 and 478287
 found 98 `new-case` entries whose target the draft does not reach; the second judged the rows written for existing cases
 and the repaired programs and found 70 more. Two further rows, `inv1-neg-header-invariant-moving-index-write` and
 `range3-neg-written-err-propagated-route`, were moved by hand: their target is REL-6, the active checker reports RANGE-3
-and the map gives RANGE-3 the one destination DER-1. In all, 170 lines, each moved here with its target unchanged.
+and the map gives RANGE-3 the one destination DER-1. In all, 170 lines, each with the target the redesigned rules give it.
 
 ## 4. Ready lines: the ledger lines that are correct once the block named reaches them
 
