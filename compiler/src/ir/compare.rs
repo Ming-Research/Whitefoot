@@ -16,6 +16,10 @@
 //! equal, equal under the normalizations it needed, or failed with the first
 //! difference left after every normalization.
 
+// The driver's comparison of each lowered program reads this module; until
+// the rewrites it compares are built, only its tests do.
+#![cfg_attr(not(test), allow(dead_code))]
+
 use std::fmt::Debug;
 
 use super::{
@@ -390,12 +394,7 @@ fn canonical(function: &IrFunction, normalizations: &[IrNormalization]) -> IrFun
     for value in table_values(function) {
         numbering.number(value);
     }
-    if !normalizations.contains(&IrNormalization::UndefinedValueSlots) {
-        for index in 0..function.values.len() {
-            numbering.number(IrValueId(u32::try_from(index).unwrap_or(u32::MAX)));
-        }
-    }
-    let values: Vec<IrType> = numbering
+    let mut values: Vec<IrType> = numbering
         .order
         .iter()
         .map(|old| {
@@ -406,6 +405,20 @@ fn canonical(function: &IrFunction, normalizations: &[IrNormalization]) -> IrFun
                 .unwrap_or(IrType::Unit)
         })
         .collect();
+    if !normalizations.contains(&IrNormalization::UndefinedValueSlots) {
+        // A slot nothing defines or uses has no position of its own: the
+        // renumbering cannot place it, so its type is compared as one of a
+        // multiset, after every numbered value.
+        let mut slots: Vec<IrType> = function
+            .values
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| numbering.map.get(*index).copied().flatten().is_none())
+            .map(|(_, ty)| *ty)
+            .collect();
+        slots.sort_by_cached_key(|ty| format!("{ty:?}"));
+        values.extend(slots);
+    }
     let mut renumbered = function.clone();
     renumbered.remap_values(|value| numbering.get(value));
     renumbered.values = values;

@@ -19,7 +19,9 @@ The comparator is `compiler/src/ir/compare.rs`.
 - Values are renumbered on each side in definition order: function
   parameters, then each block in index order, its parameters and then its
   instruction results. A value that is used but never defined takes the next
-  number at its first use.
+  number at its first use. A slot that nothing defines or uses has no
+  position under the renumbering, so its type is compared as one of a
+  multiset, after the numbered values.
 - The two renumbered functions are then compared with the equality the IR
   derives. A field the renumbering missed keeps each side's own numbers, so
   it shows as a difference, never as a false equality. A test maps every id

@@ -75,8 +75,10 @@ fn fixtures() -> Vec<(&'static [u8], OverlapLowering)> {
     ]
 }
 
+/// The fixture built without overlap, where each source function keeps its
+/// own loops and calls.
 fn with_fixture<T>(run: impl FnOnce(&IrProgram) -> T) -> T {
-    with_ir_mode(FIXTURE, OverlapLowering::On, run)
+    with_ir_mode(FIXTURE, OverlapLowering::Off, run)
 }
 
 fn function_index(program: &IrProgram, name: &str) -> usize {
@@ -438,6 +440,9 @@ fn with_table_function(program: &IrProgram, has: impl Fn(&IrFunction) -> bool) -
         .expect("a fixture function holds the table")
 }
 
+/// A value id other than `except`: another defined value where the function
+/// has one, else an id nothing defines, which the renumbering still tells
+/// apart from `except`.
 fn other_value(function: &IrFunction, except: IrValueId) -> IrValueId {
     function
         .parameters
@@ -453,7 +458,7 @@ fn other_value(function: &IrFunction, except: IrValueId) -> IrValueId {
                 })
         }))
         .find(|value| *value != except)
-        .expect("a second defined value")
+        .unwrap_or(IrValueId(except.0.wrapping_add(1)))
 }
 
 fn assert_list_entry_fails(
@@ -539,7 +544,7 @@ fn a_changed_counted_range_endpoint_is_reported() {
 
 #[test]
 fn a_changed_overlap_member_is_reported() {
-    with_fixture(|program| {
+    with_ir_mode(FIXTURE, OverlapLowering::On, |program| {
         let function = with_table_function(program, |function| {
             function
                 .overlaps
