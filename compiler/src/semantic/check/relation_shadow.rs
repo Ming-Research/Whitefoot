@@ -162,6 +162,8 @@ impl Checker<'_, '_> {
                 function: function.id,
                 node: path.clone(),
                 route: None,
+                ordinal: 0,
+                result_list: function.result_list.is_some(),
             }),
             _ => None,
         };
@@ -222,6 +224,8 @@ impl Checker<'_, '_> {
                 function: selector.function,
                 node: selector.block.clone(),
                 route: selector.route,
+                ordinal: selector.ordinal,
+                result_list: context.function.result_list.is_some(),
             }),
             ..shadow
         })

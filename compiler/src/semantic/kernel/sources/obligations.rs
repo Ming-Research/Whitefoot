@@ -118,8 +118,32 @@ pub(crate) fn path_text(path: &NodePath) -> String {
         .join(".")
 }
 
-/// One key per record of the context's function, in record order.
+/// One key per record of the context's function, in record order. The
+/// separations one node owes, which share their rule, are numbered in
+/// record order, which is the order the check meets them in the source.
 pub(crate) fn keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure> {
+    let mut keys = formed_keys(context)?;
+    let mut seen: std::collections::HashMap<(String, String), u32> = std::collections::HashMap::new();
+    for (key, record) in keys.iter_mut().zip(&context.function.obligations) {
+        if let ObligationSubject::Source {
+            family:
+                ObligationFamily::CallSeparation(_)
+                | ObligationFamily::ExchangeSeparation(_)
+                | ObligationFamily::AtomicTargetSeparation(_)
+                | ObligationFamily::ReferencePreservation(_),
+            ..
+        } = record.subject
+        {
+            let count = seen.entry((key.node.clone(), key.role.clone())).or_default();
+            key.n = *count;
+            *count += 1;
+        }
+    }
+    Ok(keys)
+}
+
+/// Each record's key, a separation's numbered 0.
+fn formed_keys(context: &Context<'_>) -> Result<Vec<ObligationKey>, StateFailure> {
     let function = context.function;
     let names = context.names;
     function

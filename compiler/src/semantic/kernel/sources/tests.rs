@@ -273,7 +273,7 @@ fn answer_of<'s>(kept: &KeptForm, sources: &'s Sources, kind: RecordKind) -> &'s
         .map(|(index, _)| &sources.answers[index])
         .collect::<Vec<_>>();
     match found.as_slice() {
-        [Slot::One(answer)] => &**answer,
+        [Slot::One(answer)] => answer,
         other => panic!("one answered record of kind {kind:?}: {other:?}"),
     }
 }
@@ -798,7 +798,7 @@ fn range_formation_states_its_length_after_its_records() {
 /// greatest integer it holds there.
 #[test]
 fn constant_reads_lie_in_the_declarations_range() {
-    let items = "const table: Array<u8, 3> = [4_u8, 9_u8, 7_u8];\n\nfn look(i: u64) -> r: u8 pure contract {\n  requires i < 3_u64;\n} {\n  let x = table[i];\n  return x;\n}\n";
+    let items = "const table: Array<u8, 3> =[4_u8, 9_u8, 7_u8];\n\nfn look(i: u64) -> r: u8 pure contract {\n  requires i < 3_u64;\n} {\n  let x = table[i];\n  return x;\n}\n";
     with_sources_of(items, "look", &mut proved(), |kept, state, _| {
         let (at, result) = instructions(&kept.form)
             .into_iter()
@@ -876,8 +876,16 @@ fn an_exit_edge_fact_is_guarded_where_a_break_also_arrives() {
     let (_, exit) = bool_targets(&form.form, Some(test));
     let binder = state.class(arguments[0]).expect("a class");
     let n = entry_of(form, &mut state, "n");
-    let facts = state.facts(point(exit, 0)).expect("facts");
     let left = holds(&[(binder, 1)], Written::GreaterEqual, &[(n, 1)], 0);
+    // The exit edge's own target holds the fact plainly; the block the
+    // loop's exit and the `break` both reach holds it guarded.
+    let facts = state.facts(point(exit, 0)).expect("facts");
+    assert!(facts.contains(&left), "the exit edge holds its fact: {facts:?}");
+    let after = (0..form.form.blocks.len())
+        .map(block_id)
+        .find(|block| !state.is_header(*block) && state.arm_sources(*block).len() == 2)
+        .expect("the block the exit and the break reach");
+    let facts = state.facts(point(after.index(), 0)).expect("facts");
     assert!(
         facts.iter().any(|fact| matches!(fact, Fact::Guarded { fact, .. } if **fact == left)),
         "the exit fact is guarded by the break's arm: {facts:?}"
@@ -1028,6 +1036,66 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
     });
 }
 
+/// [CALL-4, CALL-6, REL-6] a function that writes a result list names its
+/// result at ordinal k as field k of the value it returns: each clause is
+/// owed of that field at the exits, a routed one of its variant field where
+/// that result holds the variant, and after a call each holds of the call's
+/// fields.
+#[test]
+fn a_result_lists_clauses_read_each_ordinal() {
+    let items = "fn split(w: u64) -> (head: Inner, tail: Slot) pure contract {\n  requires w <= 9_u64;\n  ensures head.x <= 9_u64;\n  ensures when Full(value: v): v <= 9_u64;\n} {\n  let head = Inner(x: w);\n  let tail = Slot::Full(value: w);\n  return head, tail;\n}\n\nfn user(seed: u64) -> r: u64 pure contract {\n  requires seed <= 9_u64;\n} {\n  let (h, t) = split(w: seed);\n  return h.x;\n}\n";
+    let forms = forms_of(items, &["split", "user"]);
+    let form = kept(&forms, "split");
+    let mut state = form.state().expect("the state forms");
+    let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+    let w = entry_of(form, &mut state, "w");
+    let bound = Goal::relation(atom(&[(w, 1)], Written::LessEqual, &[], 9));
+    for (record, entry) in form.function.obligations.iter().enumerate() {
+        if !matches!(entry.subject, ObligationSubject::Postcondition { .. }) {
+            continue;
+        }
+        let Slot::Exits(exits) = &sources.answers[record] else {
+            panic!("exits: {:?}", sources.answers[record]);
+        };
+        let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
+            panic!("one judged exit: {exits:?}");
+        };
+        assert_eq!(answer.goal.claim, bound.claim, "each clause reads its own result's field");
+    }
+    assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
+
+    let form = kept(&forms, "user");
+    let mut state = form.state().expect("the state forms");
+    form.sources(&mut state, &mut proved()).expect("the sources form");
+    let (at, result) = instructions(&form.form)
+        .into_iter()
+        .find_map(|(at, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, .. }) => Some((at, *result)),
+            _ => None,
+        })
+        .expect("the call");
+    let results = state.class(result).expect("a class");
+    let head_x = state
+        .sub(results, vec![Step::Field(0), Step::Field(0)])
+        .expect("head's x");
+    let tail = state.sub(results, vec![Step::Field(1)]).expect("tail");
+    let ty = state.type_of(tail).expect("a type");
+    let full = state.variant_tag(ty, "Full").expect("a Full variant");
+    let payload = state
+        .sub(tail, vec![Step::Payload { variant: full, field: 0 }])
+        .expect("a payload");
+    let facts = state.facts(next(at)).expect("facts");
+    assert!(facts.contains(&holds(&[(head_x, 1)], Written::LessEqual, &[], 9)), "head.x <= 9: {facts:?}");
+    let routed = Fact::When {
+        guard: Box::new(Fact::Selection {
+            value: tail,
+            selected: Selected::Tag(full),
+        }),
+        fact: Box::new(holds(&[(payload, 1)], Written::LessEqual, &[], 9)),
+    };
+    assert!(facts.contains(&routed), "the routed clause, on the tail: {facts:?}");
+}
+
 /// [STATE-1, OP-11] `place_back` then `take_back` hands over the placed
 /// value, and the window's length returns to what it was.
 #[test]
@@ -1057,15 +1125,21 @@ fn place_back_then_take_back() {
         let before = state.value_at(*placed_at, window_root, &length).expect("a value");
         let between = state.value_at(next(*placed_at), window_root, &length).expect("a value");
         let after = state.value_at(next(*taken_at), window_root, &length).expect("a value");
-        let (Some(before), Some(between)) = (before, between) else {
+        let (Some(before), Some(between), Some(after)) = (before, between, after) else {
             panic!("the lengths have values");
         };
-        assert_eq!(
-            state.node(between),
-            &Node::Offset { value: before, by: 1 },
-            "place_back's length is one more"
+        // Each call writes the length, so it is a new value there, which
+        // the callee's `ensures` relates to the length before the call.
+        let facts = state.facts(next(*placed_at)).expect("facts");
+        assert!(
+            facts.contains(&holds(&[(between, 1)], Written::Equal, &[(before, 1)], 1)),
+            "place_back's length is one more: {facts:?}"
         );
-        assert_eq!(after, Some(before), "take_back's is the length before");
+        let facts = state.facts(next(*taken_at)).expect("facts");
+        assert!(
+            facts.contains(&holds(&[(after, 1)], Written::Equal, &[(between, 1)], -1)),
+            "take_back's length is one less: {facts:?}"
+        );
     });
 }
 
@@ -1254,7 +1328,7 @@ fn payloads_spell_values_as_written() {
             }
         });
     }
-    let items = "fn touch(value: &Inner) -> result: unit writes(value.x) {\n  set value^.x = 7_u64;\n  return unit;\n}\n\nfn stale(c: &Inner) -> r: u64 writes(c) {\n  let v = c^.x;\n  set c^.x = 5_u64;\n  return v;\n}\n\nfn renewed(c: &Inner) -> r: u64 writes(c) {\n  touch(value: c);\n  let v = c^.x;\n  return v;\n}\n";
+    let items = "fn touch(value: &Inner) -> result: unit writes(value.x) {\n  set value^.x = 7_u64;\n  return unit;\n}\n\nfn stale(c: &Inner) -> r: u64 writes(c) {\n  let v = c^.x;\n  set c^.x = 5_u64;\n  set v = 6_u64;\n  return v;\n}\n\nfn renewed(c: &Inner) -> r: u64 writes(c) {\n  touch(value: c);\n  let v = c^.x;\n  return v;\n}\n";
     let forms = forms_of(items, &["stale", "renewed"]);
     for (name, after_write, spelled) in [
         ("stale", false, "c^.x".to_owned()),
@@ -1278,22 +1352,9 @@ fn payloads_spell_values_as_written() {
             })
             .expect("a read of c^.x");
         let value = state.class(read).expect("a class");
-        let at = if after_write {
-            instructions(&form.form)
-                .into_iter()
-                .find_map(|(at, instruction)| match instruction {
-                    // `stale` is one block: a later write is later in it.
-                    IrInstruction::Analysis(IrAnalysisInstruction::Write { .. })
-                        if at.block == read_at.block && at.index > read_at.index =>
-                    {
-                        Some(next(at))
-                    }
-                    _ => None,
-                })
-                .expect("a later write")
-        } else {
-            next(read_at)
-        };
+        // At the return of `stale`, `c^.x` and `v` were both written after
+        // the read, so no place holds the value it gave.
+        let at = if after_write { return_point(&form.form) } else { next(read_at) };
         let context = super::Context {
             function: &form.function,
             contracts: &form.contracts,
@@ -1421,7 +1482,7 @@ fn row_values_named_by_facts_are_the_programs_values() {
 /// listed as an unsupported stop, never passed over.
 #[test]
 fn an_unmapped_read_lists_its_record_as_unsupported() {
-    let items = "const limits: Array<u64, 2> = [3_u64, 4_u64];\n\nfn under(a: u64) -> r: u64 pure contract {\n  ensures r <= limits[0_u64];\n} {\n  return 2_u64;\n}\n";
+    let items = "const limits: Array<u64, 2> =[3_u64, 4_u64];\n\nfn under(a: u64) -> r: u64 pure contract {\n  ensures r <= limits[0_u64];\n} {\n  return 2_u64;\n}\n";
     with_sources_of(items, "under", &mut proved(), |kept, _, sources| {
         let record = kept
             .function

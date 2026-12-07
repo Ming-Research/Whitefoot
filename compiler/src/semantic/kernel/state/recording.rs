@@ -121,10 +121,6 @@ thread_local! {
 pub(crate) struct Recording(Sink);
 
 impl Recording {
-    pub(crate) fn start() -> Self {
-        Self::keeping(&[])
-    }
-
     /// A recording that also keeps the forms of the functions named `names`.
     pub(crate) fn keeping(names: &[&str]) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {

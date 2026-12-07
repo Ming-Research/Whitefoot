@@ -58,6 +58,12 @@ pub(crate) struct ContractOrigin {
     pub(crate) node: NodePath,
     /// A routed postcondition's variant field.
     pub(crate) route: Option<PayloadRoute>,
+    /// The result ordinal a postcondition's route restricts; 0 for any
+    /// other relation.
+    pub(crate) ordinal: u32,
+    /// Whether the function writes an ordered result list, whose result at
+    /// ordinal `k` is field `k` of the value it returns [CALL-4].
+    pub(crate) result_list: bool,
 }
 
 /// One relation as both formations formed it.
@@ -81,16 +87,25 @@ pub(crate) struct FormationRecord {
     pub(crate) elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
+/// The records of one recording, and where the check under way began
+/// among them.
+#[derive(Default)]
+pub(crate) struct Records {
+    all: Vec<FormationRecord>,
+    check: usize,
+}
+
 /// The records of one recording, shared by the threads that record into it.
 #[derive(Clone)]
-pub(crate) struct Sink(Arc<Mutex<Vec<FormationRecord>>>);
+pub(crate) struct Sink(Arc<Mutex<Records>>);
 
 impl Sink {
-    /// What `read` gives of the records so far.
+    /// What `read` gives of the records the check under way formed so far: a
+    /// function id names a function of one check only.
     #[cfg(test)]
     pub(crate) fn read<T>(&self, read: impl FnOnce(&[FormationRecord]) -> T) -> T {
         let records = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        read(records.as_slice())
+        read(records.all.get(records.check..).unwrap_or_default())
     }
 }
 
@@ -104,14 +119,15 @@ pub(crate) struct Recording(Sink);
 
 impl Recording {
     pub(crate) fn start() -> Self {
-        let sink = Sink(Arc::new(Mutex::new(Vec::new())));
+        let sink = Sink(Arc::new(Mutex::new(Records::default())));
         join(Some(sink.clone()));
         Self(sink)
     }
 
     pub(crate) fn finish(self) -> Vec<FormationRecord> {
         let mut records = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *records)
+        records.check = 0;
+        std::mem::take(&mut records.all)
     }
 }
 
@@ -149,7 +165,20 @@ pub(crate) fn record(record: FormationRecord) {
         records
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .all
             .push(record);
+    }
+}
+
+/// Marks where one check of a unit begins: from here on, [`Sink::read`]
+/// gives only the relations this check forms, so the contracts of an
+/// earlier check, whose function ids name other functions, are not read as
+/// this check's.
+#[cfg(test)]
+pub(crate) fn begin_check() {
+    if let Some(Sink(records)) = current() {
+        let mut records = records.lock().unwrap_or_else(PoisonError::into_inner);
+        records.check = records.all.len();
     }
 }
 
@@ -158,6 +187,7 @@ pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
     let Sink(records) = current()?;
     let records = records.lock().unwrap_or_else(PoisonError::into_inner);
     records
+        .all
         .iter()
         .rev()
         .find(|record| record.site == site && record.node.as_ref() == Some(node))
@@ -171,6 +201,7 @@ pub(crate) fn formed_below(site: Site, node: &NodePath) -> Option<Formed<Read>> 
     let Sink(records) = current()?;
     let records = records.lock().unwrap_or_else(PoisonError::into_inner);
     records
+        .all
         .iter()
         .rev()
         .find(|record| {

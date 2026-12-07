@@ -37,6 +37,10 @@ pub(crate) struct Contract {
     /// clause, or a postcondition's block.
     pub(crate) node: NodePath,
     pub(crate) route: Option<PayloadRoute>,
+    /// The result ordinal the route restricts.
+    pub(crate) ordinal: u32,
+    /// Whether the function writes an ordered result list [CALL-4].
+    pub(crate) result_list: bool,
     /// The clause as written.
     pub(crate) spelling: String,
     /// The relation, or why it was not formed.
@@ -71,6 +75,8 @@ impl ContractTable {
             contracts.push(Contract {
                 node: origin.node.clone(),
                 route: origin.route,
+                ordinal: origin.ordinal,
+                result_list: origin.result_list,
                 spelling: record.spelling.clone(),
                 formed: record.new.clone().map_err(|failure| format!("{failure:?}")),
             });
@@ -106,26 +112,76 @@ impl ContractTable {
     }
 }
 
+/// What a contract's result reads name: the value a function returns or a
+/// call gives, a result list's result at each ordinal [CALL-4], and a routed
+/// clause's variant field of the result at its ordinal [FN-9].
+#[derive(Clone, Copy)]
+pub(crate) struct Results {
+    pub(crate) value: ValueId,
+    pub(crate) list: bool,
+    pub(crate) route: Option<(u32, PayloadRoute)>,
+}
+
+impl Results {
+    /// The results `contract` reads, of `value`.
+    pub(crate) fn of(contract: &Contract, value: ValueId) -> Self {
+        Self {
+            value,
+            list: contract.result_list,
+            route: contract.route.map(|route| (contract.ordinal, route)),
+        }
+    }
+
+    /// The result at `ordinal`, before any route; none past a single
+    /// result.
+    pub(crate) fn result(&self, state: &mut State<'_>, ordinal: u32) -> Result<Option<ValueId>, StateFailure> {
+        if self.list {
+            return state.sub(self.value, vec![Step::Field(ordinal)]).map(Some);
+        }
+        Ok((ordinal == 0).then_some(self.value))
+    }
+
+    /// What a result read at `ordinal` names: the result there, and its
+    /// routed field where the route restricts that ordinal.
+    fn datum(&self, state: &mut State<'_>, ordinal: u32) -> Result<Option<ValueId>, StateFailure> {
+        let Some(result) = self.result(state, ordinal)? else {
+            return Ok(None);
+        };
+        match self.route {
+            Some((routed, route)) if routed == ordinal => state
+                .sub(
+                    result,
+                    vec![Step::Payload {
+                        variant: route.tag,
+                        field: route.field,
+                    }],
+                )
+                .map(Some),
+            _ => Ok(Some(result)),
+        }
+    }
+}
+
 /// Where a contract's reads are read.
 #[derive(Clone, Copy)]
 pub(crate) enum Binder<'a> {
     /// In the function's own body at `at`: entry reads at entry, other reads
-    /// at `at`, and the result binder `result`.
-    Body { at: Point, result: Option<ValueId> },
+    /// at `at`, and result reads of `results`.
+    Body { at: Point, results: Option<Results> },
     /// At a call: a parameter's entry reads before the call, its exit reads
-    /// after it, and the result binder `result` [CALL-6].
+    /// after it, and result reads of `results` [CALL-6].
     Call {
         call: &'a IrAnalysisCall,
         before: Point,
         after: Point,
-        result: Option<ValueId>,
+        results: Option<Results>,
     },
 }
 
 impl Binder<'_> {
-    const fn result(&self) -> Option<ValueId> {
+    const fn results(&self) -> Option<Results> {
         match self {
-            Self::Body { result, .. } | Self::Call { result, .. } => *result,
+            Self::Body { results, .. } | Self::Call { results, .. } => *results,
         }
     }
 
@@ -165,11 +221,15 @@ impl Binder<'_> {
                     state.read_from(ReadBase::Value(value), &read.steps, &subscripts)
                 }
             }
-            (Root::Result(0), _) => {
-                let (Some(result), Some(subscripts)) = (self.result(), self.subscripts(state, read)?) else {
+            (Root::Result(ordinal), _) => {
+                let Some(results) = self.results() else {
                     return Ok(None);
                 };
-                state.read_from(ReadBase::Value(result), &read.steps, &subscripts)
+                let (Some(datum), Some(subscripts)) = (results.datum(state, *ordinal)?, self.subscripts(state, read)?)
+                else {
+                    return Ok(None);
+                };
+                state.read_from(ReadBase::Value(datum), &read.steps, &subscripts)
             }
             (Root::Apply(application), _) => {
                 let mut operands = Vec::with_capacity(application.operands.len());
@@ -277,7 +337,7 @@ pub(crate) fn entry_requirement(
         Ok(FormedRelation::Plain(relation)) => {
             match (Binder::Body {
                 at: point,
-                result: None,
+                results: None,
             })
             .instance(state, relation)?
             {
@@ -347,7 +407,7 @@ pub(crate) fn requirement_goal(
             block: point.block,
             index: index + 1,
         },
-        result: None,
+        results: None,
     };
     let formed = call_requirement(state, &binder, contract, Some(record.site.clone()))?;
     Ok(formed.map(|formed| Formed {
@@ -463,11 +523,11 @@ pub(crate) fn call(
         index: point.index + 1,
     };
     let contracts = walk.context.contracts;
-    let binder_at = |result| Binder::Call {
+    let binder_at = |results| Binder::Call {
         call,
         before: point,
         after,
-        result,
+        results,
     };
     if walk.guarded(point, RecordKind::CallRequirement).is_empty() {
         for contract in contracts.requirements(call.callee) {
@@ -490,17 +550,8 @@ pub(crate) fn call(
             }
             Ok(FormedRelation::Plain(relation)) => relation,
         };
-        let binder = match contract.route {
-            Some(route) => state.sub(
-                value,
-                vec![Step::Payload {
-                    variant: route.tag,
-                    field: route.field,
-                }],
-            )?,
-            None => value,
-        };
-        let instance = match binder_at(Some(binder)).instance(state, relation)? {
+        let results = Results::of(contract, value);
+        let instance = match binder_at(Some(results)).instance(state, relation)? {
             Ok(instance) => instance,
             Err(unsupported) => {
                 walk.sources.unformed.push(unsupported);
@@ -508,13 +559,19 @@ pub(crate) fn call(
             }
         };
         facts.push(match contract.route {
-            Some(route) => Fact::When {
-                guard: Box::new(Fact::Selection {
-                    value,
-                    selected: Selected::Tag(route.tag),
-                }),
-                fact: Box::new(Fact::Relation(instance)),
-            },
+            Some(route) => {
+                let Some(routed) = results.result(state, contract.ordinal)? else {
+                    walk.sources.unformed.push(Unsupported::NoContract);
+                    continue;
+                };
+                Fact::When {
+                    guard: Box::new(Fact::Selection {
+                        value: routed,
+                        selected: Selected::Tag(route.tag),
+                    }),
+                    fact: Box::new(Fact::Relation(instance)),
+                }
+            }
             None => Fact::Relation(instance),
         });
     }
@@ -556,47 +613,46 @@ pub(crate) fn exit_goal(
     };
     let selector = &postcondition.selector;
     let returned = state.class(value)?;
-    let (result, assuming) = match selector.route {
-        Some(route) => {
-            if !may_hold(state, point, returned, route.tag)? {
-                return Ok(Ok(None));
-            }
-            let payload = state.sub(
-                returned,
-                vec![Step::Payload {
-                    variant: route.tag,
-                    field: route.field,
-                }],
-            )?;
-            (
-                payload,
-                vec![Fact::Selection {
-                    value: returned,
-                    selected: Selected::Tag(route.tag),
-                }],
-            )
-        }
-        None => (returned, Vec::new()),
-    };
     let Some(contract) = walk.context.contracts.postcondition(function.id, &selector.block) else {
         return Ok(Err(Unsupported::NoContract));
+    };
+    let results = Results::of(contract, returned);
+    let Some(result) = results.result(state, selector.ordinal)? else {
+        return Ok(Err(Unsupported::NoContract));
+    };
+    let assuming = match selector.route {
+        Some(route) => {
+            if !may_hold(state, point, result, route.tag)? {
+                return Ok(Ok(None));
+            }
+            vec![Fact::Selection {
+                value: result,
+                selected: Selected::Tag(route.tag),
+            }]
+        }
+        None => Vec::new(),
     };
     let claim = match &contract.formed {
         Err(why) => return Ok(Err(Unsupported::Unformed(why.clone()))),
         Ok(FormedRelation::Plain(relation)) => match (Binder::Body {
             at: point,
-            result: Some(result),
+            results: Some(results),
         })
         .instance(state, relation)?
         {
             Ok(instance) => Claim::Relation(instance),
             Err(unsupported) => return Ok(Err(unsupported)),
         },
-        Ok(FormedRelation::Forall(clause)) => Claim::Clause {
-            clause: clause.clone(),
-            at: point,
-            roots: vec![(Root::Result(0), result)],
-        },
+        Ok(FormedRelation::Forall(clause)) => {
+            let Some(datum) = results.datum(state, selector.ordinal)? else {
+                return Ok(Err(Unsupported::NoContract));
+            };
+            Claim::Clause {
+                clause: clause.clone(),
+                at: point,
+                roots: vec![(Root::Result(selector.ordinal), datum)],
+            }
+        }
     };
     Ok(Ok(Some(Formed {
         kind: RecordKind::Postcondition,
