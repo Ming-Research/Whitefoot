@@ -529,7 +529,7 @@ def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
   let openPairs := match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
     | none => []
     | some sol => (readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))
-  litAtoms b.lits ++ implAtoms c.insts ++ openDefs.map (·.atom) ++
+  litAtoms b.lits ++ implAtoms c.insts ++ openDefs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
     openPairs.flatMap (fun pr => [pr.1.atom, pr.2.atom])
 
 /-- Probes one join choice: when it is near, every case the theory step
