@@ -683,7 +683,24 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_values() {
-    dump("values", VALUES, &["fields", "discards"], OverlapLowering::Off);
+    dump(
+        "payload",
+        include_bytes!("../../../../tests/conformance/cases/ref1-pos-body-payload-read.wf"),
+        &["first"],
+        OverlapLowering::Off,
+    );
+    dump(
+        "exits",
+        include_bytes!("../../../../tests/conformance/cases/share-pos-exits-release-the-object.wf"),
+        &["tried"],
+        OverlapLowering::Off,
+    );
+    dump(
+        "layout",
+        include_bytes!("../../../../tests/programs/par_layout.wf"),
+        &["layout"],
+        OverlapLowering::Off,
+    );
 }
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
