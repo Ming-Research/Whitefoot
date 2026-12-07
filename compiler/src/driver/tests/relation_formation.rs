@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::conformance_walk::{check_case, conformance_cases, over_cases};
+use super::conformance_walk::conformance_cases;
 use super::{CompilerLimits, check};
 use crate::SourceInput;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
@@ -639,13 +639,6 @@ fn writes_a_relation(path: &Path) -> bool {
         && std::fs::read(path).is_ok_and(|text| relation(&text))
 }
 
-/// Every relation the active checker reaches in one case.
-fn case_records(path: &Path) -> Vec<FormationRecord> {
-    let recording = Recording::start();
-    let _ = check_case(path);
-    recording.finish()
-}
-
 /// A formation's outcome in a few words.
 fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
     match formed {
@@ -705,7 +698,12 @@ const EXPECTED_LIMITS: [(&str, &str, Limit); 3] = [
 fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let cases = relation_cases();
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
-    let results = over_cases(&cases, case_records);
+    // The one shared check of every case; a case that writes no relation
+    // records none.
+    let results = super::kernel_corpus::corpus()
+        .iter()
+        .map(|case| (&case.case, &case.relations))
+        .collect::<Vec<_>>();
     let mut lost = Vec::new();
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
@@ -714,7 +712,7 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut limits_met = [false; EXPECTED_LIMITS.len()];
     let mut unlike = Vec::new();
     let mut formed = 0_usize;
-    for (case, records) in &results {
+    for &(case, records) in &results {
         for record in records {
             if let Ok(here) = &record.new {
                 for (site, elsewhere) in &record.elsewhere {

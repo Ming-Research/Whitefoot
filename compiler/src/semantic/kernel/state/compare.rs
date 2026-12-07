@@ -1,0 +1,231 @@
+//! The one path comparison [OWN-7, WIN-2] the write, call, storage-row and
+//! loop-header rules read: how a read path stands to a written one, with the
+//! conditions under which they meet instead of a proof.
+//!
+//! Where the active judgment (`places::places_overlap`) separates two steps
+//! only by a proved answer, this comparison gives the negation of that
+//! answer as a condition and leaves it to the derivation; where the active
+//! judgment separates them without one, it answers disjoint; every pair its
+//! table does not list may overlap. A condition relates integers only: two
+//! map keys of different classes, or a key beside another step, may overlap
+//! with no condition, since two key sets can hold one key at different
+//! positions.
+
+use super::values::{Condition, Step};
+use crate::semantic::places::{WindowPart, parts_overlap};
+
+/// How a read path stands to a written path.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Overlap {
+    /// No storage of the read path is written.
+    Disjoint,
+    /// The read path may overlap the written one, and nothing says where.
+    Possible,
+    /// Where every condition holds, the two paths meet as `meet` says, and
+    /// elsewhere they are disjoint.
+    Meet {
+        conditions: Vec<Condition>,
+        meet: Meet,
+    },
+}
+
+/// How two paths that meet stand to each other.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Meet {
+    /// The read path is the written one.
+    Equal,
+    /// The read path lies below the written one, from this position on.
+    Below(usize),
+    /// The read path lies above the written one.
+    Prefix,
+    /// The two meet, and no later step can align them: the read path's
+    /// value is new.
+    Stop,
+}
+
+/// One step pair's answer.
+enum Pair {
+    Same,
+    Disjoint,
+    MayOverlap,
+    /// They select one storage where the condition holds, and the walk goes
+    /// on.
+    If(Condition),
+    /// They may share storage where the condition holds, and the walk stops.
+    IfThenStop(Condition),
+    /// The read step contains the written one.
+    Contains,
+}
+
+/// How the path `read` stands to the path `written`, below one root.
+pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
+    let mut conditions = Vec::new();
+    for (read_step, written_step) in read.iter().zip(written) {
+        match pair(*read_step, *written_step) {
+            Pair::Same => {}
+            Pair::Disjoint => return Overlap::Disjoint,
+            Pair::If(condition) => conditions.push(condition),
+            Pair::IfThenStop(condition) => {
+                conditions.push(condition);
+                return Overlap::Meet {
+                    conditions,
+                    meet: Meet::Stop,
+                };
+            }
+            Pair::MayOverlap => {
+                return if conditions.is_empty() {
+                    Overlap::Possible
+                } else {
+                    Overlap::Meet {
+                        conditions,
+                        meet: Meet::Stop,
+                    }
+                };
+            }
+            Pair::Contains => {
+                return Overlap::Meet {
+                    conditions,
+                    meet: Meet::Prefix,
+                };
+            }
+        }
+    }
+    let meet = match read.len().cmp(&written.len()) {
+        std::cmp::Ordering::Equal => Meet::Equal,
+        std::cmp::Ordering::Greater => Meet::Below(written.len()),
+        std::cmp::Ordering::Less => Meet::Prefix,
+    };
+    Overlap::Meet { conditions, meet }
+}
+
+/// The answer for one step of the read path beside the written path's step
+/// at the same position.
+fn pair(read: Step, written: Step) -> Pair {
+    match (read, written) {
+        (Step::Field(left), Step::Field(right)) => {
+            if left == right {
+                Pair::Same
+            } else {
+                Pair::Disjoint
+            }
+        }
+        (
+            Step::Payload {
+                variant: left_variant,
+                field: left_field,
+            },
+            Step::Payload {
+                variant: right_variant,
+                field: right_field,
+            },
+        ) => {
+            if left_variant != right_variant {
+                Pair::MayOverlap
+            } else if left_field == right_field {
+                Pair::Same
+            } else {
+                Pair::Disjoint
+            }
+        }
+        (Step::Deref, Step::Deref) | (Step::All, Step::All) => Pair::Same,
+        (Step::Index(left), Step::Index(right)) => {
+            if left == right {
+                Pair::Same
+            } else {
+                Pair::If(Condition::Equal(left, right))
+            }
+        }
+        (Step::Page(left), Step::Page(right)) | (Step::Key(left), Step::Key(right)) if left == right => {
+            Pair::Same
+        }
+        (
+            Step::Range {
+                start: left_start,
+                end: left_end,
+            },
+            Step::Range {
+                start: right_start,
+                end: right_end,
+            },
+        ) => {
+            if left_start == right_start && left_end == right_end {
+                Pair::Same
+            } else {
+                Pair::IfThenStop(Condition::RangesMeet {
+                    left: (left_start, left_end),
+                    right: (right_start, right_end),
+                })
+            }
+        }
+        (Step::Range { start, end }, Step::Index(index))
+        | (Step::Index(index), Step::Range { start, end }) => {
+            Pair::IfThenStop(Condition::Within { index, start, end })
+        }
+        (
+            Step::Part {
+                part: left,
+                length: Some(left_length),
+            },
+            Step::Part {
+                part: right,
+                length: Some(right_length),
+            },
+        ) if left_length == right_length => {
+            if left == right {
+                Pair::Same
+            } else if parts_overlap(left, right) {
+                Pair::MayOverlap
+            } else {
+                Pair::Disjoint
+            }
+        }
+        (
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                length: Some(length),
+            },
+            Step::Index(index),
+        )
+        | (
+            Step::Index(index),
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                length: Some(length),
+            },
+        ) => Pair::IfThenStop(Condition::AtOrPast { index, length }),
+        (
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                length: Some(length),
+            },
+            Step::Range { start, end },
+        )
+        | (
+            Step::Range { start, end },
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                length: Some(length),
+            },
+        ) => Pair::IfThenStop(Condition::RangePast { start, end, length }),
+        (Step::Measure(left), Step::Measure(right)) => {
+            if left.support_word() == right.support_word() {
+                Pair::Same
+            } else {
+                Pair::Disjoint
+            }
+        }
+        (
+            Step::Measure(_),
+            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::Part { .. },
+        )
+        | (
+            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::Part { .. },
+            Step::Measure(_),
+        ) => Pair::Disjoint,
+        // A read of every element contains a written element or run.
+        (Step::All, Step::Index(_) | Step::Range { .. } | Step::Page(_)) => Pair::Contains,
+        // Everything else, an element read below a written `all` included,
+        // may overlap.
+        _ => Pair::MayOverlap,
+    }
+}
