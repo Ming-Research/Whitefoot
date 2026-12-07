@@ -11,7 +11,7 @@ Each script drives the machine's own transitions with probe rows, as in
   effects (SHARE-3, line 3, through EXEC-4 line 2 and EXEC-7 line 1), and
   where an atomic statement's one point falls in happens-before (SHARE-3,
   lines 1 and 2);
-- when an atomic statement starts to count as a handle (EXEC-2, line 7);
+- when an atomic statement starts to count as a handle (EXEC-2, line 8);
 - which of several ends of the execution executes first (EXEC-8, line 2);
 - a write into the content of a consumed owner (EXEC-2, line 3; EXEC-5).
 -/
@@ -161,7 +161,7 @@ def statementFromItsBegin : Script := ⟨[
     fun _ => .finish (.ret none) ]
 ]⟩
 
--- EXEC-2 line 7: an atomic statement on an object counts as one handle of it
+-- EXEC-2 line 8: an atomic statement on an object counts as one handle of it
 -- from the step that begins the statement until the step that completes it;
 -- SHARE-3 line 1: it takes effect at one point after it begins; SHARE-2
 -- line 4: it reads its handle when it begins, before it holds the state. So
