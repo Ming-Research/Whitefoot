@@ -188,12 +188,12 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,307 |
+| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,375 |
 | counted lines of chapter 10 (7 rules) | 82, of which 5 are `Rejection: none.` |
-| Lean lines per counted line of chapter 10 | 15.9 (17.0 per line that states behavior) |
-| Lean lines per rule of chapter 10 | 187 |
-| statements of part L7 | 9, none proved, 68 lines in `RelStatements.lean` |
-| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 846 |
+| Lean lines per counted line of chapter 10 | 16.8 (17.9 per line that states behavior) |
+| Lean lines per rule of chapter 10 | 196 |
+| statements of part L7 | 9, none proved, 75 lines in `RelStatements.lean` |
+| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 891 |
 
 Chapter 10 is denser per rule than chapter 2 (89 Lean lines per rule)
 because its seven rules are long: REL-1 alone carries 21 grammar lines and
