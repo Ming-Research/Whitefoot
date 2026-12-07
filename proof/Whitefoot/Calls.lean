@@ -48,7 +48,7 @@ def footprint [ContractReads K] (callee : Boundary T K) (args : List Arg) : List
       match callee.params.findIdx? (·.name == r.param) with
       | none => []
       | some i =>
-        match args[i]? with
+        match (args[i]? : Option Arg) with
         | some (.ref paths) => paths.map fun p =>
             ({ arg := i, declared := none,
                access := { write := false, path := { p with steps := p.steps ++ keepOrWiden r.steps } } }
@@ -109,8 +109,8 @@ through one parameter, and the callee's body is checked against both
 [EFF-2]. -/
 def comparedPairs (effects footprintReads : List CallEffect) : List (CallEffect × CallEffect) :=
   let n := effects.length
-  let own := (List.range n).flatMap fun i => (List.range n).filterMap fun j =>
-    match effects[i]?, effects[j]? with
+  let own := (List.range n).flatMap fun (i : Nat) => (List.range n).filterMap fun (j : Nat) =>
+    match (effects[i]? : Option CallEffect), (effects[j]? : Option CallEffect) with
     | some a, some b =>
       if i < j then
         if a.arg != b.arg then some (a, b)

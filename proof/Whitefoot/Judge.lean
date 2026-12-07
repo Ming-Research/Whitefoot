@@ -84,7 +84,7 @@ def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog 
     match fn11Check b with
     | some x => some (.fn11 x)
     | none =>
-      let fails := (List.range b.nodes.length).filterMap fun i =>
+      let fails := (List.range b.nodes.length).filterMap fun (i : Nat) =>
         nodeCheck prog f.boundary (states i) i (b.node i)
       match fails.head? with
       | some x => some x

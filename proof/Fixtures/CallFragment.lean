@@ -126,7 +126,7 @@ def bodyOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : Body Whitefoot.Ty :=
     succ := fun i =>
       if i == n + 2 then (idOf (enterBlock f.body [])).toList
       else
-        match stmts[i]? with
+        match (stmts[i]? : Option (Whitefoot.Pos × Whitefoot.Stmt × Whitefoot.Static.Scope)) with
         | some (pos, s, _) => (succTargets f.body pos s).filterMap idOf
         | none => [] }
 

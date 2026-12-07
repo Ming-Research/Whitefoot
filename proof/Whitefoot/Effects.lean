@@ -67,7 +67,7 @@ A category may appear more than once, and the empty row has the one spelling
 `pure`. -/
 def EffRow.canonical (params : List String) (row : EffRow) : EffRow :=
   let rank := fun (e : Entry) => params.findIdx (· == e.root)
-  let byParam := fun (es : EffRow) => (List.range params.length).flatMap fun i =>
+  let byParam := fun (es : EffRow) => (List.range params.length).flatMap fun (i : Nat) =>
     es.filter fun e => rank e == i
   byParam (row.filter (·.cat == .reads)) ++ byParam (row.filter (·.cat == .writes))
 
@@ -120,15 +120,15 @@ by no other entry of the row; the first entry in written order that fails,
 with the first covering entry in written order. -/
 def eff1Check (refParams : List String) (row : EffRow) : Option Eff1Fail :=
   let idx := List.range row.length
-  let fails : List Eff1Fail := idx.filterMap fun i =>
-    match row[i]? with
+  let fails : List Eff1Fail := idx.filterMap fun (i : Nat) =>
+    match (row[i]? : Option Entry) with
     | none => none
     | some e =>
       if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
-      else if (idx.filter fun j => decide (j < i) && row[j]? == some e).length > 0 then
+      else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
         some ⟨i, .repeated⟩
       else
-        match idx.find? (fun j => j != i && (match row[j]? with
+        match idx.find? (fun (j : Nat) => j != i && (match (row[j]? : Option Entry) with
             | some o => e.coveredBy o && o != e
             | none => false)) with
         | some j => some ⟨i, .covered j⟩
@@ -170,7 +170,7 @@ and keeps no ancestry of owned results or exclusive referents. -/
 def substName {T K : Type} (callee : Boundary T K) (args : List Arg) (n : String) : String :=
   match callee.params.findIdx? (·.name == n) with
   | some i =>
-    match args[i]? with
+    match (args[i]? : Option Arg) with
     | some (.byValue _ _ _ v) => v
     | _ => n
   | none => n
@@ -200,7 +200,7 @@ def substRow {T K : Type} (callee : Boundary T K) (args : List Arg) : List CallE
     match callee.params.findIdx? (·.name == e.root) with
     | none => []
     | some i =>
-      match args[i]? with
+      match (args[i]? : Option Arg) with
       | some (.ref paths) => paths.map fun p =>
           ({ arg := i, declared := some e.steps,
              access := { write := e.cat == .writes,
@@ -213,8 +213,8 @@ def substRow {T K : Type} (callee : Boundary T K) (args : List Arg) : List CallE
 or a read of it for a copy, and a read of every place its offset atoms
 read. -/
 def byValueEffects (args : List Arg) : List CallEffect :=
-  (List.range args.length).flatMap fun i =>
-    match args[i]? with
+  (List.range args.length).flatMap fun (i : Nat) =>
+    match (args[i]? : Option Arg) with
     | some (.byValue move place offsets _) =>
       (place.toList.map fun p =>
           ({ arg := i, declared := none, access := { write := move, path := p } } : CallEffect)) ++
@@ -245,7 +245,7 @@ actual arguments substituted, a call through a function parameter or a named
 member with the instantiated formal's written row. Each is projected
 (`project`). -/
 def exhibited {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : Body T) : List SAccess :=
-  (List.range b.nodes.length).flatMap fun i =>
+  (List.range b.nodes.length).flatMap fun (i : Nat) =>
     let own := b.contributes i
     let calls : List SAccess := match b.node i with
       | .call site _ | .tail site _ =>
