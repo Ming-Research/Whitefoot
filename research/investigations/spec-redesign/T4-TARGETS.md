@@ -34,10 +34,9 @@ The cases the item owed an entry are those that cite a rule id with several dest
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t4.jsonl` has 275 entries: 269 manifest cases of the six families and six cases new to
+`tests/conformance/next/ledger/t4.jsonl` has 274 entries: 269 manifest cases of the six families and five cases new to
 the redesigned language (`type11-neg-atomic-rebound-binder` and `type11-neg-range-atomic-rebound-binder`, item 487's
-hand-off; `const2-neg-enum-const-with-a-window-payload`; `stor3-pos-release-cell-parts`; `type9-neg-ring-field`;
-`type9-neg-runtime-array-field`). The ledger test judged each entry under the draft's rules and found it at its
+hand-off; `stor3-pos-release-cell-parts`; `type9-neg-ring-field`; `type9-neg-runtime-array-field`). The ledger test judged each entry under the draft's rules and found it at its
 target. No entry belongs to another family: the `t4.jsonl` entries' first rules are all in the six.
 
 | Class | Entries | What they are |
@@ -45,7 +44,7 @@ target. No entry belongs to another family: the `t4.jsonl` entries' first rules 
 | `renumbered` | 244 | the case keeps its verdict; `rules` names the new ids it exercises, and a reject names the new rule that owns the failing condition (PROV-7, WIN-4, FN-2, OWN-16, REL-5, REL-6, PROG-5, MOD-17, SHARE-2 and the like) |
 | `tightened` | 23 | the atomic-alias cases of item 487's hand-off: the statement names a second target, which SHARE-2 refuses (11 accepted cases become rejected; 12 rejected ones keep their verdict at another rule) |
 | `property-cell` | 2 | `type9-neg-map-field` (reject TYPE-9 becomes accept) and `type9-neg-map-box-content` (reject TYPE-9 becomes reject EFF-2): the map's Placement cell (section 7) |
-| `new-case` | 6 | the six new cases above |
+| `new-case` | 5 | the five new cases above |
 
 Twelve entries change a case's verdict kind: the eleven `type11-pos-range-atomic-alias-*` cases (accept to reject
 SHARE-2) and `type9-neg-map-field`. The rejected cases whose cited rule changes, as (active rule to rule the entry
@@ -69,7 +68,7 @@ the rejected rule id changes; and the conformance cases that pinned a lost fact 
 | rejected programs become accepted: a contract or relation shape that could not be written | `relation-shape-widened` | 0 | 3 |
 | rejected programs become accepted: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 1 |
 | outside the four accept-to-reject kinds: one shared object for each atomic statement (chapter 12) | `tightened` | 23 | 0 |
-| new cases of the section 5 examples | `new-case` | 6 | 2 |
+| new cases of the section 5 examples | `new-case` | 5 | 3 |
 
 No case of this family is `transfer-keeps-facts`, `now-redundant`, `over-ceiling`, `capability-retired` or
 `run-behavior`; the four accept-to-reject kinds of section 6 (redundant-rule fallout, the ceiling N, a fact left out of
@@ -77,11 +76,13 @@ the eight, snapshot and `held`) do not occur here.
 
 ## 4. The lines the draft front end does not reach
 
-Fifteen lines are in `T4-READY-LINES.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
+Sixteen lines are in `T4-READY-LINES.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
 test does not hold today. They were placed by running them: one file held the eighteen lines the item first wrote and the
 release-cell case, and the ledger test printed the verdict the draft front end reached for each (run 47944561169);
-three held and moved to `t4.jsonl` (`const2-neg-enum-const-with-a-window-payload`, `type9-neg-map-box-content`,
-`type9-neg-map-field`), the release-cell case held once its source was respelled, and the other fifteen stand here. Each
+three held (`const2-neg-enum-const-with-a-window-payload`, `type9-neg-map-box-content`, `type9-neg-map-field`) and the
+release-cell case held once its source was respelled. `type9-neg-map-box-content` and `type9-neg-map-field` moved to
+`t4.jsonl`. The window-payload case held only because the draft refuses every enum const, so it went back to the ready
+lines (a test review point); the other fifteen lines stand here. Each
 line moves into `t4.jsonl` when the block named beside it merges and the ledger test holds it; the block that moves it
 runs the ledger test first, and a line that still misses is a defect of the block or of the line, never a reason to
 change a verdict.
@@ -91,6 +92,7 @@ change a verdict.
 | `const2-neg-enum-not-const-eligible` | accept | reject CONST-2 at the type `Mode` | C11 property table (#478): CONST-2 reads the Placement cell of the type and its owned parts [CONST-2, TYPE-12]; today the check reads a closed list that has no enum |
 | `const2-pos-enum-const-with-payload` | run 7 | reject CONST-2 at the type | C11 |
 | `const2-pos-prelude-enum-consts` | run 9 | reject CONST-2 at `Bool` | C11 |
+| `const2-neg-enum-const-with-a-window-payload` | reject CONST-2 | reject CONST-2 at the type, whatever the payload: the draft refuses every enum const | C11 (the payload's Placement cell is then the only refusal) |
 | `inv1-neg-expired-operation-proof-name` | reject PRF-2 | reject INV-1 at the name in `use 3 times cvt;`; INV-1's destinations do not include PRF-2 | C8 redundancy and certificate steps (the PRF-2 lookup), with T3's `inv1-neg-loop-range-invariant-name-after-loop` |
 | `share-pos-map-handle-in-an-entry` | run 18 | reject OP-1: the draft's prelude has no `shared_map_new` | C10 concurrency; the source is respelled with `map_new` and `shared_new` as PR 523's code does |
 | `shared-read-run-map-selections` | run 0 | reject OP-1, as above | C10 |
@@ -111,9 +113,10 @@ modified 103 case sources in place (`ONE-OBJECT.md`), and C10 brings its respell
 `type9-pos-map-type-argument-behind-a-handle`) cite no id with several destinations and keep their manifest verdict
 in the redesigned language (inferred); they have no line, and judge OP-1 today for the same missing prelude function.
 
-`const2-neg-enum-const-with-a-window-payload` is in the ledger and holds today, but for a reason other than its own:
-the draft front end refuses every enum const at CONST-2, so the case's payload field is not what refuses it yet. The
-case becomes a test of the payload field once the three accepted enum cases above reach their targets.
+`const2-neg-enum-const-with-a-window-payload` initialises its const with the payload-free variant `Held::Empty()`, so
+the payload field `Slots<u64, 2>` is the only thing that can refuse it once the enum row admits a const. Today the draft
+refuses every enum const, whatever its payload, so the case would hold for the wrong reason; its line waits for C11 with
+the three accepted enum cases.
 
 `inv1-neg-expired-operation-proof-name` is the one case where this record and `T3-TARGETS.md` (section 9) disagree.
 T3 reads the case as writing a retired step spelling, so that T4 removes it with
