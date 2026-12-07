@@ -299,7 +299,7 @@ def caseMismatchProbe : Probe :=
 -- tests/conformance/cases/mod5-neg-missing-edge
 def missingEdge : Program :=
   moduleProgram [[], ["data"], ["report"]] (signFiles.2 ++ [(["report"], "module.wfm")])
-    { rows := [row ["data"] [], row ["report"] [], row [] [pkgP ["report"], stdP ["process"]]],
+    { rows := [row ["data"] [], row ["report"] [pkgP ["data"]], row [] [pkgP ["report"], stdP ["process"]]],
       entries := [entryOf "main" ["main"] false] }
     [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
