@@ -432,12 +432,42 @@ fn reduced(lin: Lin) -> Lin {
     }
 }
 
+/// A set of inequalities `terms + c <= 0` that keeps, of those whose terms
+/// point one way, only the tightest: the one whose constant is greatest
+/// against its terms' common divisor. A looser one follows from it, so the
+/// set has the same rational solutions.
+#[derive(Default)]
+struct Inequalities(BTreeMap<Vec<(AtomId, Num)>, (Lin, Tags)>);
+
+impl Inequalities {
+    fn insert(&mut self, inequality: Lin, why: Tags) {
+        let divisor = inequality.divisor();
+        let direction = inequality
+            .terms
+            .iter()
+            .map(|(atom, coefficient)| (*atom, coefficient.div_exact(&divisor).unwrap_or_default()))
+            .collect::<Vec<_>>();
+        match self.0.entry(direction) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert((inequality, why));
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => {
+                let (known, _) = entry.get();
+                let looser = fraction_below(&(known.constant.clone(), known.divisor()), &(inequality.constant.clone(), divisor));
+                if looser {
+                    entry.insert((inequality, why));
+                }
+            }
+        }
+    }
+}
+
 /// Fourier-Motzkin elimination of every atom but `keep`. A contradiction is
 /// `Err` with the splits it rests on; otherwise the integer range the
 /// inequalities leave `keep` (`ceil` of its least rational value and `floor`
 /// of its greatest), or two `None` where there is no `keep`.
 fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
-    let mut current: BTreeMap<Lin, Tags> = BTreeMap::new();
+    let mut current = Inequalities::default();
     for (inequality, why) in inequalities {
         if inequality.is_constant() {
             if inequality.constant.is_positive() {
@@ -445,12 +475,12 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
             }
             continue;
         }
-        current.entry(inequality).or_insert(why);
+        current.insert(inequality, why);
     }
     loop {
         // The atom with the fewest products, least identity first.
         let mut counts: BTreeMap<AtomId, (usize, usize)> = BTreeMap::new();
-        for inequality in current.keys() {
+        for (inequality, _) in current.0.values() {
             for (atom, coefficient) in &inequality.terms {
                 if Some(*atom) == keep {
                     continue;
@@ -472,15 +502,15 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
         };
         let mut upper = Vec::new();
         let mut lower = Vec::new();
-        let mut next = BTreeMap::new();
-        for (inequality, why) in current {
+        let mut next = Inequalities::default();
+        for (inequality, why) in current.0.into_values() {
             let weight = inequality.coefficient(atom);
             if weight.is_positive() {
                 upper.push((weight, inequality, why));
             } else if weight.is_negative() {
                 lower.push((weight.neg(), inequality, why));
             } else {
-                next.entry(inequality).or_insert(why);
+                next.insert(inequality, why);
             }
         }
         for (up_weight, up, up_why) in &upper {
@@ -494,7 +524,7 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
                     }
                     continue;
                 }
-                next.entry(combined).or_insert(why);
+                next.insert(combined, why);
             }
         }
         current = next;
@@ -503,7 +533,7 @@ fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Op
     // kept as a fraction with a positive denominator.
     let mut least: Option<(Num, Num, Tags)> = None;
     let mut greatest: Option<(Num, Num, Tags)> = None;
-    for (inequality, why) in &current {
+    for (inequality, why) in current.0.values() {
         let [(_, weight)] = inequality.terms.as_slice() else {
             continue;
         };

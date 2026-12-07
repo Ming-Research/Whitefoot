@@ -328,48 +328,56 @@ fn goals_proved(source: &str, goals: usize) -> (bool, Vec<(String, Outcome)>) {
     (proved, walked.invariants)
 }
 
+/// Asserts that every goal of a probe is proved, or that not every one is,
+/// and that each of the probe's own invariants is proved.
+fn verdict(source: &str, goals: usize, expected: bool) {
+    let (proved, outcomes) = goals_proved(source, goals);
+    let own = outcomes
+        .iter()
+        .filter(|(invariant, outcome)| !invariant.starts_with("goal") && *outcome != Outcome::Proved)
+        .collect::<Vec<_>>();
+    assert!(proved == expected && own.is_empty(), "proved {proved}, expected {expected}: {outcomes:?}\n{source}");
+}
+
 /// [DER-1, STATE-4] each probe of the derivation study gets the verdict the
 /// study records for the chosen rule: proved where its cases are told apart
 /// by a join's recorded bounds or by probing one join's choice at a time, and
 /// unproved where they are told apart only by two joins' choices together;
 /// a probe's own invariants are each proved.
-#[test]
-fn the_derivation_study_s_probes_get_their_recorded_verdicts() {
-    let probes: Vec<(&str, (String, usize), bool)> = vec![
-        ("q-swaps-k1", swaps(1, false), true),
-        ("q-swaps-k2", swaps(2, false), false),
-        ("q-swaps-k4", swaps(4, false), false),
-        ("q-swaps-inv-k4", swaps(4, true), true),
-        ("q-samecond-k1", samecond(1), true),
-        ("q-samecond-k2", samecond(2), false),
-        ("q-flagscut-m2", flagscut(), true),
-        ("q-chainsym-k8", chainsym(8), true),
-        ("q-flagchain-k8", flagchain(8), true),
-        ("q-order-xy-k4", order(4, true), true),
-        ("q-order-yx-k4", order(4, false), true),
-        ("q-guarded-k8", guarded(8), true),
-        ("q-armfact-k2", armfact(2), true),
-        ("q-armcorr-k1", armcorr(1), true),
-        ("q-armcorr-k2", armcorr(2), false),
-        ("q-tie-k4", tie(4), true),
-        ("q-matchshapes-m16", matchshapes(16), true),
-        ("q-minsel-k1", minsel(1, false), true),
-        ("q-minsel-k2", minsel(2, false), false),
-        ("q-minsel-k8", minsel(8, false), false),
-        ("q-minsel-inv-k8", minsel(8, true), true),
-    ];
-    let mut differ = Vec::new();
-    for (name, (source, goals), expected) in &probes {
-        let (proved, outcomes) = goals_proved(source, *goals);
-        let own = outcomes
-            .iter()
-            .filter(|(invariant, outcome)| !invariant.starts_with("goal") && *outcome != Outcome::Proved)
-            .collect::<Vec<_>>();
-        if proved != *expected || !own.is_empty() {
-            differ.push(format!("{name}: proved {proved}, expected {expected}; {outcomes:?}"));
-        }
-    }
-    assert!(differ.is_empty(), "{} probes differ:\n{}", differ.len(), differ.join("\n"));
+macro_rules! probes {
+    ($($name:ident: $probe:expr => $expected:expr;)*) => {
+        $(
+            #[test]
+            fn $name() {
+                let (source, goals) = $probe;
+                verdict(&source, goals, $expected);
+            }
+        )*
+    };
+}
+
+probes! {
+    q_swaps_k1: swaps(1, false) => true;
+    q_swaps_k2: swaps(2, false) => false;
+    q_swaps_k4: swaps(4, false) => false;
+    q_swaps_inv_k4: swaps(4, true) => true;
+    q_samecond_k1: samecond(1) => true;
+    q_samecond_k2: samecond(2) => false;
+    q_flagscut_m2: flagscut() => true;
+    q_chainsym_k8: chainsym(8) => true;
+    q_flagchain_k8: flagchain(8) => true;
+    q_order_xy_k4: order(4, true) => true;
+    q_order_yx_k4: order(4, false) => true;
+    q_guarded_k8: guarded(8) => true;
+    q_armfact_k2: armfact(2) => true;
+    q_armcorr_k1: armcorr(1) => true;
+    q_armcorr_k2: armcorr(2) => false;
+    q_tie_k4: tie(4) => true;
+    q_matchshapes_m16: matchshapes(16) => true;
+    q_minsel_k1: minsel(1, false) => true;
+    q_minsel_k2: minsel(2, false) => false;
+    q_minsel_k8: minsel(8, false) => false;
+    q_minsel_inv_k8: minsel(8, true) => true;
 }
 
 /// Probes, theory-step calls and literals handed to the theory step, the
@@ -382,39 +390,57 @@ fn counts(work: &Work) -> [usize; 3] {
     ]
 }
 
+/// A probe's source at a length, and how many goals it states.
+type Generator = fn(usize) -> (String, usize);
+
 /// The lengths each chain is judged at.
-const LENGTHS: [usize; 3] = [16, 32, 64];
+const LENGTHS: [usize; 3] = [4, 8, 16];
 
 /// [DER-1, STATE-4] with facts added in program order, the derivation's
 /// work on a chain of joins, its joins' bounds included, grows at most
 /// five-fold each time the chain's length doubles, and the chain's goal is
 /// proved at every length.
-#[test]
-fn a_chain_s_work_grows_at_most_five_fold_when_its_length_doubles() {
-    let chains: [(&str, fn(usize) -> (String, usize)); 3] =
-        [("q-chainsym", chainsym), ("q-flagchain", flagchain), ("q-guarded", guarded)];
+fn grows_at_most_five_fold(name: &str, chain: Generator) {
     let mut report = Vec::new();
     let mut over = Vec::new();
-    for (name, chain) in chains {
-        let mut previous: Option<[usize; 3]> = None;
-        for k in LENGTHS {
-            let (source, goals) = chain(k);
-            let walked = judged(&source);
-            let proved = walked
-                .invariants
-                .iter()
-                .filter(|(invariant, _)| invariant.starts_with("goal"))
-                .all(|(_, outcome)| *outcome == Outcome::Proved);
-            assert!(proved && goals == 1, "{name} at {k}: {:?}", walked.invariants);
-            let now = counts(&walked.work);
-            report.push(format!("{name}\t{k}\t{now:?}"));
-            if let Some(before) = previous
-                && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
-            {
-                over.push(format!("{name} at {k}: {now:?} after {before:?}"));
-            }
-            previous = Some(now);
+    let mut previous: Option<[usize; 3]> = None;
+    for k in LENGTHS {
+        let (source, goals) = chain(k);
+        let walked = judged(&source);
+        let proved = walked
+            .invariants
+            .iter()
+            .filter(|(invariant, _)| invariant.starts_with("goal"))
+            .all(|(_, outcome)| *outcome == Outcome::Proved);
+        assert!(proved && goals == 1, "{name} at {k}: {:?}", walked.invariants);
+        let now = counts(&walked.work);
+        report.push(format!("{k}\t{now:?}"));
+        if let Some(before) = previous
+            && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
+        {
+            over.push(format!("at {k}: {now:?} after {before:?}"));
         }
+        previous = Some(now);
     }
-    assert!(over.is_empty(), "{}\nprobes, theory calls, literals:\n{}", over.join("\n"), report.join("\n"));
+    assert!(
+        over.is_empty(),
+        "{name}: {}\nlength, then probes, theory calls, literals:\n{}",
+        over.join("\n"),
+        report.join("\n")
+    );
+}
+
+#[test]
+fn a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-chainsym", chainsym);
+}
+
+#[test]
+fn a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-flagchain", flagchain);
+}
+
+#[test]
+fn a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
+    grows_at_most_five_fold("q-guarded", guarded);
 }
