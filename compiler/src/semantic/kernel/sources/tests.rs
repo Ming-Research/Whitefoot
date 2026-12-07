@@ -1478,11 +1478,12 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record whose goal reads a value the state does not name is
-/// listed as an unsupported stop, never passed over.
+/// [STATE-2] a record whose goal reads a value the state does not name, as
+/// a const generic the instance does not fix, is listed as an unsupported
+/// stop, never passed over.
 #[test]
 fn an_unmapped_read_lists_its_record_as_unsupported() {
-    let items = "const limits: Array<u64, 2> =[3_u64, 4_u64];\n\nfn under(a: u64) -> r: u64 pure contract {\n  ensures r <= limits[0_u64];\n} {\n  return 2_u64;\n}\n";
+    let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n";
     with_sources_of(items, "under", &mut proved(), |kept, _, sources| {
         let record = kept
             .function
