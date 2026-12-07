@@ -179,9 +179,7 @@ fn readiness_does_not_retry_a_timeout_after_a_completed_handshake() {
     let (accepted, _) = listener.accept().expect("the first connection was admitted");
     let mut accepted = bounded_stream(accepted);
     assert_eq!(
-        accepted
-            .read(&mut [0_u8; 1])
-            .expect("read the abandoned connection"),
+        retry_interrupted(|| accepted.read(&mut [0_u8; 1])).expect("read the abandoned connection"),
         0,
         "the admitted connection was abandoned before the timeout was reported"
     );
@@ -196,6 +194,17 @@ fn bounded_stream(stream: TcpStream) -> TcpStream {
         .set_write_timeout(Some(Duration::from_secs(10)))
         .expect("bound peer writes");
     stream
+}
+
+/// Makes a blocking call again while a signal interrupts it. Every other result,
+/// a timeout included, is returned as the call gave it.
+fn retry_interrupted<T>(mut call: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    loop {
+        match call() {
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            other => return other,
+        }
+    }
 }
 
 /// Runs `retry_interrupted` over scripted results and returns its result with
@@ -217,7 +226,10 @@ fn interrupted() -> std::io::Error {
 #[test]
 fn an_interrupted_call_is_retried_until_it_completes() {
     let (result, calls) = scripted_call(vec![Err(interrupted()), Err(interrupted()), Ok(2)]);
-    assert_eq!(result.expect("the call completes after two interruptions"), 2);
+    assert_eq!(
+        result.expect("the call completes after two interruptions"),
+        2
+    );
     assert_eq!(calls, 3, "each interruption is followed by one more call");
 
     let (result, calls) = scripted_call(vec![
@@ -458,7 +470,8 @@ fn a_listener_reports_the_port_the_host_chose_on_both_routes() {
         let mut byte = [0_u8; 1];
         while line.last() != Some(&b'\n') {
             assert!(line.len() < 16, "the report is a short line: {line:?}");
-            let count = report.read(&mut byte).expect("read the reported port");
+            let count =
+                retry_interrupted(|| report.read(&mut byte)).expect("read the reported port");
             assert_eq!(count, 1, "the report ended before its line feed: {line:?}");
             line.push(byte[0]);
         }
@@ -511,7 +524,8 @@ fn an_ipv6_listener_reports_the_port_the_host_chose_on_both_routes() {
         let mut byte = [0_u8; 1];
         while line.last() != Some(&b'\n') {
             assert!(line.len() < 16, "the report is a short line: {line:?}");
-            let count = report.read(&mut byte).expect("read the reported port");
+            let count =
+                retry_interrupted(|| report.read(&mut byte)).expect("read the reported port");
             assert_eq!(count, 1, "the report ended before its line feed: {line:?}");
             line.push(byte[0]);
         }
@@ -1439,7 +1453,7 @@ fn expect_replies(stream: &mut TcpStream, expected: &[u8], what: &str) {
     let peer = stream.peer_addr();
     let mut read = 0;
     while read < returned.len() {
-        let error = match stream.read(&mut returned[read..]) {
+        let error = match retry_interrupted(|| stream.read(&mut returned[read..])) {
             Ok(0) => std::io::Error::new(
                 std::io::ErrorKind::UnexpectedEof,
                 "peer closed before the expected replies were complete",
@@ -1448,7 +1462,6 @@ fn expect_replies(stream: &mut TcpStream, expected: &[u8], what: &str) {
                 read += count;
                 continue;
             }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(error) => error,
         };
         panic!(
@@ -2419,8 +2432,7 @@ fn firn_closes_a_client_silent_past_its_idle_limit_on_both_routes() {
         expect_replies(&mut client, b"+PONG\r\n", &what);
         let started = Instant::now();
         let mut rest = [0_u8; 16];
-        let read = client
-            .read(&mut rest)
+        let read = retry_interrupted(|| client.read(&mut rest))
             .unwrap_or_else(|error| panic!("{what}: the connection stayed open: {error}"));
         let silent = started.elapsed();
         assert_eq!(read, 0, "{what}: {:?}", &rest[..read]);
@@ -4062,7 +4074,7 @@ fn expect_silence_for(stream: &mut TcpStream, wait: Duration, what: &str) {
         .set_read_timeout(Some(wait))
         .expect("bound the wait for silence");
     let mut byte = [0_u8; 1];
-    match stream.read(&mut byte) {
+    match retry_interrupted(|| stream.read(&mut byte)) {
         Err(error)
             if matches!(
                 error.kind(),
