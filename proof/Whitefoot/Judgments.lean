@@ -350,14 +350,19 @@ def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
     | _, _ => .given
   | _, _ => .given
 
-/-- The first const in item order that has no value although every const it
-names has one, and the fault of its `cvalue`. -/
+/-- The fault of a const that has no value: of the first in item order whose
+named consts all have values, the fault of its own `cvalue`; where there is
+none, of the first without a value, whose `cvalue` names a const that has
+none. So a module with a const that has no value is never accepted. -/
 def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Option CFault :=
-  items.findSome? fun c =>
-    if env.any (·.1 == c.name) || !c.value.idents.all (fun x => env.any (·.1 == x)) then none
-    else match evalCV inv env c.value c.ty with
-      | .error f => some f
-      | .ok _ => none
+  let missing := items.filter fun c => !env.any (·.1 == c.name)
+  let fault (c : ConstItem) : Option CFault :=
+    match evalCV inv env c.value c.ty with
+    | .error f => some f
+    | .ok _ => none
+  match missing.find? (·.value.idents.all fun x => env.any (·.1 == x)) with
+  | some c => fault c
+  | none => missing.head?.bind fault
 
 -- spec CONST-2 1e1f091c366696a8
 -- spec CONST-2 f681d11e91ef2889

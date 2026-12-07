@@ -67,7 +67,12 @@ jobs:
           head=$(git rev-parse HEAD)
           status=0
           git log --format='%H %s' origin/main..HEAD | grep -E '^[0-9a-f]+ Fault [0-9a-z]+ \[[a-z]+\]:' > "$RUNNER_TEMP/faults.txt" || true
+          # Fault 15 ran on a judgeConst2 that accepted a module whose const had
+          # no value when no const's fault could be read; it went undetected,
+          # the judgment now refuses such a module, and fault 21 repeats it.
+          superseded=" 15 "
           while read -r sha word n tool rest; do
+            case "$superseded" in *" $n "*) continue ;; esac
             tool=${tool#[}
             tool=${tool%]:}
             git checkout -q "$sha"
