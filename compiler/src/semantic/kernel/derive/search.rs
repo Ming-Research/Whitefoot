@@ -123,26 +123,72 @@ struct Run<'p> {
     problem: &'p Problem,
     theory: Theory<'p>,
     work: Work,
-    undecided_at_root: Option<Vec<u32>>,
     /// Whether two reads of one version are in the problem.
     paired: bool,
 }
 
 impl Problem {
-    /// Decides the problem.
+    /// Decides the problem: contradictory in every branch, or open, naming
+    /// each join whose choice is undecided once the root is probed [DER-1].
     pub(crate) fn decide(&self) -> (Verdict, Work) {
+        let (contradictory, mut work) = self.contradictory();
+        if contradictory {
+            return (Verdict::Contradictory, work);
+        }
+        let (undecided, more) = self.undecided();
+        work = super::add(work, more);
+        (Verdict::Open { undecided }, work)
+    }
+
+    /// Whether the problem is contradictory in every branch [DER-1].
+    pub(crate) fn contradictory(&self) -> (bool, Work) {
+        let mut run = self.run();
+        let outcome = run.search(self.root(), 0);
+        (matches!(outcome, Outcome::Refuted(_)), run.work)
+    }
+
+    /// The joins whose choice is undecided once the problem's root is
+    /// probed, newest first [DER-1]: at the root only a join's choice is
+    /// probed, and every other open item waits for a split. The search
+    /// probes those too, which a split's other cases being contradictory
+    /// makes the same branch, so the root it reaches may decide more joins.
+    pub(crate) fn undecided(&self) -> (Vec<u32>, Work) {
+        let mut run = self.run();
+        let mut root = self.root();
+        if run.saturate(&mut root, 0, false).is_some() {
+            return (Vec::new(), run.work);
+        }
+        let mut undecided = self
+            .choices
+            .iter()
+            .enumerate()
+            .filter_map(|(index, choice)| {
+                let join = choice.join.as_ref()?;
+                (!root.decided[index]).then_some((join.order, join.join))
+            })
+            .collect::<Vec<_>>();
+        undecided.sort_by(|left, right| right.cmp(left));
+        undecided.dedup();
+        (undecided.into_iter().map(|(_, join)| join).collect(), run.work)
+    }
+
+    fn run(&self) -> Run<'_> {
         let mut bases = BTreeSet::new();
         let paired = self
             .atoms
             .iter()
             .any(|kind| matches!(kind, AtomKind::Read { base, .. } if !bases.insert(*base)));
-        let mut run = Run {
+        Run {
             problem: self,
             theory: Theory { atoms: &self.atoms },
             work: Work::default(),
-            undecided_at_root: None,
             paired,
-        };
+        }
+    }
+
+    /// The root branch: the given literals, nothing decided or fired, and
+    /// the atoms its literals, rules and open items name reached.
+    fn root(&self) -> Branch {
         let mut reached = BTreeSet::new();
         for given in &self.given {
             if given.reaches {
@@ -161,20 +207,12 @@ impl Problem {
                 }
             }
         }
-        let branch = Branch {
+        Branch {
             units: self.given.iter().map(|given| Unit::given(given.literal.clone())).collect(),
             decided: vec![false; self.choices.len()],
             fired: vec![false; self.rules.len()],
             reached,
-        };
-        let outcome = run.search(branch, 0);
-        let verdict = match outcome {
-            Outcome::Refuted(_) => Verdict::Contradictory,
-            Outcome::Open => Verdict::Open {
-                undecided: run.undecided_at_root.take().unwrap_or_default(),
-            },
-        };
-        (verdict, run.work)
+        }
     }
 }
 
@@ -216,7 +254,9 @@ impl Run<'_> {
     }
 
     /// Saturates the branch: `Some` with the splits a refutation rests on.
-    fn saturate(&mut self, branch: &mut Branch, depth: usize) -> Option<Tags> {
+    /// With `others`, a choice that is no join's is probed as well, which
+    /// adds only a case a split would leave alone uncontradicted.
+    fn saturate(&mut self, branch: &mut Branch, depth: usize, others: bool) -> Option<Tags> {
         let problem = self.problem;
         let order = self.probe_order();
         loop {
@@ -238,7 +278,10 @@ impl Run<'_> {
             }
             let mut changed = false;
             for &index in &order {
-                if branch.decided[index] || !Self::near(&problem.choices[index], &branch.reached) {
+                if branch.decided[index]
+                    || (!others && problem.choices[index].join.is_none())
+                    || !Self::near(&problem.choices[index], &branch.reached)
+                {
                     continue;
                 }
                 let choice = &problem.choices[index];
@@ -314,22 +357,8 @@ impl Run<'_> {
 
     fn search(&mut self, mut branch: Branch, depth: usize) -> Outcome {
         let problem = self.problem;
-        if let Some(core) = self.saturate(&mut branch, depth) {
+        if let Some(core) = self.saturate(&mut branch, depth, true) {
             return Outcome::Refuted(core);
-        }
-        if depth == 0 {
-            let mut undecided = problem
-                .choices
-                .iter()
-                .enumerate()
-                .filter_map(|(index, choice)| {
-                    let join = choice.join.as_ref()?;
-                    (!branch.decided[index]).then_some((join.order, join.join))
-                })
-                .collect::<Vec<_>>();
-            undecided.sort_by(|left, right| right.cmp(left));
-            undecided.dedup();
-            self.undecided_at_root = Some(undecided.into_iter().map(|(_, join)| join).collect());
         }
         // A choice that is no join's.
         if let Some(index) = (0..problem.choices.len())

@@ -371,7 +371,11 @@ impl Theory<'_> {
         // k + g * ceil(min m), and the greatest k + g * floor(max m).
         let (form, _) = solved.substituted(form);
         if form.is_constant() {
-            return Some((Some(form.constant.clone()), Some(form.constant)));
+            // A constant form is bounded by itself where the inequalities
+            // have a solution, and has no bounds where they have none.
+            return eliminate(inequalities, None)
+                .ok()
+                .map(|_| (Some(form.constant.clone()), Some(form.constant)));
         }
         let divisor = form.divisor();
         let reduced = Lin {

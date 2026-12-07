@@ -120,9 +120,11 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
                 atoms: &former.problem.atoms,
             };
             match theory.bounds(&units, &form, &mut theory_work) {
-                // A contradictory input bounds nothing.
-                None => {}
-                Some((_, None)) => bounded[index] = false,
+                // Where the connected facts are contradictory, `F >= c + 1`
+                // is for every c, so no c is the least and the input has no
+                // supremum; an input left in only for being over a ceiling
+                // has such facts.
+                None | Some((_, None)) => bounded[index] = false,
                 Some((_, Some(high))) => {
                     let greatest = &mut suprema[index];
                     if greatest.as_ref().is_none_or(|known| *known < high) {

@@ -40,7 +40,7 @@ use instances::Ceiling;
 use literal::Lin;
 use number::Num;
 use problem::{AtomKey, Former, hold};
-use search::{Problem, Verdict, Work};
+use search::{Problem, Work};
 use theory::{Theory, TheoryWork, Unit};
 
 /// What the derivation found of one obligation [DER-1].
@@ -102,8 +102,49 @@ pub(crate) fn contradictory_with(
     point: Point,
     facts: &[Fact],
 ) -> Result<(bool, Work), StateFailure> {
-    let (outcome, work) = decide_with(state, point, facts, None)?;
-    Ok((outcome == Outcome::Proved, work))
+    match form(state, point, facts, None)? {
+        Formed::Over(_) => Ok((false, Work::default())),
+        Formed::Problems { negation, .. } => Ok(negation.contradictory()),
+    }
+}
+
+/// An obligation's problems at a point, or the ceiling they are over.
+enum Formed {
+    Over(Ceiling),
+    /// The problem with the goal's negation, and with the goal held where
+    /// there is a goal.
+    Problems { negation: Problem, affirmed: Option<Problem> },
+}
+
+/// The problems of `goal`, or of none, over these facts at `point`.
+fn form(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    goal: Option<&Relation<ValueId>>,
+) -> Result<Formed, StateFailure> {
+    let mut former = Former::new(state, point);
+    for fact in facts {
+        former.fact(fact)?;
+    }
+    let (negated, held) = match goal {
+        Some(goal) => (former.alternatives(goal, false)?, Some(former.alternatives(goal, true)?)),
+        None => (vec![Vec::new()], None),
+    };
+    former.open()?;
+    let base = former.problem;
+    let mut negation = base.clone();
+    hold(&mut negation, negated, true);
+    // The state holds no range clause, so step 1 has none to instantiate.
+    if let Some(ceiling) = negation.ceiling(&[]) {
+        return Ok(Formed::Over(ceiling));
+    }
+    let affirmed = held.map(|held| {
+        let mut affirmed = base;
+        hold(&mut affirmed, held, true);
+        affirmed
+    });
+    Ok(Formed::Problems { negation, affirmed })
 }
 
 /// The problem of `goal` at `point`, or of none, decided: proved where the
@@ -121,35 +162,23 @@ fn decide_with(
     facts: &[Fact],
     goal: Option<&Relation<ValueId>>,
 ) -> Result<(Outcome, Work), StateFailure> {
-    let mut former = Former::new(state, point);
-    for fact in facts {
-        former.fact(fact)?;
-    }
-    let (negated, held) = match goal {
-        Some(goal) => (former.alternatives(goal, false)?, Some(former.alternatives(goal, true)?)),
-        None => (vec![Vec::new()], None),
+    let (negation, affirmed) = match form(state, point, facts, goal)? {
+        Formed::Over(ceiling) => return Ok((Outcome::OverCeiling(ceiling), Work::default())),
+        Formed::Problems { negation, affirmed } => (negation, affirmed),
     };
-    former.open()?;
-    let base = former.problem;
-    let mut negation = base.clone();
-    hold(&mut negation, negated, true);
-    // The state holds no range clause, so step 1 has none to instantiate.
-    if let Some(ceiling) = negation.ceiling(&[]) {
-        return Ok((Outcome::OverCeiling(ceiling), Work::default()));
-    }
-    let (verdict, mut work) = negation.decide();
-    let Verdict::Open { undecided } = verdict else {
+    let (proved, mut work) = negation.contradictory();
+    if proved {
         return Ok((Outcome::Proved, work));
-    };
-    if let Some(held) = held {
-        let mut affirmed = base;
-        hold(&mut affirmed, held, true);
-        let (verdict, more) = affirmed.decide();
+    }
+    if let Some(affirmed) = affirmed {
+        let (refuted, more) = affirmed.contradictory();
         work = add(work, more);
-        if verdict == Verdict::Contradictory {
+        if refuted {
             return Ok((Outcome::Refuted, work));
         }
     }
+    let (undecided, more) = negation.undecided();
+    work = add(work, more);
     Ok((
         Outcome::Open {
             undecided: undecided.into_iter().map(IrBlockId).collect(),
