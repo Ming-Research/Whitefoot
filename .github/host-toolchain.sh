@@ -7,7 +7,9 @@
 #   sh .github/host-toolchain.sh install-command [MODE]  print the install command
 #   sh .github/host-toolchain.sh --self-test
 #
-# MODE is empty for the gate, or `sanitizers` for the sanitizer job.
+# MODE is empty for the gate and the other jobs that compile and run programs,
+# `clang` for a job that needs only the clang of the pinned major, or
+# `sanitizers` for the sanitizer job.
 #
 # The Linux host takes the LLVM major .github/llvm-major pins from apt.llvm.org
 # rather than Ubuntu's older clang, and makes it the /usr/bin/clang and ld.lld
@@ -18,9 +20,14 @@
 # `start` installs nothing there and `wait` only checks what the image holds.
 #
 # The `sanitizers` mode installs clang, lld, the sanitizer runtimes, and llvm,
-# which provides llvm-symbolizer; the measured install kept llvm, and whether
-# the job needs the symbolizer is not shown. It adds no recommended packages,
-# so lldb, clangd and their dependency libipt2 are not installed.
+# which provides llvm-symbolizer. No mode adds recommended packages, so lldb,
+# clangd and their dependency libipt2 are not installed.
+#
+# The default mode installs clang and lld, and the clang mode clang alone: the
+# compute bench links its programs with the default linker, so it needs no lld.
+# Every mode installs its packages without recommended packages, so the
+# installer's fixed list, with lldb and clangd, is never used. The packages and
+# links of each mode are the one table in install_command.
 #
 # Compiling the compiler needs neither clang nor lld, only running its programs
 # does, so the job starts the install, compiles, and the stage waits for the
@@ -31,7 +38,11 @@
 #
 # Environment: HOST_TOOLCHAIN_DIR (the log and the status file; default under
 # RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds `wait` waits for the install;
-# default 600), and, for the self-test only, HOST_TOOLCHAIN_INSTALL and
+# default 600), HOST_TOOLCHAIN_LLVM (the LLVM major to install, read once when
+# the install command is printed, and must be a number; default the major
+# .github/llvm-major beside this script pins, and compiler-release names its
+# source commit's pin here),
+# and, for the self-test only, HOST_TOOLCHAIN_INSTALL and
 # HOST_TOOLCHAIN_CHECK (the commands that stand in for the install and the
 # check).
 set -u
@@ -40,40 +51,56 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${HOST_TOOLCHAIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/host-toolchain}
 limit=${HOST_TOOLCHAIN_LIMIT:-600}
 
-# The commands that install LLVM and make it /usr/bin/clang and ld.lld.
-install_command() {
-    version=$(tr -d '[:space:]' < "$here/llvm-major")
-    case "$1" in
-    '')
-        printf '%s' "curl -fsSL https://apt.llvm.org/llvm.sh -o '$dir/llvm.sh' \
-&& sudo bash '$dir/llvm.sh' '$version' \
-&& sudo ln -sf '/usr/bin/clang-$version' /usr/bin/clang \
-&& sudo ln -sf '/usr/bin/ld.lld-$version' /usr/bin/ld.lld"
-        ;;
-    sanitizers)
-        # The key's URL and path are the ones apt.llvm.org's installer uses. The
-        # installer writes a deb822 .sources file; this mode writes a one-line
-        # source instead, because the installer (llvm.sh) installs a fixed list
-        # that includes lldb and clangd, and takes no package list. The suite is
-        # named after the release's codename, read where the command runs.
-        cat <<SANITIZERS
-curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
+# The apt.llvm.org source of the major, then the install of the packages named
+# without recommended packages, then a link from each name in LINKS to its
+# versioned binary under /usr/bin. The key's URL and path are the ones
+# apt.llvm.org's installer uses. The source is written as a one-line file, not
+# the installer's deb822 file, because the installer (llvm.sh) installs a fixed
+# list that includes lldb and clangd and takes no package list. The suite is
+# named after the release's codename, read where the command runs.
+install_chain() {
+    printf '%s' "curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
 && sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
 && . /etc/os-release \
-&& echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$version main" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list > /dev/null \
+&& echo \"deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$1 main\" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list > /dev/null \
 && sudo apt-get update \
-&& sudo apt-get install -y --no-install-recommends clang-$version lld-$version llvm-$version libclang-rt-$version-dev \
-&& sudo ln -sf '/usr/bin/clang-$version' /usr/bin/clang \
-&& sudo ln -sf '/usr/bin/ld.lld-$version' /usr/bin/ld.lld \
-&& sudo ln -sf '/usr/bin/llvm-symbolizer-$version' /usr/bin/llvm-symbolizer
-SANITIZERS
+&& sudo apt-get install -y --no-install-recommends $2"
+    for name in $3; do
+        printf ' && sudo ln -sf %s /usr/bin/%s' "'/usr/bin/$name-$1'" "$name"
+    done
+}
+
+# The commands that install a mode's packages and link its binaries as the
+# /usr/bin ones the compiler runs. The major is read once, here.
+install_command() {
+    if [ -n "${HOST_TOOLCHAIN_LLVM:-}" ]; then
+        version=$HOST_TOOLCHAIN_LLVM
+    else
+        version=$(tr -d '[:space:]' < "$here/llvm-major")
+    fi
+    # The major is written into the apt suite, the package names and the links,
+    # so a value that is not a number is refused before any command is printed.
+    case "$version" in
+    ''|*[!0-9]*)
+        echo "host toolchain: the LLVM major '$version' is not a number" >&2
+        return 1
+        ;;
+    esac
+    case "$1" in
+    '') install_chain "$version" "clang-$version lld-$version" 'clang ld.lld' ;;
+    clang) install_chain "$version" "clang-$version" clang ;;
+    sanitizers)
+        # The sanitizer mode also installs llvm, which provides llvm-symbolizer,
+        # and the runtimes of the three sanitizers the job runs.
+        install_chain "$version" "clang-$version lld-$version llvm-$version libclang-rt-$version-dev" 'clang ld.lld llvm-symbolizer'
         ;;
     esac
 }
 
-# What a job needs of the host: clang, and LLD on Linux. The sanitizer check
-# also tests the llvm-symbolizer link this mode makes and the runtimes of the
-# three sanitizers it runs; it does not assert that the job needs the symbolizer.
+# What a job needs of the host: clang, and LLD on Linux for the default mode;
+# clang alone for the clang mode. The sanitizer check also tests the
+# llvm-symbolizer link this mode makes and the runtimes of the three sanitizers
+# it runs; it does not assert that the job needs the symbolizer.
 check_command() {
     case "$1" in
     '')
@@ -82,6 +109,9 @@ check_command() {
         else
             printf '%s' 'test -x /usr/bin/clang && /usr/bin/clang --version'
         fi
+        ;;
+    clang)
+        printf '%s' 'test -x /usr/bin/clang && /usr/bin/clang --version'
         ;;
     sanitizers)
         printf '%s' 'ld.lld --version && test -x /usr/bin/clang && /usr/bin/clang --version && command -v llvm-symbolizer > /dev/null && runtimes=$(/usr/bin/clang -print-resource-dir)/lib/linux && test -f "$runtimes/libclang_rt.asan-x86_64.a" && test -f "$runtimes/libclang_rt.ubsan_standalone-x86_64.a" && test -f "$runtimes/libclang_rt.tsan-x86_64.a"'
@@ -116,17 +146,21 @@ wait_for_install() {
         fi
         return 0
     fi
-    waited=0
+    # Both the limit and the printed time come from the clock, not from a count
+    # of polls: each poll takes its sleep plus the shell's own time, so a count
+    # would fall short of the real wait by an amount that grows with its length.
+    began=$(date +%s)
     while [ ! -f "$dir/status" ]; do
-        if [ "$waited" -ge "$((limit * 5))" ]; then
+        if [ "$(($(date +%s) - began))" -ge "$limit" ]; then
             echo "host toolchain: the install did not end in $limit s" >&2
             show_log
             return 1
         fi
         sleep 0.2
-        waited=$((waited + 1))
     done
     status=$(cat "$dir/status")
+    # For people reading the log; nothing parses this line.
+    echo "host toolchain: waited $(($(date +%s) - began)) s for the install"
     show_log
     if [ "$status" != 0 ]; then
         echo "host toolchain: the install ended with status $status" >&2
@@ -176,6 +210,8 @@ self_test() {
     # The install is waited for and its output is shown.
     run_case 'a finished install passes' ok Linux 'echo installed-marker' true 5 || return 1
     grep -q installed-marker "$work/out" || { echo 'self-test: the install output is not shown' >&2; return 1; }
+    # The wait says how long it waited.
+    grep -q 'host toolchain: waited [0-9][0-9]* s' "$work/out" || { echo 'self-test: the wait does not say how long it waited' >&2; return 1; }
     # An install that fails fails the wait, whatever the check says.
     run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
     grep -q 'status 3' "$work/out" || { echo 'self-test: the failed install is not named' >&2; return 1; }
@@ -215,37 +251,70 @@ self_test() {
     [ ! -f "$work/background/status" ] || { echo 'self-test: start waited for the install' >&2; return 1; }
     sh "$me" wait > /dev/null 2>&1 || { echo 'self-test: the background wait failed' >&2; return 1; }
     [ -f "$work/background/status" ] || { echo 'self-test: wait returned before the install ended' >&2; return 1; }
+    # The printed wait is read from the clock: it agrees with an outside clock
+    # read around the same wait. Each reading is whole seconds, so each of the
+    # two differences can be a second off: the bound is two seconds. The polls
+    # of this wait run through a sleep that costs 0.3 s more than it is asked
+    # for, as the shell's own work does on a busy machine, so a count of polls
+    # falls far short of the clock and this case fails it on any host.
+    real_sleep=$(command -v sleep) || return 1
+    mkdir -p "$work/slow-poll" || return 1
+    printf '#!/bin/sh\n%s "$1"\n%s 0.3\n' "$real_sleep" "$real_sleep" > "$work/slow-poll/sleep" || return 1
+    chmod +x "$work/slow-poll/sleep" || return 1
+    HOST_TOOLCHAIN_DIR=$work/clock
+    HOST_TOOLCHAIN_INSTALL='sleep 4'
+    HOST_TOOLCHAIN_CHECK=true
+    HOST_TOOLCHAIN_LIMIT=12
+    RUNNER_OS=Linux
+    export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
+    sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the clock case failed to start' >&2; return 1; }
+    t0=$(date +%s)
+    PATH=$work/slow-poll:$PATH sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
+    t1=$(date +%s)
+    printed=$(sed -n 's/^host toolchain: waited \([0-9][0-9]*\) s for the install$/\1/p' "$work/clock-out")
+    [ -n "$printed" ] || { echo 'self-test: the wait prints no waited time' >&2; return 1; }
+    outside=$((t1 - t0))
+    if [ "$printed" -gt $((outside + 2)) ] || [ "$printed" -lt $((outside - 2)) ]; then
+        echo "self-test: the wait says $printed s, an outside clock says $outside s" >&2
+        return 1
+    fi
     # The sanitizer mode's install is a valid command that names the packages
     # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
     # The assertions below name every failing part, so one run shows each part
     # that is broken; a command that is not printed at all stops the self-test.
-    sanitizer_install=$(sh "$me" install-command sanitizers) || { echo 'self-test: the sanitizer install command is not printed' >&2; return 1; }
-    default_install=$(sh "$me" install-command) || { echo 'self-test: the gate install command is not printed' >&2; return 1; }
+    # Each mode's install command names exactly the packages and the links its
+    # mode needs, with no recommended packages, and none of lldb, clangd,
+    # libipt2 or the full installer, which installs them from a fixed list. The
+    # major is given by the environment, so the names are fixed here.
     bad=0
-    sh -n -c "$sanitizer_install" || { echo 'self-test: the sanitizer install command is not valid shell' >&2; bad=1; }
-    for word in lldb clangd liblldb libipt2; do
-        case "$sanitizer_install" in
-        *"$word"*) echo "self-test: the sanitizer install names $word" >&2; bad=1 ;;
-        esac
-    done
-    case "$sanitizer_install" in
-    *'--no-install-recommends clang-'*' lld-'*' llvm-'*' libclang-rt-'*'-dev'*) ;;
-    *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; bad=1 ;;
+    expect_install() {
+        # The gate's mode is the empty string; name it in the messages.
+        mode_name=${1:-default}
+        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
+        sh -n -c "$cmd" || { echo "self-test: the $mode_name install command is not valid shell" >&2; bad=1; }
+        for word in lldb clangd liblldb libipt2 llvm.sh; do
+            case "$cmd" in
+            *"$word"*) echo "self-test: the $mode_name install command names $word" >&2; bad=1 ;;
+            esac
+        done
+        flat=$(printf '%s\n' "$cmd" | tr -d '\\' | tr '\n' ' ')
+        packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
+        links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
+        [ "$packages" = "$2" ] || { echo "self-test: the $mode_name install names packages '$packages', not '$2'" >&2; bad=1; }
+        [ "$links" = "$3" ] || { echo "self-test: the $mode_name install links '$links', not '$3'" >&2; bad=1; }
+    }
+    expect_install '' 'clang-22 lld-22' 'clang ld.lld'
+    expect_install clang 'clang-22' 'clang'
+    expect_install sanitizers 'clang-22 lld-22 llvm-22 libclang-rt-22-dev' 'clang ld.lld llvm-symbolizer'
+    # The major comes from the environment when it is set.
+    override=$(HOST_TOOLCHAIN_LLVM=23 sh "$me" install-command) || { echo 'self-test: the install command with an override is not printed' >&2; bad=1; }
+    case "$override" in
+    *clang-23*) ;;
+    *) echo 'self-test: HOST_TOOLCHAIN_LLVM does not set the major of the install' >&2; bad=1 ;;
     esac
-    # Each link the sanitizer mode makes is present: clang, ld.lld and llvm-symbolizer.
-    for part in "' /usr/bin/clang" "' /usr/bin/ld.lld" "' /usr/bin/llvm-symbolizer"; do
-        case "$sanitizer_install" in
-        *"$part"*) ;;
-        *) echo "self-test: the sanitizer install lacks the link $part" >&2; bad=1 ;;
-        esac
-    done
-    # The gate's install is still apt.llvm.org's installer, with clang and ld.lld linked.
-    for part in 'apt.llvm.org/llvm.sh' "sudo ln -sf '/usr/bin/clang-" "' /usr/bin/clang" "sudo ln -sf '/usr/bin/ld.lld-" "' /usr/bin/ld.lld"; do
-        case "$default_install" in
-        *"$part"*) ;;
-        *) echo "self-test: the gate install command lacks $part" >&2; bad=1 ;;
-        esac
-    done
+    # A major that is not a number fails the install command and prints none.
+    bad_major=$(HOST_TOOLCHAIN_LLVM=22x sh "$me" install-command 2>/dev/null) && { echo 'self-test: a non-numeric LLVM major printed an install command' >&2; bad=1; }
+    [ -z "$bad_major" ] || { echo 'self-test: a non-numeric LLVM major printed output' >&2; bad=1; }
     # The sanitizer check passes with its parts present and fails when one is
     # missing. The check text names the host's clang, so these cases run it with
     # /usr/bin/clang replaced by a stand-in in a directory of their own, with PATH
@@ -274,8 +343,8 @@ self_test() {
 
 mode=${2:-}
 case "$mode" in
-'' | sanitizers) ;;
-*) echo "host toolchain: no mode \`$mode\` (the modes are none and sanitizers)" >&2; exit 2 ;;
+'' | clang | sanitizers) ;;
+*) echo "host toolchain: no mode \`$mode\` (the modes are none, clang and sanitizers)" >&2; exit 2 ;;
 esac
 case "${1:-}" in
 start) start "$mode" ;;
