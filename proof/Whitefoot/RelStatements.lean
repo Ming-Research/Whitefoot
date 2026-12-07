@@ -24,13 +24,16 @@ def ReadsDetermineMeaning : Prop :=
     (∀ x, f.tyOf x = g.tyOf x) →
     evalRel σ f r = evalRel σ g r
 
-/-- REL-4 against the machine: a read that reaches a place of a store and is
-defined there names a place that exists and holds a value in the store its
-version selects, the store at the function's entry or at the point, so the
-machine reads it with no stuck step [EXEC-5]. -/
+/-- REL-4 against the machine: in a frame whose two stores hold only roots
+that exist, a binding only while its activation does [EXEC-2], a read that reaches a place of a store and is defined there
+names a place that exists and holds a value in the store its version selects,
+the store at the function's entry or at the point, so the machine reads it
+with no stuck step [EXEC-5]. -/
 def DefinedReadIsMachineRead : Prop :=
   ∀ (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) (t : Term) (s : Store) (p : Place)
     (ty : σ.Ty) (e : Bool),
+    (∀ r, (f.entry.root? r).isSome = true → f.entry.rootExists r = true) →
+    (∀ r, (f.now.root? r).isSome = true → f.now.rootExists r = true) →
     readAt σ f atEntry t = some (.place s p, ty, e) → (Cursor.place s p).value?.isSome = true →
     (s = f.entry ∨ s = f.now) ∧ s.placeExists p = true ∧ s.holds p = true
 
