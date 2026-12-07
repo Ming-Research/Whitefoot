@@ -1,0 +1,76 @@
+# Temporary: times the sanitizer job's install step under main's command (old)
+# and under the sanitizers mode of the host toolchain script (new), five runs
+# each on fresh runners, and records what each arm leaves installed, and whether
+# a sanitizer report of a small program names its frames. It exists for the
+# change's measurement and is removed before the full check (AGENTS.md, Checks).
+name: tmp-install-ab
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: install ${{ matrix.arm }} ${{ matrix.repeat }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        arm: [old, new]
+        repeat: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Old install, main's command
+        if: matrix.arm == 'old'
+        run: |
+          start=$(date +%s.%N)
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
+          sudo apt-get install -y --no-install-recommends "libclang-rt-$version-dev"
+          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
+          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
+          end=$(date +%s.%N)
+          echo "INSTALL_SECONDS=$(awk "BEGIN { print $end - $start }")" >> "$GITHUB_ENV"
+
+      - name: New install, sanitizers mode
+        if: matrix.arm == 'new'
+        run: |
+          start=$(date +%s.%N)
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers
+          end=$(date +%s.%N)
+          echo "INSTALL_SECONDS=$(awk "BEGIN { print $end - $start }")" >> "$GITHUB_ENV"
+
+      - name: Record what the install left
+        if: always()
+        run: |
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          {
+            echo "### ${{ matrix.arm }} ${{ matrix.repeat }}"
+            echo "install seconds: ${INSTALL_SECONDS:-not timed}"
+            echo "installed lldb, clangd, liblldb or libipt2 packages:"
+            dpkg-query -W -f='${Package}\n' | grep -E 'lldb|clangd|liblldb|libipt2' || echo "(none)"
+            echo "llvm-symbolizer on PATH: $(command -v llvm-symbolizer || echo missing)"
+            echo "llvm-$version bin listing:"
+            ls "/usr/lib/llvm-$version/bin" | sort
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sanitizer report of a small program
+        if: success()
+        run: |
+          mkdir -p "$RUNNER_TEMP/asan-check"
+          cd "$RUNNER_TEMP/asan-check"
+          printf '%s\n' '#include <stdlib.h>' 'int main(void) {' '  int *p = malloc(4 * sizeof(int));' '  p[4] = 1;' '  return p[0];' '}' > t.c
+          /usr/bin/clang -g -fsanitize=address -o t t.c
+          ASAN_OPTIONS=detect_leaks=0 ./t > out.txt 2> report.txt || true
+          {
+            echo "### sanitizer report, ${{ matrix.arm }} ${{ matrix.repeat }}"
+            grep -E 'in main|t\.c:' report.txt | head -5 || echo "(no frame of main named)"
+          } >> "$GITHUB_STEP_SUMMARY"

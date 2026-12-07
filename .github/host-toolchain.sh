@@ -1,10 +1,13 @@
 #!/bin/sh
-# The LLVM toolchain a gate job's tests run with, installed while the job
-# compiles.
+# The LLVM toolchain a job's tests run with, installed while the job compiles,
+# or before the job runs its tests.
 #
-#   sh .github/host-toolchain.sh start       begin the install and return
-#   sh .github/host-toolchain.sh wait        wait for it, then check the toolchain
+#   sh .github/host-toolchain.sh start [MODE]            begin the install and return
+#   sh .github/host-toolchain.sh wait [MODE]             wait for it, then check the toolchain
+#   sh .github/host-toolchain.sh install-command [MODE]  print the install command
 #   sh .github/host-toolchain.sh --self-test
+#
+# MODE is empty for the gate, or `sanitizers` for the sanitizer job.
 #
 # The Linux host takes the LLVM major .github/llvm-major pins from apt.llvm.org
 # rather than Ubuntu's older clang, and makes it the /usr/bin/clang and ld.lld
@@ -13,6 +16,11 @@
 # added (compiler/verification). A cached build links its ThinLTO fragments
 # with LLD on Linux; the macOS toolchain's own linker does ThinLTO itself, so
 # `start` installs nothing there and `wait` only checks what the image holds.
+#
+# The `sanitizers` mode installs only what the sanitizer job runs: clang, lld,
+# the sanitizer runtimes, and llvm, which holds llvm-symbolizer, the program
+# that names the frames of a sanitizer report. It adds no recommended packages,
+# so lldb, clangd and their dependency libipt2 are not installed.
 #
 # Compiling the compiler needs neither clang nor lld, only running its programs
 # does, so the job starts the install, compiles, and the stage waits for the
@@ -35,24 +43,51 @@ limit=${HOST_TOOLCHAIN_LIMIT:-600}
 # The commands that install LLVM and make it /usr/bin/clang and ld.lld.
 install_command() {
     version=$(tr -d '[:space:]' < "$here/llvm-major")
-    printf '%s' "curl -fsSL https://apt.llvm.org/llvm.sh -o '$dir/llvm.sh' \
+    case "$1" in
+    '')
+        printf '%s' "curl -fsSL https://apt.llvm.org/llvm.sh -o '$dir/llvm.sh' \
 && sudo bash '$dir/llvm.sh' '$version' \
 && sudo ln -sf '/usr/bin/clang-$version' /usr/bin/clang \
 && sudo ln -sf '/usr/bin/ld.lld-$version' /usr/bin/ld.lld"
+        ;;
+    sanitizers)
+        # The source and key are the ones apt.llvm.org's installer writes; the
+        # suite is named after the release's codename, read where the command runs.
+        cat <<SANITIZERS
+curl -fsSL -o '$dir/llvm-snapshot.gpg.key' https://apt.llvm.org/llvm-snapshot.gpg.key \
+&& sudo install -m 0644 '$dir/llvm-snapshot.gpg.key' /etc/apt/trusted.gpg.d/apt.llvm.org.asc \
+&& . /etc/os-release \
+&& echo "deb [signed-by=/etc/apt/trusted.gpg.d/apt.llvm.org.asc] https://apt.llvm.org/\$VERSION_CODENAME/ llvm-toolchain-\$VERSION_CODENAME-$version main" | sudo tee /etc/apt/sources.list.d/apt.llvm.org.list > /dev/null \
+&& sudo apt-get update \
+&& sudo apt-get install -y --no-install-recommends clang-$version lld-$version llvm-$version libclang-rt-$version-dev \
+&& sudo ln -sf '/usr/bin/clang-$version' /usr/bin/clang \
+&& sudo ln -sf '/usr/bin/ld.lld-$version' /usr/bin/ld.lld \
+&& sudo ln -sf '/usr/bin/llvm-symbolizer-$version' /usr/bin/llvm-symbolizer
+SANITIZERS
+        ;;
+    esac
 }
 
-# What a job needs of the host: clang, and LLD on Linux.
+# What a job needs of the host: clang, and LLD on Linux; the sanitizer job also
+# needs llvm-symbolizer and the runtimes of the three sanitizers it runs.
 check_command() {
-    if [ "${RUNNER_OS:-}" = Linux ]; then
-        printf '%s' 'ld.lld --version && test -x /usr/bin/clang && /usr/bin/clang --version'
-    else
-        printf '%s' 'test -x /usr/bin/clang && /usr/bin/clang --version'
-    fi
+    case "$1" in
+    '')
+        if [ "${RUNNER_OS:-}" = Linux ]; then
+            printf '%s' 'ld.lld --version && test -x /usr/bin/clang && /usr/bin/clang --version'
+        else
+            printf '%s' 'test -x /usr/bin/clang && /usr/bin/clang --version'
+        fi
+        ;;
+    sanitizers)
+        printf '%s' 'ld.lld --version && test -x /usr/bin/clang && /usr/bin/clang --version && command -v llvm-symbolizer > /dev/null && runtimes=$(/usr/bin/clang -print-resource-dir)/lib/linux && test -f "$runtimes/libclang_rt.asan-x86_64.a" && test -f "$runtimes/libclang_rt.ubsan_standalone-x86_64.a" && test -f "$runtimes/libclang_rt.tsan-x86_64.a"'
+        ;;
+    esac
 }
 
 start() {
     [ "${RUNNER_OS:-}" = Linux ] || return 0
-    install=${HOST_TOOLCHAIN_INSTALL:-$(install_command)} || return 1
+    install=${HOST_TOOLCHAIN_INSTALL:-$(install_command "$1")} || return 1
     mkdir -p "$dir" || return 1
     rm -f "$dir/status" "$dir/status.tmp"
     : > "$dir/log"
@@ -103,7 +138,7 @@ show_log() {
 
 wait_and_check() {
     wait_for_install || return 1
-    sh -c "${HOST_TOOLCHAIN_CHECK:-$(check_command)}" || {
+    sh -c "${HOST_TOOLCHAIN_CHECK:-$(check_command "$1")}" || {
         echo "host toolchain: the check failed" >&2
         return 1
     }
@@ -176,12 +211,37 @@ self_test() {
     [ ! -f "$work/background/status" ] || { echo 'self-test: start waited for the install' >&2; return 1; }
     sh "$me" wait > /dev/null 2>&1 || { echo 'self-test: the background wait failed' >&2; return 1; }
     [ -f "$work/background/status" ] || { echo 'self-test: wait returned before the install ended' >&2; return 1; }
+    # The sanitizer mode's install is a valid command that names the packages
+    # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
+    sanitizer_install=$(sh "$me" install-command sanitizers) || { echo 'self-test: the sanitizer install command is not printed' >&2; return 1; }
+    sh -n -c "$sanitizer_install" || { echo 'self-test: the sanitizer install command is not valid shell' >&2; return 1; }
+    for word in lldb clangd liblldb libipt2; do
+        case "$sanitizer_install" in
+        *"$word"*) echo "self-test: the sanitizer install names $word" >&2; return 1 ;;
+        esac
+    done
+    case "$sanitizer_install" in
+    *'--no-install-recommends clang-'*' lld-'*' llvm-'*' libclang-rt-'*'-dev'*) ;;
+    *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; return 1 ;;
+    esac
+    # The gate's install is still apt.llvm.org's installer, with clang and ld.lld linked.
+    default_install=$(sh "$me" install-command) || { echo 'self-test: the gate install command is not printed' >&2; return 1; }
+    case "$default_install" in
+    *'apt.llvm.org/llvm.sh'*'/usr/bin/clang'*'/usr/bin/ld.lld'*) ;;
+    *) echo 'self-test: the gate install command changed shape' >&2; return 1 ;;
+    esac
     echo "host-toolchain self-test: ok"
 }
 
+mode=${2:-}
+case "$mode" in
+'' | sanitizers) ;;
+*) echo "host toolchain: no mode \`$mode\` (the modes are none and sanitizers)" >&2; exit 2 ;;
+esac
 case "${1:-}" in
-    start) start ;;
-    wait) wait_and_check ;;
-    --self-test) self_test ;;
-    *) echo "usage: host-toolchain.sh start | wait | --self-test" >&2; exit 2 ;;
+start) start "$mode" ;;
+wait) wait_and_check "$mode" ;;
+install-command) install_command "$mode" ;;
+--self-test) self_test ;;
+*) echo "usage: host-toolchain.sh start [MODE] | wait [MODE] | install-command [MODE] | --self-test" >&2; exit 2 ;;
 esac
