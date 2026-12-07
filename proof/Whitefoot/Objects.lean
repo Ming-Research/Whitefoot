@@ -152,6 +152,7 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
     match receiver with
     | none => .ok (m, [.release root])
     | some r =>
+      if !m.store.placeExists r then .error "a close whose place does not exist" else
       match m.store.get? root with
       | none => .error "the end of life of an object whose root holds no value"
       | some state =>

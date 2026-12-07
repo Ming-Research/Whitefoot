@@ -1,13 +1,15 @@
 import Fixtures.Orders
 
 /-!
-# Scripts on `InputsDetermineContexts` as part L1 states it at eb2fa8316
+# Scripts on `InputsDetermineContexts`, the determinism statement of part L1
 
 Each script is code for the machine of `proof/Whitefoot`, driven by an explicit
 schedule: the strands that step, in order. A `#guard` fails the check of this
 file when the machine gives another outcome. `README.md` beside this file says
-what each script is for and what its guards would have to give to reject the
-reading it tests.
+what each script is for, what its guards would have to give to reject the
+reading it tests, and at which commits each section was checked: section 4 is
+written for the machine with the change the record proposes, and the record
+gives what the machine without it gave.
 -/
 
 namespace Probe.Determinism
@@ -177,7 +179,12 @@ def namesAnAbsentStrand : Env :=
 The root context writes the binding `p` of the first activation of context
 `[1]`, which does not exist yet, starts context `[0]`, then starts context
 `[1]` with the argument `p`, 7. `[0]` reads that binding and ends the
-execution with what it read. -/
+execution with what it read.
+
+A start binds a parameter with no access. In the machine of eb2fa8316 the
+root's write was defined, no interleaving had a stuck strand or a race, and
+`[0]` read 1 or 7 as the start came after or before its read. Now a binding
+exists only while its activation does, and the root's write is not defined. -/
 
 def silentBind : Script := ⟨[
   [ fun _ => .write (Place.binding ([1], 0) "p") (.owned (u8 1)) (.finish (.goto (0, 1))),
@@ -192,15 +199,29 @@ def silentBind : Script := ⟨[
   [ fun _ => .finish (.ret none) ]
 ]⟩
 
--- `[0]` reads before the root starts `[1]`: the execution ends with 1.
-#guard (after silentBind contextEnds [[], [], [0]]).any fun m =>
-  isFinal silentBind contextEnds m && covers contextEnds m && endCode m == some 1
--- `[0]` reads after: the execution ends with 7.
-#guard (after silentBind contextEnds [[], [], [], [0]]).any fun m =>
-  isFinal silentBind contextEnds m && covers contextEnds m && endCode m == some 7
--- No interleaving has a stuck strand or a race: the start binds `p` with no
--- access, so nothing the trace holds conflicts with `[0]`'s read.
-#guard safe silentBind (free contextEnds) 10
+-- The root is stuck at its first step.
+#guard anyStuck silentBind contextEnds (Machine.start silentBind)
+#guard !safe silentBind (free contextEnds) 10
+
+/-- The same with no write before the start, the contexts started in the other
+order: the root starts `[0]` with the argument `p`, 7, then `[1]`, which reads
+that binding and ends the execution. The binding exists from the start of
+`[0]`, a step of the root before it starts `[1]`. -/
+def boundThenRead : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("p", .owned (u8 7))] (0, 1)),
+    fun _ => .finish (.start (2, 0) [] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun _ => .finish (.ret none) ],
+  [ fun _ => .read (Place.binding ([0], 0) "p") fun x =>
+      match x with
+      | .owned (.int _ _ n) => .finish (.endExecution (status n))
+      | _ => .outside "not a u8" ]
+]⟩
+
+-- No interleaving has a stuck strand or a race; section 5 checks that every
+-- execution ends with 7.
+#guard safe boundThenRead (free {}) 10
 
 /-! ## 5. Over every interleaving of the fixture scripts
 
@@ -387,15 +408,57 @@ def locally (c : Script) (fuel : Nat) : Bool :=
 #guard safe endCutsShort (free {}) 10 && confluent endCutsShort 16
 #guard confluent Orders.twoStatements 48
 
--- Controls. Section 4's script has no stuck strand and no race, and its final
--- machines differ. The local properties fail too: `[0]`'s step that ends the
--- execution is another step after the root's start of `[1]`.
-#guard (allStates silentBind (itsOrders silentBind) 12).any fun ms =>
-  !agree silentBind (itsOrders silentBind) ms
-#guard !locally silentBind 12
+#guard confluent boundThenRead 12
+
+/-- The numbers, under the interpreter's orders, of states, of pairs of steps
+that `commutesAt` compares, and of final states. -/
+def sizes (c : Script) (fuel : Nat) : Nat × Nat × Nat :=
+  match allStates c (itsOrders c) fuel with
+  | none => (0, 0, 0)
+  | some ms =>
+    (ms.length,
+     (ms.map fun m =>
+        let ids := m.strands.map (·.id)
+        (ids.map fun a => (ids.filter fun b =>
+          a != b &&
+            (match inner c (itsOrders c) m a, inner c (itsOrders c) m b with
+             | some ma, some mb => covers (itsOrders c) ma && covers (itsOrders c) mb
+             | _, _ => false)).length).foldl (· + ·) 0).foldl (· + ·) 0,
+     (ms.filter fun m => isFinal c (itsOrders c) m).length)
+
+#eval [sizes twoClaims 24, sizes reduction 24, sizes frozenLastHandle 24,
+  sizes closeDuringStatement 30, sizes twoHandlesInOne 30, sizes endCutsShort 16,
+  sizes Orders.twoStatements 48, sizes boundThenRead 12]
+
+-- Controls. Section 1's script has a stuck strand in one interleaving, and its
+-- final machines differ.
+#guard (allStates hiddenStuck (itsOrders hiddenStuck) 10).any fun ms =>
+  !agree hiddenStuck (itsOrders hiddenStuck) ms
 -- The racing control of `Examples.lean`: two writes of one place in either
 -- order give two states.
 #guard !safe racing (free {}) 10
 #guard !locally racing 12
+
+/-- The root context writes `x`, starts context `[0]` with a reference to it
+and writes `x` again; `[0]` reads `x` and ends the execution with it. -/
+def racingEnd : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] (0, 2)),
+    fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p fun x =>
+        (match x with
+         | .owned (.int _ _ n) => .finish (.endExecution (status n))
+         | _ => .outside "not a u8")
+      | _ => .outside "not a reference" ]
+]⟩
+
+-- A step that ends the execution with what it read is another step after the
+-- root's write: `endKeptAt` fails.
+#guard !safe racingEnd (free {}) 10
+#guard !locally racingEnd 12
 
 end Probe.Determinism
