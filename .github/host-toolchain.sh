@@ -18,9 +18,9 @@
 # `start` installs nothing there and `wait` only checks what the image holds.
 #
 # The `sanitizers` mode installs only what the sanitizer job runs: clang, lld,
-# the sanitizer runtimes, and llvm, which holds llvm-symbolizer, the program
-# that names the frames of a sanitizer report. It adds no recommended packages,
-# so lldb, clangd and their dependency libipt2 are not installed.
+# the sanitizer runtimes, and llvm, which holds llvm-symbolizer, a symbolizer
+# for sanitizer reports; the measured install keeps it. It adds no recommended
+# packages, so lldb, clangd and their dependency libipt2 are not installed.
 #
 # Compiling the compiler needs neither clang nor lld, only running its programs
 # does, so the job starts the install, compiles, and the stage waits for the
