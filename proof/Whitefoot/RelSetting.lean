@@ -94,8 +94,14 @@ structure RelSetting where
   /-- A row's Result value at its type arguments and operand values, where
   its Domain admits them [OP-17] (L5). -/
   rowValue : String → List Ty → List Val → Option Val
-  /-- The type and value of a named const [CONST-2] or an integer const
-  generic [MSR-6] (L3). -/
-  constant : String → Option (Ty × Int)
+  /-- The type of a named const [CONST-2] or an integer const generic
+  [MSR-6], and the integer it folds to where its type is an integer, which
+  REL-2 folds and REL-5 types where no store is (L3). A named const's value,
+  of any type, is the machine's: a read rooted at it starts at its place
+  `Root.constant` in a store. The key is a bare spelling, while a const
+  generic's value belongs to one function instance, so the part that gives
+  instances (L6) resolves const generics per instance before they reach a
+  setting, or gives their values with the instance. -/
+  constant : String → Option (Ty × Option Int)
 
 end Kernel

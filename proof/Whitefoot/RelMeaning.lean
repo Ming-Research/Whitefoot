@@ -201,6 +201,20 @@ def stepIndex (σ : RelSetting) (z : Int) (r : ReadSoFar σ) : Option (ReadSoFar
     | none => none
   | _, _ => none
 
+/-- A read rooted at a named const: its place `Root.constant` in the store at
+the function's entry when the entry former encloses the read, and otherwise
+in the store at the point, where that store holds its value. A const never
+changes, so the two stores hold one value (`ConstantsInStore`). A name with
+no such place, an integer const generic, starts no read. -/
+def constRead (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) (x : String) :
+    Option (ReadSoFar σ) :=
+  match σ.constant x with
+  | some (ty, _) =>
+    let s := if atEntry then f.entry else f.now
+    let p : Place := ⟨.constant x, []⟩
+    if (s.get? p).isSome then some (.place s p, ty, false) else none
+  | none => none
+
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 dcf96ead427a1ba8
 -- spec REL-2 0ec33feae4a8f0c7
@@ -215,7 +229,7 @@ def readAt (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) : Term → Optio
   | .name x =>
     match f.lookup x with
     | some e => some (.held e.root e.held, e.ty, false)
-    | none => none
+    | none => constRead σ f atEntry x
   | .entry t => (readAt σ f true t).map fun (c, ty, _) => (c, ty, true)
   | .field t fl => (readAt σ f atEntry t).bind (stepField σ fl)
   | .payload t v fl => (readAt σ f atEntry t).bind (stepPayload σ v fl)
@@ -229,7 +243,8 @@ def readAt (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) : Term → Optio
 /-- A term's value: a constant, a read, a row's Result value at values, or
 an affine expression over values, whose `+`, `-` and `*` are the
 mathematical operations and owe no domain. Every integer value is its
-mathematical value. -/
+mathematical value. A named const is read at its place in the store, and an
+integer const generic, which has no place, is the integer it folds to. -/
 def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
   | .lit _ _ z => some (.int z)
   | .name x =>
@@ -241,7 +256,10 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
         match e.held with
         | .owned v => some (Val.ofOwned v)
         | .ref _ => none
-      | none => (σ.constant x).map fun (_, z) => Val.int z
+      | none =>
+        match constRead σ f false x with
+        | some (c, _, _) => c.value?.map Val.ofOwned
+        | none => ((σ.constant x).bind (·.2)).map Val.int
   | .entry (.measure t m) =>
     match readAt σ f true t with
     | some (c, ty, _) =>
@@ -296,6 +314,15 @@ def evalVals (σ : RelSetting) (f : RelFrame σ) : Terms → Option (List Val)
     | some v, some vs => some (v :: vs)
     | _, _ => none
 end
+
+/-- The named consts a frame's stores hold agree with the setting: each
+const's place holds one value in the store at the function's entry and in
+the store at the point, and where the setting folds the const to an integer,
+the value there is that integer. -/
+def ConstantsInStore (σ : RelSetting) (f : RelFrame σ) : Prop :=
+  ∀ x ty k, σ.constant x = some (ty, k) →
+    f.entry.get? ⟨.constant x, []⟩ = f.now.get? ⟨.constant x, []⟩ ∧
+    ∀ z h, k = some z → f.now.get? ⟨.constant x, []⟩ = some h → ∃ b s, h = .owned (.int b s z)
 
 /-- A term's integer value. -/
 def evalInt (σ : RelSetting) (f : RelFrame σ) (t : Term) : Option Int :=

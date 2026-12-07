@@ -47,10 +47,12 @@ def InstanceIsSubstitution : Prop :=
 
 /-- REL-2, first bullet: a constant expression folds to the mathematical
 integer it denotes, exactly and with no bound, wherever no root or bound
-variable takes a constant's name. -/
+variable takes a constant's name and the frame's stores hold the named
+consts the setting folds. -/
 def ConstantsFoldExactly : Prop :=
   ∀ (σ : RelSetting) (f : RelFrame σ) (t : Term) (z : Int),
     (∀ x, (σ.constant x).isSome = true → List.lookup x f.bound = none ∧ f.lookup x = none) →
+    ConstantsInStore σ f →
     t.foldConst σ = some z → evalInt σ f t = some z
 
 /-- MSR-3, second bullet: the steps inside the entry former apply before

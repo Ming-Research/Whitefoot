@@ -8,7 +8,9 @@ than chapter 10 states, in a small setting of its own: unsigned and signed
 integers, `Bool`, a struct `Pair` with an inaccessible field, an enum `Insn`
 with variants `Jump { t }`, `Branch { t, c }` and `Halt`, arrays with their
 `len` measure, references whose validity is the list of roots the history
-holds, and two domain query rows. For each comparison a probe at equal
+holds, two domain query rows, and named consts: an integer one the stores do
+not hold, which stands for an integer const generic, an integer one they do,
+and an array and a struct, whose values are only in the stores. For each comparison a probe at equal
 operands and at operands one apart takes each truth value it can; each other
 atom and each truth row is probed true and false; each formation condition
 of REL-5 fails once, with its stage; and the examples of chapter 10 and of
@@ -124,9 +126,12 @@ def tRowValue : String → List T → List Val → Option Val
   | "widen", [t], [.int x] => if fits t x then some (.int x) else none
   | _, _, _ => none
 
-def tConstant : String → Option (T × Int)
-  | "BIG" => some (u64, 18446744073709551615)
-  | "N" => some (u64, 8)
+/-- The consts' types, and the integers the integer ones fold to. -/
+def tConstant : String → Option (T × Option Int)
+  | "BIG" => some (u64, some 18446744073709551615)
+  | "N" => some (u64, some 8)
+  | "TABLE" => some (.arr u64, none)
+  | "ORIGIN" => some (.pair, none)
   | _ => none
 
 /-- The probes' setting. The history is the list of roots whose references
@@ -179,8 +184,16 @@ entry to four, and the place `keep` refers to, which no step changes. -/
 def grown : Place := ⟨rootOf "grown", []⟩
 def fixed : Place := ⟨rootOf "fixed", []⟩
 
-def atEntry : Store := { roots := [(rootOf "grown", .owned (arrV [1, 2, 3])), (rootOf "fixed", .owned (arrV [5]))] }
-def atPoint : Store := { roots := [(rootOf "grown", .owned (arrV [1, 2, 3, 4])), (rootOf "fixed", .owned (arrV [5]))] }
+/-- The named consts the stores hold at their `Root.constant` places, the
+same in both: `N`, `TABLE` and `ORIGIN`, not `BIG`. -/
+def constRoots : List (Root × Held) :=
+  [(.constant "N", .owned (u 8)), (.constant "TABLE", .owned (arrV [10, 20, 30, 40])),
+   (.constant "ORIGIN", .owned (pairV 4 5 6))]
+
+def atEntry : Store :=
+  { roots := [(rootOf "grown", .owned (arrV [1, 2, 3])), (rootOf "fixed", .owned (arrV [5]))] ++ constRoots }
+def atPoint : Store :=
+  { roots := [(rootOf "grown", .owned (arrV [1, 2, 3, 4])), (rootOf "fixed", .owned (arrV [5]))] ++ constRoots }
 
 /-- The frame the probes read in. `stale` holds a reference the history does
 not make valid. -/
@@ -299,6 +312,21 @@ def noValue (r : Rel) : Bool := evalRel setting fr r == none
 -- A field selection.
 #guard isTrue (.cmp .eq (.field (n "p") "hi") (lit 2))
 #guard isFalse (.cmp .eq (.field (n "p") "hi") (lit 1))
+-- A read rooted at a named const starts at its place in the store, whatever
+-- its type: a subscript of a const array, defined at its last slot and not one
+-- past it, the array's measure, a field of a const struct, a const read at
+-- entry, and an integer const the store holds.
+#guard (Term.index (n "TABLE") (lit 3)).definedIn setting fr
+#guard !(Term.index (n "TABLE") (lit 4)).definedIn setting fr
+#guard isTrue (.cmp .eq (.index (n "TABLE") (lit 3)) (lit 40))
+#guard isFalse (.cmp .eq (.index (n "TABLE") (lit 3)) (lit 30))
+#guard noValue (.cmp .eq (.index (n "TABLE") (lit 4)) (lit 40))
+#guard evalInt setting fr (len (n "TABLE")) == some 4
+#guard (Term.field (n "ORIGIN") "hi").definedIn setting fr
+#guard isTrue (.cmp .eq (.field (n "ORIGIN") "hi") (lit 5))
+#guard isFalse (.cmp .eq (.field (n "ORIGIN") "hi") (lit 4))
+#guard evalInt setting fr (.entry (.index (n "TABLE") (lit 0))) == some 10
+#guard evalInt setting fr (n "N") == some 8
 -- MSR-3: `entry(buf^.len)` and `entry(buf)^.len` are one read, at entry,
 -- and the read with no entry former reads the point's store.
 #guard evalInt setting fr (.entry (len (deref "buf"))) == some 3
@@ -338,7 +366,7 @@ def reqCtx : PlaceCtx setting :=
   { params := [("i", u64), ("j", u64), ("k", u64), ("values", .ref (.arr u64)),
                ("source", .ref (.arr u64)), ("p", .pair), ("op", .insn), ("other", .insn),
                ("code", .arr .insn)],
-    written := ["values"], consts := ["BIG", "N"], results := [("res", .insn)] }
+    written := ["values"], consts := ["BIG", "N", "TABLE", "ORIGIN"], results := [("res", .insn)] }
 
 def formed (k : PlaceKind) (s : Stated) : Bool := (statedFailure setting reqCtx k s).isNone
 
@@ -488,6 +516,13 @@ def boundsClauses : List Stated :=
 #guard (owedFrom .requirement 0 boundsClauses).map tag ==
   ["defined 0", "defined 0", "holds 0", "defined 1", "defined 1", "holds 1"]
 #guard boundsClauses.all fun s => formed .requirement s
+-- The same pair over a const array: formed, each subscript owed before its
+-- instance.
+def tableClauses : List Stated :=
+  [.rel (.cmp .lt (n "i") (len (n "TABLE"))),
+   .rel (.cmp .le (.index (n "TABLE") (n "i")) (lit 10))]
+#guard tableClauses.all fun s => formed .requirement s
+#guard (owedFrom .requirement 0 tableClauses).map tag == ["defined 0", "holds 0", "defined 1", "holds 1"]
 -- At a call the arguments' values replace the parameters.
 def callee : Contract := { params := ["x"], requires := [.rel (.cmp .lt (n "x") (lit 5))], ensures := [] }
 #guard match owedAtCall callee [n "i"] with

@@ -380,11 +380,11 @@ def dropEntry : Term → Term
 -- spec REL-2 6d16f6b8bf4525ec
 /-- The one mathematical integer a constant expression folds to, exactly and
 with no bound on its size: an affine expression whose values are all
-constants, a typed integer literal, a named const or an integer const
-generic. `none` for a term that is not a constant expression. -/
+constants, a typed integer literal, a named const of an integer type or an
+integer const generic. `none` for a term that is not a constant expression. -/
 def foldConst (σ : RelSetting) : Term → Option Int
   | .lit _ _ z => some z
-  | .name x => (σ.constant x).map (·.2)
+  | .name x => (σ.constant x).bind (·.2)
   | .add a b => do
     let x ← foldConst σ a
     let y ← foldConst σ b

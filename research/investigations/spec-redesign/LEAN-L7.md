@@ -38,7 +38,7 @@ one place a relation is written at.
 | `referent`, `element`, `slot`, `hasMeasure`, `measure` | referent and element types, the slot map, the measures | TYPE-7, TYPE-12 | L3, L4 |
 | `History`, `refValid` | the execution so far, and whether the reference a root holds is valid on it | REF-2 | L4 |
 | `rowType`, `rowTotal`, `rowQuery`, `rowValue` | an operation row's result type, whether its domain is total, whether it is a domain query, its value | OP-17 | L5 |
-| `constant` | named consts and integer const generics | CONST-2, MSR-6 | L3 |
+| `constant` | a named const's or an integer const generic's type, and the integer it folds to where its type is an integer; a named const's value, of any type, is read at its place `Root.constant` in the store | CONST-2, MSR-6 | L3 |
 | `PlaceCtx.params`, `results`, `routeFields` | parameters and results with their types after substitution | FN-1, FN-2 | L6 |
 | `written` | the reference parameters whose declared row writes the referent | EFF-1 | L6 |
 | `consts`, `defines` | the consts in scope and the block's definitions | CONST-2, REL-3 | L3, L6 |
@@ -67,6 +67,14 @@ prefix, and keeps it across a write of the contents.
   reads a subscript through the recorded elements. The events define
   `History` and `refValid`, which L7 only reads, so they need no change to
   L7. 492's change to what a release walks does not meet L7.
+- **Part L6 and const generics.** `constant`'s key is a bare spelling for
+  the whole setting, while a const generic's value belongs to one function
+  instance: a caller and a callee whose const generics are both spelled `N`,
+  at different values, would give one spelling two values in the one setting
+  the call statements use. The part that gives function instances (L6, with
+  FN-2 and MSR-6 once the draft writes them) resolves const-generic names per
+  instance before they reach a setting, or gives their values with the
+  instance through `PlaceCtx`.
 
 ## Readings the model makes
 
@@ -179,12 +187,12 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,292 |
+| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,308 |
 | counted lines of chapter 10 (7 rules) | 82, of which 5 are `Rejection: none.` |
-| Lean lines per counted line of chapter 10 | 15.8 (16.8 per line that states behavior) |
-| Lean lines per rule of chapter 10 | 185 |
-| statements of part L7 | 9, none proved, 67 lines in `RelStatements.lean` |
-| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 806 |
+| Lean lines per counted line of chapter 10 | 16.0 (17.0 per line that states behavior) |
+| Lean lines per rule of chapter 10 | 187 |
+| statements of part L7 | 9, none proved, 68 lines in `RelStatements.lean` |
+| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 829 |
 
 Chapter 10 is denser per rule than chapter 2 (89 Lean lines per rule)
 because its seven rules are long: REL-1 alone carries 21 grammar lines and
