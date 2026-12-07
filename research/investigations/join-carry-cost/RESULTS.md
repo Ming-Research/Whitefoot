@@ -78,6 +78,57 @@ arm (probes at most 4.04, theory-step calls at most 3.86):
 - B3-drop, which by construction records fewer bounds, hands the theory step up to 10 % fewer
   literals than B3 at 64.
 
+## The change at 128 and 256
+
+The chain test at 64, 128 and 256 did not end within the fast check's 600 s
+for all its tests (run 47937522645, commit `f63cca6bfc6d`), so the change was
+measured at 32, 64 and 128 on `e7777949b595` (run 47942914639) and at 256,
+on the three chains that end within it, on `38877522a2d0` (run 47942901760),
+and B2 at 32, 64 and 128 on `5ad1bad8bfc5` (run 47942908093). These commits
+add a report-only timer of the time the theory step, the state's join of
+facts and the joins' bounds take on the test's thread; the joins' bounds
+include the theory step they call. The five chains and, on
+`e7777949b595`, the corpus ran at once, so these wall times are slower than
+the ones above at 32 and 64.
+
+| Chain | Arm | 128 | 256 |
+| --- | --- | --- | --- |
+| q-chainsym | B2 | 258 / 1542 / 584095, 36.2 s | |
+| | B4 | 258 / 1670 / 465146, 43.8 s | 514 / 3334 / 1831354, 278.5 s |
+| q-flagchain | B2 | 384 / 1791 / 954235, 33.8 s | |
+| | B4 | 384 / 1792 / 874492, 40.3 s | 768 / 3584 / 3485692, 264.0 s |
+| q-guarded | B2 | 256 / 2305 / 1067910, 38.6 s | |
+| | B4 | 256 / 2689 / 1009667, 53.1 s | 512 / 5377 / 3969219, 353.6 s |
+| q-guarded-goals | B2 | 256 / 2432 / 1312512, 99.3 s | |
+| | B4 | 256 / 2816 / 2226112, 98.3 s | not run |
+| q-steps | B2 | 256 / 1920 / 929984, 99.9 s | |
+| | B4 | 256 / 2048 / 1106304, 94.6 s | not run |
+
+On the change, each doubling from 64 multiplies the probes and the calls by
+at most 2.0 and the literals by 3.87 to 3.99, and B2's literals by 3.93 to
+3.99. q-guarded-goals and q-steps at 256 would take 600 s or more each, by
+their growth from 64 to 128, and were not run.
+
+Where the time goes on the change, the same runs:
+
+| Chain | Length | Wall | Theory step | Joins' bounds | State's join |
+| --- | --- | --- | --- | --- | --- |
+| q-chainsym | 128 | 43.8 s | 39.1 s | 15.0 s | 0.19 s |
+| | 256 | 278.5 s | 255.6 s | 90.3 s | 1.00 s |
+| q-flagchain | 256 | 264.0 s | 201.1 s | 82.3 s | 1.60 s |
+| q-guarded | 256 | 353.6 s | 311.7 s | 155.5 s | 6.85 s |
+| q-guarded-goals | 128 | 98.3 s | 88.3 s | 21.0 s | 1.75 s |
+| q-steps | 128 | 94.6 s | 89.9 s | 17.8 s | 0.42 s |
+
+The theory step takes 76 to 95 % of the wall time. From 128 to 256 its time
+grows 6.2 to 6.8 times while the literals handed to it grow 3.9 to 4.0
+times, so its time per literal grows about 1.6 times each time the chain
+doubles. The literals per call double: an obligation's problem holds every fact
+of the state at its point [DER-1], and a join's supremum reads every
+earlier join's bound that names a connected value. That the theory step's
+cost per call grows faster than its literals is an inference from these
+numbers; no run timed one call.
+
 ## Probes
 
 On every arm all 26 probes give the verdicts README.md wrote down for it:
@@ -93,6 +144,7 @@ as its table says, `q_reread_k2` and `q_reread_two_k2` open on B3-drop alone
 | the E1 unit test, the change without E1 | `2d2e06913628` | 47937578769 | the input only a split refutes remains |
 | the E2 unit test on B3 and B2 | `d4a66f93766e`, `ef3434890e15` | 47937588478, 47937571307 | `n + m <= 2` is not recorded |
 | the E3 unit test on B2 | `ef3434890e15` | 47937571307 | the basis decides `y <= 11` through the first join's bound |
+| the E3 unit test, the change with no range clause | `65aada0b9e87` | 47942894957 | `-x <= 0`, which `x`'s type range alone gives, is recorded |
 | the E4 unit test, the change without E4 | `a95d1b3e78fe` | 47937595525 | a bound states the kept form; `q_tie_k4` is open there |
 | the moved-place soundness test, the margin read in the lowering direction | `fdc3528a3999` | 47937515015 | a carried form fails at a = 4, b = 1 |
 | the same, an unrecorded movement bound read as 0 | `745498e6f0ae` | 47937560814 | a carried form fails at a = 2, b = 0 |
@@ -105,3 +157,20 @@ entries, 25 contradictory blocks, 13836 operand intervals (13833 bounded on
 both sides); local invariants 13 proved, 241 open, 5 refuted, 7 not posed;
 487 of 814 postconditions posed, at the returns 346 proved, 429 open, 6
 refuted; 924 obligations not proved.
+
+The change, run 47942914639: the same counts but 7690 bounds at block
+entries, 616 more. The 924 obligations not proved are the same obligations
+with the same outcomes, listed case, function and obligation by obligation,
+so no obligation's outcome differs between B0 and the change.
+
+## Against the criterion
+
+1. On the change every chain's three counts grow at most 3.99 times per
+   doubling from 16 to 128, and from 128 to 256 on the three chains run
+   there; q-guarded-goals and q-steps were not run at 256.
+2. The 21 probes of #450 keep their verdicts and `q_tie_k4` is proved.
+3. The five new probes give the verdicts written down, on every arm.
+4. The corpus test and the tripwire test pass on the change (run
+   47942920797).
+
+E1, E4 and E3 each pass the criterion. E2 changes no count.
