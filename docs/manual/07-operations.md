@@ -91,6 +91,21 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+能过：`checked` 的结果用 `match` 取，溢出的那一支自己决定怎么办。
+
+```whitefoot
+fn add(a: u8, b: u8) -> result: u8 pure {
+  match a +checked b {
+    Ok(value: sum) => {
+      return sum;
+    }
+    Err(error: overflow) => {
+      return 0_u8;
+    }
+  }
+}
+```
+
 模式只给有意义的类型。`ineg` 和 `iabs` 只给有符号整数，无符号的取负没有意义。
 
 能过：
@@ -325,6 +340,37 @@ fn narrow(v: u32) -> result: u8 pure {
 ## 要丢信息，就换一种说法
 
 `cvt.checked` 对任何数值类型对都能写，返回 `Result<目标, NarrowError>`，放不下是 `Err`。`cvt.wrap` 只给整数对，取目标类型的低位。`cvt.nearest` 只给浮点目标，舍入到最近，平局取偶数。
+
+能过：`cvt.checked` 的结果用 `match` 取，放不下的那一支自己决定怎么办。
+
+```whitefoot
+fn narrow(v: u32) -> result: u8 pure {
+  match cvt.checked::<u32, u8>(v) {
+    Ok(value: byte) => {
+      return byte;
+    }
+    Err(error: failure) => {
+      return 255_u8;
+    }
+  }
+}
+```
+
+能过：浮点转整数要先舍入成整数值，再 `cvt.checked`；NaN、无穷和放不下的值是 `Err`。
+
+```whitefoot
+fn nearest(x: f64) -> result: i32 pure {
+  let r = froundeven(x);
+  match cvt.checked::<f64, i32>(r) {
+    Ok(value: n) => {
+      return n;
+    }
+    Err(error: failure) => {
+      return 0_i32;
+    }
+  }
+}
+```
 
 能过：
 
