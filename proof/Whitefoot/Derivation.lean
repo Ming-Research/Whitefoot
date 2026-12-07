@@ -244,7 +244,7 @@ fact's earlier reads replaced, registered where the problem has none. -/
 def bindSchema (st : St) (s : Schema) (ts : List Affine) : List (Atom × Affine) × St :=
   let σ0 := (s.vars.map (·.atom)).zip ts
   s.reads.foldl (fun (acc : List (Atom × Affine) × St) r =>
-    let (a, st') := acc.2.register r.ver (r.path.map (Step.subst σ0))
+    let (a, st') := acc.2.register r.ver (r.path.map (Step.subst acc.1))
     ((r.atom, Affine.var a) :: acc.1, st')) (σ0, st)
 
 /-- The literals that put the bound variables, replaced by `ts`, within
