@@ -354,7 +354,7 @@ fn parse_example(info: &str) -> Result<Example, String> {
 
 /// A multi-file example whose files are all known: the program a group of
 /// fences writes, with the files it replaces taken from the group before it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Program {
     /// The directory of `modules.wfg`, below the directory the program is
     /// written to; empty for that directory itself.
