@@ -743,7 +743,7 @@ conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]. An atomic
 statement waits for part L12, a marked call for the machine's tail transfer
 and its strand start. -/
-def rowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match src.fn? pt.fn with
   | none => .outside s!"no function {pt.fn}"
   | some f =>
@@ -993,6 +993,6 @@ instance : Code SourceCode SourcePt where
     match c.source.fn? "main" with
     | some f => entryOf f
     | none => { fn := "main", pos := [] }
-  rowAt c pt act := rowOf c.params c.source c.memo pt act
+  rowAt c pt act := sourceRowOf c.params c.source c.memo pt act
 
 end Kernel

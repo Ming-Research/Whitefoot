@@ -99,7 +99,7 @@ definition that makes it.
   states no step that ends a handle left in a binding of an activation that
   returns, or in a result no destination receives. The machine takes such a
   return as not defined (`applyControl`). The construct table's return row,
-  which part L2 executes (`rowOf` in `Whitefoot/Rows.lean`), gives a return
+  which part L2 executes (`sourceRowOf` in `Whitefoot/Rows.lean`), gives a return
   no access beyond its expressions' and makes the releases of the scopes it
   leaves before its edge to the return sink; which places those are is the
   release parameter that STOR-3 and LIV-1 (part L4) give. Until part L4
