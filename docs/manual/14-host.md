@@ -96,28 +96,28 @@ fn stamp(clock: &std::time::Clock) -> result: std::time::Instant reads(clock) {
 被拒：自己造一个时刻。
 
 ```whitefoot reject TYPE-2
-fn stamp() -> result: std::time::Instant pure {
+fn stamp(clock: &std::time::Clock) -> result: std::time::Instant writes(clock) {
+  let seen = std::time::now(clock: clock);
   return std::time::Instant(ticks: 0_u64);
 }
 ```
 
-## 守卫不能读会自己变的宿主值，要等期限就读取消状态
+## 守卫不能读会自己变的宿主值
 
-钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。要在 `atomic` 里等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。
+钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。守卫只能读共享对象本身；通过辅助函数去读这几样，被拒。
 
-能过：守卫读取消状态。
+能过：守卫读共享状态本身。
 
 ```whitefoot
-fn wait_stop(watch: std::time::CancelWatch) -> result: unit pure waits {
-  let stop = std::time::cancel_state(watch: &watch);
-  atomic s = &stop when s^.fired {
-    let seen = s^.fired;
+fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: unit pure waits {
+  atomic g = &state when g^ {
+    set g^ = False();
   }
   return unit;
 }
 ```
 
-被拒：守卫读内存表。
+被拒：守卫通过 `over` 读内存表。
 
 ```whitefoot reject SHARE-2
 fn over(meter: &std::process::MemoryMeter, limit: u64) -> result: Bool reads(meter) {
@@ -127,9 +127,21 @@ fn over(meter: &std::process::MemoryMeter, limit: u64) -> result: Bool reads(met
   return exceeded;
 }
 
-fn wait_heap(state: Shared<u64>, meter: std::process::MemoryMeter) -> result: unit pure waits {
+fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: unit pure waits {
   atomic g = &state when over(meter: &meter, limit: 1048576_u64) {
-    set g^ = 1_u64;
+    set g^ = False();
+  }
+  return unit;
+}
+```
+
+要等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。一个 `atomic` 只能点名一个共享对象，所以这时守卫只点名取消状态。
+
+```whitefoot
+fn wait_stop(watch: std::time::CancelWatch) -> result: unit pure waits {
+  let stop = std::time::cancel_state(watch: &watch);
+  atomic s = &stop when s^.fired {
+    let seen = s^.fired;
   }
   return unit;
 }
@@ -171,4 +183,4 @@ fn open_it(factory: &std::io::HandleFactory, paths: &Option<std::fs::HostPaths>,
 - 要传满一段：写一个循环的小函数，把它放在自己的模块里，别每处调用都重写；只要“尽力传”就直接用一次的版本。
 - 要给一个请求定期限：算一次绝对的 `Instant`，每一轮重试都用它；每轮重新用 `instant_after` 算，总时间会越拖越长。期限是程序自己给的界，取消是另一个上下文的请求，两种都要时都传。
 - 只需要读的函数，只给它 `DirectoryRead`：写半留在能写的那几个函数手里。
-- 容器（`std::collections` 下的向量、双端队列、slab、哈希表、有序表、优先队列）：每个的 `module.wfm` 里，契约写明了前提和容量上限；哈希表和优先队列不保证遍历顺序，也不保证下标稳定，选之前先读它。
+- 容器（`std::collections` 下的向量、双端队列、slab、哈希表、有序表、优先队列）：每个的 `module.wfm` 里，契约写明了前提和容量上限。哈希表不保证遍历顺序和稳定的下标；优先队列里相同优先级没有顺序承诺，位置也不是稳定的身份。选之前先读它。
