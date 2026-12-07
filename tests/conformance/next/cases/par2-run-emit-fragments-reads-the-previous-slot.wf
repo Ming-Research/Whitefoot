@@ -15,7 +15,7 @@ struct Fragment {
 fn emit_fragments(pending: &[Pending], out: &Box<Slots<Fragment>>, line_x: i32) -> result: unit reads(pending), writes(out) contract {
   requires out^.inner.len + pending^.len <= out^.inner.cap;
 } {
-  doc "Form 5, the dependent variant: each iteration still appends exactly one fragment, but places it after the fragment the previous iteration appended, reading that slot, so iteration k needs iteration k - 1's result. It must stay refused.";
+  doc "Form 5, the dependent variant: each iteration still appends exactly one fragment, but places it after the fragment the previous iteration appended, reading that slot, so iteration k needs iteration k - 1's result. No permission is granted to it.";
   let base = out^.inner.len;
   let count = pending^.len;
   for (

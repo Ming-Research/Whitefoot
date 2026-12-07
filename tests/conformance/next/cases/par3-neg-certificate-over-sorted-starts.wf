@@ -26,7 +26,7 @@ fn align_run(part: &[Item], origin: i32, gap: i32) -> result: unit writes(part) 
 fn align_lines(lines: &[Line], items: &[Item], origin: i32, gap: i32) -> result: unit reads(lines), writes(items) contract {
   requires forall sorted(a in 0_u64..lines^.len, b in 0_u64..lines^.len) when a < b: lines^[a].first <= lines^[b].first;
 } {
-  doc "Form 1, the overlapping variant: the same loop as form1-natural, but sorted only orders the runs' starts, so a run may reach into the next one and two iterations may write one item. It must stay refused.";
+  doc "Form 1, the overlapping variant: the same loop as form1-natural, but sorted only orders the runs' starts, so a run may reach into the next one and two iterations may write one item. Its certificate does not hold, and PAR-3 rejects it.";
   let count = lines^.len;
   for (
     l in 0_u64..count,

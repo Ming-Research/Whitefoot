@@ -103,6 +103,25 @@ A `par2-neg-` case is accepted and runs in order: a permission that is not grant
 family rejects at PAR-1 or PAR-2. The four new `par2-run-` cases ran under the active compiler, sequentially and with the
 `--par` lowering, and reached one status (0); the guard case `share-run-guard-over-two-fields-of-one-state` reached 9 in both.
 
+## Permissions that the new rules give or refuse
+
+Chapter 12 gives a permission no verdict, so a case can lock only the result of the loop it holds; whether the loop is
+overlapped is asserted by the block that implements overlap permission (C9), in a compiler test over the permission
+ledger of `compile_with_permission_ledger` (`compiler/tests/programs/parallel.rs`). Each row is what that test asserts,
+the PAR rule it rests on, and whether the row is certain or inferred until C9 judges it.
+
+| Case | Loop | Permission | Rests on |
+| --- | --- | --- | --- |
+| `par2-run-sum-counts-natural` | `sum_scalars` and `sum_fields` | given | each cell is written by unsigned `+sat` with a value that reads no accumulated cell: a pair of accumulating accesses [PAR-1], accumulation by values [PAR-4], identity 0; certain |
+| `par2-run-sum-counts-reads-another-accumulator` | `sum_scalars` and `sum_fields` | not given | the value added to `entries` reads `contexts`, an accumulated cell, so [PAR-4] gives no accumulation and the iterations' accesses to it overlap [PAR-1]; certain |
+| `par2-run-emit-fragments-natural` | `emit_fragments` | given if the one derivation proves that iteration k writes slot base + k, apart from every other iteration's slot; inferred, C9 settles | [PAR-1], [PAR-2] |
+| `par2-run-emit-fragments-reads-the-previous-slot` | `emit_fragments` | not given | an iteration reads the slot the previous one wrote, so a write and a read overlap [PAR-1]; certain |
+| `par3-pos-certificate-over-ordered-runs` without its `apart` certificate | `align_lines` | given only where the derivation proves the ordered runs apart from the requirement; inferred | [PAR-1], [PAR-2]; with the certificate, [PAR-3] asks the derivation for the same proof |
+| `par3-neg-certificate-over-sorted-starts` without its certificate | `align_lines` | not given | the requirement orders only the runs' starts, so two runs may share an item [PAR-1] |
+
+The docs of the two `par2-run-` variants say that no permission is granted; the doc of the `par3-neg-` source says that
+its certificate does not hold.
+
 ## Cases of other families that the one-object rules change
 
 Each line lists the cases for the T item of its first rule. The first group calls `shared_map_new`; the second name a
@@ -121,3 +140,14 @@ cases (T8) are for their own T items too.
 - T6, shared_map_new: `eff1-pos-entries-indexed-payload-row`, `own13-pos-shared-map-entry-matched-through-reference`, `share-neg-map-clear-invalidates-entries`, `share-neg-map-entries-as-a-range`, `share-neg-map-entry-after-swap`, `share-neg-map-key-write-invalidates-payload`, `share-neg-map-row-write-invalidates-entry`, `share-neg-map-scan-invalidates-entries-over-its-set`, `share-neg-map-scan-within-invalidates-entries`
 - T8, second target: `cancel-guard-run-never`, `cancel-guard-run-readiness`, `cancel-guard-run-views-agree`, `snapshot-neg-frozen`, `snapshot-neg-generic-resource`, `snapshot-neg-host-handle`, `snapshot-neg-inactive-payload`, `snapshot-neg-shared`, `snapshot-neg-shared-read`, `snapshot-pos-generic-resource-free`, `snapshot-pos-held-capture`, `snapshot-pos-owned-closure`, `snapshot-pos-readonly-alias`
 - T8, shared_map_new: `share-pos-map-release-reserve-read-handle`
+
+The two cases of the stopped branch that rebind an atomic statement's binding are for T4, since their first rule is
+TYPE-11. Their lines in the branch's manifest give the lead; the draft front end reached the branch's verdict (reject
+TYPE-11) on both, which the rule map names REL-6 (a type invariant not derived at an exit). T4 takes the lines as they
+stand or chooses otherwise; their sources are the branch's, `git show
+origin/one-object-core:tests/conformance/cases/<id>.wf`.
+
+```jsonl
+{"id":"type11-neg-atomic-rebound-binder","target":{"kind":"reject","rule":"REL-6"},"rules":["REL-3","REL-6","SHARE-2","REF-1"],"class":"new-case","why":"The affine form of a rebound binding: the block makes the state's low equal its high, rebinds a to a local value and writes an ordered pair through a; the current binding is ordered, the state is not, and the invariant is owed on leaving the block."}
+{"id":"type11-neg-range-atomic-rebound-binder","target":{"kind":"reject","rule":"REL-6"},"rules":["REL-3","REL-6","DER-1","SHARE-2","REF-1"],"class":"new-case","why":"The range form: writing one through a, rebinding a to a local value and writing zero through a leaves the current binding healthy while the state holds one, so the invariant fails on leaving the block."}
+```

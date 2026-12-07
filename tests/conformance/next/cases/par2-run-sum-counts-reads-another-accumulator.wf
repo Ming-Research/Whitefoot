@@ -6,7 +6,7 @@ struct Counts {
 }
 
 fn sum_scalars(results: &[Counts]) -> counts: Counts reads(results) {
-  doc "Form 4 with scalar accumulators, the dependent variant: entries adds the running contexts total after each child, so its contribution reads another accumulator's partial value and depends on iteration order. It must stay refused.";
+  doc "Form 4 with scalar accumulators, the dependent variant: entries adds the running contexts total after each child, so its contribution reads another accumulator's partial value and depends on iteration order. No permission is granted to it.";
   let count = results^.len;
   let contexts = 0_u64;
   let paragraphs = 0_u64;
@@ -21,7 +21,7 @@ fn sum_scalars(results: &[Counts]) -> counts: Counts reads(results) {
 }
 
 fn sum_fields(results: &[Counts]) -> counts: Counts reads(results) {
-  doc "Form 4 with one record accumulator, the dependent variant: total.entries adds the running total.contexts, another field's partial value. It must stay refused.";
+  doc "Form 4 with one record accumulator, the dependent variant: total.entries adds the running total.contexts, another field's partial value. No permission is granted to it.";
   let count = results^.len;
   let total = Counts(contexts: 0_u64, paragraphs: 0_u64, entries: 0_u64);
   for (k in 0_u64..count) {

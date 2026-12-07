@@ -145,7 +145,7 @@ Conformance has only the `runnable` manifest status and pass or fail outcomes; a
 - rejected: an agent proposed failing the verdict ledger's check on each unsupported stop under the draft's rules; the owner rejected it, because the walk still fails every manifest case on one, and a check red on each case the draft's rules cannot yet judge could not be in the gate.
 
 ### decision the-ledger-holds-only-targets-the-draft-reaches
-The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a ready line in a research record, and the ledger's test is unchanged.
+The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a ready line in a research record, and the ledger's test judges every entry.
 - rejected: an agent proposed holding every target in the ledger and listing the unreachable ones in its test without failing them; the owner rejected it, because that gives the conformance evidence a pending state beside the only-runnable rule and changes the evidence's test mechanism.
 
 ### decision conformance-verdicts-come-from-the-front-end
