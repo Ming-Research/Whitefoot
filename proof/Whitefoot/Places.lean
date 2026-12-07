@@ -171,6 +171,7 @@ def partPart : WinPart → WinPart → PosV
   | .filled, .last => .overlaps
   | a, b => if a == b then .identical else .separates
 
+-- spec WIN-2 1b8d22615d70fa87
 /-- A named part beside an element index of the window `base`: `next` and
 `free` are separated from an `r[i]` exactly where `i < r.len` is proved in the
 state the two are compared in, the subscript being live there; `last` and
