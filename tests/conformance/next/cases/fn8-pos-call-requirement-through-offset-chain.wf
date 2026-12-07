@@ -1,0 +1,23 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn step(i: u32, b: u32) -> out: u32 pure contract {
+  requires i + 1_u32 <= b;
+} {
+  doc "The requirement relates one value displaced by a constant to another.";
+  let out = b - i;
+  return out;
+}
+
+fn chain(x: u32, y: u32, z: u32) -> out: u32 pure contract {
+  requires x + 1_u32 <= y;
+  requires y + 1_u32 <= z;
+} {
+  doc "The call's requirement x + 1 <= z holds only through the chain of two constant-offset relations that the entry states.";
+  let out = step(i: x, b: z);
+  return out;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

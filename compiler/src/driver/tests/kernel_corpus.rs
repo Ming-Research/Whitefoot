@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use super::conformance_walk::{check_case, conformance_cases, over_cases};
 use crate::semantic::kernel::property::recording::{Record as PropertyRecord, Recording as Properties};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations};
+use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::state::recording::{Recording as States, StateRecord};
 
 /// What one case's check recorded, and its first refusal, if any.
@@ -102,4 +103,146 @@ fn the_state_builds_for_every_form_of_the_corpus() {
             .join("\n")
     );
     assert!(formed > 3000, "the corpus reaches functions: {formed}");
+}
+
+fn case_name(case: &CaseRecords) -> &str {
+    case.case.file_name().and_then(|name| name.to_str()).unwrap_or("?")
+}
+
+/// [DER-1, STATE-4, OP-18] the one derivation runs over every function of
+/// the corpus: for every function whose state forms, every join's bounds,
+/// whether each block's entry state is contradictory, the interval of each
+/// integer operand of each operation row at its instruction, each local
+/// invariant's outcome and each postcondition's outcome at each return are
+/// computed with no internal failure, and a second judgment on a state formed
+/// again gives the same.
+#[test]
+fn the_derivation_runs_over_every_function_of_the_corpus() {
+    let mut failures = Vec::new();
+    let (mut functions, mut joins, mut bounds, mut contradictory) = (0_usize, 0_usize, 0_usize, 0_usize);
+    let (mut intervals, mut bounded) = (0_usize, 0_usize);
+    let mut outcomes = std::collections::BTreeMap::<&str, usize>::new();
+    let mut ensured = std::collections::BTreeMap::<&str, usize>::new();
+    let (mut clauses, mut posed_clauses) = (0_usize, 0_usize);
+    for case in corpus() {
+        for record in &case.states {
+            if record.outcome.is_err() {
+                continue;
+            }
+            match &record.derivation {
+                Ok(summary) => {
+                    functions += 1;
+                    joins += summary.joins;
+                    bounds += summary.bounds;
+                    contradictory += summary.contradictory;
+                    intervals += summary.intervals.len();
+                    bounded += summary
+                        .intervals
+                        .iter()
+                        .filter(|interval| matches!(interval, Some((Some(_), Some(_)))))
+                        .count();
+                    for posed in &summary.invariants {
+                        let kind = posed.outcome.as_ref().map_or("not posed", outcome_name);
+                        *outcomes.entry(kind).or_default() += 1;
+                    }
+                    for clause in &summary.postconditions {
+                        clauses += 1;
+                        if clause.posed {
+                            posed_clauses += 1;
+                        }
+                        for outcome in &clause.outcomes {
+                            *ensured.entry(outcome_name(outcome)).or_default() += 1;
+                        }
+                    }
+                }
+                Err(failure) => failures.push(format!("{}\t{}\t{}", case_name(case), record.function, failure.0)),
+            }
+        }
+    }
+    failures.sort();
+    eprintln!(
+        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides), local invariants {outcomes:?}, {posed_clauses} of {clauses} postconditions posed, at the returns {ensured:?}"
+    );
+    assert!(
+        failures.is_empty(),
+        "{} functions fail the derivation, the first 40:\n{}",
+        failures.len(),
+        failures.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+    );
+    assert!(functions > 3000 && joins > 0 && bounds > 0 && intervals > 0, "the corpus reaches the derivation");
+    assert!(
+        posed_clauses > 0 && !ensured.is_empty(),
+        "postconditions are posed at returns: {posed_clauses} of {clauses}"
+    );
+}
+
+const fn outcome_name(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Outcome::Proved => "proved",
+        Outcome::Refuted => "refuted",
+        Outcome::Open { .. } => "open",
+        Outcome::OverCeiling(_) => "over a ceiling",
+    }
+}
+
+/// [DER-1] the new derivation proves no local invariant or postcondition the
+/// active checker refutes. A case the active checker refuses at a local
+/// invariant, naming it as refuted, has no function whose state is not
+/// contradictory there and whose invariant of that name the new derivation
+/// proves. A case it refuses at a postcondition as refuted [FN-9] has no
+/// function it names whose posed clause the new derivation proves at every
+/// return whose state is not contradictory. Call requirements are not
+/// posed: their arguments enter with the call-site contract.
+#[test]
+fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
+    let (mut invariants, mut postconditions) = (0_usize, 0_usize);
+    let mut proved = Vec::new();
+    for case in corpus() {
+        let Some(refusal) = case.refusal.as_deref() else {
+            continue;
+        };
+        if !refusal.to_lowercase().contains("refuted") {
+            continue;
+        }
+        let at_invariant = refusal.contains("INV-1") || refusal.contains("PRF-1");
+        let at_postcondition = refusal.contains("FN-9");
+        invariants += usize::from(at_invariant);
+        for record in &case.states {
+            let Ok(summary) = &record.derivation else {
+                continue;
+            };
+            if at_invariant {
+                for posed in &summary.invariants {
+                    if posed.outcome == Some(Outcome::Proved) && refusal.contains(&posed.name) {
+                        proved.push(format!("{}\t{}\t{}\t{refusal}", case_name(case), record.function, posed.name));
+                    }
+                }
+            }
+            if at_postcondition && refusal.contains(record.function.as_str()) {
+                postconditions += 1;
+                for (index, clause) in summary.postconditions.iter().enumerate() {
+                    if clause.posed
+                        && !clause.outcomes.is_empty()
+                        && clause.outcomes.iter().all(|outcome| *outcome == Outcome::Proved)
+                    {
+                        proved.push(format!(
+                            "{}\t{}\tpostcondition {index}\t{refusal}",
+                            case_name(case),
+                            record.function
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        proved.is_empty(),
+        "{} obligations the active checker refutes are proved:\n{}",
+        proved.len(),
+        proved.join("\n")
+    );
+    assert!(
+        invariants > 0 && postconditions > 0,
+        "the corpus has cases refused at a refuted local invariant ({invariants}) and functions refused at a refuted postcondition ({postconditions})"
+    );
 }

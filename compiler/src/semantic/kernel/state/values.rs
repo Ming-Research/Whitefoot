@@ -188,6 +188,11 @@ impl Values {
         }
     }
 
+    /// The shared operation, its operands cleared, at `index`.
+    pub(super) fn row_at(&self, index: u32) -> Option<&IrOperation> {
+        self.rows.get(index as usize)
+    }
+
     /// The index of `row`, a shared operation with its operands cleared.
     pub(super) fn row(&mut self, row: IrOperation) -> u32 {
         let index = match self.rows.iter().position(|known| *known == row) {

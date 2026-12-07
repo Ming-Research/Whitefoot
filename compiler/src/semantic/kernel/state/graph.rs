@@ -204,6 +204,20 @@ impl Graph {
         }
     }
 
+    /// A block's place in reverse postorder, `usize::MAX` when unreachable.
+    pub(super) fn rank_of(&self, block: usize) -> usize {
+        self.rank.get(block).copied().unwrap_or(usize::MAX)
+    }
+
+    /// A reachable block's immediate dominator; none for the entry.
+    pub(super) fn idom_of(&self, block: usize) -> Option<usize> {
+        self.idom
+            .get(block)
+            .copied()
+            .flatten()
+            .filter(|parent| *parent != block)
+    }
+
     pub(super) fn is_header(&self, block: usize) -> bool {
         self.incoming[block].iter().any(|edge| edge.back)
     }
