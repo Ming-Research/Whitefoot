@@ -1,0 +1,13 @@
+fn probe(x: u8, y: u8) -> result: u8 pure contract {
+  requires x + y <= 25_u8;
+  requires 10_u8 <= x;
+  requires 10_u8 <= y;
+} {
+  doc "The derivation gives each operand the interval [10, 15] with no split, from the sum premise and the other operand's lower bound, so the product is at most 225 and fits u8.";
+  let area = x * y;
+  return area;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

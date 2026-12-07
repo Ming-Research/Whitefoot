@@ -1,6 +1,6 @@
 # Measurements
 
-How Whitefoot's timing workflows are run: which are measurements the engine runs on the NUC, which the owner starts on the whole 14900K, and what each keeps of its own.
+How Whitefoot's timing workflows are run: which are measurements the engine runs on the NUC, which the owner starts on the whole 14900K, what each keeps of its own, and which programs the compiler's own build is measured on.
 
 ### decision timing-workflows-are-declared-measurements-on-the-nuc
 The workflows that time a change against its base are measurements declared in `wf-agents.toml`, each a file `measure/<name>` run on the engine-only NUC, with the engine's rounds, stop and judgment.
@@ -20,3 +20,8 @@ The interpreter's instruction sample, the firn profile and the placement study's
 A measurement does not record where a kernel's data is mapped or set a kernel aside for it; the rotation of the sides and the twin's interval show what noise it adds.
 - replaced: A control that recorded both arms' mapping calls and set aside a kernel whose 32 positions ranked unlike in two rounds was on main; the owner changed it, because it is one more mechanism and adds two minutes a run, and the NUC is an Intel, not the AMD hosts that showed the effect.
 - rejected: an agent proposed keeping the mapping record and reporting a data-placement flag as an extra metric; the owner rejected it, because the script would keep strace and its record logic, and each slice's preparation would add a kernel record.
+
+### decision compiler-build-is-measured-on-the-downstream-programs
+The compiler's build seconds and bytes are measured on Firn's `firn-test` and Halo's end-to-end program at commits this repository pins; `apps/firn` only checks that the output is unchanged.
+- rejected: the owner proposed measuring `apps/firn` alone; the owner rejected it, because it is enough only to check that the output is unchanged.
+- rejected: an agent proposed fetching the newest commit of each downstream's default branch on every run; the owner rejected it, because two runs then measure different sources and cannot be compared, and a downstream that breaks fails the whole measurement.

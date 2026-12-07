@@ -10,10 +10,8 @@ Three documents share the work of explaining a rejection:
 
 - This guide is for a person reading a rejection. It says what each group of
   rules protects and which change repairs the group.
-- The writing guide of
-  [Whitefoot-kit](https://github.com/Ming-Research/Whitefoot-kit/blob/main/docs/writing.md)
-  is for the agent that writes programs. It says how to write forms the
-  compiler accepts.
+- The [language manual](../manual/README.md) is for the agent that writes
+  programs. It says how to write forms the compiler accepts.
 - The `mechanical_fix` line in the compiler's message is for the one construct
   that was rejected. It names the instance, such as the goal that is still
   open or the name that is missing, and the compiler owns its words.

@@ -183,6 +183,7 @@ repository-invariants:
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measure-build-cache.sh
+	@$(PY) .github/measure-firn.py --self-test
 	@sh .github/test-run-check.sh
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
@@ -196,8 +197,12 @@ repository-invariants:
 	@sh .github/test-compiler-release-retention.sh
 	@bash .github/test-check-runtime-frames.sh
 	@$(PY) .github/junit.py --self-test
+	@perl .github/proof-summary.pl --self-test
+	@bash .github/test-proof-check.sh
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
+	@perl .github/check-manual-size.pl --self-test
+	@perl .github/check-manual-size.pl
 	@test -s AGENTS.md || { echo "AGENTS.md missing" >&2; exit 1; }
 	@mac_home="$$(printf '/%s/' Users)"; \
 	linux_home="$$(printf '/%s/' home)"; \

@@ -1,102 +1,403 @@
-import Whitefoot.Numeric
-
 /-!
-# The types the operation table names (a stand-in for part L3)
+# Types and declarations (part L3)
 
-What the operation table reads of chapter 6's types: numeric types, `Bool`,
-`unit`, the prelude's `Result` with its three error enums, live type
-parameters with the numeric types their bounds admit, other named types, and
-the storage shapes of the window rows. Part L3 models the types and the type
-property table (TYPE-12) and replaces this file; until it does, the cells of
-that table the operation rules read are the parameter `TypeCells`.
+The types of chapter 6 of the draft and the declarations they name. A type is
+a primitive, a nominal type named by its declaration with its type and const
+arguments, a type parameter, or the referent of a reference kind, the run a
+`&[T]` or a `&Run<T>` names. Every nominal type, a program's own, a prelude
+opaque struct such as `Box` or a host module's opaque struct such as
+`std::time::Clock`, is `Ty.named` of its declaration, so a rule reads its
+modifier and fields alike.
+
+The rules that define declarations, modifiers, bounds and name resolution
+(TYPE-1 to TYPE-8, FN-2 to FN-6) are not modeled yet; #764 models them. Until
+then this file takes what chapter 6's rules read of them as data: a
+declaration's kind, its modifier (`nocopy` or `nodrop`), whether it is
+opaque, its type parameters' bounds, its fields and its variants. The
+prelude's and the host modules' declarations are fixed data here
+(`Prelude.decls`, `Host.decls`): appendix A's fence (PRE-1, part L13) and
+appendix B's records (PRE-2, part L6) state them, and those parts mark them.
+`lake exe theorems` checks each one's modifier, type parameters' bounds and
+number of const parameters against its declaration line in the appendices
+(`Theorems.lean`).
 -/
 
 namespace Kernel
 
-/-- The error enums of the prelude a table row returns [PRE-1]. -/
-inductive ErrTy where
-  | overflow
-  | divError
-  | narrowError
+/-- A type parameter's bound, as a capability filter: what an argument must be
+able to do. It stands for FN-2 until #764 models it. -/
+inductive Bound where
+  | none
+  | drop
+  | copy
+  | int
+  | eq
+  | float
   deriving DecidableEq, Repr
 
-/-- A storage shape [TYPE-12]: a constant capacity when it has one. -/
-inductive WinShape where
-  | slots (n : Option Nat)
-  | ring (n : Option Nat)
-  | paged
-  | segments
-  | array (n : Nat)
+namespace Bound
+
+/-- Whether every argument the bound admits has copy: `copy` asks for it, and
+`Int`, `Eq` and `Float` admit only copy types. -/
+def grantsCopy : Bound → Bool
+  | .copy | .int | .eq | .float => true
+  | _ => false
+
+/-- Whether every argument the bound admits has drop; copy implies drop. -/
+def grantsDrop : Bound → Bool
+  | .none => false
+  | _ => true
+
+/-- Whether every argument the bound admits is an equality type [OP-16]. -/
+def grantsEq : Bound → Bool
+  | .int | .eq => true
+  | _ => false
+
+end Bound
+
+/-- A declaration's capability modifier: none, `nocopy` or `nodrop`, at most
+one of them. -/
+inductive Modifier where
+  | none
+  | nocopy
+  | nodrop
   deriving DecidableEq, Repr
 
-/-- A type, as the operation rules see it. -/
-inductive OpTy where
-  | num (t : NumTy)
-  /-- A live type parameter and the numeric types its bound admits [FN-2]. -/
-  | param (name : String) (bound : List NumTy)
-  | bool
+/-- A declaration's identity: one of the prelude, one of a host module, by its
+full path, or one of the program's own. The three never compete, so a
+program's own declaration cannot stand in for a prelude one. -/
+inductive DeclId where
+  | prelude (name : String)
+  | host (path : String)
+  | program (name : String)
+  deriving DecidableEq, Repr
+
+/-- A const argument: a number, or the enclosing declaration's `k`-th const
+parameter. -/
+inductive CArg where
+  | lit (n : Nat)
+  | param (k : Nat)
+  deriving DecidableEq, Repr
+
+/-- A type. `int bits signed` and `float bits` are the primitives of 8 to 64
+bits; `named d targs cargs` is a nominal type at its type and const arguments,
+a storage shape written without its const argument being the form whose
+capacity its construction gives it; `param k` is the `k`-th type parameter of
+the enclosing declaration; `run paged elem` is the run a `&[T]` (`paged =
+false`) or a `&Run<T>` names, which no value has: it is only the referent of a
+reference [TYPE-8]. -/
+inductive Ty where
+  | int (bits : Nat) (signed : Bool)
+  | float (bits : Nat)
   | unit
-  | result (ok : OpTy) (err : ErrTy)
-  /-- Any other type, by its name. -/
-  | named (name : String)
-  /-- A window of a shape over an element type, or a box holding one. -/
-  | window (shape : WinShape) (boxed : Bool) (elem : OpTy)
+  | named (d : DeclId) (targs : List Ty) (cargs : List CArg)
+  | param (k : Nat)
+  | run (paged : Bool) (elem : Ty)
+  deriving Repr, Inhabited
+
+mutual
+/-- Whether two types are the same type, constructor by constructor. Lean's
+`DecidableEq` deriving does not cover a nested inductive, so `==` on types is
+this function. -/
+def Ty.beq : Ty → Ty → Bool
+  | .int b s, .int b' s' => b == b' && s == s'
+  | .float b, .float b' => b == b'
+  | .unit, .unit => true
+  | .named d ts cs, .named d' ts' cs' => d == d' && Ty.beqList ts ts' && cs == cs'
+  | .param k, .param k' => k == k'
+  | .run p e, .run p' e' => p == p' && Ty.beq e e'
+  | _, _ => false
+
+/-- `Ty.beq` over two lists, pairwise. -/
+def Ty.beqList : List Ty → List Ty → Bool
+  | [], [] => true
+  | t :: ts, u :: us => Ty.beq t u && Ty.beqList ts us
+  | _, _ => false
+end
+
+instance : BEq Ty := ⟨Ty.beq⟩
+
+/-- A field of a struct or a payload field of a variant. -/
+structure Field where
+  name : String
+  ty : Ty
+  readonly : Bool := false
+  deriving Repr
+
+/-- A variant of an enum and its payload fields. -/
+structure Variant where
+  name : String
+  fields : List Field := []
+  deriving Repr
+
+/-- Whether a declaration is a struct or an enum. -/
+inductive DeclKind where
+  | struct
+  | enum
   deriving DecidableEq, Repr
 
-namespace OpTy
+/-- A declaration, as chapter 6's rules read it. `changes` is a host opaque
+struct's cell in its module's table of the column Changes by itself (PRE-2);
+it is `false` for every other declaration. -/
+structure Decl where
+  kind : DeclKind := .struct
+  isOpaque : Bool := false
+  modifier : Modifier := .none
+  tparams : List Bound := []
+  cparams : Nat := 0
+  fields : List Field := []
+  variants : List Variant := []
+  changes : Bool := false
+  deriving Repr
 
-/-- Whether the type is an integer T of the table: an integer type, or a
-type parameter whose bound admits only integer types. -/
-def intLike : OpTy → Bool
-  | .num (.int _) => true
-  | .param _ bound => !bound.isEmpty && bound.all NumTy.isInt
-  | _ => false
+/-- Every field of a declaration: a struct's fields, or every payload field of
+every variant of an enum, in variant and field order. -/
+def Decl.allFields (d : Decl) : List Field :=
+  d.fields ++ d.variants.flatMap (·.fields)
 
-/-- Whether the type is a float F: a float type, or a type parameter whose
-bound admits only float types. -/
-def floatLike : OpTy → Bool
-  | .num (.float _) => true
-  | .param _ bound => !bound.isEmpty && bound.all NumTy.isFloat
-  | _ => false
+namespace CArg
 
-/-- The numeric types a type stands for: itself, or what its bound admits. -/
-def instances : OpTy → List NumTy
-  | .num t => [t]
-  | .param _ bound => bound
+/-- A const argument with the enclosing declaration's const parameters
+replaced by `ρ`. -/
+def subst (ρ : List CArg) : CArg → CArg
+  | .lit n => .lit n
+  | .param k => ρ.getD k (.param k)
+
+end CArg
+
+mutual
+/-- A type with the enclosing declaration's type parameters replaced by `σ`
+and its const parameters by `ρ`: a type read at a form's arguments. -/
+def Ty.subst (σ : List Ty) (ρ : List CArg) : Ty → Ty
+  | .param k => σ.getD k (.param k)
+  | .named d ts cs => .named d (Ty.substList σ ρ ts) (cs.map (CArg.subst ρ))
+  | .run p e => .run p (Ty.subst σ ρ e)
+  | .int b s => .int b s
+  | .float b => .float b
+  | .unit => .unit
+
+/-- `Ty.subst` over a list. -/
+def Ty.substList (σ : List Ty) (ρ : List CArg) : List Ty → List Ty
+  | [] => []
+  | t :: ts => Ty.subst σ ρ t :: Ty.substList σ ρ ts
+end
+
+mutual
+/-- The nesting depth of a type. -/
+def Ty.depth : Ty → Nat
+  | .named _ ts _ => Ty.depthList ts + 1
+  | .run _ e => Ty.depth e + 1
+  | _ => 1
+
+/-- The greatest depth of a list of types. -/
+def Ty.depthList : List Ty → Nat
+  | [] => 0
+  | t :: ts => max (Ty.depth t) (Ty.depthList ts)
+end
+
+mutual
+/-- Each nominal type a type names, at any depth, with its numbers of type and
+const arguments. -/
+def Ty.namedIn : Ty → List (DeclId × Nat × Nat)
+  | .named d ts cs => (d, ts.length, cs.length) :: Ty.namedInList ts
+  | .run _ e => Ty.namedIn e
   | _ => []
 
-end OpTy
+/-- `Ty.namedIn` over a list. -/
+def Ty.namedInList : List Ty → List (DeclId × Nat × Nat)
+  | [] => []
+  | t :: ts => Ty.namedIn t ++ Ty.namedInList ts
+end
 
-/-- A written type argument of a conversion or of `finf` and `fnan`: a numeric
-type, or a type parameter with the numeric types its bound admits. -/
-inductive TyArg where
-  | num (t : NumTy)
-  | param (name : String) (bound : List NumTy)
-  deriving DecidableEq, Repr
+mutual
+/-- The type parameters a type names, at any depth. -/
+def Ty.paramsIn : Ty → List Nat
+  | .param k => [k]
+  | .named _ ts _ => Ty.paramsInList ts
+  | .run _ e => Ty.paramsIn e
+  | _ => []
 
-/-- The type a written argument names. -/
-def TyArg.toOpTy : TyArg → OpTy
-  | .num t => .num t
-  | .param n b => .param n b
+/-- `Ty.paramsIn` over a list. -/
+def Ty.paramsInList : List Ty → List Nat
+  | [] => []
+  | t :: ts => Ty.paramsIn t ++ Ty.paramsInList ts
+end
 
-/-- The Subscript cell of a base type [TYPE-12]: its offset type and element
-type, whether the length bounds the offset, whether the base holds an entry
-under every key [SHARE-1], whether it selects a run of elements [REF-4], and
-whether it is reached through the content operator [TYPE-7]. -/
-structure SubscriptCell where
-  offset : OpTy
-  elem : OpTy
-  bounded : Bool
-  keyed : Bool
-  run : Bool
-  throughContent : Bool
-  deriving DecidableEq, Repr
+/-- The declarations a program's types may name: the prelude's, the host
+modules' and the program's own. -/
+structure Inventory where
+  decls : List (DeclId × Decl)
 
-/-- The cells of the type property table the operation rules read, as a
-parameter until part L3 models the table: the equality-type cell [OP-16]
-and the Subscript cell. -/
-structure TypeCells where
-  eq : OpTy → Bool
-  subscript : OpTy → Option SubscriptCell
+namespace Inventory
+
+/-- The declaration of an identity. -/
+def find? (inv : Inventory) (d : DeclId) : Option Decl :=
+  (inv.decls.find? (·.1 == d)).map (·.2)
+
+/-- The declaration a nominal type names. -/
+def declOf (inv : Inventory) : Ty → Option Decl
+  | .named d _ _ => inv.find? d
+  | _ => none
+
+/-- The modifier of the declaration a type names; `none` for a type that names
+no declaration. -/
+def modifierOf (inv : Inventory) (t : Ty) : Modifier :=
+  ((inv.declOf t).map (·.modifier)).getD .none
+
+/-- Every nominal type a type names is declared and applied to as many type
+arguments as its declaration has type parameters, and to no const argument or
+as many as it has const parameters. It stands for the well-formedness of a
+type that TYPE-1 to TYPE-8 state, until #764 models them. -/
+def Applies (inv : Inventory) (t : Ty) : Prop :=
+  ∀ x ∈ t.namedIn, ∃ decl, inv.find? x.1 = some decl ∧ decl.tparams.length = x.2.1 ∧
+    (x.2.2 = 0 ∨ x.2.2 = decl.cparams)
+
+/-- A well-formed inventory: no identity is declared twice, and every type a
+field writes is applied as its declarations ask (`Applies`) and names only
+the declaration's own type parameters. -/
+def WellFormed (inv : Inventory) : Prop :=
+  (inv.decls.map (·.1)).Pairwise (· ≠ ·) ∧
+    ∀ d decl, (d, decl) ∈ inv.decls → ∀ f ∈ decl.allFields,
+      inv.Applies f.ty ∧ ∀ k ∈ f.ty.paramsIn, k < decl.tparams.length
+
+/-- The greatest depth of a field's type among the declarations. -/
+def fieldDepth (inv : Inventory) : Nat :=
+  inv.decls.foldl (fun m (_, decl) => decl.allFields.foldl (fun m f => max m f.ty.depth) m) 0
+
+end Inventory
+
+/-- `u64`. -/
+def Ty.u64 : Ty := .int 64 false
+
+/-- `u8`. -/
+def Ty.u8 : Ty := .int 8 false
+
+/-- A prelude type at its type arguments, written without const arguments. -/
+def Ty.prelude (name : String) (targs : List Ty := []) (cargs : List CArg := []) : Ty :=
+  .named (.prelude name) targs cargs
+
+/-- The prelude's `Bool`. -/
+def Ty.bool : Ty := Ty.prelude "Bool"
+
+/-- The prelude's `Option<T>`. -/
+def Ty.option (t : Ty) : Ty := Ty.prelude "Option" [t]
+
+/-- A readonly measure field of type `u64`. -/
+def measureField (name : String) : Field := { name, ty := Ty.u64, readonly := true }
+
+namespace Prelude
+
+/-- The prelude's opaque structs and enums as appendix A declares them. -/
+def decls : List (DeclId × Decl) :=
+  let t0 := Ty.param 0
+  let t1 := Ty.param 1
+  [ (.prelude "Array",
+      { isOpaque := true, tparams := [.none], cparams := 1,
+        fields := [measureField "len"] }),
+    (.prelude "Slots",
+      { isOpaque := true, modifier := .nocopy, tparams := [.none], cparams := 1,
+        fields := [measureField "len", measureField "cap"] }),
+    (.prelude "Ring",
+      { isOpaque := true, modifier := .nocopy, tparams := [.none], cparams := 1,
+        fields := [measureField "len", measureField "cap", measureField "head"] }),
+    (.prelude "Segments",
+      { isOpaque := true, modifier := .nocopy, tparams := [.none],
+        fields := [measureField "len"] }),
+    (.prelude "Paged",
+      { isOpaque := true, modifier := .nocopy, tparams := [.none],
+        fields := [measureField "len", measureField "cap"] }),
+    (.prelude "Box",
+      { isOpaque := true, modifier := .nocopy, tparams := [.none],
+        fields := [{ name := "inner", ty := t0 }] }),
+    (.prelude "Shared", { isOpaque := true, modifier := .nocopy, tparams := [.none] }),
+    (.prelude "SharedRead", { isOpaque := true, modifier := .nocopy, tparams := [.drop] }),
+    (.prelude "Frozen",
+      { isOpaque := true, modifier := .nocopy, tparams := [.drop],
+        fields := [{ name := "inner", ty := t0, readonly := true }] }),
+    (.prelude "ConcurrentHashMap", { isOpaque := true, modifier := .nocopy, tparams := [.drop] }),
+    (.prelude "KeySet",
+      { isOpaque := true, modifier := .nocopy,
+        fields := [measureField "len", measureField "bytes"] }),
+    (.prelude "Entries",
+      { isOpaque := true, modifier := .nocopy, tparams := [.drop],
+        fields := [measureField "len"] }),
+    (.prelude "DecisionCell", { isOpaque := true, modifier := .nocopy }),
+    (.prelude "Bool", { kind := .enum, variants := [{ name := "True" }, { name := "False" }] }),
+    (.prelude "Option",
+      { kind := .enum, tparams := [.none],
+        variants := [{ name := "None" }, { name := "Some", fields := [{ name := "value", ty := t0 }] }] }),
+    (.prelude "Result",
+      { kind := .enum, tparams := [.none, .none],
+        variants := [{ name := "Ok", fields := [{ name := "value", ty := t0 }] },
+          { name := "Err", fields := [{ name := "error", ty := t1 }] }] }),
+    (.prelude "Overflow", { kind := .enum, variants := [{ name := "Overflow" }] }),
+    (.prelude "DivError",
+      { kind := .enum,
+        variants := [{ name := "DivideByZero" }, { name := "DivOverflow" }] }),
+    (.prelude "NarrowError", { kind := .enum, variants := [{ name := "NarrowError" }] }),
+    (.prelude "ScanStep",
+      { kind := .enum,
+        variants := [{ name := "Next", fields := [{ name := "next", ty := Ty.u64 }] },
+          { name := "Needs", fields := [{ name := "bytes", ty := Ty.u64 }] }] }),
+    (.prelude "DecisionState",
+      { kind := .enum,
+        variants := [{ name := "Open" }, { name := "Written" }, { name := "Killed" }] }) ]
+
+/-- The names of the prelude's opaque structs, which the type property table
+names row by row. -/
+def opaqueNames : List String :=
+  ["Array", "Slots", "Ring", "Segments", "Paged", "Box", "Shared", "SharedRead", "Frozen",
+    "ConcurrentHashMap", "KeySet", "Entries", "DecisionCell"]
+
+end Prelude
+
+namespace Host
+
+/-- A fieldless host opaque struct with its modifier and its cell of the
+column Changes by itself. -/
+def handle (modifier : Modifier) (changes : Bool := false) : Decl :=
+  { isOpaque := true, modifier, changes }
+
+/-- The host modules' opaque structs as appendix B's records declare them,
+with each one's cell in its module's table of Changes by itself. -/
+def decls : List (DeclId × Decl) :=
+  [ (.host "std::time::Clock", handle .nocopy true),
+    (.host "std::time::WallClock", handle .nocopy true),
+    (.host "std::time::Instant", { isOpaque := true, fields := [{ name := "ticks", ty := Ty.u64 }] }),
+    (.host "std::time::CancelSource",
+      { isOpaque := true,
+        fields := [{ name := "state", ty := Ty.prelude "Shared" [.named (.host "std::time::CancelState") [] []] }] }),
+    (.host "std::time::CancelWatch",
+      { isOpaque := true,
+        fields := [{ name := "state", ty := Ty.prelude "SharedRead" [.named (.host "std::time::CancelState") [] []] }] }),
+    (.host "std::time::CancelState", { isOpaque := true, fields := [{ name := "fired", ty := Ty.bool }] }),
+    (.host "std::io::HandleFactory", handle .nocopy true),
+    (.host "std::io::OutputStream", handle .nocopy),
+    (.host "std::io::InputStream", handle .nocopy),
+    (.host "std::text::Args", handle .nocopy),
+    (.host "std::text::HostString", handle .nocopy),
+    (.host "std::fs::RelativePath", handle .nocopy),
+    (.host "std::fs::DirectoryRead", handle .nodrop),
+    (.host "std::fs::DirectoryWrite", handle .nodrop),
+    (.host "std::fs::ReadFile", handle .nodrop),
+    (.host "std::fs::WriteFile", handle .nodrop),
+    (.host "std::fs::DirectorySource", handle .nodrop),
+    (.host "std::fs::HostPaths", handle .nocopy),
+    (.host "std::net::SocketAddress", handle .nocopy),
+    (.host "std::net::TcpListener", handle .nodrop),
+    (.host "std::net::TcpReceive", handle .nodrop),
+    (.host "std::net::TcpSend", handle .nodrop),
+    (.host "std::process::ExitStatus", handle .nocopy),
+    (.host "std::process::StopSignals", handle .nocopy),
+    (.host "std::process::StopListener", handle .nodrop),
+    (.host "std::process::MemoryMeter", handle .nocopy true),
+    (.host "std::process::ProcessExit", handle .nocopy) ]
+
+end Host
+
+/-- The inventory of a program whose own declarations are `own`: the
+prelude's, the host modules' and the program's. -/
+def Inventory.of (own : List (String × Decl)) : Inventory :=
+  ⟨Prelude.decls ++ Host.decls ++ own.map fun (n, d) => (DeclId.program n, d)⟩
 
 end Kernel
