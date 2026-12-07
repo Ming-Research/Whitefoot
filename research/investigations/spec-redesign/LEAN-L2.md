@@ -201,3 +201,12 @@ Measured on 2026-12-07 at commit 0127465fd, counted as `LEAN-L1.md` counts.
 
 The rows (`Rows.lean`, 710 lines) are the largest file: they read a program
 off its derivation tree, which part L13's resolution will take over.
+
+The fixtures' `#guard`s evaluate the grammar analysis (FIRST_2 and FOLLOW_2
+over 289 nonterminals) and the machine. Interpreted, `Fixtures/Syntax.lean`
+took 44 to 62 s to build and `Fixtures/Rows.lean` 30 to 43 s (tmp-l2 runs
+47814209906, 47818200155 and 47819669701), and the proof build took 101 s in
+run 47818200155, over its 95 s budget. Built in the same job of run
+47819669701 over a copy whose `Whitefoot` library precompiles its modules,
+they took 0.6 s and 0.4 s, and the library's own build 17 s from nothing, so
+`proof/lakefile.lean` precompiles it.

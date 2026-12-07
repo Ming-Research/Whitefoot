@@ -12,8 +12,13 @@ lean_lib WhitefootProof
 
 -- The model of the redesigned specification in `spec/next/`
 -- (research/investigations/spec-redesign/SKELETON.md, "The Lean model").
+-- Its modules are precompiled, so the `#guard`s of the fixtures evaluate its
+-- grammar analysis and its machine as native code: interpreted, the two
+-- fixture files took 30 to 62 s each to build, and 0.4 and 0.6 s precompiled
+-- (research/investigations/spec-redesign/LEAN-L2.md, "Density").
 @[default_target]
-lean_lib Whitefoot
+lean_lib Whitefoot where
+  precompileModules := true
 
 -- Code that drives the machine of `Whitefoot`: provisional rows for the
 -- older model's fragment, and probe scripts whose `#guard`s fail the build.
