@@ -278,19 +278,13 @@ def moveQuestion (t : Ty) (dest : Site) : PlaceQuestion := ⟨.value t, dest, .c
 def Type9At.text : Type9At → String
   | .type => "type" | .targ => "targ" | .call => "call" | .consumed => "place"
 
-/-- The type a TYPE-9 rejection names, and the place it would take: the
-refused type `placeSumAt` gives, reached from the question's type at its place
-(`PlaceFaultReached`), or the question's own type and place where it gives
-none, which no rejection meets. -/
-def placeFaultOf (inv : Inventory) (t : Ty) (s : Site) : Ty × Site :=
-  (placeSumAt inv t s).refused.getD (t, s)
-
 -- spec TYPE-9 21ab60044be41602
 -- spec TYPE-9 998e88cee4269034
 /-- TYPE-9 over a program's questions, in the semantic stage: the first
 question whose type refuses its place, or a type below it refuses the place
-its step gives, is rejected at its site, with the refused type, the place it
-would take and the places its Placement cell admits, and with a repair. -/
+its step gives, is rejected at its site, with the refused type `placeSumAt`
+gives (`PlaceFaultReached`), the place it would take and the places its
+Placement cell admits, and with a repair. -/
 def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=
   firstReject (qs.map fun q =>
     match q.placed with
