@@ -64,7 +64,7 @@ join [REF-2]; none when no binding holds a value. -/
 def activationEnd (store : Store) (act : ActId) : List EvKind :=
   match store.activationRoots act with
   | [] => []
-  | _ => []
+  | roots => [.scopeEnd roots]
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
