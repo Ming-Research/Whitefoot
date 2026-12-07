@@ -297,7 +297,7 @@ pub(in crate::lowering) trait WakeScope<'program> {
 }
 
 /// The scalar types an atom compares, which the runtime loads by width.
-pub(in crate::lowering) fn wake_scalar(nominals: &[crate::IrNominal], ty: IrType) -> bool {
+fn wake_scalar(nominals: &[crate::IrNominal], ty: IrType) -> bool {
     match ty {
         IrType::Integer { width, .. } => matches!(width, 8 | 16 | 32 | 64),
         IrType::Bool => true,

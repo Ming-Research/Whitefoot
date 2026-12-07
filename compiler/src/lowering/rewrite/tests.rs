@@ -318,20 +318,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
-    let expanded = with_checked(SPAWNS, |checked| {
-        let checked_function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "spawns")
-            .expect("spawns is checked");
-        let mut function = ProgramAnalysis::of(&checked.data)
-            .build(checked_function)
-            .expect("spawns' analysis phase builds");
-        attach(&mut function).expect("attaches");
-        expand(&mut function, checked_function).expect("expands");
-        function
-    });
+    let expanded = expanded_of(SPAWNS, "spawns");
     assert_eq!(expanded.phase, IrPhase::Expanded);
     assert_eq!(validated(&expanded), Ok(()));
     let analysis = |instruction: &IrInstruction| match instruction {
