@@ -3049,9 +3049,24 @@ impl Representation<'_, '_> {
                     },
                 )?;
             }
-            IrAtomicStep::Watch { target, test, site } => {
+            IrAtomicStep::Watch {
+                target,
+                test,
+                site,
+                record,
+            } => {
                 let (object, _) = self.object(target)?;
-                self.define(out, IrType::Unit, IrOperation::SharedWatch { object, test, site })?;
+                let operation = match record {
+                    None => IrOperation::SharedWatch { object, test, site },
+                    Some(record) => IrOperation::WatchObject { record, object, test },
+                };
+                self.define(out, IrType::Unit, operation)?;
+            }
+            IrAtomicStep::WatchBegin { record } => {
+                self.define(out, IrType::Unit, IrOperation::WatchBegin { record })?;
+            }
+            IrAtomicStep::WatchPark { record, site } => {
+                self.define(out, IrType::Unit, IrOperation::WatchPark { record, site })?;
             }
             IrAtomicStep::Drops { targets } => {
                 let drops = targets

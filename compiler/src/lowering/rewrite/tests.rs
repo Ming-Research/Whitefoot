@@ -1669,13 +1669,33 @@ fn atomic_statements_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(ATOMICS, OverlapLowering::Off, &["wait_until_set", "main"]);
 }
 
-/// An atomic statement over two objects of one type, which form one lock
-/// group taken through a record [SHARE-2].
-const GROUPS: &[u8] = br#"fn exchange(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
+/// Atomic statements over two objects of one type, which form one lock
+/// group taken through a record [SHARE-2], one with a guard; and a guard
+/// over two objects of different types, one compared by a field of its
+/// state, whose false guard watches both through a watch record.
+const GROUPS: &[u8] = br#"struct Flag {
+  fired: Bool;
+}
+
+fn exchange(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
   atomic left = &first, right = &second {
     let kept = left^;
     set left^ = right^;
     set right^ = kept;
+  }
+  return unit;
+}
+
+fn level(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
+  atomic left = &first, right = &second when left^ != right^ {
+    set left^ = right^;
+  }
+  return unit;
+}
+
+fn either(work: Shared<Bool>, stop: Shared<Flag>) -> result: unit pure waits {
+  atomic item = &work, state = &stop when bor(item^, state^.fired) {
+    set item^ = false;
   }
   return unit;
 }
@@ -1686,17 +1706,48 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let one = shared_share::<u64>(shared: &first);
   let two = shared_share::<u64>(shared: &second);
   exchange(first: move one, second: move two);
+  let three = shared_share::<u64>(shared: &first);
+  let four = shared_share::<u64>(shared: &second);
+  level(first: move three, second: move four);
+  let work = shared_new::<Bool>(value: true);
+  let flag = Flag(fired: false);
+  let stop = shared_new::<Flag>(value: flag);
+  let five = shared_share::<Bool>(shared: &work);
+  let six = shared_share::<Flag>(shared: &stop);
+  either(work: move five, stop: move six);
   return std::process::exit_status(code: 0_u8);
 }
 "#;
 
 #[test]
-fn a_group_of_two_objects_compares_equal_with_todays_lowering() {
+fn groups_of_objects_and_their_watches_compare_equal_with_todays_lowering() {
+    use crate::IrAtomicStep;
     let steps = atomic_steps(&expanded_of(GROUPS, "exchange"));
     let grouped = steps.iter().flatten().any(|step| {
-        matches!(step, crate::IrAtomicStep::Take { group, .. }
+        matches!(step, IrAtomicStep::Take { group, .. }
             if group.targets.len() == 2 && group.record.is_some())
     });
     assert!(grouped, "exchange takes its two objects as one group: {steps:?}");
-    assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "main"]);
+    // Each false guard enters both objects in one watch record, gives up
+    // what it holds, and parks.
+    for (name, groups) in [("level", 1), ("either", 2)] {
+        let steps = atomic_steps(&expanded_of(GROUPS, name));
+        let steps = steps.iter().flatten().collect::<Vec<_>>();
+        let begin = steps
+            .iter()
+            .position(|step| matches!(step, IrAtomicStep::WatchBegin { .. }))
+            .unwrap_or_else(|| panic!("{name}'s watch begins: {steps:?}"));
+        let watched = steps[begin..]
+            .iter()
+            .take_while(|step| !matches!(step, IrAtomicStep::WatchPark { .. }))
+            .filter(|step| matches!(step, IrAtomicStep::Watch { record: Some(_), .. }))
+            .count();
+        let released = steps[begin..]
+            .iter()
+            .take_while(|step| !matches!(step, IrAtomicStep::WatchPark { .. }))
+            .filter(|step| matches!(step, IrAtomicStep::Release { watched: true, .. }))
+            .count();
+        assert_eq!((watched, released), (2, groups), "{name}: {steps:?}");
+    }
+    assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "level", "either", "main"]);
 }

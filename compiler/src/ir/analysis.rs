@@ -542,10 +542,20 @@ pub enum IrAtomicStep {
     /// wrote nothing.
     Release { group: IrAtomicGroup, watched: bool },
     /// The watch of one object target, with the wake test a write of its
-    /// state checks.
+    /// state checks: a statement's only target, which parks at once, or one
+    /// of several entered in the watch `record`.
     Watch {
         target: IrRootId,
         test: Option<super::IrWakeTest>,
+        site: crate::SourceDescription,
+        record: Option<crate::IrRecord>,
+    },
+    /// The watch of a statement with several targets begins.
+    WatchBegin { record: crate::IrRecord },
+    /// With every group given up, the statement waits until a target its
+    /// watch entered is written.
+    WatchPark {
+        record: crate::IrRecord,
         site: crate::SourceDescription,
     },
     /// The release of each target object the statement counted a handle of.
@@ -571,6 +581,8 @@ impl IrAtomicStep {
             | Self::Take { .. }
             | Self::Release { .. }
             | Self::Watch { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchPark { .. }
             | Self::Drops { .. } => Vec::new(),
         }
     }
@@ -584,6 +596,8 @@ impl IrAtomicStep {
             | Self::Flag { .. }
             | Self::Take { .. }
             | Self::Release { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchPark { .. }
             | Self::Drops { .. } => Vec::new(),
         }
     }
@@ -597,6 +611,8 @@ impl IrAtomicStep {
             | Self::Flag { .. }
             | Self::Take { .. }
             | Self::Release { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchPark { .. }
             | Self::Drops { .. } => Vec::new(),
         }
     }

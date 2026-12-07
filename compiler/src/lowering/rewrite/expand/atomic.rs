@@ -17,13 +17,14 @@ use crate::lowering::builder::{
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedExpression, CheckedFunction, CheckedPlaceRoot, CheckedStatement,
-    CheckedTarget, CheckedTargetKind, CheckedType, CheckedValue,
+    BindingId, CheckedExpression, CheckedFunction, CheckedMode, CheckedPlaceRoot,
+    CheckedStatement, CheckedTarget, CheckedTargetKind, CheckedType, CheckedValue,
 };
 use crate::{
     IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
-    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrRecord,
-    IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
+    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrPlace,
+    IrPlaceId, IrRecord, IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
+    IrTerminator, IrType, IrValueId,
     IrWakeAtom, IrWakeCode, IrWakeOperand, IrWakeTest, NodePath, SourceDescription,
 };
 
@@ -565,7 +566,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     block: watch,
                     at: 0,
                 };
-                self.watch(&statement, &mut at, guard)?;
+                self.watch(&statement, &mut at, guard, &read, &mut before)?;
                 self.terminate(
                     at.block,
                     IrTerminator::Jump {
@@ -743,8 +744,31 @@ impl<'a> Expansion<'_, '_, 'a> {
         next: IrRegionId,
         blocks: &mut Vec<IrBlockId>,
     ) -> Result<(), RewriteFailure> {
-        let origin = statement.origin;
         statement.ledger.exits.insert(at.block);
+        self.release_groups(statement, at, watched, next, blocks)?;
+        let owned = statement
+            .targets
+            .iter()
+            .filter(|target| !target.checked.kept_by_place)
+            .map(|target| target.root)
+            .collect::<Vec<_>>();
+        if !owned.is_empty() {
+            self.step(at, IrAtomicStep::Drops { targets: owned }, statement.origin);
+        }
+        Ok(())
+    }
+
+    /// Gives up every group, last first, and ends the snapshot, from `at` on;
+    /// `watched` after a false guard, when the statement wrote nothing.
+    fn release_groups(
+        &mut self,
+        statement: &Statement<'_>,
+        at: &mut Cursor,
+        watched: bool,
+        next: IrRegionId,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(), RewriteFailure> {
+        let origin = statement.origin;
         for index in (0..statement.groups.len()).rev() {
             let group = statement.group(index);
             match statement.groups[index].flag {
@@ -767,15 +791,6 @@ impl<'a> Expansion<'_, '_, 'a> {
             }
         }
         self.step(at, IrAtomicStep::End, origin);
-        let owned = statement
-            .targets
-            .iter()
-            .filter(|target| !target.checked.kept_by_place)
-            .map(|target| target.root)
-            .collect::<Vec<_>>();
-        if !owned.is_empty() {
-            self.step(at, IrAtomicStep::Drops { targets: owned }, origin);
-        }
         Ok(())
     }
 
@@ -896,16 +911,74 @@ impl<'a> Expansion<'_, '_, 'a> {
         Ok(())
     }
 
-    /// The watch a false guard registers before it parks.
+    /// The watch a false guard registers before it parks: a statement's one
+    /// object watched at once; or the objects of each group in `read`
+    /// entered in a watch record, every group given up, and then the park.
     fn watch(
         &mut self,
         statement: &Statement<'_>,
         at: &mut Cursor,
         guard: &CheckedExpression,
+        read: &BTreeSet<usize>,
+        blocks: &mut Vec<IrBlockId>,
     ) -> Result<(), RewriteFailure> {
-        let [target] = statement.targets.as_slice() else {
-            return Err(RewriteFailure::Unsupported("a guard over several targets"));
-        };
+        let site = self
+            .function
+            .analysis
+            .nodes
+            .get(statement.origin.node.index())
+            .and_then(|path| self.context.wait_report_sources.get(path))
+            .cloned()
+            .unwrap_or_else(|| {
+                SourceDescription::literal("waits for the guard of an atomic statement (source unavailable)")
+            });
+        if let [target] = statement.targets.as_slice() {
+            let test = self.wake_test(statement, target, at, guard)?;
+            self.step(
+                at,
+                IrAtomicStep::Watch {
+                    target: target.root,
+                    test,
+                    site,
+                    record: None,
+                },
+                statement.origin,
+            );
+            return Ok(());
+        }
+        let record = self.record(IrRecordKind::Watch)?;
+        self.step(at, IrAtomicStep::WatchBegin { record }, statement.origin);
+        for index in read {
+            for member in &statement.groups[*index].targets {
+                let target = &statement.targets[*member];
+                let test = self.wake_test(statement, target, at, guard)?;
+                self.step(
+                    at,
+                    IrAtomicStep::Watch {
+                        target: target.root,
+                        test,
+                        site: site.clone(),
+                        record: Some(record),
+                    },
+                    statement.origin,
+                );
+            }
+        }
+        let next = IrRegionId::from_index(statement.region.index() + 1).ok_or(RewriteFailure::Malformed)?;
+        self.release_groups(statement, at, true, next, blocks)?;
+        self.step(at, IrAtomicStep::WatchPark { record, site }, statement.origin);
+        Ok(())
+    }
+
+    /// The wake test a write of `target`'s state checks for `guard`, its
+    /// values evaluated at `at`, as today's lowering derives it.
+    fn wake_test(
+        &mut self,
+        statement: &Statement<'_>,
+        target: &Target<'_>,
+        at: &mut Cursor,
+        guard: &CheckedExpression,
+    ) -> Result<Option<IrWakeTest>, RewriteFailure> {
         let targets = statement
             .targets
             .iter()
@@ -917,48 +990,29 @@ impl<'a> Expansion<'_, '_, 'a> {
         };
         let condition = guard_condition(&scope, guard, target.checked.binding, &targets)
             .map_err(RewriteFailure::Lowering)?;
-        let test = if matches!(condition, Condition::True) {
+        if matches!(condition, Condition::True) {
             if contains_call(guard) {
                 return Err(RewriteFailure::Unsupported("a wake callback"));
             }
-            None
-        } else {
-            let mut test = IrWakeTest {
-                values: vec![target.state],
-                atoms: Vec::new(),
-                program: Vec::new(),
-                callback: None,
-            };
-            self.wake_program(&condition, target.state, &mut test, at, statement.origin)?;
-            Some(test)
+            return Ok(None);
+        }
+        let mut test = IrWakeTest {
+            values: vec![target.state],
+            atoms: Vec::new(),
+            program: Vec::new(),
+            callback: None,
         };
-        let site = self
-            .function
-            .analysis
-            .nodes
-            .get(statement.origin.node.index())
-            .and_then(|path| self.context.wait_report_sources.get(path))
-            .cloned()
-            .unwrap_or_else(|| {
-                SourceDescription::literal("waits for the guard of an atomic statement (source unavailable)")
-            });
-        self.step(
-            at,
-            IrAtomicStep::Watch {
-                target: target.root,
-                test,
-                site,
-            },
-            statement.origin,
-        );
-        Ok(())
+        self.wake_program(&condition, target.root, target.state, &mut test, at, statement.origin)?;
+        Ok(Some(test))
     }
 
     /// Appends `condition`'s atoms, values and postfix codes to `test`,
     /// evaluating each value at `at`, as today's lowering orders them.
+    #[allow(clippy::too_many_arguments)]
     fn wake_program(
         &mut self,
         condition: &Condition<'_>,
+        root: IrRootId,
         state: IrValueId,
         test: &mut IrWakeTest,
         at: &mut Cursor,
@@ -967,9 +1021,11 @@ impl<'a> Expansion<'_, '_, 'a> {
         match condition {
             Condition::True => Err(RewriteFailure::Malformed),
             Condition::Atom(atom) => {
-                let field = wake_field(state, &atom.field, test)?;
+                let field = self.wake_field(root, state, &atom.field, test, at, origin)?;
                 let operand = match &atom.operand {
-                    Operand::Field(other) => IrWakeOperand::Field(wake_field(state, other, test)?),
+                    Operand::Field(other) => {
+                        IrWakeOperand::Field(self.wake_field(root, state, other, test, at, origin)?)
+                    }
                     Operand::Value(value) => {
                         let value = self.captured(value, at, origin)?;
                         test.values.push(value);
@@ -1006,7 +1062,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     IrWakeCode::Or
                 };
                 for (index, part) in parts.iter().enumerate() {
-                    self.wake_program(part, state, test, at, origin)?;
+                    self.wake_program(part, root, state, test, at, origin)?;
                     if index > 0 {
                         test.program.push(code);
                     }
@@ -1014,6 +1070,54 @@ impl<'a> Expansion<'_, '_, 'a> {
                 Ok(())
             }
         }
+    }
+
+    /// The value of `test` addressing the scalar `path` selects in the
+    /// state the holder `root` names, `state` itself for the empty path: the
+    /// field's address, borrowed at `at` as today's lowering projects it.
+    #[allow(clippy::too_many_arguments)]
+    fn wake_field(
+        &mut self,
+        root: IrRootId,
+        state: IrValueId,
+        path: &[u32],
+        test: &mut IrWakeTest,
+        at: &mut Cursor,
+        origin: IrOrigin,
+    ) -> Result<usize, RewriteFailure> {
+        if path.is_empty() {
+            test.values.push(state);
+            return Ok(test.values.len() - 1);
+        }
+        let possible_roots = self
+            .function
+            .analysis
+            .places
+            .iter()
+            .find(|place| place.base == root && place.steps.first() == Some(&IrStep::Referent))
+            .map_or_else(|| vec![root], |place| place.possible_roots.clone());
+        let places = &mut self.function.analysis.places;
+        places.push(IrPlace {
+            base: root,
+            steps: std::iter::once(IrStep::Referent)
+                .chain(path.iter().map(|field| IrStep::Field(*field)))
+                .collect(),
+            possible_roots,
+        });
+        let place = IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::Malformed)?;
+        let result = self.fresh(CheckedType::Unit)?;
+        self.insert(
+            at,
+            IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+                result,
+                place,
+                mode: CheckedMode::Reference,
+                writable: Some(false),
+            }),
+            origin,
+        );
+        test.values.push(result);
+        Ok(test.values.len() - 1)
     }
 
     /// A constant or a captured local a wake test compares against,
@@ -1067,15 +1171,6 @@ impl<'a> Expansion<'_, '_, 'a> {
             _ => Err(RewriteFailure::Unsupported("a wake test of a constructed value")),
         }
     }
-}
-
-/// The value of `test` addressing the scalar `path` selects in the state.
-fn wake_field(state: IrValueId, path: &[u32], test: &mut IrWakeTest) -> Result<usize, RewriteFailure> {
-    if !path.is_empty() {
-        return Err(RewriteFailure::Unsupported("a wake test of a state field"));
-    }
-    test.values.push(state);
-    Ok(test.values.len() - 1)
 }
 
 fn contains_call(expression: &CheckedExpression) -> bool {
