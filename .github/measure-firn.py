@@ -881,10 +881,10 @@ class SelfTest(unittest.TestCase):
 
     def test_arguments_refused(self):
         for text in ("cpus=2", "cpus=0", "cpus=x", "cpus=1 cpus=4", "scenarios=nothing", "scenarios=none,none", "scenarios=ten-builds",
-                     "program=other", "program=", "fragments=all", "stray", "par", "pairs=3"):
+                     "program=other", "program=", "program=apps-firn", "fragments=all", "stray", "par", "pairs=3"):
             with self.assertRaises(Failure, msg=text):
                 parse_arguments(text, "firn-build")
-        for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3"):
+        for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3", "program=apps-firn"):
             with self.assertRaises(Failure, msg=text):
                 parse_arguments(text, "firn-bytes")
         with self.assertRaises(Failure):
