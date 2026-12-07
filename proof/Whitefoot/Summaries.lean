@@ -19,7 +19,8 @@ key: each round that changes anything turns some `hit` to true or adds an
 index below that declaration's parameter count to its `needs`, so at most
 `roundBound` rounds change anything, and the iteration stops at the first
 round that changes nothing. `CopyDecides` and the four statements beside it
-say that the result decides the property.
+say that the rounds reach that fixed point within the bound and that the
+result decides the property.
 -/
 
 namespace Kernel

@@ -108,41 +108,44 @@ distinct or equal pages. -/
 def PageMapInjective : Prop :=
   ∀ b i j : Nat, 0 < b → pageOf b i = pageOf b j → i = j
 
-/-- The computed copy decides `HasCopy` for a type applied as its
-declarations ask, under a well-formed inventory. -/
+/-- The computed copy decides `HasCopy` under a well-formed inventory: its
+rounds reach a fixed point within `roundBound`, and the result decides the
+property for every type applied as its declarations ask. -/
 def CopyDecides : Prop :=
-  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
-    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
-    (decideCopy (Inventory.of own) ctx t = true ↔ HasCopy (Inventory.of own) ctx t)
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → round copyFollow inv (summaries copyFollow inv) = summaries copyFollow inv ∧
+      ∀ (ctx : List Bound) (t : Ty), inv.Applies t → (decideCopy inv ctx t = true ↔ HasCopy inv ctx t)
 
-/-- The computed drop decides `HasDrop`. -/
+/-- The computed drop decides `HasDrop`, as `CopyDecides` says of copy. -/
 def DropDecides : Prop :=
-  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
-    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
-    (decideDrop (Inventory.of own) ctx t = true ↔ HasDrop (Inventory.of own) ctx t)
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → round dropFollow inv (summaries dropFollow inv) = summaries dropFollow inv ∧
+      ∀ (ctx : List Bound) (t : Ty), inv.Applies t → (decideDrop inv ctx t = true ↔ HasDrop inv ctx t)
 
-/-- The computed equality type decides `IsEqType`. -/
+/-- The computed equality type decides `IsEqType`, as `CopyDecides` says of copy. -/
 def EqTypeDecides : Prop :=
-  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
-    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
-    (decideEq (Inventory.of own) ctx t = true ↔ IsEqType (Inventory.of own) ctx t)
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → round eqFollow inv (summaries eqFollow inv) = summaries eqFollow inv ∧
+      ∀ (ctx : List Bound) (t : Ty), inv.Applies t → (decideEq inv ctx t = true ↔ IsEqType inv ctx t)
 
-/-- The computed release decides `ReleaseWorks`. -/
+/-- The computed release decides `ReleaseWorks`, as `CopyDecides` says of copy. -/
 def ReleasePartsDecides : Prop :=
-  ∀ (own : List (String × Decl)) (ctx : List Bound) (t : Ty),
-    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
-    (decideReleaseWorks (Inventory.of own) ctx t = true ↔ ReleaseWorks (Inventory.of own) ctx t)
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → round releaseFollow inv (summaries releaseFollow inv) = summaries releaseFollow inv ∧
+      ∀ (ctx : List Bound) (t : Ty), inv.Applies t → (decideReleaseWorks inv ctx t = true ↔ ReleaseWorks inv ctx t)
 
-/-- The computed const admission decides `ConstAdmitted`. -/
+/-- The computed const admission decides `ConstAdmitted`, as `CopyDecides` says of copy. -/
 def ConstAdmittedDecides : Prop :=
-  ∀ (own : List (String × Decl)) (t : Ty),
-    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
-    (decideConstAdmitted (Inventory.of own) t = true ↔ ConstAdmitted (Inventory.of own) t)
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → round constFollow inv (summaries constFollow inv) = summaries constFollow inv ∧
+      ∀ (t : Ty), inv.Applies t → (decideConstAdmitted inv t = true ↔ ConstAdmitted inv t)
 
-/-- The computed placement decides `PlacementHolds`. -/
+/-- The computed placement decides `PlacementHolds`, as `CopyDecides` says of
+copy, its rounds reaching a fixed point within `roundBoundBy` at the width of
+the places. -/
 def PlacementDecides : Prop :=
-  ∀ (own : List (String × Decl)) (t : Ty) (s : Site),
-    (Inventory.of own).WellFormed → (Inventory.of own).Applies t →
-    (decidePlacement (Inventory.of own) t s = true ↔ PlacementHolds (Inventory.of own) t s)
+  ∀ own : List (String × Decl), let inv := Inventory.of own
+    inv.WellFormed → placeRound inv (placeSummaries inv) = placeSummaries inv ∧
+      ∀ (t : Ty) (s : Site), inv.Applies t → (decidePlacement inv t s = true ↔ PlacementHolds inv t s)
 
 end Kernel
