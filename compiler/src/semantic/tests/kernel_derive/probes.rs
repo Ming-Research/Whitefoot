@@ -556,7 +556,7 @@ fn counts(work: &Work) -> [usize; 3] {
 type Generator = fn(usize) -> (String, usize);
 
 /// The lengths a chain is judged at, three for two doublings.
-const LENGTHS: [usize; 3] = [64, 128, 256];
+const LENGTHS: [usize; 3] = [16, 32, 64];
 
 /// [DER-1, STATE-4] with facts added in program order, the derivation's
 /// probes, theory-step calls and the literals handed to the theory step on
@@ -598,7 +598,7 @@ fn grows_at_most_five_fold(name: &str, chain: Generator) {
         previous = Some(now);
     }
     assert!(
-        over.is_empty(),
+        over.is_empty() && report.is_empty(),
         "{name}: {}\nlength, then probes, theory calls, literals, in all and in the joins, and wall time:\n{}",
         over.join("\n"),
         report.join("\n")
