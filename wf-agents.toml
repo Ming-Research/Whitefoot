@@ -30,7 +30,7 @@ research = "research/"
 # tool follow with the name of this setting. Only the compiler's Rust tests
 # have names. The measurements ([ci.measure.<name>] below) are named to
 # `run_tests` by their own names, and have no test names.
-test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, while `conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path` runs every case, which takes some minutes; the C runtime's tests and the static checks have no names and run as the checks `runtime` and `static`"
+test_names = "a Rust test of the compiler by its full name as `cargo test` prints it, its module path and function joined by `::`, such as `programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`, with no test binary; a module, a binary or a part of a name names none; one conformance case as `conformance/` and its id in `tests/conformance/manifest.jsonl`, such as `conformance/type11-pos-formal-written-length-publication`, while `conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path` runs every case, which takes some minutes; the C runtime's tests, the static checks and the Lean models' proofs have no names and run as the checks `runtime`, `static` and `proof`; the check `proof` runs the Lean stages of `proof/` on the commit of its request and, where one fails, lists each Lean error with its file, line and column"
 
 # Where the tests are, as git pathspecs: the files a line that changes only
 # the tests may change. They are the compiler's Rust test modules (each
@@ -70,17 +70,27 @@ expected = ["tests/conformance/manifest.jsonl"]
 # `test-results` (.github/junit.py).
 [ci.fast]
 # Builds the compiler's test binaries and runs only the tests it is given by
-# name; runs the gate's groups `static` and `runtime` only when they are named
-# as checks.
+# name; runs the gate's groups `static` and `runtime` and the Lean models'
+# check `proof` only when they are named as checks. A check is a job of
+# fast.yml by the check's name.
 workflow = "fast.yml"
-# On the owner's own machine, the self-hosted runner `14900k`. An agent waits
-# for this workflow each time it asks for tests, so it must be quick: the
-# machine keeps each work's build of the tests and the fetched crates between
-# runs, and builds again only what changed, where a GitHub machine builds
-# everything from a fresh checkout each time. The workflow runs only by hand,
-# since the repository is public.
-runners = ["14900k"]
-checks = ["static", "runtime"]
+# On the owner's own machine, the self-hosted runner `14900k`, and on GitHub's
+# machines (`github`) when it has no idle runner. An agent waits for this
+# workflow each time it asks for tests, so it must be quick: the 14900K keeps
+# each work's build of the tests and the fetched crates between runs, and
+# builds again only what changed, where a GitHub machine builds the named
+# tests from a fresh checkout each time. The engine places a request on the
+# machine of the work's build where it has an idle runner, and otherwise on the
+# first machine listed here that has one; GitHub's machines always have one.
+# With the 14900K alone, 14 or more works waited there up to 5 minutes a
+# request, while its processor was the limit (a load of 60 to 72 on its 32
+# threads), so more runners on it would not have helped; runs of the public
+# repository on GitHub's machines cost nothing. The workflow runs only by hand,
+# since the repository is public. The job `proof` is the exception: it always
+# runs on GitHub's machines, whichever the engine picked, which keeps the Lean
+# stages' load off the 14900K and needs no toolchain installed there.
+runners = ["14900k", "github"]
+checks = ["static", "runtime", "proof"]
 # The tests run under libtest, as the gate runs them, which on stable Rust
 # gives no test's time and cannot stop one test; so the workflow takes no
 # limit for one test.
@@ -90,11 +100,13 @@ test_stop_input = ""
 # which it did not start.
 budget_input = "budget_seconds"
 # The input that takes the number of the work the run is for, whose own build
-# the workflow keeps on the machine.
+# the workflow keeps on the 14900K; a run on GitHub's machines keeps none and
+# does not read it.
 work_input = "work"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml).
+# (`tests_job_minutes` in fast.yml), on either machine; on GitHub's machines
+# that time holds the build from a fresh checkout too.
 too_long = "25m"
 
 [ci.full]
@@ -270,7 +282,7 @@ file = "measurement.csv"
 metrics = { rps = "requests/s", us_per_request = "us" }
 
 [ci.measure.firn-build]
-about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e` or `apps-firn` (the candidate's own `apps/firn`), `fragments=module|function`, `scenarios=a,b` (the default is all but `cold-build`), `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3)"""
+about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `fragments=module|function`, `scenarios=a,b` (the default is all but `cold-build`), `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3)"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # One CPU unless the request says `cpus=4`.
@@ -295,6 +307,8 @@ too_long = "1h"
 sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
+# Bytes do not vary between rounds, so no metric decides and each is reported.
+resolution = {}
 inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
 open = ["arguments"]
 artifact = "measurement"

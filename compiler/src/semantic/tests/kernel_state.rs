@@ -1,0 +1,1513 @@
+//! [STATE-1] the new checker's state (C2) over the analysis phase: what a
+//! place holds after a write, a call, a rebinding, a join and a loop header,
+//! the one path comparison against the active overlap judgment, and the
+//! facts a join keeps.
+//!
+//! Each fixture is checked by the ordinary checker, whose schedule forms the
+//! analysis phase with the program's own callee rows; a recording keeps the
+//! forms of the functions a test names, and the test asks their state.
+
+use std::cell::RefCell;
+
+use crate::SemanticOutcome;
+use crate::ir::{
+    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrParameterOf, IrRegionKind,
+    IrRootId, IrRootKey, IrStep, IrTerminator, IrValueId,
+};
+use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::relation::{
+    DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
+};
+use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
+use crate::semantic::kernel::state::facts::{Fact, Selected};
+use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
+use crate::semantic::kernel::state::values::{Condition, Node, Step, ValueId};
+use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedStatement, CheckedType};
+use crate::semantic::places::{
+    CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
+    SeparationOracle, WindowPart, places_overlap,
+};
+
+use super::with_semantics;
+
+const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+
+const TYPES: &str = "struct Inner {\n  x: u64;\n}\n\nstruct Outer {\n  a: Inner;\n  b: u64;\n}\n\nstruct Counter {\n  count: u8;\n  other: u8;\n}\n\nenum Slot {\n  Empty();\n  Full(value: u64);\n}\n\n";
+
+/// The analysis-phase forms of the functions named `names` in a program of
+/// `items`, each with the callee rows the checker's schedule built.
+fn forms_of(items: &str, names: &[&str]) -> Vec<KeptForm> {
+    let source = format!("{TYPES}{items}{MAIN}");
+    let recording = Recording::keeping(names);
+    let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
+        SemanticOutcome::Complete(_) => "accepted".to_owned(),
+        other => format!("{other:?}"),
+    });
+    let (_, kept) = recording.finish();
+    for name in names {
+        assert!(
+            kept.iter().any(|form| form.function.name == *name),
+            "{name} builds an analysis phase; the check: {outcome}"
+        );
+    }
+    kept
+}
+
+fn kept<'k>(forms: &'k [KeptForm], name: &str) -> &'k KeptForm {
+    forms
+        .iter()
+        .find(|form| form.function.name == name)
+        .unwrap_or_else(|| panic!("{name} is kept"))
+}
+
+/// The state of the one function `name` of `items`.
+fn with_state_of(items: &str, name: &str, run: impl FnOnce(&KeptForm, &mut State<'_>)) {
+    let forms = forms_of(items, &[name]);
+    let form = kept(&forms, name);
+    let mut state = form.state().expect("the state forms");
+    run(form, &mut state);
+}
+
+fn parameter(function: &CheckedFunction, name: &str) -> BindingId {
+    function
+        .parameters
+        .iter()
+        .find(|parameter| parameter.name == name)
+        .unwrap_or_else(|| panic!("{} has a parameter {name}", function.name))
+        .binding
+}
+
+fn let_binding(function: &CheckedFunction, position: usize) -> BindingId {
+    match &function.body.as_ref().expect("a body")[position] {
+        CheckedStatement::Let { binding, .. } | CheckedStatement::ValueMatchLet { binding, .. } => *binding,
+        other => panic!("statement {position} of {} binds: {other:?}", function.name),
+    }
+}
+
+fn root(form: &IrFunction, key: IrRootKey) -> IrRootId {
+    let index = form
+        .analysis
+        .roots
+        .iter()
+        .position(|root| root.key == key)
+        .unwrap_or_else(|| panic!("{key:?} is a root"));
+    IrRootId(u32::try_from(index).expect("a root id"))
+}
+
+fn storage(binding: BindingId) -> IrRootKey {
+    IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))
+}
+
+/// Every analysis instruction with the point it stands at.
+fn instructions(form: &IrFunction) -> Vec<(Point, &IrAnalysisInstruction)> {
+    let mut found = Vec::new();
+    for (block, body) in form.blocks.iter().enumerate() {
+        for (index, instruction) in body.instructions.iter().enumerate() {
+            if let IrInstruction::Analysis(instruction) = instruction {
+                found.push((
+                    Point {
+                        block: IrBlockId(u32::try_from(block).expect("a block id")),
+                        index,
+                    },
+                    instruction,
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// The value a declaring write or rebinding gives `root`.
+fn declared(form: &IrFunction, root: IrRootId) -> IrValueId {
+    instructions(form)
+        .into_iter()
+        .find_map(|(_, instruction)| match instruction {
+            IrAnalysisInstruction::Write {
+                place,
+                value,
+                declares: true,
+                ..
+            } if form.analysis.places[place.index()].base == root => Some(*value),
+            IrAnalysisInstruction::Rebind {
+                root: rebound,
+                value,
+                declares: true,
+                ..
+            } if *rebound == root => Some(*value),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("root {root:?} is declared"))
+}
+
+/// The class of the value the top-level `let` at `position` binds.
+fn bound(kept: &KeptForm, state: &mut State<'_>, position: usize) -> ValueId {
+    let binding = let_binding(&kept.function, position);
+    let value = declared(&kept.form, root(&kept.form, storage(binding)));
+    state.class(value).expect("a class")
+}
+
+/// The point before the first return.
+fn return_point(form: &IrFunction) -> Point {
+    let block = form
+        .blocks
+        .iter()
+        .position(|block| matches!(block.terminator, IrTerminator::Return { .. }))
+        .expect("a return");
+    Point {
+        block: IrBlockId(u32::try_from(block).expect("a block id")),
+        index: form.blocks[block].instructions.len(),
+    }
+}
+
+/// The value a parameter's whole storage holds where the function returns:
+/// its entry value, for a parameter the body never writes.
+fn parameter_value(kept: &KeptForm, state: &mut State<'_>, name: &str) -> ValueId {
+    let root = root(&kept.form, storage(parameter(&kept.function, name)));
+    state
+        .value_at(return_point(&kept.form), root, &[])
+        .expect("a value")
+        .expect("the parameter holds a value")
+}
+
+fn is_fresh(state: &State<'_>, value: ValueId) -> bool {
+    matches!(state.node(value), Node::Fresh { .. })
+}
+
+/// [STATE-1, REF-1] `set s = e;` writes the place `s` names, so a reference
+/// to `s` formed before it names the same place after it: the write through
+/// it is the value a later read of `s` sees (#211's first candidate).
+#[test]
+fn a_whole_assignment_writes_the_same_place_a_reference_names() {
+    let items = "fn whole(x: u8) -> result: u8 pure {\n  let s = Counter(count: 0_u8, other: 2_u8);\n  let r = &s;\n  set s = Counter(count: 1_u8, other: 2_u8);\n  set r^.count = x;\n  let v = s.count;\n  return v;\n}\n";
+    with_state_of(items, "whole", |kept, state| {
+        let v = bound(kept, state, 4);
+        let x = parameter_value(kept, state, "x");
+        assert_eq!(v, x, "s.count is x: {:?}", state.node(v));
+    });
+}
+
+/// [STATE-1] a write through a reference two arms bound renews, at each
+/// place it may name, every path not disjoint from the write, with no
+/// conditional value; a disjoint path keeps its value (#211's second
+/// candidate).
+#[test]
+fn a_write_through_a_joined_reference_renews_each_target() {
+    let items = "fn joined(x: u64, y: u8) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let t = Counter(count: 1_u8, other: 2_u8);\n  let before = s.other;\n  let r = if x < 10_u64 {\n    give &s;\n  } else {\n    give &t;\n  }\n  set r^.count = y;\n  let v = s.count;\n  let w = t.count;\n  let o = s.other;\n  return v;\n}\n";
+    with_state_of(items, "joined", |kept, state| {
+        let before = bound(kept, state, 2);
+        let v = bound(kept, state, 5);
+        let w = bound(kept, state, 6);
+        let o = bound(kept, state, 7);
+        assert!(is_fresh(state, v), "s.count is renewed: {:?}", state.node(v));
+        assert!(is_fresh(state, w), "t.count is renewed: {:?}", state.node(w));
+        assert_eq!(o, before, "s.other keeps its value: {:?}", state.node(o));
+    });
+}
+
+/// The loop header of `form` that carries `root`.
+fn header_of(form: &IrFunction, root: IrRootId) -> usize {
+    form.blocks
+        .iter()
+        .position(|block| {
+            block.parameter_roles.iter().any(|role| {
+                role.of == IrParameterOf::Content(root)
+                    && matches!(
+                        form.analysis.regions[role.region.index()].kind,
+                        IrRegionKind::Loop(_) | IrRegionKind::CountedLoop(_)
+                    )
+            })
+        })
+        .expect("a loop header carries the root")
+}
+
+fn header_point(block: usize) -> Point {
+    Point {
+        block: IrBlockId(u32::try_from(block).expect("a block id")),
+        index: 0,
+    }
+}
+
+/// [STATE-1] a value one iteration computes is not the next iteration's:
+/// at the loop header, the variable it was stored in holds one iteration's
+/// value, and no fact of the previous iteration's comparison holds there,
+/// while it holds after the comparison in the body; a fact added before the
+/// loop holds there.
+#[test]
+fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
+    let items = "fn walk(limit: u64) -> result: u64 pure {\n  let total = 0_u64;\n  loop @walk {\n    let step = total +wrap 1_u64;\n    if step == limit {\n      break @walk;\n    }\n    set total = step;\n  }\n  return total;\n}\n";
+    with_state_of(items, "walk", |kept, state| {
+        let form = &kept.form;
+        let total = root(form, storage(let_binding(&kept.function, 0)));
+        let header = header_of(form, total);
+        let at_header = state
+            .value_at(header_point(header), total, &[])
+            .expect("a value")
+            .expect("total holds a value");
+        assert!(
+            matches!(state.node(at_header), Node::Header { .. }),
+            "total at the header: {:?}",
+            state.node(at_header)
+        );
+        let (write, step) = instructions(form)
+            .into_iter()
+            .find_map(|(point, instruction)| match instruction {
+                IrAnalysisInstruction::Write {
+                    place,
+                    value,
+                    declares: false,
+                    ..
+                } if form.analysis.places[place.index()].base == total => Some((point, *value)),
+                _ => None,
+            })
+            .expect("set total = step");
+        let step = state.class(step).expect("a class");
+        assert_ne!(at_header, step, "the header is not the last iteration's step");
+        let in_body = state.facts(write).expect("facts");
+        let compared = in_body
+            .iter()
+            .find_map(|fact| match fact {
+                Fact::Selection {
+                    value,
+                    selected: Selected::Tag(0),
+                } => Some(*value),
+                _ => None,
+            })
+            .expect("the body continues where step != limit");
+        let at_entry = state.facts(header_point(header)).expect("facts");
+        assert!(
+            at_entry.iter().all(|fact| !fact.values().contains(&compared)),
+            "no fact of the comparison reaches the header: {at_entry:?}"
+        );
+        // A fact a later source adds before the loop holds where the loop is
+        // entered, and so at its header.
+        let limit = parameter_value(kept, state, "limit");
+        let bounded = Fact::Relation(
+            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Exact::from(100_i128)))
+                .expect("a relation"),
+        );
+        state.add(
+            Point {
+                block: IrBlockId(0),
+                index: 0,
+            },
+            bounded.clone(),
+        );
+        let at_entry = state.facts(header_point(header)).expect("facts");
+        assert!(at_entry.contains(&bounded), "{at_entry:?}");
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [OP-11, STATE-1] Halo's `exchange`: after `swap`, `active` holds what
+/// `saved` held at entry, so the exit `active^.inner.len` and the entry
+/// `saved^.inner.len` are one value.
+#[test]
+fn swap_gives_each_place_the_others_old_value() {
+    let items = "fn exchange(active: &Box<Slots<u64>>, saved: &Box<Slots<u64>>) -> r: unit writes(active), writes(saved) contract {\n  requires saved^.inner.len >= 256_u64;\n  ensures active^.inner.len >= 256_u64;\n} {\n  swap(first: active, second: saved);\n  return unit;\n}\n";
+    with_state_of(items, "exchange", |kept, state| {
+        let form = &kept.form;
+        let active = root(form, storage(parameter(&kept.function, "active")));
+        let saved = root(form, storage(parameter(&kept.function, "saved")));
+        let call = instructions(form)
+            .into_iter()
+            .find_map(|(point, instruction)| {
+                matches!(instruction, IrAnalysisInstruction::Call { .. }).then_some(point)
+            })
+            .expect("the swap");
+        let length = [Step::Deref, Step::Measure(CheckedMeasure::Length)];
+        let entry = state
+            .value_at(call, saved, &length)
+            .expect("a value")
+            .expect("saved holds a value");
+        assert!(
+            matches!(state.node(entry), Node::Entry { root, .. } if *root == saved),
+            "{:?}",
+            state.node(entry)
+        );
+        let exit = state
+            .value_at(return_point(form), active, &length)
+            .expect("a value")
+            .expect("active holds a value");
+        assert_eq!(exit, entry, "active^.inner.len at exit: {:?}", state.node(exit));
+        // The postcondition's reads name those values: a read keys `inner`
+        // as field 0 of the `Box`.
+        let length_read = |position: u32, version: Version| Read {
+            root: Root::Parameter(position),
+            steps: vec![
+                ReadStep::Referent,
+                ReadStep::Field(0),
+                ReadStep::Measure(CheckedMeasure::Length),
+            ],
+            version,
+            domain: DomainSide::ProvedBefore,
+        };
+        let at_exit = state
+            .value_of(return_point(form), &length_read(0, Version::AtPoint))
+            .expect("a value");
+        assert_eq!(at_exit, Some(entry), "active^.inner.len: {at_exit:?}");
+        let saved_at_entry = state
+            .value_of(return_point(form), &length_read(1, Version::Entry))
+            .expect("a value");
+        assert_eq!(saved_at_entry, Some(entry), "entry(saved)^.inner.len: {saved_at_entry:?}");
+    });
+}
+
+/// [EFF-5, STATE-1] a call renews only the paths its substituted row writes.
+#[test]
+fn a_call_keeps_the_paths_its_row_does_not_write() {
+    let items = "fn touch(value: &Outer) -> result: unit writes(value.a) {\n  set value^.a = Inner(x: 7_u64);\n  return unit;\n}\n\nfn keeps(start: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: start);\n  touch(value: &s);\n  let kept = s.b;\n  let renewed = s.a.x;\n  return kept;\n}\n";
+    with_state_of(items, "keeps", |kept, state| {
+        let kept_value = bound(kept, state, 3);
+        let renewed = bound(kept, state, 4);
+        let start = parameter_value(kept, state, "start");
+        assert_eq!(kept_value, start, "s.b: {:?}", state.node(kept_value));
+        assert!(is_fresh(state, renewed), "s.a.x: {:?}", state.node(renewed));
+    });
+}
+
+/// [STATE-1] two reference parameters are two roots: a write through one
+/// leaves what the other reads.
+#[test]
+fn two_reference_parameters_keep_their_read_paths_across_each_others_writes() {
+    let items = "fn separate(first: &Inner, second: &Inner) -> result: u64 reads(second), writes(first) {\n  let before = second^.x;\n  set first^.x = 5_u64;\n  let after = second^.x;\n  return after;\n}\n";
+    with_state_of(items, "separate", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        assert_eq!(before, after, "{:?}", state.node(after));
+    });
+}
+
+/// [REF-1, STATE-1] rebinding a reference changes only what it names: the
+/// old referent keeps its values, and a write through the reference reaches
+/// the new one.
+#[test]
+fn a_rebinding_keeps_the_old_referents_values() {
+    let items = "fn rebound(x: u64) -> result: u64 pure {\n  let s = Inner(x: 1_u64);\n  let t = Inner(x: 2_u64);\n  let r = &s;\n  let before = s.x;\n  set r = &t;\n  set r^.x = x;\n  let after = s.x;\n  let through = t.x;\n  return after;\n}\n";
+    with_state_of(items, "rebound", |kept, state| {
+        let before = bound(kept, state, 3);
+        let after = bound(kept, state, 6);
+        let through = bound(kept, state, 7);
+        let x = parameter_value(kept, state, "x");
+        assert_eq!(before, after, "s.x: {:?}", state.node(after));
+        assert_eq!(through, x, "t.x: {:?}", state.node(through));
+    });
+}
+
+/// [STATE-1] a join keeps a value every arm gives and selects by arm
+/// otherwise; a call's result in one arm is such a value (#226's witness).
+#[test]
+fn a_join_keeps_only_values_every_arm_holds() {
+    let items = "fn arms(flag: Bool, x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  if flag {\n    set s.a = Inner(x: x);\n  } else {\n    set s.a = Inner(x: 3_u64);\n  }\n  let kept = s.b;\n  let chosen = s.a.x;\n  return chosen;\n}\n\nfn g(v: u8) -> r: u8 pure contract {\n  ensures r == v;\n} {\n  return v;\n}\n\nfn witness() -> r: u8 pure {\n  let a = array_filled::<u8, 1>(value: 255_u8);\n  let y = a[0_u64];\n  let y0 = y;\n  if y < 255_u8 {\n    set y = y + 1_u8;\n    let w = g(v: y);\n    set y = w;\n  }\n  let after = y;\n  return y0;\n}\n";
+    let forms = forms_of(items, &["arms", "witness"]);
+    let arms = kept(&forms, "arms");
+    let mut state = arms.state().expect("the state forms");
+    let before = bound(arms, &mut state, 2);
+    let kept_value = bound(arms, &mut state, 4);
+    let chosen = bound(arms, &mut state, 5);
+    assert_eq!(before, kept_value, "s.b: {:?}", state.node(kept_value));
+    assert!(
+        matches!(state.node(chosen), Node::Select { arms, .. } if arms.len() == 2),
+        "s.a.x: {:?}",
+        state.node(chosen)
+    );
+    let witness = kept(&forms, "witness");
+    let mut state = witness.state().expect("the state forms");
+    let y = bound(witness, &mut state, 1);
+    let after = bound(witness, &mut state, 4);
+    assert!(
+        matches!(state.node(after), Node::Select { arms, .. } if arms.contains(&y)),
+        "y after the join: {:?}",
+        state.node(after)
+    );
+    assert_ne!(after, y, "the call's result arm differs from y");
+}
+
+/// [STATE-1] a loop header renews only the paths its loop may write.
+#[test]
+fn a_loop_header_renews_only_written_paths() {
+    let items = "fn sweep(limit: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  let i = 0_u64;\n  loop @sweep {\n    if i == limit {\n      break @sweep;\n    }\n    set s.a = Inner(x: i);\n    set i = i +wrap 1_u64;\n  }\n  let kept = s.b;\n  let renewed = s.a.x;\n  return kept;\n}\n";
+    with_state_of(items, "sweep", |kept, state| {
+        let before = bound(kept, state, 2);
+        let kept_value = bound(kept, state, 5);
+        let renewed = bound(kept, state, 6);
+        assert_eq!(before, kept_value, "s.b: {:?}", state.node(kept_value));
+        assert!(
+            matches!(state.node(renewed), Node::Header { .. }),
+            "s.a.x: {:?}",
+            state.node(renewed)
+        );
+    });
+}
+
+/// [EFF-5, STATE-1] a recursive call writes only what its row names: the
+/// caller's own locals keep their values, and the written argument is
+/// renewed.
+#[test]
+fn a_recursive_call_keeps_the_callers_values() {
+    let items = "fn countdown(value: &Inner, n: u64) -> result: u64 writes(value) {\n  let local = Inner(x: 4_u64);\n  if n == 0_u64 {\n    set value^.x = 0_u64;\n    return 0_u64;\n  }\n  let before = local.x;\n  let less = n -wrap 1_u64;\n  let back = countdown(value: value, n: less);\n  let after = local.x;\n  return after;\n}\n";
+    with_state_of(items, "countdown", |kept, state| {
+        let before = bound(kept, state, 2);
+        let after = bound(kept, state, 5);
+        assert_eq!(before, after, "local.x: {:?}", state.node(after));
+        let form = &kept.form;
+        let value = root(form, storage(parameter(&kept.function, "value")));
+        let written = state
+            .value_at(return_point_after_call(form), value, &[Step::Field(0)])
+            .expect("a value")
+            .expect("value holds a value");
+        assert!(is_fresh(state, written), "value^.x: {:?}", state.node(written));
+    });
+}
+
+/// The point before the last return, which follows the function's call.
+fn return_point_after_call(form: &IrFunction) -> Point {
+    let block = form
+        .blocks
+        .iter()
+        .rposition(|block| matches!(block.terminator, IrTerminator::Return { .. }))
+        .expect("a return");
+    Point {
+        block: IrBlockId(u32::try_from(block).expect("a block id")),
+        index: form.blocks[block].instructions.len(),
+    }
+}
+
+/// [STATE-1] a write of `s.a` renews every path below it, so a reference
+/// into it formed after the write reads the written value (fragment F5).
+#[test]
+fn a_prefix_write_renews_a_reference_into_it() {
+    let items = "fn prefixed(x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.a.x;\n  set s.a = Inner(x: x);\n  let r = &s.a.x;\n  let after = r^;\n  return after;\n}\n";
+    with_state_of(items, "prefixed", |kept, state| {
+        let before = bound(kept, state, 2);
+        let after = bound(kept, state, 5);
+        let x = parameter_value(kept, state, "x");
+        assert_eq!(after, x, "r^: {:?}", state.node(after));
+        assert_ne!(after, before);
+    });
+}
+
+/// [STATE-1] an array element and an enum payload are paths like a field:
+/// a written element reads back its value, and a payload binder is the
+/// scrutinee's payload path.
+#[test]
+fn an_array_element_and_an_enum_payload_follow_the_same_rules() {
+    let items = "fn elements(i: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  set a[i] = x;\n  let same = a[i];\n  return same;\n}\n\nfn payload(s: Slot) -> result: u64 pure {\n  match s {\n    Full(value: inner) => {\n      return inner;\n    }\n    Empty() => {\n      return 0_u64;\n    }\n  }\n}\n";
+    let forms = forms_of(items, &["elements", "payload"]);
+    let elements = kept(&forms, "elements");
+    let mut state = elements.state().expect("the state forms");
+    let same = bound(elements, &mut state, 2);
+    let x = parameter_value(elements, &mut state, "x");
+    assert_eq!(same, x, "a[i]: {:?}", state.node(same));
+    let payload = kept(&forms, "payload");
+    let mut state = payload.state().expect("the state forms");
+    let s = root(&payload.form, storage(parameter(&payload.function, "s")));
+    let returned = payload
+        .form
+        .blocks
+        .iter()
+        .filter_map(|block| match block.terminator {
+            IrTerminator::Return { value, .. } => Some(value),
+            _ => None,
+        })
+        .map(|value| state.class(value).expect("a class"))
+        .collect::<Vec<_>>();
+    assert!(
+        returned.iter().any(|value| matches!(
+            state.node(*value),
+            Node::Entry { root, path } if *root == s && path == &[Step::Payload { variant: 1, field: 0 }]
+        )),
+        "one return gives the binder, the payload of s: {:?}",
+        returned.iter().map(|value| state.node(*value)).collect::<Vec<_>>()
+    );
+}
+
+/// The state of every instance, a symbolic one included, forms, answers and
+/// passes its checks, and forming it twice gives the same values.
+#[test]
+fn the_state_is_deterministic_and_symbolic_instances_build() {
+    let items = "fn pass<T>(value: T) -> result: T pure {\n  return move value;\n}\n\nfn relay() -> result: u64 pure {\n  return pass::<u64>(value: 1_u64);\n}\n";
+    let forms = forms_of(items, &["pass", "relay"]);
+    assert!(
+        forms.iter().any(|form| form.form.analysis.types.iter().any(|ty| matches!(ty, CheckedType::Generic(_)))),
+        "a symbolic instance of pass is built"
+    );
+    for form in &forms {
+        assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{}", form.function.name);
+        let mut first = form.state().expect("the state forms");
+        let mut second = form.state().expect("the state forms");
+        for index in 0..form.form.values.len() {
+            let value = IrValueId(u32::try_from(index).expect("a value id"));
+            let one = first.class(value);
+            let other = second.class(value);
+            assert_eq!(one, other, "{} value {index}", form.function.name);
+            if let (Ok(one), Ok(other)) = (one, other) {
+                assert_eq!(first.node(one), second.node(other));
+            }
+        }
+    }
+}
+
+/// [STATE-1] a read at another subscript than a write's is the written
+/// value where the subscripts are equal and the old value elsewhere; the
+/// table proves nothing of the two.
+#[test]
+fn a_write_at_one_subscript_reads_another_as_a_condition_on_their_equality() {
+    let items = "fn subscripts(i: u64, j: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n  requires j < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  let before = a[j];\n  set a[i] = x;\n  let after = a[j];\n  return after;\n}\n";
+    with_state_of(items, "subscripts", |kept, state| {
+        let before = bound(kept, state, 1);
+        let after = bound(kept, state, 3);
+        let i = parameter_value(kept, state, "i");
+        let j = parameter_value(kept, state, "j");
+        let x = parameter_value(kept, state, "x");
+        assert_eq!(
+            state.node(after),
+            &Node::Cond {
+                conditions: vec![Condition::Equal(j, i)],
+                then: x,
+                otherwise: before,
+            }
+        );
+    });
+}
+
+/// [STATE-1] after a write of `s.a`, a copy of the whole `s` keeps `s.b`:
+/// a path above a write is the new content's own aggregate, whose other
+/// parts keep their values.
+#[test]
+fn a_whole_copy_after_a_field_write_keeps_the_other_fields() {
+    let items = "fn copied(x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  set s.a = Inner(x: x);\n  let t = s;\n  let kept = t.b;\n  let written = t.a.x;\n  return kept;\n}\n";
+    with_state_of(items, "copied", |kept, state| {
+        let before = bound(kept, state, 2);
+        let kept_value = bound(kept, state, 5);
+        let written = bound(kept, state, 6);
+        let x = parameter_value(kept, state, "x");
+        assert_eq!(kept_value, before, "t.b: {:?}", state.node(kept_value));
+        assert_eq!(written, x, "t.a.x: {:?}", state.node(written));
+    });
+}
+
+/// [GIVE-1, STATE-1] destructuring, `give`, a match binder and `return`
+/// only move values: each names the value it was given.
+#[test]
+fn give_return_destructuring_and_match_bindings_only_move_values() {
+    let items = "fn moves(p: Outer, flag: Bool) -> result: u64 pure {\n  let Outer(a: left, b: right) = p;\n  let chosen = if flag {\n    give right;\n  } else {\n    give right;\n  }\n  return chosen;\n}\n\nfn bound_payload(s: Slot) -> result: u64 pure {\n  let got = match s {\n    Full(value: inner) => {\n      give inner;\n    }\n    Empty() => {\n      give 0_u64;\n    }\n  }\n  return got;\n}\n";
+    let forms = forms_of(items, &["moves", "bound_payload"]);
+    let moves = kept(&forms, "moves");
+    let mut state = moves.state().expect("the state forms");
+    let p = root(&moves.form, storage(parameter(&moves.function, "p")));
+    let chosen = bound(moves, &mut state, 1);
+    let returned = return_value(&moves.form);
+    let returned = state.class(returned).expect("a class");
+    assert_eq!(chosen, returned);
+    assert!(
+        matches!(state.node(chosen), Node::Entry { root, path } if *root == p && path == &[Step::Field(1)]),
+        "chosen: {:?}",
+        state.node(chosen)
+    );
+    let payload = kept(&forms, "bound_payload");
+    let mut state = payload.state().expect("the state forms");
+    let s = root(&payload.form, storage(parameter(&payload.function, "s")));
+    let got = bound(payload, &mut state, 0);
+    let Node::Select { arms, .. } = state.node(got).clone() else {
+        panic!("got selects by arm: {:?}", state.node(got));
+    };
+    assert!(
+        arms.iter().any(|arm| matches!(
+            state.node(*arm),
+            Node::Entry { root, path } if *root == s && path == &[Step::Payload { variant: 1, field: 0 }]
+        )),
+        "{arms:?}"
+    );
+}
+
+fn return_value(form: &IrFunction) -> IrValueId {
+    form.blocks
+        .iter()
+        .find_map(|block| match block.terminator {
+            IrTerminator::Return { value, .. } => Some(value),
+            _ => None,
+        })
+        .expect("a return")
+}
+
+/// [OP-10, STATE-1] `place_back` fills the slot at the old length with its
+/// value and `take_back` hands over the last filled one, each changing one
+/// slot of the window.
+#[test]
+fn an_end_place_and_an_end_take_change_one_slot() {
+    let items = "fn ends(row: &Slots<u64, 4>, x: u64, k: u64) -> result: u64 writes(row) contract {\n  requires row^.len < 4_u64;\n  requires k < row^.len;\n} {\n  let n = row^.len;\n  let early = row^[k];\n  place_back(window: row, value: x);\n  let placed = row^[n];\n  let kept = row^[k];\n  return kept;\n}\n\nfn take(row: &Slots<u64, 4>, k: u64) -> result: u64 writes(row) contract {\n  requires k < row^.len;\n} {\n  let early = row^[k];\n  let taken = take_back(window: row);\n  return taken;\n}\n";
+    let forms = forms_of(items, &["ends", "take"]);
+    let ends = kept(&forms, "ends");
+    let mut state = ends.state().expect("the state forms");
+    let n = bound(ends, &mut state, 0);
+    let early = bound(ends, &mut state, 1);
+    let placed = bound(ends, &mut state, 3);
+    let kept_value = bound(ends, &mut state, 4);
+    let x = parameter_value(ends, &mut state, "x");
+    let k = parameter_value(ends, &mut state, "k");
+    assert_eq!(placed, x, "row^[n]: {:?}", state.node(placed));
+    assert_eq!(
+        state.node(kept_value),
+        &Node::Cond {
+            conditions: vec![Condition::Equal(k, n)],
+            then: x,
+            otherwise: early,
+        }
+    );
+    let take = kept(&forms, "take");
+    let mut state = take.state().expect("the state forms");
+    let row = root(&take.form, storage(parameter(&take.function, "row")));
+    let early = bound(take, &mut state, 0);
+    let taken = bound(take, &mut state, 1);
+    let k = parameter_value(take, &mut state, "k");
+    let Node::Entry { root: taken_root, path } = state.node(taken).clone() else {
+        panic!("taken: {:?}", state.node(taken));
+    };
+    assert_eq!(taken_root, row);
+    let [Step::Index(last)] = path.as_slice() else {
+        panic!("taken: {path:?}");
+    };
+    let Node::Offset { value: length, by: -1 } = state.node(*last).clone() else {
+        panic!("the last slot: {:?}", state.node(*last));
+    };
+    assert!(
+        matches!(state.node(length), Node::Entry { root, path } if *root == row && path == &[Step::Measure(CheckedMeasure::Length)]),
+        "{:?}",
+        state.node(length)
+    );
+    let slot = state
+        .value_at(return_point(&take.form), row, &[Step::Index(k)])
+        .expect("a value")
+        .expect("row holds a value");
+    let Node::Cond {
+        conditions,
+        then,
+        otherwise,
+    } = state.node(slot).clone()
+    else {
+        panic!("row^[k] after the take: {:?}", state.node(slot));
+    };
+    assert_eq!(conditions, vec![Condition::Equal(k, *last)]);
+    assert!(is_fresh(&state, then), "{:?}", state.node(then));
+    assert_eq!(otherwise, early);
+}
+
+/// The questions the active judgment asks its oracle, `window_length_is_shared`
+/// being the consumer's setting rather than a question.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Question {
+    IndicesDistinct(CapturedValue, CapturedValue),
+    IndexOutsideRange(CapturedValue, CapturedRange),
+    RangesDisjoint(CapturedRange, CapturedRange),
+    IndexIsLive(CapturedValue),
+    RangeWithinLength(CapturedRange),
+}
+
+impl Question {
+    /// One question, whichever operand order it is asked in.
+    fn same(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::IndicesDistinct(a, b), Self::IndicesDistinct(c, d)) => (a, b) == (c, d) || (a, b) == (d, c),
+            (Self::RangesDisjoint(a, b), Self::RangesDisjoint(c, d)) => (a, b) == (c, d) || (a, b) == (d, c),
+            _ => self == other,
+        }
+    }
+}
+
+/// An oracle that records each question and proves only `proves`.
+struct Recorder {
+    asked: RefCell<Vec<Question>>,
+    proves: Option<Question>,
+    shared: bool,
+}
+
+impl Recorder {
+    const fn new(proves: Option<Question>, shared: bool) -> Self {
+        Self {
+            asked: RefCell::new(Vec::new()),
+            proves,
+            shared,
+        }
+    }
+
+    fn ask(&self, question: Question) -> bool {
+        self.asked.borrow_mut().push(question);
+        self.proves.is_some_and(|proved| proved.same(question))
+    }
+}
+
+impl SeparationOracle for Recorder {
+    fn indices_distinct(&self, left: CapturedValue, right: CapturedValue) -> bool {
+        self.ask(Question::IndicesDistinct(left, right))
+    }
+    fn ranges_disjoint(&self, left: CapturedRange, right: CapturedRange) -> bool {
+        self.ask(Question::RangesDisjoint(left, right))
+    }
+    fn index_is_live(&self, _window: &ResolvedPlace, index: CapturedValue) -> bool {
+        self.ask(Question::IndexIsLive(index))
+    }
+    fn index_outside_range(&self, index: CapturedValue, range: CapturedRange) -> bool {
+        self.ask(Question::IndexOutsideRange(index, range))
+    }
+    fn range_within_length(&self, _window: &ResolvedPlace, range: CapturedRange) -> bool {
+        self.ask(Question::RangeWithinLength(range))
+    }
+    fn window_length_is_shared(&self, _window: &ResolvedPlace) -> bool {
+        self.shared
+    }
+}
+
+fn captured(value: ValueId) -> CapturedValue {
+    CapturedValue::new(CaptureId::source(value.0), CapturedTerm::Opaque)
+}
+
+fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
+    CapturedRange {
+        start: captured(start),
+        end: captured(end),
+    }
+}
+
+/// The active judgment's step for one of the state's.
+fn active_step(step: Step) -> PlaceStep {
+    match step {
+        Step::Field(field) => PlaceStep::Field(field),
+        Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
+        Step::Deref => PlaceStep::Deref,
+        // The active judgment subscripts a shared map as any other place.
+        Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
+        Step::Page(index) => PlaceStep::Page(captured(index)),
+        Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
+        Step::Part { part, .. } => PlaceStep::Part(part),
+        Step::Measure(measure) => PlaceStep::Measure(measure),
+        Step::All => panic!("the active judgment has no `all` step"),
+    }
+}
+
+/// The one question whose proved answer separates what `condition` joins.
+fn question(condition: &Condition) -> Question {
+    match *condition {
+        Condition::Equal(left, right) => Question::IndicesDistinct(captured(left), captured(right)),
+        Condition::Within { index, start, end } => {
+            Question::IndexOutsideRange(captured(index), captured_range(start, end))
+        }
+        Condition::RangesMeet { left, right } => {
+            Question::RangesDisjoint(captured_range(left.0, left.1), captured_range(right.0, right.1))
+        }
+        Condition::AtOrPast { index, .. } => Question::IndexIsLive(captured(index)),
+        Condition::RangePast { start, end, .. } => Question::RangeWithinLength(captured_range(start, end)),
+        Condition::Less(..) => panic!("no comparison of two paths is a condition `<`"),
+    }
+}
+
+/// Checks `compare` against the active judgment over every ordered pair of
+/// `paths`, the active judgment reading one window length where `shared`.
+fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
+    let place = |path: &[Step]| ResolvedPlace {
+        root: PlaceRoot::Binding(BindingId(0)),
+        path: path.iter().map(|step| active_step(*step)).collect(),
+        atomic_aliases: Vec::new(),
+    };
+    let mut pairs = 0;
+    for read in paths {
+        for written in paths {
+            pairs += 1;
+            let mine = compare(read, written);
+            let (left, right) = (place(read), place(written));
+            let oracle = Recorder::new(None, shared);
+            let overlaps = places_overlap(&oracle, &left, &right);
+            let asked = oracle.asked.into_inner();
+            let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
+            // A key is no integer: where the paths first differ at a key, no
+            // condition relates them, whatever the active judgment asks.
+            if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
+                && (matches!(left, Step::Key(_)) || matches!(right, Step::Key(_)))
+            {
+                assert!(
+                    matches!(mine, Overlap::Possible),
+                    "a key of another class, or a key beside another step, may overlap: {pair}"
+                );
+            }
+            match &mine {
+                Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
+                Overlap::Meet { conditions, .. } => {
+                    for condition in conditions {
+                        let wanted = question(condition);
+                        assert!(
+                            asked.iter().any(|asked| asked.same(wanted)),
+                            "a condition is the negation of a question the active judgment asks: {pair}"
+                        );
+                        let proving = Recorder::new(Some(wanted), shared);
+                        assert!(
+                            !places_overlap(&proving, &left, &right),
+                            "the question's proved answer separates the pair: {pair}"
+                        );
+                    }
+                }
+                Overlap::Possible => {}
+            }
+            if overlaps && asked.is_empty() {
+                assert!(
+                    matches!(
+                        mine,
+                        Overlap::Possible
+                            | Overlap::Meet {
+                                meet: Meet::Equal | Meet::Below(_) | Meet::Prefix,
+                                ..
+                            }
+                    ) && !matches!(&mine, Overlap::Meet { conditions, .. } if !conditions.is_empty()),
+                    "where the active judgment overlaps unasked, the pair may overlap: {pair}"
+                );
+            }
+        }
+    }
+    pairs
+}
+
+/// [OWN-7, WIN-2] the state's one path comparison agrees with the active
+/// overlap judgment over every step kind, every window part, every measure
+/// and paths of an index below a range: each condition is the negation of
+/// the one question the active judgment asks, a disjoint answer is one the
+/// active judgment gives without a proof, and a pair the active judgment
+/// overlaps unasked may overlap.
+#[test]
+fn compare_agrees_with_the_active_overlap_judgment() {
+    let [a, b, c, d, length] = [0, 1, 2, 3, 9].map(ValueId);
+    let parts = [WindowPart::Next, WindowPart::Last, WindowPart::Filled, WindowPart::Free];
+    let measures = [
+        CheckedMeasure::Length,
+        CheckedMeasure::Capacity,
+        CheckedMeasure::Head,
+        CheckedMeasure::Pages,
+        CheckedMeasure::Bytes,
+    ];
+    let mut steps = vec![
+        Step::Field(0),
+        Step::Field(1),
+        Step::Payload { variant: 0, field: 0 },
+        Step::Payload { variant: 0, field: 1 },
+        Step::Payload { variant: 1, field: 0 },
+        Step::Deref,
+        Step::Index(a),
+        Step::Index(b),
+        Step::Page(a),
+        Step::Page(b),
+        Step::Range { start: a, end: b },
+        Step::Range { start: c, end: d },
+        Step::Key(a),
+        Step::Key(b),
+    ];
+    steps.extend(measures.map(Step::Measure));
+    let mut shared = steps
+        .iter()
+        .map(|step| vec![*step])
+        .collect::<Vec<_>>();
+    shared.extend(parts.map(|part| {
+        vec![Step::Part {
+            part,
+            length: Some(length),
+        }]
+    }));
+    shared.extend([
+        vec![Step::Range { start: a, end: b }, Step::Index(a)],
+        vec![Step::Range { start: a, end: b }, Step::Index(b)],
+        vec![Step::Range { start: c, end: d }, Step::Index(a)],
+        vec![Step::Field(0), Step::Index(a)],
+        vec![Step::Field(0), Step::Index(b)],
+        vec![Step::Field(1), Step::Index(a)],
+        vec![Step::Key(a), Step::Index(c)],
+        vec![Step::Key(b), Step::Index(c)],
+        vec![Step::Key(a), Step::Index(d)],
+    ]);
+    let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
+    unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
+    let pairs = agree(&shared, true) + agree(&unshared, false);
+    assert!(pairs > 900, "{pairs} pairs");
+}
+
+/// [EFF-5, STATE-1] a call whose row writes a run reads an element as the
+/// old value where the element lies outside the run, and as a new value
+/// where it may lie inside.
+#[test]
+fn a_range_row_write_reads_an_element_as_a_condition_on_membership() {
+    let items = "fn wipe(part: &[u64]) -> result: unit writes(part) {\n  if part^.len > 0_u64 {\n    set part^[0_u64] = 9_u64;\n  }\n  return unit;\n}\n\nfn write_run(window: &Slots<u64, 4>, lo: u64, hi: u64) -> result: unit writes(window[lo..hi]) contract {\n  requires lo <= hi;\n  requires hi <= window^.len;\n} {\n  wipe(part: &window^[lo..hi]);\n  return unit;\n}\n\nfn around(window: &Slots<u64, 4>, lo: u64, hi: u64, i: u64) -> result: u64 writes(window) contract {\n  requires lo <= hi;\n  requires hi <= window^.len;\n  requires i < window^.len;\n} {\n  let before = window^[i];\n  write_run(window: window, lo: lo, hi: hi);\n  let after = window^[i];\n  return after;\n}\n";
+    with_state_of(items, "around", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        let [lo, hi, i] = ["lo", "hi", "i"].map(|name| parameter_value(kept, state, name));
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(after).clone()
+        else {
+            panic!("window^[i]: {:?}", state.node(after));
+        };
+        assert_eq!(
+            conditions,
+            vec![Condition::Within {
+                index: i,
+                start: lo,
+                end: hi
+            }]
+        );
+        assert!(is_fresh(state, then), "{:?}", state.node(then));
+        assert_eq!(otherwise, before);
+    });
+}
+
+/// [OWN-7, STATE-1] a page of a paged window is never told apart from one
+/// of its elements, so writing the page renews the element.
+#[test]
+fn a_page_step_against_an_index_renews_the_element() {
+    let items = "fn fill(page: &[u64]) -> result: unit writes(page) {\n  if page^.len > 0_u64 {\n    set page^[0_u64] = 1_u64;\n  }\n  return unit;\n}\n\nfn paged(p: &Paged<u64>, k: u64, i: u64) -> result: u64 writes(p) contract {\n  requires k < p^.pages.len;\n  requires i < p^.len;\n} {\n  let before = p^[i];\n  fill(page: &p^.pages[k]);\n  let after = p^[i];\n  return after;\n}\n";
+    with_state_of(items, "paged", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        assert_ne!(before, after);
+        assert!(is_fresh(state, after), "p.inner[i]: {:?}", state.node(after));
+    });
+}
+
+/// [WIN-2, STATE-1] a row that writes `next` keeps every live element: an
+/// element reads its old value where it lies below the old length.
+#[test]
+fn a_next_row_write_keeps_the_live_elements() {
+    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.next), writes(row.len) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
+    with_state_of(items, "pushes", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        let i = parameter_value(kept, state, "i");
+        let form = &kept.form;
+        let row = root(form, storage(parameter(&kept.function, "row")));
+        let call = instructions(form)
+            .into_iter()
+            .find_map(|(point, instruction)| {
+                matches!(instruction, IrAnalysisInstruction::Call { .. }).then_some(point)
+            })
+            .expect("the push");
+        let length = state
+            .value_at(call, row, &[Step::Measure(CheckedMeasure::Length)])
+            .expect("a value")
+            .expect("row holds a value");
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(after).clone()
+        else {
+            panic!("row^[i]: {:?}", state.node(after));
+        };
+        assert_eq!(conditions, vec![Condition::AtOrPast { index: i, length }]);
+        assert!(is_fresh(state, then), "{:?}", state.node(then));
+        assert_eq!(otherwise, before);
+    });
+}
+
+/// [WIN-2, STATE-1] at a join, a fact some arms end with enters once,
+/// guarded by the arms that lack it.
+#[test]
+fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
+    let items = "fn guarded(k: u64, c: Bool) -> result: u64 pure {\n  let picked = match k {\n    0_u64 => {\n      if c {\n      } else {\n        return 1_u64;\n      }\n      give 10_u64;\n    }\n    1_u64 => {\n      if c {\n      } else {\n        return 2_u64;\n      }\n      give 20_u64;\n    }\n    else => {\n      give 30_u64;\n    }\n  }\n  return picked;\n}\n";
+    with_state_of(items, "guarded", |kept, state| {
+        let form = &kept.form;
+        let c = parameter_value(kept, state, "c");
+        let k = parameter_value(kept, state, "k");
+        let join = form
+            .blocks
+            .iter()
+            .position(|block| {
+                block
+                    .parameter_roles
+                    .iter()
+                    .any(|role| role.of == IrParameterOf::Delivered)
+            })
+            .expect("the value initializer's join");
+        let facts = state.facts(header_point(join)).expect("facts");
+        let on_c = facts
+            .iter()
+            .filter(|fact| fact.values().contains(&c))
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                on_c.as_slice(),
+                [Fact::Guarded { excluded, fact, .. }]
+                    if excluded.len() == 1
+                        && **fact == Fact::Selection { value: c, selected: Selected::Tag(1) }
+            ),
+            "the two arms that test c leave one fact, guarded by the third: {facts:?}"
+        );
+        let on_k = facts
+            .iter()
+            .filter(|fact| fact.values().contains(&k))
+            .collect::<Vec<_>>();
+        assert_eq!(on_k.len(), 3, "{facts:?}");
+        assert!(
+            on_k
+                .iter()
+                .all(|fact| matches!(fact, Fact::Guarded { excluded, .. } if excluded.len() == 2)),
+            "{facts:?}"
+        );
+    });
+}
+
+/// [WIN-2, STATE-1] a row that writes `last` stands for every slot its
+/// callee's successive `take_back` calls reach, so it renews every filled
+/// element (`range2-neg-call-last-covers-successive-removals`).
+#[test]
+fn a_last_row_write_renews_every_filled_element() {
+    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.next), writes(row.len) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
+    with_state_of(items, "probe", |kept, state| {
+        let after = bound(kept, state, 2);
+        assert!(is_fresh(state, after), "row^[0]: {:?}", state.node(after));
+    });
+}
+
+/// [OWN-7, STATE-1] an element below one range is not told apart from an
+/// element below another by their subscripts: where the two ranges may meet
+/// the element read is new.
+#[test]
+fn two_overlapping_range_frames_renew_the_written_element() {
+    let items = "fn frames(window: &Slots<u64, 8>, a: u64, b: u64, c: u64, d: u64, i: u64, j: u64) -> result: u64 writes(window) {\n  let first = &window^[a..b];\n  let second = &window^[c..d];\n  let before = second^[j];\n  set first^[i] = 5_u64;\n  let after = second^[j];\n  return after;\n}\n";
+    with_state_of(items, "frames", |kept, state| {
+        let before = bound(kept, state, 2);
+        let after = bound(kept, state, 4);
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| parameter_value(kept, state, name));
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(after).clone()
+        else {
+            panic!("second^[j]: {:?}", state.node(after));
+        };
+        assert_eq!(
+            conditions,
+            vec![Condition::RangesMeet {
+                left: (c, d),
+                right: (a, b)
+            }]
+        );
+        assert!(is_fresh(state, then), "{:?}", state.node(then));
+        assert_eq!(otherwise, before);
+    });
+}
+
+/// The value at every place an instruction reaches after the function's
+/// first write of an element, where the place names a part of the map the
+/// parameter `m` refers to, directly or through a reference.
+fn map_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<ValueId> {
+    let form = &kept.form;
+    let map = root(form, storage(parameter(&kept.function, "m")));
+    let all = instructions(form);
+    let written = all
+        .iter()
+        .find_map(|(point, instruction)| match instruction {
+            IrAnalysisInstruction::Write {
+                place,
+                declares: false,
+                ..
+            } if form.analysis.places[place.index()]
+                .steps
+                .iter()
+                .any(|step| matches!(step, IrStep::Index { .. })) =>
+            {
+                Some(*point)
+            }
+            _ => None,
+        })
+        .expect("an element write");
+    let mut found = Vec::new();
+    for (point, instruction) in all {
+        let later = point.block.0 > written.block.0 || (point.block == written.block && point.index > written.index);
+        let Some(place) = instruction.place() else {
+            continue;
+        };
+        if !later || state.place_roots(point, place).expect("the roots") != Some(vec![map]) {
+            continue;
+        }
+        if let Some(value) = state.place_value(point, place).expect("a value") {
+            found.push(value);
+        }
+    }
+    found
+}
+
+/// Checks that the state of `name` forms and passes its own checks, and that
+/// every read of the map `m` after its first element write is a new value:
+/// neither the value read before nor the value written, nor one that holds
+/// either under a condition on the keys.
+fn map_reads_are_renewed(items: &str, name: &str) {
+    let forms = forms_of(items, &[name]);
+    let form = kept(&forms, name);
+    assert_eq!(
+        exercise(&form.form, form.function.id, &form.callees, form.types()),
+        Ok(()),
+        "{name}'s state"
+    );
+    let mut state = form.state().expect("the state forms");
+    let reads = map_reads_after_the_write(form, &mut state);
+    assert!(!reads.is_empty(), "{name} reads the map after the write");
+    for read in reads {
+        assert!(is_fresh(&state, read), "{:?}", state.node(read));
+    }
+}
+
+/// [SHARE-1, STATE-1] a map key is no integer: a read under another key
+/// after a write is a new value, with no condition on the keys.
+#[test]
+fn a_write_under_one_map_key_renews_a_read_under_another() {
+    let items = "fn probe(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: u8 reads(a), reads(b), writes(m) {\n  let seen = 0_u8;\n  set m^[a] = Some<u8>(value: 1_u8);\n  match m^[b] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
+    map_reads_are_renewed(items, "probe");
+}
+
+/// [SHARE-2, STATE-1] the entries a key set selects may hold the entry a
+/// key wrote: a read through the key set's entries is a new value.
+#[test]
+fn a_map_key_write_renews_an_entry_read_through_a_key_set() {
+    let items = "fn probe(m: &ConcurrentHashMap<u8>, ks: &KeySet, k: &[u8]) -> result: u8 reads(ks), reads(k), writes(m) {\n  let seen = 0_u8;\n  set m^[k] = Some<u8>(value: 9_u8);\n  let es = &m^[ks^];\n  match es^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
+    map_reads_are_renewed(items, "probe");
+}
+
+/// [SHARE-2, STATE-1] two key sets can hold one key at different
+/// positions: a read through one's entries after a write through the
+/// other's is a new value, whatever the positions.
+#[test]
+fn two_key_sets_renew_each_others_entries() {
+    let items = "fn probe(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u8 reads(first), reads(second), writes(m) {\n  let seen = 0_u8;\n  let written = &m^[first^];\n  set written^[0_u64] = Some<u8>(value: 4_u8);\n  let read = &m^[second^];\n  match read^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
+    map_reads_are_renewed(items, "probe");
+}
+
+// Adversarial tests: each checks a value of the table against what the
+// operation or rule it cites makes the program hold, by evaluating the
+// table's conditional values under concrete subscripts.
+
+/// The integer an index value of a test is where the test's subscripts are
+/// `env`: a subscript, a constant or an offset from one.
+fn evaluate(state: &State<'_>, value: ValueId, env: &[(ValueId, i128)]) -> i128 {
+    if let Some((_, number)) = env.iter().find(|(known, _)| *known == value) {
+        return *number;
+    }
+    match state.node(value) {
+        Node::Offset { value, by } => evaluate(state, *value, env) + i128::from(*by),
+        Node::Constant(constant) => *constant,
+        other => panic!("value {value:?} is no subscript of the test: {other:?}"),
+    }
+}
+
+/// Whether `condition` holds where the subscripts are `env`.
+fn holds(state: &State<'_>, condition: &Condition, env: &[(ValueId, i128)]) -> bool {
+    match condition {
+        Condition::Equal(left, right) => evaluate(state, *left, env) == evaluate(state, *right, env),
+        Condition::Less(left, right) => evaluate(state, *left, env) < evaluate(state, *right, env),
+        other => panic!("the test's rows state no {other:?}"),
+    }
+}
+
+/// The value `value` is where the subscripts are `env`: each conditional
+/// value decided.
+fn under(state: &State<'_>, mut value: ValueId, env: &[(ValueId, i128)]) -> ValueId {
+    while let Node::Cond {
+        conditions,
+        then,
+        otherwise,
+    } = state.node(value)
+    {
+        value = if conditions.iter().all(|condition| holds(state, condition, env)) {
+            *then
+        } else {
+            *otherwise
+        };
+    }
+    value
+}
+
+/// The slot whose entry value `value` is, of the run `root` names at entry
+/// below `prefix`, where the subscripts are `env`; `None` for any other
+/// value.
+fn entry_slot(state: &State<'_>, value: ValueId, root: IrRootId, prefix: &[Step], env: &[(ValueId, i128)]) -> Option<i128> {
+    match state.node(value) {
+        Node::Entry { root: at, path } if *at == root => match path.split_last() {
+            Some((Step::Index(index), above)) if above == prefix => Some(evaluate(state, *index, env)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The point of the function's first call.
+fn call_point(form: &IrFunction) -> Point {
+    instructions(form)
+        .into_iter()
+        .find_map(|(point, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }).then_some(point))
+        .expect("a call")
+}
+
+/// [OP-11] `swap` of two slots of one window of a non-copy element type,
+/// which [OP-11] admits whether or not they are one slot: afterwards slot `i` holds what slot `j` held,
+/// slot `j` what slot `i` held, and every other slot its own; where `i == j`
+/// nothing changes. Each slot read after the swap is decided for every
+/// assignment of `i`, `j` and `k` over three slots.
+#[test]
+fn a_swap_of_two_slots_of_one_window_exchanges_them_wherever_they_meet() {
+    let items = "fn exchange(row: &Slots<Box<u64>, 4>, i: u64, j: u64, k: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n  requires j < row^.len;\n} {\n  swap(first: &row^[i], second: &row^[j]);\n  return k;\n}\n";
+    with_state_of(items, "exchange", |kept, state| {
+        let form = &kept.form;
+        let row = root(form, storage(parameter(&kept.function, "row")));
+        let [i, j, k] = ["i", "j", "k"].map(|name| parameter_value(kept, state, name));
+        let exit = return_point(form);
+        let read = [i, j, k].map(|index| {
+            state
+                .value_at(exit, row, &[Step::Index(index)])
+                .expect("a value")
+                .expect("row holds a value")
+        });
+        for first in 0..3_i128 {
+            for second in 0..3_i128 {
+                for third in 0..3_i128 {
+                    let env = [(i, first), (j, second), (k, third)];
+                    for (position, slot) in [first, second, third].into_iter().enumerate() {
+                        let expected = if slot == first {
+                            second
+                        } else if slot == second {
+                            first
+                        } else {
+                            slot
+                        };
+                        let value = under(state, read[position], &env);
+                        assert_eq!(
+                            entry_slot(state, value, row, &[], &env),
+                            Some(expected),
+                            "i = {first}, j = {second}, k = {third}: slot {slot} after the swap is {:?}, from {:?}",
+                            state.node(value),
+                            state.node(read[position])
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [OP-10] `insert_at` places its value at `index` and moves each element
+/// at or after it one slot up; `remove_at` hands over the element at
+/// `index` and moves each later one down. A slot `k` after each is decided
+/// for every `index` and `k` over four slots, and the length is renewed
+/// (each row's `ensures` changes it).
+#[test]
+fn insert_and_remove_move_each_later_element_by_one_slot() {
+    let items = "fn inserted(row: &Slots<u64, 8>, p: u64, x: u64, k: u64) -> result: u64 writes(row) contract {\n  requires p <= row^.len;\n  requires row^.len < 8_u64;\n} {\n  insert_at(window: row, index: p, value: x);\n  return k;\n}\n\nfn removed(row: &Slots<u64, 8>, p: u64, k: u64) -> result: u64 writes(row) contract {\n  requires p < row^.len;\n} {\n  let gone = remove_at(window: row, index: p);\n  let sum = gone +wrap k;\n  return sum;\n}\n";
+    let forms = forms_of(items, &["inserted", "removed"]);
+    let length = [Step::Measure(CheckedMeasure::Length)];
+    for name in ["inserted", "removed"] {
+        let form = kept(&forms, name);
+        let mut state = form.state().expect("the state forms");
+        let state = &mut state;
+        let row = root(&form.form, storage(parameter(&form.function, "row")));
+        let p = parameter_value(form, state, "p");
+        let k = parameter_value(form, state, "k");
+        let exit = return_point(&form.form);
+        let slot = state
+            .value_at(exit, row, &[Step::Index(k)])
+            .expect("a value")
+            .expect("row holds a value");
+        let gone = (name == "removed").then(|| bound(form, state, 0));
+        let x = (name == "inserted").then(|| parameter_value(form, state, "x"));
+        for index in 0..4_i128 {
+            for at in 0..4_i128 {
+                let env = [(p, index), (k, at)];
+                let value = under(state, slot, &env);
+                let message = format!(
+                    "{name}: p = {index}, k = {at}: row^[k] is {:?}, from {:?}",
+                    state.node(value),
+                    state.node(slot)
+                );
+                match x {
+                    Some(x) if at == index => assert_eq!(value, x, "{message}"),
+                    Some(_) => {
+                        let expected = if at < index { at } else { at - 1 };
+                        assert_eq!(entry_slot(state, value, row, &[], &env), Some(expected), "{message}");
+                    }
+                    None => {
+                        let expected = if at < index { at } else { at + 1 };
+                        assert_eq!(entry_slot(state, value, row, &[], &env), Some(expected), "{message}");
+                    }
+                }
+            }
+            if let Some(gone) = gone {
+                assert_eq!(
+                    entry_slot(state, gone, row, &[], &[(p, index)]),
+                    Some(index),
+                    "remove_at hands over row^[p]: {:?}",
+                    state.node(gone)
+                );
+            }
+        }
+        let after = state
+            .value_at(exit, row, &length)
+            .expect("a value")
+            .expect("row holds a value");
+        assert!(
+            !matches!(state.node(after), Node::Entry { .. }),
+            "{name}: row^.len after the call: {:?}",
+            state.node(after)
+        );
+        assert_eq!(state.validate(), Ok(()), "{name}");
+    }
+}
+
+/// [OP-13] `grow` moves a `Box`'s slots to new storage of the new capacity
+/// and keeps its length and its elements: its `ensures` states the length
+/// unchanged, and decision growth-keeps-filled-facts keeps the elements'
+/// values. The capacity is renewed.
+#[test]
+fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
+    let items = "fn widen(cell: &Box<Slots<u64>>, capacity: u64, k: u64) -> result: u64 writes(cell) contract {\n  requires capacity >= cell^.inner.cap;\n} {\n  grow(cell: cell, capacity: capacity);\n  return k;\n}\n";
+    with_state_of(items, "widen", |kept, state| {
+        let form = &kept.form;
+        let cell = root(form, storage(parameter(&kept.function, "cell")));
+        let k = parameter_value(kept, state, "k");
+        let call = call_point(form);
+        let exit = return_point(form);
+        let mut at = |point: Point, path: &[Step]| {
+            state
+                .value_at(point, cell, path)
+                .expect("a value")
+                .expect("cell holds a value")
+        };
+        let length = [Step::Deref, Step::Measure(CheckedMeasure::Length)];
+        let capacity = [Step::Deref, Step::Measure(CheckedMeasure::Capacity)];
+        let element = [Step::Deref, Step::Index(k)];
+        let (length_before, length_after) = (at(call, &length), at(exit, &length));
+        let (capacity_before, capacity_after) = (at(call, &capacity), at(exit, &capacity));
+        let (element_before, element_after) = (at(call, &element), at(exit, &element));
+        assert_eq!(length_after, length_before, "cell^.inner.len: {:?}", state.node(length_after));
+        assert_eq!(element_after, element_before, "cell^.inner[k]: {:?}", state.node(element_after));
+        assert_ne!(capacity_after, capacity_before, "cell^.inner.cap: {:?}", state.node(capacity_after));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the
+/// body, what it named on entry or what the previous iteration rebound it
+/// to: after the loop, both targets' written field may have changed, and
+/// the field no write reaches keeps its value.
+#[test]
+fn a_write_through_a_reference_a_loop_rebinds_renews_every_target() {
+    let items = "fn cursor(y: u8, limit: u64) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let t = Counter(count: 1_u8, other: 2_u8);\n  let s0 = s.count;\n  let t0 = t.count;\n  let before = s.other;\n  let r = &s;\n  let n = 0_u64;\n  loop @walk {\n    if n == limit {\n      break @walk;\n    }\n    set r^.count = y;\n    set r = &t;\n    set n = n +wrap 1_u64;\n  }\n  let s_count = s.count;\n  let t_count = t.count;\n  let s_other = s.other;\n  return s_count;\n}\n";
+    with_state_of(items, "cursor", |kept, state| {
+        let s0 = bound(kept, state, 2);
+        let t0 = bound(kept, state, 3);
+        let before = bound(kept, state, 4);
+        let s_count = bound(kept, state, 8);
+        let t_count = bound(kept, state, 9);
+        let s_other = bound(kept, state, 10);
+        assert_ne!(s_count, s0, "s.count after the loop: {:?}", state.node(s_count));
+        assert_ne!(t_count, t0, "t.count after the loop: {:?}", state.node(t_count));
+        assert_eq!(s_other, before, "s.other after the loop: {:?}", state.node(s_other));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [EFF-5] and decision joined-references-forget-each-target: a call
+/// through a reference two arms bound writes its row's paths at either
+/// place, so each place's written path is renewed and its other paths keep
+/// their values.
+#[test]
+fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
+    let items = "fn touch(value: &Outer) -> result: unit writes(value.a) {\n  set value^.a = Inner(x: 7_u64);\n  return unit;\n}\n\nfn joined_call(flag: Bool, start: u64) -> result: u64 pure {\n  let i1 = Inner(x: 1_u64);\n  let s = Outer(a: i1, b: start);\n  let i2 = Inner(x: 1_u64);\n  let t = Outer(a: i2, b: start);\n  let s_a = s.a.x;\n  let t_a = t.a.x;\n  let r = if flag {\n    give &s;\n  } else {\n    give &t;\n  }\n  touch(value: r);\n  let s_after = s.a.x;\n  let t_after = t.a.x;\n  let s_b = s.b;\n  let t_b = t.b;\n  return s_b;\n}\n";
+    with_state_of(items, "joined_call", |kept, state| {
+        let s_a = bound(kept, state, 4);
+        let t_a = bound(kept, state, 5);
+        let s_after = bound(kept, state, 8);
+        let t_after = bound(kept, state, 9);
+        let s_b = bound(kept, state, 10);
+        let t_b = bound(kept, state, 11);
+        let start = parameter_value(kept, state, "start");
+        assert_ne!(s_after, s_a, "s.a.x after the call: {:?}", state.node(s_after));
+        assert_ne!(t_after, t_a, "t.a.x after the call: {:?}", state.node(t_after));
+        assert_eq!(s_b, start, "s.b: {:?}", state.node(s_b));
+        assert_eq!(t_b, start, "t.b: {:?}", state.node(t_b));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [OP-10, EFF-5] a window row through a reference two arms bound: each
+/// window's length may have grown, so neither keeps its old length.
+#[test]
+fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
+    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.next), writes(row.len) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
+    with_state_of(items, "joined_push", |kept, state| {
+        let v_len = bound(kept, state, 2);
+        let w_len = bound(kept, state, 3);
+        let v_after = bound(kept, state, 6);
+        let w_after = bound(kept, state, 7);
+        assert_ne!(v_after, v_len, "v.len after the call: {:?}", state.node(v_after));
+        assert_ne!(w_after, w_len, "w.len after the call: {:?}", state.node(w_after));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [REF-1] a reference formed through another names the storage the first
+/// names, below it: a write through it is the value a read of that storage
+/// sees, and a sibling path keeps its value.
+#[test]
+fn a_write_through_a_reference_formed_through_another_reaches_its_storage() {
+    let items = "fn nested(y: u64, z: u64) -> result: u64 pure {\n  let i1 = Inner(x: 1_u64);\n  let o = Outer(a: i1, b: z);\n  let r = &o.a;\n  let q = &r^.x;\n  set q^ = y;\n  let got = o.a.x;\n  let kept = o.b;\n  return got;\n}\n";
+    with_state_of(items, "nested", |kept, state| {
+        let got = bound(kept, state, 5);
+        let kept_value = bound(kept, state, 6);
+        let y = parameter_value(kept, state, "y");
+        let z = parameter_value(kept, state, "z");
+        assert_eq!(got, y, "o.a.x: {:?}", state.node(got));
+        assert_eq!(kept_value, z, "o.b: {:?}", state.node(kept_value));
+    });
+}
+
+/// [STATE-1] a write in an inner loop is a write of the outer loop: at every
+/// loop header carrying `s`, and after both loops, the written field is not
+/// its value before them, while the field no write reaches is.
+#[test]
+fn a_write_in_an_inner_loop_renews_the_field_at_the_outer_header() {
+    let items = "fn nest(limit: u64, y: u8) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let s0 = s.count;\n  let other = s.other;\n  let n = 0_u64;\n  loop @outer {\n    if n == limit {\n      break @outer;\n    }\n    let m = 0_u64;\n    loop @inner {\n      if m == limit {\n        break @inner;\n      }\n      set s.count = y;\n      set m = m +wrap 1_u64;\n    }\n    set n = n +wrap 1_u64;\n  }\n  let after = s.count;\n  return after;\n}\n";
+    with_state_of(items, "nest", |kept, state| {
+        let form = &kept.form;
+        let s = root(form, storage(let_binding(&kept.function, 0)));
+        let s0 = bound(kept, state, 1);
+        let other = bound(kept, state, 2);
+        let after = bound(kept, state, 5);
+        assert_ne!(after, s0, "s.count after the loops: {:?}", state.node(after));
+        let headers = form
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| {
+                block.parameter_roles.iter().any(|role| {
+                    role.of == IrParameterOf::Content(s)
+                        && matches!(
+                            form.analysis.regions[role.region.index()].kind,
+                            IrRegionKind::Loop(_) | IrRegionKind::CountedLoop(_)
+                        )
+                })
+            })
+            .map(|(block, _)| block)
+            .collect::<Vec<_>>();
+        assert!(!headers.is_empty(), "a loop header carries s");
+        for header in headers {
+            let point = header_point(header);
+            let count = state
+                .value_at(point, s, &[Step::Field(0)])
+                .expect("a value")
+                .expect("s holds a value");
+            let kept_other = state
+                .value_at(point, s, &[Step::Field(1)])
+                .expect("a value")
+                .expect("s holds a value");
+            assert_ne!(count, s0, "s.count at header {header}: {:?}", state.node(count));
+            assert_eq!(kept_other, other, "s.other at header {header}: {:?}", state.node(kept_other));
+        }
+        assert_eq!(state.validate(), Ok(()));
+    });
+}

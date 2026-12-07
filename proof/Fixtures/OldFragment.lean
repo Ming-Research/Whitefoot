@@ -12,7 +12,10 @@ phase: 0 for the statement itself, 1 for where a statement goes on once a
 call it makes has returned. Every row here is provisional: it stands in for
 the construct table's row and the operation table's row of chapters 4 and 8
 until those tables have rows, and it computes integer operations with the
-older model's `evalInfix` and `evalOp`. Contracts and invariants make no step.
+older model's `evalInfix` and `evalOp`. Contracts and invariants make no step:
+a transfer passes over them, and `rowOfWith` gives, beside each point a row
+goes to, the loop headers and invariant statements the walk to it passed, so
+that `Runs.lean` can evaluate them where they are owed.
 None of this is a definition of the specification's machine; it lives outside
 the library `Whitefoot`, and goes when parts L2 and L5 give the rows.
 -/
@@ -61,34 +64,80 @@ def firstRunnable : List Whitefoot.Stmt → Nat → Option Nat
   | .invariant _ _ :: rest, j => firstRunnable rest (j + 1)
   | _ :: _, j => some j
 
+/-- The indices of the invariants `firstRunnable` passes over, counting from
+`j`. -/
+def leadingInvariants : List Whitefoot.Stmt → Nat → List Nat
+  | [], _ => []
+  | .invariant _ _ :: rest, j => j :: leadingInvariants rest (j + 1)
+  | _ :: _, _ => []
+
+/-- What a transfer passes on its way to the statement it reaches, none of
+which makes a step: a loop's header, entered at the start of its body, or an
+invariant statement. -/
+inductive Passed where
+  | header (loop : Whitefoot.Pos)
+  | invariant (pos : Whitefoot.Pos)
+  deriving DecidableEq, Repr
+
+/-- Whether the block at `b` is a loop's body. -/
+def isLoopBody (body : List Whitefoot.Stmt) (b : Whitefoot.Pos) : Bool :=
+  match b.getLast?, stmtAt body b.dropLast with
+  | some 0, some (.loop _ _ _) => true
+  | _, _ => false
+
 /-- The position of the first statement to run at or after index `i` of the
 block at `b`; at the end of a loop's body, its first statement again; at the
 end of an `if`'s block, what follows the `if`; at the end of the body, none.
-`fuel` bounds the levels climbed. -/
-def resumeAt (body : List Whitefoot.Stmt) : Nat → Whitefoot.Pos → Nat → Option Whitefoot.Pos
+With it, in order, what the walk passes: the header of each loop whose body
+it starts, and each invariant statement it skips, the trailing ones of a
+block it leaves included. `fuel` bounds the levels climbed. -/
+def resumeAtWith (body : List Whitefoot.Stmt) :
+    Nat → Whitefoot.Pos → Nat → Option (Whitefoot.Pos × List Passed)
   | 0, _, _ => none
   | fuel + 1, b, i =>
     match blockAt body b with
     | none => none
     | some ss =>
+      let header : List Passed :=
+        if i == 0 && isLoopBody body b then [.header b.dropLast] else []
+      let passed := header ++ (leadingInvariants (ss.drop i) i).map fun j => Passed.invariant (b ++ [j])
       match firstRunnable (ss.drop i) i with
-      | some j => some (b ++ [j])
+      | some j => some (b ++ [j], passed)
       | none =>
         if b.isEmpty then none
         else
           let q := b.dropLast
+          let after := fun (r : Option (Whitefoot.Pos × List Passed)) =>
+            r.map fun (pos, more) => (pos, passed ++ more)
           match stmtAt body q with
-          | some (.loop _ _ _) => resumeAt body fuel b 0
-          | some (.if_ _ _ _ _) => resumeAt body fuel q.dropLast (q.getLast?.getD 0 + 1)
+          | some (.loop _ _ _) => after (resumeAtWith body fuel b 0)
+          | some (.if_ _ _ _ _) => after (resumeAtWith body fuel q.dropLast (q.getLast?.getD 0 + 1))
           | _ => none
+
+/-- The position alone. -/
+def resumeAt (body : List Whitefoot.Stmt) (fuel : Nat) (b : Whitefoot.Pos) (i : Nat) :
+    Option Whitefoot.Pos :=
+  (resumeAtWith body fuel b i).map (·.1)
+
+/-- Where control goes once the statement at `pos` completes normally, with
+what it passes. -/
+def followingWith (body : List Whitefoot.Stmt) (pos : Whitefoot.Pos) :
+    Option (Whitefoot.Pos × List Passed) :=
+  resumeAtWith body (pos.length + 4) pos.dropLast (pos.getLast?.getD 0 + 1)
+
+/-- Where control goes on entering block `k` of the statement at `q`, with
+what it passes. -/
+def enterWith (body : List Whitefoot.Stmt) (q : Whitefoot.Pos) (k : Nat) :
+    Option (Whitefoot.Pos × List Passed) :=
+  resumeAtWith body (q.length + 6) (q ++ [k]) 0
 
 /-- Where control goes once the statement at `pos` completes normally. -/
 def following (body : List Whitefoot.Stmt) (pos : Whitefoot.Pos) : Option Whitefoot.Pos :=
-  resumeAt body (pos.length + 4) pos.dropLast (pos.getLast?.getD 0 + 1)
+  (followingWith body pos).map (·.1)
 
 /-- Where control goes on entering block `k` of the statement at `q`. -/
 def enter (body : List Whitefoot.Stmt) (q : Whitefoot.Pos) (k : Nat) : Option Whitefoot.Pos :=
-  resumeAt body (q.length + 6) (q ++ [k]) 0
+  (enterWith body q k).map (·.1)
 
 /-- The innermost loop around `pos`, or the one with the label. -/
 def enclosingLoop (body : List Whitefoot.Stmt) (pos : Whitefoot.Pos) (label : Option String) :
@@ -163,8 +212,8 @@ def ofValue : Whitefoot.Value → Owned
 
 /-- Go on from an atom's value: a literal, or a read of a binding or of one
 element of one. -/
-def withAtom (act : ActId) (scope : List (String × String)) :
-    Whitefoot.Atom → (Owned → Row Pt) → Row Pt
+def withAtom {Q : Type} (act : ActId) (scope : List (String × String)) :
+    Whitefoot.Atom → (Owned → Row Q) → Row Q
   | .int t v, k => k (.int t.bits t.signed v)
   | .unit, k => k .unit
   | .var x, k =>
@@ -187,37 +236,46 @@ def withAtom (act : ActId) (scope : List (String × String)) :
       | _, _ => .outside "a subscript offset is not a u64"
 
 /-- Go on from the values of several atoms. -/
-def withAtoms (act : ActId) (scope : List (String × String)) :
-    List Whitefoot.Atom → (List Owned → Row Pt) → Row Pt
+def withAtoms {Q : Type} (act : ActId) (scope : List (String × String)) :
+    List Whitefoot.Atom → (List Owned → Row Q) → Row Q
   | [], k => k []
   | a :: as, k => withAtom act scope a fun v => withAtoms act scope as fun vs => k (v :: vs)
 
 /-- Go on from the values of named arguments. -/
-def withArgs (act : ActId) (scope : List (String × String)) :
-    List (String × Whitefoot.Atom) → (List (String × Held) → Row Pt) → Row Pt
+def withArgs {Q : Type} (act : ActId) (scope : List (String × String)) :
+    List (String × Whitefoot.Atom) → (List (String × Held) → Row Q) → Row Q
   | [], k => k []
   | (n, a) :: rest, k =>
     withAtom act scope a fun v => withArgs act scope rest fun vs => k ((n, .owned v) :: vs)
 
 /-- Go on from an operation's result; outside its domain the step is not
 defined. -/
-def fromEval (e : Whitefoot.Eval Whitefoot.Value) (k : Owned → Row Pt) : Row Pt :=
+def fromEval {Q : Type} (e : Whitefoot.Eval Whitefoot.Value) (k : Owned → Row Q) : Row Q :=
   match e with
   | .ok v => k (ofValue v)
   | .error (.stuck _) => .outside "the domain of the operation's row does not hold"
   | .error (.illFormed w) => .outside w
 
+/-- The value an infix operation gives: for `==` and `!=`, whose operands the
+older model's row has found to agree, OP-16's value equality of the two
+values; otherwise that row's value. -/
+def infixResult (op : Whitefoot.InfixOp) (x y r : Owned) : Owned :=
+  match op with
+  | .compare .eq => Owned.bool (eqValue x y)
+  | .compare .ne => Owned.bool (neqValue x y)
+  | _ => r
+
 /-- Go on from the value of an expression that calls no function of the
 program. -/
-def withExpr (p : Whitefoot.Program) (act : ActId) (scope : List (String × String))
-    (e : Whitefoot.Expr) (k : Owned → Row Pt) : Row Pt :=
+def withExpr {Q : Type} (p : Whitefoot.Program) (act : ActId) (scope : List (String × String))
+    (e : Whitefoot.Expr) (k : Owned → Row Q) : Row Q :=
   match e with
   | .atom a => withAtom act scope a k
   | .bool b => k (Owned.bool b)
   | .infix a op b =>
     withAtom act scope a fun x => withAtom act scope b fun y =>
       match toValue x, toValue y with
-      | some vx, some vy => fromEval (Whitefoot.evalInfix op vx vy) k
+      | some vx, some vy => fromEval (Whitefoot.evalInfix op vx vy) fun r => k (infixResult op x y r)
       | _, _ => .outside "an operation on a value outside the fragment"
   | .op o as =>
     withAtoms act scope as fun xs =>
@@ -250,13 +308,18 @@ def callOf (p : Whitefoot.Program) : Whitefoot.Expr →
     | _ => none
   | _ => none
 
+/-- The first point of a function, with what the walk to it passes. -/
+def entryWith (g : Whitefoot.FnDecl) : Pt × List Passed :=
+  match resumeAtWith g.body 4 [] 0 with
+  | some (pos, passed) => ({ fn := g.name, pos }, passed)
+  | none => ({ fn := g.name, pos := [0] }, [])
+
 /-- The first point of a function. -/
-def entryOf (g : Whitefoot.FnDecl) : Pt :=
-  { fn := g.name, pos := (resumeAt g.body 4 [] 0).getD [0] }
+def entryOf (g : Whitefoot.FnDecl) : Pt := (entryWith g).1
 
 /-- Go on from the place a `set` target names. -/
-def withTarget (act : ActId) (scope : List (String × String)) (t : Whitefoot.Target)
-    (k : Place → Row Pt) : Row Pt :=
+def withTarget {Q : Type} (act : ActId) (scope : List (String × String)) (t : Whitefoot.Target)
+    (k : Place → Row Q) : Row Q :=
   match t with
   | .var x =>
     match List.lookup x scope with
@@ -269,8 +332,10 @@ def withTarget (act : ActId) (scope : List (String × String)) (t : Whitefoot.Ta
       | _, none => .outside s!"the name {x} is not in scope"
       | _, _ => .outside "a subscript offset is not a u64"
 
-/-- The provisional row at a point, for an activation. -/
-def rowOf (p : Whitefoot.Program) (pt : Pt) (act : ActId) : Row Pt :=
+/-- The provisional row at a point, for an activation, each point it goes to
+made by `mk` from the point and what the walk to it passes. -/
+def rowOfWith {Q : Type} (mk : Pt → List Passed → Q) (p : Whitefoot.Program) (pt : Pt)
+    (act : ActId) : Row Q :=
   match p.fn? pt.fn with
   | none => .outside s!"no function {pt.fn}"
   | some f =>
@@ -279,24 +344,26 @@ def rowOf (p : Whitefoot.Program) (pt : Pt) (act : ActId) : Row Pt :=
     | some s =>
       let scope := scopeAt f pt.pos
       let tmp := Place.binding act "%result"
-      let point := fun (q : Whitefoot.Pos) => ({ fn := pt.fn, pos := q } : Pt)
-      let jump : Option Whitefoot.Pos → Row Pt := fun q =>
+      let point := fun (q : Whitefoot.Pos × List Passed) => mk { fn := pt.fn, pos := q.1 } q.2
+      let jump : Option (Whitefoot.Pos × List Passed) → Row Q := fun q =>
         match q with
         | some q => .finish (.goto (point q))
         | none => .outside "a function body falls through"
-      let next := following f.body pt.pos
-      let branch : Owned → Row Pt := fun v =>
+      let next := followingWith f.body pt.pos
+      let branch : Owned → Row Q := fun v =>
         match v with
-        | .agg false 1 .nil => jump (enter f.body pt.pos 0)
-        | .agg false 0 .nil => jump (enter f.body pt.pos 1)
+        | .agg false 1 .nil => jump (enterWith f.body pt.pos 0)
+        | .agg false 0 .nil => jump (enterWith f.body pt.pos 1)
         | _ => .outside "an if condition that is not a Bool"
-      let callTo : Whitefoot.FnDecl → List (String × Whitefoot.Atom) → Option Place → Option Pt →
-          Row Pt := fun g as dest resume =>
+      let callTo : Whitefoot.FnDecl → List (String × Whitefoot.Atom) → Option Place → Option Q →
+          Row Q := fun g as dest resume =>
         withArgs act scope as fun args =>
           match resume with
-          | some r => .finish (.call (entryOf g) args dest r)
+          | some r =>
+            let (e, passed) := entryWith g
+            .finish (.call (mk e passed) args dest r)
           | none => .outside "a function body falls through"
-      let again : Pt := { pt with phase := 1 }
+      let again : Q := mk { pt with phase := 1 } []
       match s, pt.phase with
       | .let_ x e, 0 =>
         let place := Place.binding act (binderName x pt.pos)
@@ -327,17 +394,21 @@ def rowOf (p : Whitefoot.Program) (pt : Pt) (act : ActId) : Row Pt :=
           match h with
           | .owned v => branch v
           | .ref _ => .outside "an if condition that is not a Bool"
-      | .loop _ _ _, 0 => jump (enter f.body pt.pos 0)
+      | .loop _ _ _, 0 => jump (enterWith f.body pt.pos 0)
       | .brk l, 0 =>
         match enclosingLoop f.body pt.pos l with
-        | some q => jump (following f.body q)
+        | some q => jump (followingWith f.body q)
         | none => .outside "a break outside its loop"
       | .cont l, 0 =>
         match enclosingLoop f.body pt.pos l with
-        | some q => jump (enter f.body q 0)
+        | some q => jump (enterWith f.body q 0)
         | none => .outside "a continue outside its loop"
       | .invariant _ _, _ => jump next
       | _, _ => .outside "no row at this point"
+
+/-- The provisional row at a point, for an activation. -/
+def rowOf (p : Whitefoot.Program) (pt : Pt) (act : ActId) : Row Pt :=
+  rowOfWith (fun q _ => q) p pt act
 
 instance : Code Prog Pt where
   entry c :=

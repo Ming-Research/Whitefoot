@@ -433,9 +433,16 @@ mod native;
 pub(crate) use native::{observe_layout, observe_worker_schedule, spine_source, wide_frame_source};
 
 #[allow(dead_code)]
-mod process;
+mod module_program;
 #[allow(unused_imports)]
-pub(crate) use process::{PROGRAM_DEADLINE, ProgramChild, Seen, output_within, run_command};
+pub(crate) use module_program::{LoadFailure, LoadedProgram, load as load_module_program};
+
+#[allow(dead_code)]
+mod process;
 #[cfg(unix)]
 #[allow(unused_imports)]
 pub(crate) use process::write_executable;
+#[allow(unused_imports)]
+pub(crate) use process::{
+    PROGRAM_DEADLINE, ProgramChild, Seen, output_within, retry_interrupted, run_command,
+};

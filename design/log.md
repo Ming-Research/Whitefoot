@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-07 Linux LLVM installs take only the packages their job uses, without recommended packages
+
+Nodes: development/verification
+
+Summary: The decision that the sanitizer job installs LLVM without recommended packages is renamed linux-llvm-installs-have-no-recommended-packages, and its first line now states the rule for every Linux job that installs the pinned LLVM from apt.llvm.org: no recommended packages, so no lldb or clangd. Each job's package set (clang and lld, clang alone, or the sanitizer set) is a mode of the one shared install and is not decision text. Its replaced line for the full installer is kept. A rejected line is added to research-stays-out-of-daily-ci: the owner refused an exemption from the research-input check for temporary measurement workflows, so such a run is started by hand and the check stays strict for every workflow.
+
 ## 2026-10-23 A returned computed integer expression proves a postcondition as a `let` of it would
 
 Nodes: language/checks-and-proofs/automatic-facts

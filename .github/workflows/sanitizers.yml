@@ -8,7 +8,12 @@
 # verdict (compiler/Makefile, test-corpus-asan and test-corpus-tsan).
 #
 # The conformance walk is one sequential test, so each sanitizer splits it
-# into three shards beside a job for the rest of the corpus target.
+# into three shards beside a job for the rest of the corpus target. That job
+# leaves out the tests that check source and build no program: the verdict
+# ledger, the shared proof-receipt cache, the canonical re-rendering, the
+# checker-work instrument and the receipt coverage. The gate's corpus parts
+# run them, and a sanitizer instruments only a program's emitted code and the
+# C runtime, so it has nothing to report on them.
 #
 # These checks run on the revisions gate.yml checks, decided the same way by
 # .github/gate-scope.sh: a push to main, a push to a branch with an open ready
@@ -160,17 +165,15 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # The LLVM major the gate pins, as /usr/bin/clang and ld.lld, with its
-      # sanitizer runtimes, which the apt.llvm.org installer leaves out.
+      # The LLVM major the gate pins, as /usr/bin/clang, ld.lld and
+      # llvm-symbolizer, with the sanitizer runtimes: the host toolchain
+      # script's sanitizers mode installs clang, lld, llvm and the runtimes
+      # without recommended packages, so no lldb or clangd
+      # (.github/host-toolchain.sh holds the command and its check).
       - name: Install the host toolchain
         run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-          sudo apt-get install -y --no-install-recommends "libclang-rt-$version-dev"
-          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
-          /usr/bin/clang --version
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers
           rustup default stable
           cargo --version
           nproc
@@ -198,7 +201,15 @@ jobs:
               stage=conformance
               ;;
             programs)
+              # Every test of the target but the conformance walk, which the
+              # shards above run, and the tests that only check source and
+              # build no program, which the gate's corpus parts run and a
+              # sanitizer has nothing to report on.
               filter="--skip the_corpus_reaches_its_declared_verdict"
+              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
+                  canonical_corpus:: checker_work:: receipt_coverage::; do
+                filter="$filter --skip $source_only"
+              done
               stage=programs
               ;;
           esac
