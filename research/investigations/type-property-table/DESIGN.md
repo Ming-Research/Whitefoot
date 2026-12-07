@@ -634,6 +634,14 @@ and the records the table answered otherwise):
 - The 164 copy records were every runtime-capacity `Array<T>`: OWN-1 gives
   an `Array` of either capacity form its element's capabilities, as the draft's
   row does, and the active copy walk answered false. Item 478 fixed the walk.
+- The guard record was `share-neg-guard-reads-clock-in-key-set-entries`: the
+  active walk reads `Entries<Stamp>` through its entries, and the block's first
+  walk read only owned parts, which an `Entries<V>` has none of. SHARE-2 judges
+  every path the guard reaches, and an index step below the reference selects
+  an entry under the same root, so the block's guard walk now reads the paths
+  below a place: the owned parts and the entries or elements a referent
+  selects, never a shared object's state. Section 5's "owned parts" for a
+  guard path holds of each path; over a type it is this walk.
 - `std::snapshot::Reserve` and `Job`, which take the fieldless class row in
   the draft and count as host handles in the active rules, meet no question
   that tells the two rows apart in any case: no case freezes or guards one.

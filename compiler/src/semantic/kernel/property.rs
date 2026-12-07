@@ -828,10 +828,40 @@ impl<V: Types> Resolver<'_, V> {
         Some(None)
     }
 
-    /// The first owned part whose Changes by itself cell holds `yes`, which a
-    /// guard may not reach [SHARE-2].
+    /// The types of the paths below a place of the type, the type itself
+    /// among them: its owned parts, and the entries or elements a referent's
+    /// index step selects, which are paths of the same root. A shared
+    /// object's state and a frozen object's value are roots of their own and
+    /// are not below it [OWN-15].
+    pub(crate) fn paths_below(&self, ty: V::Ty) -> Option<Vec<V::Ty>> {
+        let mut pending = vec![ty];
+        let mut seen = HashSet::new();
+        let mut below = Vec::new();
+        while let Some(current) = pending.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            below.push(current);
+            let (kind, row) = self.described(current)?;
+            pending.extend(self.proper_parts(&kind, row));
+            for value in &row.cells.parts {
+                match (value, &kind) {
+                    (Parts::ElementsReached, Kind::Prelude { arguments, .. }) => {
+                        pending.extend(arguments.first());
+                    }
+                    (Parts::EntriesReached, Kind::Prelude { entry, .. }) => pending.extend(entry),
+                    _ => {}
+                }
+            }
+        }
+        Some(below)
+    }
+
+    /// The first type of a path below a place of the type whose Changes by
+    /// itself cell holds `yes`: a guard that reaches the place reaches that
+    /// path, and an owned part of its type is that type [SHARE-2].
     pub(crate) fn first_changing_part(&self, ty: V::Ty) -> Option<Option<V::Ty>> {
-        for part in self.owned_parts(ty)? {
+        for part in self.paths_below(ty)? {
             if self.changes_by_itself(part)? {
                 return Some(Some(part));
             }

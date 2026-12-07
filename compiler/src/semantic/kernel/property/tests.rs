@@ -329,6 +329,43 @@ fn host_structs_take_appendix_b_by_name() {
     assert_eq!(resolver.first_filled_shared_access(3), Some(None));
 }
 
+/// [SHARE-2, OWN-15] a guard that reaches a place reaches the entries a
+/// referent's index step selects, which are paths of the same root, and not
+/// the state of a shared object, which is a root of its own.
+#[test]
+fn a_guard_reaches_entries_below_a_place_and_no_object_state() {
+    let types = toy(vec![
+        // 2: Clock; 3: struct { wall: 2 }; 4: Option-like enum over 3;
+        // 5: Entries over 4; 6: Shared<3>.
+        host("time", "Clock"),
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![2],
+        },
+        Kind::Enum {
+            declared: declared(false, false),
+            variants: 2,
+            payloads: vec![3],
+        },
+        Kind::Prelude {
+            form: PreludeStruct::Entries,
+            arguments: Vec::new(),
+            capacity: Capacity::Runtime,
+            entry: Some(4),
+        },
+        prelude(PreludeStruct::Shared, vec![3], Capacity::Runtime),
+    ]);
+    let resolver = Resolver {
+        table: &TABLE,
+        types: &types,
+    };
+    assert_eq!(resolver.first_changing_part(3), Some(Some(2)));
+    assert_eq!(resolver.first_changing_part(5), Some(Some(2)));
+    assert_eq!(resolver.first_changing_part(6), Some(None));
+    // The entries are reached, not owned.
+    assert_eq!(resolver.owned_parts(5), Some(vec![5]));
+}
+
 /// [OP-9] the sequence rule over fields and enum payloads, and repeated
 /// elements followed by a window's words.
 #[test]
