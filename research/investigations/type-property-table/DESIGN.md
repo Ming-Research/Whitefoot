@@ -637,8 +637,25 @@ referent, so without the signatures its cell was never asked.
 
 - The 90180 const-item records are the enum row's Placement, the owner's
   decision of section 7 row 1, and the 5 placement records are a map's
-  places, section 7 row 3. Five cases' rejections follow from them; each has
-  an entry in `tests/conformance/next/ledger/t4.jsonl`.
+  places, section 7 row 3. Five cases' rejections follow from them, and the
+  comparison holds them in its list `LEDGER_OWED`. They belong in
+  `tests/conformance/next/ledger/t4.jsonl`, but the ledger's check holds each
+  entry to its target under the draft's front end, which reads no type
+  property cell yet: entries written for them at 3931d6732 missed three
+  targets there (the enum constant stays refused under CONST-2, and the two
+  cases that call `shared_map_new` reach OP-1, since that front end makes a
+  map with `map_new` while the draft's appendix A still declares
+  `shared_map_new`). Item 484 moves them into the ledger once a front end
+  reaches these targets, each inferred from the case's source under the
+  draft's rules:
+
+  | Case | Target | Why |
+  | --- | --- | --- |
+  | `const2-neg-enum-not-const-eligible` | accept | CONST-2 reads the Placement cells of the type and its owned parts, and the enum row's is `any` |
+  | `type9-neg-map-field` | accept | the map row's Placement `any but const item` admits a map as a struct's field |
+  | `type9-neg-map-entry-value` | accept; rules TYPE-9, PRE-1 | the same cell admits a map as a map's entry value, and the map meets `shared_map_new`'s bound `drop` by parts; the case's SHARE-1 merges into PRE-1 |
+  | `type9-neg-map-box-content` | reject EFF-2; rules TYPE-9, EFF-2 | the cell admits a map as a `Box`'s content, and `keep` declares `reads(cell)` that its body never exhibits |
+  | `type9-neg-map-type-argument-in-a-result` | reject EFF-2; rules TYPE-9, FN-2, EFF-2 | the cell admits `Option<ConcurrentHashMap<u8>>` as the instance's result, and `nothing_of` declares `reads(handle)` that its body never exhibits |
 - At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
   OWN-1 gives an `Array` of either capacity form its element's capabilities,
   as the draft's row does, and the active copy walk answers false. Giving the

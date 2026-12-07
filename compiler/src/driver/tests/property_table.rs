@@ -9,8 +9,7 @@
 //! entry of [`EXPECTED`] that names the one cell, row membership or site it
 //! changed, or the one deviation of the active checker from the active rules
 //! that a decision keeps. Where such a difference decides a case's
-//! rejection, the case has an entry in the verdict ledger,
-//! `tests/conformance/next/ledger`.
+//! rejection, the case is in [`LEDGER_OWED`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -36,8 +35,7 @@ fn case_id(path: &Path) -> String {
 }
 
 /// The text of the first `"key":"…"` string field of a JSON line; the
-/// manifest's ids, kinds and rules and the ledger's ids hold no escaped
-/// quote.
+/// manifest's ids, kinds and rules hold no escaped quote.
 fn string_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let marker = format!("\"{key}\":\"");
     let start = line.find(&marker)? + marker.len();
@@ -62,22 +60,21 @@ fn rejecting_rules() -> BTreeMap<String, String> {
         .collect()
 }
 
-/// Every verdict ledger entry's class, by case id.
-fn ledger_classes() -> BTreeMap<String, String> {
-    let directory = root().join("tests/conformance/next/ledger");
-    let mut classes = BTreeMap::new();
-    for entry in std::fs::read_dir(directory).expect("the ledger reads") {
-        let text = std::fs::read_to_string(entry.expect("a ledger file reads").path())
-            .expect("a ledger file reads");
-        classes.extend(text.lines().filter_map(|line| {
-            Some((
-                string_field(line, "id")?.to_owned(),
-                string_field(line, "class")?.to_owned(),
-            ))
-        }));
-    }
-    classes
-}
+/// The cases whose manifest rejection a difference decides, each with the
+/// name of the entry of [`EXPECTED`] whose difference decides it. Their
+/// verdicts change under the draft's rules, so each belongs in the verdict
+/// ledger, `tests/conformance/next/ledger/t4.jsonl`. The ledger's check holds
+/// an entry to its target under the draft's front end, which reads no type
+/// property cell yet, so #484 moves these cases into the ledger once one
+/// does; their targets under the draft are in
+/// `research/investigations/type-property-table/DESIGN.md` section 15.
+const LEDGER_OWED: &[(&str, &str)] = &[
+    ("const2-neg-enum-not-const-eligible", "an enum's Placement"),
+    ("type9-neg-map-box-content", "a map's places"),
+    ("type9-neg-map-entry-value", "a map's places"),
+    ("type9-neg-map-field", "a map's places"),
+    ("type9-neg-map-type-argument-in-a-result", "a map's places"),
+];
 
 /// One case's first refusal and its records, each once.
 fn case_records(path: &Path) -> (Option<String>, Vec<Record>) {
@@ -138,9 +135,9 @@ fn line(case: &str, record: &Record) -> String {
 /// membership or site whose change the redesign made, or the active
 /// checker's deviation: setting that cell or membership back to the active
 /// rules' value, or applying that deviation, must give the active answer,
-/// and every entry must excuse some record. A case whose manifest rejection
-/// such a difference decides has a verdict ledger entry, and every
-/// `property-cell` entry of the ledger is such a case. The test prints
+/// and every entry must excuse some record. The cases whose manifest
+/// rejection such a difference decides are exactly [`LEDGER_OWED`], each with
+/// the entry that decides it. The test prints
 /// the records compared and the differences excused, by question, for the
 /// research record.
 #[test]
@@ -151,12 +148,10 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
     let results = over_cases(&cases, case_records);
     let rejecting = rejecting_rules();
-    let ledger = ledger_classes();
     let mut used = vec![0_usize; EXPECTED.len()];
     let mut compared = BTreeMap::<String, (usize, usize)>::new();
     let mut unexcused = BTreeMap::<String, BTreeSet<String>>::new();
     let mut unresolved = Vec::new();
-    let mut owed = BTreeSet::new();
     let mut decided = BTreeSet::new();
     let mut decided_cases = BTreeSet::new();
     for (path, (refusal, records)) in &results {
@@ -195,10 +190,7 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
                 && names(refusal.as_str())
             {
                 decided.insert(format!("{case}\t{}\t{}", EXPECTED[entry].name, line(&case, record)));
-                decided_cases.insert(case.clone());
-                if !ledger.contains_key(&case) {
-                    owed.insert(case.clone());
-                }
+                decided_cases.insert((case.clone(), EXPECTED[entry].name.to_owned()));
             }
         }
     }
@@ -214,13 +206,14 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     for entry in &decided {
         println!("{entry}");
     }
-    // A property-cell entry no difference decides is stale, or its case's
-    // records were lost.
-    let unbacked = ledger
+    // A decided case the list lacks is owed to the ledger unseen; a listed
+    // case no difference decides is stale, or its case's records were lost.
+    let listed = LEDGER_OWED
         .iter()
-        .filter(|(case, class)| *class == "property-cell" && !decided_cases.contains(*case))
-        .map(|(case, _)| case.clone())
-        .collect::<Vec<_>>();
+        .map(|(case, entry)| ((*case).to_owned(), (*entry).to_owned()))
+        .collect::<BTreeSet<_>>();
+    let unlisted = decided_cases.difference(&listed).collect::<Vec<_>>();
+    let undecided = listed.difference(&decided_cases).collect::<Vec<_>>();
     let unused = EXPECTED
         .iter()
         .zip(&used)
@@ -241,9 +234,9 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
         unexcused.is_empty()
             && unresolved.is_empty()
             && unused.is_empty()
-            && owed.is_empty()
-            && unbacked.is_empty(),
-        "records the table answers otherwise with no expected difference, by question:\n{}\n{} records the table cannot read:\n{}\nexpected differences that excuse no record: {unused:?}\ncases whose rejection a difference decides with no ledger entry: {owed:?}\nproperty-cell ledger entries whose case no difference decides: {unbacked:?}",
+            && unlisted.is_empty()
+            && undecided.is_empty(),
+        "records the table answers otherwise with no expected difference, by question:\n{}\n{} records the table cannot read:\n{}\nexpected differences that excuse no record: {unused:?}\ncases whose rejection a difference decides that LEDGER_OWED lacks: {unlisted:?}\nLEDGER_OWED cases no such difference decides: {undecided:?}",
         unexcused_lines.join("\n"),
         unresolved.len(),
         unresolved.iter().take(30).cloned().collect::<Vec<_>>().join("\n"),
