@@ -461,4 +461,41 @@ def racingEnd : Script := ⟨[
 #guard !safe racingEnd (free {}) 10
 #guard !locally racingEnd 12
 
+/-! ## 6. A share beside the end of an object's last handle
+
+The root context creates a frozen object, starts context `[0]` and releases
+the object's one handle. `[0]` shares the object, which it names with no
+handle of its own, and ends the execution. A share makes no access and takes
+no place in an order, so nothing the trace holds orders it against the end of
+the handle. -/
+
+def shareBesideLastEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen (u8 3) (v a "a") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] (0, 2)),
+    fun a => .finish (.release [v a "a"] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .finish (.share firstObject (v a "g") (1, 1)),
+    fun _ => .finish (.endExecution (status 5)) ]
+]⟩
+
+/-- The root context ends the object's one handle, and `[0]` ends the
+execution. -/
+def rootEndsHandle : Env :=
+  { inputs := { handleEndOrder := fun o => if o == firstObject then [[]] else [],
+                hostOrder := [[0]], firstEnd := [[0]] } }
+
+-- Where the root is about to end the handle and `[0]` to share: both steps
+-- are allowed and neither strand is stuck, and the two orders give two
+-- states, the root owing the object's end of life in one only.
+#guard (after shareBesideLastEnd rootEndsHandle [[], [], []]).any fun m =>
+  !anyStuck shareBesideLastEnd rootEndsHandle m && !commutesAt shareBesideLastEnd rootEndsHandle m
+-- After the end of the handle no strand is stuck: the share is still defined.
+#guard (after shareBesideLastEnd rootEndsHandle [[], [], [], []]).any fun m =>
+  !anyStuck shareBesideLastEnd rootEndsHandle m
+-- After the end of life, a step later, the share is not defined.
+#guard (after shareBesideLastEnd rootEndsHandle [[], [], [], [], []]).any fun m =>
+  anyStuck shareBesideLastEnd rootEndsHandle m
+#guard !safe shareBesideLastEnd (free rootEndsHandle) 10
+
 end Probe.Determinism
