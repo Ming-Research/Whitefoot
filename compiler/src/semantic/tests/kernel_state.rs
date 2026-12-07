@@ -533,7 +533,7 @@ fn the_state_is_deterministic_and_symbolic_instances_build() {
         "a symbolic instance of pass is built"
     );
     for form in &forms {
-        assert_eq!(exercise(&form.form, &form.callees, form.types()), Ok(()), "{}", form.function.name);
+        assert_eq!(exercise(&form.form, form.function.id, &form.callees, form.types()), Ok(()), "{}", form.function.name);
         let mut first = form.state().expect("the state forms");
         let mut second = form.state().expect("the state forms");
         for index in 0..form.form.values.len() {

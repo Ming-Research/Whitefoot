@@ -17,6 +17,7 @@
 use super::compare::{Meet, Overlap, compare};
 use super::graph::Def;
 use super::rows::StorageRow;
+use super::types::Named;
 use super::values::{Condition, Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::IrOperation;
@@ -328,7 +329,7 @@ impl State<'_> {
     }
 
     /// The checked type of the place `path` names below a content of a
-    /// storage root: the root's type, walked down the path. A run, and a
+    /// storage root: what the root names, walked down the path. A run, and a
     /// path below a reference variable's content, have none.
     fn place_type(&self, content: IrValueId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
         let root = self
@@ -336,32 +337,34 @@ impl State<'_> {
             .content_roots
             .get(&content)
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
-        match self.root_type(*root)? {
-            Some(ty) => Ok(self.types.walk(ty, path)?.ty()),
+        match self.root_named(*root)? {
+            Some(named) => Ok(self.types.walk(named, path)?.ty()),
             None => Ok(None),
         }
     }
 
-    /// The checked type of a storage root's value; a reference variable's
-    /// root holds a path, which has none.
-    pub(super) fn root_type(&self, root: IrRootId) -> Result<Option<CheckedType>, StateFailure> {
-        let root = self
+    /// What a storage root names: a value of the root's type, or, for the
+    /// storage a range-reference parameter names, a run of elements of that
+    /// type. A reference variable's root holds a path, and names neither.
+    pub(super) fn root_named(&self, root: IrRootId) -> Result<Option<Named>, StateFailure> {
+        let entry = self
             .form
             .analysis
             .roots
             .get(root.index())
             .ok_or_else(|| StateFailure(format!("root {} is not in the function", root.index())))?;
-        match root.key {
-            IrRootKey::Storage(_) => self
-                .form
-                .analysis
-                .types
-                .get(root.ty.index())
-                .copied()
-                .map(Some)
-                .ok_or_else(|| StateFailure(format!("root type {} is not in the function", root.ty.index()))),
-            IrRootKey::Holder(_) => Ok(None),
-        }
+        let ty = self
+            .form
+            .analysis
+            .types
+            .get(entry.ty.index())
+            .copied()
+            .ok_or_else(|| StateFailure(format!("root type {} is not in the function", entry.ty.index())))?;
+        Ok(match entry.key {
+            IrRootKey::Storage(_) if self.runs.contains(&root) => Some(Named::Run(ty)),
+            IrRootKey::Storage(_) => Some(Named::Value(ty)),
+            IrRootKey::Holder(_) => None,
+        })
     }
 
     fn fresh(&mut self, content: IrValueId, path: &[Step]) -> ValueId {
@@ -1244,7 +1247,7 @@ impl State<'_> {
     /// The value at `path` below `value`.
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
         let ty = match (self.values.ty(value), path.last()) {
-            (Some(ty), _) => self.types.walk(ty, &path)?.ty(),
+            (Some(ty), _) => self.types.walk(Named::Value(ty), &path)?.ty(),
             (None, Some(Step::Measure(_))) => Some(CheckedType::Integer(IntegerType::U64)),
             (None, _) => None,
         };

@@ -5,17 +5,18 @@
 use super::StateFailure;
 use super::values::Step;
 use crate::semantic::model::{
-    CheckedElement, CheckedMeasure, CheckedNominal, CheckedNominalKind, CheckedType, IntegerType,
-    MeasureCell,
+    CheckedElement, CheckedNominal, CheckedNominalKind, CheckedType, IntegerType, MeasureCell,
+    MeasuredKind,
 };
 
-/// What a path names: a value of one checked type, or a run of elements (a
-/// range, a page, a window part or one `Segments` segment), which has no
-/// checked type of its own and whose element a subscript selects.
+/// What a path names: a value of one checked type, or a run of elements of
+/// one type (a range, a page, a window part, one `Segments` segment, or the
+/// storage a range-reference parameter names), which has no checked type of
+/// its own and whose element a subscript selects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Named {
     Value(CheckedType),
-    Run(CheckedElement),
+    Run(CheckedType),
 }
 
 impl Named {
@@ -79,7 +80,7 @@ impl Types<'_> {
             // [REF-4] a subscript of a `Segments` selects one segment, and
             // `all` every element: a run of its elements.
             (Named::Value(CheckedType::Segments { element }), Step::Index(_) | Step::Page(_) | Step::All) => {
-                Named::Run(element)
+                Named::Run(self.element(element)?)
             }
             (Named::Value(CheckedType::Segments { .. }), Step::Range { .. } | Step::Part { .. }) => {
                 return Err(none());
@@ -87,9 +88,9 @@ impl Types<'_> {
             (Named::Value(ty), Step::Index(_)) => {
                 Named::Value(self.element(ty.storage_element().ok_or_else(none)?)?)
             }
-            (Named::Run(element), Step::Index(_)) => Named::Value(self.element(element)?),
+            (Named::Run(element), Step::Index(_)) => Named::Value(element),
             (Named::Value(ty), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => {
-                Named::Run(ty.storage_element().ok_or_else(none)?)
+                Named::Run(self.element(ty.storage_element().ok_or_else(none)?)?)
             }
             (Named::Run(element), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => Named::Run(element),
             (Named::Value(ty), Step::Measure(measure)) => {
@@ -99,23 +100,23 @@ impl Types<'_> {
                 }
                 Named::Value(CheckedType::Integer(IntegerType::U64))
             }
-            // [MSR-1] a run's one measure is its length.
-            (Named::Run(_), Step::Measure(CheckedMeasure::Length)) => {
+            // [MSR-1] a run has the measures of a range.
+            (Named::Run(_), Step::Measure(measure)) => {
+                if measure.cell(MeasuredKind::Range) == MeasureCell::Absent {
+                    return Err(none());
+                }
                 Named::Value(CheckedType::Integer(IntegerType::U64))
             }
             (Named::Value(_), Step::All)
-            | (
-                Named::Run(_),
-                Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::All | Step::Measure(_),
-            ) => {
+            | (Named::Run(_), Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::All) => {
                 return Err(none());
             }
         })
     }
 
-    /// What `path` names below a value of type `ty`.
-    pub(super) fn walk(&self, ty: CheckedType, path: &[Step]) -> Result<Named, StateFailure> {
-        path.iter().try_fold(Named::Value(ty), |at, step| self.step(at, step))
+    /// What `path` names below `at`.
+    pub(super) fn walk(&self, at: Named, path: &[Step]) -> Result<Named, StateFailure> {
+        path.iter().try_fold(at, |at, step| self.step(at, step))
     }
 
     fn element(&self, element: CheckedElement) -> Result<CheckedType, StateFailure> {

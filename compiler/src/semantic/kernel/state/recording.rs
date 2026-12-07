@@ -21,7 +21,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{BindingId, CheckedFunction, CheckedNominal, CheckedType};
+use crate::semantic::model::{BindingId, CheckedFunction, CheckedNominal, CheckedType, FunctionId};
 
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
@@ -43,7 +43,7 @@ pub(crate) struct KeptForm {
 impl KeptForm {
     /// The function's state.
     pub(crate) fn state(&self) -> Result<State<'_>, StateFailure> {
-        State::new(&self.form, &self.callees, self.types())
+        State::new(&self.form, self.function.id, &self.callees, self.types())
     }
 
     /// The program's type declarations.
@@ -124,7 +124,7 @@ pub(crate) fn observe(
     let Some(Sink(recorded)) = current() else {
         return;
     };
-    let outcome = exercise(form, callees, types);
+    let outcome = exercise(form, function.id, callees, types);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if recorded.keep.contains(&function.name) {
         recorded.kept.push(KeptForm {
@@ -149,8 +149,13 @@ pub(crate) fn observe(
 /// are each root's whole value at the point and each parameter's at entry.
 /// The value a read with steps names is checked against the place an
 /// instruction reaches: [`check_read`].
-pub(crate) fn exercise(form: &IrFunction, callees: &[EntailmentCallee], types: Types<'_>) -> Result<(), StateFailure> {
-    let mut state = State::new(form, callees, types)?;
+pub(crate) fn exercise(
+    form: &IrFunction,
+    function: FunctionId,
+    callees: &[EntailmentCallee],
+    types: Types<'_>,
+) -> Result<(), StateFailure> {
+    let mut state = State::new(form, function, callees, types)?;
     let reads = scope_reads(form);
     let read_places = form
         .blocks
