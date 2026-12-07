@@ -279,6 +279,7 @@ pub(crate) fn represent<'c>(
         objects: HashMap::new(),
         map_states: HashMap::new(),
         tables: HashMap::new(),
+        read_targets: std::collections::HashSet::new(),
         captured,
         splits: Vec::new(),
         rejoined,
@@ -413,6 +414,8 @@ struct Representation<'f, 'c> {
     map_states: HashMap<IrRootId, MapState>,
     /// Each map target's table and how its statement takes it.
     tables: HashMap<IrRootId, Table>,
+    /// The targets whose statements only read them.
+    read_targets: std::collections::HashSet<IrRootId>,
     /// In a chunk, the parameter each captured root comes in by, and how.
     captured: HashMap<IrRootId, (IrValueId, CaptureSource)>,
     splits: Vec<PendingSplit>,
@@ -1524,7 +1527,7 @@ impl Representation<'_, '_> {
                             // Storage in a slot: the value stored at the
                             // address its steps project.
                             None => {
-                                let (address, referent) = self.place_address(&mut rewritten, &written, &state)?;
+                                let (address, referent) = self.place_access(&mut rewritten, &written, &state, true)?;
                                 if self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::Malformed);
                                 }
@@ -1551,7 +1554,7 @@ impl Representation<'_, '_> {
                     let region = borrowing.ok_or(RewriteFailure::Malformed)?;
                     let read = self.place(place)?.clone();
                     let address = self.fresh(IrType::Unit)?;
-                    self.borrow(&mut rewritten, address, &read, &state)?;
+                    self.borrow(&mut rewritten, address, &read, &state, false)?;
                     let IrType::Address(referent) = self.value_type(address)? else {
                         return Err(RewriteFailure::Malformed);
                     };
@@ -1678,7 +1681,12 @@ impl Representation<'_, '_> {
                         }
                     }
                 }
-                IrAnalysisInstruction::Borrow { result, place, .. } => {
+                IrAnalysisInstruction::Borrow {
+                    result,
+                    place,
+                    writable,
+                    ..
+                } => {
                     let borrowed = self.place(place)?.clone();
                     // An arm's payload binder borrows below its match's
                     // scrutinee, from the address that scrutinee was read at.
@@ -1706,7 +1714,10 @@ impl Representation<'_, '_> {
                             )?;
                         }
                         _ => {
-                            self.borrow(&mut rewritten, result, &borrowed, &state)?;
+                            // A borrow may write what it names unless a
+                            // statement holds that storage only to read it.
+                            let write = writable == Some(true) && !self.read_targets.contains(&borrowed.base);
+                            self.borrow(&mut rewritten, result, &borrowed, &state, write)?;
                             // [REF-1] a match of a borrowed place, `match
                             // &r^`, reads the enum at the address it borrows;
                             // its arms project their payloads from that
@@ -2353,6 +2364,7 @@ impl Representation<'_, '_> {
         result: IrValueId,
         place: &IrPlace,
         state: &State,
+        write: bool,
     ) -> Result<(), RewriteFailure> {
         if place.steps.is_empty() && self.storage(place.base)? == Storage::Value {
             return Err(RewriteFailure::Unsupported("a borrow of a value"));
@@ -2436,7 +2448,7 @@ impl Representation<'_, '_> {
                     Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
                     None => {
                         let (address, referent, steps) = self.place_base(out, place, state)?;
-                        self.project_steps(out, address, referent, steps, &mut deferred)?
+                        self.project_access(out, address, referent, steps, &mut deferred, write)?
                     }
                 };
                 self.substitute.insert(result, address);
@@ -2990,7 +3002,12 @@ impl Representation<'_, '_> {
     fn place_referent(&self, place: &IrPlace, state: &State) -> Result<IrAddressed, RewriteFailure> {
         let (mut referent, steps) = self.base_referent(place, state)?;
         for step in steps {
-            referent = self.projection(referent, *step)?.1;
+            referent = match (step, referent) {
+                (IrStep::Index { .. }, IrAddressed::Nominal(map)) if self.map_entry(map).is_some() => {
+                    self.map_entry(map).and_then(IrAddressed::of).ok_or(RewriteFailure::Malformed)?
+                }
+                _ => self.projection(referent, *step)?.1,
+            };
         }
         Ok(referent)
     }
@@ -3058,18 +3075,55 @@ impl Representation<'_, '_> {
     }
 
     /// Projects `steps` from `address`, which holds `referent`, one step at a
-    /// time, each subscript's offset put back where it is projected.
+    /// time, each subscript's offset put back where it is projected, to read.
     fn project_steps(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        address: IrValueId,
+        referent: IrAddressed,
+        steps: &[IrStep],
+        deferred: &mut Deferred,
+    ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        self.project_access(out, address, referent, steps, deferred, false)
+    }
+
+    /// Projects `steps` as [`Self::project_steps`] does, for an access that
+    /// writes when `write`: a map's entry is reached for writing or reading.
+    fn project_access(
         &mut self,
         out: &mut Vec<IrInstruction>,
         mut address: IrValueId,
         mut referent: IrAddressed,
         steps: &[IrStep],
         deferred: &mut Deferred,
+        write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         for step in steps {
             if let IrStep::Index { offset, .. } = step {
                 Self::put_offset(out, deferred, *offset);
+            }
+            // [SHARE-2] an entry of a map a statement holds whole: the
+            // table read from the map's state, then the entry of the key.
+            if let (IrStep::Index { offset, .. }, IrAddressed::Nominal(map)) = (step, referent)
+                && let Some(entry) = self.map_entry(map)
+            {
+                let entry = IrAddressed::of(entry).ok_or(RewriteFailure::Malformed)?;
+                if matches!(entry, IrAddressed::Entries { .. }) {
+                    return Err(RewriteFailure::Unsupported("the entries of a key set a map holds"));
+                }
+                let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
+                address = self.define(
+                    out,
+                    IrType::Address(entry),
+                    IrOperation::TableHeldEntry {
+                        nominal: map,
+                        table,
+                        key: *offset,
+                        write,
+                    },
+                )?;
+                referent = entry;
+                continue;
             }
             let (projection, next) = self.projection(referent, *step)?;
             address = self.define(
@@ -3086,16 +3140,28 @@ impl Representation<'_, '_> {
     }
 
     /// The address of the storage `place` names, projected from its base
-    /// one step at a time, and what it holds.
+    /// one step at a time, and what it holds, to read.
     fn place_address(
         &mut self,
         out: &mut Vec<IrInstruction>,
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        self.place_access(out, place, state, false)
+    }
+
+    /// The address [`Self::place_address`] gives, for an access that writes
+    /// when `write`.
+    fn place_access(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: &IrPlace,
+        state: &State,
+        write: bool,
+    ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         let mut deferred = self.take_offsets(out, place);
         let (address, referent, steps) = self.place_base(out, place, state)?;
-        let projected = self.project_steps(out, address, referent, steps, &mut deferred)?;
+        let projected = self.project_access(out, address, referent, steps, &mut deferred, write)?;
         if !Self::all_put(&deferred) {
             return Err(RewriteFailure::Malformed);
         }

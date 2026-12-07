@@ -1996,3 +1996,18 @@ fn moves_out_of_a_box_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(BOX_MOVES, OverlapLowering::Off, &["without_first", "list", "main"]);
     assert_rewritten_equal(BOX_DESTRUCTURES, OverlapLowering::Off, &["main"]);
 }
+
+/// Entries of a map a statement holds whole: matched, written and borrowed
+/// by key.
+const HELD_ENTRIES: [&[u8]; 3] = [
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-count-after-writes.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-clear.wf"),
+];
+
+#[test]
+fn entries_of_a_held_map_compare_equal_with_todays_lowering() {
+    for source in HELD_ENTRIES {
+        assert_rewritten_equal(source, OverlapLowering::Off, &["main"]);
+    }
+}

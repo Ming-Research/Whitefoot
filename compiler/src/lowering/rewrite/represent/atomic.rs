@@ -105,7 +105,7 @@ impl Representation<'_, '_> {
     }
 
     /// The entry type of the map `nominal`.
-    fn map_entry(&self, nominal: IrNominalId) -> Option<IrType> {
+    pub(super) fn map_entry(&self, nominal: IrNominalId) -> Option<IrType> {
         match self.context.nominals.get(nominal.index()).map(|map| &map.kind) {
             Some(IrNominalKind::Shared {
                 shape: IrShared::Map { entry },
@@ -179,6 +179,10 @@ impl Representation<'_, '_> {
 
     /// One step of an atomic statement, in the run phase.
     pub(super) fn atomic_step(&mut self, out: &mut Vec<IrInstruction>, step: IrAtomicStep) -> Result<(), RewriteFailure> {
+        if let IrAtomicStep::Take { group, .. } = &step {
+            self.read_targets
+                .extend(group.targets.iter().filter(|(_, wrote)| !wrote).map(|(root, _)| *root));
+        }
         const WORD: IrAddressed = IrAddressed::Integer {
             width: 64,
             signed: false,
