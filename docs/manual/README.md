@@ -15,7 +15,7 @@
 | `03-types.md` | 类型和泛型：struct、enum、构造、能不能复制和丢、泛型的界和接口、常量表 | 待写 |
 | `04-storage.md` | 存储：`Array`、`Slots`、`Ring`、`Box`、`Segments`、`Paged`，窗口操作，下标的界 | 待写 |
 | [`05-ownership.md`](05-ownership.md) | 所有权：谁拥有一个值，怎样交出去，什么时候要亲手交 | 已写 |
-| `06-references.md` | 引用和区间：怎样形成、什么让它失效、为什么不能存进值里 | 待写 |
+| [`06-references.md`](06-references.md) | 引用和区间：怎样形成、什么让它失效、为什么不能存进值里 | 已写 |
 | `07-operations.md` | 运算和转换：整数的几种模式、浮点、位运算、`cvt` | 待写 |
 | `08-functions.md` | 函数边界：效果行、调用处实参不能重叠、递归和尾调用 | 待写 |
 | `09-contracts.md` | 契约：`requires`、`ensures`、类型不变式 | 待写 |
