@@ -621,7 +621,7 @@ in-scope application of the interface, or, where two are in scope, the one
 its full application writes; it names its arguments by the formal's
 parameter names. Its signature is the member's, the application's binders
 put for the interface's header parameters. -/
-def memberCall (cx : TCtx) (pt : Point) (c : CallW) (iface : DeclView) (name : String) : TM (Option CallSig) := do
+def memberCall (cx : TCtx) (_pt : Point) (c : CallW) (iface : DeclView) (name : String) : TM (Option CallSig) := do
   let apps := cx.sc.d.header.generics.filter fun g =>
     g.kind == "interface" && ((groupInterface cx.sc.pr cx.sc.p cx.sc.m cx.sc.f g).map (·.name)) == some iface.name
   match iface.members.find? (·.name == name) with
@@ -851,7 +851,7 @@ def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((St
   match st with
   | some (.owned t) =>
     let enumDecl := match t with
-      | .named d _ _ => (cx.inv.find? d).bind fun decl => if decl.kind == .enum then some (d, decl) else none
+      | .named d _ _ => (cx.inv.find? d).bind fun (decl : Decl) => if decl.kind == DeclKind.enum then some (d, decl) else none
       | _ => none
     if enumDecl.isNone && !t.isInteger then
       emit .semantic (condRej "TYPE-5" 4 (match e with | .atom a => a.site | .infix _ _ _ s => s | .call c => c.site)
@@ -870,7 +870,7 @@ def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((St
           else
             for (fld, b) in binds do
               match fieldOf cx.inv t fld (some vname) with
-              | some (ft, _, _) => out := out ++ [((b, some i), { mt := .owned ft })]
+              | some (ft, _, _) => out := out ++ [((b, some i), ({ mt := .owned ft } : LocalTy))]
               | none => emit .semantic (condRej "TYPE-5" 3 a.site [t.text, fld])
         | none => pure ()
       | .name s =>
