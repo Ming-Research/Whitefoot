@@ -1,6 +1,6 @@
 # Compiler
 
-The compiler: front end, checker, diagnostics, lowering, incremental builds, the command line.
+The compiler: front end, checker, diagnostics, the IR, lowering, incremental builds, the command line.
 
 ### decision one-safe-rust-crate-with-persistent-results
 The compiler is one safe-Rust crate with private interfaces, and it keeps compiler-version-private query results across runs through the same checker.

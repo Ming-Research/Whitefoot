@@ -8,6 +8,7 @@ use super::generics::{RenamingClass, summary_entailment, symbolic_renaming_class
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
+use crate::semantic::analysis_form::{AnalysisInputs, check_form};
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
     VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
@@ -110,8 +111,13 @@ impl Checker<'_, '_> {
             let analyses = {
                 let types = &self.types;
                 let functions = &*functions;
+                let inputs = AnalysisInputs {
+                    callees,
+                    constants: &types.checked_constants,
+                };
                 crate::in_parallel(&fresh, |index| {
                     let checked = &functions[*index];
+                    check_form(&checked.function, &inputs)?;
                     let context = EntailmentContext {
                         source_spellings: &types.source_spellings,
                         postcondition_clauses: &types.postcondition_clauses,
@@ -133,15 +139,15 @@ impl Checker<'_, '_> {
                         component_postconditions: &[],
                         binding_names: &checked.binding_names,
                     };
-                    if optimistic_batch {
+                    Ok::<_, SemanticCompilerFailure>(if optimistic_batch {
                         analyze_function_candidate(&checked.function, &context)
                     } else {
                         analyze_function(&checked.function, &context)
-                    }
+                    })
                 })
             };
             for (index, entailment) in fresh.into_iter().zip(analyses) {
-                functions[index].function.entailment = entailment;
+                functions[index].function.entailment = entailment?;
             }
             for (index, source) in copies {
                 functions[index].function.entailment =
@@ -347,8 +353,13 @@ impl Checker<'_, '_> {
                 let analyses = {
                     let types = &self.types;
                     let functions = &*functions;
+                    let inputs = AnalysisInputs {
+                        callees,
+                        constants: &types.checked_constants,
+                    };
                     crate::in_parallel(&fresh, |index| {
                         let checked = &functions[*index];
+                        check_form(&checked.function, &inputs)?;
                         let context = EntailmentContext {
                             source_spellings: &types.source_spellings,
                             postcondition_clauses: &types.postcondition_clauses,
@@ -370,7 +381,10 @@ impl Checker<'_, '_> {
                             component_postconditions: &component_postconditions,
                             binding_names: &checked.binding_names,
                         };
-                        analyze_function_candidate(&checked.function, &context)
+                        Ok::<_, SemanticCompilerFailure>(analyze_function_candidate(
+                            &checked.function,
+                            &context,
+                        ))
                     })
                 };
                 drop(receipt_published);
@@ -382,7 +396,7 @@ impl Checker<'_, '_> {
                     self.analysis.renamed_summaries[function_index] = renamed;
                 }
                 for (function_index, entailment) in fresh.into_iter().zip(analyses) {
-                    functions[function_index].function.entailment = entailment;
+                    functions[function_index].function.entailment = entailment?;
                     if let Some(class) = renaming_classes[function_index].clone() {
                         renamed_analyses
                             .entry(class)
