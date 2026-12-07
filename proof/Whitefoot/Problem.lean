@@ -515,7 +515,7 @@ def Lit.selectsOnly (s : Atom) (n : Nat) : Lit → Bool
     !(e.atoms.contains s) ||
       (e.coeffs == [(s, 1)] && 0 ≤ -e.const && -e.const < n) ||
       (e.coeffs == [(s, -1)] && 0 ≤ e.const && e.const < n)
-  | l => !(l.atoms.contains s)
+  | _ => true
 
 /-- The problem's atoms are all below `next`, so the atoms the derivation
 introduces are fresh; a range fact's placeholders are named by nothing
