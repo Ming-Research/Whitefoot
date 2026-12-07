@@ -147,7 +147,8 @@ each holding a value at that step, so each runs once on its edge. -/
 def ReleaseFixedPerEdge : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-    ∀ store evs ends rel n, R.result m st f = .ok store evs (.scopeExit ends rel n) →
+    ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
       (rel.map (·.1)).Nodup ∧ ∀ pw ∈ rel, store.holds pw.1 = true
 
 /-- The handles of object `o` a trace gives: its creation's, each share's and
@@ -184,10 +185,11 @@ def ReleaseWalkOrder : Prop :=
     R.premises m →
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t) ∧
     ∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ store evs ends rel n, R.result m st f = .ok store evs (.scopeExit ends rel n) →
+      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      (n : P), R.result m st f = .ok store evs (.scopeExit ends rel n) →
         ∀ (b : Body Ty) (node : Node Ty) (a : AState Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
           R.stateAt fn j = some a →
-          ∀ k q w, rel[k]? = some (q, w) →
+          ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
             ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
               ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v
 
@@ -248,7 +250,7 @@ gives one. -/
 def NoReferenceInValues : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-    ∀ store evs (h : Held), R.result m st f = .ok store evs (.ret (some h)) → h.targets = none
+    ∀ (store : Store) (evs : List RowEvent) (h : Held), R.result m st f = .ok store evs (.ret (some h)) → h.targets = none
 
 /-- REF-4, lines 3 and 5: in a realized run, the range reference a formation
 binds holds `hi - lo` elements, and a page reference the elements of its
@@ -257,7 +259,7 @@ def RangeLenIsDifference : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) (fn j : Nat), R.runs m st f fn j →
     ∀ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b → b.nodes[j]? = some node →
-    ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       (∀ r base lo hi, node.evs.getLast? = some (.formRange r base lo hi) →
         ∃ es, store.root? (.binding f.act r) = some (.range es) ∧ es.length = R.val m f hi - R.val m f lo) ∧
       (∀ r (base : RPlace Ty) t k, node.evs.getLast? = some (.formRef r (base.extend [.page t k])) →
@@ -295,7 +297,7 @@ def CallAliasing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
     st.frames = f :: g :: rest → R.nodeOf g.point = some (fn', k) →
-    ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
         ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
           (dest : Option String),
@@ -329,7 +331,7 @@ def EffectCover : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (rows : Nat → List (RPlace Ty)),
     (∀ fn b, R.prog[fn]? = some b → RowCovers R.tc (R.pr fn) b (rows fn)) →
     ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
         ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
           ∃ w ∈ rows fn, ∃ q ∈ R.places m f w, q.covers a.place = true
 
