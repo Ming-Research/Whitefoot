@@ -256,6 +256,15 @@ def fromEval {Q : Type} (e : Whitefoot.Eval Whitefoot.Value) (k : Owned → Row 
   | .error (.stuck _) => .outside "the domain of the operation's row does not hold"
   | .error (.illFormed w) => .outside w
 
+/-- The value an infix operation gives: for `==` and `!=`, whose operands the
+older model's row has found to agree, OP-16's value equality of the two
+values; otherwise that row's value. -/
+def infixResult (op : Whitefoot.InfixOp) (x y r : Owned) : Owned :=
+  match op with
+  | .compare .eq => Owned.bool (eqValue x y)
+  | .compare .ne => Owned.bool (neqValue x y)
+  | _ => r
+
 /-- Go on from the value of an expression that calls no function of the
 program. -/
 def withExpr {Q : Type} (p : Whitefoot.Program) (act : ActId) (scope : List (String × String))
@@ -266,7 +275,7 @@ def withExpr {Q : Type} (p : Whitefoot.Program) (act : ActId) (scope : List (Str
   | .infix a op b =>
     withAtom act scope a fun x => withAtom act scope b fun y =>
       match toValue x, toValue y with
-      | some vx, some vy => fromEval (Whitefoot.evalInfix op vx vy) k
+      | some vx, some vy => fromEval (Whitefoot.evalInfix op vx vy) fun r => k (infixResult op x y r)
       | _, _ => .outside "an operation on a value outside the fragment"
   | .op o as =>
     withAtoms act scope as fun xs =>

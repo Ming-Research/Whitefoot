@@ -377,7 +377,7 @@ def reqCtx : PlaceCtx setting :=
 
 def formed (k : PlaceKind) (s : Stated) : Bool := (statedFailure setting reqCtx k s).isNone
 
-def failsWith (k : PlaceKind) (s : Stated) (condition : Nat) (stage : Stage) : Bool :=
+def failsWith (k : PlaceKind) (s : Stated) (condition : Nat) (stage : Modules.Stage) : Bool :=
   (statedFailure setting reqCtx k s).map (fun e => (e.condition, e.stage)) == some (condition, stage)
 
 -- Chapter 10's example of a product with a constant-expression factor.

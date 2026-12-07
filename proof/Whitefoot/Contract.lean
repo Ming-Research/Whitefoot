@@ -1,4 +1,5 @@
 import Whitefoot.RelMeaning
+import Whitefoot.Modules.View
 
 /-!
 # Where a relation is written, when it is formed, and what it owes
@@ -214,14 +215,6 @@ def rootTy (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) 
 
 end PlaceCtx
 
-/-- The four stages that judge formation [DIAG-4]. -/
-inductive Stage where
-  | contractPresence
-  | inventory
-  | resolution
-  | semantic
-  deriving DecidableEq, Repr
-
 -- spec REL-5 d2b19115aad5349a
 /-- A REL-5 rejection: the place, the condition its smallest failing node
 fails, the form, and the stage that judges it. -/
@@ -229,7 +222,7 @@ structure Failure where
   place : PlaceKind
   condition : Nat
   form : String
-  stage : Stage
+  stage : Modules.Stage
   deriving Repr
 
 -- spec REL-5 5c665e5f6808e027
@@ -238,7 +231,7 @@ presence stage, the distinct invariant names of condition 4 the inventory
 stage, a route of condition 3 and the lookup of the root name of an
 invariant's read of condition 1 the resolution stage, and every other the
 semantic stage. -/
-def stageOf (place : PlaceKind) (condition : Nat) (names lookup : Bool) : Stage :=
+def stageOf (place : PlaceKind) (condition : Nat) (names lookup : Bool) : Modules.Stage :=
   if condition == 6 then .contractPresence
   else if condition == 4 && names then .inventory
   else if condition == 3 then .resolution
@@ -915,7 +908,7 @@ derived, and its disposition, which DIAG-1 defines. -/
 structure Rejection6 where
   site : String
   obligation : Obligation
-  stage : Stage := .semantic
+  stage : Modules.Stage := .semantic
 
 /-- A site's rejection, if an obligation it owes is not derived. -/
 def rejectAt {σ : RelSetting} (D : Derivation σ) (st : D.State) (site : String)
