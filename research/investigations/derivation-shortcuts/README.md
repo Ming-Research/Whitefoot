@@ -122,3 +122,6 @@ the one compared. The threshold stays 60%. On that footing the instrument
 measured 34% over `tests/programs` for the closure and the intervals followed
 by the slice's theory step, and 39% for *part* (RESULTS.md, "The decision on
 the connected literals").
+
+The owner then took *part* as the work's one shortcut (W761's question
+`closure-now`), so the criterion is applied to it.

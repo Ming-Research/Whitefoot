@@ -260,15 +260,26 @@ C++ program's, was met there without them.
 
 ## For the implementation
 
-- Take a shortcut after the problem is formed and found within its ceilings
-  [DER-2], so that a problem over a ceiling has that outcome in both settings
-  with no size estimate.
+The owner took the decision on the connected literals (*part*) as the one
+shortcut of W761 and left the difference closure to item #790, which
+measures the shortcut on the downstream programs once the fact sources have
+merged (W761's question `closure-now`).
+
+- Take the shortcut after the problem is formed and found within its
+  ceilings [DER-2], so that a problem over a ceiling has that outcome in both
+  settings with no size estimate.
 - Answer only proved. Refuted needs the search of the negated problem first,
   and open is the search's own answer.
-- The closure answers no question of the basis or of [OP-18]'s interval.
-- A port of [ENT-6]'s candidate families would prove a part of what the
-  theory step on the connected literals proves, for a like cost.
+- The part takes only literals given with no case: its ground is [DER-1]'s
+  sentence about literals added to a set, and a literal that holds in one
+  case is not one of the set.
+- The shortcut splits, so it answers no question of the basis [DER-3] or of
+  [OP-18]'s interval.
+- The search of the part pairs only the reads the part names.
+- Where the part is the whole problem it saves nothing, and over the
+  corpus's small problems it saved almost nothing: the measurement of the
+  implementation says whether that matters.
 - What a shortcut cannot save is forming, the facts, the joins and
-  [OP-18]'s intervals; a later measurement on the downstream programs, once
-  the fact sources and the downstream comparison exist, says which of those
-  matters.
+  [OP-18]'s intervals; item #790's measurement on the downstream programs
+  says which of those matters, and whether the closure is worth adding in
+  front.
