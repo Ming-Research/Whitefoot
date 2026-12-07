@@ -319,3 +319,27 @@ value that disagrees with these rules computed from the recorded readings.
   minutes. The order puts `cold-check` before it, so the prefix `cold-check`,
   `edit-function-body` stays within 40 minutes only if `t_4(cold-check)` is at most
   (2400 - 2043) / 18 = 19.8 s. Probe 2 (`cold-check`, `cpus=4`) reads it.
+- **Probe 2: `cold-check`, `cpus=4`** (run 47929086666, one slice, the engine held
+  the NUC 942 s; the compilers and kept builds were already there).
+
+  | step | start | end | seconds |
+  | --- | --- | --- | --- |
+  | Prepare the measurement | 21:59:51 | 22:01:59 | 128 |
+  | Time the measurement | 22:01:59 | 22:14:47 | 768 |
+
+  `t_4(cold-check)` is 768 / 18 = 42.7 s; the wall medians were 42.45 s (base),
+  42.49 s (twin) and 42.51 s (candidate); the twin's wall interval was -2.05 to
+  +1.82 in a hundred, and the comparison ended at its first look. `cold-check`
+  reports no `front_end`, `split`, `clang` or `link` (its readings are 0, as the
+  declaration says of a request that builds nothing).
+- **The stop.** `E({cold-check}, 4)` = 539 + 768 = 1307 s, 21.8 minutes.
+  `E({cold-check, edit-function-body}, 4)` = 539 + 768 + 1504 = 2811 s, 46.9
+  minutes, above 40. The compiler's wall at one CPU is never below its wall at four
+  for the same call (V6), so `t_1(cold-check)` >= 42.7 s and `t_1(edit-function-body)`
+  >= 83.6 s, and the one-CPU estimate of the same two scenarios is at least 46.9
+  minutes as well; the one-CPU probes the rule names are not run, as the rule's
+  condition on them already holds. Neither `cpus` value holds `cold-check` and one
+  rebuild scenario within 40 minutes, so by the rule nothing is changed and the
+  owner is asked whether to raise the hour. The scenarios after
+  `edit-function-body` were not probed, as the rule stops at the first prefix over
+  40 minutes.
