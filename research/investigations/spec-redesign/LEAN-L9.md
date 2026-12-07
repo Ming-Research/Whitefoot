@@ -1,0 +1,270 @@
+# Part L9 of the Lean model: the one derivation
+
+Item 497 (L9) models the one derivation of chapter 11 of
+`spec/next/kernel-spec.md`, DER-1 to DER-3, in the library `Whitefoot` in
+`proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
+`Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
+and 4, the outcome, the ceilings and the basis) and
+`Whitefoot/DerivationStatements.lean` (eleven statements in
+`Whitefoot/theorems.txt`: `DerCeilingIsProblemSize` proved, the other ten open
+for item 511 to prove). This note records the three
+readings the model takes where the rules leave something open, what the
+model hands to the parts that will form its problems, and which problems
+stand in for conformance cases until they can. It is a design record; it is
+deleted with `spec/next/` at the switch (C13).
+
+## The derivation as the model runs it
+
+```mermaid
+graph LR
+  P[problem: facts with conditions, type ranges, join bounds, range facts, reads, versions, joins, the obligation] --> D1[step 2: open definitions]
+  D1 --> I1[step 1: instances, round 1]
+  I1 --> D2[step 2]
+  D2 --> I2[step 1: round 2 at the first round's reads]
+  I2 --> D3[step 2]
+  D3 --> C{DER-2: over 4096 atoms or 256 instances of one fact?}
+  C -- yes --> O[over a ceiling]
+  C -- no --> S[step 4: settle each branch by probing joins and asserting entailed instances, then split an open item]
+  S --> R[proved / refuted / open naming the undecided joins]
+```
+
+Every order the rules leave free is a parameter of the model (`Strategy`,
+`TheoryChoice`): which equality, or which pair of reads ready to be made one
+value, is solved next, interleaved as the choice picks them, and for which
+atom; which atom Fourier-Motzkin elimination removes next; which join choice
+a round of probing tries next; and which open item a branch is split on. The
+model fixes none of them; that none changes the outcome is the statements
+`DerTheoryChoiceFree` and `DerChoiceFree`, and the fixtures run each problem
+under three strategies, the first, last and middle of every choice, and
+require one outcome.
+
+The derivation is total without a step count. Step 2 stops once a pass
+opens nothing or the problem passes 4,096 atoms, which is DER-2's ceiling.
+Before step 4 the model fixes the list of every item a branch can hold (the
+combinations, exclusions and disequalities among every literal a branch can
+gain, each definition, each pair of reads of one version and shape, and the
+disequality of each position where such a pair differs); a branch gains
+literals only from that list, and a split removes its item, so the
+recursion is on the number of items not yet split. An item met again in a
+branch after its split counts as split, its case already being a literal.
+
+## Three readings
+
+The rules leave three things open. The model takes one reading of each,
+stated in the doc comment of `Derivation.lean`; whether a rule should state
+it is for the item that owns chapter 11. This work changes no rule.
+
+- **(a) The order of steps 1 and 2.** Step 1 forms instances "after step 2
+  has added every definition", and step 2 opens every value "its instances"
+  name. The model opens definitions, forms the first round of instances,
+  opens again, forms the second round at the reads of the first round's
+  instances, and opens again. DER-2's atoms are counted after the last
+  opening, its instances over both rounds.
+- **(b) A fact's condition.** STATE-1 gives each fact "the condition, over
+  the branches taken, under which it holds" and leaves its form to the
+  state. The model writes a condition as selector equalities, one for each
+  join it depends on and the case that join took (decision
+  `joins-record-their-bypasses` names `selector == arm`), and a fact with a
+  condition holds in a branch once the branch's literals entail its
+  condition, as an instance's premises are entailed. So no join's choice is
+  split for a fact's condition, as DER-1 step 4 requires. A selector is the
+  form of a condition, not a value, so a well-formed problem
+  (`Problem.WellFormed`) names it only in the conditions of facts and of
+  other joins' cases, each time as an equality `selector == k` that selects
+  one of its join's cases; the statements speak only of such problems.
+- **(c) The negation of an owed range clause.** REL-1 gives a range clause
+  the meaning of a bounded `forall`, REL-6 makes its instance an
+  obligation, and DER-1 says only "the obligation's negation". The active
+  specification says it (`spec/kernel-spec.md`, "An owed clause holds when,
+  for fresh bound variables within their ranges whose guards hold, each
+  conclusion follows wherever every read it depends on is defined"); the
+  draft does not. The model negates a clause as fresh atoms for its bound
+  variables, each within its half-open range, every guard holding, and the
+  disjunction over the conclusions of that conclusion's own reads defined
+  (REL-4, decision `conclusions-own-definedness`) and the conclusion false.
+  Its outcome proved equals deriving each conclusion apart. For refuted, the
+  clause is added as a range fact that step 1 instantiates.
+
+Two smaller points are read the same way and stated where the model makes
+them: DER-1 step 4 holds a read pair apart by "a strict comparison among the
+literals"; over the integers every bound `e <= 0` is the strict comparison
+`e - 1 < 0`, so the model takes `e - 1` as its sides' difference. A read of a
+written version strictly above the written place is a value of its own:
+relations read integers, and a value above a place is an aggregate.
+
+Where the rules say it, the model follows their words rather than a
+narrower set:
+
+- **A family's values.** Step 1 instantiates a family "at each value that a
+  literal compares the fact's value with". The model takes every literal of
+  the problem: the facts with no condition and the obligation's, the join
+  bounds and type ranges (step 4 names both as literals), the conditions and
+  conclusions of the facts with a condition, the instances, the cases of
+  every definition and join choice opened, and the comparisons inside a
+  combination.
+- **The unchanged atom.** Step 2's last sentence, "an unchanged atom is the
+  equality of the two versions' whole reads [MSR-3]", is the literal
+  `same v p v' p'`: the read of `v` along `p` and the read of `v'` along `p'`
+  equal as whole values, every path below them reading the same content.
+  The theory step makes a read below the one and a read below the other
+  along one rest of the path one value, as it makes two reads of one version
+  one value, and finds a negated unchanged atom contradictory where its two
+  reads are one read or the atom over them is a literal. It is what L7's
+  `Rel.unchanged`, the relation `P unchanged`, becomes.
+- **A domain atom's components** are values, affine expressions, so an
+  instance's components are its tuple's values and two instances' atoms
+  clash only where their components are equal.
+- **Near.** A join's choice is near when a value it names is named by an
+  open item: an open definition names its value and the values its cases
+  name, and an open pair of reads its two reads. A value is named where an
+  atom that is one value with it at every solution is, as the theory step
+  makes two reads at agreeing subscripts one value: a join condition over
+  such a read stays near through a literal over the other.
+- **A family's values from an exclusion.** An exclusion or membership
+  compares its expression with each member of its set.
+- **Reads in a fact's subscripts.** A range fact's read may be subscripted by
+  its earlier reads, as in `inv[perm[k]]`; an instance replaces them in
+  order, and REL-1's meaning gives each its value the same way.
+
+Three smaller readings, each the narrower one, stated where the model makes
+them (`derive`, `elaborate` and `Problem`):
+
+- The outcome is over a ceiling when the obligation's problem, the one with
+  its negation, exceeds one. The problem with the obligation in its place,
+  asked only for refuted, is not refuted where it exceeds one.
+- The second round of instances forms the tuples every bound variable of
+  which a read of the first round's instances selects, not tuples that mix
+  those values with the first round's.
+- A join's bounds are the forms `F <= c` that STATE-4 records, so a bound
+  holds no combination, disequality or exclusion to split.
+
+One question stays open for the item that owns chapter 11. DER-1 step 4
+argues that the order of splits and probes does not change the outcome from
+contradiction being monotone and every split covering its cases. Nearness is
+not monotone along a branch: an open item that named a value stops naming it
+once it is split, so a choice may be probed in one order and not in
+another. The testing's problem `nearOrder` showed the outcome differing when
+near compared atoms; with near by value it agrees in every order, but no
+argument shows that every problem does. The testing's `nearSelector` reaches
+the same difference through a fact about a join's selector, and its
+`nearTwoJoins` through a second join whose cases hold `s >= 2` and `s <= -1`
+over the first join's selector `s`. Each excludes every case of a join at
+once while nothing names a value of that join, so no probing reaches its
+choice. Both are outside `Problem.WellFormed`, which `DerChoiceFree` and
+`DerBasisWithinDerivation` take as a premise. Within it, a condition on a
+selector excludes all of that join's cases but one, and excluding the
+remaining case needs a literal over a value that case names, which makes the
+choice near; this is an argument, not a proof. `DerChoiceFree` states the
+rule's claim and stays open for item 511.
+
+## What the other parts hand to this one
+
+L9 defines the layer the derivation reads and imports no other part. Part
+L7, the relation language, is on main (PR676). L9 still does not import it,
+because L7's relations become L9's literals only with what two other parts
+give:
+- the versions each read is of and the conditions each fact holds under,
+  which are part L8's state;
+- the meaning of a `call` term or a `defined` row, an operation table row,
+  which is part L5's.
+
+Parts L2, L5 and L8 are not on main. What joins them:
+
+- **L7's derivation interface.** L7 states the derivation it needs in
+  `proof/Whitefoot/Contract.lean`:
+  - `structure Derivation (σ : RelSetting)`, with `State`, `derives` and
+    `models`;
+  - `DerivationSound σ D`, what is derived holds in every frame the state
+    describes.
+
+  Its statements `FormalBindingRefines` and `OwedInstancesHold`
+  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. L9 fills
+  the structure once L8 gives a map, here called `toProblem`, from a state
+  and an `Obligation` to a `Problem`:
+  - `derives st o` is `derive s (toProblem st o) == .proved`;
+  - `models` is L8's STATE-1 meaning of a state.
+
+  `DerOutcomesHold` gives `DerivationSound` together with a statement that
+  this map keeps the meaning: every frame `models` admits gives an `Interp`
+  that is a `Model` of the problem, under which the problem's goal holding
+  gives `ObligationHolds`.
+- **The normalization from L7's relations.** It writes L7's `Rel` and `Term`
+  as L9's `Lit` and `Affine`:
+  - a `Rel.cmp` on integers by DER-1 line 2's rewriting (`ofCmp`);
+  - a value equality, a `Rel.cmp` whose sides are not integers, as its parts'
+    comparisons (`valueEq`);
+  - `Rel.isV` as a tag comparison (`variantLit`);
+  - `Rel.truth1` and `Rel.truth2` as the truth rows;
+  - `Rel.bare`, a domain query, as a domain atom (`Lit.dom`);
+  - `Rel.defined` by the domain of the row it names;
+  - `Rel.unchanged` as `Lit.same`;
+  - a `Stated.range` clause as a `Schema`, or as the goal `Goal.clause`;
+  - each read `Term` as a `Read`, and each integer `Term` as an `Affine`.
+
+  The normalization needs a statement that it keeps the meaning.
+- **L8's theory step.** Item 496's plan takes DER-1's theory step as a
+  setting `theoryContra` over a list of relations. In its `StateLaws`, it
+  assumes that a contradictory set has no frame. L9's `theory` takes
+  `List Lit` and the reads. Through the normalization above,
+  `DerTheorySound` gives L8's premise. L8's fixture `OldStates` runs a
+  stand-in interval theory until then; it is where the fragment's cases
+  first run through this theory end to end.
+- **The problem of an obligation.** No item's plan maps L8's state to an L9
+  `Problem` for obligations that need instances, definitions or joins: its
+  facts with their conditions as selector equalities, its versions as
+  `VerDef`s, its joins with their bypass cases and the values their inputs'
+  facts name, and its range facts as `Schema`s. That map, and the
+  normalization above, are reported for items of their own.
+- **L5 and L11.** A result fact's family and `when G:` clause (OP-17) and an
+  invariant carried to a part (INV-2) are `Schema`s: a family names its value
+  in `family` and has the one bound variable `j >= 0`.
+
+## Which problems stand in for which cases
+
+No conformance case runs through L9 alone: forming a problem from a program
+needs parts L2, L7 and L8. Until L2 and L8 exist,
+`proof/Fixtures/Derivation.lean` writes the deciding obligation of these
+cases by hand and checks its outcome with `#guard`, under three strategies:
+
+| Problem | Stands in for | Outcome checked |
+| --- | --- | --- |
+| `twoX` | chapter 11's row `x != 2` and `2x != 4` | proved; the basis decides it |
+| `range2` | `range2-neg-ordinary-disjunction`, the call `need(x: x)` | proved |
+| `rows216` | #216, a write under another outer subscript, the fact read at an equal subscript | proved |
+| `writeUnder` with `k < l` | `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` (not yet in the ledger) | proved |
+| `writeUnder` with `k <= l` | `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact` (not yet in the ledger) | open |
+| `msr3` | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`, `take_back` after `place_back` | proved; not redundant |
+| `op5` | `op5-neg-redundant-literal` (target reject OP-5) | redundant |
+| `fn8` | `fn8-pos-offset-range-lengths-are-equal` (target run, exit 0) | proved |
+| `sharePos` | `share1-pos-frozen-range-read` (target run, exit 7), the postcondition of `fill` | proved |
+| `shareNeg` | `share1-neg-frozen-range-wrong-value` (target reject DER-1) | refuted |
+| `innerRange` | a clause whose range is strictly inside its read's definedness | proved |
+| `domXor` | a range fact with a domain atom of its bound variable, instantiated at two values | open, not proved by a false clash |
+| `sameRead`, `sameGoal` | `P unchanged` after a call, and owed | proved |
+| `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
+| `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
+| `famExcl` | a family instantiated at an exclusion's member | proved |
+| `nearOrder` | a join condition over a read one value with a read a literal names | proved in every order; the state is contradictory |
+| `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
+| `nearSelector` | a fact about a join's selector, which no state has | not well formed |
+| `twoJoins` | a join's cases conditioned on another join's selector: by `s >= 2` and `s <= -1` (`nearTwoJoins`), by `s == 2`, and by `s == 0` and `s == 1` | not well formed, not well formed, well formed |
+
+Every other problem there is checked to be well formed, so each is one the
+statements speak of.
+
+`proof/Fixtures/DerivationTesting.lean`, written by the testing, checks the
+model against REL-1's meaning evaluated at every point of a box that holds
+every value a problem's ranges allow: the theory step over 455 sets of
+literals under five orders (soundness, order, monotonicity), integer
+solving, tightening and Fourier-Motzkin against integer and rational points,
+the derivation over 330 integer problems and 25 problems of a join (one
+outcome in three orders, no point against proved or refuted, the
+contradictory state and the basis), a two-variable range clause, a read
+below a written aggregate, and DER-2's ceilings at 4096/4097 atoms and
+256/257 instances.
+
+The rest check DER-1 step 3's arithmetic (integer solving in both orders,
+tightening, no tightening after elimination), the exclusion gaps, DER-2's
+ceilings and the atom count of an exclusion, a join left undecided and one
+decided by probing, and one outcome under each of the six orders in which
+three open items can be split.

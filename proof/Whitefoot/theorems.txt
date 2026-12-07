@@ -65,6 +65,17 @@ ConstAdmittedDecides L3 open
 PlacementDecides L3 open
 PlaceFaultReached L3 open
 LayoutDecides L3 open
+DerTheorySound L9 open
+DerTheoryChoiceFree L9 open
+DerSolveEqsExact L9 open
+DerFMDecidesRational L9 open
+DerContradictionMonotone L9 open
+DerChoiceFree L9 open
+DerOutcomesHold L9 open
+DerContradictoryStateSound L9 open
+DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
+DerBasisSound L9 open
+DerBasisWithinDerivation L9 open
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
 Modules.StdVerdictIndependentOfProgram L13 open

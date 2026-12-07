@@ -40,8 +40,8 @@ What other rules define comes through `CertSetting`, over part L7's
 
 | Field | What it is | Rule | Part that fills it |
 | --- | --- | --- | --- |
-| `CertSetting.basis` | whether the basis decides a relation in a state | DER-3 | L9 |
-| `outcome` | the disposition and residual of an obligation's outcome, which a rejection's payload carries | DIAG-1, DER-1 | L9 |
+| `CertSetting.basis` | whether the basis decides a relation in a state | DER-3 | L9's `Der.basis`, at the problem L8 forms |
+| `outcome` | the disposition and residual of an obligation's outcome, which a rejection's payload carries | DIAG-1, DER-1 | L9's `Der.derive`, at the problem L8 forms, as DIAG-1 reads it |
 | `products` | the applications of the exact multiplication row on every path to the point with their domain derived: operands and result | STATE-3, OP-17 | L8, L5 |
 | `same` | whether two values are one value in the state | STATE-3 | L8 |
 | `declared` | the invariants a type declares, after substitution, in declaration order | REL-3 | L3 |
@@ -58,10 +58,18 @@ part as the first value.
 
 ### Hand-offs
 
-- **Part L9 and DER-1's writing.** `Cmp.written` is DER-1's sentence, which
-  part L9 marks. L10 defines it because both of PRF-1's uses read it; L9
-  takes the definition over and marks its line, and the two uses keep
-  reading the one definition.
+- **Part L9 and DER-1's writing.** Part L9 merged while this work was under
+  way. It runs the derivation on its own problems, affine expressions over
+  atoms (`Der.Problem`), and imports no other part; the map from L7's
+  relations and a state to such a problem needs part L8 and is not on main
+  (LEAN-L9.md, "What the other parts hand to this one"). L9 marks DER-1's
+  writing of a comparison with `Der.ofCmp`, over its affine expressions.
+  L10's `Cmp.written` is the same writing over L7's terms, unmarked, which
+  both of PRF-1's uses read; the map joins the two, and the uses then read
+  `Der.ofCmp` through it. Until then the repeated-step test compares written
+  terms, a narrower test than equal affine expressions (the readings below).
+  `CertSetting.basis` and `outcome` are L9's `Der.basis` and `Der.derive` at
+  the problem that map forms.
 - **Parts L8 and L9 and the derivation.** Part L7's `Derivation.derives`
   answers every obligation. In this part a derivation `D` is asked only
   obligations with no certificate: each step, as `.holds .localInvariant 0
@@ -100,7 +108,10 @@ part as the first value.
   writing of their comparisons, or of their instances' comparisons, is the
   same term once formed (`Term.norm`), compared structurally: `x <= y` and
   `y >= x` are both `x - y <= 0` and repeat, while `x + 0 < y` and `x < y`
-  do not. Comparing linear forms instead changes `Stated.writtenKey` alone.
+  do not, nor do `x + y <= z` and `y + x <= z`. L9's `Der.ofCmp` writes a
+  comparison as an affine expression whose terms are merged and sorted, under
+  which each of these pairs is one comparison; comparing those forms instead
+  changes `Stated.writtenKey` alone.
 - **A scaled `!=` fails the multiplicity group.** PRF-1 lists the scaled
   step's comparison among `<`, `<=`, `==`, `>=` and `>` in the bullet that
   gives its multiplicity, so a scaled `!=`, and a scaled comparison of sides

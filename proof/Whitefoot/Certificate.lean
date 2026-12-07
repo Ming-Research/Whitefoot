@@ -33,12 +33,14 @@ def CmpForm.cmp : CmpForm → Cmp
   | .eq => .eq
   | .ne => .ne
 
-/-- DER-1's writing of a comparison over the integers: `a < b` as
-`a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` as `b - a + 1 <= 0`,
-`a >= b` as `b - a <= 0`, `a == b` as `a - b == 0` and `a != b` as
-`a - b != 0`. Part L9 marks DER-1, and takes this definition over; both of
-PRF-1's uses of the writing, the test for a repeated step and the relation of
-a scaled step, read it here. -/
+/-- DER-1's writing of a comparison over the integers, on part L7's terms:
+`a < b` as `a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` as
+`b - a + 1 <= 0`, `a >= b` as `b - a <= 0`, `a == b` as `a - b == 0` and
+`a != b` as `a - b != 0`. Both of PRF-1's uses of the writing, the test for a
+repeated step and the relation of a scaled step, read it here. Part L9 marks
+DER-1's line with `Der.ofCmp`, the same writing on its affine expressions;
+the map from L7's relations to L9's literals, which no part has yet
+(LEAN-L9.md), joins the two, and the uses then read `Der.ofCmp` through it. -/
 def Cmp.written : Cmp → Term → Term → Term × CmpForm
   | .lt, a, b => (.add (.sub a b) (.lit 64 true 1), .le)
   | .le, a, b => (.sub a b, .le)

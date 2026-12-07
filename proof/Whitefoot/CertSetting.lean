@@ -5,8 +5,10 @@ import Whitefoot.Contract
 
 Chapter 11's certificates (PRF-1, PRF-2) read the state at a point, the
 derivation's basis and outcome, and the invariants a type declares. The
-state and the derivation are parts L8's and L9's, and a type's declarations
-part L3's; none is modeled yet, so `CertSetting` collects what part L10
+state is part L8's, which is not modeled yet; the derivation is part L9's,
+which runs on a problem that only L8's map forms from a state and an
+obligation; and a type's declarations are part L3's, whose declarations no
+relation setting is built from yet. So `CertSetting` collects what part L10
 takes from them, over L7's `Derivation`, and `Scope` what a point gives a
 certificate. Each field names the rule that states it and the part that
 fills it. What PRF-1 and PRF-2 state themselves (the lookup of a
@@ -31,10 +33,12 @@ inductive Disposition where
 /-- What part L10 reads from the parts that define the state, the derivation
 and the types, for the derivation `D`. -/
 structure CertSetting (σ : RelSetting) (D : Derivation σ) where
-  /-- Whether the basis of a relation decides it in a state [DER-3] (L9). -/
+  /-- Whether the basis of a relation decides it in a state [DER-3]: L9's
+  `Der.basis` of the problem L8 forms for it. -/
   basis : D.State → Stated → Bool
   /-- The disposition and the residual of an obligation's outcome in a state,
-  which a rejection's payload names [DIAG-1, DER-1] (L9). -/
+  which a rejection's payload names [DIAG-1, DER-1]: L9's `Der.derive` of
+  the problem L8 forms, as DIAG-1 reads its outcome. -/
   outcome : D.State → Obligation → Disposition × String
   /-- The applications of the exact multiplication row [OP-17] that the state
   holds on every path to its point with their domain derived: each as its two
