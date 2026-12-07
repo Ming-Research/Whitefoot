@@ -247,7 +247,7 @@ pub(crate) fn complete<'c>(
         inserts.push((split.block, split.at, out));
     }
     // From the last place in each block first, so the others' places hold.
-    inserts.sort_by(|left, right| (right.0, right.1).cmp(&(left.0, left.1)));
+    inserts.sort_by_key(|insert| std::cmp::Reverse((insert.0, insert.1)));
     for (block, at, out) in inserts {
         let instructions = &mut function
             .blocks
