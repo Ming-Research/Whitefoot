@@ -54,7 +54,7 @@ unreachable statement's production, or at the function's closing brace when
 the normal exit is reachable. -/
 def fn11Check (b : Body T) : Option Fn11Fail :=
   let r := reachable b
-  match b.statements.find? (fun s => !r.contains s) with
+  match b.statements.find? (fun s => r.contains s) with
   | some s => some (.unreachable s)
   | none => if r.contains b.normalExit then some .normalExitReachable else none
 
