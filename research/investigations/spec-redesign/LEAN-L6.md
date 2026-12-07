@@ -102,7 +102,10 @@ L6's names, replaced by L4's when both have merged.
   deterministic (`HostDeterministic`), which appendix B does not state.
 - **EFF-1's canonical order.** The rule states the order, and its rejection
   names three conditions, none of them the order; the model's judgment
-  checks the three.
+  checks the three. The case `eff1-neg-wrong-order-row` has no ledger entry,
+  so its overlay verdict is still a rejection by EFF-1 for the order alone;
+  the older parser does not read it, so the fragment pass does not compare
+  it, and either the rejection line or the case's verdict is to change.
 
 ## Appendix B
 

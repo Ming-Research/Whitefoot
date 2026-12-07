@@ -4,8 +4,9 @@ import Fixtures.Examples
 # Probes of chapter 9's judgments and of the host call layer
 
 Each `#guard` transcribes a conformance case, named by its id, or a history
-of `research/investigations/spec-redesign/SKELETON.md`, and fails the build
-when the model gives another answer. The judgments run over a small fixture
+of `research/investigations/spec-redesign/SKELETON.md`, or, where no case
+states it, the rule sentence it checks, and fails the build when the model
+gives another answer. The judgments run over a small fixture
 type system and over a fixture of OWN-7's judgment that follows its
 sentences: different roots are disjoint, two fields or two payload fields of
 one variant are disjoint, two positions are disjoint when the state proves
@@ -104,10 +105,12 @@ def oneNode (accs : List SAccess) : Body Ty :=
 -- EFF-1: eff1-neg-write-below-written-path.
 #guard eff1Check ["pair"] [ent .writes "pair" [], ent .writes "pair" [.field "first"]] ==
   some ⟨1, .covered 0⟩
--- EFF-1: a root that is no reference parameter, and a repeated path.
+-- EFF-1, the rejection line's first two conditions, which no conformance case
+-- states: a root that is no reference parameter, and a repeated path.
 #guard eff1Check ["p"] [ent .reads "q" []] == some ⟨0, .rootNotReference⟩
 #guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "x"]] == some ⟨1, .repeated⟩
--- EFF-1: a read of one field beside a write of another is well formed.
+-- EFF-1, the covering sentence, no conformance case: a read of one field
+-- beside a write of another is well formed.
 #guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .writes "p" [.field "y"]] == none
 
 -- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
@@ -120,9 +123,11 @@ def oneNode (accs : List SAccess) : Body Ty :=
 -- EFF-2: eff2-neg-undeclared-exhibited, an append writes target.next.
 #guard eff2Check [] (bnd [refP "target"] []) (oneNode [⟨true, ⟨.formal "target", [.part .next]⟩⟩]) ==
   some (.undeclared ⟨true, ⟨.formal "target", [.part .next]⟩⟩)
--- EFF-2: an access to the activation's own storage contributes nothing.
+-- EFF-2, the sentence on local storage, no conformance case: an access to the
+-- activation's own storage contributes nothing.
 #guard eff2Check [] (bnd [refP "p"] []) (oneNode [⟨true, loc "x"⟩]) == none
--- EFF-2: a dynamic element maps to its nearest statically nameable path.
+-- EFF-2, the sentence on dynamic elements, no conformance case: a dynamic
+-- element maps to its nearest statically nameable path.
 #guard project ["i"] ⟨false, ⟨.formal "v", [.index "k"]⟩⟩ == some ⟨false, ⟨.formal "v", []⟩⟩
 #guard project ["i"] ⟨false, ⟨.formal "v", [.index "i"]⟩⟩ == some ⟨false, ⟨.formal "v", [.index "i"]⟩⟩
 
@@ -137,11 +142,13 @@ def twoIndicesCall : CallSite :=
 
 -- EFF-5: eff5-neg-one-argument-index-positions, compared and not proved apart.
 #guard (eff5Check ([] : Facts) twoIndices twoIndicesCall).isSome
--- EFF-5: the same call where the state proves the positions apart.
+-- EFF-5: the positive side of eff5-neg-one-argument-index-positions, the same
+-- call where the state proves the positions apart.
 #guard (eff5Check ([("a", "b")] : Facts) twoIndices twoIndicesCall).isNone
 
--- EFF-5: a read of one variant's payload field and a write of another's are
--- not compared, so no proof is needed.
+-- EFF-5, the sentence on variant payloads, no conformance case: a read of one
+-- variant's payload field and a write of another's are not compared, so no
+-- proof is needed.
 #guard (eff5Check ([] : Facts)
   (bnd [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" [.payload "None" "x"]])
   { callee := "g", args := [.ref [loc "o"]] }).isNone
@@ -154,10 +161,12 @@ def twoIndicesCall : CallSite :=
   (bnd [refP "w", valP "i"] [ent .reads "w" [.index "i"], ent .writes "w" [.part .last]])
   { callee := "g", args := [.ref [loc "o"], .byValue false none [] "a"] }).isNone
 
--- EFF-5 clause 2: a by-value move of a place that another argument reads.
+-- EFF-5 clause 2: eff5-neg-a-move-argument-writes-its-owner-beside-a-read, a
+-- by-value move of a place that another argument reads.
 #guard (eff5Check ([] : Facts) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
   { callee := "g", args := [.ref [loc "v"], .byValue true (some (loc "v")) [] "v"] }).isSome
--- The same with a copy: a read beside a read is admitted.
+-- EFF-5 clause 2, its positive side with a copy, no conformance case: a read
+-- beside a read is admitted.
 #guard (eff5Check ([] : Facts) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
   { callee := "g", args := [.ref [loc "v"], .byValue false (some (loc "v")) [] "v"] }).isNone
 
@@ -226,9 +235,10 @@ def allU8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.in
   some ⟨.unselectedVariants ["Blue"]⟩
 -- ERR-2: err2-pos-exhaustive-match.
 #guard err2Check Ty.color [[.variant "Red"], [.variant "Green"], [.variant "Blue"]] false == none
--- ERR-2: a value two arms select.
+-- ERR-2, no conformance case: a value two arms select.
 #guard err2Check Ty.u8 [[.int 3], [.int 3]] true == some ⟨.twice (.int 3)⟩
--- ERR-2: a 64-bit type's values are counted, never listed.
+-- ERR-2, the sentence on 64-bit types, no conformance case: the values are
+-- counted, never listed.
 #guard err2Check Ty.u64 [[.int 0]] true == none
 #guard err2Check Ty.u64 [[.int 0]] false == some ⟨.unselectedInt 1⟩
 
@@ -236,7 +246,7 @@ def allU8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.in
 #guard (err3Check (bnd [] [] (results := [.result .u8 .errA])) .owned (.result .u8 .errA)).isNone
 -- ERR-3: err3-neg-error-type-mismatch.
 #guard (err3Check (bnd [] [] (results := [.result .u8 .errB])) .owned (.result .u8 .errA)).isSome
--- ERR-3: a forwarded operand through a reference.
+-- ERR-3, no conformance case: a forwarded operand through a reference.
 #guard (err3Check (bnd [] [] (results := [.result .u8 .errA])) .ref (.result .u8 .errA)).isSome
 
 /-- A waiting host call, then a return of its outcome. -/
@@ -253,8 +263,8 @@ def readGives9 : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 9) } 
 def afterCall : Option (Machine Pt) :=
   stepAt waitsThenSteps readGives9 (Machine.start waitsThenSteps) (.strand [])
 
--- HOST-2: before the host produces the outcome the context waits legally,
--- and after it the context steps.
+-- HOST-2, SKELETON S3's waiting call: before the host produces the outcome
+-- the context waits legally, and after it the context steps.
 #guard (match afterCall with
   | some m =>
     (match stepStrand waitsThenSteps readGives9 m [] with
@@ -395,7 +405,8 @@ def twoReadings : Script := ⟨[[
 def readings (first second : Int) : Env :=
   { inputs := { hostOutcome := fun _ k => .owned (.int 64 false (if k == 0 then first else second)) } }
 
--- A clock that never goes back is permitted; one that does is not.
+-- SKELETON H1's clock, appendix B's `std::time`: a clock that never goes back
+-- is permitted; one that does is not.
 #guard clockOk (history (traceOf (run twoReadings (readings 3 5))))
 #guard !clockOk (history (traceOf (run twoReadings (readings 5 3))))
 
@@ -466,7 +477,7 @@ def exitNowEnds (h : List Event) : Bool :=
        | _ => false)
   | _ => false
 
--- `exit_now` ends the execution with its context end event (S3's run).
+-- SKELETON S3: `exit_now` ends the execution with its context end event.
 #guard exitNowEnds (history (traceOf (run s3 s3Env)))
 
 /-- SKELETON H3: the host terminates the execution where no host call is
