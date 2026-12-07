@@ -697,8 +697,8 @@ contradictory with the facts of the state that hold with no condition, the
 join bounds and the type ranges: no instance formed, no definition opened,
 no join probed and no case split. -/
 def basis (ch : TheoryChoice) (p : Problem) : Bool :=
-  let (st, _) := St.init p .negated
-  theory ch st.reads (st.bounds ++ st.lits)
+  let e := elaborate p .negated
+  e.ceiling.isNone && e.allClosed ⟨ch, fun _ => 0, 0⟩
 
 -- spec DER-3 f4c8c5a8315dfd13
 /-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when
