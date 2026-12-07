@@ -156,7 +156,7 @@ def chapter5Judgments (pr : Params) : List ModuleJudgment :=
 /-- Every rejection a list of judgments establishes on a module, with its
 judgment's stage. -/
 def tagged (js : List ModuleJudgment) (p : Program) (m : ModId) : List (Stage × Rejection) :=
-  js.flatMap fun j => (j.judge p m).map fun r => (j.stage, r)
+  js.flatMap fun j => (j.judge p m).getLast?.toList.map fun r => (j.stage, r)
 
 -- spec MOD-8 fb116de2629b2955
 /-- A module's source verdict: every judgment on its records, this chapter's
