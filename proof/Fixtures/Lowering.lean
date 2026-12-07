@@ -319,7 +319,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (e : Ev T) (nex
         | .displaces =>
           .read q fun old => .write (Place.binding act (tempName "old" 0)) old (.write q (srcValue s hs) next)
         | _ => .write q (srcValue s hs) next
-  | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
+  | .read p => resolveRow b act p fun sel => onePlace sel fun _ => next
   | .formRef r p => resolveRow b act p fun sel => .write (Place.binding act r) (heldOf sel) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with
