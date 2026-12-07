@@ -458,6 +458,27 @@ pub enum IrAnalysisInstruction {
         value: IrValueId,
         drops: Vec<CheckedProjectedDrop>,
     },
+    /// The start of a context that makes the call `call` [WAIT-3], in place
+    /// of the call. `start` names the start. A bound start's result is
+    /// awaited by a [`Self::ContextAwait`]; an unbound one's context releases
+    /// it by `drops`. Only the expanded phase holds it.
+    ContextStart {
+        start: IrValueId,
+        call: Box<IrAnalysisCall>,
+        bound: bool,
+        drops: Vec<CheckedProjectedDrop>,
+    },
+    /// The result of the bound context `start`, awaited where the checker's
+    /// plan joins the spawn statement `statement` [WAIT-3]. Only the expanded
+    /// phase holds it.
+    ContextAwait {
+        result: IrValueId,
+        start: IrValueId,
+        statement: IrNodeId,
+    },
+    /// The join of every context the activation started, before its exit
+    /// `exit` [WAIT-3]. Only the expanded phase holds it.
+    ContextJoin { result: IrValueId, exit: IrNodeId },
     /// One proof instruction.
     Proof(IrProof),
 }
@@ -472,7 +493,10 @@ impl IrAnalysisInstruction {
             | Self::Literal { result, .. }
             | Self::Borrow { result, .. }
             | Self::Construct { result, .. }
-            | Self::Project { result, .. } => vec![*result],
+            | Self::Project { result, .. }
+            | Self::ContextStart { start: result, .. }
+            | Self::ContextAwait { result, .. }
+            | Self::ContextJoin { result, .. } => vec![*result],
             Self::Write { new_contents, .. } => {
                 new_contents.iter().map(|write| write.content).collect()
             }
@@ -517,6 +541,9 @@ impl IrAnalysisInstruction {
             | Self::Await { .. }
             | Self::Release { .. }
             | Self::Discard { .. }
+            | Self::ContextStart { .. }
+            | Self::ContextAwait { .. }
+            | Self::ContextJoin { .. }
             | Self::Proof(_) => Vec::new(),
         }
     }
@@ -539,6 +566,9 @@ impl IrAnalysisInstruction {
             | Self::Hold { .. }
             | Self::Await { .. }
             | Self::Discard { .. }
+            | Self::ContextStart { .. }
+            | Self::ContextAwait { .. }
+            | Self::ContextJoin { .. }
             | Self::Proof(_) => None,
         }
     }
@@ -550,11 +580,15 @@ impl IrAnalysisInstruction {
     }
 
     /// Whether a function of `phase` may hold the instruction: a proof
-    /// instruction only before it is attached, the other kinds in every
-    /// phase that keeps roots and places.
+    /// instruction only before it is attached, a context placeholder only
+    /// once expanded, the other kinds in every phase that keeps roots and
+    /// places.
     pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
         match self {
             Self::Proof(_) => matches!(phase, IrPhase::Analysis),
+            Self::ContextStart { .. } | Self::ContextAwait { .. } | Self::ContextJoin { .. } => {
+                matches!(phase, IrPhase::Expanded)
+            }
             _ => phase.is_symbolic(),
         }
     }
@@ -572,6 +606,7 @@ impl IrAnalysisInstruction {
             | Self::Literal { .. }
             | Self::Borrow { .. }
             | Self::Release { .. }
+            | Self::ContextJoin { .. }
             | Self::Proof(
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
@@ -579,7 +614,10 @@ impl IrAnalysisInstruction {
                 | IrProof::Obligation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
-            Self::Call { call, .. } => call.arguments.iter().map(|argument| &argument.value).collect(),
+            Self::Call { call, .. } | Self::ContextStart { call, .. } => {
+                call.arguments.iter().map(|argument| &argument.value).collect()
+            }
+            Self::ContextAwait { start, .. } => vec![start],
             Self::Construct { fields, .. } => fields.iter().collect(),
             Self::Destructure { value, .. }
             | Self::Project { value, .. }
@@ -598,6 +636,7 @@ impl IrAnalysisInstruction {
             | Self::Literal { .. }
             | Self::Borrow { .. }
             | Self::Release { .. }
+            | Self::ContextJoin { .. }
             | Self::Proof(
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
@@ -605,11 +644,12 @@ impl IrAnalysisInstruction {
                 | IrProof::Obligation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
-            Self::Call { call, .. } => call
+            Self::Call { call, .. } | Self::ContextStart { call, .. } => call
                 .arguments
                 .iter_mut()
                 .map(|argument| &mut argument.value)
                 .collect(),
+            Self::ContextAwait { start, .. } => vec![start],
             Self::Construct { fields, .. } => fields.iter_mut().collect(),
             Self::Destructure { value, .. }
             | Self::Project { value, .. }

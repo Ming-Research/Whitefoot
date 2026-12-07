@@ -37,6 +37,7 @@ use crate::semantic::{
 use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
+pub(super) use contexts::{await_site, context_wrapper, join_description};
 pub(super) use storage::collect_addressed_bindings;
 
 #[cfg(test)]
@@ -353,10 +354,10 @@ pub(super) struct LoweringContext<'program> {
     checked_functions: &'program [crate::semantic::CheckedFunction],
     /// Every physical function's declared IR result, indexed by its IR ordinal.
     pub(super) function_results: &'program [IrType],
-    synthesis: &'program SynthesisCell,
+    pub(super) synthesis: &'program SynthesisCell,
     lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
-    wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
 }
 
 pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {

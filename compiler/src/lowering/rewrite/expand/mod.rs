@@ -3,10 +3,14 @@
 //! The lowerings that read statement structure are done here, while the
 //! function still has its regions: a counted loop's test takes its body
 //! first and its hidden increment is exact [FN-1]; an ordinary loop that no
-//! `break` leaves gets the exit block that ends in `Unreachable`. The step
+//! `break` leaves gets the exit block that ends in `Unreachable`; a spawn
+//! starts a context, awaited and joined where the checker's plan says
+//! ([`contexts`]). The step
 //! also writes down, as a [`Layout`], the order in which today's lowering
 //! allocates the blocks, which the order step restores once the regions are
 //! gone.
+
+mod contexts;
 
 use std::collections::HashMap;
 
@@ -117,6 +121,7 @@ pub(crate) fn expand(
     expect_phase(function, IrPhase::Attached)?;
     let regions = Regions::of(function)?;
     let statements = statements(checked);
+    contexts::contexts(function, checked, &regions, &statements)?;
     let mut walk = Walk {
         function,
         regions: &regions,

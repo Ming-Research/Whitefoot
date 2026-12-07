@@ -60,9 +60,14 @@ pub(crate) fn rewrite_checked(
                 functions.push(setup.lower_function(index)?);
                 continue;
             }
+            // A rewrite that stops leaves no helper it synthesized, so that
+            // today's lowering of the function numbers its own as it would.
+            let synthesis = setup.context(index)?.synthesis;
+            let checkpoint = synthesis.borrow().checkpoint();
             match rewrite_function(setup, &analysis, index) {
                 Ok(rewritten) => functions.push(rewritten),
                 Err(failure) => {
+                    synthesis.borrow_mut().restore(checkpoint);
                     failures.push((setup.symbols[index].clone(), failure));
                     functions.push(setup.lower_function(index)?);
                 }
@@ -96,6 +101,7 @@ fn rewrite_function(
         &mut layout,
         checked,
         &context,
+        setup.overlap,
         index,
         &setup.symbols[index],
     )?;

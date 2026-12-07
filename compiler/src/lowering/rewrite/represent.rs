@@ -9,13 +9,14 @@
 //! parameters and their arguments are removed. The function then takes the
 //! signature, calls and block parameters today's lowering gives it: one
 //! parameter for each checked parameter, each call to its physical callee,
-//! and each join's parameters in the order of their bindings.
+//! and each join's parameters in the order of their bindings. A context
+//! start runs a wrapper synthesized as today's lowering synthesizes it.
 
 use std::collections::HashMap;
 
 use super::super::builder::{
-    LoweringContext, ParameterFacts, collect_addressed_bindings, lower_parameter_type,
-    lower_source_mode,
+    LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
+    join_description, lower_parameter_type, lower_source_mode,
 };
 use super::super::lower_type;
 use super::RewriteFailure;
@@ -23,8 +24,8 @@ use super::expand::Layout;
 use crate::semantic::{CheckedFunction, CheckedPlaceRoot};
 use crate::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrFunction, IrInstruction, IrOperation,
-    IrParameterOf, IrPhase, IrRootId, IrRootKey, IrSourceCall, IrSourceSignature, IrTerminator,
-    IrType, IrValueId,
+    IrNodeId, IrParameterOf, IrPhase, IrRootId, IrRootKey, IrSourceCall, IrSourceSignature,
+    IrTerminator, IrType, IrValueId, NodePath, OverlapLowering,
 };
 
 /// How a root's contents are held.
@@ -39,14 +40,16 @@ enum Storage {
 /// The content of each root at one point, by root id.
 type State = Vec<Option<IrValueId>>;
 
-/// Represents `function`, the physical function `index` of `checked`.
-pub(crate) fn represent(
+/// Represents `function`, the physical function `index` of `checked`, whose
+/// symbol is `symbol`, as today's lowering lowers it under `overlap`.
+pub(crate) fn represent<'c>(
     function: &mut IrFunction,
     layout: &mut Layout,
     checked: &CheckedFunction,
-    context: &LoweringContext<'_>,
+    context: &LoweringContext<'c>,
+    overlap: OverlapLowering,
     index: usize,
-    symbol: &str,
+    symbol: &'c str,
 ) -> Result<(), RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
     if !collect_addressed_bindings(checked).is_empty() {
@@ -105,11 +108,16 @@ pub(crate) fn represent(
     let mut representation = Representation {
         function,
         context,
+        checked,
+        overlap,
+        symbol,
         storage,
         entry_values,
         substitute: HashMap::new(),
         source_calls: Vec::new(),
+        awaited: HashMap::new(),
     };
+    representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
     for (block, state) in entry_states.into_iter().enumerate() {
         representation.block(block, state.unwrap_or_default())?;
@@ -192,12 +200,17 @@ fn lowered(
 struct Representation<'f, 'c> {
     function: &'f mut IrFunction,
     context: &'f LoweringContext<'c>,
+    checked: &'f CheckedFunction,
+    overlap: OverlapLowering,
+    symbol: &'c str,
     storage: Vec<Storage>,
     /// The value each entry content stands for: a parameter.
     entry_values: HashMap<IrRootKey, IrValueId>,
     /// The value each removed value stands for.
     substitute: HashMap<IrValueId, IrValueId>,
     source_calls: Vec<IrSourceCall>,
+    /// The type of each bound context start's awaited result.
+    awaited: HashMap<IrValueId, IrType>,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -216,6 +229,53 @@ fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
 }
 
 impl Representation<'_, '_> {
+    fn node(&self, node: IrNodeId) -> Result<&NodePath, RewriteFailure> {
+        self.function
+            .analysis
+            .nodes
+            .get(node.index())
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    /// The physical function the call occurrence `site` selects.
+    fn callee(&self, site: IrNodeId) -> Result<u32, RewriteFailure> {
+        let site = self.node(site)?;
+        self.context
+            .physical_calls
+            .iter()
+            .find_map(|(path, target)| (path == site).then_some(*target))
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    /// The declared result of physical function `callee`.
+    fn result_of(&self, callee: u32) -> Result<IrType, RewriteFailure> {
+        self.context
+            .function_results
+            .get(callee as usize)
+            .copied()
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    /// Notes the result type each bound context start's await defines,
+    /// which the start's callee declares.
+    fn awaited_types(&mut self) -> Result<(), RewriteFailure> {
+        for block in &self.function.blocks {
+            for instruction in &block.instructions {
+                if let IrInstruction::Analysis(IrAnalysisInstruction::ContextStart {
+                    start,
+                    call,
+                    bound: true,
+                    ..
+                }) = instruction
+                {
+                    let ty = self.result_of(self.callee(call.site)?)?;
+                    self.awaited.insert(*start, ty);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn storage(&self, root: IrRootId) -> Result<Storage, RewriteFailure> {
         self.storage
             .get(root.index())
@@ -356,24 +416,9 @@ impl Representation<'_, '_> {
                     if !call.new_contents.is_empty() || call.tail_transfer {
                         return Err(RewriteFailure::Unsupported("a call that writes or transfers"));
                     }
-                    let site = self
-                        .function
-                        .analysis
-                        .nodes
-                        .get(call.site.index())
-                        .ok_or(RewriteFailure::Malformed)?
-                        .clone();
-                    let callee = self
-                        .context
-                        .physical_calls
-                        .iter()
-                        .find_map(|(path, target)| (*path == site).then_some(*target))
-                        .ok_or(RewriteFailure::Malformed)?;
-                    let ty = *self
-                        .context
-                        .function_results
-                        .get(callee as usize)
-                        .ok_or(RewriteFailure::Malformed)?;
+                    let site = self.node(call.site)?.clone();
+                    let callee = self.callee(call.site)?;
+                    let ty = self.result_of(callee)?;
                     *self
                         .function
                         .values
@@ -416,6 +461,98 @@ impl Representation<'_, '_> {
                 IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::Unsupported("await")),
                 IrAnalysisInstruction::Release { .. } => return Err(RewriteFailure::Unsupported("release")),
                 IrAnalysisInstruction::Discard { .. } => return Err(RewriteFailure::Unsupported("discard")),
+                IrAnalysisInstruction::ContextStart {
+                    start,
+                    call,
+                    bound,
+                    drops,
+                } => {
+                    if !call.new_contents.is_empty()
+                        || call.arguments.iter().any(|argument| argument.reference.is_some())
+                    {
+                        return Err(RewriteFailure::Malformed);
+                    }
+                    let callee = self.callee(call.site)?;
+                    let arguments = call
+                        .arguments
+                        .iter()
+                        .map(|argument| argument.value)
+                        .collect::<Vec<_>>();
+                    let types = arguments
+                        .iter()
+                        .map(|value| {
+                            let ty = *self
+                                .function
+                                .values
+                                .get(value.index())
+                                .ok_or(RewriteFailure::Malformed)?;
+                            lowered(ty, &self.function.analysis.types, self.context)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let function = context_wrapper(
+                        *self.context,
+                        self.symbol,
+                        self.overlap,
+                        callee,
+                        &types,
+                        (!bound).then_some(drops.as_slice()),
+                    )
+                    .map_err(RewriteFailure::Lowering)?;
+                    let operation = if bound {
+                        IrOperation::ContextStartBound {
+                            function,
+                            arguments,
+                        }
+                    } else {
+                        IrOperation::ContextStart {
+                            function,
+                            arguments,
+                        }
+                    };
+                    rewritten.push(IrInstruction::Define {
+                        result: start,
+                        ty: IrType::Unit,
+                        operation,
+                    });
+                }
+                IrAnalysisInstruction::ContextAwait {
+                    result,
+                    start,
+                    statement,
+                } => {
+                    let ty = *self.awaited.get(&start).ok_or(RewriteFailure::Malformed)?;
+                    *self
+                        .function
+                        .values
+                        .get_mut(result.index())
+                        .ok_or(RewriteFailure::Malformed)? = ty;
+                    let site = await_site(self.context.wait_report_sources, self.node(statement)?);
+                    rewritten.push(IrInstruction::Define {
+                        result,
+                        ty,
+                        operation: IrOperation::ContextAwait { start, site },
+                    });
+                }
+                IrAnalysisInstruction::ContextJoin { result, exit } => {
+                    let awaits = self
+                        .checked
+                        .waiting
+                        .context_awaits
+                        .iter()
+                        .map(|planned| (planned.statement.clone(), planned.before))
+                        .collect::<Vec<_>>();
+                    let site = join_description(
+                        &self.checked.waiting.context_starts,
+                        &awaits,
+                        self.context.wait_report_sources,
+                        self.node(exit)?,
+                    );
+                    rewritten.push(IrInstruction::Define {
+                        result,
+                        ty: IrType::Unit,
+                        operation: IrOperation::ContextJoin { site },
+                    });
+                }
                 IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::Malformed),
             }
             for write in new_contents {

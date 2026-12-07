@@ -216,6 +216,25 @@ impl Synthesis {
         }
     }
 
+    /// What [`Self::restore`] takes the synthesis back to: the helpers and
+    /// ledger lines so far, and each function's helper count.
+    pub(in crate::lowering) fn checkpoint(&self) -> SynthesisCheckpoint {
+        SynthesisCheckpoint {
+            functions: self.functions.len(),
+            ledger: self.ledger.len(),
+            local: self.local.clone(),
+        }
+    }
+
+    /// Forgets every helper reserved and every ledger line noted since
+    /// `checkpoint`, so that a lowering that is thrown away leaves no
+    /// ordinal, symbol or line behind.
+    pub(in crate::lowering) fn restore(&mut self, checkpoint: SynthesisCheckpoint) {
+        self.functions.truncate(checkpoint.functions);
+        self.ledger.truncate(checkpoint.ledger);
+        self.local = checkpoint.local;
+    }
+
     /// Reserves one synthesized helper of `parent`: its ordinal,
     /// and the stable part of its symbol, which numbers it among `parent`'s
     /// own, so that an unchanged function's helpers keep their symbols when
@@ -1858,6 +1877,13 @@ fn reachable_without(blocks: &[IrBlock], removed: usize, goal: usize) -> bool {
 /// The shared synthesis cell one lowering threads through every builder it
 /// creates.
 pub(crate) type SynthesisCell = RefCell<Synthesis>;
+
+/// A point of a [`Synthesis`] to go back to.
+pub(in crate::lowering) struct SynthesisCheckpoint {
+    functions: usize,
+    ledger: usize,
+    local: HashMap<String, u32>,
+}
 
 #[cfg(test)]
 mod tests {

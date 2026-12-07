@@ -2,7 +2,7 @@
 //! output passes the validator for its phase and differs from its input
 //! only as the step says.
 
-use super::{RewriteFailure, attach, rewrite_checked, validated};
+use super::{RewriteFailure, attach, expand, rewrite_checked, validated};
 use crate::ir::compare::{IrFunctionComparison, compare_programs};
 use crate::lowering::tests::with_checked;
 use crate::semantic::ProgramAnalysis;
@@ -280,4 +280,116 @@ fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str
 #[test]
 fn ordinary_statements_and_loops_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(BASICS, OverlapLowering::Off, &["helper", "basics", "main"]);
+}
+
+/// Bound spawns awaited at their binding's first use, at the end of a loop
+/// body and before a branch that names the binding, an unbound spawn, and
+/// two returns that join them.
+const SPAWNS: &[u8] = br#"fn tick(value: u64) -> result: u64 pure waits {
+  return value;
+}
+
+fn fire(value: u64) -> result: unit pure waits {
+  return unit;
+}
+
+fn spawns(limit: u64) -> result: u64 pure waits {
+  let sum = 0_u64;
+  for @joined (index in 0_u64..limit) {
+    let pending = spawn tick(value: index);
+    set sum = sum +wrap pending;
+  }
+  spawn fire(value: sum);
+  for @ends (index in 0_u64..limit) {
+    let unused = spawn tick(value: index);
+    set sum = sum +wrap 1_u64;
+  }
+  let last = spawn tick(value: sum);
+  if last == 0_u64 {
+    return 1_u64;
+  }
+  return last;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
+    let expanded = with_checked(SPAWNS, |checked| {
+        let checked_function = checked
+            .data
+            .functions
+            .iter()
+            .find(|function| function.name == "spawns")
+            .expect("spawns is checked");
+        let mut function = ProgramAnalysis::of(&checked.data)
+            .build(checked_function)
+            .expect("spawns' analysis phase builds");
+        attach(&mut function).expect("attaches");
+        expand(&mut function, checked_function).expect("expands");
+        function
+    });
+    assert_eq!(expanded.phase, IrPhase::Expanded);
+    assert_eq!(validated(&expanded), Ok(()));
+    let analysis = |instruction: &IrInstruction| match instruction {
+        IrInstruction::Analysis(analysis) => Some(analysis.clone()),
+        _ => None,
+    };
+    let mut starts = Vec::new();
+    let mut awaits = 0;
+    let mut joins = 0;
+    for block in &expanded.blocks {
+        let instructions = block.instructions.iter().filter_map(analysis).collect::<Vec<_>>();
+        for (position, instruction) in instructions.iter().enumerate() {
+            match instruction {
+                IrAnalysisInstruction::Call { .. } => panic!("a spawned call is left: {instruction:?}"),
+                IrAnalysisInstruction::Discard { .. } => panic!("a discarded result is left"),
+                IrAnalysisInstruction::ContextStart { bound, drops, .. } => {
+                    assert!(drops.is_empty(), "no result here owns a release");
+                    starts.push(*bound);
+                }
+                IrAnalysisInstruction::ContextAwait { result, start, .. } => {
+                    awaits += 1;
+                    assert!(
+                        expanded.blocks.iter().flat_map(|block| &block.instructions).any(
+                            |instruction| matches!(
+                                instruction,
+                                IrInstruction::Analysis(IrAnalysisInstruction::ContextStart {
+                                    start: started,
+                                    bound: true,
+                                    ..
+                                }) if started == start
+                            )
+                        ),
+                        "an await names a bound start"
+                    );
+                    assert!(
+                        matches!(
+                            instructions.get(position + 1),
+                            Some(IrAnalysisInstruction::Write { value, declares: true, .. })
+                                if value == result
+                        ),
+                        "the binding is written by the await's result right after it"
+                    );
+                }
+                IrAnalysisInstruction::ContextJoin { .. } => {
+                    joins += 1;
+                    assert_eq!(position + 1, instructions.len(), "a join ends its block");
+                    assert!(matches!(block.terminator, crate::IrTerminator::Return { .. }));
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(starts, vec![true, false, true, true], "three bound starts and one unbound");
+    assert_eq!(awaits, 3, "each bound start is awaited once");
+    assert_eq!(joins, 2, "each return joins");
+}
+
+#[test]
+fn spawns_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(SPAWNS, OverlapLowering::Off, &["tick", "fire", "spawns", "main"]);
 }
