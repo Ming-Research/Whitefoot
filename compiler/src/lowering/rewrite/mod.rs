@@ -11,11 +11,98 @@
 #![cfg_attr(not(test), allow(dead_code, unused_imports))]
 
 mod attach;
+mod expand;
+mod order;
+mod represent;
 
 pub(crate) use attach::attach;
+pub(crate) use expand::expand;
+pub(crate) use order::order;
+pub(crate) use represent::represent;
 
+use super::builder::{ProgramSetup, lower_program_with};
 use crate::ir::validate::{IrViolation, validate_function, validate_rewritten};
-use crate::{IrFunction, IrPhase};
+use crate::semantic::{CheckedBodyDisposition, CheckedProgram, FunctionId, ProgramAnalysis};
+use crate::target::TargetLayout;
+use crate::{IrFunction, IrPhase, IrProgram, LoweringFailure, OverlapLowering};
+
+/// A program whose functions the rewrites produced, beside the functions
+/// they could not: each of those is today's lowering of it, so that the
+/// others still see its calls and estimates as today's lowering gives them.
+pub(crate) struct Rewritten {
+    pub(crate) program: IrProgram,
+    /// Each physical function the rewrites stopped on, by name, and why.
+    pub(crate) failures: Vec<(String, RewriteFailure)>,
+}
+
+/// Takes every physical function of `checked` with a body from its analysis
+/// phase to the run phase, as today's lowering would lower the program
+/// under `overlap` for `target`. A function without a body, or whose body is
+/// uninhabited, reads no statement and is lowered as today.
+pub(crate) fn rewrite_checked(
+    checked: &CheckedProgram,
+    overlap: OverlapLowering,
+    target: TargetLayout,
+    roots: Option<&[FunctionId]>,
+) -> Result<Rewritten, LoweringFailure> {
+    let mut failures = Vec::new();
+    let program = lower_program_with(checked, overlap, target, roots, |setup| {
+        let analysis = ProgramAnalysis::of(setup.data);
+        let mut functions = Vec::with_capacity(setup.variants.len());
+        for index in 0..setup.variants.len() {
+            let function = setup.function(index)?;
+            let statements = function.body.is_some()
+                && !matches!(
+                    function.body_disposition,
+                    CheckedBodyDisposition::Uninhabited { .. }
+                );
+            if !statements {
+                functions.push(setup.lower_function(index)?);
+                continue;
+            }
+            match rewrite_function(setup, &analysis, index) {
+                Ok(rewritten) => functions.push(rewritten),
+                Err(failure) => {
+                    failures.push((setup.symbols[index].clone(), failure));
+                    functions.push(setup.lower_function(index)?);
+                }
+            }
+        }
+        Ok(functions)
+    })?;
+    Ok(Rewritten { program, failures })
+}
+
+/// The rewrites of physical function `index`, each step's output checked
+/// against its phase.
+fn rewrite_function(
+    setup: &ProgramSetup<'_>,
+    analysis: &ProgramAnalysis<'_>,
+    index: usize,
+) -> Result<IrFunction, RewriteFailure> {
+    let checked = setup.function(index).map_err(RewriteFailure::Lowering)?;
+    if super::builder::contains_tail_transfer(checked.body.as_deref().unwrap_or_default()) {
+        return Err(RewriteFailure::Unsupported("tail transfer"));
+    }
+    let mut function = analysis.build(checked).map_err(|_| RewriteFailure::Build)?;
+    validated(&function)?;
+    attach(&mut function)?;
+    validated(&function)?;
+    let mut layout = expand(&mut function, checked)?;
+    validated(&function)?;
+    let context = setup.context(index).map_err(RewriteFailure::Lowering)?;
+    represent(
+        &mut function,
+        &mut layout,
+        checked,
+        &context,
+        index,
+        &setup.symbols[index],
+    )?;
+    order(&mut function, &layout)?;
+    validated(&function)?;
+    Ok(function)
+}
 
 /// Why a rewrite stopped. Each is a compiler defect, never a source verdict.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,6 +121,14 @@ pub(crate) enum RewriteFailure {
         /// The invariant broken and where.
         violation: IrViolation,
     },
+    /// A function's analysis phase could not be built.
+    Build,
+    /// A step met a shape its input phase does not have.
+    Malformed,
+    /// A step met a construct the rewrites do not handle yet.
+    Unsupported(&'static str),
+    /// A lowering the rewrite shares with today's lowering refused.
+    Lowering(crate::LoweringFailure),
 }
 
 /// Refuses a function that is not in the phase a step reads.

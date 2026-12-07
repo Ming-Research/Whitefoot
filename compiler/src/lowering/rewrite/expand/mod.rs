@@ -1,0 +1,383 @@
+//! Expanding: from the attached phase to the expanded phase.
+//!
+//! The lowerings that read statement structure are done here, while the
+//! function still has its regions: a counted loop's test takes its body
+//! first and its hidden increment is exact [FN-1]; an ordinary loop that no
+//! `break` leaves gets the exit block that ends in `Unreachable`. The step
+//! also writes down, as a [`Layout`], the order in which today's lowering
+//! allocates the blocks, which the order step restores once the regions are
+//! gone.
+
+use std::collections::HashMap;
+
+use super::{RewriteFailure, expect_phase};
+use crate::semantic::{CheckedFunction, CheckedLoopId, CheckedStatement};
+use crate::{
+    IrBlock, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrMatchTarget,
+    IrOperation, IrPhase, IrRegionId, IrRegionKind, IrTerminator, IrValueId, NodePath,
+};
+
+/// What the later steps need of the statement structure once the regions
+/// are gone.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Layout {
+    /// Every block, in the order today's lowering allocates them.
+    pub(crate) order: Vec<IrBlockId>,
+    /// Each counted loop with an update, innermost first, as today's lowering
+    /// records its range when the loop is complete.
+    pub(crate) counted: Vec<CountedLoop>,
+}
+
+/// One counted loop's range: its blocks by their place in [`Layout::order`],
+/// the block its exits reach, and its endpoints.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CountedLoop {
+    pub(crate) blocks: std::ops::Range<usize>,
+    pub(crate) continuation: IrBlockId,
+    pub(crate) lower: IrValueId,
+    pub(crate) upper: IrValueId,
+}
+
+/// The region tree: each region's children in order and the blocks it
+/// allocated itself, apart from its children's.
+struct Regions {
+    children: Vec<Vec<IrRegionId>>,
+    own: Vec<Vec<IrBlockId>>,
+}
+
+impl Regions {
+    fn of(function: &IrFunction) -> Result<Self, RewriteFailure> {
+        let regions = &function.analysis.regions;
+        let mut children = vec![Vec::new(); regions.len()];
+        let mut owner = vec![None; function.blocks.len()];
+        for (index, region) in regions.iter().enumerate() {
+            let id = IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?;
+            if let Some(parent) = region.parent {
+                children
+                    .get_mut(parent.index())
+                    .ok_or(RewriteFailure::Malformed)?
+                    .push(id);
+            }
+            // A child is built after its parent and inside its range, so the
+            // last region whose range holds a block is the innermost.
+            for block in region.blocks.clone() {
+                *owner
+                    .get_mut(block as usize)
+                    .ok_or(RewriteFailure::Malformed)? = Some(id);
+            }
+        }
+        let mut own = vec![Vec::new(); regions.len()];
+        for (block, region) in owner.into_iter().enumerate() {
+            if let Some(region) = region {
+                own[region.index()]
+                    .push(IrBlockId::from_index(block).ok_or(RewriteFailure::Malformed)?);
+            }
+        }
+        Ok(Self { children, own })
+    }
+}
+
+/// Every statement of `function`'s body, by its node.
+fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatement> {
+    fn walk<'s>(statements: &'s [CheckedStatement], found: &mut HashMap<&'s NodePath, &'s CheckedStatement>) {
+        for statement in statements {
+            let path = match statement {
+                CheckedStatement::Proof(proof) => Some(&proof.node_path),
+                other => other.ledger_path(),
+            };
+            if let Some(path) = path {
+                found.insert(path, statement);
+            }
+            match statement {
+                CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                    for arm in arms {
+                        walk(&arm.body, found);
+                    }
+                }
+                CheckedStatement::Loop { body, .. }
+                | CheckedStatement::CountedRange { body, .. }
+                | CheckedStatement::Atomic { body, .. } => walk(body, found),
+                _ => {}
+            }
+        }
+    }
+    let mut found = HashMap::new();
+    if let Some(body) = function.body.as_deref() {
+        walk(body, &mut found);
+    }
+    found
+}
+
+/// Expands `function`, which `checked` built, and gives the order of its
+/// blocks today's lowering allocates.
+pub(crate) fn expand(
+    function: &mut IrFunction,
+    checked: &CheckedFunction,
+) -> Result<Layout, RewriteFailure> {
+    expect_phase(function, IrPhase::Attached)?;
+    let regions = Regions::of(function)?;
+    let statements = statements(checked);
+    let mut walk = Walk {
+        function,
+        regions: &regions,
+        statements: &statements,
+        layout: Layout {
+            order: vec![IrBlockId(0)],
+            counted: Vec::new(),
+        },
+        updates: Vec::new(),
+    };
+    walk.region(IrRegionId(0))?;
+    let layout = walk.layout;
+    // Every block is placed once.
+    let mut placed = vec![false; function.blocks.len()];
+    for block in &layout.order {
+        let slot = placed
+            .get_mut(block.index())
+            .ok_or(RewriteFailure::Malformed)?;
+        if std::mem::replace(slot, true) {
+            return Err(RewriteFailure::Malformed);
+        }
+    }
+    if placed.iter().any(|placed| !placed) {
+        return Err(RewriteFailure::Malformed);
+    }
+    function.phase = IrPhase::Expanded;
+    Ok(layout)
+}
+
+/// The walk of the region tree in the order today's lowering builds it.
+struct Walk<'a> {
+    function: &'a mut IrFunction,
+    regions: &'a Regions,
+    statements: &'a HashMap<&'a NodePath, &'a CheckedStatement>,
+    layout: Layout,
+    /// The counted loops being walked whose update block is not placed yet.
+    updates: Vec<(CheckedLoopId, Option<IrBlockId>)>,
+}
+
+impl<'a> Walk<'a> {
+    fn statement(&self, region: IrRegionId) -> Result<&'a CheckedStatement, RewriteFailure> {
+        let node = self.function.analysis.regions[region.index()]
+            .node
+            .ok_or(RewriteFailure::Malformed)?;
+        let path = self
+            .function
+            .analysis
+            .nodes
+            .get(node.index())
+            .ok_or(RewriteFailure::Malformed)?;
+        self.statements
+            .get(path)
+            .copied()
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    fn children(&mut self, region: IrRegionId) -> Result<(), RewriteFailure> {
+        for child in self.regions.children[region.index()].clone() {
+            self.region(child)?;
+        }
+        Ok(())
+    }
+
+    fn region(&mut self, region: IrRegionId) -> Result<(), RewriteFailure> {
+        let own = self.regions.own[region.index()].clone();
+        match self.function.analysis.regions[region.index()].kind {
+            IrRegionKind::Body | IrRegionKind::Arm => {
+                if !own.is_empty() {
+                    return Err(RewriteFailure::Unsupported("blocks of a body or an arm"));
+                }
+                self.children(region)
+            }
+            IrRegionKind::Statement => {
+                if !own.is_empty() {
+                    return Err(RewriteFailure::Unsupported("blocks of a statement"));
+                }
+                // [FN-1] today's lowering allocates a counted loop's update
+                // at the first `continue` to it.
+                if let CheckedStatement::Continue { target, .. } = self.statement(region)?
+                    && let Some((_, update)) = self
+                        .updates
+                        .iter_mut()
+                        .rev()
+                        .find(|(id, _)| id == target)
+                    && let Some(update) = update.take()
+                {
+                    self.layout.order.push(update);
+                }
+                Ok(())
+            }
+            IrRegionKind::Branch | IrRegionKind::Initializer(_) => {
+                let (arms, join) = match self.statement(region)? {
+                    CheckedStatement::Match { arms, .. }
+                    | CheckedStatement::ValueMatchLet { arms, .. } => {
+                        let count = arms.len();
+                        if own.len() < count || own.len() > count + 1 {
+                            return Err(RewriteFailure::Malformed);
+                        }
+                        (own[..count].to_vec(), own.get(count).copied())
+                    }
+                    _ => return Err(RewriteFailure::Unsupported("propagation")),
+                };
+                // Today's lowering allocates the join before the arms.
+                self.layout.order.extend(join);
+                self.layout.order.extend(arms);
+                self.children(region)
+            }
+            IrRegionKind::Loop(_) => {
+                let (header, exit) = match own.as_slice() {
+                    [header] => (*header, self.unreachable_exit()?),
+                    [header, exit] => (*header, *exit),
+                    _ => return Err(RewriteFailure::Malformed),
+                };
+                // Today's lowering allocates the exit with the header.
+                self.layout.order.extend([header, exit]);
+                self.children(region)
+            }
+            IrRegionKind::CountedLoop(id) => self.counted_loop(region, id, &own),
+            IrRegionKind::Atomic => Err(RewriteFailure::Unsupported("atomic statement")),
+        }
+    }
+
+    /// The exit today's lowering gives an ordinary loop that no `break`
+    /// leaves: a block no edge reaches, ending in `Unreachable`.
+    fn unreachable_exit(&mut self) -> Result<IrBlockId, RewriteFailure> {
+        let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+        self.function.blocks.push(IrBlock {
+            parameters: Vec::new(),
+            instructions: Vec::new(),
+            terminator: IrTerminator::Unreachable,
+            origins: Vec::new(),
+            parameter_roles: Vec::new(),
+        });
+        Ok(block)
+    }
+
+    /// A counted loop allocates its header, its body's first block and the
+    /// header's exhaustion edge before its body, then the update its body's
+    /// fallthrough and its `continue`s meet at, and the exit its exhaustion
+    /// and its `break`s meet at.
+    fn counted_loop(
+        &mut self,
+        region: IrRegionId,
+        id: CheckedLoopId,
+        own: &[IrBlockId],
+    ) -> Result<(), RewriteFailure> {
+        let (header, body, exhaustion, update, exit) = match *own {
+            [header, body, exhaustion, exit] => (header, body, exhaustion, None, exit),
+            [header, body, exhaustion, update, exit] => {
+                (header, body, exhaustion, Some(update), exit)
+            }
+            _ => return Err(RewriteFailure::Malformed),
+        };
+        // The header's test takes the body first, as today's lowering
+        // writes it.
+        match &mut self.function.blocks[header.index()].terminator {
+            IrTerminator::Match { targets, .. } if targets.len() == 2 => {
+                *targets = vec![
+                    IrMatchTarget { tag: 1, block: body },
+                    IrMatchTarget {
+                        tag: 0,
+                        block: exhaustion,
+                    },
+                ];
+            }
+            _ => return Err(RewriteFailure::Malformed),
+        }
+        let upper = self.header_upper(header)?;
+        let lower = self.entry_lower(region, header)?;
+        if let Some(update) = update {
+            self.exact_increment(update, region)?;
+        }
+        let start = self.layout.order.len();
+        self.layout.order.extend([header, body, exhaustion, exit]);
+        self.updates.push((id, update));
+        self.children(region)?;
+        let (_, unplaced) = self.updates.pop().ok_or(RewriteFailure::Malformed)?;
+        self.layout.order.extend(unplaced);
+        if update.is_some() {
+            self.layout.counted.push(CountedLoop {
+                blocks: start..self.layout.order.len(),
+                continuation: exit,
+                lower,
+                upper,
+            });
+        }
+        Ok(())
+    }
+
+    /// The upper endpoint: the second operand of the header's test.
+    fn header_upper(&self, header: IrBlockId) -> Result<IrValueId, RewriteFailure> {
+        let IrTerminator::Match { scrutinee, .. } = &self.function.blocks[header.index()].terminator
+        else {
+            return Err(RewriteFailure::Malformed);
+        };
+        self.function.blocks[header.index()]
+            .instructions
+            .iter()
+            .find_map(|instruction| match instruction {
+                IrInstruction::Define {
+                    result,
+                    operation:
+                        IrOperation::Integer {
+                            operation: IrIntegerOperation::Less,
+                            arguments,
+                            ..
+                        },
+                    ..
+                } if result == scrutinee => arguments.get(1).copied(),
+                _ => None,
+            })
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    /// The lower endpoint: the value the binder's declaring write commits
+    /// before the jump to the header.
+    fn entry_lower(&self, region: IrRegionId, header: IrBlockId) -> Result<IrValueId, RewriteFailure> {
+        let entry = self.function.analysis.regions[region.index()].entry;
+        let block = &self.function.blocks[entry.index()];
+        if !matches!(&block.terminator, IrTerminator::Jump { target, .. } if *target == header) {
+            return Err(RewriteFailure::Malformed);
+        }
+        block
+            .instructions
+            .iter()
+            .zip(&block.origins)
+            .rev()
+            .find_map(|(instruction, origin)| match instruction {
+                IrInstruction::Analysis(crate::IrAnalysisInstruction::Write {
+                    value,
+                    declares: true,
+                    ..
+                }) if origin.statement == region => Some(*value),
+                _ => None,
+            })
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    /// [FN-1] the update's unit increment follows the true test
+    /// `binder < upper`, so it is exact.
+    fn exact_increment(&mut self, update: IrBlockId, region: IrRegionId) -> Result<(), RewriteFailure> {
+        let block = &mut self.function.blocks[update.index()];
+        let mut found = 0;
+        for (instruction, origin) in block.instructions.iter_mut().zip(&block.origins) {
+            if origin.statement != region {
+                continue;
+            }
+            if let IrInstruction::Define {
+                operation: IrOperation::Integer { operation, .. },
+                ..
+            } = instruction
+                && *operation == IrIntegerOperation::AddWrap
+            {
+                *operation = IrIntegerOperation::AddExact;
+                found += 1;
+            }
+        }
+        if found == 1 {
+            Ok(())
+        } else {
+            Err(RewriteFailure::Malformed)
+        }
+    }
+}

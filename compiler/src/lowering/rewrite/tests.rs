@@ -2,10 +2,14 @@
 //! output passes the validator for its phase and differs from its input
 //! only as the step says.
 
-use super::{RewriteFailure, attach, validated};
+use super::{RewriteFailure, attach, rewrite_checked, validated};
+use crate::ir::compare::{IrFunctionComparison, compare_programs};
 use crate::lowering::tests::with_checked;
 use crate::semantic::ProgramAnalysis;
-use crate::{IrAnalysisInstruction, IrFunction, IrInstruction, IrPhase, IrProof};
+use crate::target::TargetLayout;
+use crate::{
+    IrAnalysisInstruction, IrFunction, IrInstruction, IrPhase, IrProof, OverlapLowering,
+};
 
 /// A function that owes a requirement, a local invariant, a subscript and a
 /// postcondition at each of its two returns.
@@ -243,4 +247,37 @@ fn main() -> status: std::process::ExitStatus pure {
 #[ignore = "prints the two forms for reading"]
 fn dump_chunks() {
     dump("chunks", CHUNKS, &["write_work"], crate::OverlapLowering::On);
+}
+
+/// Rewrites `source` under `overlap` and compares it with today's lowering:
+/// the program's own tables are equal, and each function named is rewritten
+/// and equal, or equal under the normalizations it lists.
+fn assert_rewritten_equal(source: &[u8], overlap: OverlapLowering, names: &[&str]) {
+    with_checked(source, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let rewritten = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
+        let lowered = crate::lowering::lower_checked_with_layout(checked, overlap, target)
+            .expect("lowers");
+        let comparison = compare_programs(&lowered, &rewritten.program);
+        assert_eq!(comparison.program, None, "the program tables are equal");
+        for name in names {
+            if let Some((_, failure)) = rewritten.failures.iter().find(|(failed, _)| failed == name) {
+                panic!("{name} is not rewritten: {failure:?}");
+            }
+            let (_, result) = comparison
+                .functions
+                .iter()
+                .find(|(function, _)| function == name)
+                .unwrap_or_else(|| panic!("{name} is lowered"));
+            match result {
+                IrFunctionComparison::Equal | IrFunctionComparison::EqualUnder(_) => {}
+                IrFunctionComparison::Failed(difference) => panic!("{name}: {difference}"),
+            }
+        }
+    });
+}
+
+#[test]
+fn ordinary_statements_and_loops_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(BASICS, OverlapLowering::Off, &["helper", "basics", "main"]);
 }

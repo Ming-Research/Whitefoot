@@ -1856,6 +1856,30 @@ impl IrOperation {
             _ => Vec::new(),
         }
     }
+
+    /// The types [`Self::shared_types`] names, to be given their run-phase
+    /// form.
+    pub(crate) fn shared_types_mut(&mut self) -> Vec<&mut IrType> {
+        match self {
+            Self::Constant(IrConstant::Integer { ty, .. } | IrConstant::Float { ty, .. }) => {
+                vec![ty]
+            }
+            Self::Integer { operand_type, .. }
+            | Self::Float { operand_type, .. }
+            | Self::ValueEquality { operand_type, .. } => vec![operand_type],
+            Self::NumericConversion {
+                source_type,
+                destination_type,
+                ..
+            }
+            | Self::Reinterpret {
+                source_type,
+                destination_type,
+                ..
+            } => vec![source_type, destination_type],
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// One family in a LoopSplit. Its range descriptor carries a pointer and

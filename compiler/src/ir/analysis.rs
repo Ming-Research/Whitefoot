@@ -331,6 +331,8 @@ pub struct IrReference {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrAnalysisCall {
     pub(crate) callee: FunctionId,
+    /// The call occurrence, which names the physical callee it selects.
+    pub(crate) site: IrNodeId,
     pub(crate) arguments: Vec<IrAnalysisArgument>,
     /// One new content for each root a written reference actual may name.
     pub(crate) new_contents: Vec<IrNewContent>,

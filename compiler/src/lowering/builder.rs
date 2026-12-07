@@ -36,7 +36,7 @@ use crate::semantic::{
 use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
-use storage::collect_addressed_bindings;
+pub(super) use storage::collect_addressed_bindings;
 
 #[cfg(test)]
 pub fn lower_checked(
@@ -66,6 +66,87 @@ pub(crate) fn lower_checked_from(
     overlap: OverlapLowering,
     target: TargetLayout,
     roots: Option<&[crate::semantic::FunctionId]>,
+) -> Result<IrProgram, LoweringFailure> {
+    lower_program_with(&checked, overlap, target, roots, |setup| {
+        (0..setup.variants.len())
+            .map(|index| setup.lower_function(index))
+            .collect()
+    })
+}
+
+/// What one lowering of a checked program reads beside each function's body:
+/// its physical functions, their symbols and the program-wide tables, shared
+/// by today's lowering and the rewrites.
+pub(super) struct ProgramSetup<'program> {
+    pub(super) data: &'program CheckedProgramData,
+    pub(super) variants: &'program [specialize::PhysicalVariant],
+    pub(super) symbols: &'program [String],
+    permission: Option<&'program crate::semantic::permission::PermissionMetadata>,
+    pub(super) overlap: OverlapLowering,
+    context: LoweringContext<'program>,
+}
+
+impl<'program> ProgramSetup<'program> {
+    /// The shared half of the builders of physical function `index`.
+    pub(super) fn context(&self, index: usize) -> Result<LoweringContext<'program>, LoweringFailure> {
+        let variant = self
+            .variants
+            .get(index)
+            .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+        Ok(LoweringContext {
+            physical_calls: &variant.calls,
+            ..self.context
+        })
+    }
+
+    /// The checked function physical function `index` instantiates.
+    pub(super) fn function(
+        &self,
+        index: usize,
+    ) -> Result<&'program crate::semantic::CheckedFunction, LoweringFailure> {
+        let variant = self
+            .variants
+            .get(index)
+            .ok_or(LoweringFailure::InvalidCheckedProgram)?;
+        self.data
+            .functions
+            .get(variant.source.0 as usize)
+            .ok_or(LoweringFailure::InvalidCheckedProgram)
+    }
+
+    /// The permission table of the checked function `function`, when this
+    /// lowering actualizes overlap.
+    pub(super) fn permissions(
+        &self,
+        function: &crate::semantic::CheckedFunction,
+    ) -> Option<&'program FunctionPermissions> {
+        self.permission.and_then(|table| table.of(function.id))
+    }
+
+    /// Today's lowering of physical function `index`.
+    pub(super) fn lower_function(&self, index: usize) -> Result<IrFunction, LoweringFailure> {
+        let function = self.function(index)?;
+        lower_function(
+            function,
+            index,
+            &self.symbols[index],
+            self.context(index)?,
+            self.permissions(function),
+            self.overlap,
+        )
+    }
+}
+
+/// Lowers `checked` with `lower` giving each physical function in order:
+/// prepares the program-wide tables, then completes the program from the
+/// functions and every function a split synthesized, removing unobserved and
+/// equal block parameters, estimating work and pruning the call grain.
+pub(super) fn lower_program_with(
+    checked: &CheckedProgram,
+    overlap: OverlapLowering,
+    target: TargetLayout,
+    roots: Option<&[crate::semantic::FunctionId]>,
+    lower: impl FnOnce(&ProgramSetup<'_>) -> Result<Vec<IrFunction>, LoweringFailure>,
 ) -> Result<IrProgram, LoweringFailure> {
     let sequential_compute_refusal = matches!(
         overlap,
@@ -186,36 +267,28 @@ pub(crate) fn lower_checked_from(
             }
         })
         .collect::<Result<Vec<_>, LoweringFailure>>()?;
-    let mut functions = physical
-        .variants
-        .iter()
-        .enumerate()
-        .map(|(index, variant)| {
-            let function = &checked.data.functions[variant.source.0 as usize];
-            let context = LoweringContext {
-                target,
-                erasure: types,
-                physical_calls: &variant.calls,
-                nominals: &nominals,
-                elements: &elements,
-                constants: &constants,
-                checked_functions: &checked.data.functions,
-                function_results: &function_results,
-                synthesis: &synthesis,
-                lock_ledger_sources: &checked.data.lock_ledger_sources,
-                target_ledger_sources: &checked.data.target_ledger_sources,
-                wait_report_sources: &checked.data.wait_report_sources,
-            };
-            lower_function(
-                function,
-                index,
-                &symbols[index],
-                context,
-                permission.and_then(|table| table.of(function.id)),
-                overlap,
-            )
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let setup = ProgramSetup {
+        data: &checked.data,
+        variants: &physical.variants,
+        symbols: &symbols,
+        permission,
+        overlap,
+        context: LoweringContext {
+            target,
+            erasure: types,
+            physical_calls: &[],
+            nominals: &nominals,
+            elements: &elements,
+            constants: &constants,
+            checked_functions: &checked.data.functions,
+            function_results: &function_results,
+            synthesis: &synthesis,
+            lock_ledger_sources: &checked.data.lock_ledger_sources,
+            target_ledger_sources: &checked.data.target_ledger_sources,
+            wait_report_sources: &checked.data.wait_report_sources,
+        },
+    };
+    let mut functions = lower(&setup)?;
     #[cfg(test)]
     let loop_candidate_constructions = synthesis.borrow().candidate_constructions;
     let (synthesized, mut actualization) = synthesis.into_inner().finish()?;
@@ -263,25 +336,25 @@ pub(crate) fn lower_checked_from(
 /// creates a third; passing the shared half by name keeps that recursion from
 /// growing an argument list at every level.
 #[derive(Clone, Copy)]
-struct LoweringContext<'program> {
-    target: TargetLayout,
+pub(super) struct LoweringContext<'program> {
+    pub(super) target: TargetLayout,
     /// The IR nominal and element each checked nominal and element lowers to.
-    erasure: TypeLowering<'program>,
-    physical_calls: &'program [(NodePath, u32)],
-    nominals: &'program [IrNominal],
-    elements: &'program [IrType],
-    constants: &'program [IrGlobalConstant],
+    pub(super) erasure: TypeLowering<'program>,
+    pub(super) physical_calls: &'program [(NodePath, u32)],
+    pub(super) nominals: &'program [IrNominal],
+    pub(super) elements: &'program [IrType],
+    pub(super) constants: &'program [IrGlobalConstant],
     /// Checked source bodies used to derive guard consequences through calls.
     checked_functions: &'program [crate::semantic::CheckedFunction],
     /// Every physical function's declared IR result, indexed by its IR ordinal.
-    function_results: &'program [IrType],
+    pub(super) function_results: &'program [IrType],
     synthesis: &'program SynthesisCell,
     lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
 }
 
-fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {
+pub(super) fn lower_scalar_constant(value: &CheckedValue) -> Result<IrConstant, LoweringFailure> {
     match value {
         CheckedValue::Unit => Ok(IrConstant::Unit),
         CheckedValue::Bool(value) => Ok(IrConstant::Bool(*value)),
@@ -468,7 +541,7 @@ fn lower_nominals(
         .collect()
 }
 
-fn lower_function<'program>(
+pub(super) fn lower_function<'program>(
     function: &crate::semantic::CheckedFunction,
     physical_index: usize,
     symbol: &'program str,
@@ -539,42 +612,17 @@ fn lower_function<'program>(
     for parameter in &function.parameters {
         let ty = lower_parameter_type(context.erasure, parameter, context.nominals)?;
         let value = builder.new_parameter(ty)?;
-        // Every reference kind, ranges and runs included, keeps the fact that
-        // its declared effects never write through it [CALL-1, REF-4].
-        if parameter.mode.is_reference()
-            && !function
-                .declared_state_writes
-                .iter()
-                .any(|path| path.root == parameter.declaration)
-        {
+        let facts = ParameterFacts::of(function, parameter);
+        if facts.readonly {
             builder.readonly_reference_parameters.push(value);
         }
-        // A bare effect root covers every descendant [EFF-1]. Retain this
-        // stronger fact separately from readonly: a range or measure-only
-        // row need not cover every physical descriptor access used to lower it.
-        if parameter.mode == CheckedMode::Reference {
-            if function
-                .declared_state_reads
-                .iter()
-                .any(|path| path.root == parameter.declaration && path.steps.is_empty())
-            {
-                builder.whole_read_reference_parameters.push(value);
-            }
-            if function
-                .declared_state_writes
-                .iter()
-                .any(|path| path.root == parameter.declaration && path.steps.is_empty())
-            {
-                builder.whole_write_reference_parameters.push(value);
-            }
+        if facts.whole_read {
+            builder.whole_read_reference_parameters.push(value);
         }
-        if parameter.mode == CheckedMode::Reference
-            && function
-                .declared_state_writes
-                .iter()
-                .filter(|path| path.root == parameter.declaration)
-                .all(|path| path.steps.first() == Some(&CheckedEffectStep::Deref))
-        {
+        if facts.whole_write {
+            builder.whole_write_reference_parameters.push(value);
+        }
+        if facts.box_keeping {
             builder.box_keeping_reference_parameters.push(value);
         }
         if builder.bindings.insert(parameter.binding, value).is_some() {
@@ -633,7 +681,50 @@ fn lower_function<'program>(
     Ok(lowered)
 }
 
-fn contains_tail_transfer(statements: &[CheckedStatement]) -> bool {
+/// What a function's declared effects say of one of its parameters, which
+/// its IR function lists by the parameter's value.
+pub(super) struct ParameterFacts {
+    /// A reference of any kind, ranges and runs included, that the declared
+    /// effects never write through [CALL-1, REF-4].
+    pub(super) readonly: bool,
+    /// A reference whose bare root the declared effects read: a bare effect
+    /// root covers every descendant [EFF-1]. This stronger fact is kept apart
+    /// from `readonly`: a range or measure-only row need not cover every
+    /// physical descriptor access used to lower it.
+    pub(super) whole_read: bool,
+    /// A reference whose bare root the declared effects write.
+    pub(super) whole_write: bool,
+    /// A reference every declared write of which goes below a `Box`.
+    pub(super) box_keeping: bool,
+}
+
+impl ParameterFacts {
+    pub(super) fn of(
+        function: &crate::semantic::CheckedFunction,
+        parameter: &CheckedParameter,
+    ) -> Self {
+        let declared = |paths: &[crate::semantic::model::CheckedStatePath]| {
+            paths
+                .iter()
+                .filter(|path| path.root == parameter.declaration)
+                .collect::<Vec<_>>()
+        };
+        let writes = declared(&function.declared_state_writes);
+        let reads = declared(&function.declared_state_reads);
+        let reference = parameter.mode == CheckedMode::Reference;
+        Self {
+            readonly: parameter.mode.is_reference() && writes.is_empty(),
+            whole_read: reference && reads.iter().any(|path| path.steps.is_empty()),
+            whole_write: reference && writes.iter().any(|path| path.steps.is_empty()),
+            box_keeping: reference
+                && writes
+                    .iter()
+                    .all(|path| path.steps.first() == Some(&CheckedEffectStep::Deref)),
+        }
+    }
+}
+
+pub(super) fn contains_tail_transfer(statements: &[CheckedStatement]) -> bool {
     statements.iter().any(|statement| match statement {
         CheckedStatement::Return {
             value:
@@ -653,7 +744,7 @@ fn contains_tail_transfer(statements: &[CheckedStatement]) -> bool {
     })
 }
 
-const fn lower_source_mode(mode: CheckedMode) -> IrSourceMode {
+pub(super) const fn lower_source_mode(mode: CheckedMode) -> IrSourceMode {
     match mode {
         CheckedMode::Own => IrSourceMode::Own,
         CheckedMode::Reference => IrSourceMode::Reference,
@@ -682,7 +773,7 @@ pub(crate) fn lower_source_argument(argument: &CheckedExpression) -> IrSourceArg
     }
 }
 
-fn lower_parameter_type(
+pub(super) fn lower_parameter_type(
     erasure: TypeLowering<'_>,
     parameter: &CheckedParameter,
     nominals: &[IrNominal],
@@ -719,7 +810,7 @@ fn lower_parameter_type(
 /// Ordinary opaque values and runtime-capacity descriptor headers use the
 /// same address path. Range and Run references retain their dedicated
 /// nonowning descriptor representations [REF-1, REF-4, TYPE-9].
-fn lower_borrow_mode_type(
+pub(super) fn lower_borrow_mode_type(
     mode: CheckedMode,
     ty: IrType,
     nominals: &[IrNominal],

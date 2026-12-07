@@ -804,12 +804,14 @@ impl Builder<'_> {
             new_contents.push(IrNewContent { root, content });
         }
         let result_value = self.value(*result)?;
+        let site = self.node(call)?;
         self.emit(
             node,
             IrAnalysisInstruction::Call {
                 result: result_value,
                 call: Box::new(IrAnalysisCall {
                     callee: *function,
+                    site,
                     arguments: actuals,
                     new_contents: new_contents.clone(),
                     tail_transfer: *tail_transfer,
