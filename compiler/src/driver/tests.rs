@@ -6,9 +6,11 @@ use crate::{OverlapLowering, RecursionBudget, SourceInput};
 
 mod call_result_repairs;
 mod call_spellings;
+mod conformance_walk;
 mod doc_edit_differential;
 mod doc_edits;
 mod kernel_corpus;
+mod property_table;
 mod receipts;
 mod recursive_postconditions;
 mod relation_formation;

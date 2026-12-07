@@ -101,8 +101,8 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R 
             done.push((index, work(item)));
         }
     };
-    // A test's recordings of relation formations and states follow the work
-    // onto the workers.
+    // A test's recordings of relation formations, states and type properties
+    // follow the work onto the workers.
     #[cfg(test)]
     let recording = semantic::kernel::recordings();
     let finished = std::thread::scope(|scope| {
