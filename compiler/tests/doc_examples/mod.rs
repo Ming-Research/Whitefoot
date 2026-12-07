@@ -1113,34 +1113,38 @@ fn module_program(outcome: &str, graph: &str) -> String {
     ])
 }
 
-/// Each row is one way a multi-file example can state a wrong verdict. The
-/// parse tests above never reach the compiler, and `documentation_examples`
-/// only shows that the manual's own examples hold, so a check that stopped
-/// comparing a group's verdict, its first rule or the replaced files would
-/// pass both. These rows compile five small module programs, by the source
-/// check alone (no lowering, link or run).
+/// A document whose multi-file examples state a wrong verdict, or take the
+/// wrong base, must fail. The parse tests above never reach the compiler and
+/// `documentation_examples` only shows that the manual's own examples hold, so
+/// a check that stopped comparing a group's verdict or first rule, or that took
+/// a rejected group for the base of the next, would pass both. This test
+/// checks the accepted program and three groups that replace one file of it,
+/// then one program the compiler rejects though it is declared accepted: five
+/// module-program source checks, with no lowering, link or run. The last
+/// document fails while its files are read, so it compiles nothing.
 #[test]
 fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
     let path = Path::new("fixture.md");
-    // One document, four checks: the accepted program, then three groups that
-    // replace one file of it. A correct replacement shows the rest of the
-    // files really come from the accepted group; the two wrong ones show the
-    // rule and the rejection are compared.
     let text = format!(
         "{}\nprose\n\n{}\nprose\n\n{}\nprose\n\n{}",
         module_program("", GRAPH),
-        // The graph lists no edge, so `pkg::app` may not name `pkg::data`: MOD-5.
+        // A: the graph lists no edge, so `pkg::app` may not name `pkg::data`
+        // and the first rule is MOD-5, not the MOD-7 the group declares.
         fenced(&[(
             "part=modules.wfg over=previous reject MOD-7",
             "pkg::data: [];\npkg::app: [];\n"
         )]),
-        // Only an entry is added: the program is still accepted.
+        // B: only a body changes, and it is the accepted program's base, not
+        // A's, that it changes: on A's graph this group would be rejected for
+        // the missing edge and the declared MOD-5 would hold, so a rejected
+        // group taken for a base shows as one failure fewer here.
         fenced(&[(
-            "part=modules.wfg over=previous reject MOD-5",
-            "pkg::data: [];\npkg::app: [pkg::data];\n\nentry run = pkg::app::report;\n"
+            "part=data/answer.wf over=previous reject MOD-5",
+            "fn answer() -> result: u8 pure {\n  return 4_u8;\n}\n"
         )]),
-        // The definition returns another type than its declaration: MOD-7,
-        // which holds only if the graph and the other files are the base's.
+        // C: the definition returns another type than its declaration, a MOD-7
+        // that holds only if the graph and the other files are the accepted
+        // program's.
         fenced(&[(
             "part=data/answer.wf over=previous reject MOD-7",
             "fn answer() -> result: u16 pure {\n  return 3_u16;\n}\n"
