@@ -81,20 +81,20 @@ def u8T : TypeFacts := { name := "u8" }
 /-- `let weight = spawn weigh(weight: 7_u8);`, whose callee is pure and does
 not wait. -/
 def calleeDoesNotWait : Case :=
-  { id := "wait3-neg-callee-does-not-wait-x", kind := .reject, rule := "WAIT-3",
+  { id := "wait3-neg-callee-does-not-wait", kind := .reject, rule := "WAIT-3",
     views := [.start { location := "spawn weigh", place := .bindingRhs, calleeWaits := false }] }
 
 /-- `let (low, high) = spawn halves(total: move total);`. -/
 def destructuringLet : Case :=
-  { id := "wait3-neg-destructuring-let", kind := .accept, rule := "WAIT-3",
+  { id := "wait3-neg-destructuring-let", kind := .reject, rule := "WAIT-3",
     views := [.start { location := "spawn halves", place := .other "a destructuring binding statement",
                        calleeWaits := true }] }
 
 /-- `requires spawn id(value: value) == value;`. -/
 def spawnInClause : Case :=
   { id := "wait3-neg-spawn-in-clause", kind := .reject, rule := "WAIT-3",
-    views := [.start { location := "spawn id", place := .statement,
-                       calleeWaits := true }] }
+    views := [.start { location := "spawn id", place := .other "an operand in a requires clause",
+                       calleeWaits := false }] }
 
 /-- `spawn close_it(factory: &handles, directory: move cwd);`. -/
 def referenceParameter : Case :=
@@ -247,8 +247,8 @@ def guardTypes : TypeTable :=
 
 /-- `atomic value = &plain {` on a `u8` local. -/
 def targetNotShared : Case :=
-  { id := "share-neg-target-not-shared", kind := .reject, rule := "WAIT-3",
-    views := [.start { location := "atomic value = &plain", place := .other "x", calleeWaits := true }] }
+  { id := "share-neg-target-not-shared", kind := .reject, rule := "SHARE-2",
+    views := [.atomic guardTypes { location := "atomic value = &plain", handle := .other "plain, a u8" }] }
 
 /-- `atomic verdict = &cell {` on a `DecisionCell`. -/
 def decisionCellTarget : Case :=
