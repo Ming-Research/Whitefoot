@@ -53,6 +53,7 @@ structure Atomic where
   words : List Place := []
   test : List Held → Test := fun _ => .result true
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 /-- Where control goes after a step, over the program's points `P`. -/
 inductive Control (P : Type) where
   /-- Go on at a point of the same activation. -/
@@ -153,7 +154,7 @@ inductive RowResult (P : Type) where
 executing atomic statement holds, whether that statement's handle is
 read-only, and, for an overlapped member, each cell it accumulates with the
 copy that stands for it [WAIT-2]. -/
-structure Reach where
+structure StrandReach where
   holding : List ObjId := []
   readOnly : Bool := false
   redirect : List (Place × Place) := []
@@ -161,7 +162,7 @@ structure Reach where
 -- spec SHARE-2 0949f363800acf0b
 /-- The objects a write, consumption or claim is admitted under: a statement
 whose handle is read-only holds its object's state for reads only. -/
-def Reach.writeHolding (r : Reach) : List ObjId :=
+def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
   if r.readOnly then [] else r.holding
 
 -- spec EXEC-2 e6ba3ed17929c4ce
@@ -170,7 +171,7 @@ admitted accesses are checked here, for the steps of rows only; the creation
 and the end of life of an object are steps of EXEC-2 (`Objects.lean`), which
 this does not judge. Each access's place is first taken through the
 member's copies (`Place.redirectBy`). -/
-def execRow {P : Type} (r : Reach) : Row P → Store → List Access → RowResult P
+def execRow {P : Type} (r : StrandReach) : Row P → Store → List Access → RowResult P
   | .read p k, s, acc =>
     let a : Access := { kind := .read, place := p.redirectBy r.redirect }
     match a.defined s r.holding, s.get? a.place with

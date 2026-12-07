@@ -16,3 +16,8 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 ### decision the-machine-overlaps-one-code
 The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
 - replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
+
+### decision draft-lines-before-a-rule-form-a-lead-block
+The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
+- rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
+- rejected: an agent proposed moving those sentences into the neighbouring rules, appendix B's row into PRE-2 and chapter 12's paragraph into PAR-1; the owner rejected it, because it edits two chapters that other works own, and the moved sentences would not belong to those rules' judgments.

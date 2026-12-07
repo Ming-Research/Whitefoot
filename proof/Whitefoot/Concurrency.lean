@@ -61,6 +61,7 @@ abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 of its members by its place among them. -/
 abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec PAR-1 900d25299ffe4cf7
 /-- The implementation's choice is permitted: it takes only sites whose
 members the judgment permits to overlap. Whether, where and how far it
@@ -300,6 +301,7 @@ def PermissionSeparates : Prop :=
     ∀ (i j : Nat) (e e' : Event), m.trace[i]? = some e → m.trace[j]? = some e' →
       Apart m e.origin e'.origin → conflict m.trace i j = false
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec PAR-1 a53e44f372cd968a
 -- spec PAR-1 900d25299ffe4cf7
 -- spec PAR-2 b4676eaf61efccad
@@ -454,7 +456,7 @@ def CertificateGivesDisjointness : Prop :=
 /-- Every start of the code passes only values: no argument of a starting
 call is a reference [WAIT-3]. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
-  ∀ (pt : P) (act : ActId) (r : Reach) (s s' : Store) (accs : List Access) (entry : P)
+  ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List Access) (entry : P)
     (args : List (String × Held)) (dest : Option Place) (next : P),
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v

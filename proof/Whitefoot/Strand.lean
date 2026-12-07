@@ -132,7 +132,7 @@ def Strand.origin {P : Type} (st : Strand P) : StrandId :=
 holds, or, for a member, the one its starter's statement holds, and the
 copies of the cells it accumulates. A member executed in order reaches the
 same, as frames of its starter's strand. -/
-def Strand.reach {P : Type} (st : Strand P) : Reach :=
+def Strand.reach {P : Type} (st : Strand P) : StrandReach :=
   if st.holding.isEmpty then { holding := st.within, readOnly := st.withinReadOnly, redirect := st.redirect }
   else { holding := st.holding, readOnly := st.readOnly, redirect := st.redirect }
 
@@ -142,7 +142,7 @@ def Strand.reached {P : Type} (st : Strand P) (p : Place) : Place :=
   p.redirectBy st.reach.redirect
 
 /-- The objects a write, consumption or claim of the strand's step is
-admitted under (`Reach.writeHolding`). -/
+admitted under (`StrandReach.writeHolding`). -/
 def Strand.writes {P : Type} (st : Strand P) : List ObjId :=
   st.reach.writeHolding
 

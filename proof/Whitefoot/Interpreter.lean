@@ -12,6 +12,7 @@ and otherwise by strand order.
 
 namespace Kernel
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec PAR-1 900d25299ffe4cf7
 /-- What a run is given besides the code: the inputs of the execution, the
 trusted base's exhaustion, the order in which a release walks the parts of a
@@ -72,6 +73,7 @@ def Strand.goto (st : Strand P) (next : P) : Strand P :=
 cell number `i` [WAIT-2]. -/
 def copyPlace (act : ActId) (i : Nat) : Place := Place.binding act s!"%copy{i}"
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec WAIT-2 b9f9ca221f21ee68
 /-- Start the members of an overlap site whose permission is taken, each a
 new strand in a new activation, with a copy of its own of each cell of
@@ -84,7 +86,7 @@ order on the starter's strand: under a cell of an enclosing site that this
 site does not accumulate, the starter's copy, and the state of the object the
 starter's atomic statement holds, the member being part of that statement's
 block. -/
-def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : List Cell) (r : Reach)
+def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
     (k : Nat) : List (P × List (String × Held)) → Machine P × List StrandId
   | [] => (m, [])
   | (entry, args) :: rest =>
@@ -134,7 +136,7 @@ reaches it: an operation's copies in member order, from the cell's value; a
 mark's constant to the cell when some member's copy holds a value. When the
 joining strand is itself a member of a taken site that accumulates the cell,
 that is its own copy. -/
-def reduceCell (m : Machine P) (s : StrandId) (r : Reach) (acts : List ActId)
+def reduceCell (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId)
     (i : Nat) (c : Cell) : Except String (Machine P) :=
   let reads := acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }
   let target := c.cell.redirectBy r.redirect
@@ -156,7 +158,7 @@ def reduceCell (m : Machine P) (s : StrandId) (r : Reach) (acts : List ActId)
     if marked then lifecycleWrite m s r.writeHolding target (.owned constant) else .ok m
 
 /-- Reduce into every cell of a join, in order, from cell number `i`. -/
-def reduceCells (m : Machine P) (s : StrandId) (r : Reach) (acts : List ActId) :
+def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List ActId) :
     Nat → List Cell → Except String (Machine P)
   | _, [] => .ok m
   | i, c :: cs =>
@@ -168,7 +170,7 @@ def reduceCells (m : Machine P) (s : StrandId) (r : Reach) (acts : List ActId) :
 /-- At a join, write the result of each joined context that a binding
 statement started to that binding, which holds it from the join on; the
 joining strand's step reaches `r`. -/
-def joinResults (m : Machine P) (s : StrandId) (r : Reach) :
+def joinResults (m : Machine P) (s : StrandId) (r : StrandReach) :
     List StrandId → Except String (Machine P)
   | [] => .ok m
   | i :: is =>
@@ -423,6 +425,7 @@ def atomicStep (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
         if claimed then .next (m.setStrand { st with mode := .atomic o h [] next }) []
         else .stop (.waits (.atomic o))
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec EXEC-8 c5792c7f782b4389
 -- spec WAIT-3 2b1e5ce64c3d94a3
 /-- The next step of strand `s`. Once the execution has ended no strand takes
@@ -522,6 +525,7 @@ def commit (m : Machine P) (e : List Effect) : Machine P :=
            hostDone := m.hostDone + e.count .host,
            ends := m.ends + e.count .ending }
 
+-- spec LEAD.overlap-permission 067873b7dc8e1da2
 -- spec EXEC-7 b51b8fe0166e0ac8
 /-- A step of strand `s` that the inputs allow. An execution may take any
 such step next (`Reaches`): the interleaving of steps the inputs do not order

@@ -3,6 +3,8 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Concurrency
 import Fixtures.ConcurrencyCases
+import Fixtures.Types
+import Fixtures.TypesTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules

@@ -60,9 +60,9 @@ a join; part L1's machine did each of these in a narrower form.
   the words again when one of them was claimed since, and otherwise waits, so
   the strand stops until another strand's write or claim changes what the
   test reads (SHARE-3 lines 4 to 6). A read-only statement admits only reads
-  of the state (`Reach.writeHolding`), and a row's release of a place is now
-  admitted as a consumption is, so neither a read-only statement nor any row
-  releases a part of a state it may not write or of a frozen value.
+  of the state (`StrandReach.writeHolding`), and a row's release of a place
+  is now admitted as a consumption is, so neither a read-only statement nor
+  any row releases a part of a state it may not write or of a frozen value.
 - **Starts and joins.** A start may give the binding of a binding statement
   (`Control.start`'s `dest`); `Control.joinOne` joins the one strand whose
   result goes to that binding and writes it (`joinResults`). `Control.join`
@@ -83,8 +83,8 @@ Whichever merges second aligns at these places: `Event` has a third field,
 `origin`, filled in one place (`Machine.emit`); `Frame` has `origin`; the
 counters moved from `Strand` to `Machine.origins`; `Control.start`,
 `Control.atomicBegin` and `Mode.atomic` changed their arguments, and
-`Control.joinOne` and `Control.hostNow` are new; `execRow` takes a `Reach`
-instead of a list of held objects. Item 492's three changes (a release's
+`Control.joinOne` and `Control.hostNow` are new; `execRow` takes a
+`StrandReach` instead of a list of held objects. Item 492's three changes (a release's
 type walk, a range reference form, two scope events) touch none of these
 fields; its new events go through `emit` like every other.
 
@@ -170,8 +170,11 @@ of accumulations of one cell is no conflict, as PAR-1 counts it.
 
 ## The lead block of "Overlap permission"
 
-Item 491 makes the sentences under a section heading before its first rule a
-block of their own. Each sentence of this one maps to these definitions:
+The lines under a heading before its first rule are a block of their own,
+here `LEAD.overlap-permission` (`Whitefoot/coverage.txt`). Its one line, the
+whole paragraph, is marked above `Env`, `Control`, `startMembers`,
+`stepStrand`, `stepBy`, `PermittedChoice` and `PermissionKeepsInOrder`. Each
+sentence of it maps to these definitions:
 
 | Sentence | Definitions |
 | --- | --- |
@@ -244,10 +247,10 @@ block of their own. Each sentence of this one maps to these definitions:
 
 | Measure | Value |
 | --- | --- |
-| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,281 |
-| Lean lines the part added to L1's machine files, net | 360 |
-| counted lines of chapter 12 (9 rules) | 71, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
-| Lean lines per counted line, the machine's lines included | 23.1 (26.5 per line that states behavior or a verdict) |
+| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,283 |
+| Lean lines the part added to L1's machine files, net | 365 |
+| counted lines of chapter 12 (9 rules and the lead block) | 72, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
+| Lean lines per counted line, the machine's lines included | 22.9 (26.2 per line that states behavior or a verdict) |
 | statements | 16, 2 proved |
 | fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 1,310 |
 
