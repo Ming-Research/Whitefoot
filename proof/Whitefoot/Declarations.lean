@@ -17,7 +17,7 @@ spelling are two types.
 
 namespace Kernel
 
-open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind Generic Param TyW WTok ConstW CTerm
+open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind Generic Param TyW WTok ConstW CTerm
   Target DeclRef FieldView TyRef TyTok)
 
 /-! ## TYPE-1 -/
@@ -136,12 +136,14 @@ def namedConstValue (d : DeclView) : Option Nat :=
   | _ => none
 
 -- spec CONST-1 c478af8d18eadde7
+-- spec CONST-1 490d9cbe41a825ae
 /-- A const argument's name: its lookup admits an in-scope const generic, an
 interface's const binder or a top-level named const, and is CONST-1's. -/
 def constNameUse (name : String) (pt : Point) (site : Site) : NameUse :=
   { path := ⟨.here, [name]⟩, domain := .lexical, admits := [.namedConst, .constGeneric], role := "const argument",
     rule := "CONST-1", cond := 1, point := pt, site }
 
+-- spec TYPE-5 027c48c7588ecd40
 -- spec TYPE-5 a90ae726165d1907
 /-- A type name's use: it admits a primitive type, which the grammar writes
 as a keyword, or an ordinary type of the nominal-type domain, and its

@@ -15,7 +15,7 @@ typing-given view fields this part fills (`Program.typed`).
 
 namespace Kernel
 
-open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind PlaceW PStep AtomW ExprW CallW TyW WTok
+open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind PlaceW PStep AtomW ExprW CallW TyW WTok
   ConstW DeclRef TyRef TyTok Callee CallView FnArg Inst OpKind indexed)
 
 /-! ## Types as part L13 reads them -/
@@ -244,6 +244,14 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
   perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
 
+-- spec TYPE-2 f143dae5badee8e4
+-- spec TYPE-7 f143dae5badee8e4
+-- spec SET-1 f143dae5badee8e4
+-- spec FN-2 f143dae5badee8e4
+-- spec TYPE-5 4b86965c732814da
+-- spec CONST-1 4b86965c732814da
+-- spec FN-3 4b86965c732814da
+-- spec FN-5 4122f013a2e4f148
 -- spec TYPE-6 22c69af72deda699
 -- spec TYPE-6 9510ed7f0645d39d
 /-- Chapter 6's module judgments, each at its stage of DIAG-4: TYPE-6's
@@ -281,6 +289,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
 
 /-! ## The view fields typing fills -/
 
+-- spec FN-5 0bd8ed50fedcde08
 /-- The callee a call names, as part L13's view holds it: a function path
 with its type arguments, type arguments then const arguments, and its
 function arguments; a function parameter by position; or a construction

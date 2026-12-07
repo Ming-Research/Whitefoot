@@ -18,7 +18,7 @@ statement: the walk is the reconstruction TYPE-5 states.
 
 namespace Kernel
 
-open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind ArmHead ArmW Param FnSigW PlaceW PStep
+open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind ArmHead ArmW Param FnSigW PlaceW PStep
   IndexW AtomW ExprW CallW TyW WTok Target DeclRef FieldView Sig MemberView STok Generic indexed)
 
 /-! ## Modes and types -/
@@ -146,6 +146,10 @@ end
 
 /-! ## Places -/
 
+-- spec TYPE-5 6a25bcd48f61acd8
+-- spec MSR-6 4fd63e58e1c8acbe
+-- spec MSR-6 c6721614027d197d
+-- spec MSR-6 f933ab7c26040334
 /-- The place base's use: TYPE-5 states its lookup, which admits a runtime
 value binding, a named const or a const generic [MSR-6]. -/
 def placeBaseUse (p : PlaceW) (pt : Point) : NameUse :=
@@ -199,6 +203,7 @@ def fieldOf (inv : Inventory) (t : Ty) (name : String) (variant : Option String 
       (fs.find? (·.name == name)).map fun f => (f.ty.subst ts cs, f.readonly, d)
   | _ => none
 
+-- spec TYPE-2 264fe9b2a76659a7
 /-- Whether a readonly field of a declaration is ordinary where a module
 writes: inside the module that declares a source struct, and nowhere for a
 field the prelude or a host module declares [TYPE-2]. -/
@@ -206,6 +211,11 @@ def readonlyOrdinary (m : ModId) : DeclId → Bool
   | .program n _ => n == m
   | _ => false
 
+-- spec TYPE-2 b8996b0a79ecfaca
+-- spec TYPE-10 dc0d947c10de51f9
+-- spec TYPE-10 4ff617b6c942ff9d
+-- spec TYPE-7 dbf18c629b907387
+-- spec TYPE-5 ccb8b40ece9344d6
 -- spec TYPE-5 2c71a70ca7bfa4f8
 -- spec TYPE-7 22ff83114e9bd4e0
 -- spec TYPE-7 6eef5b3f8cad21b5
@@ -319,13 +329,13 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
 
 /-! ## Atoms and expressions -/
 
-def AtomW.site : AtomW → Site
+def Modules.AtomW.site : AtomW → Site
   | .lit _ _ s => s
   | .read p | .move p | .borrow p => p.site
 
 /-- Whether a place ends in a range step: a run selector, whose borrow forms
 a run reference [REF-4]. -/
-def PlaceW.endsInRange (p : PlaceW) : Bool :=
+def Modules.PlaceW.endsInRange (p : PlaceW) : Bool :=
   match p.steps.getLast? with
   | some (.range _ _) => true
   | _ => false
@@ -491,6 +501,7 @@ def argKind (t : TyW) : String :=
   | some (.fnArg _ _) => "fn"
   | _ => "type"
 
+-- spec FN-2 a26f179ad8738792
 /-- The kinds of a generic list's parameters, a group introduction left out:
 FN-3 expands it before any instance is formed. -/
 def paramKinds (gs : List Generic) : List String :=
@@ -604,7 +615,7 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
 -- spec FN-5 2d0723295fe1b9f1
 -- spec FN-5 68ec44a8e217f12c
 -- spec FN-5 c7842e03180dd86b
--- spec FN-5 1e1f091c366696a8
+-- spec FN-5 1e31051d6b00e46f
 /-- A qualified member call names the member of its spelling of the one
 in-scope application of the interface, or, where two are in scope, the one
 its full application writes; it names its arguments by the formal's
@@ -631,6 +642,7 @@ def memberCall (cx : TCtx) (pt : Point) (c : CallW) (iface : DeclView) (name : S
                      row := mem.sig.row })
       | none => pure none
 
+-- spec FN-5 e921309f229f595f
 /-- A function parameter's signature, read in the enclosing declaration. -/
 def formalSig (cx : TCtx) (g : Generic) : CallSig :=
   match g.fnSig with
@@ -1033,6 +1045,7 @@ def headerFaults (cx : TCtx) : TM Unit := do
 def TCtx.of (sc : Scope) (inv : Inventory) : TCtx :=
   { sc, inv, bounds := boundsOf sc sc.d, locals := headerTy sc }
 
+-- spec FN-2 47a7b7eebc96a257
 /-- Every rejection typing gives in a declaration, with its stage, and the
 context its body's walk ends in. -/
 def typeDecl (sc : Scope) (inv : Inventory) : List Staged × TCtx :=

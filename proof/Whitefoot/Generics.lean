@@ -13,14 +13,14 @@ written and, for one that names a const generic, at each instance.
 
 namespace Kernel
 
-open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
+open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind Param FnSigW PlaceW AtomW ExprW CallW
   TyW WTok ConstW CTerm Target DeclRef Sig MemberView BindEntry STok Generic indexed)
 
 /-! ## The calls a body writes -/
 
 /-- Every call a statement writes, in written order: an expression's call
 and a binder list's or an expression statement's. -/
-def StmtW.calls (s : StmtW) : List CallW :=
+def Modules.StmtW.calls (s : StmtW) : List CallW :=
   let ofExpr : ExprW → List CallW := fun
     | .call c => [c]
     | _ => []
@@ -32,7 +32,7 @@ def StmtW.calls (s : StmtW) : List CallW :=
   | _ => []
 
 /-- The calls a declaration's body writes, each with the statement it is in. -/
-def DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
+def Modules.DeclView.writtenCalls (d : DeclView) : List (Nat × CallW) :=
   (indexed d.stmts).flatMap fun (i, s) => s.calls.map fun c => (i, c)
 
 /-! ## CONST-1 -/
@@ -84,7 +84,7 @@ def constSlots (sc : Scope) (pt : Point) : Nat → Option Ty → TyW → List (C
 point and its site: in its header's and fields' types, in its body's written
 types, and in its calls' written arguments, each for the callee's
 parameter. -/
-def DeclView.constArgs (sc : Scope) (d : DeclView) : List (ConstW × Option Ty × Point × Site) :=
+def Modules.DeclView.constArgs (sc : Scope) (d : DeclView) : List (ConstW × Option Ty × Point × Site) :=
   let ofTy (pt : Point) (site : Site) (t : TyW) : List (ConstW × Option Ty × Point × Site) :=
     (constSlots sc pt (t.length + 1) none t).1.map fun (c, p) => (c, p, pt, site)
   let header := (d.header.params ++ d.header.results).flatMap (fun x => ofTy none d.site x.ty) ++

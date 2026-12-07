@@ -198,6 +198,10 @@ outside TYPE-6 fd60ad8434522496 the domain table's header row states no behavior
 outside TYPE-6 953d76235c5d08e6 the domain table's separator row states no behavior
 outside TYPE-6 77783b0a66af64f1 the visibility table's header row states no behavior
 outside TYPE-6 af858b76a8c02f23 the visibility table's separator row states no behavior
+outside FN-2 cd850362ce81f1a6 forming and judging each relation at an instance, its arguments substituted, is REL-5's and REL-6's judgment (part L7)
+outside FN-2 d8772834b9ec7243 whether an instance is uninhabited is STATE-1's judgment (part L8)
+outside FN-5 a55773cd6adbea3c what the checked program keeps of an instantiation is DIAG-2's record (part L14)
+outside FN-5 0abb84bc5559849b a template's hypothesis of a formal contract and a call's use of postconditions are CALL-6's (part L8)
 outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
 outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
 outside OP-9 53e87809fe712882 Rejection: none.
