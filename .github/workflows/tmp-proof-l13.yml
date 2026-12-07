@@ -103,6 +103,10 @@ jobs:
             if perl ../.github/run-check.pl "fault-$n" sh -c "$cmd" > "$out" 2>&1; then
               report error "Fault $n [$tool] was not detected" "$out"
               status=1
+            elif [ "${n%%[!0-9]*}" -le 8 ]; then
+              # GitHub shows ten annotations of one kind per step: the first
+              # faults' outputs are notices and the others' warnings.
+              report notice "Fault $n [$tool] detected" "$out"
             else
               report warning "Fault $n [$tool] detected" "$out"
             fi
