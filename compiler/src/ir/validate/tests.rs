@@ -294,6 +294,34 @@ fn an_attached_and_an_expanded_function_without_proof_pass() {
     assert_eq!(validate_function(&expanded), Ok(()));
 }
 
+/// An outlined chunk takes its seed and endpoints as parameters; no other
+/// symbolic function has parameters or a synthesis mark.
+#[test]
+fn only_an_expanded_chunk_takes_parameters() {
+    let parameter = IrValueId(u32::try_from(attached().values.len()).expect("few values"));
+    let with_parameter = |phase: IrPhase, synthesis: Option<crate::IrSynthesis>| {
+        let mut function = attached();
+        function.phase = phase;
+        function.synthesis = synthesis;
+        function.values.push(U64);
+        function.parameters.push((parameter, U64));
+        function
+    };
+    let chunk = Some(crate::IrSynthesis::Chunk);
+    assert_eq!(validate_function(&with_parameter(IrPhase::Expanded, chunk)), Ok(()));
+    for (phase, synthesis) in [
+        (IrPhase::Expanded, None),
+        (IrPhase::Attached, chunk),
+        (IrPhase::Expanded, Some(crate::IrSynthesis::Splitter)),
+    ] {
+        assert_eq!(
+            violated(&with_parameter(phase, synthesis)),
+            Some(IrInvariant::Phase),
+            "{phase:?} {synthesis:?}"
+        );
+    }
+}
+
 #[test]
 fn a_proof_instruction_after_attaching_is_refused() {
     let mut function = valid();
