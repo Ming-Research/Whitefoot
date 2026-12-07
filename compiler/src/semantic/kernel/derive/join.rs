@@ -326,9 +326,14 @@ fn candidates(
         push(vec![(place.value, Num::from(-1))], true, None);
     }
     // Arm forms: each comparison other than a disequality that a remaining
-    // input states over values that all exist at the fork.
+    // input states over values that all exist at the fork. A fact every
+    // input holds, the join keeps with no condition [STATE-4], and its form
+    // is not taken again.
     for arm in remaining {
         for fact in &inputs[*arm] {
+            if inputs.iter().all(|facts| facts.contains(fact)) {
+                continue;
+            }
             for (terms, _) in stated(fact) {
                 if terms
                     .iter()
