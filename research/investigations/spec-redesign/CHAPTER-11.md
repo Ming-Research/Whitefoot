@@ -132,6 +132,32 @@ deleting the step or by a lemma `use (...)` before it:
 `histogram.wf`, `prefix.wf` and `stencil.wf` multiply by a named value, a form
 that stays.
 
+The same `grep` over the rest of the repository finds three further kinds of
+source:
+
+- `docs/guide/language-tour.md` lines 749 to 751 (`use 2 times base_p;`,
+  `use 3 times base_q;`, `use 4 times base_r;`) and the sentence at line 757
+  that explains them. The corpus group of `make check` compiles the guide's
+  examples, so the guide changes with the switch. Reading DER-1 and DER-3,
+  the example's target `2 * p + 3 * q + 4 * r <= ...` is decided by the basis
+  from the three requirements, so its certificate would be redundant; the
+  example needs a target the basis does not decide, not only the new
+  spelling.
+- `docs/articles/proofs-by-hand.md` line 256 (`use 3 times pair;`). The
+  article names the compiler revision its programs were checked with
+  (line 296, commit `da368080f`), so it stays as written.
+- nine test files of the compiler embed sources with these forms, 33 lines in
+  all: `compiler/src/semantic/tests/source_proofs.rs`,
+  `compiler/src/resolution/tests.rs`, `compiler/src/syntax/parser/tests.rs`,
+  `compiler/src/syntax/parser/finalize/tests/canonical.rs`,
+  `compiler/src/driver/pinned_repairs/selector_scope.rs`,
+  `compiler/src/driver/pinned_repairs/kind_coverage.rs`,
+  `compiler/src/driver/tests.rs`,
+  `compiler/src/semantic/tests/loop_permission.rs` and
+  `compiler/src/semantic/tests/range_ordinary.rs`. They change with the
+  parser (S2's grammar) and the checker they test; the grep's two other
+  compiler matches are prose, a comment and a repair message.
+
 ## For C12
 
 INV-2 carries an invariant no deeper than a repeated nominal type or a third

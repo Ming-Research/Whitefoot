@@ -127,8 +127,9 @@ STATE-1's sentence, which the C2 interface below uses as its meaning:
 - A write through a reference gives each possible target a conditional
   content: the new value on the edges that select it, the old one elsewhere.
 - A join does not take a fact from one arm unconditionally; a loop header
-  gives a value of its own only along the places the body writes on a path
-  back to the header (STATE-5).
+  gives a value of its own only along paths that may be at or below a place
+  the body writes on a path back to the header, and composes a path above
+  one from its parts (STATE-5).
 - The state holds no fact about object identity, on two grounds. An atomic
   statement touches one shared object, so no judgment has to prove two
   objects apart. And the second rejected line of decision
