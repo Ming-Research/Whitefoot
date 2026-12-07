@@ -3220,9 +3220,14 @@ impl Representation<'_, '_> {
                     continue;
                 }
                 let typed = self.function.blocks.iter().find_map(|from| match &from.terminator {
-                    IrTerminator::Jump { target, arguments, .. } if target.index() == *block => arguments
+                    IrTerminator::Jump {
+                        target, arguments, ..
+                    } if target.index() == *block => arguments
                         .get(*position)
-                        .and_then(|argument| self.function.values.get(self.resolve(*argument).index()).copied())
+                        .and_then(|argument| {
+                            let argument = self.resolve(*argument);
+                            self.function.values.get(argument.index()).copied()
+                        })
                         .filter(|ty| !matches!(ty, IrType::Checked(_))),
                     _ => None,
                 });
