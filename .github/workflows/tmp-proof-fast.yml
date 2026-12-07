@@ -1,12 +1,15 @@
-# Temporary, for work 780 only, removed before its full check: runs the steps of
-# the fast workflow's job `proof` on each push of the branch, on the branch head
-# and on two scratch edits of it (a false theorem, a theorem table with a
-# statement the library lacks), and reports each output as a check annotation.
+# Temporary, for work 780 only, removed before its full check: on each push of
+# the work's branch, or of the refs the wf-agents engine pushes its commits to
+# (`wf-try/<branch>/call/<n>`), it runs the script of the fast workflow's job
+# `proof` on the pushed commit and on three scratch edits of it, and reports
+# each output as a check annotation, which the work reads without the job's log.
 name: tmp-proof-fast
 
 on:
   push:
-    branches: [work-780-26e0fade]
+    branches:
+      - work-780-26e0fade
+      - wf-try/work-780-26e0fade/**
 
 jobs:
   proof:
@@ -25,18 +28,18 @@ jobs:
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: The three scenarios
+      - name: The four scenarios
         run: |
           report() {
             body=$(printf '%s' "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
             echo "::$1 title=$2::$body"
           }
           status=0
-          # Scenario 1: the branch head, which must pass.
+          # Scenario 1: the pushed commit as it is, which must pass.
           if bash .github/proof-check.sh "$RUNNER_TEMP/logs-head" > "$RUNNER_TEMP/head.txt" 2>&1; then
             report notice "1 head passes" "$(cat "$RUNNER_TEMP/logs-head/stages")"
           else
-            report error "1 head FAILED" "$(tail -c 4000 "$RUNNER_TEMP/head.txt")"
+            report error "1 head FAILED" "$(tail -c 4000 "$RUNNER_TEMP/head.txt"; echo; cat "$RUNNER_TEMP/logs-head/stages")"
             status=1
           fi
           # Scenario 2: a false theorem, which must fail with its file, line and column in the last 4000 bytes.
@@ -50,18 +53,33 @@ jobs:
             if grep -q 'TmpBroken.lean:1:' "$RUNNER_TEMP/broken-tail.txt"; then
               report notice "2 false theorem: location in the last 4000 bytes" "$(cat "$RUNNER_TEMP/broken-tail.txt"; echo; cat "$RUNNER_TEMP/logs-broken/stages")"
             else
-              report error "2 false theorem: location NOT in the last 4000 bytes" "$(cat "$RUNNER_TEMP/broken-tail.txt")"
+              report error "2 false theorem: location NOT in the last 4000 bytes" "$(cat "$RUNNER_TEMP/broken-tail.txt"; echo; cat "$RUNNER_TEMP/logs-broken/stages")"
               status=1
             fi
           fi
           git checkout -q -- proof
           rm -f proof/WhitefootProof/TmpBroken.lean
-          # Scenario 3: a theorem table naming a statement the library lacks; no Lean error to parse.
+          # The raw log of the broken build, to read Lake's own error format.
+          report notice "2b the broken build's own output" "$(tail -c 3000 "$RUNNER_TEMP/logs-broken/proof-build.log")"
+          # Scenario 3: a covered line whose hash no longer matches, which must fail the coverage stage and name it.
+          sed -i '0,/^outside OP-2 581b23ecd26b70ea/s//outside OP-2 581b23ecd26b70eb/' proof/coverage.txt
+          if bash .github/proof-check.sh "$RUNNER_TEMP/logs-cover" > "$RUNNER_TEMP/cover.txt" 2>&1; then
+            report error "3 coverage edit NOT detected" "$(tail -c 4000 "$RUNNER_TEMP/cover.txt")"
+            status=1
+          elif grep -q 'proof-coverage' <(tail -c 4000 "$RUNNER_TEMP/cover.txt"); then
+            report notice "3 coverage edit: the stage is named in the last 4000 bytes" "$(tail -c 4000 "$RUNNER_TEMP/cover.txt"; echo; cat "$RUNNER_TEMP/logs-cover/stages")"
+          else
+            report error "3 coverage edit: the stage is NOT named in the last 4000 bytes" "$(tail -c 4000 "$RUNNER_TEMP/cover.txt")"
+            status=1
+          fi
+          git checkout -q -- proof
+          # Scenario 4: a theorem table naming a statement the library lacks; no Lean error to parse.
           echo 'NoSuchStatement L1 open' >> proof/Whitefoot/theorems.txt
           if bash .github/proof-check.sh "$RUNNER_TEMP/logs-table" > "$RUNNER_TEMP/table.txt" 2>&1; then
-            report error "3 bad theorem table NOT detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt")"
+            report error "4 bad theorem table NOT detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt")"
             status=1
           else
-            report notice "3 bad theorem table detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt"; echo; cat "$RUNNER_TEMP/logs-table/stages")"
+            report notice "4 bad theorem table detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt"; echo; cat "$RUNNER_TEMP/logs-table/stages")"
           fi
+          git checkout -q -- proof
           exit $status

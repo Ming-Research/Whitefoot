@@ -342,15 +342,15 @@ program execution.
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. The Lean models' proofs are not such a
-result: the check `proof` of `run_tests` runs them. A focused result neither the existing workflows
+contributor's workstation. A focused result neither the existing workflows
 nor the measurements above give, such as one test filter or a compiler probe
 over a set of cases, comes from a temporary workflow on the work branch: a
 file named `tmp-<name>.yml` that a push triggers, removed before the full
 check, which fails while one exists; such a step runs its command under
 `perl .github/run-check.pl`, for
 example `perl .github/run-check.pl <label> cargo test --manifest-path
-compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
+compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`. The
+Lean models' proofs need none: the check `proof` of `run_tests` runs them.
 
 CI runs heavy commands under `perl .github/run-check.pl <label> <command> ...`,
 as the `make` targets do. It holds one host-wide lock,
