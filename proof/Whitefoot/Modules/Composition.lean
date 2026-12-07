@@ -370,7 +370,7 @@ def noHeapReport (pr : Params) (p : Program) (e : DeclRef) : Option Rejection :=
     let c := componentOf next insts i0
     match (indexed vs).find? (fun kv => c.contains kv.2.1 && usesHeapOnOwn pr p kv.2.1) with
     | none => none
-    | some _ => some (rej "MOD-17" (declSite p e) (callPath vs 0))
+    | some kv => some (rej "MOD-17" (declSite p kv.2.1.fn) (callPath vs kv.1))
 
 /-! ## Entries and composition -/
 
