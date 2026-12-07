@@ -8,8 +8,11 @@ record asks are at the end.
 
 - **Experiment compiler.** Branch `e1-derivation-ceiling`, never merged, on
   main at `0b8b4ad348b9e75aafdf3f3dbaa034c7aba78635`. Its final commit is
-  `418f5988a40f8e014f483ed75d84d6c3fd6d5965`, kept by the retention tag
-  `derivation-ceiling-prototype`. The counters, the analysis script
+  `418f5988a40f8e014f483ed75d84d6c3fd6d5965`, named by the retention tag
+  `derivation-ceiling-prototype`. That tag, in the work's local repository,
+  resolves to `a872a5849d41713b49fc72149921ec45212b96ff`, which differs from
+  `418f5988a` only in the `design/skill` submodule pointer; it is not
+  confirmed on origin. The counters, the analysis script
   (`e1_analyze.py`), the timing script (`e1_time.py`) and the timing workflow
   (`tmp-e1-time.yml`) live on that commit; the probes are also here. The
   branch also carries main's `.github/fast-state.sh`, `.github/junit.py` and

@@ -18,8 +18,9 @@ the join keeps the bounds every arm proves.
 
 - **Experiment compiler.** Branch `e1-v2`, never merged, on main at
   `13601ed37b3b8df9e5b799ca4283f0f4e56b59e7`. Its final commit is
-  `8aa3225c51a78aa1c9bfd14d452c88326f2f5747`, kept by the retention tag
-  `derivation-ceiling-prototype-v2`. The shadow walk, the counters, the
+  `8aa3225c51a78aa1c9bfd14d452c88326f2f5747`, named by the retention tag
+  `derivation-ceiling-prototype-v2`, which was made in the work's local
+  repository and is not confirmed on origin. The shadow walk, the counters, the
   analysis script `e1_analyze.py`, the timing script `e1_time.py` and the
   tests that run them (`compiler/tests/conformance/adapter.rs`, the tests
   named `e1_*`) live on that commit; the probes are also here. The runs
