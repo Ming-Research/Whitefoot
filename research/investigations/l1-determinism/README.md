@@ -165,15 +165,19 @@ pins, against the library built at that commit.
    `Commuting` and `Ending` and nothing else of the machine. `Statement.lean`
    checked at the same commit.
 
-9. **Check times.** At 07e567275 on a GitHub-hosted `ubuntu-24.04` runner
-   (run 47807371364 of the temporary workflow): `Scripts.lean` 2.60 s,
-   `Confluence.lean` 1.10 s, `Shape.lean` 1.10 s, `Statement.lean` 0.60 s;
-   `lake build Whitefoot MachineFixtures` 21.03 s and, after it, the rest of
-   `lake build` 62.34 s; `lake exe coverage` 3.00 s, `lake exe theorems`
-   0.70 s, `lake exe runs` 16.42 s. The two build times are of one build
-   taken in two parts, so the run does not give what the one cold
-   `lake build` of `proof.yml` takes, whose stage `proof-build` has a budget
-   of 95 s.
+9. **Check times**, on GitHub-hosted `ubuntu-24.04` runners, whose speed
+   differs from run to run: `lake exe runs` took 10.61 s at 04fa4df05 and
+   16.02 s at c930e3c8d.
+   - At c930e3c8d (run 47814804400), the stages of `proof.yml`'s job in its
+     order, from a checkout with nothing built: `lake exe coverage` 3.40 s,
+     the one cold `lake build` 70.85 s, `lake exe theorems` 0.70 s,
+     `lake exe conformance` 5.11 s, `lake exe runs` 16.02 s; then
+     `Scripts.lean` 2.70 s, `Confluence.lean` 1.10 s, `Shape.lean` 1.20 s and
+     `Statement.lean` 0.70 s. The stage `proof-build` of `proof.yml` is that
+     `lake build`, and its budget is 95 s.
+   - At 07e567275 (run 47807371364) the build was taken in two parts,
+     `lake build Whitefoot MachineFixtures` 21.03 s and then the rest of
+     `lake build` 62.34 s, which is not the time of the one build.
 
 ## What follows
 
