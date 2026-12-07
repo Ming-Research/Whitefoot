@@ -863,7 +863,6 @@ def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obliga
     | .rel (.cmp .eq a b) =>
       (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
         keeps (if a.hasEntry then b else a)
-    | .rel (.unchanged t) => keeps t
     | _ => false
   actualReqs.map (Obligation.entails formal.requires ·) ++
     (formal.ensures.filter (fun e => !framed e)).map fun e =>
