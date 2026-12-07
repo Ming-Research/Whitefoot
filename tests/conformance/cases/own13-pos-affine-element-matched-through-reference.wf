@@ -141,6 +141,106 @@ fn range_element(run: &[Slot], at: u64) -> result: u64 writes(run) {
   return 1000_u64;
 }
 
+fn ring_element(ring: &Ring<Slot, 4>, at: u64) -> result: u64 writes(ring) {
+  doc "A ring element matched through a reference, at the slot the ring's head and the offset select.";
+  if at < ring^.len {
+    match ring^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 50_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn runtime_ring_element(cell: &Box<Ring<Slot>>, at: u64) -> result: u64 writes(cell) {
+  doc "An element of a runtime-capacity ring matched through a reference.";
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 60_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn paged_element(cell: &Box<Paged<Slot>>, at: u64) -> result: u64 writes(cell) {
+  doc "An element of a paged window matched through a reference.";
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 70_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn paged_run_element(run: &Run<Slot>, at: u64) -> result: u64 writes(run) {
+  doc "An element of a run of a paged window matched through a reference.";
+  if at < run^.len {
+    match run^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 90_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn page_element(cell: &Box<Paged<Slot>>, k: u64, at: u64) -> result: u64 writes(cell) {
+  doc "An element of the page a page subscript selects, matched through a reference.";
+  if k < cell^.inner.pages.len {
+    if at < cell^.inner.pages[k].len {
+      match cell^.inner.pages[k][at] {
+        Held(owner: kept) => {
+          set kept^.inner = kept^.inner +wrap 100_u64;
+          return kept^.inner;
+        }
+        Empty() => {
+          return 0_u64;
+        }
+      }
+    }
+  }
+  return 1000_u64;
+}
+
+fn segment_element(cell: &Box<Segments<Slot>>, segment: u64, at: u64) -> result: u64 writes(cell) {
+  doc "An element of the segment a segment subscript selects, matched through a reference. The function is compiled with the program and called by no one: box_segments_filled fills only a copy element type [OP-13], and nothing else makes a Segments, so no program holds one of Slot values.";
+  if segment < cell^.inner.len {
+    if at < cell^.inner[segment].len {
+      match cell^.inner[segment][at] {
+        Held(owner: kept) => {
+          set kept^.inner = kept^.inner +wrap 110_u64;
+          return kept^.inner;
+        }
+        Empty() => {
+          return 0_u64;
+        }
+      }
+    }
+  }
+  return 1000_u64;
+}
+
 fn element_field(cells: &Slots<Cell, 1>, at: u64) -> result: u64 writes(cells) {
   doc "A field below a window element matched through a reference.";
   if at < cells^.len {
@@ -241,6 +341,69 @@ fn main() -> status: ExitStatus pure {
   let measured_held = measure_named_field(cells: &cells, at: 0_u64);
   if measured_held != 39_u64 {
     return exit_status(code: 10_u8);
+  }
+  let ring = ring_new::<Slot, 4>();
+  let opening = Slot::Empty();
+  let thirteen = holding(value: 13_u64);
+  place_back(window: &ring, value: move opening);
+  place_back(window: &ring, value: move thirteen);
+  let front = take_front(window: &ring);
+  match front {
+    Empty() => {
+    }
+    Held(..) => {
+      return exit_status(code: 13_u8);
+    }
+  }
+  let ring_held = ring_element(ring: &ring, at: 0_u64);
+  if ring_held != 63_u64 {
+    return exit_status(code: 14_u8);
+  }
+  let ring_again = ring_element(ring: &ring, at: 0_u64);
+  if ring_again != 113_u64 {
+    return exit_status(code: 15_u8);
+  }
+  let runtime_ring = box_ring_new::<Slot>(capacity: 3_u64);
+  let vacant = Slot::Empty();
+  let seventeen = holding(value: 17_u64);
+  place_back(window: &runtime_ring.inner, value: move vacant);
+  place_back(window: &runtime_ring.inner, value: move seventeen);
+  let runtime_front = take_front(window: &runtime_ring.inner);
+  match runtime_front {
+    Empty() => {
+    }
+    Held(..) => {
+      return exit_status(code: 16_u8);
+    }
+  }
+  let runtime_ring_held = runtime_ring_element(cell: &runtime_ring, at: 0_u64);
+  if runtime_ring_held != 77_u64 {
+    return exit_status(code: 17_u8);
+  }
+  let runtime_ring_again = runtime_ring_element(cell: &runtime_ring, at: 0_u64);
+  if runtime_ring_again != 137_u64 {
+    return exit_status(code: 18_u8);
+  }
+  let paged = box_paged_new::<Slot>(capacity: 2_u64);
+  let nineteen = holding(value: 19_u64);
+  let twenty_three = holding(value: 23_u64);
+  place_back(window: &paged.inner, value: move nineteen);
+  place_back(window: &paged.inner, value: move twenty_three);
+  let run_held = paged_run_element(run: &paged.inner[1_u64..2_u64], at: 0_u64);
+  if run_held != 113_u64 {
+    return exit_status(code: 19_u8);
+  }
+  let page_held = page_element(cell: &paged, k: 0_u64, at: 1_u64);
+  if page_held != 213_u64 {
+    return exit_status(code: 20_u8);
+  }
+  let paged_held = paged_element(cell: &paged, at: 1_u64);
+  if paged_held != 283_u64 {
+    return exit_status(code: 21_u8);
+  }
+  let paged_first = paged_element(cell: &paged, at: 0_u64);
+  if paged_first != 89_u64 {
+    return exit_status(code: 22_u8);
   }
   return exit_status(code: 42_u8);
 }

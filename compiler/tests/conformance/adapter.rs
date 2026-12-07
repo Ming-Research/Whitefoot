@@ -62,6 +62,7 @@ use super::corpus::{
 use super::json;
 
 mod ledger;
+mod uncalled_readers;
 
 static NEXT_INVOCATION: AtomicU64 = AtomicU64::new(0);
 

@@ -37,7 +37,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// One function per kind of subscripted storage, each matching a `Slot` it
 /// selects through `^`, reading and writing through the payload binder.
-const KINDS: [(&str, &str); 9] = [
+const KINDS: [(&str, &str); 16] = [
     (
         "a map entry in a statement's block",
         "const names: Array<u8, 1> =[97_u8];
@@ -156,6 +156,136 @@ fn bump(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store)
       }
       Empty() => {
         return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "a ring element",
+        "fn ring_element(ring: &Ring<Slot, 4>, at: u64) -> result: u64 writes(ring) {
+  if at < ring^.len {
+    match ring^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 50_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "a runtime ring's element",
+        "fn runtime_ring_element(cell: &Box<Ring<Slot>>, at: u64) -> result: u64 writes(cell) {
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 60_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "a paged window's element",
+        "fn paged_element(cell: &Box<Paged<Slot>>, at: u64) -> result: u64 writes(cell) {
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 70_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "an element of a key set's entries",
+        "fn entries_element(entries: &Entries<Box<u64>>, at: u64) -> result: u64 writes(entries) {
+  if at < entries^.len {
+    match entries^[at] {
+      Some(value: kept) => {
+        set kept^.inner = kept^.inner +wrap 80_u64;
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "an element of a paged run reference",
+        "fn paged_run_element(run: &Run<Slot>, at: u64) -> result: u64 writes(run) {
+  if at < run^.len {
+    match run^[at] {
+      Held(owner: kept) => {
+        set kept^.inner = kept^.inner +wrap 90_u64;
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "an element of the page a page subscript selects",
+        "fn page_element(cell: &Box<Paged<Slot>>, k: u64, at: u64) -> result: u64 writes(cell) {
+  if k < cell^.inner.pages.len {
+    if at < cell^.inner.pages[k].len {
+      match cell^.inner.pages[k][at] {
+        Held(owner: kept) => {
+          set kept^.inner = kept^.inner +wrap 100_u64;
+          return kept^.inner;
+        }
+        Empty() => {
+          return 0_u64;
+        }
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+    ),
+    (
+        "an element of the segment a segment subscript selects",
+        "fn segment_element(cell: &Box<Segments<Slot>>, segment: u64, at: u64) -> result: u64 writes(cell) {
+  if segment < cell^.inner.len {
+    if at < cell^.inner[segment].len {
+      match cell^.inner[segment][at] {
+        Held(owner: kept) => {
+          set kept^.inner = kept^.inner +wrap 110_u64;
+          return kept^.inner;
+        }
+        Empty() => {
+          return 0_u64;
+        }
       }
     }
   }
