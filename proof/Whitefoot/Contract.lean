@@ -804,7 +804,7 @@ def owedAtExit (c : Contract) (ex : ExitInfo) (supplied : Bool)
     let rec go : Nat → List Ensures → List Obligation
       | _, [] => []
       | i, e :: rest =>
-        let atExit := e.body.owedReads.filter fun t => !t.hasEntry
+        let atExit := e.body.owedReads
         let here :=
           match e.route with
           | none =>
