@@ -1,0 +1,169 @@
+//! What a path names below a value of a checked type: the type of each
+//! place the table holds a value at [validator rule 2], and how a relation's
+//! read of a `Box`'s `inner` selects the content the table keys it by.
+
+use super::StateFailure;
+use super::values::{Step, ValueId};
+use crate::semantic::model::{
+    CheckedElement, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, IntegerType,
+    MeasureCell, MeasuredKind,
+};
+
+/// What a path names: a value of one checked type, or a run of elements of
+/// one type (a range, a page, a window part, one `Segments` segment, or the
+/// storage a range-reference parameter names), which has no checked type of
+/// its own and whose element a subscript selects.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Named {
+    Value(CheckedType),
+    Run(CheckedType),
+}
+
+impl Named {
+    /// The checked type of the value named, where it is a value.
+    pub(super) const fn ty(self) -> Option<CheckedType> {
+        match self {
+            Self::Value(ty) => Some(ty),
+            Self::Run(_) => None,
+        }
+    }
+}
+
+/// The program's type declarations a path's steps select through.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Types<'f> {
+    pub(crate) nominals: &'f [CheckedNominal],
+    pub(crate) elements: &'f [CheckedType],
+}
+
+impl Types<'_> {
+    /// The declaration of a nominal type.
+    pub(super) fn nominal(&self, ty: CheckedType) -> Option<&CheckedNominalKind> {
+        let CheckedType::Nominal(nominal) = ty else {
+            return None;
+        };
+        self.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind)
+    }
+
+    /// Whether `ty` is a `Box` [TYPE-9], whose content a path reaches by
+    /// [`Step::Deref`].
+    pub(super) fn is_box(&self, ty: CheckedType) -> bool {
+        matches!(self.nominal(ty), Some(CheckedNominalKind::Box { .. }))
+    }
+
+    /// Whether `at` is a shared map, whose subscript is a [`Step::Key`].
+    pub(super) fn is_map(&self, at: Named) -> bool {
+        matches!(
+            at,
+            Named::Value(ty) if matches!(
+                self.nominal(ty),
+                Some(CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { .. },
+                    ..
+                })
+            )
+        )
+    }
+
+    /// What `step` names below `at`, where `key` gives a key's checked
+    /// type. A step `at` has no such part for is a defect of the table or of
+    /// the analysis phase.
+    pub(super) fn step(
+        &self,
+        at: Named,
+        step: &Step,
+        key: impl Fn(ValueId) -> Option<CheckedType>,
+    ) -> Result<Named, StateFailure> {
+        let none = || StateFailure(format!("the step {step:?} names nothing below {at:?}"));
+        Ok(match (at, *step) {
+            (Named::Value(ty), Step::Field(field)) => match self.nominal(ty) {
+                Some(CheckedNominalKind::Struct { fields }) => {
+                    Named::Value(fields.get(field as usize).ok_or_else(none)?.ty)
+                }
+                _ => return Err(none()),
+            },
+            (Named::Value(ty), Step::Payload { variant, field }) => match self.nominal(ty) {
+                Some(CheckedNominalKind::Enum { variants }) => Named::Value(
+                    variants
+                        .iter()
+                        .find(|candidate| candidate.tag == variant)
+                        .and_then(|variant| variant.fields.get(field as usize))
+                        .ok_or_else(none)?
+                        .ty,
+                ),
+                _ => return Err(none()),
+            },
+            (Named::Value(ty), Step::Deref) => match self.nominal(ty) {
+                Some(CheckedNominalKind::Box { referent, .. }) => Named::Value(*referent),
+                _ => return Err(none()),
+            },
+            // [REF-4] a subscript of a `Segments` selects one segment, and
+            // `all` every element: a run of its elements.
+            (Named::Value(CheckedType::Segments { element }), Step::Index(_) | Step::Page(_) | Step::All) => {
+                Named::Run(self.element(element)?)
+            }
+            (Named::Value(CheckedType::Segments { .. }), Step::Range { .. } | Step::Part { .. }) => {
+                return Err(none());
+            }
+            (Named::Value(ty), Step::Index(_)) => {
+                Named::Value(self.element(ty.storage_element().ok_or_else(none)?)?)
+            }
+            // [SHARE-1, SHARE-2] a key selects one entry of a keyed table,
+            // and a key set the run of entries of its keys.
+            (Named::Value(ty), Step::Key(index)) => match self.nominal(ty) {
+                Some(CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { entry },
+                    ..
+                }) if key(index) == Some(CheckedType::KeySet) => Named::Run(*entry),
+                Some(CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { entry },
+                    ..
+                }) => Named::Value(*entry),
+                _ => return Err(none()),
+            },
+            (Named::Run(element), Step::Index(_)) => Named::Value(element),
+            (Named::Value(ty), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => {
+                Named::Run(self.element(ty.storage_element().ok_or_else(none)?)?)
+            }
+            (Named::Run(element), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => Named::Run(element),
+            (Named::Value(ty), Step::Measure(measure)) => {
+                let measured = ty.measured().ok_or_else(none)?;
+                if measure.cell(measured) == MeasureCell::Absent {
+                    return Err(none());
+                }
+                Named::Value(CheckedType::Integer(IntegerType::U64))
+            }
+            // [MSR-1] a run has the measures of a range.
+            (Named::Run(_), Step::Measure(measure)) => {
+                if measure.cell(MeasuredKind::Range) == MeasureCell::Absent {
+                    return Err(none());
+                }
+                Named::Value(CheckedType::Integer(IntegerType::U64))
+            }
+            (Named::Value(_), Step::All)
+            | (
+                Named::Run(_),
+                Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::All | Step::Key(_),
+            ) => {
+                return Err(none());
+            }
+        })
+    }
+
+    /// What `path` names below `at`.
+    pub(super) fn walk(
+        &self,
+        at: Named,
+        path: &[Step],
+        key: impl Fn(ValueId) -> Option<CheckedType>,
+    ) -> Result<Named, StateFailure> {
+        path.iter().try_fold(at, |at, step| self.step(at, step, &key))
+    }
+
+    fn element(&self, element: CheckedElement) -> Result<CheckedType, StateFailure> {
+        self.elements
+            .get(element.index())
+            .copied()
+            .ok_or_else(|| StateFailure(format!("element {} has no type", element.index())))
+    }
+}
