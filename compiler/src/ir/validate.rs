@@ -1,0 +1,535 @@
+//! The check of one function against its phase marker.
+//!
+//! A run-phase function is checked only for what its phase admits
+//! ([`IrInvariant::Phase`]): no analysis instruction, checked type, source
+//! enum or analysis table. An analysis-phase function is checked for all six
+//! invariants of the analysis phase, each reported as its own violation:
+//! single dominating definitions, contents only as proof and jump operands,
+//! one new content for every possibly written root, an origin for every
+//! instruction and a role for every block parameter, no block parameter
+//! whose incoming arguments other than itself are one definition, and kinds,
+//! types and tables that agree with the phase.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{
+    IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrParameterOf,
+    IrPhase, IrTerminator, IrType, IrValueId,
+};
+
+/// The invariant of the analysis phase a function broke.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IrInvariant {
+    /// A value is defined twice or not at all, or a use is not dominated by
+    /// its definition.
+    SingleDominatingDefinition,
+    /// A content value is an operand of an instruction that is neither a
+    /// proof instruction nor a jump.
+    ContentOperand,
+    /// A root a write, call or hold may reach did not get exactly one new
+    /// content, or got one it may not reach.
+    NewContents,
+    /// An instruction has no origin, or a block parameter no role.
+    Origins,
+    /// A block parameter's incoming arguments, other than itself, are one
+    /// definition.
+    TrivialParameter,
+    /// An instruction kind, type form or table the function's phase does not
+    /// admit.
+    Phase,
+}
+
+/// Where a function broke an invariant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IrViolation {
+    /// The invariant broken.
+    pub invariant: IrInvariant,
+    /// The block it was found in, when it was found in one.
+    pub block: Option<u32>,
+    /// The value it concerns, when it concerns one.
+    pub value: Option<u32>,
+}
+
+fn violation(invariant: IrInvariant, block: Option<usize>, value: Option<IrValueId>) -> IrViolation {
+    IrViolation {
+        invariant,
+        block: block.and_then(|block| u32::try_from(block).ok()),
+        value: value.map(|value| value.0),
+    }
+}
+
+/// Checks `function` against its phase marker.
+pub(crate) fn validate_function(function: &IrFunction) -> Result<(), IrViolation> {
+    phase(function)?;
+    if function.phase == IrPhase::Run {
+        return Ok(());
+    }
+    origins(function)?;
+    let definitions = definitions(function)?;
+    dominance(function, &definitions)?;
+    contents(function)?;
+    new_contents(function)?;
+    trivial_parameters(function)
+}
+
+fn instruction_operands(function: &IrFunction, instruction: &IrInstruction) -> Vec<IrValueId> {
+    let mut operands = instruction.operands();
+    if let IrInstruction::Analysis(analysis) = instruction
+        && let Some(place) = analysis.place()
+        && let Some(place) = function.analysis.places.get(place.index())
+    {
+        operands.extend(place.operands());
+    }
+    operands
+}
+
+fn instruction_results(instruction: &IrInstruction) -> Vec<IrValueId> {
+    match instruction {
+        IrInstruction::Define { result, .. } => vec![*result],
+        IrInstruction::Analysis(analysis) => analysis.results(),
+        IrInstruction::IndexedMark { .. }
+        | IrInstruction::StoreSlice { .. }
+        | IrInstruction::Store { .. }
+        | IrInstruction::Drops(_) => Vec::new(),
+    }
+}
+
+fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
+    match terminator {
+        IrTerminator::Unreachable | IrTerminator::Return { .. } => Vec::new(),
+        IrTerminator::Jump { target, .. } => vec![*target],
+        IrTerminator::Match { targets, .. } => targets.iter().map(|target| target.block).collect(),
+        IrTerminator::IntegerMatch {
+            targets, default, ..
+        } => targets
+            .iter()
+            .map(|target| target.block)
+            .chain(*default)
+            .collect(),
+    }
+}
+
+/// [`IrInvariant::Phase`]: kinds, types and tables against the marker.
+fn phase(function: &IrFunction) -> Result<(), IrViolation> {
+    let analysis = function.phase == IrPhase::Analysis;
+    let fail = |block: Option<usize>, value: Option<IrValueId>| {
+        Err(violation(IrInvariant::Phase, block, value))
+    };
+    let types = function.analysis.types.len();
+    let admitted = |ty: IrType| match ty {
+        IrType::Checked(checked) => analysis && checked.index() < types,
+        _ => !analysis,
+    };
+    if !admitted(function.result)
+        || !function.values.iter().all(|ty| admitted(*ty))
+        || !function.parameters.iter().all(|(_, ty)| admitted(*ty))
+    {
+        return fail(None, None);
+    }
+    if analysis {
+        let tables = &function.analysis;
+        let roots = tables.roots.len();
+        let run_tables_empty = function.parameters.is_empty()
+            && function.readonly_reference_parameters.is_empty()
+            && function.whole_read_reference_parameters.is_empty()
+            && function.whole_write_reference_parameters.is_empty()
+            && function.box_keeping_reference_parameters.is_empty()
+            && function.source_signature.is_none()
+            && function.source_calls.is_empty()
+            && function.lock_ledger.is_empty()
+            && function.counted_ranges.is_empty()
+            && function.overlaps.is_empty()
+            && function.synthesis.is_none();
+        let roots_typed = tables.roots.iter().all(|root| {
+            root.ty.index() < types && root.node.is_none_or(|node| node.index() < tables.nodes.len())
+        });
+        let places_rooted = tables.places.iter().all(|place| {
+            place.base.index() < roots && place.possible_roots.iter().all(|root| root.index() < roots)
+        });
+        let regions_nested = tables.regions.iter().all(|region| {
+            region.parent.is_none_or(|parent| parent.index() < tables.regions.len())
+                && region.node.is_none_or(|node| node.index() < tables.nodes.len())
+                && region.entry.index() < function.blocks.len()
+        });
+        if !run_tables_empty || !roots_typed || !places_rooted || !regions_nested {
+            return fail(None, None);
+        }
+    } else if !function.analysis.is_empty() {
+        return fail(None, None);
+    }
+    for (index, block) in function.blocks.iter().enumerate() {
+        if !block.parameters.iter().all(|(_, ty)| admitted(*ty))
+            || (!analysis && (!block.origins.is_empty() || !block.parameter_roles.is_empty()))
+        {
+            return fail(Some(index), None);
+        }
+        for instruction in &block.instructions {
+            let admitted_kind = match instruction {
+                IrInstruction::Define { ty, operation, .. } => {
+                    admitted(*ty)
+                        && operation.phases().admits(function.phase)
+                        && (!analysis || operation.shared_types().into_iter().all(admitted))
+                }
+                IrInstruction::Analysis(instruction) => {
+                    analysis
+                        && instruction
+                            .place()
+                            .is_none_or(|place| place.index() < function.analysis.places.len())
+                        && instruction
+                            .new_contents()
+                            .iter()
+                            .all(|write| write.root.index() < function.analysis.roots.len())
+                }
+                IrInstruction::IndexedMark { .. }
+                | IrInstruction::StoreSlice { .. }
+                | IrInstruction::Store { .. }
+                | IrInstruction::Drops(_) => !analysis,
+            };
+            if !admitted_kind {
+                return fail(Some(index), None);
+            }
+        }
+        let terminator = match &block.terminator {
+            IrTerminator::Unreachable | IrTerminator::IntegerMatch { .. } => true,
+            IrTerminator::Jump { drops, target, .. } => {
+                (!analysis || drops.is_empty()) && target.index() < function.blocks.len()
+            }
+            IrTerminator::Return { drops, .. } => !analysis || drops.is_empty(),
+            IrTerminator::Match { enum_type, .. } => match enum_type {
+                IrEnumType::Bool => true,
+                IrEnumType::Nominal(_) => !analysis,
+                IrEnumType::Source(_) => analysis,
+            },
+        };
+        let in_range = successors(&block.terminator)
+            .iter()
+            .all(|target| target.index() < function.blocks.len());
+        if !terminator || !in_range {
+            return fail(Some(index), None);
+        }
+    }
+    Ok(())
+}
+
+/// [`IrInvariant::Origins`].
+fn origins(function: &IrFunction) -> Result<(), IrViolation> {
+    let tables = &function.analysis;
+    for (index, block) in function.blocks.iter().enumerate() {
+        let origins = block.origins.len() == block.instructions.len()
+            && block.origins.iter().all(|origin| {
+                origin.node.index() < tables.nodes.len()
+                    && origin.statement.index() < tables.regions.len()
+            });
+        let roles = block.parameter_roles.len() == block.parameters.len()
+            && block.parameter_roles.iter().all(|role| {
+                role.region.index() < tables.regions.len()
+                    && match role.of {
+                        IrParameterOf::Content(root) => root.index() < tables.roots.len(),
+                        IrParameterOf::Delivered => true,
+                    }
+            });
+        if !origins || !roles {
+            return Err(violation(IrInvariant::Origins, Some(index), None));
+        }
+    }
+    Ok(())
+}
+
+/// Where a value is defined: its block and its position there, a parameter
+/// standing before every instruction.
+#[derive(Clone, Copy)]
+struct Definition {
+    block: usize,
+    position: Option<usize>,
+}
+
+/// The single-definition half of [`IrInvariant::SingleDominatingDefinition`].
+fn definitions(function: &IrFunction) -> Result<Vec<Option<Definition>>, IrViolation> {
+    let mut definitions: Vec<Option<Definition>> = vec![None; function.values.len()];
+    let mut define = |value: IrValueId, definition: Definition| {
+        match definitions.get_mut(value.index()) {
+            Some(slot @ None) => {
+                *slot = Some(definition);
+                Ok(())
+            }
+            _ => Err(violation(
+                IrInvariant::SingleDominatingDefinition,
+                Some(definition.block),
+                Some(value),
+            )),
+        }
+    };
+    for (block_index, block) in function.blocks.iter().enumerate() {
+        for (value, _) in &block.parameters {
+            define(
+                *value,
+                Definition {
+                    block: block_index,
+                    position: None,
+                },
+            )?;
+        }
+        for (position, instruction) in block.instructions.iter().enumerate() {
+            for value in instruction_results(instruction) {
+                define(
+                    value,
+                    Definition {
+                        block: block_index,
+                        position: Some(position),
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(definitions)
+}
+
+/// Immediate dominators of the blocks reachable from the entry, by the
+/// iterative algorithm over reverse postorder; `None` for an unreachable block.
+fn immediate_dominators(function: &IrFunction) -> Vec<Option<usize>> {
+    let count = function.blocks.len();
+    let mut order = Vec::with_capacity(count);
+    let mut visited = vec![false; count];
+    let mut stack = Vec::new();
+    if count > 0 {
+        visited[0] = true;
+        stack.push((0_usize, successors(&function.blocks[0].terminator), 0_usize));
+    }
+    while let Some((block, next, cursor)) = stack.last_mut() {
+        if let Some(successor) = next.get(*cursor).map(|target| target.index()) {
+            *cursor += 1;
+            if successor < count && !visited[successor] {
+                visited[successor] = true;
+                let targets = successors(&function.blocks[successor].terminator);
+                stack.push((successor, targets, 0));
+            }
+        } else {
+            order.push(*block);
+            stack.pop();
+        }
+    }
+    order.reverse();
+    let mut rank = vec![usize::MAX; count];
+    for (position, block) in order.iter().enumerate() {
+        rank[*block] = position;
+    }
+    let mut predecessors = vec![Vec::new(); count];
+    for block in &order {
+        for successor in successors(&function.blocks[*block].terminator) {
+            if successor.index() < count {
+                predecessors[successor.index()].push(*block);
+            }
+        }
+    }
+    let mut dominators: Vec<Option<usize>> = vec![None; count];
+    if count > 0 {
+        dominators[0] = Some(0);
+    }
+    let intersect = |dominators: &[Option<usize>], mut left: usize, mut right: usize| {
+        while left != right {
+            while rank[left] > rank[right] {
+                left = dominators[left].unwrap_or(0);
+            }
+            while rank[right] > rank[left] {
+                right = dominators[right].unwrap_or(0);
+            }
+        }
+        left
+    };
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for block in order.iter().skip(1) {
+            let mut new = None;
+            for predecessor in &predecessors[*block] {
+                if dominators[*predecessor].is_some() {
+                    new = Some(match new {
+                        None => *predecessor,
+                        Some(current) => intersect(&dominators, *predecessor, current),
+                    });
+                }
+            }
+            if new.is_some() && dominators[*block] != new {
+                dominators[*block] = new;
+                changed = true;
+            }
+        }
+    }
+    dominators
+}
+
+/// The dominance half of [`IrInvariant::SingleDominatingDefinition`].
+fn dominance(function: &IrFunction, definitions: &[Option<Definition>]) -> Result<(), IrViolation> {
+    let dominators = immediate_dominators(function);
+    let dominates = |definer: usize, user: usize| {
+        let mut block = user;
+        loop {
+            if block == definer {
+                return true;
+            }
+            match dominators[block] {
+                Some(parent) if parent != block => block = parent,
+                _ => return false,
+            }
+        }
+    };
+    // A use at `position` in `block`, or at its end where `position` is None.
+    let check = |value: IrValueId, block: usize, position: Option<usize>| {
+        let fail = || {
+            Err(violation(
+                IrInvariant::SingleDominatingDefinition,
+                Some(block),
+                Some(value),
+            ))
+        };
+        let Some(Some(definition)) = definitions.get(value.index()) else {
+            return fail();
+        };
+        let before = if definition.block == block {
+            match (definition.position, position) {
+                (None, _) | (Some(_), None) => true,
+                (Some(defined), Some(used)) => defined < used,
+            }
+        } else {
+            dominates(definition.block, block)
+        };
+        if before { Ok(()) } else { fail() }
+    };
+    for (index, block) in function.blocks.iter().enumerate() {
+        if dominators[index].is_none() {
+            continue;
+        }
+        for (position, instruction) in block.instructions.iter().enumerate() {
+            for value in instruction_operands(function, instruction) {
+                check(value, index, Some(position))?;
+            }
+        }
+        for value in block.terminator.operands() {
+            check(value, index, None)?;
+        }
+    }
+    Ok(())
+}
+
+/// Every content value: entry contents, the new contents of writes, calls,
+/// rebindings and holds, and the block parameters standing for a root.
+fn content_values(function: &IrFunction) -> HashSet<IrValueId> {
+    let mut contents = HashSet::new();
+    for block in &function.blocks {
+        for ((value, _), role) in block.parameters.iter().zip(&block.parameter_roles) {
+            if matches!(role.of, IrParameterOf::Content(_)) {
+                contents.insert(*value);
+            }
+        }
+        for instruction in &block.instructions {
+            if let IrInstruction::Analysis(instruction) = instruction {
+                contents.extend(instruction.new_contents().iter().map(|write| write.content));
+            }
+        }
+    }
+    contents
+}
+
+/// [`IrInvariant::ContentOperand`].
+fn contents(function: &IrFunction) -> Result<(), IrViolation> {
+    let contents = content_values(function);
+    for (index, block) in function.blocks.iter().enumerate() {
+        for instruction in &block.instructions {
+            if matches!(instruction, IrInstruction::Analysis(analysis) if analysis.is_proof()) {
+                continue;
+            }
+            if let Some(value) = instruction_operands(function, instruction)
+                .into_iter()
+                .find(|value| contents.contains(value))
+            {
+                return Err(violation(IrInvariant::ContentOperand, Some(index), Some(value)));
+            }
+        }
+        let uses = match &block.terminator {
+            IrTerminator::Jump { .. } | IrTerminator::Unreachable => Vec::new(),
+            other => other.operands(),
+        };
+        if let Some(value) = uses.into_iter().find(|value| contents.contains(value)) {
+            return Err(violation(IrInvariant::ContentOperand, Some(index), Some(value)));
+        }
+    }
+    Ok(())
+}
+
+/// [`IrInvariant::NewContents`]: the roots given new contents are exactly the
+/// roots the write, call or hold may reach, each once.
+fn new_contents(function: &IrFunction) -> Result<(), IrViolation> {
+    for (index, block) in function.blocks.iter().enumerate() {
+        for instruction in &block.instructions {
+            let IrInstruction::Analysis(instruction) = instruction else {
+                continue;
+            };
+            let reached = match instruction {
+                IrAnalysisInstruction::Write { place, .. } => {
+                    let Some(place) = function.analysis.places.get(place.index()) else {
+                        return Err(violation(IrInvariant::NewContents, Some(index), None));
+                    };
+                    place.possible_roots.clone()
+                }
+                IrAnalysisInstruction::Call { call, .. } => call
+                    .arguments
+                    .iter()
+                    .filter_map(|argument| argument.reference.as_ref())
+                    .filter(|reference| reference.written)
+                    .flat_map(|reference| reference.roots.iter().copied())
+                    .collect(),
+                _ => continue,
+            };
+            let reached = reached.into_iter().collect::<HashSet<_>>();
+            let mut given = HashMap::new();
+            for write in instruction.new_contents() {
+                *given.entry(write.root).or_insert(0_usize) += 1;
+            }
+            let exact = given.len() == reached.len()
+                && given
+                    .iter()
+                    .all(|(root, count)| *count == 1 && reached.contains(root));
+            if !exact {
+                return Err(violation(IrInvariant::NewContents, Some(index), None));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// [`IrInvariant::TrivialParameter`].
+fn trivial_parameters(function: &IrFunction) -> Result<(), IrViolation> {
+    let mut incoming: Vec<Vec<HashSet<IrValueId>>> = function
+        .blocks
+        .iter()
+        .map(|block| vec![HashSet::new(); block.parameters.len()])
+        .collect();
+    for (index, block) in function.blocks.iter().enumerate() {
+        if let IrTerminator::Jump {
+            target, arguments, ..
+        } = &block.terminator
+        {
+            let Some(parameters) = incoming.get_mut(target.index()) else {
+                return Err(violation(IrInvariant::Phase, Some(index), None));
+            };
+            if parameters.len() != arguments.len() {
+                return Err(violation(IrInvariant::Phase, Some(index), None));
+            }
+            for (parameter, argument) in parameters.iter_mut().zip(arguments) {
+                parameter.insert(*argument);
+            }
+        }
+    }
+    for (index, block) in function.blocks.iter().enumerate() {
+        for ((value, _), arguments) in block.parameters.iter().zip(&incoming[index]) {
+            let others = arguments.iter().filter(|argument| *argument != value).count();
+            if others <= 1 {
+                return Err(violation(IrInvariant::TrivialParameter, Some(index), Some(*value)));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

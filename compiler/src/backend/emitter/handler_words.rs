@@ -54,6 +54,7 @@ pub(crate) fn prepare_dispatch_layout(
     target: TargetLayout,
     fragments: bool,
 ) -> Result<PreparedDispatch<'_>, BackendFailure> {
+    super::require_run_phase(program)?;
     crate::toolchain::prepare_toolchain().map_err(|_| BackendFailure::Toolchain)?;
     validate_program(target, program).map_err(BackendFailure::TargetLayout)?;
     let empty = || PreparedDispatch {
@@ -346,6 +347,7 @@ fn contained_nominals(
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?);
             }
             IrType::RuntimeBoxPayload { nominal } => pending.push(IrType::Nominal(nominal)),
+            IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
             IrType::Unit
             | IrType::Bool
             | IrType::Integer { .. }

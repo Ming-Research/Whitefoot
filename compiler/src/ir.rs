@@ -7,6 +7,22 @@
 //!
 //! Lowering, in its own module, builds and rewrites these records, so the
 //! fields it writes are crate-visible; readers use the accessors.
+//!
+//! One definition holds two phases [`IrPhase`]. The analysis phase
+//! ([`analysis`]) is built from a checked function and proved; the run phase
+//! is the shape lowering builds and the backend reads. [`validate`] checks a
+//! function against its phase marker.
+
+pub(crate) mod analysis;
+pub(crate) mod validate;
+
+pub(crate) use analysis::{
+    IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
+    IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
+    IrPlaceId, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
+    IrRootKey, IrStep,
+};
+pub(crate) use validate::IrViolation;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct IrValueId(pub(crate) u32);
@@ -166,7 +182,7 @@ impl IrAddressed {
                 element,
                 capacity,
             },
-            IrType::Address(_) => return None,
+            IrType::Address(_) | IrType::Checked(_) => return None,
         })
     }
 }
@@ -271,6 +287,10 @@ pub enum IrType {
         /// content and which is therefore only ever reached by pointer.
         capacity: Option<u64>,
     },
+    /// An analysis-phase type: one checked type in the function's own table
+    /// [`IrAnalysisTables::types`], which a symbolic type or const can stand
+    /// in. No run-phase function holds one.
+    Checked(IrCheckedType),
 }
 
 /// Which of [TYPE-9]'s two window shapes an [`IrType::Window`] is.
@@ -345,6 +365,7 @@ pub(crate) fn type_derives_release(
             | IrType::Bool
             | IrType::Integer { .. }
             | IrType::Float { .. } => ReleaseShape::Empty,
+            IrType::Checked(_) => return Err(()),
         })
     })
     .ok()
@@ -502,6 +523,9 @@ impl IrNominal {
 pub enum IrEnumType {
     Bool,
     Nominal(IrNominalId),
+    /// An analysis-phase enum, by its checked nominal; no run-phase function
+    /// holds one.
+    Source(crate::semantic::model::NominalId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1687,6 +1711,151 @@ pub enum IrOperation {
     },
 }
 
+impl IrOperation {
+    /// The phases this operation may appear in. A scalar operation over values
+    /// is shared; one naming a run-phase identity (a function index, nominal,
+    /// element or addressed type), an address or a runtime object belongs to
+    /// the run phase alone. The analysis phase writes a shared operation's
+    /// types as [`IrType::Checked`].
+    pub(crate) const fn phases(&self) -> IrPhases {
+        match self {
+            Self::Constant(_)
+            | Self::Integer { .. }
+            | Self::Float { .. }
+            | Self::NumericConversion { .. }
+            | Self::Reinterpret { .. }
+            | Self::Boolean { .. }
+            | Self::ValueEquality { .. } => IrPhases::Shared,
+            Self::Call { .. }
+            | Self::ContextStart { .. }
+            | Self::ContextJoin { .. }
+            | Self::ContextStartBound { .. }
+            | Self::ContextAwait { .. }
+            | Self::ArrayFill { .. }
+            | Self::FullArrayConversion { .. }
+            | Self::ArrayIndex { .. }
+            | Self::BufferFill { .. }
+            | Self::SegmentsFill { .. }
+            | Self::PagedPageLen { .. }
+            | Self::PagedPage { .. }
+            | Self::SegmentsMeasure { .. }
+            | Self::SegmentSlice { .. }
+            | Self::SegmentsAll { .. }
+            | Self::BufferMeasure { .. }
+            | Self::Window
+            | Self::ContainerMeasure { .. }
+            | Self::RunIndex { .. }
+            | Self::RunBoundary { .. }
+            | Self::RunTaken { .. }
+            | Self::RunShift { .. }
+            | Self::RunInsert { .. }
+            | Self::RunTransfer { .. }
+            | Self::RunClear { .. }
+            | Self::WindowBlockNew { .. }
+            | Self::WindowGrow { .. }
+            | Self::CellFree { .. }
+            | Self::BufferIndex { .. }
+            | Self::BufferProbeSkip { .. }
+            | Self::SliceFromBuffer { .. }
+            | Self::SliceFromRun { .. }
+            | Self::SliceRange { .. }
+            | Self::IndexedAddress { .. }
+            | Self::IndexedRange { .. }
+            | Self::IndexedBlocks { .. }
+            | Self::IndexedBlock { .. }
+            | Self::IndexedReference { .. }
+            | Self::SliceMeasure { .. }
+            | Self::SliceIndex { .. }
+            | Self::SliceAddress { .. }
+            | Self::BoxNew { .. }
+            | Self::BoxTake { .. }
+            | Self::BoxDeref { .. }
+            | Self::SharedNew { .. }
+            | Self::DecisionCellNew { .. }
+            | Self::DecisionCell { .. }
+            | Self::SharedState { .. }
+            | Self::SharedRetain { .. }
+            | Self::SharedCountOut { .. }
+            | Self::SharedFree { .. }
+            | Self::SnapshotAtomicBegin
+            | Self::SnapshotAtomicEnd
+            | Self::SharedAcquire { .. }
+            | Self::SharedTake { .. }
+            | Self::SharedWatch { .. }
+            | Self::SharedUnlock { .. }
+            | Self::ConcurrentHashMapNew { .. }
+            | Self::AtomicGroupTarget { .. }
+            | Self::AtomicGroupTake { .. }
+            | Self::AtomicGroupAcquire { .. }
+            | Self::AtomicGroupRelease { .. }
+            | Self::TableHoldRead { .. }
+            | Self::ConcurrentHashMapCount { .. }
+            | Self::ConcurrentHashMapSwap { .. }
+            | Self::ConcurrentHashMapScan { .. }
+            | Self::ConcurrentHashMapScanWithin { .. }
+            | Self::ConcurrentHashMapClear { .. }
+            | Self::TableLockEntry { .. }
+            | Self::TableEntrySlot { .. }
+            | Self::TableUnlockEntry { .. }
+            | Self::TableHeldEntry { .. }
+            | Self::TableHeldEntries { .. }
+            | Self::TableHoldBegin { .. }
+            | Self::TableHoldKey { .. }
+            | Self::TableHoldKeys { .. }
+            | Self::TableHoldWhole { .. }
+            | Self::TableHoldTake { .. }
+            | Self::TableHoldSlot { .. }
+            | Self::TableHoldRelease { .. }
+            | Self::EntriesRecord { .. }
+            | Self::EntriesFill { .. }
+            | Self::KeySetNew { .. }
+            | Self::KeySetInsert { .. }
+            | Self::KeySetBytes { .. }
+            | Self::KeySetReadKey { .. }
+            | Self::WatchBegin { .. }
+            | Self::WatchObject { .. }
+            | Self::WatchTable { .. }
+            | Self::WatchPark { .. }
+            | Self::RuntimeBoxPayload { .. }
+            | Self::RuntimeBoxOwner { .. }
+            | Self::ConstructStruct { .. }
+            | Self::ConstructEnum { .. }
+            | Self::ProjectStruct { .. }
+            | Self::InsertStruct { .. }
+            | Self::ProjectVariant { .. }
+            | Self::AddressOf { .. }
+            | Self::ConstantAddress { .. }
+            | Self::ProjectAddress { .. }
+            | Self::Load { .. }
+            | Self::LoopSplit { .. } => IrPhases::RunOnly,
+        }
+    }
+
+    /// The types a shared operation names, which the analysis phase writes
+    /// as checked types.
+    pub(crate) fn shared_types(&self) -> Vec<IrType> {
+        match self {
+            Self::Constant(IrConstant::Integer { ty, .. } | IrConstant::Float { ty, .. }) => {
+                vec![*ty]
+            }
+            Self::Integer { operand_type, .. }
+            | Self::Float { operand_type, .. }
+            | Self::ValueEquality { operand_type, .. } => vec![*operand_type],
+            Self::NumericConversion {
+                source_type,
+                destination_type,
+                ..
+            }
+            | Self::Reinterpret {
+                source_type,
+                destination_type,
+                ..
+            } => vec![*source_type, *destination_type],
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// One family in a LoopSplit. Its range descriptor carries a pointer and
 /// count; `private` distinguishes dense slab storage from projected source
 /// elements. Only indexed operations may address this descriptor. The root
@@ -1790,6 +1959,8 @@ pub enum IrInstruction {
     /// Capture every cleanup subject before running this checked release
     /// sequence. A release must not change a later subject's saved value.
     Drops(Vec<IrDrop>),
+    /// One analysis-phase instruction; no run-phase function holds one.
+    Analysis(IrAnalysisInstruction),
 }
 
 /// A release consumes either an already captured value or the initialized
@@ -1896,6 +2067,12 @@ pub struct IrBlock {
     pub(crate) parameters: Vec<(IrValueId, IrType)>,
     pub(crate) instructions: Vec<IrInstruction>,
     pub(crate) terminator: IrTerminator,
+    /// In the analysis phase, each instruction's origin, index-aligned with
+    /// `instructions`; empty in the run phase.
+    pub(crate) origins: Vec<IrOrigin>,
+    /// In the analysis phase, what each parameter stands for, index-aligned
+    /// with `parameters`; empty in the run phase.
+    pub(crate) parameter_roles: Vec<IrParameterRole>,
 }
 
 impl IrBlock {
@@ -2098,6 +2275,11 @@ pub(crate) struct IrCountedRange {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrFunction {
     pub(crate) name: String,
+    /// Which phase of the one IR this function is in.
+    pub(crate) phase: IrPhase,
+    /// The analysis phase's roots, places, regions, checked types and source
+    /// nodes; empty in the run phase.
+    pub(crate) analysis: IrAnalysisTables,
     pub(crate) parameters: Vec<(IrValueId, IrType)>,
     /// Original reference formals whose roots have no declared write, copied
     /// from checked effects. Only their exact direct chunk captures inherit
@@ -2147,6 +2329,11 @@ pub struct IrFunction {
 impl IrFunction {
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Which phase of the one IR this function is in.
+    pub const fn phase(&self) -> IrPhase {
+        self.phase
     }
 
     /// Whether the function waits [WAIT-1].

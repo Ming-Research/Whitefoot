@@ -236,7 +236,7 @@ file = "measurement.csv"
 metrics = { wall = "s", cpu = "s" }
 
 [ci.measure.firn-check-time]
-about = """single-thread seconds of the whole check of the Firn server (`apps/firn`) by each side's own compiler, on the candidate's source; the piece `check`; the measurement fails, saying why, where the base's compiler does not accept the candidate's Firn (`measure/firn-check-time`)"""
+about = """single-thread seconds of the whole check of a program by each side's own compiler: the piece `check`, the Firn server (`apps/firn`) of the candidate's source, which each side's compiler must accept; the pieces `halo` and `snowghost`, `--check-modules` of Halo-wf or Snowghost-wf at a commit with a fresh cache, where each check must give the verdict the base's compiler gave; the measurement fails, saying why, where a check does not (`measure/firn-check-time`); `arguments`: `firn`, `halo=COMMIT`, `snowghost=COMMIT`, Firn alone by default"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
