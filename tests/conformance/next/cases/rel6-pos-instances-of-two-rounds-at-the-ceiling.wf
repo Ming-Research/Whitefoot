@@ -1,0 +1,405 @@
+fn zeros(cells: &[u64]) -> result: u64 reads(cells) contract {
+  requires forall zero(k in 0_u64..cells^.len): cells^[k] == 0_u64;
+} {
+  if 0_u64 < cells^.len {
+    let first = cells^[0_u64];
+    return first;
+  }
+  return 0_u64;
+}
+
+fn probe(cells: &[u64], next: &[u64]) -> result: u64 reads(cells), reads(next) contract {
+  requires cells^.len == 400_u64;
+  requires forall known(k in 0_u64..cells^.len): cells^[k] == 0_u64;
+  requires next^.len == cells^.len;
+  requires forall relay(k in 0_u64..cells^.len) when next^[k] < cells^.len: cells^[next^[k]] == cells^[k];
+} {
+  if cells^[0_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[1_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[2_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[3_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[4_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[5_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[6_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[7_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[8_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[9_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[10_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[11_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[12_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[13_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[14_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[15_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[16_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[17_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[18_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[19_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[20_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[21_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[22_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[23_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[24_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[25_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[26_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[27_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[28_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[29_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[30_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[31_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[32_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[33_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[34_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[35_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[36_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[37_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[38_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[39_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[40_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[41_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[42_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[43_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[44_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[45_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[46_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[47_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[48_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[49_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[50_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[51_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[52_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[53_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[54_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[55_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[56_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[57_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[58_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[59_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[60_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[61_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[62_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[63_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[64_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[65_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[66_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[67_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[68_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[69_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[70_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[71_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[72_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[73_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[74_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[75_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[76_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[77_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[78_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[79_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[80_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[81_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[82_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[83_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[84_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[85_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[86_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[87_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[88_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[89_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[90_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[91_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[92_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[93_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[94_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[95_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[96_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[97_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[98_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[99_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[100_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[101_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[102_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[103_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[104_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[105_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[106_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[107_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[108_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[109_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[110_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[111_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[112_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[113_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[114_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[115_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[116_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[117_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[118_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[119_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[120_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[121_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[122_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[123_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[124_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[125_u64] > 5_u64 {
+    return 1_u64;
+  }
+  if cells^[126_u64] > 5_u64 {
+    return 1_u64;
+  }
+  let hop = next^[0_u64];
+  let got = zeros(cells: cells);
+  return got;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

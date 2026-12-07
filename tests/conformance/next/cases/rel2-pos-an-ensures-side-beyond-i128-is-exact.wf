@@ -1,0 +1,10 @@
+fn same(x: i64) -> result: i64 pure contract {
+  ensures result <= x + -9223372036854775808_i64 * -9223372036854775808_i64 + -9223372036854775808_i64 * -9223372036854775808_i64 - -9223372036854775808_i64 * -9223372036854775808_i64 - -9223372036854775808_i64 * -9223372036854775808_i64;
+} {
+  doc "The right side equals x exactly although a partial sum is 2^127, so the postcondition is derived.";
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
