@@ -13,8 +13,8 @@ script gives it besides is the compiler of the side: `$MEASURE_SCRATCH/compiler-
 `.github/measure-build-cache.sh` built for the side's commit.
 
 The programs are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own repositories and
-are fetched at the commits `.github/measure-programs.pin` names, and `apps-firn`, the candidate's own `apps/firn`. Every
-side builds the same source, read at one path, with the compiler of its own commit.
+are fetched at the commits `.github/measure-programs.pin` names. Every side builds the same source, read at one path, with
+the compiler of its own commit.
 
 `firn-build` times the compiler. A piece is a scenario: a build from nothing (`cold-build`), a check from nothing
 (`cold-check`), a rebuild with no edit (`none`) and a rebuild after one edit of a constant (`edit-line`), of the `doc`
@@ -122,8 +122,6 @@ class Program(NamedTuple):
     edits: dict
     # The file, text and the values (as the text's `{value}`) of the edit that makes the cache grow, one a build.
     growth: tuple
-    # The downstream repository's pin name in `measure-programs.pin`, or None for the candidate's own `apps/firn`.
-    pin: object
     submodules: tuple
 
 
@@ -175,15 +173,13 @@ def halo_edits() -> tuple:
     return edits, growth
 
 
-_FIRN_APP = firn_edits("")
 _FIRN_TEST = firn_edits("firn/")
 _HALO = halo_edits()
 PROGRAMS = {
-    "apps-firn": Program("modules.wfg", "firn", (), _FIRN_APP[0], _FIRN_APP[1], None, ()),
     "firn-test": Program(
-        "firn/modules.wfg", "firn", ("--par", "--par-call-grain", "off"), _FIRN_TEST[0], _FIRN_TEST[1], "firn-test", ("deps/halo-wf",)
+        "firn/modules.wfg", "firn", ("--par", "--par-call-grain", "off"), _FIRN_TEST[0], _FIRN_TEST[1], ("deps/halo-wf",)
     ),
-    "halo-e2e": Program("tests/halo-e2e/modules.wfg", "test", (), _HALO[0], _HALO[1], "halo-e2e", ()),
+    "halo-e2e": Program("tests/halo-e2e/modules.wfg", "test", (), _HALO[0], _HALO[1], ()),
 }
 DEFAULT_PROGRAM = "firn-test"
 MEASURES = ("firn-build", "firn-bytes")
@@ -260,7 +256,7 @@ def parse_pins(text: str) -> dict:
         if len(parts) != 3:
             raise Failure(f"measure-programs.pin, line {number}: {line!r} is not `name url commit`")
         name, url, commit = parts
-        if name not in PROGRAMS or PROGRAMS[name].pin is None:
+        if name not in PROGRAMS:
             raise Failure(f"measure-programs.pin, line {number}: {name} is no downstream program")
         if not url.startswith("https://"):
             raise Failure(f"measure-programs.pin, line {number}: {url} is not an https address")
@@ -269,8 +265,8 @@ def parse_pins(text: str) -> dict:
         if name in pins:
             raise Failure(f"measure-programs.pin, line {number}: {name} is pinned twice")
         pins[name] = (url, commit)
-    for name, program in PROGRAMS.items():
-        if program.pin is not None and name not in pins:
+    for name in PROGRAMS:
+        if name not in pins:
             raise Failure(f"measure-programs.pin pins no commit for {name}")
     return pins
 
@@ -477,21 +473,14 @@ def fetch_program(name: str, dest: Path, pins: dict) -> None:
 
 
 class Source(NamedTuple):
-    """The source of the program a request builds, and what names it: the commit of the downstream's pin, or the
-    candidate's commit for its own `apps/firn`."""
+    """The source of the program a request builds, and what names it: the commit of the downstream's pin."""
 
     root: Path
     ident: str
 
 
-def program_source(name: str, candidate: Path, pins: dict, root: Path) -> Source:
-    """Where the program's source is: a kept copy of the pinned commit, fetched once for the machine, or the candidate's
-    `apps/firn`."""
-    program = PROGRAMS[name]
-    if program.pin is None:
-        done = subprocess.run(["git", "-C", str(candidate), "rev-parse", "HEAD"], capture_output=True, text=True)
-        ident = done.stdout.strip() if done.returncode == 0 and HEX40.fullmatch(done.stdout.strip()) else "unknown"
-        return Source(candidate / "apps" / "firn", ident)
+def program_source(name: str, pins: dict, root: Path) -> Source:
+    """Where the program's source is: a kept copy of the pinned commit, fetched once for the machine."""
     commit = pins[name][1]
     kept = root / "downstream"
     kept.mkdir(parents=True, exist_ok=True)
@@ -550,7 +539,7 @@ def place_of(env: dict) -> Place:
 
 
 def side_source(place: Place, args: Arguments) -> Source:
-    return program_source(args.program, place.candidate, read_pins(place.candidate), cache_root())
+    return program_source(args.program, read_pins(place.candidate), cache_root())
 
 
 def warm_key(place: Place, args: Arguments, source: Source) -> str:
@@ -834,12 +823,29 @@ class SelfTest(unittest.TestCase):
         pin = mock.patch.object(sys.modules[__name__], "pinned", lambda cpus: [])
         pin.start()
         self.addCleanup(pin.stop)
+        # Firn's source is the repository's own apps/firn, laid out where Firn's repository has it (under firn/), so no
+        # test fetches. A test that changes the source changes this copy before the build reads it.
+        self.firn_src = self.tmp / "firn-source"
+        copy_tree(REPO / "apps" / "firn", self.firn_src)
+        real_fetch = fetch_program
+        self.real_fetch = real_fetch
+
+        def fetch(name, dest, pins):
+            if name != "firn-test":
+                return real_fetch(name, dest, pins)
+            if dest.exists():
+                shutil.rmtree(dest)
+            dest.mkdir(parents=True)
+            copy_tree(self.firn_src, dest / "firn")
+
+        fetching = mock.patch.object(sys.modules[__name__], "fetch_program", fetch)
+        fetching.start()
+        self.addCleanup(fetching.stop)
 
     def candidate(self) -> Path:
-        """A candidate checkout holding the repository's own `apps/firn` and a pin file."""
+        """A candidate checkout holding a pin file."""
         root = self.tmp / "candidate"
         if not root.exists():
-            shutil.copytree(REPO / "apps" / "firn", root / "apps" / "firn")
             (root / ".github").mkdir(parents=True)
             shutil.copy(REPO / ".github" / "measure-programs.pin", root / ".github" / "measure-programs.pin")
         return root
@@ -850,7 +856,7 @@ class SelfTest(unittest.TestCase):
         where.chmod(0o755)
         return where
 
-    def side(self, name: str, arguments: str, pieces: str = "", compiler_text: str = STAND_IN_COMPILER, program: str = "apps-firn") -> dict:
+    def side(self, name: str, arguments: str, pieces: str = "", compiler_text: str = STAND_IN_COMPILER, program: str = "firn-test") -> dict:
         """The environment of one side of a run, whose compiler tree holds the stand-in compiler."""
         scratch = self.tmp / "scratch" / "m" / name
         scratch.mkdir(parents=True, exist_ok=True)
@@ -875,16 +881,16 @@ class SelfTest(unittest.TestCase):
         self.assertNotIn("cold-build", got.scenarios)
         got = parse_arguments("program=halo-e2e fragments=function scenarios=edit-line,none cpus=4", "firn-build")
         self.assertEqual((got.program, got.fragments, got.scenarios, got.cpus), ("halo-e2e", "function", ("none", "edit-line"), 4))
-        self.assertEqual(parse_arguments("program=apps-firn", "firn-bytes").program, "apps-firn")
+        self.assertEqual(parse_arguments("program=firn-test", "firn-bytes").program, "firn-test")
         self.assertEqual(parse_arguments("", "firn-bytes").scenarios, BYTES_SCENARIOS)
         self.assertEqual(parse_arguments("scenarios=ten-builds", "firn-bytes").scenarios, ("ten-builds",))
 
     def test_arguments_refused(self):
         for text in ("cpus=2", "cpus=0", "cpus=x", "cpus=1 cpus=4", "scenarios=nothing", "scenarios=none,none", "scenarios=ten-builds",
-                     "program=other", "program=", "fragments=all", "stray", "par", "pairs=3"):
+                     "program=other", "program=", "program=apps-firn", "fragments=all", "stray", "par", "pairs=3"):
             with self.assertRaises(Failure, msg=text):
                 parse_arguments(text, "firn-build")
-        for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3"):
+        for text in ("cpus=1", "scenarios=cold-check", "scenarios=", "pairs=3", "program=apps-firn"):
             with self.assertRaises(Failure, msg=text):
                 parse_arguments(text, "firn-bytes")
         with self.assertRaises(Failure):
@@ -933,14 +939,14 @@ class SelfTest(unittest.TestCase):
             self.assertEqual((root / "f").read_text(), "a c a")
         self.assertEqual((root / "f").read_text(), "a b a")
 
-    def test_the_edits_of_apps_firn_match_once_and_change_the_file(self):
-        program = PROGRAMS["apps-firn"]
+    def test_the_edits_of_firn_test_match_once_and_change_the_file(self):
+        program = PROGRAMS["firn-test"]
         edits = list(program.edits.values()) + [growth_edit(program, n) for n in (1, GROWTH_BUILDS)]
         for edit in edits:
             root = self.tmp / "firn"
-            copy_tree(REPO / "apps" / "firn", root)
+            copy_tree(REPO / "apps" / "firn", root / "firn")
             before = (root / edit.file).read_text()
-            with Edited(root, edit, "apps-firn"):
+            with Edited(root, edit, "firn-test"):
                 self.assertNotEqual((root / edit.file).read_text(), before, edit.file)
             self.assertEqual((root / edit.file).read_text(), before)
 
@@ -951,13 +957,13 @@ class SelfTest(unittest.TestCase):
 
     def test_check_edits_refuses_a_source_the_edits_do_not_fit(self):
         root = self.tmp / "firn"
-        copy_tree(REPO / "apps" / "firn", root)
-        check_edits(root, "apps-firn", BUILD_SCENARIOS + ("ten-builds",))
-        path = root / "bytes" / "bytes.wf"
+        copy_tree(REPO / "apps" / "firn", root / "firn")
+        check_edits(root, "firn-test", BUILD_SCENARIOS + ("ten-builds",))
+        path = root / "firn" / "bytes" / "bytes.wf"
         path.write_text(path.read_text().replace("if length <= 24_u64 {", "if length <= 25_u64 {"))
-        with self.assertRaisesRegex(Failure, "0 times in bytes/bytes.wf"):
-            check_edits(root, "apps-firn", ("edit-line",))
-        check_edits(root, "apps-firn", ("none", "cold-check"))
+        with self.assertRaisesRegex(Failure, "0 times in firn/bytes/bytes.wf"):
+            check_edits(root, "firn-test", ("edit-line",))
+        check_edits(root, "firn-test", ("none", "cold-check"))
 
     # bytes
     def test_differing_bytes(self):
@@ -1027,23 +1033,56 @@ class SelfTest(unittest.TestCase):
                 fetch_program("halo-e2e", dest, {"halo-e2e": (str(origin), "0" * 40)})
             # The kept copy is fetched once for the machine and found again.
             pins = {"halo-e2e": (str(origin), first)}
-            one = program_source("halo-e2e", self.tmp, pins, self.tmp / "kept")
+            one = program_source("halo-e2e", pins, self.tmp / "kept")
             self.assertEqual(sorted(path.name for path in one.root.iterdir()), ["one"])
             (one.root / "one").write_text("changed in place")
-            again = program_source("halo-e2e", self.tmp, pins, self.tmp / "kept")
+            again = program_source("halo-e2e", pins, self.tmp / "kept")
             self.assertEqual(again.root, one.root)
             self.assertEqual((again.root / "one").read_text(), "changed in place")
 
+    def test_fetch_program_fetches_firn_test_with_its_submodule_and_leaves_no_git(self):
+        # setUp replaces the fetch of firn-test with a copy of apps/firn, so this test calls the real fetch. Its
+        # submodule's source is a local path, which git refuses unless the file protocol is allowed by configuration.
+        allowed = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always",
+                   "GIT_ALLOW_PROTOCOL": "file"}
+        with mock.patch.dict(os.environ, allowed):
+            halo, origin = self.tmp / "halo", self.tmp / "firn"
+            halo.mkdir()
+            origin.mkdir()
+
+            def git(where, *words):
+                done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *words], cwd=where,
+                                      capture_output=True, text=True, check=True)
+                return done.stdout.strip()
+
+            git(halo, "init", "-q")
+            (halo / "halo.wf").write_text("halo")
+            git(halo, "add", ".")
+            git(halo, "commit", "-q", "-m", "halo")
+            git(origin, "init", "-q")
+            (origin / "firn").mkdir()
+            (origin / "firn" / "modules.wfg").write_text("modules")
+            git(origin, "add", ".")
+            git(origin, "commit", "-q", "-m", "firn")
+            git(origin, "submodule", "add", "-q", str(halo), "deps/halo-wf")
+            git(origin, "commit", "-q", "-m", "firn with halo")
+            commit = git(origin, "rev-parse", "HEAD")
+            dest = self.tmp / "program"
+            self.real_fetch("firn-test", dest, {"firn-test": (str(origin), commit)})
+            self.assertEqual((dest / "firn" / "modules.wfg").read_text(), "modules")
+            self.assertEqual((dest / "deps" / "halo-wf" / "halo.wf").read_text(), "halo")
+            self.assertEqual(list(dest.rglob(".git")), [])
+
     # the kept build from nothing
     def test_the_kept_build_is_named_by_compiler_program_commit_and_split(self):
-        env = self.side("base", "program=apps-firn")
-        args = parse_arguments("program=apps-firn", "firn-build")
+        env = self.side("base", "program=firn-test")
+        args = parse_arguments("program=firn-test", "firn-build")
         place = place_of(env)
         key = warm_key(place, args, Source(Path("."), "a" * 40))
         self.assertNotEqual(key, warm_key(place, args, Source(Path("."), "b" * 40)))
         self.assertNotEqual(key, warm_key(place, args._replace(fragments="function"), Source(Path("."), "a" * 40)))
         self.assertNotEqual(key, warm_key(place, args._replace(program="halo-e2e"), Source(Path("."), "a" * 40)))
-        other = place_of(self.side("base", "program=apps-firn", compiler_text=STAND_IN_COMPILER + "# other\n"))
+        other = place_of(self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER + "# other\n"))
         self.assertNotEqual(key, warm_key(other, args, Source(Path("."), "a" * 40)))
         # base and twin hold one compiler tree, so they share the kept build.
         self.assertEqual(key, warm_key(place._replace(side="twin"), args, Source(Path("."), "a" * 40)))
@@ -1061,7 +1100,7 @@ class SelfTest(unittest.TestCase):
 
     # a whole firn-build, with the stand-in compiler
     def test_prepare_and_time_give_one_fixed_set_of_metrics(self):
-        env = self.side("base", "program=apps-firn", pieces=" ".join(DEFAULT_BUILD_SCENARIOS))
+        env = self.side("base", "program=firn-test", pieces=" ".join(DEFAULT_BUILD_SCENARIOS))
         prepare_build(env)
         for scenario in DEFAULT_BUILD_SCENARIOS:
             metrics = time_build(dict(env, MEASURE_PIECE=scenario))
@@ -1073,7 +1112,7 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(time_build(dict(env, MEASURE_PIECE="cold-check"))["clang"], 0.0)
 
     def test_time_build_writes_the_cold_build_only_when_asked(self):
-        env = self.side("base", "program=apps-firn scenarios=cold-build,edit-doc-body", pieces="cold-build edit-doc-body")
+        env = self.side("base", "program=firn-test scenarios=cold-build,edit-doc-body", pieces="cold-build edit-doc-body")
         prepare_build(env)
         self.assertEqual(tuple(time_build(dict(env, MEASURE_PIECE="cold-build"))), BUILD_METRICS)
         self.assertEqual(tuple(time_build(dict(env, MEASURE_PIECE="edit-doc-body"))), BUILD_METRICS)
@@ -1081,7 +1120,7 @@ class SelfTest(unittest.TestCase):
             time_build(dict(env, MEASURE_PIECE="none"))
 
     def test_time_build_leaves_the_source_and_the_kept_build_as_it_found_them(self):
-        env = self.side("base", "program=apps-firn", pieces="edit-line none")
+        env = self.side("base", "program=firn-test", pieces="edit-line none")
         prepare_build(env)
         warm = next((self.tmp / "kept" / "warm").iterdir()) / "cache"
         before = tree_files(warm)
@@ -1089,10 +1128,10 @@ class SelfTest(unittest.TestCase):
             time_build(dict(env, MEASURE_PIECE=scenario))
         self.assertEqual(tree_files(warm), before)
         shared = Path(env["MEASURE_SCRATCH"]).parent
-        self.assertEqual(tree_bytes(shared / "src"), tree_bytes(REPO / "apps" / "firn"))
+        self.assertEqual(tree_bytes(shared / "src"), tree_bytes(self.firn_src))
 
     def test_the_second_slice_uses_the_kept_build_and_builds_nothing_from_nothing(self):
-        env = self.side("base", "program=apps-firn", pieces="none")
+        env = self.side("base", "program=firn-test", pieces="none")
         prepare_build(env)
         warm = next((self.tmp / "kept" / "warm").iterdir())
         stamp = (warm / "done").stat().st_mtime_ns
@@ -1105,34 +1144,36 @@ class SelfTest(unittest.TestCase):
         self.assertGreaterEqual((warm / "done").stat().st_mtime_ns, stamp)
 
     def test_prepare_says_which_side_the_compiler_refused(self):
-        env = self.side("candidate", "program=apps-firn scenarios=none", pieces="none")
-        (Path(env["MEASURE_CANDIDATE"]) / "apps" / "firn" / "bytes" / "bytes.wf").write_text("REJECTME")
-        with self.assertRaisesRegex(Failure, r"(?s)candidate, apps-firn, a trial check: the compiler exited with 1.*REJECTME"):
+        env = self.side("candidate", "program=firn-test scenarios=none", pieces="none")
+        (self.firn_src / "bytes" / "bytes.wf").write_text("REJECTME")
+        with self.assertRaisesRegex(Failure, r"(?s)candidate, firn-test, a trial check: the compiler exited with 1.*REJECTME"):
             prepare_build(env)
 
     def test_prepare_refuses_a_source_the_edits_do_not_fit(self):
-        env = self.side("base", "program=apps-firn scenarios=edit-line", pieces="edit-line")
-        path = Path(env["MEASURE_CANDIDATE"]) / "apps" / "firn" / "bytes" / "bytes.wf"
+        env = self.side("base", "program=firn-test scenarios=edit-line", pieces="edit-line")
+        path = self.firn_src / "bytes" / "bytes.wf"
         path.write_text(path.read_text().replace("if length <= 24_u64 {", "if length <= 25_u64 {"))
-        with self.assertRaisesRegex(Failure, "0 times in bytes/bytes.wf"):
+        with self.assertRaisesRegex(Failure, "0 times in firn/bytes/bytes.wf"):
             prepare_build(env)
 
     def test_time_build_says_which_build_the_compiler_refused(self):
-        env = self.side("base", "program=apps-firn scenarios=cold-build", pieces="cold-build")
+        env = self.side("base", "program=firn-test scenarios=cold-build", pieces="cold-build")
         prepare_build(env)
-        (Path(env["MEASURE_CANDIDATE"]) / "apps" / "firn" / "bytes" / "bytes.wf").write_text("REJECTME")
-        with self.assertRaisesRegex(Failure, r"(?s)base, apps-firn, cold-build: the compiler exited with 1.*REJECTME"):
+        # The downstream source is kept once fetched: the change goes into the kept copy the time phase reads.
+        kept = next((self.tmp / "kept" / "downstream").glob("firn-test-*"))
+        (kept / "source" / "firn" / "bytes" / "bytes.wf").write_text("REJECTME")
+        with self.assertRaisesRegex(Failure, r"(?s)base, firn-test, cold-build: the compiler exited with 1.*REJECTME"):
             time_build(dict(env, MEASURE_PIECE="cold-build"))
 
     def test_the_compiler_a_side_lost_stops_the_time_phase(self):
-        env = self.side("base", "program=apps-firn scenarios=none", pieces="none")
+        env = self.side("base", "program=firn-test scenarios=none", pieces="none")
         prepare_build(env)
         shutil.rmtree(place_of(env).tree)
         with self.assertRaisesRegex(Failure, "is gone"):
             time_build(dict(env, MEASURE_PIECE="none"))
 
     # a whole firn-bytes, with the stand-in compiler
-    def bytes_of(self, side: str, arguments: str = "program=apps-firn", compiler_text: str = STAND_IN_COMPILER) -> dict:
+    def bytes_of(self, side: str, arguments: str = "program=firn-test", compiler_text: str = STAND_IN_COMPILER) -> dict:
         args = parse_arguments(arguments, "firn-bytes")
         env = self.side(side, arguments, pieces=" ".join(pieces_of("firn-bytes", args)), compiler_text=compiler_text)
         prepare_bytes(env, sandbox=lambda argv: argv)
@@ -1143,7 +1184,7 @@ class SelfTest(unittest.TestCase):
 
     def test_bytes_of_one_side_are_the_pieces_and_nothing_else(self):
         values = self.bytes_of("base")
-        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments("program=apps-firn", "firn-bytes"))))
+        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments("program=firn-test", "firn-bytes"))))
         self.assertTrue(all(isinstance(value, int) and value >= 0 for value in values.values()))
         # The stand-in reports 7 bytes of fragment text for each build, which `none` too counts.
         self.assertEqual(values["none:fragment_text"], 7)
@@ -1176,7 +1217,7 @@ class SelfTest(unittest.TestCase):
             self.bytes_of("candidate")
 
     def test_bytes_take_only_the_scenarios_asked_for(self):
-        values = self.bytes_of("base", "program=apps-firn scenarios=edit-doc-body,ten-builds")
+        values = self.bytes_of("base", "program=firn-test scenarios=edit-doc-body,ten-builds")
         self.assertEqual(sorted(values), sorted(["edit-doc-body:fragment_text", "edit-doc-body:cache_written", "edit-doc-body:program_bytes",
                                                   "ten-builds:cache_bytes", "ten-builds:thinlto_bytes"]))
 
@@ -1186,14 +1227,14 @@ class SelfTest(unittest.TestCase):
                 in_own_pid_space(["x"])
 
     def test_the_time_phase_of_bytes_refuses_a_piece_it_has_no_value_for(self):
-        env = self.side("base", "program=apps-firn")
+        env = self.side("base", "program=firn-test")
         (Path(env["MEASURE_SCRATCH"]) / "bytes.json").write_text(json.dumps({"none:program_bytes": 3}))
         self.assertEqual(time_bytes(dict(env, MEASURE_PIECE="none:program_bytes")), {"bytes": 3})
         with self.assertRaisesRegex(Failure, "no value"):
             time_bytes(dict(env, MEASURE_PIECE="none:fragment_text"))
 
     def test_the_command_line_writes_metrics_and_pieces(self):
-        env = self.side("base", "program=apps-firn scenarios=none", pieces="none")
+        env = self.side("base", "program=firn-test scenarios=none", pieces="none")
         with mock.patch.dict(os.environ, env):
             buffer = self.tmp / "rows"
             buffer.touch()

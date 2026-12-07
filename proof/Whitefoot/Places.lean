@@ -91,7 +91,7 @@ inductive Query (Ty : Type) where
 
 /-- What the judgment says of two places: one place, disjoint, equal or
 disjoint [OWN-7, line 11], or overlapping. -/
-inductive Verdict where
+inductive PathVerdict where
   | same
   | disjoint
   | sameOrDisjoint
@@ -259,7 +259,7 @@ below two range or page steps are compared only past an identical pair: a
 pair that does not separate overlaps there, and a separation separates all
 their descendants. -/
 def judgeSteps (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) :
-    List (StepR Ty) → List (StepR Ty) → Bool → Verdict
+    List (StepR Ty) → List (StepR Ty) → Bool → PathVerdict
   | [], [], same => if same then .same else .sameOrDisjoint
   | [], _ :: _, _ => .overlap
   | _ :: _, [], _ => .overlap
@@ -292,7 +292,7 @@ def rootsApart : SRoot → SRoot → Bool
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
 places of one length whose every position is transparent are equal or
 disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. -/
-def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : Verdict :=
+def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApart p.root q.root then .disjoint else .overlap
 
@@ -316,7 +316,7 @@ their known prefixes separate before the unknown tail. Two locations that
 share a captured current target compare their finite relative suffixes by
 the judgment above; different suffixes below unrelated targets in one cover
 separate nothing. -/
-def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Verdict
+def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → PathVerdict
   | .path p, .path q => judge tc pr p q
   | .cover a t s, .cover b u s' =>
     if t == u then judgeSteps tc pr a s s' true

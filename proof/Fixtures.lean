@@ -1,6 +1,8 @@
 import Fixtures.OldFragment
 import Fixtures.Examples
 import Fixtures.Orders
+import Fixtures.Types
+import Fixtures.TypesTesting
 import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
