@@ -414,6 +414,30 @@ def nearSelector : Problem :=
 
 #guard !decide nearSelector.WellFormed
 
+-- The problem of `nearSelector` with the facts about join 7's selector `s`
+-- moved into the cases of a second join 8, selector `t`, atom 1, whose value
+-- `wB`, atom 2, is 1 or 2. Each case of join 8 holds a condition `c0` or `c1`
+-- over `s`. Under `s >= 2` and `s <= -1` each case of join 8 excludes both
+-- cases of join 7 at once, which no selector equality can: a condition over
+-- the branches taken selects one case of each join it names (reading (b)).
+-- With such conditions probing reaches join 7 only through its own selector,
+-- and the outcome would depend on the order of splits. That problem is not
+-- well formed, nor is the one whose conditions are `s == 2`, a case join 7
+-- does not have; the one whose conditions select join 7's two cases is
+-- (`problems` below). Atoms: 5 `r`, 6 `i`, 7 `p`, 8 `w`, 9 `h`.
+def twoJoins (c0 c1 : Lit) : Problem :=
+  { facts := [([], .bor (.eq (v 2 - 1)) (.eq (v 2 - 2))), ([], ofCmp .le (v 5) 1000)],
+    reads := [⟨5, 2, [.sub (v 6)]⟩],
+    vers := [(2, .write 3 [.sub (v 7)] (.atom 8)), (3, .joined 7 [some 4, some 5])],
+    joins := [{ id := 7, sel := 0, cases := [[], []] },
+              { id := 8, sel := 1, cases := [[c0], [c1]], values := [(2, [some (k 1), some (k 2)])] }],
+    goal := .rel (ofCmp .le (v 9) 0), next := 10 }
+
+def nearTwoJoins : Problem := twoJoins (.le (2 - v 0)) (.le (v 0 + 1))
+
+#guard !decide nearTwoJoins.WellFormed
+#guard !decide (twoJoins (.eq (v 0 - 2)) (.eq (v 0 - 2))).WellFormed
+
 /-! ## Families -/
 
 -- A family is instantiated at a value that only a fact with a condition
@@ -483,7 +507,8 @@ def sixOrders : List Strategy :=
 
 /-! ## The problems are well formed -/
 
-/-- Every problem above but `nearSelector`, by name. -/
+/-- Every problem above but `nearSelector` and the two `twoJoins` that are not
+well formed, by name. -/
 def problems : List (String × Problem) :=
   [("twoX", twoX), ("domXor", domXor), ("sameRead", sameRead), ("sameGoal", sameGoal),
    ("gapThree", gapThree), ("exclCount", exclCount), ("range2", range2), ("rows216", rows216),
@@ -492,7 +517,8 @@ def problems : List (String × Problem) :=
    ("fn8", fn8), ("sharePos", sharePos), ("shareNeg", shareNeg), ("innerRange", innerRange),
    ("manyAtoms", manyAtoms), ("manyInstances", manyInstances), ("bothCeilings", bothCeilings),
    ("joined", joined []), ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),
-   ("famExcl", famExcl), ("nestedRead", nestedRead), ("threeItems", threeItems 6)]
+   ("twoJoins s == 0, s == 1", twoJoins (.eq (v 0)) (.eq (v 0 - 1))), ("famExcl", famExcl),
+   ("nestedRead", nestedRead), ("threeItems", threeItems 6)]
 
 -- Each is well formed, so each is a problem the statements of
 -- `DerivationStatements.lean` speak of; the list names any that is not.

@@ -507,16 +507,30 @@ def Problem.atoms (p : Problem) : List Atom :=
     p.joins.foldl (fun acc j => acc ++ j.sel ::
       j.cases.foldl (fun a c => a ++ c.foldl (fun b l => b ++ l.atoms) []) []) []
 
+/-- Whether the literal names the selector `s` of a join of `n` cases only
+as a selector equality `s == k`, `k` one of the join's cases, or not at
+all. -/
+def Lit.selectsOnly (s : Atom) (n : Nat) : Lit → Bool
+  | .eq e =>
+    !(e.atoms.contains s) ||
+      (e.coeffs == [(s, 1)] && 0 ≤ -e.const && -e.const < n) ||
+      (e.coeffs == [(s, -1)] && 0 ≤ e.const && e.const < n)
+  | l => !(l.atoms.contains s)
+
 /-- The problem's atoms are all below `next`, so the atoms the derivation
 introduces are fresh; a range fact's placeholders are named by nothing
 outside it; and a join's selector, which is no value but the form of a
 condition over the branches taken (reading (b)), is named only in the
-conditions of facts and of joins' cases. -/
+conditions of facts and of other joins' cases, each time as a selector
+equality that selects one of its join's cases. -/
 def Problem.WellFormed (p : Problem) : Prop :=
   (∀ a ∈ p.atoms, a < p.next) ∧
   (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom),
     a ∉ p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ∧ a ∉ p.reads.foldl (fun acc r => acc ++ r.atoms) []) ∧
-  ∀ j ∈ p.joins, j.sel ∉ p.valueAtoms
+  ∀ j ∈ p.joins, j.sel ∉ p.valueAtoms ∧
+    (∀ f ∈ p.facts, ∀ l ∈ f.1, l.selectsOnly j.sel j.cases.length = true) ∧
+    (∀ j' ∈ p.joins, ∀ c ∈ j'.cases, ∀ l ∈ c,
+      (if j'.id == j.id then !(l.atoms.contains j.sel) else l.selectsOnly j.sel j.cases.length) = true)
 
 instance (p : Problem) : Decidable p.WellFormed := by
   unfold Problem.WellFormed

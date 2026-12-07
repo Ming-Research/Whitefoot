@@ -70,7 +70,8 @@ it is for the item that owns chapter 11. This work changes no rule.
   split for a fact's condition, as DER-1 step 4 requires. A selector is the
   form of a condition, not a value, so a well-formed problem
   (`Problem.WellFormed`) names it only in the conditions of facts and of
-  joins' cases; the statements speak only of such problems.
+  other joins' cases, each time as an equality `selector == k` that selects
+  one of its join's cases; the statements speak only of such problems.
 - **(c) The negation of an owed range clause.** REL-1 gives a range clause
   the meaning of a bounded `forall`, REL-6 makes its instance an
   obligation, and DER-1 says only "the obligation's negation". The active
@@ -145,10 +146,16 @@ once it is split, so a choice may be probed in one order and not in
 another. The testing's problem `nearOrder` showed the outcome differing when
 near compared atoms; with near by value it agrees in every order, but no
 argument shows that every problem does. The testing's `nearSelector` reaches
-the same difference through a fact about a join's selector, which names no
-value, so no probing reaches the choice; it is outside `Problem.WellFormed`,
-which `DerChoiceFree` and `DerBasisWithinDerivation` take as a premise.
-`DerChoiceFree` states the rule's claim and stays open for item 511.
+the same difference through a fact about a join's selector, and its
+`nearTwoJoins` through a second join whose cases hold `s >= 2` and `s <= -1`
+over the first join's selector `s`. Each excludes every case of a join at
+once while nothing names a value of that join, so no probing reaches its
+choice. Both are outside `Problem.WellFormed`, which `DerChoiceFree` and
+`DerBasisWithinDerivation` take as a premise. Within it, a condition on a
+selector excludes all of that join's cases but one, and excluding the
+remaining case needs a literal over a value that case names, which makes the
+choice near; this is an argument, not a proof. `DerChoiceFree` states the
+rule's claim and stays open for item 511.
 
 ## What the other parts hand to this one
 
@@ -203,6 +210,7 @@ with `#guard`, under three strategies:
 | `nearOrder` | a join condition over a read one value with a read a literal names | proved in every order; the state is contradictory |
 | `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
 | `nearSelector` | a fact about a join's selector, which no state has | not well formed |
+| `twoJoins` | a join's cases conditioned on another join's selector: by `s >= 2` and `s <= -1` (`nearTwoJoins`), by `s == 2`, and by `s == 0` and `s == 1` | not well formed, not well formed, well formed |
 
 Every other problem there is checked to be well formed, so each is one the
 statements speak of.
