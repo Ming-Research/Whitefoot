@@ -297,7 +297,7 @@ def scaleTerm (C : CertSetting σ D) (st : D.State) (m : String) : Term → Exce
 which DER-1 writes as a disequality, states nothing scaled: formation
 rejects it. -/
 def scaledRel (m : String) (op : Cmp) (a b : Term) : Option Rel :=
-  match Cmp.written op a b with
+  match Cmp.written op b a with
   | (e, .le) => some (.cmp .le (.mul (.name m) e) (.lit 64 true 0))
   | (e, .eq) => some (.cmp .eq (.mul (.name m) e) (.lit 64 true 0))
   | (_, .ne) => none
