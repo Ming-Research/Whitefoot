@@ -43,7 +43,7 @@ RANGE-1	5-5	merge	REL-5	S7	one or two bound variables and at least one conclusio
 RANGE-1	6-8	merge	REL-1	S7	guards and conclusions are relations; the variant atom and value equality
 RANGE-1	9-9	merge	MSR-3	S7	unchanged compares a selection's exit and entry versions
 RANGE-1	10-13	merge	REL-2	S7	range terms become REL-2's values and reads
-RANGE-1	14-14	merge	STATE-2	S7	a payload binder's referent in a goal is a value of the state
+RANGE-1	14-14	merge	STATE-3	S7	a payload binder's referent in a goal is a value of the state
 RANGE-1	15-16	merge	REL-3	S7	result binders as roots, a by-value parameter at entry, and the generic instances
 RANGE-1	17-17	merge	REL-2	S7	+, - and * with a constant factor
 RANGE-1	18-18	merge	REL-4	S7	when a read is defined and what a conclusion depends on
@@ -65,9 +65,10 @@ INV-1	32-32	merge	REL-5	S7	formation over the structural ceiling rejects, REL-5 
 INV-1	33-34	merge	GRAM-4	S7	the loop header list is chapter 4's grammar
 INV-1	35-35	merge	PRF-1	S7	a header invariant has no certificate of its own
 INV-1	36-36	merge	REL-5	S7	invariant names in one header are distinct
-INV-1	37-60	merge	STATE-2	S7	the header batch, its base and next-header induction are chapter 11's joins and loop headers
+INV-1	37-60	merge	STATE-5	S7	the header batch, its base and next-header induction are chapter 11's joins and loop headers
 INV-1	61-71	merge	REL-6	S7	an invariant not derived at an input or at its point rejects there
-INV-1	72-82	merge	STATE-2	S7	a proved invariant's conclusion, joins and the counted loop's exhaustion are fact sources
+INV-1	72-76	merge	STATE-2	S7	a proved invariant's conclusion is a fact source, and a join keeps it as it keeps every fact about values
+INV-1	77-82	merge	STATE-5	S7	the counted loop's exhaustion: the binder's facts at the header and on the edge that leaves it
 INV-1	83-84	merge	REL-2	S7	a relation is erased before lowering
 INV-1	85-85	merge	REL-6	S7	an unproved invariant rejects under REL-6; a malformed one under REL-5
 MSR-3	1-20	keep	MSR-3	S7	the denotation table becomes the two versions of a written referent and the entry former
