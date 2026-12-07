@@ -9,13 +9,18 @@
 # machine fails; the theorem table check fails when the draft model's
 # statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
 # comparison fails when the active model disagrees with a conformance case
-# written in its fragment; and the run of the draft's machine fails when it
-# does not take a case of that fragment to its expected exit or takes an
-# accepted one to a stuck stop. A pull request that changes the
-# specification, its draft, the models, the conformance cases or this
-# workflow runs it on every push, drafts included, so a covered rule or a
-# compared case cannot change without the model changing in the same work; a
-# push to main with such a change runs it again.
+# written in its fragment; the run of the draft's machine fails when it does
+# not take a case of that fragment to its expected exit or takes an accepted
+# one to a stuck stop; and the draft's syntax check fails when the draft
+# model's grammar data differs from the draft's fences or is not strong
+# LL(2), or when its judgment of a conformance case by the lexical and
+# grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
+# that .github/check-spec-next.py writes. A pull request that changes the
+# specification, its draft, the models, the conformance cases, the script
+# that writes the overlay or this workflow runs it on every push, drafts
+# included, so a covered rule or a compared case cannot change without the
+# model changing in the same work; a push to main with such a change runs it
+# again.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -40,6 +45,7 @@ on:
       - spec/next/**
       - proof/**
       - tests/conformance/**
+      - .github/check-spec-next.py
       - .github/workflows/proof.yml
   pull_request:
     paths:
@@ -48,6 +54,7 @@ on:
       - spec/next/**
       - proof/**
       - tests/conformance/**
+      - .github/check-spec-next.py
       - .github/workflows/proof.yml
   workflow_dispatch:
     inputs:
@@ -94,7 +101,7 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/workflows/proof.yml; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/check-spec-next.py .github/workflows/proof.yml; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else

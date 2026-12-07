@@ -588,7 +588,7 @@ def ownedAll : List Held → Option (List Owned)
 -- spec TABLE.construct 1bfaf06e78c3b809
 -- spec TABLE.construct 25c2265f12532b39
 -- spec TABLE.construct 86383aa3f56d7177
--- spec GRAM-5 5e08aa766352efb3
+-- spec GRAM-5 24250e2095f85664
 -- spec GRAM-6 342549758e94ef89
 /-- Go on from the value of an expression that enters no function of the
 source: an atom; an infix expression, one operation over its two atoms; a

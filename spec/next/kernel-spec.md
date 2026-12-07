@@ -396,7 +396,7 @@ range_tail     := ".." atom
 
 The enum payload step is `"." TYPEID "." IDENT`, the variant name and then that variant's declared field name, as `n.left.Some.value`; it is the one spelling for reaching a payload, the kernel having no positional fields [GRAM-8].
 A field step and a payload step are told apart by the shape kind of the token after the `.`, never by grammar position or context [GRAM-1].
-A truth application applies one truth row of the operation table [OP-17] to its atom operands, positionally and as many as the row takes [GRAM-8]; `callee` admits no truth row, so the four truth row spellings begin only a truth application in an expression and only a `truth_call` in a relation [REL-1].
+A truth application applies one truth row of the operation table [OP-17] to its atom operands, positionally [GRAM-8]; `callee` admits no truth row, so the four truth row spellings begin only a truth application in an expression and only a `truth_call` in a relation [REL-1].
 The range step is factored into `"[" atom range_tail? "]"` with `range_tail` a production of its own, because `"[" atom "]"` and `"[" atom ".." atom "]"` as two alternatives would share a `SELECT_2` language; `range_tail` maps 1:1 to its own node kind, so [GRAM-1]'s mapping holds for the factored form.
 The relation and range clause productions are chapter 10's.
 This rule is judged in segment judgment's segment derivation step and in the complete derivation stage [DIAG-4].

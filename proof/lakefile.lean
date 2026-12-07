@@ -20,8 +20,10 @@ lean_lib WhitefootProof
 lean_lib Whitefoot where
   precompileModules := true
 
--- Code that drives the machine of `Whitefoot`: provisional rows for the
--- older model's fragment, and probe scripts whose `#guard`s fail the build.
+-- Code that drives the model of `spec/next/`: the provisional parameters of
+-- the construct rows that parts L4, L5 and L13 will give, scripts that drive
+-- the machine and the construct rows, and probes of the lexical structure,
+-- the grammar and the form judgments; a failing `#guard` fails the build.
 -- Every file under `Fixtures/` is built.
 @[default_target]
 lean_lib MachineFixtures where
