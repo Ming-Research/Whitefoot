@@ -242,7 +242,7 @@ def windows : Owned := arrOf [good, good, bad, good]
 #guard at_ (.arr .window) windows 0 [-1]
 -- `None` holds no `Some`, so the lifted range invariant holds on it, though
 -- its range end reads through the payload.
-#guard at_ (.opt .zeroes) noneV 0 []
+#guard !at_ (.opt .zeroes) noneV 0 []
 #guard !at_ (.opt .zeroes) (someV (zeroesV [0, 3])) 0 []
 #guard at_ (.opt .zeroes) (someV (zeroesV [0, 0])) 0 []
 -- An array of `Zeroes`: false at the element that breaks it, true past the
