@@ -1,0 +1,4 @@
+fn reclaim_reserve<V: drop>(store: &Shared<ConcurrentHashMap<V>>, meter: &std::process::MemoryMeter) -> freed: u64 reads(store), writes(meter) {
+  doc "A generic caller instantiates a host function at its own type parameter, through the boundary its declaration states.";
+  return std::process::release_map_reserve::<V>(map: store, meter: meter);
+}
