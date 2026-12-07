@@ -26,6 +26,10 @@ pub(crate) struct ChunkFamily {
     pub(crate) mark: Option<IrConstant>,
 }
 
+/// The instructions that define a capture an indexed family gives, where
+/// its split stands, and the value they define.
+pub(crate) type Built = (Vec<IrInstruction>, IrValueId);
+
 /// Where the captures of one indexed family stand in a split's captures:
 /// its range, its private flag, and its run's length, which families of one
 /// run share.
@@ -142,15 +146,15 @@ impl Representation<'_, '_> {
         runs: &[IrPlaceId],
         state: &State,
         captures: &mut Vec<Capture>,
-    ) -> Result<(Vec<(Vec<IrInstruction>, IrValueId)>, Vec<FamilyCaptures>), RewriteFailure> {
+    ) -> Result<(Vec<Built>, Vec<FamilyCaptures>), RewriteFailure> {
         let mut built = Vec::new();
         let mut families = Vec::new();
         let mut counts: Vec<(IrPlace, usize)> = Vec::new();
         for run in runs {
             let place = self.place(*run)?.clone();
             let push = |captures: &mut Vec<Capture>,
-                        built: &mut Vec<(Vec<IrInstruction>, IrValueId)>,
-                        defined: (Vec<IrInstruction>, IrValueId),
+                        built: &mut Vec<Built>,
+                        defined: Built,
                         ty: IrType| {
                 built.push(defined);
                 captures.push(Capture {

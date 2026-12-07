@@ -19,7 +19,7 @@ mod indexed;
 
 use self::atomic::{MapState, Table};
 use self::indexed::Family;
-pub(crate) use self::indexed::{ChunkFamily, FamilyCaptures};
+pub(crate) use self::indexed::{Built, ChunkFamily, FamilyCaptures};
 use super::super::builder::{
     LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
     guard_function, join_description, lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
@@ -153,7 +153,7 @@ pub(crate) struct PendingSplit {
     pub(crate) calls: usize,
     /// The instructions that define each built capture's value where the
     /// split stands, and the value.
-    pub(crate) built: Vec<(Vec<IrInstruction>, IrValueId)>,
+    pub(crate) built: Vec<Built>,
     /// The captures of each indexed family, in the placeholder's order.
     pub(crate) families: Vec<FamilyCaptures>,
 }
