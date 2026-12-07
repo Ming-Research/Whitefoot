@@ -98,7 +98,7 @@ window-selection invalidations `opInv` that part L5 gives [OP-10]; every
 other field is `σ`'s. -/
 def RelSetting.withOwnership (σ : RelSetting) (opInv : Event → Option (Place → Bool) := fun _ => none) :
     RelSetting :=
-  { σ with History := Kernel.History, refValid := fun _ _ => true }
+  { σ with History := Kernel.History, refValid := refValidWith opInv }
 
 variable {Ty : Type} [DecidableEq Ty]
 
