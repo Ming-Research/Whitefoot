@@ -6,7 +6,10 @@
 //! only by a proved answer, this comparison gives the negation of that
 //! answer as a condition and leaves it to the derivation; where the active
 //! judgment separates them without one, it answers disjoint; every pair its
-//! table does not list may overlap.
+//! table does not list may overlap. A condition relates integers only: two
+//! map keys of different classes, or a key beside another step, may overlap
+//! with no condition, since two key sets can hold one key at different
+//! positions.
 
 use super::values::{Condition, Step};
 use crate::semantic::places::{WindowPart, parts_overlap};
@@ -132,7 +135,9 @@ fn pair(read: Step, written: Step) -> Pair {
                 Pair::If(Condition::Equal(left, right))
             }
         }
-        (Step::Page(left), Step::Page(right)) if left == right => Pair::Same,
+        (Step::Page(left), Step::Page(right)) | (Step::Key(left), Step::Key(right)) if left == right => {
+            Pair::Same
+        }
         (
             Step::Range {
                 start: left_start,

@@ -26,7 +26,11 @@ pub(crate) enum Step {
     Payload { variant: u32, field: u32 },
     /// `Box` content.
     Deref,
+    /// An element at an integer offset.
     Index(ValueId),
+    /// The entry a shared map's key selects, or the run of entries its key
+    /// set selects [SHARE-1, SHARE-2]: a subscript that is no integer.
+    Key(ValueId),
     Page(ValueId),
     Range { start: ValueId, end: ValueId },
     /// Every element of a `Segments` run.

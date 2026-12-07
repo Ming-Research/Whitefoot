@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use crate::SemanticOutcome;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrParameterOf, IrRegionKind,
-    IrRootId, IrRootKey, IrTerminator, IrValueId,
+    IrRootId, IrRootKey, IrStep, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::relation::{
@@ -775,7 +775,8 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
         Step::Deref => PlaceStep::Deref,
-        Step::Index(index) => PlaceStep::Index(captured(index)),
+        // The active judgment subscripts a shared map as any other place.
+        Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
         Step::Page(index) => PlaceStep::Page(captured(index)),
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
@@ -818,6 +819,16 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
             let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
+            // A key is no integer: where the paths first differ at a key, no
+            // condition relates them, whatever the active judgment asks.
+            if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
+                && (matches!(left, Step::Key(_)) || matches!(right, Step::Key(_)))
+            {
+                assert!(
+                    matches!(mine, Overlap::Possible),
+                    "a key of another class, or a key beside another step, may overlap: {pair}"
+                );
+            }
             match &mine {
                 Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
@@ -884,6 +895,8 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         Step::Page(b),
         Step::Range { start: a, end: b },
         Step::Range { start: c, end: d },
+        Step::Key(a),
+        Step::Key(b),
     ];
     steps.extend(measures.map(Step::Measure));
     let mut shared = steps
@@ -903,6 +916,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         vec![Step::Field(0), Step::Index(a)],
         vec![Step::Field(0), Step::Index(b)],
         vec![Step::Field(1), Step::Index(a)],
+        vec![Step::Key(a), Step::Index(c)],
+        vec![Step::Key(b), Step::Index(c)],
+        vec![Step::Key(a), Step::Index(d)],
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
@@ -1076,4 +1092,97 @@ fn two_overlapping_range_frames_renew_the_written_element() {
         assert!(is_fresh(state, then), "{:?}", state.node(then));
         assert_eq!(otherwise, before);
     });
+}
+
+/// The value at every place an instruction reaches after the function's
+/// first write of an element, where the place selects a map entry by a key.
+fn keyed_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<ValueId> {
+    let form = &kept.form;
+    let all = instructions(form);
+    let written = all
+        .iter()
+        .find_map(|(point, instruction)| match instruction {
+            IrAnalysisInstruction::Write {
+                place,
+                declares: false,
+                ..
+            } if form.analysis.places[place.index()]
+                .steps
+                .iter()
+                .any(|step| matches!(step, IrStep::Index { .. })) =>
+            {
+                Some(*point)
+            }
+            _ => None,
+        })
+        .expect("an element write");
+    let mut found = Vec::new();
+    for (point, instruction) in all {
+        let later = point.block.0 > written.block.0 || (point.block == written.block && point.index > written.index);
+        let Some(place) = instruction.place() else {
+            continue;
+        };
+        if !later {
+            continue;
+        }
+        let Some(value) = state.place_value(point, place).expect("a value") else {
+            continue;
+        };
+        let keyed = match state.node(value) {
+            Node::Fresh { path, .. }
+            | Node::Entry { path, .. }
+            | Node::Leaf { path, .. }
+            | Node::Header { path, .. }
+            | Node::Sub { path, .. } => path.iter().any(|step| matches!(step, Step::Key(_))),
+            _ => false,
+        };
+        if keyed {
+            found.push(value);
+        }
+    }
+    found
+}
+
+/// Checks that the state of `name` forms and passes its own checks, and that
+/// every read of a map entry after its first element write is a new value:
+/// neither the value read before nor the value written.
+fn keyed_reads_are_renewed(items: &str, name: &str) {
+    let forms = forms_of(items, &[name]);
+    let form = kept(&forms, name);
+    assert_eq!(
+        exercise(&form.form, form.function.id, &form.callees, form.types()),
+        Ok(()),
+        "{name}'s state"
+    );
+    let mut state = form.state().expect("the state forms");
+    let reads = keyed_reads_after_the_write(form, &mut state);
+    assert!(!reads.is_empty(), "{name} reads a map entry after the write");
+    for read in reads {
+        assert!(is_fresh(&state, read), "{:?}", state.node(read));
+    }
+}
+
+/// [SHARE-1, STATE-1] a map key is no integer: a read under another key
+/// after a write is a new value, with no condition on the keys.
+#[test]
+fn a_write_under_one_map_key_renews_a_read_under_another() {
+    let items = "fn probe(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: u8 reads(a), reads(b), writes(m) {\n  let seen = 0_u8;\n  set m^[a] = Some<u8>(value: 1_u8);\n  match m^[b] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
+    keyed_reads_are_renewed(items, "probe");
+}
+
+/// [SHARE-2, STATE-1] the entries a key set selects may hold the entry a
+/// key wrote: a read through the key set's entries is a new value.
+#[test]
+fn a_map_key_write_renews_an_entry_read_through_a_key_set() {
+    let items = "fn probe(m: &ConcurrentHashMap<u8>, ks: &KeySet, k: &[u8]) -> result: u8 reads(ks), reads(k), writes(m) {\n  let seen = 0_u8;\n  set m^[k] = Some<u8>(value: 9_u8);\n  let es = &m^[ks^];\n  match es^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
+    keyed_reads_are_renewed(items, "probe");
+}
+
+/// [SHARE-2, STATE-1] two key sets can hold one key at different
+/// positions: a read through one's entries after a write through the
+/// other's is a new value, whatever the positions.
+#[test]
+fn two_key_sets_renew_each_others_entries() {
+    let items = "fn probe(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u8 reads(first), reads(second), writes(m) {\n  let seen = 0_u8;\n  let written = &m^[first^];\n  set written^[0_u64] = Some<u8>(value: 4_u8);\n  let read = &m^[second^];\n  match read^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
+    keyed_reads_are_renewed(items, "probe");
 }

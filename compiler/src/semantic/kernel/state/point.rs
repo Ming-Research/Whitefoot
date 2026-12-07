@@ -20,7 +20,8 @@ impl State<'_> {
             return Ok(None);
         };
         let root = *root;
-        let Some(path) = self.convert(raw, Subscripts::Classes, None)? else {
+        let start = self.root_named(root)?;
+        let Some(path) = self.convert(start, raw, Subscripts::Classes, None)? else {
             return Ok(None);
         };
         self.value_at(point, root, &path)
@@ -66,7 +67,8 @@ impl State<'_> {
                     return Ok(None);
                 };
                 let root = *root;
-                let Some(path) = self.convert(raw, Subscripts::Classes, None)? else {
+                let start = self.root_named(root)?;
+                let Some(path) = self.convert(start, raw, Subscripts::Classes, None)? else {
                     return Ok(None);
                 };
                 (root, path)
@@ -104,7 +106,11 @@ impl State<'_> {
                     let Some(index) = self.value_of(point, key)? else {
                         return Ok(None);
                     };
-                    Step::Index(index)
+                    if self.types.is_map(at) {
+                        Step::Key(index)
+                    } else {
+                        Step::Index(index)
+                    }
                 }
                 ReadStep::Referent | ReadStep::Pages | ReadStep::Tag | ReadStep::WholeSelection => {
                     return Ok(None);

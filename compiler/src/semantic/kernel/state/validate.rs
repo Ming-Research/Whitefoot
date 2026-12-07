@@ -108,7 +108,7 @@ impl State<'_> {
         let path_anchors = |path: &[super::values::Step], anchors: &mut Vec<Anchor>| {
             for step in path {
                 match *step {
-                    super::values::Step::Index(index) | super::values::Step::Page(index) => {
+                    super::values::Step::Index(index) | super::values::Step::Key(index) | super::values::Step::Page(index) => {
                         self.anchors(index, anchors);
                     }
                     super::values::Step::Range { start, end } => {

@@ -51,7 +51,21 @@ impl Types<'_> {
         matches!(self.nominal(ty), Some(CheckedNominalKind::Box { .. }))
     }
 
-    /// What `step` names below `at`, where `key` gives a subscript's checked
+    /// Whether `at` is a shared map, whose subscript is a [`Step::Key`].
+    pub(super) fn is_map(&self, at: Named) -> bool {
+        matches!(
+            at,
+            Named::Value(ty) if matches!(
+                self.nominal(ty),
+                Some(CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { .. },
+                    ..
+                })
+            )
+        )
+    }
+
+    /// What `step` names below `at`, where `key` gives a key's checked
     /// type. A step `at` has no such part for is a defect of the table or of
     /// the analysis phase.
     pub(super) fn step(
@@ -91,25 +105,21 @@ impl Types<'_> {
             (Named::Value(CheckedType::Segments { .. }), Step::Range { .. } | Step::Part { .. }) => {
                 return Err(none());
             }
+            (Named::Value(ty), Step::Index(_)) => {
+                Named::Value(self.element(ty.storage_element().ok_or_else(none)?)?)
+            }
             // [SHARE-1, SHARE-2] a key selects one entry of a keyed table,
             // and a key set the run of entries of its keys.
-            (Named::Value(ty), Step::Index(index)) => match (ty.storage_element(), self.nominal(ty)) {
-                (Some(element), _) => Named::Value(self.element(element)?),
-                (
-                    None,
-                    Some(CheckedNominalKind::Shared {
-                        shape: CheckedShared::Map { entry },
-                        ..
-                    }),
-                ) if key(index) == Some(CheckedType::KeySet) => Named::Run(*entry),
-                (
-                    None,
-                    Some(CheckedNominalKind::Shared {
-                        shape: CheckedShared::Map { entry },
-                        ..
-                    }),
-                ) => Named::Value(*entry),
-                (None, _) => return Err(none()),
+            (Named::Value(ty), Step::Key(index)) => match self.nominal(ty) {
+                Some(CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { entry },
+                    ..
+                }) if key(index) == Some(CheckedType::KeySet) => Named::Run(*entry),
+                Some(CheckedNominalKind::Shared {
+                    shape: CheckedShared::Map { entry },
+                    ..
+                }) => Named::Value(*entry),
+                _ => return Err(none()),
             },
             (Named::Run(element), Step::Index(_)) => Named::Value(element),
             (Named::Value(ty), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => {
@@ -131,7 +141,10 @@ impl Types<'_> {
                 Named::Value(CheckedType::Integer(IntegerType::U64))
             }
             (Named::Value(_), Step::All)
-            | (Named::Run(_), Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::All) => {
+            | (
+                Named::Run(_),
+                Step::Field(_) | Step::Payload { .. } | Step::Deref | Step::All | Step::Key(_),
+            ) => {
                 return Err(none());
             }
         })

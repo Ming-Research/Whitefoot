@@ -212,7 +212,8 @@ impl State<'_> {
                 value: whole, step, ..
             } => {
                 let whole = self.class(*whole)?;
-                match self.convert(&[Raw::Ir(*step)], Subscripts::Classes, None)? {
+                let start = self.values.ty(whole).map(Named::Value);
+                match self.convert(start, &[Raw::Ir(*step)], Subscripts::Classes, None)? {
                     Some(path) => self.sub(whole, path),
                     None => Ok(self.values.intern(Node::Opaque(value))),
                 }
@@ -458,7 +459,8 @@ impl State<'_> {
             if *target != root {
                 continue;
             }
-            match self.convert(raw, Subscripts::Classes, previous)? {
+            let start = self.root_named(*target)?;
+            match self.convert(start, raw, Subscripts::Classes, previous)? {
                 Some(written) => writes.push(written),
                 None => return Ok(Looked::Value(self.fresh(content, path))),
             }
@@ -646,8 +648,9 @@ impl State<'_> {
                     full.extend(steps);
                     paths.push(full);
                 }
+                let start = self.root_named(*target)?;
                 for raw in paths {
-                    match self.convert(&raw, subscripts, previous)? {
+                    match self.convert(start, &raw, subscripts, previous)? {
                         Some(written) => writes.push(written),
                         None => return Ok(None),
                     }
@@ -672,8 +675,9 @@ impl State<'_> {
             return Ok(None);
         };
         let root = *root;
+        let start = self.root_named(root)?;
         Ok(self
-            .convert(raw, Subscripts::Classes, None)?
+            .convert(start, raw, Subscripts::Classes, None)?
             .map(|path| (root, path)))
     }
 
@@ -960,7 +964,8 @@ impl State<'_> {
                                 continue;
                             }
                             reached = true;
-                            match self.convert(raw, Subscripts::Unspecified, None)? {
+                            let start = self.root_named(*target)?;
+                            match self.convert(start, raw, Subscripts::Unspecified, None)? {
                                 Some(path) => writes.push(path),
                                 None => return Ok(None),
                             }
@@ -1004,7 +1009,8 @@ impl State<'_> {
             };
             for (target, raw) in &targets {
                 if *target == root {
-                    match self.convert(raw, Subscripts::Unspecified, None)? {
+                    let start = self.root_named(*target)?;
+                    match self.convert(start, raw, Subscripts::Unspecified, None)? {
                         Some(path) => writes.push(path),
                         None => return Ok(None),
                     }
@@ -1203,20 +1209,37 @@ impl State<'_> {
     /// one unspecified value; a row's window part against the length the
     /// window had in `previous`. `None` for a path through a reference
     /// variable no resolution removed.
+    ///
+    /// `start` is what the path's root names. The path is walked down it as
+    /// it is converted, so that a subscript of a shared map becomes a
+    /// [`Step::Key`] and every other subscript an integer [`Step::Index`].
     pub(super) fn convert(
         &mut self,
+        start: Option<Named>,
         raw: &[Raw],
         subscripts: Subscripts,
         previous: Option<IrValueId>,
     ) -> Result<Option<Path>, StateFailure> {
+        let Some(mut at) = start else {
+            return Ok(None);
+        };
         let mut path = Vec::with_capacity(raw.len());
         for step in raw {
+            let mut key = None;
             let step = match *step {
                 Raw::Ir(IrStep::Referent) => return Ok(None),
                 Raw::Ir(IrStep::Field(field)) => Step::Field(field),
                 Raw::Ir(IrStep::Payload { variant, field }) => Step::Payload { variant, field },
                 Raw::Ir(IrStep::Deref) => Step::Deref,
-                Raw::Ir(IrStep::Index { offset, .. }) => Step::Index(self.subscript(offset, subscripts)?),
+                Raw::Ir(IrStep::Index { offset, .. }) => {
+                    let value = self.subscript(offset, subscripts)?;
+                    if self.types.is_map(at) {
+                        key = self.value_type(offset);
+                        Step::Key(value)
+                    } else {
+                        Step::Index(value)
+                    }
+                }
                 Raw::Ir(IrStep::Page(offset)) => Step::Page(self.subscript(offset, subscripts)?),
                 Raw::Ir(IrStep::Range { start, end }) => Step::Range {
                     start: self.subscript(start, subscripts)?,
@@ -1232,6 +1255,7 @@ impl State<'_> {
                     Step::Part { part, length }
                 }
             };
+            at = self.types.step(at, &step, |_| key)?;
             path.push(step);
         }
         Ok(Some(path))
