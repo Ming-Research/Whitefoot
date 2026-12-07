@@ -105,17 +105,17 @@ other parts give once they exist:
 | `Judges.next`, `Judges.oneWord`, `Judges.nodes` | the boundary graph of declared boundaries, and whether a type's shared-access cell is one-word cell | L6, L3 | none: the closure visits each node once |
 | `TypeTable` | each type's linearity, placement, shared-access and changes-by-itself cells, and its owned parts | L3, L4 (OWN-15) | `TypeTable.Closed`: the owned parts of the state a handle part names are owned parts of the type that owns the handle; `StatesTyped`: each object's state has a type whose owned parts include a handle to the type of every state its value holds a handle of. The cases state the cells their documentation gives |
 | `StartingCall`, `AtomicStmt` | where a starting call stands, what its callee is; what a statement's guard and block reach | L2, L6 | `StartArgsAreValues` for the machine's starts |
-| `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits; `SitesFaithful`: the code lists as a site's cells exactly those its view accumulates, at the places the view's cell uses stand for and with a family of the same kind, and a member whose step waits (a waiting host call, an atomic statement, a close) has a view that may wait |
+| `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits; `SitesFaithful`: the code lists as a site's cells exactly those its view accumulates, at the places the view's cell uses stand for and with a family of the same kind, and a member whose step waits (a waiting host call, an atomic statement, a close, a starting call or a join) has a view that may wait |
+| the code of each listed cell | what a member does with a cell its site lists | L2, from the construct table's dataflow columns (PAR-4) | `CellsAccumulate`: in order, a member run alone from before its first event until it returns, once with the cell holding one value and once another, each a value its copy may start from, makes the same events, leaves every other place the same, and leaves the cell as its family says: an operation's row applied to each start and one contribution, or a mark's value in both, or each start unchanged |
 
-One premise of the same kind is not stated yet: that a member's accesses of
-an accumulated cell are what its view's uses say, a write being the row
-applied to the value read from the cell and to a value that reads no cell, and
-a read reaching only those writes (PAR-4 lines 3 and 6). Without it a view
-can call a write that ignores the cell an accumulation, and both directions
-of `PermissionKeepsInOrder` fail on it. It is a relation between executions
-that differ only in a cell's value, which part L2's construct table
-discharges from its dataflow columns; it is to be stated with the proofs of
-item 514.
+`CellsAccumulate` is the machine's form of PAR-4 lines 3 and 6: a write of
+the cell is the row applied to the value read and to a value that reads no
+cell, and a read reaches only those writes. Without it a view can call a
+write that ignores the cell an accumulation, and the copies combined at the
+join give another value than the members executed in order (`putInto` with
+`overwrite`). It compares two executions of one member that differ only in
+the cell's starting value, so one of them may start at the identity, or at
+no value for a mark, as a taken member's copy does.
 
 ## The statements
 
@@ -212,8 +212,12 @@ block of their own. Each sentence of this one maps to these definitions:
   statements leaves out has its machine behavior guarded: a stuck member after
   which a taken site's later member writes (`stuckMember`), members
   accumulating into a cell their code does not list, which race when taken
-  (`accumulateInto`), and a member at a waiting host call, which a taken site
-  leaves stopped (`waitingMember`). Host events carrying a member's
+  (`accumulateInto`), a member at a waiting host call, which a taken site
+  leaves stopped (`waitingMember`), two members that each start and join a
+  context, which end only when taken (`spawnInMembers`), and members that
+  overwrite a listed cell, whose copies combine to another value than the
+  in-order one, while accumulating members leave the cell with one
+  contribution from two starts (`putInto`). Host events carrying a member's
   accumulation show alike under both choices and are exchanged as
   `HostOrderAdmits` allows (`hostAccumulate`), and a close gives no state to
   a frozen value or a read-only statement's state (`closeIntoFrozen`,
@@ -238,12 +242,12 @@ block of their own. Each sentence of this one maps to these definitions:
 
 | Measure | Value |
 | --- | --- |
-| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,214 |
+| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,281 |
 | Lean lines the part added to L1's machine files, net | 360 |
 | counted lines of chapter 12 (9 rules) | 71, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
-| Lean lines per counted line, the machine's lines included | 22.2 (25.4 per line that states behavior or a verdict) |
+| Lean lines per counted line, the machine's lines included | 23.1 (26.5 per line that states behavior or a verdict) |
 | statements | 16, 2 proved |
-| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 1,243 |
+| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 1,310 |
 
 Lines are counted as `wc -l` gives them, comments included, as in
 `LEAN-L1.md`.

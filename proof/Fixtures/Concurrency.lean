@@ -535,6 +535,37 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
 
+/-- Two members put 3 and 4 into `C`, which starts at `start`, each by
+`body`, at a site that lists `C` as a cell of `addCodes`. -/
+def putInto (start : Int) (body : ActId → Pt → Row Pt) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 start)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => body a (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Write `x` to the cell the reference `c` names, its old value unread. -/
+def overwrite (a : ActId) (next : Pt) : Row Pt :=
+  .read (v a "x") fun x => .read (v a "c") fun c =>
+    match c with
+    | .ref p => .write p x (.finish (.goto next))
+    | _ => .outside "not a reference"
+
+-- Accumulating, the members leave `C` as `addCodes` with one contribution, 7,
+-- from 0 and from 5, as `CellsAccumulate` asks; overwriting, they leave 4 from
+-- both, which no contribution gives. With a view that calls the write an
+-- accumulation, the judgment permits it, and taken the copies give 7 where
+-- the members executed in order give 4.
+#guard exitOf (run (putInto 0 (accumulateBy addCodes))) == some 7
+#guard exitOf (run (putInto 5 (accumulateBy addCodes))) == some 12
+#guard exitOf (run (putInto 0 overwrite)) == some 4
+#guard exitOf (run (putInto 5 overwrite)) == some 4
+#guard exitOf (run (putInto 0 overwrite) takeAll) == some 7
+
 /-! ## Host effects of independent members -/
 
 /-- Two members each make a host call that does not wait and write its
@@ -875,5 +906,41 @@ def bindingJoin : Script := ⟨[
 ]⟩
 
 #guard (finals bindingJoin {}).map (·.ended) == [some (renderHeld (status 5))]
+
+/-- Each member starts a context with its handle of one shared object and
+joins it: the first's context waits for the state to be nonzero, the
+second's stores 1. -/
+def spawnInMembers : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 0) (v a "s") (0, 1)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s1") (0, 2))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 3))),
+    fun a => .consume (v a "s1") fun h₁ => .consume (v a "s2") fun h₂ =>
+      .finish (.overlap [((1, 0), [("h", h₁)]), ((2, 0), [("h", h₂)])] [] (0, 4)),
+    fun _ => .finish (.ret (some (status 1))) ],
+  [ fun a => .consume (v a "h") fun h => .finish (.start (3, 0) [("h", h)] none (1, 1)),
+    fun _ => .finish (.join (1, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .consume (v a "h") fun h => .finish (.start (4, 0) [("h", h)] none (2, 1)),
+    fun _ => .finish (.join (2, 2)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o (nonzero o) (3, 1))),
+    fun _ => .finish (.atomicEnd (3, 2)),
+    fun a => .finish (.release [v a "h"] (3, 3)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (4, 1))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (4, 2)))),
+    fun a => .finish (.release [v a "h"] (4, 3)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+-- In order the first member joins a context that waits for the second
+-- member's context, which never starts: the execution does not end. Taken,
+-- both contexts run and it ends. Each member starts and joins, a waiting step,
+-- so `SitesFaithful` (2) asks views that may wait, which the judgment refuses.
+#guard (finals spawnInMembers {}).map (·.ended) == [none]
+#guard exitOf (run spawnInMembers takeAll) == some 1
+#guard (pathJudges).runPermits [{ accesses := [] }, { accesses := [] }]
+#guard !(pathJudges).runPermits [{ accesses := [], mayWait := true }, { accesses := [], mayWait := true }]
 
 end Probe.Concurrency
