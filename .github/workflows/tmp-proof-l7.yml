@@ -105,6 +105,9 @@ jobs:
           status=0
           git log --format='%H %s' origin/main..HEAD | grep -E '^[0-9a-f]+ Fault [0-9a-z]+ \[[a-z]+\]:' > "$RUNNER_TEMP/faults.txt" || true
           while read -r sha word n tool rest; do
+            # Faults 1 to 19 ran on their own trees in earlier runs, which
+            # a fault commit's tree fixes; GitHub keeps ten warnings a step.
+            [ "$n" -ge 20 ] || continue
             tool=${tool#[}
             tool=${tool%]:}
             git checkout -q "$sha"
