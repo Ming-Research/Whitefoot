@@ -282,7 +282,7 @@ def paged : TypeRow :=
 
 -- spec TYPE-12 0b03951d39c15723
 def box : TypeRow :=
-  { form := "`Box<T>`", parts := .contentOwned, copy := .byParts, drop := .byParts, eq := .no,
+  { form := "`Box<T>`", parts := .contentOwned, copy := .yes, drop := .byParts, eq := .no,
     placement := .anyButConst, storage := [.cell], subscript := [.noSubscript],
     measures := [.noMeasure], release := .partsThenCell, changes := .no, shared := .noAccess,
     layout := .pair 8 8, origin := .noOrigin }
