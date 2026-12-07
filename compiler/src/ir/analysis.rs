@@ -482,8 +482,27 @@ pub enum IrAnalysisInstruction {
     /// One run-time step of an atomic statement [SHARE-2, SHARE-3]. Only the
     /// expanded phase holds it.
     Atomic(IrAtomicStep),
+    /// The wide probe at the header of a byte-walk loop: how many of the
+    /// next iterations from `index` below `limit` read a byte of the run at
+    /// `run` that is none of `needles`, and so do nothing but step `index`.
+    /// Only the expanded phase holds it.
+    ByteProbe {
+        result: IrValueId,
+        run: IrPlaceId,
+        index: IrValueId,
+        limit: IrValueId,
+        needles: Vec<IrProbeNeedle>,
+    },
     /// One proof instruction.
     Proof(IrProof),
+}
+
+/// One byte a [`IrAnalysisInstruction::ByteProbe`] compares each read byte
+/// with: a literal, or a value read before the probe.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IrProbeNeedle {
+    Byte(u8),
+    Value(IrValueId),
 }
 
 /// One run-time step of an atomic statement, placed by expanding its
@@ -579,7 +598,8 @@ impl IrAnalysisInstruction {
             | Self::Project { result, .. }
             | Self::ContextStart { start: result, .. }
             | Self::ContextAwait { result, .. }
-            | Self::ContextJoin { result, .. } => vec![*result],
+            | Self::ContextJoin { result, .. }
+            | Self::ByteProbe { result, .. } => vec![*result],
             Self::Write { new_contents, .. } => {
                 new_contents.iter().map(|write| write.content).collect()
             }
@@ -629,6 +649,7 @@ impl IrAnalysisInstruction {
             | Self::ContextAwait { .. }
             | Self::ContextJoin { .. }
             | Self::Atomic(_)
+            | Self::ByteProbe { .. }
             | Self::Proof(_) => Vec::new(),
         }
     }
@@ -640,7 +661,8 @@ impl IrAnalysisInstruction {
             | Self::Take { place, .. }
             | Self::Write { place, .. }
             | Self::Borrow { place, .. }
-            | Self::Release { place } => Some(*place),
+            | Self::Release { place }
+            | Self::ByteProbe { run: place, .. } => Some(*place),
             Self::EntryContent { .. }
             | Self::Literal { .. }
             | Self::Rebind { .. }
@@ -675,7 +697,8 @@ impl IrAnalysisInstruction {
             Self::ContextStart { .. }
             | Self::ContextAwait { .. }
             | Self::ContextJoin { .. }
-            | Self::Atomic(_) => matches!(phase, IrPhase::Expanded),
+            | Self::Atomic(_)
+            | Self::ByteProbe { .. } => matches!(phase, IrPhase::Expanded),
             _ => phase.is_symbolic(),
         }
     }
@@ -712,6 +735,18 @@ impl IrAnalysisInstruction {
             | Self::Discard { value, .. } => vec![value],
             Self::Hold { handle, key, .. } => std::iter::once(handle).chain(key.as_ref()).collect(),
             Self::Await { guard } => vec![guard],
+            Self::ByteProbe {
+                index,
+                limit,
+                needles,
+                ..
+            } => [index, limit]
+                .into_iter()
+                .chain(needles.iter().filter_map(|needle| match needle {
+                    IrProbeNeedle::Value(value) => Some(value),
+                    IrProbeNeedle::Byte(_) => None,
+                }))
+                .collect(),
             Self::Proof(IrProof::Postcondition { value, .. }) => vec![value],
         }
     }
@@ -745,6 +780,18 @@ impl IrAnalysisInstruction {
             | Self::Discard { value, .. } => vec![value],
             Self::Hold { handle, key, .. } => std::iter::once(handle).chain(key.as_mut()).collect(),
             Self::Await { guard } => vec![guard],
+            Self::ByteProbe {
+                index,
+                limit,
+                needles,
+                ..
+            } => [index, limit]
+                .into_iter()
+                .chain(needles.iter_mut().filter_map(|needle| match needle {
+                    IrProbeNeedle::Value(value) => Some(value),
+                    IrProbeNeedle::Byte(_) => None,
+                }))
+                .collect(),
             Self::Proof(IrProof::Postcondition { value, .. }) => vec![value],
         }
     }

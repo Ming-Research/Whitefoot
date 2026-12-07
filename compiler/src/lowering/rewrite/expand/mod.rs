@@ -6,13 +6,15 @@
 //! `break` leaves gets the exit block that ends in `Unreachable`; a spawn
 //! starts a context, awaited and joined where the checker's plan says
 //! ([`contexts`]); an atomic statement takes and gives up its targets as
-//! today's lowering orders them ([`atomic`]). The step
+//! today's lowering orders them ([`atomic`]); a byte-walk loop's header
+//! gets its wide probe ([`probe`]). The step
 //! also writes down, as a [`Layout`], the order in which today's lowering
 //! allocates the blocks, which the order step restores once the regions are
 //! gone.
 
 mod atomic;
 mod contexts;
+mod probe;
 
 use std::collections::HashMap;
 
@@ -22,7 +24,8 @@ use crate::semantic::{CheckedFunction, CheckedLoopId, CheckedStatement, CheckedT
 use crate::ir::IrCheckedType;
 use crate::{
     IrBlock, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrMatchTarget,
-    IrOperation, IrPhase, IrRegionId, IrRegionKind, IrTerminator, IrValueId, NodePath,
+    IrOperation, IrPhase, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrTerminator,
+    IrValueId, NodePath,
 };
 
 /// The id of checked type `ty` in `function`'s type table, which gains it
@@ -39,6 +42,24 @@ pub(super) fn intern(function: &mut IrFunction, ty: CheckedType) -> Result<IrChe
     IrCheckedType::from_index(index).ok_or(RewriteFailure::Malformed)
 }
 
+/// The place that names the whole of `root`, added if the function has
+/// none.
+pub(super) fn whole_place(function: &mut IrFunction, root: IrRootId) -> Result<IrPlaceId, RewriteFailure> {
+    let places = &mut function.analysis.places;
+    if let Some(index) = places
+        .iter()
+        .position(|place| place.base == root && place.steps.is_empty())
+    {
+        return IrPlaceId::from_index(index).ok_or(RewriteFailure::Malformed);
+    }
+    places.push(IrPlace {
+        base: root,
+        steps: Vec::new(),
+        possible_roots: vec![root],
+    });
+    IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::Malformed)
+}
+
 /// Where the blocks an expansion adds go in today's allocation order,
 /// which no region's own range gives.
 #[derive(Default)]
@@ -47,6 +68,8 @@ pub(super) struct Placement {
     before: HashMap<IrRegionId, Vec<IrBlockId>>,
     /// Blocks placed once a region's children are.
     after: HashMap<IrRegionId, Vec<IrBlockId>>,
+    /// Blocks placed right after a loop's header and exit, before its body.
+    heads: HashMap<IrRegionId, Vec<IrBlockId>>,
 }
 
 /// What the later steps need of the statement structure once the regions
@@ -157,6 +180,7 @@ pub(crate) fn expand(
     let mut placement = Placement::default();
     let mut ledgers = Vec::new();
     atomic::atomics(function, context, &regions, &statements, &mut placement, &mut ledgers)?;
+    probe::probes(function, checked, &statements, &mut placement)?;
     let mut walk = Walk {
         function,
         regions: &regions,
@@ -286,6 +310,9 @@ impl<'a> Walk<'a> {
                 };
                 // Today's lowering allocates the exit with the header.
                 self.layout.order.extend([header, exit]);
+                if let Some(heads) = self.placement.heads.get(&region) {
+                    self.layout.order.extend(heads);
+                }
                 self.children(region)
             }
             IrRegionKind::CountedLoop(id) => self.counted_loop(region, id, &own),

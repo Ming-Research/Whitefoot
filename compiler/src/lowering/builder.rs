@@ -40,6 +40,8 @@ use split::{Synthesis, SynthesisCell};
 pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description};
 pub(super) use lock_ledger::AtomicLedger;
+pub(super) use probe::{Needle, recognize_byte_walk};
+pub(super) use runs::lower_measure;
 pub(super) use wake::{Condition, Operand, WakeScope, guard_condition};
 pub(super) use storage::collect_addressed_bindings;
 

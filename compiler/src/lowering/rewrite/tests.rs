@@ -216,6 +216,90 @@ fn dump_byte_walk() {
 }
 
 #[test]
+fn a_byte_walk_header_probes_and_steps_past_the_iterations_it_skips() {
+    use crate::{IrIntegerOperation, IrOperation, IrProbeNeedle, IrStep, IrTerminator};
+    let expanded = expanded_of(BYTE_WALK, "main");
+    assert_eq!(expanded.phase, IrPhase::Expanded);
+    assert_eq!(validated(&expanded), Ok(()));
+    let probes = expanded
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(index, block)| block.instructions.iter().map(move |instruction| (index, instruction)))
+        .filter_map(|(index, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::ByteProbe {
+                result,
+                run,
+                index: read,
+                needles,
+                ..
+            }) => Some((index, *result, *run, *read, needles.clone())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [(header, skip, run, read, needles)] = probes.as_slice() else {
+        panic!("one loop probes: {probes:?}");
+    };
+    assert!(
+        matches!(needles.as_slice(), [IrProbeNeedle::Byte(10), IrProbeNeedle::Value(_)]),
+        "the newline literal, then the binding `mark`: {needles:?}"
+    );
+    let run = &expanded.analysis.places[run.index()];
+    assert_eq!(run.steps, vec![IrStep::Deref], "the probe reads the run `data.inner`");
+    assert!(!expanded.blocks[*header].parameters.is_empty(), "the probe starts the loop header");
+    let IrTerminator::Match { targets, .. } = &expanded.blocks[*header].terminator else {
+        panic!("the probe decides");
+    };
+    let [advance, scalar] = targets.as_slice() else {
+        panic!("two ways out of the probe");
+    };
+    assert_eq!((advance.tag, scalar.tag), (1, 0));
+    let advance = &expanded.blocks[advance.block.index()];
+    assert!(
+        matches!(
+            advance.instructions.as_slice(),
+            [
+                IrInstruction::Define {
+                    operation: IrOperation::Integer {
+                        operation: IrIntegerOperation::AddWrap,
+                        arguments,
+                        ..
+                    },
+                    ..
+                },
+                IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. }),
+            ] if arguments[..] == [*read, *skip]
+        ),
+        "the induction binding steps past the skipped iterations: {:?}",
+        advance.instructions
+    );
+    assert!(
+        matches!(advance.terminator, IrTerminator::Jump { target, .. } if target.index() == *header),
+        "and the loop goes round again"
+    );
+    let scalar = &expanded.blocks[scalar.block.index()];
+    assert!(
+        scalar.instructions.iter().any(|instruction| matches!(
+            instruction,
+            IrInstruction::Define {
+                operation: IrOperation::Integer {
+                    operation: IrIntegerOperation::GreaterEqual,
+                    ..
+                },
+                ..
+            }
+        )),
+        "the rest of the header, the exit test, runs when nothing is skipped"
+    );
+    assert!(matches!(scalar.terminator, IrTerminator::Match { .. }));
+}
+
+#[test]
+fn byte_walks_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(BYTE_WALK, OverlapLowering::Off, &["main"]);
+}
+
+#[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_context_and_atomic() {
     dump(

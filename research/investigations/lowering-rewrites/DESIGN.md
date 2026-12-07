@@ -73,6 +73,34 @@ comparison and timing, or by removing the difference.
   `undefined_value_slots_with_another_difference_still_fail` in
   `compiler/src/ir/compare/tests.rs`.
 
+## The steps
+
+The owner chose, between one pass from the analysis phase and several
+steps on the one IR, several steps (#526, the question `rewrite-steps`).
+Each step rewrites the function in place and the validator checks its
+output against the phase it produces
+(`compiler/src/lowering/rewrite/mod.rs`).
+
+1. Attaching (`attach.rs`): the proof instructions are erased. Phase
+   `Attached`.
+2. Expanding (`expand/`): each lowering that reads statement structure is
+   done while the regions are still there, and writes placeholders, which
+   only the phase `Expanded` admits: a spawn's context start, await and
+   join (`contexts.rs`), an atomic statement's steps (`atomic.rs`), and a
+   byte-walk loop's probe (`probe.rs`). The step also writes down the order
+   in which today's lowering allocates the blocks.
+3. Representing (`represent.rs`): every root gets its storage and every type
+   its target form in one step, because the IR's address type names only a
+   target type (`IrAddressed`, `compiler/src/ir.rs`). The placeholders
+   become run-time operations. Phase `Run`.
+4. Ordering (`order.rs`): the blocks are put in the written order, which
+   the loop-depth and work estimates read by position.
+5. The block-parameter, weight and call-grain passes of today's lowering,
+   unchanged.
+
+Placeholders so far: `ContextStart`, `ContextAwait`, `ContextJoin`,
+`Atomic` and `ByteProbe` (`compiler/src/ir/analysis.rs`).
+
 ## Coverage, by corpus and mode
 
 | Corpus | Plain | `--par` |

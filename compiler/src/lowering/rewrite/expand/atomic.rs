@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{Placement, Regions, RewriteFailure, intern};
+use super::{Placement, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
     AtomicLedger, Condition, LoweringContext, Operand, Root, WakeScope, block_bindings,
     expression_bindings, guard_condition, statement_bindings,
@@ -22,8 +22,8 @@ use crate::semantic::{
 };
 use crate::{
     IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
-    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrPlace,
-    IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
+    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrRegionId,
+    IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
     IrWakeAtom, IrWakeCode, IrWakeOperand, IrWakeTest, NodePath, SourceDescription,
 };
 
@@ -1047,24 +1047,6 @@ fn contains_call(expression: &CheckedExpression) -> bool {
         || crate::semantic::model::expression_children(expression)
             .into_iter()
             .any(contains_call)
-}
-
-/// The place that names the whole of `root`, added if the function has
-/// none.
-fn whole_place(function: &mut IrFunction, root: IrRootId) -> Result<IrPlaceId, RewriteFailure> {
-    let places = &mut function.analysis.places;
-    if let Some(index) = places
-        .iter()
-        .position(|place| place.base == root && place.steps.is_empty())
-    {
-        return IrPlaceId::from_index(index).ok_or(RewriteFailure::Malformed);
-    }
-    places.push(IrPlace {
-        base: root,
-        steps: Vec::new(),
-        possible_roots: vec![root],
-    });
-    IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::Malformed)
 }
 
 /// What the wake-test derivation reads of a function in the expanded phase.
