@@ -11,8 +11,7 @@ use super::super::relation::{Formed, Linear};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure, Types};
-use super::number::Num;
-use super::{Outcome, contradictory, interval, judge};
+use super::{Interval, Outcome, contradictory, interval, judge};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedSourceProof, CheckedType, FunctionId};
@@ -26,7 +25,7 @@ pub(crate) struct Summary {
     pub(crate) bounds: usize,
     /// Blocks whose entry state is contradictory.
     pub(crate) contradictory: usize,
-    pub(crate) intervals: Vec<Option<(Option<Num>, Option<Num>)>>,
+    pub(crate) intervals: Vec<Option<Interval>>,
     pub(crate) invariants: Vec<Posed>,
 }
 

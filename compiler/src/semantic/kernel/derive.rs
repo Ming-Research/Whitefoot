@@ -150,6 +150,10 @@ pub(crate) fn add(left: Work, right: Work) -> Work {
     }
 }
 
+/// An interval's least and greatest integers; a side with no bound is
+/// `None`.
+pub(crate) type Interval = (Option<Num>, Option<Num>);
+
 /// The interval of an integer value at `point` [OP-18]: the bounds the
 /// theory step gives it under the facts that hold there with no case, the
 /// definitions that are equalities among them, and the type ranges of the
@@ -159,7 +163,7 @@ pub(crate) fn interval(
     state: &mut State<'_>,
     point: Point,
     value: ValueId,
-) -> Result<Option<(Option<Num>, Option<Num>)>, StateFailure> {
+) -> Result<Option<Interval>, StateFailure> {
     let facts = state.facts(point)?;
     let mut former = Former::new(state, point);
     let atom = former.atom(AtomKey::Value(value))?;

@@ -284,10 +284,8 @@ impl Run<'_> {
                     literal: negation,
                     tags: Tags::single(depth),
                 });
-                match self.contradiction(&with) {
-                    Some(core) => because.union(&core.without(depth)),
-                    None => return None,
-                }
+                let core = self.contradiction(&with)?;
+                because.union(&core.without(depth));
             }
         }
         Some(because)

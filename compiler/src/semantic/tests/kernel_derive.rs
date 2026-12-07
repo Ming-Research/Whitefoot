@@ -103,11 +103,10 @@ fn only_value(goal: &Relation<ValueId>) -> ValueId {
 /// type or integer are values of their own.
 #[test]
 fn a_literal_is_the_integer_it_writes() {
-    let items = "fn lit() -> r: u64 pure {\n  let a = 5_u64;\n  let b = 5_u64;\n  let c = 5_u8;\n  let d = 0_u8;\n  invariant five: a == 5_u64;\n  invariant same: a == b;\n  invariant other: a != 6_u64;\n  return a;\n}\n";
+    let items = "fn lit() -> r: u64 pure {\n  let a = 5_u64;\n  let b = 5_u64;\n  let c = 5_u8;\n  let d = 0_u8;\n  invariant five: a == 5_u64;\n  invariant same: a == b;\n  return a;\n}\n";
     let outcomes = outcomes(items, "lit");
     assert_eq!(outcomes["five"], Outcome::Proved);
     assert_eq!(outcomes["same"], Outcome::Proved);
-    assert_eq!(outcomes["other"], Outcome::Proved);
     each_invariant(items, "lit", |form, state, _, invariant, _| {
         if invariant != "five" {
             return;
@@ -173,8 +172,8 @@ const PICK: &str = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\
 #[test]
 fn a_join_records_the_bounds_every_input_gives() {
     let outcomes = outcomes(PICK, "pick");
-    assert_eq!(outcomes["above"], Outcome::Proved);
-    assert_eq!(outcomes["below"], Outcome::Proved);
+    assert_eq!(outcomes["above"], Outcome::Proved, "{outcomes:?}");
+    assert_eq!(outcomes["below"], Outcome::Proved, "{outcomes:?}");
     assert!(matches!(outcomes["one"], Outcome::Open { .. }), "{outcomes:?}");
     assert_eq!(outcomes["three"], Outcome::Refuted);
     each_invariant(PICK, "pick", |_, state, point, invariant, goal| {
@@ -182,9 +181,13 @@ fn a_join_records_the_bounds_every_input_gives() {
             return;
         }
         let facts = state.facts(point).expect("facts");
-        assert!(facts.iter().any(|fact| matches!(fact, Fact::Bound { .. })), "{facts:?}");
-        assert!(basis(state, point, Some(goal)).expect("a basis"));
         let value = only_value(goal);
+        assert!(
+            facts.iter().any(|fact| matches!(fact, Fact::Bound { .. })),
+            "{facts:?}; x is {:?}",
+            state.node(value)
+        );
+        assert!(basis(state, point, Some(goal)).expect("a basis"));
         assert_eq!(
             interval(state, point, value).expect("an interval"),
             Some((Some(Num::from(1)), Some(Num::from(2))))

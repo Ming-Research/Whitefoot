@@ -229,6 +229,18 @@ impl State<'_> {
         }
     }
 
+    /// The values of the parameters of `block`: at a join, the values its
+    /// inputs pass along their edges.
+    pub(crate) fn parameter_values(&mut self, block: IrBlockId) -> Result<Vec<ValueId>, StateFailure> {
+        let parameters = self
+            .form
+            .blocks
+            .get(block.index())
+            .map(|body| body.parameters.iter().map(|(value, _)| *value).collect::<Vec<_>>())
+            .unwrap_or_default();
+        parameters.into_iter().map(|value| self.class(value)).collect()
+    }
+
     /// The roots that hold a binding's storage.
     pub(crate) fn binding_roots(&self) -> Vec<IrRootId> {
         self.form

@@ -75,15 +75,23 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
     let entry = Point { block: join, index: 0 };
     let mut places = Vec::new();
     let mut at_fork: HashSet<ValueId> = fork_facts.iter().flat_map(Fact::values).collect();
+    // Each binding's value at the join, with its value at the fork, and each
+    // value the inputs pass along their edges.
+    let mut joined = Vec::new();
     for root in state.binding_roots() {
         let x0 = match fork_end {
             Some(end) => state.value_at(end, root, &[])?,
             None => None,
         };
         at_fork.extend(x0);
-        let Some(value) = state.value_at(entry, root, &[])? else {
-            continue;
-        };
+        if let Some(value) = state.value_at(entry, root, &[])? {
+            joined.push((value, x0));
+        }
+    }
+    for value in state.parameter_values(join)? {
+        joined.push((value, None));
+    }
+    for (value, x0) in joined {
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
             continue;
         };
@@ -96,8 +104,9 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         if selected != join || remaining.iter().all(|arm| arms.get(*arm).copied() == first) {
             continue;
         }
-        if !places.iter().any(|place: &Place| place.value == value) {
-            places.push(Place { value, arms, x0, truth });
+        match places.iter_mut().find(|place: &&mut Place| place.value == value) {
+            Some(place) => place.x0 = place.x0.or(x0),
+            None => places.push(Place { value, arms, x0, truth }),
         }
     }
     if places.is_empty() {

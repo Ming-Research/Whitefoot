@@ -43,14 +43,6 @@ impl Num {
         }
     }
 
-    /// The value as an `i128`, where it fits.
-    pub(crate) const fn small(&self) -> Option<i128> {
-        match self {
-            Self::Small(value) => Some(*value),
-            Self::Big(_) => None,
-        }
-    }
-
     pub(crate) fn is_zero(&self) -> bool {
         matches!(self, Self::Small(0))
     }

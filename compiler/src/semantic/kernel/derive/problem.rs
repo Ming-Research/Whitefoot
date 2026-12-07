@@ -23,7 +23,7 @@ use super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::IrOperation;
-use crate::ir::{IrBlockId, IrConstant, IrType};
+use crate::ir::{IrBlockId, IrConstant};
 use crate::semantic::model::{CheckedType, IntegerType};
 
 /// What one atom of a formed problem stands for.
@@ -66,23 +66,20 @@ pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
     }
 }
 
-/// The integer an integer constant's bits denote at its type.
-fn constant_value(ty: &IrType, bits: u64) -> Option<Num> {
-    let IrType::Integer { width, signed } = *ty else {
-        return None;
-    };
-    let width = u32::from(width);
+/// The integer an integer constant's bits denote at its type: the low
+/// `width` bits, read as two's complement where the type is signed.
+fn constant_value(ty: IntegerType, bits: u64) -> Num {
+    let width = u32::from(ty.width());
     let masked = if width >= 64 {
-        u128::from(bits)
+        i128::from(bits)
     } else {
-        u128::from(bits) & ((1_u128 << width) - 1)
+        i128::from(bits & ((1_u64 << width) - 1))
     };
-    let value = i128::try_from(masked).ok()?;
-    Some(Num::from(if signed && width > 0 && masked >> (width - 1) & 1 == 1 {
-        value - (1_i128 << width)
+    Num::from(if ty.signed() && masked >> (width - 1) & 1 == 1 {
+        masked - (1_i128 << width)
     } else {
-        value
-    }))
+        masked
+    })
 }
 
 /// Adds alternatives that hold to a problem: one alternative as literals
@@ -560,11 +557,15 @@ impl<'s, 'f> Former<'s, 'f> {
                 }
             }
             Node::Operation { row, operands } if operands.is_empty() => {
-                let constant = match (self.state.operation_row(row), key) {
-                    (Some(IrOperation::Constant(IrConstant::Integer { ty, bits })), AtomKey::Value(_)) => {
-                        constant_value(ty, *bits)
-                    }
-                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_)) => {
+                // The row's type is the checked type the value is read at.
+                let ty = self.state.type_of(value);
+                let constant = match (self.state.operation_row(row), key, ty) {
+                    (
+                        Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
+                        AtomKey::Value(_),
+                        Some(CheckedType::Integer(ty)),
+                    ) => Some(constant_value(ty, *bits)),
+                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_), _) => {
                         Some(Num::from(i128::from(*truth)))
                     }
                     _ => None,
