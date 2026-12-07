@@ -1178,3 +1178,336 @@ fn two_key_sets_renew_each_others_entries() {
     let items = "fn probe(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u8 reads(first), reads(second), writes(m) {\n  let seen = 0_u8;\n  let written = &m^[first^];\n  set written^[0_u64] = Some<u8>(value: 4_u8);\n  let read = &m^[second^];\n  match read^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
     map_reads_are_renewed(items, "probe");
 }
+
+// Adversarial tests: each checks a value of the table against what the
+// operation or rule it cites makes the program hold, by evaluating the
+// table's conditional values under concrete subscripts.
+
+/// The integer an index value of a test is where the test's subscripts are
+/// `env`: a subscript, a constant or an offset from one.
+fn evaluate(state: &State<'_>, value: ValueId, env: &[(ValueId, i128)]) -> i128 {
+    if let Some((_, number)) = env.iter().find(|(known, _)| *known == value) {
+        return *number;
+    }
+    match state.node(value) {
+        Node::Offset { value, by } => evaluate(state, *value, env) + i128::from(*by),
+        Node::Constant(constant) => *constant,
+        other => panic!("value {value:?} is no subscript of the test: {other:?}"),
+    }
+}
+
+/// Whether `condition` holds where the subscripts are `env`.
+fn holds(state: &State<'_>, condition: &Condition, env: &[(ValueId, i128)]) -> bool {
+    match condition {
+        Condition::Equal(left, right) => evaluate(state, *left, env) == evaluate(state, *right, env),
+        Condition::Less(left, right) => evaluate(state, *left, env) < evaluate(state, *right, env),
+        other => panic!("the test's rows state no {other:?}"),
+    }
+}
+
+/// The value `value` is where the subscripts are `env`: each conditional
+/// value decided.
+fn under(state: &State<'_>, mut value: ValueId, env: &[(ValueId, i128)]) -> ValueId {
+    while let Node::Cond {
+        conditions,
+        then,
+        otherwise,
+    } = state.node(value)
+    {
+        value = if conditions.iter().all(|condition| holds(state, condition, env)) {
+            *then
+        } else {
+            *otherwise
+        };
+    }
+    value
+}
+
+/// The slot whose entry value `value` is, of the run `root` names at entry
+/// below `prefix`, where the subscripts are `env`; `None` for any other
+/// value.
+fn entry_slot(state: &State<'_>, value: ValueId, root: IrRootId, prefix: &[Step], env: &[(ValueId, i128)]) -> Option<i128> {
+    match state.node(value) {
+        Node::Entry { root: at, path } if *at == root => match path.split_last() {
+            Some((Step::Index(index), above)) if above == prefix => Some(evaluate(state, *index, env)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The point of the function's first call.
+fn call_point(form: &IrFunction) -> Point {
+    instructions(form)
+        .into_iter()
+        .find_map(|(point, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }).then_some(point))
+        .expect("a call")
+}
+
+/// [OP-11] `swap` of two slots of one window, which [OP-11] admits whether
+/// or not they are one slot: afterwards slot `i` holds what slot `j` held,
+/// slot `j` what slot `i` held, and every other slot its own; where `i == j`
+/// nothing changes. Each slot read after the swap is decided for every
+/// assignment of `i`, `j` and `k` over three slots.
+#[test]
+fn a_swap_of_two_slots_of_one_window_exchanges_them_wherever_they_meet() {
+    let items = "fn exchange(row: &Slots<u64, 4>, i: u64, j: u64, k: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n  requires j < row^.len;\n} {\n  swap(first: &row^[i], second: &row^[j]);\n  return k;\n}\n";
+    with_state_of(items, "exchange", |kept, state| {
+        let form = &kept.form;
+        let row = root(form, storage(parameter(&kept.function, "row")));
+        let [i, j, k] = ["i", "j", "k"].map(|name| parameter_value(kept, state, name));
+        let exit = return_point(form);
+        let read = [i, j, k].map(|index| {
+            state
+                .value_at(exit, row, &[Step::Index(index)])
+                .expect("a value")
+                .expect("row holds a value")
+        });
+        for first in 0..3_i128 {
+            for second in 0..3_i128 {
+                for third in 0..3_i128 {
+                    let env = [(i, first), (j, second), (k, third)];
+                    for (position, slot) in [first, second, third].into_iter().enumerate() {
+                        let expected = if slot == first {
+                            second
+                        } else if slot == second {
+                            first
+                        } else {
+                            slot
+                        };
+                        let value = under(state, read[position], &env);
+                        assert_eq!(
+                            entry_slot(state, value, row, &[], &env),
+                            Some(expected),
+                            "i = {first}, j = {second}, k = {third}: slot {slot} after the swap is {:?}, from {:?}",
+                            state.node(value),
+                            state.node(read[position])
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [OP-10] `insert_at` places its value at `index` and moves each element
+/// at or after it one slot up; `remove_at` hands over the element at
+/// `index` and moves each later one down. A slot `k` after each is decided
+/// for every `index` and `k` over four slots, and the length is renewed
+/// (each row's `ensures` changes it).
+#[test]
+fn insert_and_remove_move_each_later_element_by_one_slot() {
+    let items = "fn inserted(row: &Slots<u64, 8>, p: u64, x: u64, k: u64) -> result: u64 writes(row) contract {\n  requires p <= row^.len;\n  requires row^.len < 8_u64;\n} {\n  insert_at(window: row, index: p, value: x);\n  return k;\n}\n\nfn removed(row: &Slots<u64, 8>, p: u64, k: u64) -> result: u64 writes(row) contract {\n  requires p < row^.len;\n} {\n  let gone = remove_at(window: row, index: p);\n  let sum = gone +wrap k;\n  return sum;\n}\n";
+    let forms = forms_of(items, &["inserted", "removed"]);
+    let length = [Step::Measure(CheckedMeasure::Length)];
+    for name in ["inserted", "removed"] {
+        let form = kept(&forms, name);
+        let mut state = form.state().expect("the state forms");
+        let state = &mut state;
+        let row = root(&form.form, storage(parameter(&form.function, "row")));
+        let p = parameter_value(form, state, "p");
+        let k = parameter_value(form, state, "k");
+        let exit = return_point(&form.form);
+        let slot = state
+            .value_at(exit, row, &[Step::Index(k)])
+            .expect("a value")
+            .expect("row holds a value");
+        let gone = (name == "removed").then(|| bound(form, state, 0));
+        let x = (name == "inserted").then(|| parameter_value(form, state, "x"));
+        for index in 0..4_i128 {
+            for at in 0..4_i128 {
+                let env = [(p, index), (k, at)];
+                let value = under(state, slot, &env);
+                let message = format!(
+                    "{name}: p = {index}, k = {at}: row^[k] is {:?}, from {:?}",
+                    state.node(value),
+                    state.node(slot)
+                );
+                match x {
+                    Some(x) if at == index => assert_eq!(value, x, "{message}"),
+                    Some(_) => {
+                        let expected = if at < index { at } else { at - 1 };
+                        assert_eq!(entry_slot(state, value, row, &[], &env), Some(expected), "{message}");
+                    }
+                    None => {
+                        let expected = if at < index { at } else { at + 1 };
+                        assert_eq!(entry_slot(state, value, row, &[], &env), Some(expected), "{message}");
+                    }
+                }
+            }
+            if let Some(gone) = gone {
+                assert_eq!(
+                    entry_slot(state, gone, row, &[], &[(p, index)]),
+                    Some(index),
+                    "remove_at hands over row^[p]: {:?}",
+                    state.node(gone)
+                );
+            }
+        }
+        let after = state
+            .value_at(exit, row, &length)
+            .expect("a value")
+            .expect("row holds a value");
+        assert!(
+            !matches!(state.node(after), Node::Entry { .. }),
+            "{name}: row^.len after the call: {:?}",
+            state.node(after)
+        );
+        assert_eq!(state.validate(), Ok(()), "{name}");
+    }
+}
+
+/// [OP-13] `grow` moves a `Box`'s slots to new storage of the new capacity
+/// and keeps its length and its elements: its `ensures` states the length
+/// unchanged, and decision growth-keeps-filled-facts keeps the elements'
+/// values. The capacity is renewed.
+#[test]
+fn growth_keeps_the_length_and_the_elements_and_renews_the_capacity() {
+    let items = "fn widen(cell: &Box<Slots<u64>>, capacity: u64, k: u64) -> result: u64 writes(cell) contract {\n  requires capacity >= cell^.inner.cap;\n} {\n  grow(cell: cell, capacity: capacity);\n  return k;\n}\n";
+    with_state_of(items, "widen", |kept, state| {
+        let form = &kept.form;
+        let cell = root(form, storage(parameter(&kept.function, "cell")));
+        let k = parameter_value(kept, state, "k");
+        let call = call_point(form);
+        let exit = return_point(form);
+        let mut at = |point: Point, path: &[Step]| {
+            state
+                .value_at(point, cell, path)
+                .expect("a value")
+                .expect("cell holds a value")
+        };
+        let length = [Step::Deref, Step::Measure(CheckedMeasure::Length)];
+        let capacity = [Step::Deref, Step::Measure(CheckedMeasure::Capacity)];
+        let element = [Step::Deref, Step::Index(k)];
+        let (length_before, length_after) = (at(call, &length), at(exit, &length));
+        let (capacity_before, capacity_after) = (at(call, &capacity), at(exit, &capacity));
+        let (element_before, element_after) = (at(call, &element), at(exit, &element));
+        assert_eq!(length_after, length_before, "cell^.inner.len: {:?}", state.node(length_after));
+        assert_eq!(element_after, element_before, "cell^.inner[k]: {:?}", state.node(element_after));
+        assert_ne!(capacity_after, capacity_before, "cell^.inner.cap: {:?}", state.node(capacity_after));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [REF-1, STATE-1] a reference the loop rebinds names, at its write in the
+/// body, what it named on entry or what the previous iteration rebound it
+/// to: after the loop, both targets' written field may have changed, and
+/// the field no write reaches keeps its value.
+#[test]
+fn a_write_through_a_reference_a_loop_rebinds_renews_every_target() {
+    let items = "fn cursor(y: u8, limit: u64) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let t = Counter(count: 1_u8, other: 2_u8);\n  let s0 = s.count;\n  let t0 = t.count;\n  let before = s.other;\n  let r = &s;\n  let n = 0_u64;\n  loop @walk {\n    if n == limit {\n      break @walk;\n    }\n    set r^.count = y;\n    set r = &t;\n    set n = n +wrap 1_u64;\n  }\n  let s_count = s.count;\n  let t_count = t.count;\n  let s_other = s.other;\n  return s_count;\n}\n";
+    with_state_of(items, "cursor", |kept, state| {
+        let s0 = bound(kept, state, 2);
+        let t0 = bound(kept, state, 3);
+        let before = bound(kept, state, 4);
+        let s_count = bound(kept, state, 8);
+        let t_count = bound(kept, state, 9);
+        let s_other = bound(kept, state, 10);
+        assert_ne!(s_count, s0, "s.count after the loop: {:?}", state.node(s_count));
+        assert_ne!(t_count, t0, "t.count after the loop: {:?}", state.node(t_count));
+        assert_eq!(s_other, before, "s.other after the loop: {:?}", state.node(s_other));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [EFF-5] and decision joined-references-forget-each-target: a call
+/// through a reference two arms bound writes its row's paths at either
+/// place, so each place's written path is renewed and its other paths keep
+/// their values.
+#[test]
+fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
+    let items = "fn touch(value: &Outer) -> result: unit writes(value.a) {\n  set value^.a = Inner(x: 7_u64);\n  return unit;\n}\n\nfn joined_call(flag: Bool, start: u64) -> result: u64 pure {\n  let i1 = Inner(x: 1_u64);\n  let s = Outer(a: i1, b: start);\n  let i2 = Inner(x: 1_u64);\n  let t = Outer(a: i2, b: start);\n  let s_a = s.a.x;\n  let t_a = t.a.x;\n  let r = if flag {\n    give &s;\n  } else {\n    give &t;\n  }\n  touch(value: r);\n  let s_after = s.a.x;\n  let t_after = t.a.x;\n  let s_b = s.b;\n  let t_b = t.b;\n  return s_b;\n}\n";
+    with_state_of(items, "joined_call", |kept, state| {
+        let s_a = bound(kept, state, 4);
+        let t_a = bound(kept, state, 5);
+        let s_after = bound(kept, state, 8);
+        let t_after = bound(kept, state, 9);
+        let s_b = bound(kept, state, 10);
+        let t_b = bound(kept, state, 11);
+        let start = parameter_value(kept, state, "start");
+        assert_ne!(s_after, s_a, "s.a.x after the call: {:?}", state.node(s_after));
+        assert_ne!(t_after, t_a, "t.a.x after the call: {:?}", state.node(t_after));
+        assert_eq!(s_b, start, "s.b: {:?}", state.node(s_b));
+        assert_eq!(t_b, start, "t.b: {:?}", state.node(t_b));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [OP-10, EFF-5] a window row through a reference two arms bound: each
+/// window's length may have grown, so neither keeps its old length.
+#[test]
+fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
+    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.next), writes(row.len) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
+    with_state_of(items, "joined_push", |kept, state| {
+        let v_len = bound(kept, state, 2);
+        let w_len = bound(kept, state, 3);
+        let v_after = bound(kept, state, 6);
+        let w_after = bound(kept, state, 7);
+        assert_ne!(v_after, v_len, "v.len after the call: {:?}", state.node(v_after));
+        assert_ne!(w_after, w_len, "w.len after the call: {:?}", state.node(w_after));
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
+
+/// [REF-1] a reference formed through another names the storage the first
+/// names, below it: a write through it is the value a read of that storage
+/// sees, and a sibling path keeps its value.
+#[test]
+fn a_write_through_a_reference_formed_through_another_reaches_its_storage() {
+    let items = "fn nested(y: u64, z: u64) -> result: u64 pure {\n  let i1 = Inner(x: 1_u64);\n  let o = Outer(a: i1, b: z);\n  let r = &o.a;\n  let q = &r^.x;\n  set q^ = y;\n  let got = o.a.x;\n  let kept = o.b;\n  return got;\n}\n";
+    with_state_of(items, "nested", |kept, state| {
+        let got = bound(kept, state, 5);
+        let kept_value = bound(kept, state, 6);
+        let y = parameter_value(kept, state, "y");
+        let z = parameter_value(kept, state, "z");
+        assert_eq!(got, y, "o.a.x: {:?}", state.node(got));
+        assert_eq!(kept_value, z, "o.b: {:?}", state.node(kept_value));
+    });
+}
+
+/// [STATE-1] a write in an inner loop is a write of the outer loop: at every
+/// loop header carrying `s`, and after both loops, the written field is not
+/// its value before them, while the field no write reaches is.
+#[test]
+fn a_write_in_an_inner_loop_renews_the_field_at_the_outer_header() {
+    let items = "fn nest(limit: u64, y: u8) -> result: u8 pure {\n  let s = Counter(count: 1_u8, other: 2_u8);\n  let s0 = s.count;\n  let other = s.other;\n  let n = 0_u64;\n  loop @outer {\n    if n == limit {\n      break @outer;\n    }\n    let m = 0_u64;\n    loop @inner {\n      if m == limit {\n        break @inner;\n      }\n      set s.count = y;\n      set m = m +wrap 1_u64;\n    }\n    set n = n +wrap 1_u64;\n  }\n  let after = s.count;\n  return after;\n}\n";
+    with_state_of(items, "nest", |kept, state| {
+        let form = &kept.form;
+        let s = root(form, storage(let_binding(&kept.function, 0)));
+        let s0 = bound(kept, state, 1);
+        let other = bound(kept, state, 2);
+        let after = bound(kept, state, 5);
+        assert_ne!(after, s0, "s.count after the loops: {:?}", state.node(after));
+        let headers = form
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| {
+                block.parameter_roles.iter().any(|role| {
+                    role.of == IrParameterOf::Content(s)
+                        && matches!(
+                            form.analysis.regions[role.region.index()].kind,
+                            IrRegionKind::Loop(_) | IrRegionKind::CountedLoop(_)
+                        )
+                })
+            })
+            .map(|(block, _)| block)
+            .collect::<Vec<_>>();
+        assert!(!headers.is_empty(), "a loop header carries s");
+        for header in headers {
+            let point = header_point(header);
+            let count = state
+                .value_at(point, s, &[Step::Field(0)])
+                .expect("a value")
+                .expect("s holds a value");
+            let kept_other = state
+                .value_at(point, s, &[Step::Field(1)])
+                .expect("a value")
+                .expect("s holds a value");
+            assert_ne!(count, s0, "s.count at header {header}: {:?}", state.node(count));
+            assert_eq!(kept_other, other, "s.other at header {header}: {:?}", state.node(kept_other));
+        }
+        assert_eq!(state.validate(), Ok(()));
+    });
+}
