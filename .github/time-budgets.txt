@@ -11,7 +11,10 @@
 # to the stage times in CI logs; the gate.yml rows were last recomputed on
 # 2026-11-25 over the newest 50 runs of each stage and class (a class that
 # follows the rule had 20 to 50 of them; research/investigations/test-economy/
-# time-budgets.md, "The margin of the budget rule"). The rows of the other
+# time-budgets.md, "The margin of the budget rule"), except the Linux cells of
+# compiler/test-build-unit, compiler/test-unit-shard and check/unit-shard,
+# recomputed on 2026-12-07 over the runs of gate.yml from 2026-11-26 (same
+# file, "Unit part budgets recomputed on 2026-12-07"). The rows of the other
 # workflows (io-hosts, proof, sanitizers, map-sanitizers) were not recomputed:
 # the newest runs collected of them on 2026-11-26 give no class 20 samples of a
 # stage, and the logs of all but sanitizers name no CPU model, so a run cannot be
@@ -94,7 +97,7 @@ compiler/lint                   80         85         75         80          85 
 
 # gate.yml, unit group: the library in test mode, then its cases
 check/unit                      440        475        295        435         475         425    -
-compiler/test-build-unit        230        240        170        250         250         300    -
+compiler/test-build-unit        295        305        170        305         220         300    -
 compiler/test-unit              220        235        140        205         235         175    -
 
 # gate.yml, corpus group: the ordinary library, the CLI and corpus harnesses,
@@ -105,11 +108,13 @@ compiler/test-corpus            315        360        215        305         360
 
 # gate.yml, Linux parts of the unit and corpus groups (shard-tests.pl): each
 # part builds for itself and runs a share of the group's tests, so a part
-# cannot take longer than the whole group, and each CPU column starts at the
+# cannot take longer than the whole group, and each CPU column started at the
 # whole group's row above. Once a class has 20 runs of a part, the rule above
-# recomputes its row. macOS runs each group whole, under the rows above.
-check/unit-shard                440        475        295        435         475         -      -
-compiler/test-unit-shard        220        235        140        205         235         -      -
+# recomputes its row: the unit part's rows were recomputed on 2026-12-07 (below)
+# and differ from the whole group's. macOS runs each group whole, under the
+# rows above.
+check/unit-shard                470        565        295        565         385         -      -
+compiler/test-unit-shard        245        265        140        285         200         -      -
 check/corpus-walk               460        515        315        480         515         -      -
 compiler/test-corpus-walk       315        360        215        305         360         -      -
 check/corpus-receipts           460        515        315        480         515         -      -
