@@ -225,7 +225,9 @@ fn over_a_and_b(stream: &mut Stream, a: ValueId, b: ValueId) -> Fact {
 /// state forms over one or two places, and generated facts of the inputs
 /// make `x` move up, down or not at all in the input passing `b`. Each
 /// recorded bound and carried form is checked at each valuation of `a` and
-/// `b` in 0..=10 under which an input's facts hold.
+/// `b` in 0..=10 under which an input's facts naming `a`, `b` or `x` hold.
+/// The input's other facts are its guard's, over `s` alone, which its own
+/// arm leaves satisfiable at every such valuation.
 #[test]
 fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
     let (kept, records) = checked(MOVED, "moved");
@@ -281,7 +283,11 @@ fn a_join_s_bounds_and_carried_forms_hold_where_its_place_moves() {
                             None
                         }
                     };
-                    if !facts.iter().all(|fact| fact_holds(fact, &value) == Some(true)) {
+                    if !facts
+                        .iter()
+                        .filter(|fact| fact.values().iter().any(|named| [a, b, x].contains(named)))
+                        .all(|fact| fact_holds(fact, &value) == Some(true))
+                    {
                         continue;
                     }
                     for bound in &joined.facts {
