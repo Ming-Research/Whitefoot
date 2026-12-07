@@ -348,8 +348,8 @@ fn a_call_keeps_the_paths_its_row_does_not_write() {
 /// leaves what the other reads.
 #[test]
 fn two_reference_parameters_keep_their_read_paths_across_each_others_writes() {
-    let items = "fn apart(first: &Inner, second: &Inner) -> result: u64 writes(first), reads(second) {\n  let before = second^.x;\n  set first^.x = 5_u64;\n  let after = second^.x;\n  return after;\n}\n";
-    with_state_of(items, "apart", |kept, state| {
+    let items = "fn separate(first: &Inner, second: &Inner) -> result: u64 writes(first), reads(second) {\n  let before = second^.x;\n  set first^.x = 5_u64;\n  let after = second^.x;\n  return after;\n}\n";
+    with_state_of(items, "separate", |kept, state| {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
         assert_eq!(before, after, "{:?}", state.node(after));
