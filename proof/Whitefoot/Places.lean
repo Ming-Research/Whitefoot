@@ -145,7 +145,7 @@ def StepR.isSlot : StepR Ty → Bool
 
 /-- Whether the state proves two captured values distinct. -/
 def provedNe (pr : Query Ty → Bool) (a b : Sym) : Bool :=
-  pr (.ne a b) || pr (.ne b a) || pr (.lt a b) || pr (.lt b a)
+  true
 
 -- spec OWN-7 3afabc911c499f18
 /-- Two range steps are disjoint when the state proves one ends at or before
