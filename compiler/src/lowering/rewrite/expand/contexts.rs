@@ -10,7 +10,8 @@
 use std::collections::HashMap;
 
 use super::{Regions, RewriteFailure};
-use crate::semantic::{CheckedExpression, CheckedFunction, CheckedStatement};
+use crate::semantic::{CheckedExpression, CheckedFunction, CheckedStatement, CheckedType};
+use crate::ir::IrCheckedType;
 use crate::{
     IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrOrigin, IrRegionId,
     IrRegionKind, IrTerminator, IrType, IrValueId, NodePath,
@@ -88,7 +89,18 @@ impl<'a> Expansion<'a> {
             .ok_or(RewriteFailure::Malformed)
     }
 
-    fn fresh(&mut self, ty: IrType) -> Result<IrValueId, RewriteFailure> {
+    /// A new value of the unit type, which the function's type table gains
+    /// if it lacks it: a symbolic phase types every value by that table.
+    fn fresh_unit(&mut self) -> Result<IrValueId, RewriteFailure> {
+        let types = &mut self.function.analysis.types;
+        let index = match types.iter().position(|ty| *ty == CheckedType::Unit) {
+            Some(index) => index,
+            None => {
+                types.push(CheckedType::Unit);
+                types.len() - 1
+            }
+        };
+        let ty = IrType::Checked(IrCheckedType::from_index(index).ok_or(RewriteFailure::Malformed)?);
         let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
         self.function.values.push(ty);
         Ok(value)
@@ -137,7 +149,7 @@ impl<'a> Expansion<'a> {
                 )
             })
             .ok_or(RewriteFailure::Malformed)?;
-        let start = self.fresh(IrType::Unit)?;
+        let start = self.fresh_unit()?;
         let instructions = &mut self.function.blocks[block].instructions;
         let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) =
             instructions[position].clone()
@@ -294,7 +306,7 @@ impl<'a> Expansion<'a> {
         if !matches!(self.function.blocks[block].terminator, IrTerminator::Return { .. }) {
             return Err(RewriteFailure::Malformed);
         }
-        let result = self.fresh(IrType::Unit)?;
+        let result = self.fresh_unit()?;
         let origin = self.origin(region)?;
         let body = &mut self.function.blocks[block];
         body.instructions
