@@ -3,3 +3,8 @@ import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
+import Fixtures.Select
+import Fixtures.GraphReader
+import Fixtures.Modules
+import Fixtures.ModuleLocality
+import Fixtures.Probes
