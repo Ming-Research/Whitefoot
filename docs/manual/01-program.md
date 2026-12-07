@@ -85,7 +85,7 @@ fn keep(x: u8) -> u8 pure {
 
 被拒：没有效果行。
 
-```whitefoot reject EFF-1
+```whitefoot reject GRAM-3
 fn keep(x: u8) -> result: u8 {
   return x;
 }
