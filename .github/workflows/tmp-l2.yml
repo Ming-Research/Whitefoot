@@ -33,16 +33,43 @@ jobs:
       - name: The proof job's steps
         working-directory: proof
         run: |
+          # An annotation shows about 4,000 bytes, and a step at most ten of
+          # each level, so each output is cut into such pieces: a failing
+          # step gives its grouped differences, its head and its tail.
           report() {
             n=0
-            split -C 12000 "$3" "$RUNNER_TEMP/chunk-$2-"
-            for f in "$RUNNER_TEMP"/chunk-"$2"-*; do
+            split -C 3800 "$3" "$RUNNER_TEMP/chunk-$2-$1-"
+            for f in "$RUNNER_TEMP"/chunk-"$2"-"$1"-*; do
               n=$((n + 1))
               if [ "$n" -gt "$4" ]; then break; fi
               body=$(sed -e 's/%/%25/g' "$f" | awk 'BEGIN { ORS = "%0A" } { print }')
               echo "::$1 title=$2 ($n)::$body"
             done
           }
+          cat > "$RUNNER_TEMP/group.py" <<'EOF'
+          import re, sys, collections
+          groups = collections.OrderedDict()
+          pat = re.compile(r'^([A-Za-z0-9_.\-]+): (expected (accept|run|a rejection by (\[\[.*?\]\]))), the model (.*)$')
+          for line in open(sys.argv[1], errors='replace'):
+              line = line.rstrip('\n')
+              m = pat.match(line)
+              if not m:
+                  continue
+              cid, kind, rules, model = m.group(1), m.group(3), m.group(4), m.group(5)
+              kind = 'reject' if kind.startswith('a rejection') else kind
+              model = re.sub(r'^[^ ]*\.wf[mg]?: ', '', model)
+              model = re.sub(r' at \d+\.\.\d+', '', model)
+              r = re.search(r'has `(.{0,3})', model)
+              q = re.search(r'renders `(.{0,3})', model)
+              if r and q:
+                  key = re.sub(r':.*', '', model) + ' has `' + r.group(1) + '` renders `' + q.group(1) + '`'
+              else:
+                  key = re.sub(r'\d+', 'N', model)[:70]
+              k = (kind + (' ' + rules if kind == 'reject' and len(rules) < 40 else ''), key)
+              groups.setdefault(k, []).append(cid)
+          for (kind, key), ids in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+              print(f"{len(ids)} {kind} | {key} | {' '.join(ids[:3])}")
+          EOF
           python3 ../.github/check-spec-next.py --overlay "$RUNNER_TEMP/overlay.jsonl" > "$RUNNER_TEMP/overlay.txt" 2>&1 || true
           status=0
           for step in "proof-coverage lake exe coverage" "proof-build lake build" \
@@ -55,7 +82,14 @@ jobs:
               tail -c 1500 "$RUNNER_TEMP/$label.txt" > "$RUNNER_TEMP/$label.tail"
               report notice "$label" "$RUNNER_TEMP/$label.tail" 1
             else
-              report error "$label" "$RUNNER_TEMP/$label.txt" 6
+              if [ "$label" = proof-syntax ]; then
+                python3 "$RUNNER_TEMP/group.py" "$RUNNER_TEMP/$label.txt" > "$RUNNER_TEMP/$label.groups"
+                report error "$label groups" "$RUNNER_TEMP/$label.groups" 4
+              fi
+              grep -v -E '^([A-Za-z0-9_.-]+: expected |✔|info:|trace:|⣿)' "$RUNNER_TEMP/$label.txt" | head -c 7600 > "$RUNNER_TEMP/$label.head"
+              tail -c 3800 "$RUNNER_TEMP/$label.txt" > "$RUNNER_TEMP/$label.tail"
+              report warning "$label head" "$RUNNER_TEMP/$label.head" 2
+              report error "$label tail" "$RUNNER_TEMP/$label.tail" 1
               status=1
             fi
           done
@@ -66,7 +100,7 @@ jobs:
         working-directory: proof
         run: |
           report() {
-            body=$(tail -c 12000 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            body=$(tail -c 3800 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
             echo "::$1 title=$2::$body"
           }
           head=$(git rev-parse HEAD)

@@ -97,9 +97,11 @@ Chapter 10 defines `contract_block`, `contract_define`, `requires_clause`,
 `range_binder`, `affine_expr`, `affine_term`, `affine_factor` and
 `affine_add_op`. `held_clause` is gone.
 
-It only references `atom`, `call`, `place` and `pbase` (with the entry
-former, whose meaning MSR-3 gives), `fieldbind`, `proof_use` and
-`use_premise`, and the terminals `IDENT`, `TYPEID` and `OPNAME`.
+It only references `atom`, `call`, `compare_op`, `place` and `pbase` (with
+the entry former, whose meaning MSR-3 gives), `fieldbind`, `proof_use` and
+`use_premise`, and the terminals `IDENT`, `TYPEID` and `OPNAME`. Its
+`clause_op` takes the six comparisons through `compare_op`, so FORM-2's
+spacing of a `<` or `>` that `compare_op` selects holds in a relation too.
 
 Chapter 4 owes three things for this to be a strong LL(2) grammar with one
 derivation for each relation:

@@ -322,7 +322,7 @@ callee's result condition is OP-12's; here the written shape selects. -/
 def isInPlaceUpdate (kids : List Node) : Bool :=
   match kids.find? (·.prod == "place"), kids.find? (·.prod == "expr") with
   | some target, some (.node _ [.node "call" ck]) =>
-    let firstArg := ck.findSome? fun k =>
+    let firstArg : Option Node := ck.findSome? fun k =>
       match k with
       | .node "atom_list" (a :: _) => some a
       | .node "fieldinit_list" (.node _ [_, _, a] :: _) => some a

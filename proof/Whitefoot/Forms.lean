@@ -9,7 +9,7 @@ type, what a callee or a variant resolves to with its declared parameter or
 field list, a named const's type and value, whether a type parameter has the
 integer bound, and the exact mode and type of a delivery's operand. Each
 enters as a field of `Context`, which names the rule and part that give it.
-`Fixtures/Forms.lean` judges sources of conformance cases under contexts
+`Fixtures/Syntax.lean` judges sources of conformance cases under contexts
 written by hand; the corpus comparison of `lake exe syntax` waits for the
 contexts of parts L3 and L13.
 -/

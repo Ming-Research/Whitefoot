@@ -1520,8 +1520,7 @@ relation         := truth_call
                   | affine_expr (clause_op affine_expr | "is" "not"? TYPEID | "unchanged")?
 truth_call       := truth_row "(" relation ("," relation)? ")"
 truth_row        := "band" | "bor" | "bxor" | "bnot"
-clause_op        := "==" | "!=" | "<" | "<=" | ">" | ">="
-                  | "+defined" | "-defined" | "*defined" | "/defined" | "%defined"
+clause_op        := compare_op | "+defined" | "-defined" | "*defined" | "/defined" | "%defined"
 range_clause     := "forall" IDENT "(" range_binder ("," range_binder)* ")"
                     ("when" relation ("," relation)*)? ":" relation ("," relation)*
 range_binder     := IDENT "in" affine_expr ".." affine_expr
@@ -1531,7 +1530,7 @@ affine_factor    := atom | call | "(" affine_expr ")"
 affine_add_op    := "+" | "-"
 ```
 
-The productions above are this chapter's; `atom`, `call`, `place`, `fieldbind`, `proof_use` and the terminals belong to chapter 4's grammar, which names the four `truth_row` spellings as terminals of their own and admits none of them as the callee of a `call`, so a relation that begins with a truth row is a `truth_call`.
+The productions above are this chapter's; `atom`, `call`, `compare_op`, `place`, `fieldbind`, `proof_use` and the terminals belong to chapter 4's grammar, which names the four `truth_row` spellings as terminals of their own and admits none of them as the callee of a `call`, so a relation that begins with a truth row is a `truth_call`.
 A comparison compares the mathematical values of its two sides. A domain atom is written as one infix `defined` row between two values, or as a value that is one domain query row [OP-17] applied to values; a domain atom written in a relation has positive polarity, and `bnot` of it has negative polarity.
 A variant atom `e is V` compares the variant tag of the value e, whose type has variants, with V's number in the declaration order of those variants, and `e is not V` holds where they differ. `==` between two values of an equality type [OP-16] that is not an integer compares their corresponding integer parts and variant tags, each part through a payload of variant V compared where both values hold V, and `!=` is its negation. `P unchanged` is the comparison of versions [MSR-3] states.
 A truth row [OP-17] applied to relations combines them: `band`, `bor` and `bxor` take two relations and `bnot` one, and a combination nests to any depth.

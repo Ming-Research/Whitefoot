@@ -279,7 +279,7 @@ def grammar : List Production := [
   ⟨"relation", "REL-1", .alt [r "truth_call", .seq [r "affine_expr", .opt (.alt [.seq [r "clause_op", r "affine_expr"], .seq [k "is", .opt (k "not"), .term .typeid], k "unchanged"])]]⟩,
   ⟨"truth_call", "REL-1", .seq [r "truth_row", k "(", r "relation", .opt (.seq [k ",", r "relation"]), k ")"]⟩,
   ⟨"truth_row", "REL-1", .alt [k "band", k "bor", k "bxor", k "bnot"]⟩,
-  ⟨"clause_op", "REL-1", .alt [k "==", k "!=", k "<", k "<=", k ">", k ">=", k "+defined", k "-defined", k "*defined", k "/defined", k "%defined"]⟩,
+  ⟨"clause_op", "REL-1", .alt [r "compare_op", k "+defined", k "-defined", k "*defined", k "/defined", k "%defined"]⟩,
   ⟨"range_clause", "REL-1", .seq [k "forall", .term .ident, k "(", r "range_binder", .star (.seq [k ",", r "range_binder"]), k ")", .opt (.seq [k "when", r "relation", .star (.seq [k ",", r "relation"])]), k ":", r "relation", .star (.seq [k ",", r "relation"])]⟩,
   ⟨"range_binder", "REL-1", .seq [.term .ident, k "in", r "affine_expr", k "..", r "affine_expr"]⟩,
   ⟨"affine_expr", "REL-1", .seq [r "affine_term", .star (.seq [r "affine_add_op", r "affine_term"])]⟩,
