@@ -427,7 +427,7 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
       | none, none =>
         match typeOf σ (ctx.rootTy k bound) a, typeOf σ (ctx.rootTy k bound) b with
         | some ta, some tb =>
-          if (σ.rowType q [ta] [ta, tb]).isSome || true then none
+          if (σ.rowType q [ta] [ta, tb]).isSome then none
           else some (fail k 1 s!"{q} is no row of the operation table at these operands")
         | _, _ => some (fail k 1 s!"the operands of {q} have no type")
   | .isV t _ v =>
