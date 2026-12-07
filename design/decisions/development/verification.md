@@ -81,8 +81,12 @@ A Windows budget raise the owner approves adds 10 s to the stage over its budget
 Builds of the `gate` profile compile incrementally, except on GitHub's hosted runners, where CI turns incremental compilation off.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
+### decision fast-checks-overflow-to-hosted-machines
+The fast workflow is declared on the 14900K first and on GitHub's hosted Linux machines second, which build the named tests from a fresh checkout of the commit.
+- replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
+
 ### decision fast-builds-reuse-mains-cache
-The fast workflow builds a work's tests at one path shared with main's copy, with rustc's cache and no ThinLTO of the crate, and only the test programs that hold the named tests.
+The fast workflow builds only the test programs that hold the named tests, with no ThinLTO of the crate, and on the 14900K at one path shared with main's copy, with rustc's cache.
 - replaced: Building each work at its own path, the cache off under CI=true, the crate's ThinLTO on and every test program for any name was on main; the owner changed it, because one request of a changed line cost 410 processor seconds (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision fast-state-seeds-are-clones
@@ -107,6 +111,7 @@ The checks that compare a branch with main read the merge base of origin/main an
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
 - rejected: an agent proposed relying only on manual review, or withholding research inputs from CI, to keep the boundary; the owner rejected it, because light reference checks catch accidental dependencies with normal complete checkouts.
+- rejected: an agent proposed exempting temporary measurement workflows from the research-input check, so a push-started run could read the research instruments it times; the owner rejected it, because the check stays strict for every workflow and such runs are started by hand.
 
 ### decision research-tool-self-tests-run-in-their-manual-workflow
 A research tool's self-tests run as a step of the manual workflow that uses the tool, after the step that extracts what they read, and no gate group runs them.
@@ -160,6 +165,12 @@ A single-source conformance rejection may assert a half-open byte span, and the 
 The gate's Linux jobs on GitHub's hosted x86-64 runners use one LLVM major from apt.llvm.org, pinned in `.github/llvm-major` for the gate and the releases; raising the pin is its own change.
 - replaced: Ubuntu's default clang was on main; the owner changed it, because the owner wants a recent clang held at one version, and under Ubuntu 24.04's clang 18 no gate job reached the `preserve_none` dispatch path (data: `research/investigations/match-dispatch/DESIGN.md`).
 - rejected: an agent proposed a floating latest LLVM version; the owner rejected it, because a new LLVM release would change the probed forms and generated code under a revision that had passed.
+
+### decision linux-llvm-installs-have-no-recommended-packages
+Linux jobs that install the pinned LLVM take it from apt.llvm.org without recommended packages, so no lldb or clangd is installed.
+- replaced: The apt.llvm.org installer's full package set, with lldb, clangd and their recommended packages, was on main; the owner changed it, because the owner reported one job of a full check failing to install libipt2, which liblldb-22 needs, while six jobs with the same step passed.
+- rejected: an agent proposed retrying the apt install on failure; the owner rejected it, because a retry can hide a real error, and the failure's cause is unconfirmed.
+- rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the version logic would then be written in two places, and the self-test would not cover the sanitizer install command.
 
 ### decision gate-runs-where-a-merge-is-decided
 The gate and the I/O host checks run for a push to main, a push to a branch with an open ready pull request, a ready pull request's opening or reopening, the ready event and a manual run.

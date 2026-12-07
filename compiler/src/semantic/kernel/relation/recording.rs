@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{FormationFailure, Formed, Read};
+use crate::NodePath;
 
 /// The place a relation is written.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,6 +57,8 @@ pub(crate) struct FormationRecord {
     /// Whether the relation is a range clause.
     pub(crate) range: bool,
     pub(crate) spelling: String,
+    /// The node the relation is formed at.
+    pub(crate) node: Option<NodePath>,
     pub(crate) old: OldOutcome,
     pub(crate) new: Result<Formed<Read>, FormationFailure>,
     /// The same relation, in the same scope, under each other site's
@@ -124,4 +127,34 @@ pub(crate) fn record(record: FormationRecord) {
             .unwrap_or_else(PoisonError::into_inner)
             .push(record);
     }
+}
+
+/// The relation this thread's recording last formed at `site` at `node`.
+pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
+    let Sink(records) = current()?;
+    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
+    records
+        .iter()
+        .rev()
+        .find(|record| record.site == site && record.node.as_ref() == Some(node))
+        .and_then(|record| record.new.clone().ok())
+}
+
+/// The relation this thread's recording last formed at `site` at a node at
+/// or below `node`: a postcondition's relation is formed at its clause's
+/// expression, below the clause its selector names.
+pub(crate) fn formed_below(site: Site, node: &NodePath) -> Option<Formed<Read>> {
+    let Sink(records) = current()?;
+    let records = records.lock().unwrap_or_else(PoisonError::into_inner);
+    records
+        .iter()
+        .rev()
+        .find(|record| {
+            record.site == site
+                && record
+                    .node
+                    .as_ref()
+                    .is_some_and(|formed| formed.components.starts_with(&node.components))
+        })
+        .and_then(|record| record.new.clone().ok())
 }

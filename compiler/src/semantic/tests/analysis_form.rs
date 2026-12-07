@@ -134,6 +134,8 @@ fn with_forms_of(
         let inputs = AnalysisInputs {
             callees: &callees,
             constants: &program.data.constants,
+            nominals: &program.data.nominals,
+            elements: &program.data.elements,
         };
         let forms = functions
             .iter()

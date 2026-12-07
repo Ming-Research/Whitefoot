@@ -1,0 +1,207 @@
+//! State values: each interned once, so two values the rules make one are
+//! one [`ValueId`], with the checked type each was read at.
+
+use std::collections::HashMap;
+
+use super::StateFailure;
+use crate::IrOperation;
+use crate::ir::{IrBlockId, IrRootId, IrValueId};
+use crate::semantic::model::{CheckedMeasure, CheckedType, NominalId};
+use crate::semantic::places::WindowPart;
+
+/// One state value of one function's state.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct ValueId(pub(crate) u32);
+
+impl ValueId {
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// One step of a path below a root, its subscripts values.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Step {
+    Field(u32),
+    Payload { variant: u32, field: u32 },
+    /// `Box` content.
+    Deref,
+    /// An element at an integer offset.
+    Index(ValueId),
+    /// The entry a shared map's key selects, or the run of entries its key
+    /// set selects [SHARE-1, SHARE-2]: a subscript that is no integer.
+    Key(ValueId),
+    Page(ValueId),
+    Range { start: ValueId, end: ValueId },
+    /// Every element of a `Segments` run.
+    All,
+    Measure(CheckedMeasure),
+    /// A window part a row names [WIN-2], against the length the window had
+    /// before the call, where that length is known.
+    Part {
+        part: WindowPart,
+        length: Option<ValueId>,
+    },
+}
+
+pub(crate) type Path = Vec<Step>;
+
+/// One condition on integer values; a [`Node::Cond`] holds the conjunction of
+/// its conditions.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Condition {
+    /// `left == right`.
+    Equal(ValueId, ValueId),
+    /// `left < right`.
+    Less(ValueId, ValueId),
+    /// `start <= index < end`: an index inside a range.
+    Within {
+        index: ValueId,
+        start: ValueId,
+        end: ValueId,
+    },
+    /// The two ranges are not disjoint.
+    RangesMeet {
+        left: (ValueId, ValueId),
+        right: (ValueId, ValueId),
+    },
+    /// `index >= length`: an index that is not live [WIN-2].
+    AtOrPast { index: ValueId, length: ValueId },
+    /// Neither `end <= length` nor `end <= start`: a range reaching past the
+    /// length [WIN-2].
+    RangePast {
+        start: ValueId,
+        end: ValueId,
+        length: ValueId,
+    },
+}
+
+impl Condition {
+    /// The values the condition compares.
+    pub(crate) fn operands(&self) -> Vec<ValueId> {
+        match *self {
+            Self::Equal(left, right) | Self::Less(left, right) => vec![left, right],
+            Self::Within { index, start, end } => vec![index, start, end],
+            Self::RangesMeet { left, right } => vec![left.0, left.1, right.0, right.1],
+            Self::AtOrPast { index, length } => vec![index, length],
+            Self::RangePast { start, end, length } => vec![start, end, length],
+        }
+    }
+}
+
+/// What one state value is.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Node {
+    /// A value no rule relates to another: a literal, a path, a call's
+    /// result, or a read through a reference that names several places.
+    Opaque(IrValueId),
+    /// One shared operation row, by its index among the function's rows, on
+    /// operand values.
+    Operation { row: u32, operands: Vec<ValueId> },
+    Construct {
+        nominal: NominalId,
+        variant: Option<u32>,
+        fields: Vec<ValueId>,
+    },
+    /// What a root held at entry, at a path.
+    Entry { root: IrRootId, path: Path },
+    /// The value a content holds at a path, named whole: a path above a
+    /// write, whose parts below it are each computed from the table.
+    Leaf { content: IrValueId, path: Path },
+    /// The value a loop header's content holds at a path the loop may
+    /// write: one iteration's value, which no earlier one gives.
+    Header { content: IrValueId, path: Path },
+    /// A value only its type describes, at a path of a content.
+    Fresh { content: IrValueId, path: Path },
+    /// A path below a value that is not a place.
+    Sub { value: ValueId, path: Path },
+    /// `then` where every condition holds, and `otherwise` elsewhere.
+    Cond {
+        conditions: Vec<Condition>,
+        then: ValueId,
+        otherwise: ValueId,
+    },
+    /// The value the arm a join was reached by gives, one per arm, numbered
+    /// as `Graph::arms` orders the join's arms.
+    Select { join: IrBlockId, arms: Vec<ValueId> },
+    /// A value plus a small constant, as a storage row's Result value cell
+    /// states: the last slot below a length, or an index a shift moves.
+    Offset { value: ValueId, by: i64 },
+    /// An integer constant a storage row's Result value cell names.
+    Constant(i128),
+    /// A subscript of unknown value: only a loop header's comparison of the
+    /// paths a loop writes reads it.
+    Unspecified,
+}
+
+/// The interned values of one state.
+#[derive(Default)]
+pub(super) struct Values {
+    nodes: Vec<Node>,
+    ids: HashMap<Node, ValueId>,
+    types: Vec<Option<CheckedType>>,
+    /// The function's shared operation rows, each with its operands cleared:
+    /// `IrOperation` has no hash.
+    rows: Vec<IrOperation>,
+}
+
+impl Values {
+    pub(super) fn intern(&mut self, node: Node) -> ValueId {
+        if let Some(id) = self.ids.get(&node) {
+            return *id;
+        }
+        let id = ValueId(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
+        self.nodes.push(node.clone());
+        self.types.push(None);
+        self.ids.insert(node, id);
+        id
+    }
+
+    pub(super) fn node(&self, id: ValueId) -> &Node {
+        &self.nodes[id.index()]
+    }
+
+    pub(super) fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    pub(super) fn ty(&self, id: ValueId) -> Option<CheckedType> {
+        self.types.get(id.index()).copied().flatten()
+    }
+
+    /// Records the checked type `id` has as an IR value or as the value of a
+    /// place [validator rule 2]: a value of two types is a defect of the
+    /// table.
+    pub(super) fn note_type(&mut self, id: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
+        let slot = &mut self.types[id.index()];
+        match *slot {
+            None => {
+                *slot = Some(ty);
+                Ok(())
+            }
+            Some(known) if known == ty => Ok(()),
+            Some(known) => Err(StateFailure(format!(
+                "value {} ({:?}) is read at {known:?} and at {ty:?}",
+                id.0,
+                self.nodes[id.index()]
+            ))),
+        }
+    }
+
+    /// The shared operation, its operands cleared, at `index`.
+    pub(super) fn row_at(&self, index: u32) -> Option<&IrOperation> {
+        self.rows.get(index as usize)
+    }
+
+    /// The index of `row`, a shared operation with its operands cleared.
+    pub(super) fn row(&mut self, row: IrOperation) -> u32 {
+        let index = match self.rows.iter().position(|known| *known == row) {
+            Some(index) => index,
+            None => {
+                self.rows.push(row);
+                self.rows.len() - 1
+            }
+        };
+        u32::try_from(index).unwrap_or(u32::MAX)
+    }
+}

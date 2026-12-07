@@ -76,8 +76,10 @@
 #                                   commit has it,
 #                                   lib/std/modules.wfg and every
 #                                   lib/std/**/module.wfm at their
-#                                   repository paths, which the writers of
-#                                   a project pinning this release read
+#                                   repository paths, and docs/manual/**
+#                                   where the commit has it, which the
+#                                   writers of a project pinning this
+#                                   release read
 #   whitefoot-release.json          tag, full commit, specification version,
 #                                   the gate run that passed it, the LLVM
 #                                   major its Linux compiler is built with,
@@ -328,10 +330,10 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
 
       # The source commit owns compiler/spec/interface bytes. The workflow
-      # revision owns the acquisition recipe, including when releasing a source
-      # commit from before that recipe existed.
+      # revision owns the acquisition recipe and the host toolchain script, for
+      # every release, including one of a source commit from before either
+      # existed; the script takes the source commit's major from LLVM below.
       - uses: actions/checkout@v4
-        if: needs.resolve.outputs.bundle == 'true'
         with:
           ref: ${{ github.workflow_sha }}
           path: .bundle-recipe
@@ -343,10 +345,8 @@ jobs:
           test "$(uname -m)" = "${{ matrix.machine }}"
           if [ "$RUNNER_OS" = Linux ]; then
             if [ -n "$LLVM" ]; then
-              curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-              sudo bash "$RUNNER_TEMP/llvm.sh" "$LLVM"
-              sudo ln -sf "/usr/bin/clang-$LLVM" /usr/bin/clang
-              sudo ln -sf "/usr/bin/ld.lld-$LLVM" /usr/bin/ld.lld
+              HOST_TOOLCHAIN_LLVM="$LLVM" sh .bundle-recipe/.github/host-toolchain.sh start
+              sh .bundle-recipe/.github/host-toolchain.sh wait
               test "$(/usr/bin/clang -dumpversion | cut -d. -f1)" = "$LLVM"
             else
               sudo apt-get update
@@ -626,7 +626,7 @@ jobs:
       - name: Pack the specification and the standard library interfaces
         run: |
           set -euo pipefail
-          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' | LC_ALL=C sort)
+          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' 'docs/manual/**' | LC_ALL=C sort)
           tr '\n' '\0' <<< "$wanted" |
             tar --null --files-from=- --owner=0 --group=0 --numeric-owner --mtime='1970-01-01' \
               --mode='a+r,u+w,go-w' -cf - |
