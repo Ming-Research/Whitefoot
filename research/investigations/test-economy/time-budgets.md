@@ -2801,24 +2801,25 @@ evidence), then `table` and `against --from 2026-12-06`. Stage times are the
 **The cells recomputed** (seconds; a class with 20 or more runs follows the rule,
 and the Xeon 8573C, an owner column with 14 runs, takes the larger of the
 row's largest recomputed class value and its own value by the rule; the
-EPYC 9V45 class has 19 runs and keeps its value):
+EPYC 9V45 class has 19 runs, one short, and its three cells are set by the
+rule on those 19 runs by the owner's ruling, below):
 
 | stage | class | runs | median | max | old | new |
 |---|---|---:|---:|---:|---:|---:|
 | `compiler/test-build-unit` | epyc-7763 | 21 | 209.1 | 240.0 | 230 | 295 |
 | `compiler/test-build-unit` | epyc-9v74 | 26 | 173.2 | 227.1 | 240 | 305 |
 | `compiler/test-build-unit` | xeon-6975p | 50 | 169.6 | 184.6 | 250 | 220 |
-| `compiler/test-build-unit` | epyc-9v45 | 19 | 146.5 | 162.1 | 170 | 170 (kept) |
+| `compiler/test-build-unit` | epyc-9v45 | 19 | 146.5 | 162.1 | 170 | 195 (19 runs, see below) |
 | `compiler/test-build-unit` | xeon-8573c | 14 | 214.2 | 221.8 | 250 | 305 |
 | `check/unit-shard` | epyc-7763 | 21 | 316.9 | 372.3 | 440 | 470 |
 | `check/unit-shard` | epyc-9v74 | 26 | 276.4 | 398.4 | 475 | 565 |
 | `check/unit-shard` | xeon-6975p | 50 | 256.6 | 305.0 | 475 | 385 |
-| `check/unit-shard` | epyc-9v45 | 19 | 216.6 | 308.3 | 295 | 295 (kept) |
+| `check/unit-shard` | epyc-9v45 | 19 | 216.6 | 308.3 | 295 | 435 (19 runs, see below) |
 | `check/unit-shard` | xeon-8573c | 14 | 328.0 | 406.1 | 435 | 565 |
 | `compiler/test-unit-shard` | epyc-7763 | 21 | 107.2 | 166.7 | 220 | 245 |
 | `compiler/test-unit-shard` | epyc-9v74 | 26 | 95.5 | 170.8 | 235 | 265 |
 | `compiler/test-unit-shard` | xeon-6975p | 50 | 88.6 | 136.6 | 235 | 200 |
-| `compiler/test-unit-shard` | epyc-9v45 | 19 | 71.8 | 145.9 | 140 | 140 (kept) |
+| `compiler/test-unit-shard` | epyc-9v45 | 19 | 71.8 | 145.9 | 140 | 235 (19 runs, see below) |
 | `compiler/test-unit-shard` | xeon-8573c | 14 | 118.2 | 190.7 | 205 | 285 |
 
 The new values were checked by hand against the rule (1.1 times the maximum
@@ -2854,17 +2855,20 @@ mis-mapped. The one that was not is the Xeon Platinum 8370C of run
 Linux cell, here 450 s, and 455.8 s passed none of them. That model's runs are
 too few to give it a column; adding one is the owner's decision.
 
-*What this change fixes.* Of the stage-level reds, the EPYC 7763 and 9V74 cells
-of `compiler/test-build-unit` and `compiler/test-unit-shard` (the 240.0 s
-build) go green under the table above. The two EPYC 9V45 unit-shard jobs
-(143.5 s and 145.9 s over 140 s, 308.3 s over 295 s) do not: that class has 19
-runs, one short of the 20 the rule asks for, so its three cells keep their
-values and the same jobs would still be over them. The rule on those 19 runs
-would give 235, 435 and 195 (2.1 \* 145.9 - 71.8 = 234.6; 2.1 \* 308.3 - 216.6 =
-430.8; 2.1 \* 162.1 - 146.5 = 193.9) for `compiler/test-unit-shard`,
-`check/unit-shard` and `compiler/test-build-unit`; they were not applied, since
-a cell with fewer than 20 runs keeps its value (decision
-`stage-budgets-follow-each-cpu-model`). It is raised to the owner.
+*What this change fixes.* The EPYC 7763 and 9V74 cells of
+`compiler/test-build-unit` and `compiler/test-unit-shard` go green under the
+table above (the 240.0 s build was on the 7763). The three EPYC 9V45 jobs
+(143.5 s and 145.9 s over 140 s; 308.3 s over 295 s) fall on a class with 19
+runs, one short of the 20 the rule asks for, where a cell keeps its value
+(decision `stage-budgets-follow-each-cpu-model`). The owner ruled on
+2026-12-07 that the rule is applied to those 19 runs now: 235, 435 and 195
+(2.1 \* 145.9 - 71.8 = 234.6; 2.1 \* 308.3 - 216.6 = 430.8; 2.1 \* 162.1 -
+146.5 = 193.9) for `compiler/test-unit-shard`, `check/unit-shard` and
+`compiler/test-build-unit`, which turns those jobs green and takes this class's
+unit-shard limit from 140 s to 235 s, wider than the other classes' margins
+(about 60% over the 145.9 s maximum). The ruling applies to these three cells
+only; the rule of the 20 runs is unchanged, and each cell is recomputed from
+its newest runs once the class has 20.
 
 *The programs rows.* `compiler/corpus-tsan-programs` and
 `compiler/corpus-asan-programs` were not recomputed: item 483 raised them to
