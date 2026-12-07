@@ -134,8 +134,9 @@ impl CallTransport {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntailmentCallee {
     pub(crate) range_boundary: bool,
-    /// Canonical prelude grow/grow_paged relocation [ENT-5].
-    pub(crate) relocation: bool,
+    /// The prelude storage row this callee is [OP-10, OP-11], whose Result
+    /// value cell the state reads in place of the declared row.
+    pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
     /// Per parameter, the `epsuffix*` of every declared `writes` entry
@@ -151,6 +152,27 @@ pub(crate) struct EntailmentCallee {
 }
 
 impl EntailmentCallee {
+    /// The callee row of one signature, and the prelude storage row its name
+    /// and declaration select, which `is_prelude` decides only for the name
+    /// of a storage row.
+    pub(crate) fn of_signature<Failure>(
+        parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
+        writes: &[super::model::CheckedStatePath],
+        exhibited: Option<&[super::model::CheckedStatePath]>,
+        name: &str,
+        is_prelude: impl FnOnce() -> Result<bool, Failure>,
+    ) -> Result<Self, Failure> {
+        let mut callee = Self::from_signature(parameters, writes, exhibited);
+        callee.storage_row = super::kernel::state::StorageRow::of(name, is_prelude)?;
+        Ok(callee)
+    }
+
+    /// Canonical prelude grow/grow_paged relocation [ENT-5].
+    pub(crate) fn relocation(&self) -> bool {
+        self.storage_row
+            .is_some_and(super::kernel::state::StorageRow::relocates)
+    }
+
     /// Derives the projection from one callee's parameter modes, declared
     /// types, and declared `writes` regions. A row with no `writes` kills
     /// nothing; a written region reached only through a `&uniq` actual kills
@@ -177,7 +199,7 @@ impl EntailmentCallee {
         };
         Self {
             range_boundary: false,
-            relocation: false,
+            storage_row: None,
             parameter_exhibited_writes: exhibited.map(rooted),
             parameter_declarations: parameters
                 .iter()
