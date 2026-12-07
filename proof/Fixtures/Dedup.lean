@@ -811,8 +811,8 @@ example : SuppliedCodeConfined twoHDeduped progA' realA :=
 
 -- The machines an execution of `twoH` reaches are its root context's run,
 -- and the first call's result is kept until the second call's node.
-example : ResultsKeptBetween twoH realA hGives7 progA "main" "h" 1 0 :=
-  resultsKept_of_run twoH realA hGives7 progA "main" "h" 1 0 6 (by decide +kernel)
+example : ResultsKeptBetween twoH realA hGives7 progA "main" "h" 0 1 :=
+  resultsKept_of_run twoH realA hGives7 progA "main" "h" 0 1 6 (by decide +kernel)
     (by decide +kernel)
 
 example : LicensedCreatesNone twoH progA realA "h" := by
