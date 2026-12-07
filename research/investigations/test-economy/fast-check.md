@@ -269,6 +269,40 @@ So the line for a single test is 10 s, and the list holds the tests over it; the
 nameable, each making a request longer by its seconds, and the engine's judgment of a test by its time, now applied
 to Whitefoot's results, flags a new test over its own line at the check before a merge.
 
+### The stages of `static` (measured 2026-12-07 on a hosted machine, nothing cached)
+
+`make check-group GROUP=static` of the branch, the stages in order, each with `run-check.pl`'s clock seconds and its
+user plus system seconds (one run; a hosted machine with two to four cores and no cargo cache, so the compiler's
+lint stage is dearer than on the 14900K, where the fast job keeps rustc's cache):
+
+| Stage | Clock s | user+sys s |
+|---|---|---|
+| repository-invariants (a dozen self-tests of the CI scripts, in one stage) | 28.3 | 26.1 |
+| compiler/lint (clippy over all targets) | 42.7 | 60.1 |
+| test-change-scope | 3.3 | 3.3 |
+| test-fast-state | 2.9 | 1.3 |
+| spec-archives | 1.8 | 1.9 |
+| design-lint | 1.6 | 1.5 |
+| conformance | 1.2 | 1.2 |
+| spec-next | 1.1 | 1.0 |
+| source-size, safety-claims, readme-translation, guidance, performance-instrument, spec-prose-integrity | 0.1 to 0.8 each | under 1.2 each |
+| **the group** | **85.4** | **99.2** |
+
+In the fast job `static`, which keeps rustc's cache on the 14900K, the engine's own records give 44 s on average over
+719 jobs (queue excluded), against the criterion's 25 s of user+sys; the earlier measurement of "After the change" above
+gave 22.9 s for the job with a warm cache. Two stages hold nearly all of it: clippy, which a request needs when it
+changed Rust, and the dozen self-tests of the CI scripts, 26 s whether or not the request touched a script. Not
+changed in this work: whether a request that changed no script and no workflow needs the dozen self-tests is a change
+to what `static` checks, and which self-test is the dear one is not known from one stage time. It goes to the
+observations as an item: time each self-test, and name the check a request needs by what it changed.
+
+### Not measured before the merge
+
+`fast.yml` runs from main, so the changes to it, to `fast-state.sh`'s `names` and to the list act on a request only
+after the merge. What the hosted replay above shows is the steps' behavior; the seconds of a request on the 14900K,
+the queue of the 14900K after the walks are gone, and the PR 650 comparison are read from the engine's records a day
+after the merge with the queries of the criterion's section, and the results are added here.
+
 ## The other projects' fast checks (queried 2026-12-07)
 
 Each project's results carry per-test time, so these are the engine's own numbers, not guesses. Jobs `tests` of
