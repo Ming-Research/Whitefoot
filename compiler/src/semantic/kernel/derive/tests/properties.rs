@@ -7,11 +7,14 @@
 //! gives a form are the interval OP-18 defines through the theory step.
 //! The problems mix bounds, equalities with coefficients past one,
 //! disequalities, exclusions, inclusions, domain atoms, reads of one version,
-//! choices, joins' choices and rules.
+//! choices, joins' choices and rules. The shortcut's part of a problem is
+//! refuted only where the problem is.
 
 use crate::semantic::kernel::derive::literal::{AtomId, Lin, Literal, Rel};
 use crate::semantic::kernel::derive::number::Num;
+use crate::semantic::kernel::derive::problem::hold;
 use crate::semantic::kernel::derive::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
+use crate::semantic::kernel::derive::shortcut;
 use crate::semantic::kernel::derive::theory::{AtomKind, Theory, TheoryWork, Unit};
 
 use super::{Stream, c, has_model_in_box, n, plain, x};
@@ -467,6 +470,57 @@ fn an_open_outcome_names_a_join_only_a_split_decides() {
         rules: Vec::new(),
     };
     assert_eq!(problem.decide().0, Verdict::Open { undecided: vec![7] });
+}
+
+/// `literal` over atoms `offset` on.
+fn shifted(literal: &Literal, offset: usize) -> Literal {
+    Literal {
+        lin: Lin::of(
+            literal
+                .lin
+                .terms
+                .iter()
+                .map(|(atom, coefficient)| (*atom + offset as AtomId, coefficient.clone())),
+            literal.lin.constant.clone(),
+        ),
+        rel: literal.rel.clone(),
+    }
+}
+
+/// [DER-1] the shortcut's ground: "A set stays contradictory when literals
+/// are added to it, and each split covers its item's cases". A generated
+/// problem, with two more atoms that literals of their own name, holds a
+/// generated negation of one to three alternatives over its first atoms;
+/// wherever the decision refutes the part connected to the negation, it
+/// refutes the problem.
+#[test]
+fn a_part_the_decision_refutes_belongs_to_a_problem_it_refutes() {
+    let mut stream = Stream(0x0761_5a17);
+    let (mut parts, mut refuted) = (0, 0);
+    for _ in 0..3000 {
+        let mut problem = problem(&mut stream, true);
+        let count = problem.atoms.len();
+        problem.atoms.extend([AtomKind::Plain, AtomKind::Plain]);
+        for literal in literals(&mut stream, 2, true, 2) {
+            problem.given.push(Given {
+                literal: shifted(&literal, count),
+                reaches: true,
+            });
+        }
+        let negated = (0..1 + stream.next(3))
+            .map(|_| literals(&mut stream, count, true, 1))
+            .collect::<Vec<_>>();
+        hold(&mut problem, negated.clone(), true);
+        let Some((contradictory, _)) = shortcut::decide(&problem, &negated) else {
+            continue;
+        };
+        parts += 1;
+        if contradictory {
+            refuted += 1;
+            assert!(problem.contradictory().0, "the part is refuted, the problem not: {negated:?}\n{problem:#?}");
+        }
+    }
+    assert!(parts > 1000 && refuted > 200, "{parts} parts, {refuted} refuted");
 }
 
 /// The generator above reaches every kind of literal, and coefficients past

@@ -1099,3 +1099,47 @@ fn a_read_makes_a_join_near_only_in_an_open_pair() {
     assert!(contradictory(&paired));
     assert!(!has_model_in_box(&paired, 3));
 }
+
+/// The shortcut's part of a problem [DER-1]: the literals given with no case
+/// that are connected to the goal's negation, decided as the search decides,
+/// a read no literal of the part names taken as a plain atom. Beside
+/// `x - y <= 3` and `x - y != 3`, an open disequality `u != v` and two reads
+/// of one version at the subscripts i and j, which nothing connects to x or
+/// y, the part of the negation of `x - y <= 2` holds exactly the three
+/// literals over x and y and is refuted with one split, of `x - y != 3`.
+#[test]
+fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
+    let (x0, y, u, v, i, j) = (0, 1, 2, 3, 4, 5);
+    let mut atoms = plain(6);
+    for subscript in [i, j] {
+        atoms.push(AtomKind::Read {
+            base: 0,
+            subscripts: vec![x(subscript)],
+        });
+    }
+    let difference = lin(&[(x0, 1), (y, -1)], 0);
+    let connected = vec![
+        Literal::at_most(&difference, &c(3)),
+        Literal::unequal(&difference, &c(3)),
+    ];
+    let mut literals = connected.clone();
+    literals.push(Literal::unequal(&x(u), &x(v)));
+    literals.push(Literal::at_most(&x(6), &x(7)));
+    let mut problem = Problem {
+        atoms,
+        given: given(literals),
+        ..Problem::default()
+    };
+    let negated = vec![vec![Literal::at_most(&c(3), &difference)]];
+    super::problem::hold(&mut problem, negated.clone(), true);
+    let part = super::shortcut::part(&problem, &negated).expect("a part");
+    let mut expected = connected;
+    expected.push(negated[0][0].clone());
+    let taken = part.given.iter().map(|given| given.literal.clone()).collect::<Vec<_>>();
+    assert_eq!(taken, expected);
+    assert!(part.atoms.iter().all(|kind| *kind == AtomKind::Plain), "{:?}", part.atoms);
+    let (refuted, work) = super::shortcut::decide(&problem, &negated).expect("a part");
+    assert!(refuted, "the part is refuted");
+    assert_eq!(work.splits, 1);
+    assert!(contradictory(&problem));
+}
