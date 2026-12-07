@@ -1,0 +1,29 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Entry {
+  first: Bool;
+  second: Bool;
+}
+
+enum Mode {
+  Fast();
+  Slow();
+}
+
+struct Pair {
+  x: u8;
+  y: u8;
+}
+fn split() -> result: Entry pure contract {
+  ensures result.first != result.second;
+} {
+  doc "A postcondition over two Bool fields of the result [REL-3].";
+  return Entry(first: True(), second: False());
+}
+
+
+fn main() -> status: ExitStatus pure {
+  let made = split();
+  return exit_status(code: 0_u8);
+}

@@ -1,0 +1,29 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Entry {
+  first: Bool;
+  second: Bool;
+}
+
+enum Mode {
+  Fast();
+  Slow();
+}
+
+struct Pair {
+  x: u8;
+  y: u8;
+}
+fn differ(a: Bool, b: Bool) -> result: unit pure contract {
+  requires a != b;
+} {
+  doc "A requirement states the disequality of two Bool values, which is the exact complement of their equality [OP-16, REL-1].";
+  return unit;
+}
+
+
+fn main() -> status: ExitStatus pure {
+  let done = differ(a: True(), b: False());
+  return exit_status(code: 0_u8);
+}
