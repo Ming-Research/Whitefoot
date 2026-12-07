@@ -16,7 +16,7 @@ ENT-3.S17	all	merge	STATE-2	S8	integer selection facts
 ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
 ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
 CALL-6	all	keep	CALL-6	S8	
-PRF-1	all	keep	PRF-1	S8	three step forms, each derived in the entering state and then added to the target's problem; products fold by value (STATE-3); the sum S, DIRECT, a named earlier invariant and a decimal multiplicity leave; redundancy by the basis (DER-3), disposition redundant (DIAG-1), whose repair deletes the steps (DIAG-3); TYPE-6's role table selects the multiplicity lookup: stage resolution, at the step
+PRF-1	all	keep	PRF-1	S8	three step forms, each derived in the entering state and then added to the target's problem; products fold by value (STATE-3); the sum S, DIRECT, a named earlier invariant and a decimal multiplicity leave; redundancy by the basis (DER-3), disposition redundant (DIAG-1), whose repair deletes the steps (DIAG-3); its text states the multiplicity lookup as its own condition: stage resolution, at the step
 RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
 RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-1	S8	the state definition
