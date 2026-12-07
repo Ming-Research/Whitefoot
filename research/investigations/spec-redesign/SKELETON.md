@@ -65,8 +65,10 @@ What this merge makes concrete is in the repository, not restated here:
 
 `retired.tsv` rows name the item whose text makes the retired rule
 unnecessary. An S item may add `new` rows to its own files, and splits a row
-into part rows when it writes the rule that receives the part; the check holds
-that no id is reserved twice and that no reserved id is an id that retires.
+into part rows when it writes the rule that receives a part whose judgment
+moves; a list that becomes cells of a table leaves its row whole. The check
+holds that no id is reserved twice and that no reserved id is an id that
+retires.
 S2 and S7 own the grammar change together: chapter 4 keeps the grammar and
 chapter 10 the productions of relations.
 
@@ -724,6 +726,7 @@ T item writes `tests/conformance/next/ledger/tN.jsonl`.
 | the wiring C item | the comparison of this design, its observation record, and the two decisions above |
 | C13 | the overlay written into the manifest, with no owed case; the design tree brought to the new language, below |
 | L1 | the theorem table's check, the `pending` line, the new library's axioms prefix, and the `proof.yml` path change |
+| S7 | chapter 10's hand-offs in `CHAPTER-10.md`: the exclusions' destinations, the collected items' examples for T2 and T3, the map's ambiguous ids by case kind for T2, T3 and C5, the grammar split and the construct table's cells for S2 |
 
 C13 makes these entries of the design tree true or removes them, when the code
 it merges makes the change:
@@ -762,4 +765,32 @@ it merges makes the change:
   the `ishl` row at one and the amount; the quotient rewrite becomes a family
   of the unsigned division row's result facts; and no walk reads recorded
   intervals. It also rewrites decision `window-transfer-length-facts`, since
-  the window rows give the exact lengths of both windows.
+  the window rows give the exact lengths of both windows;
+- it writes a decision for the host call model, HOST-3 in chapter 9: a host
+  function is called by the ordinary call rules, reads and writes only through
+  its arguments within its row, has an outcome that is an input of the
+  execution constrained only by its contract and appendix B's histories, and
+  returns handles that are ordinary owned values. Its rejected lines are the
+  two options for snapshot export that 352 turned down: a type property cell
+  with a built-in bound, and a capability that stands apart outside the safety
+  guarantee;
+- for chapter 10 (`CHAPTER-10.md`), it rewrites or removes the decisions the
+  one relation language replaces: `readonly-subscripted-terms` (a read takes
+  every subscript), `requirement-entry-projection` and
+  `entry-requirements-give-affine-premises` (no projection),
+  `return-relation-scalar-addend` and `affine-postcondition-sums-are-ordinary-terms`
+  (either side of a relation is any affine expression, which also ends the
+  rejected line of `window-transfer-length-facts` named above),
+  `routed-variant-field-postconditions` (a route binds several fields, as
+  352 section 6 drops "`when` binds one field"), `own-parameters-at-entry-value`
+  (by the answer to `own-entry-value`), `widening-conversion-terms` (every
+  integer is its mathematical value), `bool-guard-is-true` (its spelling
+  now holds in all five places), `result-field-postconditions` (a read takes
+  field steps in every place and a route binds several fields, so its
+  rejected lines on loop-invariant field atoms and one field per route no
+  longer hold), `explicit-invariant-binder` (its relation is any relation,
+  not `left op right`) and `structural-proof-ceilings` (every relation has
+  one ceiling of 4096 expression nodes, which also bounds its terms); and it
+  records the owner's answers to item
+  463's questions `i128-bound`, `own-entry-value` and
+  `boolean-combination-spelling`.

@@ -459,6 +459,8 @@ mod tests {
             ty: word,
         };
         let function = IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name: "forwarding_cycles".into(),
             parameters: parameters(0..8),
             readonly_reference_parameters: vec![value(2)],
@@ -476,6 +478,8 @@ mod tests {
             waits: false,
             blocks: vec![
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Jump {
@@ -485,6 +489,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: parameters(8..16),
                     instructions: vec![
                         IrInstruction::Define {
@@ -519,6 +525,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Jump {
@@ -528,6 +536,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: Vec::new(),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Return {
@@ -536,6 +546,8 @@ mod tests {
                     },
                 },
                 IrBlock {
+                    origins: Vec::new(),
+                    parameter_roles: Vec::new(),
                     parameters: parameters(16..24),
                     instructions: Vec::new(),
                     terminator: IrTerminator::Jump {
@@ -622,6 +634,8 @@ mod tests {
     /// its parameters, and the given blocks.
     fn function_of(types: &[IrType], formals: u32, blocks: Vec<IrBlock>) -> IrFunction {
         IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name: "merge".into(),
             parameters: (0..formals)
                 .map(|index| (value(index), types[index as usize]))
@@ -650,6 +664,8 @@ mod tests {
         terminator: IrTerminator,
     ) -> IrBlock {
         IrBlock {
+            origins: Vec::new(),
+            parameter_roles: Vec::new(),
             parameters: parameters
                 .iter()
                 .map(|index| (value(*index), types[*index as usize]))

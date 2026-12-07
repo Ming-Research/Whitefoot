@@ -1,14 +1,21 @@
 # The redesigned specification, in draft
 
 This directory drafts the redesigned kernel specification beside the active one,
-`spec/kernel-spec.md`. It has no authority: the compiler, the conformance cases
-and the Lean model follow the active specification until one merge, the switch,
-moves `kernel-spec.md` and `kernel-appendix.md` from here to `spec/`, writes the
-ledger's overlay into the manifest, and deletes the rest of this directory and
-of `tests/conformance/next/`. A change here needs no `spec/log.md` entry; the
-switch's entry records every rule's change, read from the rule map and the
+`spec/kernel-spec.md` followed by `spec/kernel-appendix.md`, which stays empty
+until the switch. It has no authority: the compiler, the conformance cases and
+the Lean model `proof/WhitefootProof/` follow the active specification until
+one merge, the switch, moves `kernel-spec.md` and `kernel-appendix.md` from
+here to `spec/` over the two files there, writes the ledger's overlay into the
+manifest, and deletes the rest of this directory and of
+`tests/conformance/next/`. The same merge
+names `spec/kernel-appendix.md` beside `spec/kernel-spec.md` in the scope of
+group T of `docs/review-checklist.md`, so a change to the appendix alone is
+reviewed as one to the core is. A change here needs no `spec/log.md` entry;
+the switch's entry records every rule's change, read from the rule map and the
 ledger below. The plan behind this layout, the checker's blocks and the Lean
-partition are in `research/investigations/spec-redesign/SKELETON.md`.
+partition are in `research/investigations/spec-redesign/SKELETON.md`. The Lean
+model of this draft, `proof/Whitefoot/`, follows it, and `proof.yml` checks that
+model on every change here.
 
 `make static` runs `.github/check-spec-next.py` on this directory and on the
 ledger. This file defines the formats that check holds.
@@ -23,6 +30,7 @@ ledger. This file defines the formats that check holds.
 | `rules/retired.tsv` | the rule map rows of retired rules | the S item each row names |
 | `tests/conformance/next/ledger/t1.jsonl` to `t8.jsonl` | the verdict ledger of one T item | that T item |
 | `tests/conformance/next/cases/` | sources of cases new to the redesigned language | the T items |
+| `proof/Whitefoot/coverage.txt` | one entry for each rule of the two files and for each of the two table blocks below | the S item that adds the rule or the table's first row, then the L item that models it |
 
 The headings of both files are fixed: the check requires exactly the chapter
 and appendix headings, in order, that the skeleton set. A chapter or appendix
@@ -39,6 +47,26 @@ the fence lines themselves; the lines inside a fence are counted. The line that
 opens the block is line 1. The active specification has 152 rules and 13
 sub-ids, each with its own block.
 
+## The Lean model's coverage list
+
+Every block of the two files has exactly one entry in
+`proof/Whitefoot/coverage.txt`, which `lake exe coverage` checks on every
+change here (`proof.yml`). The blocks are the rules, cut as above, and two
+blocks of table rows: `TABLE.construct`, the data rows of the table under
+`### Construct table`, and `TABLE.operation`, those of the table under
+`### Operation table`. A data row belongs to its table's block and to no rule's,
+and a table's header and separator rows belong to no block.
+
+An S item that adds a rule adds `pending ID Lk` in the same change, `Lk` being
+the part of the Lean model that SKELETON.md's table gives the rule's chapter,
+or, for a rule of an appendix, which that table does not list, the part whose
+subject the rule states.
+An L item that models a block turns its entry into `rule ID`, after which every
+counted line of the block, a table's data rows included, is marked or listed
+outside like a rule's line: a row added to a table whose block is `rule` needs
+its mark or its listing in the same change. The list's own header gives the
+entries' forms.
+
 ## The fixed rule form
 
 A rule's first sentence names its subject and states its condition as a total,
@@ -51,9 +79,136 @@ Rejection: [FAM-N] at <location>, payload <fields>.
 ```
 
 or, for a rule that rejects nothing, `Rejection: none.` A rule owns at most one
-rejection, so the line names the rule's own id. Outside the three tables and
-the grammar, a rule's text names no construct, type or host declaration; that
-check waits for the construct table's rows (item S2).
+rejection, so the line names the rule's own id. Its location and payload use
+the designators and fields that DIAG-1 defines, and a rule that rejects states
+in its text the stage that judges it (DIAG-4). Outside the three tables and
+the grammar, a rule's text names no construct, type or host declaration.
+
+The check holds that naming condition for constructs and types. Its
+vocabulary is read from the tables: each backticked span of a construct row's
+first cell after its form key is a construct, and each backticked span in the
+first column of the type property table is a type. A backticked span equal to
+one of them in a rule block of `kernel-spec.md` is an error, except inside a
+code fence and in the rows of a table whose first header cell is `Construct`,
+`Access`, `Type form` or `Operation` or begins with `Production`, or of the type
+property table's table of values (below), whose meanings name the types a value
+selects; the grammar counts such a production- or token-keyed table as its own
+data.
+Within chapter 6, condition 5 of the type property table (below) also holds
+it for a type's name written inside a longer span or in plain prose.
+
+## The construct table
+
+Every construct form the grammar derives has a row of the construct table
+[GRAM-13], and the check holds it. A row's form key is the first backticked
+span of its first cell. The forms are read from the `wf-ebnf` fences of
+`kernel-spec.md`:
+
+- For each of `stmt`, `let_stmt`, `atom`, `psuffix` and `call`, the first `|`
+  group of its right-hand side in written order, at any depth, is walked. Each
+  alternative gives the nonterminal it is, or that nonterminal's own forms
+  when it is one of those five; else, when it holds a nested group that is not
+  optional and whose alternatives are each one nonterminal, those
+  nonterminals; else the key `production: <the alternative's text>`, its
+  whitespace collapsed to single spaces. When that first group is optional,
+  the production itself is a form too.
+- `infix_tail` and `proof_use` are forms whole.
+
+Each form has a row whose key is that form, and each row's key is a form. A
+form with several rows, which a condition such as the callee's resolution
+tells apart, says in each row, after `where`, what selects it. A `|` inside a
+key is written `\|` in the table.
+
+## The type property table
+
+TYPE-12 in chapter 6 holds the type property table and its table of values.
+The property table's header is fixed:
+
+```
+| Type form | Parts | Copy | Drop | `==` | Placement | Storage | Subscript (slot map injective; contiguous) | Measures | Release does work | Changes by itself | Shared access (shared handle; one-word cell; host handle) | Layout ceiling | Reference origin |
+```
+
+A row's Type form cell either names type forms, each in backticks with its
+arguments, such as `` `Array<T, N>` ``, or names a class of types in words with
+nothing in backticks, such as "an enum". A named row may name several forms
+whose other cells are the same, and `Array<T, N>` and `Array<T>` are two forms.
+Appendix B holds, before its rule `[PRE-2]`, a second table with the same
+header, whose one row names the fieldless opaque structs of the host modules.
+A Changes by itself cell `by host table` is read from the module tables that
+the section "Appendix B" below describes, which are the one statement of each
+host opaque struct's `yes` or `no`.
+
+The table of values, with the header `Column | Value | Meaning`, is in
+TYPE-12's block: one row per value of a column, its `Column` a header cell of
+the property table, its `Value` in backticks, and its `Meaning` the one
+statement of what the value means. In a value, `N` stands for a decimal number.
+Each other cell of either property table is one value of its column, or several
+joined by `; `. The check reads the values from that table and holds none of
+its own.
+
+The check holds:
+
+1. Chapter 6 has a table whose header starts with `Type form`, and every such
+   table in chapter 6 or appendix B has the header above.
+2. TYPE-12's block holds the table of values; each of its `Column` cells is a
+   header cell of the property table, each `Value` is in backticks, and every
+   column but Type form has a value. Every row of either property table has one
+   cell per column, and each cell is made of values the table of values gives
+   its column.
+3. No type form, as written with its arguments, is in two rows of the two
+   tables.
+4. Each opaque struct declared in a code fence under appendix A, and each
+   opaque struct with no fields declared in a code fence under appendix B, is
+   named by a row: some form in a Type form cell has its name, its last path
+   segment for a form such as `std::time::Clock`. A class row names none.
+5. No rule block of chapter 6 writes, outside a table line or a code fence, a
+   name of two or more letters starting with a capital that a form in a Type
+   form cell holds, or writes in inline code the name of a form that starts
+   with a small letter, such as `u64` or `unit`; such a name outside inline
+   code, as in "a unit literal", is a word.
+
+## Appendix B
+
+Appendix B is one rule, `[PRE-2]`, with no heading of its own inside it, so
+its one `Rejection:` line ends it. Its first fence holds the host modules' rows
+of the standard library's graph. For each module of those rows, in their
+order, it has:
+
+- the marker line ``std::<m>`, the record `<m>/module.wfm`:``;
+- the record's fence, equal byte for byte to `lib/std/<m>/module.wfm`;
+- the module's host calls, each stated as the outcomes the host may produce and
+  the histories of chapter 9's host execution events the module permits;
+- a table headed `| Opaque struct | Changes by itself |` with one row
+  `` | `Name` | yes | `` or `` | `Name` | no | `` for each opaque struct the
+  record declares, which is that type's cell in the type property table's
+  column of the same name.
+
+The check holds:
+
+- Every graph row is a row of `lib/std/modules.wfg`, and the markers name the
+  graph rows' modules, in their order.
+- Each record's fence equals its `lib/std` record, so the compiler's own check
+  of the library's records judges the appendix's text.
+- Each opaque struct of a record has exactly one row in its module's table,
+  every row names one, and its cell is `yes` or `no`.
+- Outside the three tables and the grammar, `kernel-spec.md` names no struct,
+  enum or function the records declare. The rows of the tables that the
+  construct and type check above exempts, and a grammar fence (one whose info
+  string begins `wf-ebnf`), are not read; a prose line or another table's row
+  is read inside its backticks, and every other fence is read whole.
+
+### What the switch changes for appendix B
+
+- The doc strings of `exit_now` and `release_map_reserve` in
+  `lib/std/process/module.wfm` cite WAIT-2 and SHARE-1, whose sentences on them
+  appendix B now states. The switch changes them to cite PRE-2, in
+  `lib/std/process/module.wfm` and in appendix B together, so the two stay
+  equal.
+- The compiler's tests that read PRE-2 from the active specification,
+  `the_host_modules_are_the_specification_text` and
+  `the_self_changing_host_handles_are_the_specification_table` in
+  `compiler/src/library.rs`, read the six markers and the per-module tables in
+  place of the seven records and the table of self-changing host handles.
 
 ## The rule map
 
@@ -72,10 +227,11 @@ specification:
 `part` is `all` for a block with one destination. A block with several
 destinations has one row for each, its `part` the range of counted lines, from
 `FIRST` to `LAST`, that goes there. `item` is the S item that writes the row's
-rule, `S1` to `S11`. `note` says what the row's text becomes. A row whose note
-names a part going elsewhere, such as a list that becomes a column of the type
-property table, is split into part rows by the S item that writes the receiving
-rule.
+rule, `S1` to `S11`. `note` says what the row's text becomes. A list that
+becomes cells of a table, such as a column of the type property table, leaves
+its row whole: the rule keeps its judgment and its rejection and reads the
+cells. A row is split into part rows only where a part's judgment moves to
+another rule, by the S item that writes the receiving rule.
 
 The check holds:
 

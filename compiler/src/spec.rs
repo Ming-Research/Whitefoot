@@ -37,11 +37,37 @@ impl fmt::Display for SpecHash {
     }
 }
 
-/// Repository-relative stable path of the active kernel specification.
-pub const ACTIVE_KERNEL_SPEC_PATH: &str = "spec/kernel-spec.md";
+/// The rules a unit is formed and judged under.
+///
+/// The active specification's rules are the acceptance path: the command
+/// line, every cache and every public entry use them. The redesigned
+/// specification drafted in `spec/next/` has no authority before the switch;
+/// its rules run beside the active ones only where a test or the verdict
+/// ledger names them, through entries that take no cache. Today the two
+/// differ in shared state alone: an atomic statement holds one shared object,
+/// a `ConcurrentHashMap<V>` is an ordinary value made by `map_new`, and an
+/// atomic block that rebinds its binding leaves the state's type invariants
+/// unproved at each edge that leaves it.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum RuleSet {
+    /// The active specification's rules.
+    #[default]
+    Active,
+    /// The draft specification's shared-state rules, beside the active ones.
+    Draft,
+}
 
-/// Exact UTF-8 text of the active kernel specification.
-pub const ACTIVE_KERNEL_SPEC_TEXT: &str = include_str!("../../spec/kernel-spec.md");
+/// Repository-relative stable paths of the active kernel specification's two
+/// files, the core and then its appendix, in the order their bytes are read.
+pub const ACTIVE_KERNEL_SPEC_PATHS: [&str; 2] = ["spec/kernel-spec.md", "spec/kernel-appendix.md"];
+
+/// Exact UTF-8 text of the active kernel specification: the core's bytes
+/// followed by the appendix's, the same bytes `build.rs` hashes.
+pub const ACTIVE_KERNEL_SPEC_TEXT: &str = concat!(
+    include_str!("../../spec/kernel-spec.md"),
+    include_str!("../../spec/kernel-appendix.md")
+);
 
 /// Exact bytes of the active kernel specification.
 pub const ACTIVE_KERNEL_SPEC_BYTES: &[u8] = ACTIVE_KERNEL_SPEC_TEXT.as_bytes();
@@ -75,5 +101,24 @@ const fn hex_value(digit: u8) -> u8 {
         b'0'..=b'9' => digit - b'0',
         b'a'..=b'f' => digit - b'a' + 10,
         _ => panic!("a SHA-256 digest is lowercase hex"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ACTIVE_KERNEL_SPEC_BYTES, ACTIVE_KERNEL_SPEC_HASH, ACTIVE_KERNEL_SPEC_PATHS, sha256};
+
+    /// The embedded text and the identity are both the core's bytes followed
+    /// by the appendix's, read here from the checkout apart from the build
+    /// script, so a build that dropped or reordered a file fails.
+    #[test]
+    fn the_active_specification_is_the_core_followed_by_the_appendix() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut bytes = Vec::new();
+        for path in ACTIVE_KERNEL_SPEC_PATHS {
+            bytes.extend(std::fs::read(root.join(path)).expect("the specification file reads"));
+        }
+        assert_eq!(ACTIVE_KERNEL_SPEC_BYTES, bytes.as_slice());
+        assert_eq!(ACTIVE_KERNEL_SPEC_HASH.as_bytes(), sha256::digest(&bytes));
     }
 }

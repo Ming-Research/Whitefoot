@@ -1775,6 +1775,7 @@ impl<'unit> Checker<'_, 'unit> {
                             nominal: constructor_name,
                             mechanical_fix: super::repairs::opaque_struct_constructed(
                                 self.types.opaque_struct_kind(declaration)?,
+                                self.types.declarations.rule_set(),
                             )
                             .to_owned(),
                         },

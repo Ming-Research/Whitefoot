@@ -1,5 +1,8 @@
 use crate::{BuiltinPreludeId, DeclarationId, NodePath};
 
+mod atomic;
+pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct FunctionId(pub(crate) u32);
 
@@ -293,14 +296,14 @@ pub(crate) enum ValueInitializerKind {
     ValueMatch,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct NominalId(pub(crate) u32);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct CheckedConstantId(pub(crate) u32);
 
 /// One checker-interned symbolic const operation [`DerivedConst`].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct DerivedConstId(pub(crate) u32);
 
 /// The five bare const-expression operations of the CONST-1 candidate
@@ -361,7 +364,7 @@ pub(crate) const fn evaluate_const_operation(
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedConst {
     Value(u64),
     Parameter(DeclarationId),
@@ -415,7 +418,7 @@ impl IntegerType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum FloatType {
     F32,
     F64,
@@ -560,7 +563,7 @@ pub(crate) enum CheckedReleaseClass {
 /// the checked program.
 /// Structural children precede parents; recursive ownership graphs pass through
 /// nominal identities. The handle keeps every checked type compact and Copy.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CheckedElement(pub(crate) u32);
 
 impl CheckedElement {
@@ -569,7 +572,7 @@ impl CheckedElement {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum CheckedType {
     Unit,
     Bool,
@@ -1055,58 +1058,6 @@ pub(crate) enum CheckedNominalKind {
         state: CheckedType,
         shape: CheckedShared,
     },
-}
-
-/// One target of an atomic statement, in written order [SHARE-2].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedTarget {
-    pub(crate) lock_order: Vec<String>,
-    pub(crate) node_path: NodePath,
-    /// Source presentation for the non-normative lowering lock ledger.
-    pub(crate) ledger_name: String,
-    pub(crate) ledger_state: String,
-    pub(crate) binding: BindingId,
-    pub(crate) handle: Box<CheckedExpression>,
-    /// [SHARE-1] whether the handle place keeps the object live until the
-    /// statement completes, because neither its guard nor its block may
-    /// write, move or release that place and no other context reaches it,
-    /// so the statement counts no handle of its own.
-    pub(crate) kept_by_place: bool,
-    pub(crate) state: CheckedType,
-    pub(crate) kind: CheckedTargetKind,
-    pub(crate) referent: CheckedType,
-    pub(crate) reads: bool,
-    /// Conservative permission to replace a map entry variant.
-    pub(crate) inserts: bool,
-    pub(crate) invariants: Vec<super::goal::CheckedCallRequirement>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedTargetKind {
-    Object,
-    MapWhole,
-    MapEntry(Box<CheckedExpression>),
-    MapSet(Box<CheckedExpression>),
-}
-
-impl CheckedTarget {
-    pub(crate) fn expressions(&self) -> Vec<&CheckedExpression> {
-        let mut result = vec![self.handle.as_ref()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) = &self.kind {
-            result.push(index);
-        }
-        result
-    }
-
-    pub(crate) fn expressions_mut(&mut self) -> Vec<&mut CheckedExpression> {
-        let mut result = vec![self.handle.as_mut()];
-        if let CheckedTargetKind::MapEntry(index) | CheckedTargetKind::MapSet(index) =
-            &mut self.kind
-        {
-            result.push(index.as_mut());
-        }
-        result
-    }
 }
 
 /// [SHARE-1] which shared nominal a `Shared` kind is.
@@ -2087,8 +2038,10 @@ pub(crate) struct CheckedContainerRoot {
     /// [ENT-2] where `root` is a reference variable whose description is
     /// exact at this occurrence [REF-1], that description: the place's proof
     /// path is it followed by `path`, so the term is the one every other
-    /// spelling of that storage forms. `None` keeps the written root. Only
-    /// proof identity reads it; addressing and effects read `root`.
+    /// spelling of that storage forms. `None` keeps the written root. Proof
+    /// identity reads it, and so does the IR analysis phase, for the roots a
+    /// write through the reference reaches; addressing and effects read
+    /// `root`.
     pub(crate) proof_base: Option<super::places::ResolvedPlace>,
 }
 
