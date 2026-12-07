@@ -328,6 +328,18 @@ Over the 15,843 records the chosen walk judged:
 | of them near | 0 | 1 | 3 | 8 |
 | N1, open items at the root (version 1's count) | 0 | 3 | 11 | 55 |
 | N3, those connected to the goal | 0 | 2 | 10 | 55 |
+| judging time, ms (shared runner) | 0.048 | 3.4 | 20.3 | 881 |
+| forming time, ms (shared runner) | 0.008 | 0.18 | 0.81 | 21.1 |
+| the reference's judging time, ms (shared runner, not the rule's) | 0.021 | 2.8 | 21.0 | 3,003 |
+
+- The defining literals a record reads are not counted on their own. The
+  derivation opens each value its problem reaches once, adding that value's
+  definition, so the `atoms` row counts the values whose definitions the
+  problem opened, plus the goal's own atoms, and bounds how far back it
+  reads. The literals handed to the theory step count what those
+  definitions and the state's literals amount to per call. Same run as
+  `e1_full`; times are wall time on the fast workflow's runner, which other
+  jobs share, so they rank records rather than benchmark them.
 
 - 14,163 records are proved: 13,649 by the root's saturation alone, 514 with
   a split, all of the kinds the rule still splits. By kind, a record that
