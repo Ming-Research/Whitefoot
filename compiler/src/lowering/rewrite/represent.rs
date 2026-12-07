@@ -71,6 +71,10 @@ fn flush(out: &mut Vec<IrInstruction>, drops: &mut Vec<IrDrop>) {
 /// The content of each root at one point, by root id.
 type State = Vec<Option<IrValueId>>;
 
+/// The instructions evaluating a place's offsets, taken to be put back
+/// where each is used, with the value each group evaluates.
+type Deferred = Vec<(IrValueId, Vec<IrInstruction>)>;
+
 /// How a function passes one capture to a chunk it splits a loop into, as
 /// today's lowering passes each binding in scope.
 #[derive(Clone, Copy, Debug)]
@@ -253,6 +257,7 @@ pub(crate) fn represent<'c>(
         captured,
         splits: Vec::new(),
         rejoined,
+        statement_start: 0,
     };
     representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
@@ -371,6 +376,9 @@ struct Representation<'f, 'c> {
     splits: Vec<PendingSplit>,
     /// Whether each block is past a join or a loop header ([`rejoined`]).
     rejoined: Vec<bool>,
+    /// Where the current statement's instructions begin in the block being
+    /// rewritten.
+    statement_start: usize,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -974,7 +982,14 @@ impl Representation<'_, '_> {
         // statement's block performs at its end, which form one list.
         let mut edge_drops = Vec::new();
         let mut block_drops: Vec<IrDrop> = Vec::new();
+        self.statement_start = 0;
+        let mut statement = None;
         for (position, instruction) in instructions.into_iter().enumerate() {
+            let at = origins.get(position).map(|origin| origin.statement);
+            if at != statement {
+                statement = at;
+                self.statement_start = rewritten.len();
+            }
             let analysis = match instruction {
                 IrInstruction::Analysis(analysis) => analysis,
                 other => {
@@ -1134,10 +1149,10 @@ impl Representation<'_, '_> {
                             // A path below a range element: the value stored
                             // at the address the element's path projects.
                             Some((slice, steps)) => {
-                                let mut deferred = Self::take_offsets(&mut rewritten, &written);
+                                let mut deferred = self.take_offsets(&mut rewritten, &written);
                                 let (address, referent) =
                                     self.range_address(&mut rewritten, slice, steps, &mut deferred)?;
-                                if !deferred.is_empty() || self.value_type(value)? != referent.ty() {
+                                if !Self::all_put(&deferred) || self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::Malformed);
                                 }
                                 rewritten.push(IrInstruction::Store {
@@ -1296,16 +1311,7 @@ impl Representation<'_, '_> {
                 }
                 IrAnalysisInstruction::Borrow { result, place, .. } => {
                     let borrowed = self.place(place)?.clone();
-                    if !borrowed.steps.is_empty() {
-                        return Err(RewriteFailure::Unsupported("a borrow below a root"));
-                    }
-                    match self.storage(borrowed.base)? {
-                        Storage::Address => {
-                            let (address, _) = self.address(borrowed.base)?;
-                            self.substitute.insert(result, address);
-                        }
-                        _ => return Err(RewriteFailure::Unsupported("a borrow of a value")),
-                    }
+                    self.borrow(&mut rewritten, result, &borrowed, &state)?;
                 }
                 IrAnalysisInstruction::Rebind {
                     value, new_content, ..
@@ -1773,7 +1779,7 @@ impl Representation<'_, '_> {
                         referent = self.projection(referent, *step)?.1;
                     }
                     if let Some(bits) = Self::fixed_measure(*measure, referent)? {
-                        Self::take_offsets(out, place);
+                        self.take_offsets(out, place);
                         return self.define_as(
                             out,
                             result,
@@ -1781,17 +1787,17 @@ impl Representation<'_, '_> {
                             IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
                         );
                     }
-                    let mut deferred = Self::take_offsets(out, place);
+                    let mut deferred = self.take_offsets(out, place);
                     let (container, referent) = self.range_address(out, slice, element, &mut deferred)?;
-                    if !deferred.is_empty() {
+                    if !Self::all_put(&deferred) {
                         return Err(RewriteFailure::Malformed);
                     }
                     self.define_as(out, result, U64, Self::runtime_measure(*measure, referent, container))
                 }
                 _ => {
-                    let mut deferred = Self::take_offsets(out, place);
+                    let mut deferred = self.take_offsets(out, place);
                     let (address, referent) = self.range_address(out, slice, steps, &mut deferred)?;
-                    if !deferred.is_empty() {
+                    if !Self::all_put(&deferred) {
                         return Err(RewriteFailure::Malformed);
                     }
                     self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })
@@ -1830,26 +1836,150 @@ impl Representation<'_, '_> {
             } else {
                 let (address, referent) = self.address(place.base)?;
                 let root = self.define(out, referent.ty(), IrOperation::Load { address, referent })?;
-                self.value_path(out, root, &below[..first], &mut Vec::new(), None)?
+                self.value_path(out, root, &below[..first], &mut Deferred::new(), None)?
             };
-            self.value_path(out, whole, &below[first..], &mut Vec::new(), Some(result))?;
+            self.value_path(out, whole, &below[first..], &mut Deferred::new(), Some(result))?;
             return Ok(());
         }
         if self.held_as_value(place)? {
-            let mut deferred = Self::take_offsets(out, place);
+            let mut deferred = self.take_offsets(out, place);
             let root = state
                 .get(place.base.index())
                 .copied()
                 .flatten()
                 .ok_or(RewriteFailure::Malformed)?;
             self.value_path(out, root, &place.steps, &mut deferred, Some(result))?;
-            if !deferred.is_empty() {
+            if !Self::all_put(&deferred) {
                 return Err(RewriteFailure::Malformed);
             }
             return Ok(());
         }
         let (address, referent) = self.place_address(out, place, state)?;
         self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })
+    }
+
+    /// A borrow of what `place` names, as today's lowering forms each: the
+    /// address of the storage, the range a range formation's last step
+    /// takes of the run before it, or a segment of a `Segments` block.
+    fn borrow(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        result: IrValueId,
+        place: &IrPlace,
+        state: &State,
+    ) -> Result<(), RewriteFailure> {
+        if place.steps.is_empty() && self.storage(place.base)? == Storage::Value {
+            return Err(RewriteFailure::Unsupported("a borrow of a value"));
+        }
+        let mut deferred = self.take_offsets(out, place);
+        let Some((last, prefix)) = place.steps.split_last() else {
+            let (address, _, _) = self.place_base(out, place, state)?;
+            self.substitute.insert(result, address);
+            return Ok(());
+        };
+        match *last {
+            // [REF-4] a range formed over the run before the step.
+            IrStep::Range { start, end } => {
+                let range = self.range_base(place, state)?;
+                let (slice, ty) = match range {
+                    // A range of a range: the descriptor itself.
+                    Some((slice, [_])) => (slice, self.value_type(slice)?),
+                    Some((slice, steps)) => {
+                        let element_steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::Malformed)?;
+                        let (address, referent) = self.range_address(out, slice, element_steps, &mut deferred)?;
+                        self.run_slice(out, address, referent)?
+                    }
+                    None => {
+                        let (address, referent, steps) = self.place_base(out, place, state)?;
+                        let steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::Malformed)?;
+                        let (address, referent) = self.project_steps(out, address, referent, steps, &mut deferred)?;
+                        self.run_slice(out, address, referent)?
+                    }
+                };
+                Self::put_offset(out, &mut deferred, start);
+                Self::put_offset(out, &mut deferred, end);
+                self.define_as(out, result, ty, IrOperation::SliceRange { slice, start, end })?;
+            }
+            // [REF-4, TYPE-9] one segment, one page, or every segment.
+            IrStep::Index {
+                target_domain: None,
+                ..
+            }
+            | IrStep::Page(_)
+            | IrStep::All => {
+                let run = IrPlace {
+                    base: place.base,
+                    steps: prefix.to_vec(),
+                    possible_roots: place.possible_roots.clone(),
+                };
+                let (segments, referent) = match self.range_base(&run, state)? {
+                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
+                    None => {
+                        let (address, referent, steps) = self.place_base(out, &run, state)?;
+                        self.project_steps(out, address, referent, steps, &mut deferred)?
+                    }
+                };
+                let element = match referent {
+                    IrAddressed::Segments { element } | IrAddressed::Window { element, .. } => element,
+                    _ => return Err(RewriteFailure::Malformed),
+                };
+                let ty = IrType::Range { element };
+                let operation = match *last {
+                    IrStep::Index { offset, .. } => {
+                        Self::put_offset(out, &mut deferred, offset);
+                        IrOperation::SegmentSlice { segments, index: offset }
+                    }
+                    IrStep::Page(index) => {
+                        Self::put_offset(out, &mut deferred, index);
+                        IrOperation::PagedPage { paged: segments, index }
+                    }
+                    _ => IrOperation::SegmentsAll { segments },
+                };
+                self.define_as(out, result, ty, operation)?;
+            }
+            // The address of the storage the place names.
+            _ => {
+                let (address, _) = match self.range_base(place, state)? {
+                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
+                    None => {
+                        let (address, referent, steps) = self.place_base(out, place, state)?;
+                        self.project_steps(out, address, referent, steps, &mut deferred)?
+                    }
+                };
+                self.substitute.insert(result, address);
+            }
+        }
+        if !Self::all_put(&deferred) {
+            return Err(RewriteFailure::Malformed);
+        }
+        Ok(())
+    }
+
+    /// The descriptor of the whole run at `address`, which holds `referent`,
+    /// and its type: a run of a paged window, a range of anything else.
+    fn run_slice(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        address: IrValueId,
+        referent: IrAddressed,
+    ) -> Result<(IrValueId, IrType), RewriteFailure> {
+        let (element, paged, buffer) = match referent {
+            IrAddressed::Buffer { element } => (element, false, true),
+            IrAddressed::Array { element, .. } => (element, false, false),
+            IrAddressed::Window { element, shape, .. } => (element, shape == IrWindowShape::Paged, false),
+            _ => return Err(RewriteFailure::Malformed),
+        };
+        let ty = if paged {
+            IrType::Run { element }
+        } else {
+            IrType::Range { element }
+        };
+        let operation = if buffer {
+            IrOperation::SliceFromBuffer { buffer: address }
+        } else {
+            IrOperation::SliceFromRun { run: address }
+        };
+        Ok((self.define(out, ty, operation)?, ty))
     }
 
     /// Whether `place` starts at a root held as a value, not through a
@@ -1883,7 +2013,7 @@ impl Representation<'_, '_> {
         };
         if let Some(bits) = Self::fixed_measure(measure, referent)? {
             // Today's lowering evaluates no offset of a run it does not read.
-            Self::take_offsets(out, run);
+            self.take_offsets(out, run);
             return self.define_as(
                 out,
                 result,
@@ -1894,14 +2024,14 @@ impl Representation<'_, '_> {
         let container = if matches!(referent, IrAddressed::Segments { .. }) || !self.held_as_value(run)? {
             self.place_address(out, run, state)?.0
         } else {
-            let mut deferred = Self::take_offsets(out, run);
+            let mut deferred = self.take_offsets(out, run);
             let root = state
                 .get(run.base.index())
                 .copied()
                 .flatten()
                 .ok_or(RewriteFailure::Malformed)?;
             let value = self.value_path(out, root, &run.steps, &mut deferred, None)?;
-            if !deferred.is_empty() {
+            if !Self::all_put(&deferred) {
                 return Err(RewriteFailure::Malformed);
             }
             value
@@ -2009,7 +2139,7 @@ impl Representation<'_, '_> {
         out: &mut Vec<IrInstruction>,
         root: IrValueId,
         steps: &[IrStep],
-        deferred: &mut Vec<IrInstruction>,
+        deferred: &mut Deferred,
         result: Option<IrValueId>,
     ) -> Result<IrValueId, RewriteFailure> {
         let mut value = root;
@@ -2294,39 +2424,66 @@ impl Representation<'_, '_> {
         Ok(referent)
     }
 
-    /// The definitions of `place`'s subscript offsets, taken off the end of
-    /// `out`. [SET-1, OP-4] the base of a subscript is evaluated before its
-    /// offset atom; the analysis phase defines the offsets just before the
-    /// access, so each is put back at its subscript ([`Self::put_offset`]).
-    fn take_offsets(out: &mut Vec<IrInstruction>, place: &IrPlace) -> Vec<IrInstruction> {
-        let offsets: Vec<IrValueId> = place
+    /// The instructions that evaluate `place`'s subscript offsets and range
+    /// endpoints, taken off the end of `out` down to where the current
+    /// statement's instructions begin, each group with the value it
+    /// evaluates, in step order. [SET-1, OP-4] the base of a subscript is
+    /// evaluated before its offset atom; the analysis phase evaluates every
+    /// offset before the access, so each group is put back where its step is
+    /// projected ([`Self::put_offset`]). An atom that reads a place takes
+    /// several instructions, each needed by a later one of its group.
+    fn take_offsets(&self, out: &mut Vec<IrInstruction>, place: &IrPlace) -> Deferred {
+        let values: Vec<IrValueId> = place
             .steps
             .iter()
-            .filter_map(|step| match step {
-                IrStep::Index { offset, .. } => Some(*offset),
-                _ => None,
+            .flat_map(|step| match step {
+                IrStep::Index { offset, .. } | IrStep::Page(offset) => vec![*offset],
+                IrStep::Range { start, end } => vec![*start, *end],
+                _ => Vec::new(),
             })
             .collect();
-        let mut deferred = Vec::new();
-        while let Some(IrInstruction::Define { result, .. }) = out.last() {
-            if !offsets.contains(result) {
-                break;
-            }
-            let Some(definition) = out.pop() else {
+        let mut owner: HashMap<IrValueId, usize> = HashMap::new();
+        for (group, value) in values.iter().enumerate() {
+            owner.entry(*value).or_insert(group);
+            owner.entry(self.resolve(*value)).or_insert(group);
+        }
+        let mut groups = vec![Vec::new(); values.len()];
+        while out.len() > self.statement_start {
+            let Some(IrInstruction::Define { result, .. }) = out.last() else {
                 break;
             };
-            deferred.push(definition);
+            let Some(&group) = owner.get(result) else {
+                break;
+            };
+            let Some(instruction) = out.pop() else {
+                break;
+            };
+            for operand in instruction.operands() {
+                owner.entry(operand).or_insert(group);
+                owner.entry(self.resolve(operand)).or_insert(group);
+            }
+            groups[group].push(instruction);
         }
-        deferred
+        values
+            .into_iter()
+            .zip(groups)
+            .map(|(value, mut group)| {
+                group.reverse();
+                (value, group)
+            })
+            .collect()
     }
 
-    /// Puts the taken definition of `offset`, if there is one, in `out`.
-    fn put_offset(out: &mut Vec<IrInstruction>, deferred: &mut Vec<IrInstruction>, offset: IrValueId) {
-        if let Some(position) = deferred.iter().position(
-            |definition| matches!(definition, IrInstruction::Define { result, .. } if *result == offset),
-        ) {
-            out.push(deferred.remove(position));
+    /// Puts the taken instructions that evaluate `value`, if any, in `out`.
+    fn put_offset(out: &mut Vec<IrInstruction>, deferred: &mut Deferred, value: IrValueId) {
+        if let Some((_, group)) = deferred.iter_mut().find(|(evaluated, _)| *evaluated == value) {
+            out.append(group);
         }
+    }
+
+    /// Whether every taken instruction was put back.
+    fn all_put(deferred: &Deferred) -> bool {
+        deferred.iter().all(|(_, group)| group.is_empty())
     }
 
     /// Projects `steps` from `address`, which holds `referent`, one step at a
@@ -2337,7 +2494,7 @@ impl Representation<'_, '_> {
         mut address: IrValueId,
         mut referent: IrAddressed,
         steps: &[IrStep],
-        deferred: &mut Vec<IrInstruction>,
+        deferred: &mut Deferred,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         for step in steps {
             if let IrStep::Index { offset, .. } = step {
@@ -2365,10 +2522,10 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
-        let mut deferred = Self::take_offsets(out, place);
+        let mut deferred = self.take_offsets(out, place);
         let (address, referent, steps) = self.place_base(out, place, state)?;
         let projected = self.project_steps(out, address, referent, steps, &mut deferred)?;
-        if !deferred.is_empty() {
+        if !Self::all_put(&deferred) {
             return Err(RewriteFailure::Malformed);
         }
         Ok(projected)
@@ -2382,7 +2539,7 @@ impl Representation<'_, '_> {
         out: &mut Vec<IrInstruction>,
         slice: IrValueId,
         steps: &[IrStep],
-        deferred: &mut Vec<IrInstruction>,
+        deferred: &mut Deferred,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         let [
             IrStep::Index {

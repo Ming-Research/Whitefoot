@@ -859,6 +859,86 @@ fn measures_references_and_constants_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(STORAGE, OverlapLowering::Off, &["measured", "whole", "constants"]);
 }
 
+/// Borrows below a root: a field of a struct kept in a slot and one below a
+/// reference, an element of a range, ranges formed over an inline array,
+/// over a boxed array and over a range, and a subscript whose offset reads
+/// a place.
+const BORROWS: &[u8] = br#"struct Pair {
+  first: u64;
+  second: u64;
+}
+
+fn pair(value: u64) -> result: Pair pure {
+  return Pair(first: value, second: 1_u64);
+}
+
+fn read_one(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn sum(values: &[u64]) -> result: u64 reads(values) {
+  let length = values^.len;
+  let total = 0_u64;
+  for @items (i in 0_u64..length) {
+    let item = values^[i];
+    set total = total +wrap item;
+  }
+  return total;
+}
+
+fn fields(value: u64) -> result: u64 pure {
+  let made = pair(value: value);
+  let first = read_one(value: &made.first);
+  return first;
+}
+
+fn through(pair: &Pair) -> result: u64 reads(pair) {
+  return read_one(value: &pair^.second);
+}
+
+fn elements(values: &[u64]) -> result: u64 reads(values) {
+  let length = values^.len;
+  if length < 2_u64 {
+    return 0_u64;
+  }
+  let second = read_one(value: &values^[1_u64]);
+  let rest = &values^[1_u64..length];
+  let tail = sum(values: rest);
+  return second +wrap tail;
+}
+
+fn ranges(value: u64) -> result: u64 pure {
+  let values = array_filled::<u64, 4>(value: value);
+  let front = &values[0_u64..2_u64];
+  let first = sum(values: front);
+  let cell = box_array_filled::<u64>(count: 3_u64, value: value);
+  let length = cell.inner.len;
+  let all = &cell.inner[0_u64..length];
+  let second = sum(values: all);
+  return first +wrap second;
+}
+
+fn indexed(value: u64) -> result: u64 pure {
+  let values = array_filled::<u64, 4>(value: value);
+  let made = pair(value: 1_u64);
+  let at = read_one(value: &values[made.second]);
+  return at;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn borrows_below_a_root_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        BORROWS,
+        OverlapLowering::Off,
+        &["fields", "through", "elements", "ranges", "indexed"],
+    );
+}
+
 /// A match on an enum whose arms all return, and one that continues, whose
 /// first arm binds a payload while its `..` covers a `Box` the match
 /// consumes [GRAM-10].
