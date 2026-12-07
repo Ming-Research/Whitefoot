@@ -19,8 +19,10 @@ use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::{Point, StateFailure};
 use crate::semantic::model::CheckedType;
 
-use super::stand_in::{Edges, posed, try_walk};
-use super::{MAIN, block_id, with_semantics};
+use super::stand_in::{Edges, posed, try_walk, walk};
+use super::{MAIN, block_id, checked, with_semantics};
+use crate::semantic::kernel::derive::basis;
+use crate::semantic::kernel::redundancy::EdgeRelations;
 
 /// What the new checker judged of every function a check built, on the
 /// stand-in's facts.
@@ -210,7 +212,7 @@ fn the_written_requirement_decides_its_own_condition() {
 #[test]
 fn the_basis_decides_a_condition_over_a_sum() {
     let found = judged(
-        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 100_u64;\n  requires x != 2_u64;\n} {\n  let y = x;\n  if x + x != 4_u64 {\n    set y = 1_u64;\n  }\n  return y;\n}\n",
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 100_u64;\n  requires x != 2_u64;\n} {\n  let y = x;\n  let twice = x + x;\n  if twice != 4_u64 {\n    set y = 1_u64;\n  }\n  return y;\n}\n",
     );
     assert_eq!(only(&found).decided, Decided::Truth(true));
 }
@@ -221,11 +223,25 @@ fn the_basis_decides_a_condition_over_a_sum() {
 /// choice.
 #[test]
 fn a_condition_only_a_join_probe_decides_is_admitted() {
-    let items = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\n    give 1_u64;\n  } else {\n    give 3_u64;\n  }\n  let y = x;\n  if x != 2_u64 {\n    set y = 0_u64;\n  }\n  invariant probed: x != 2_u64;\n  return y;\n}\n";
-    let found = judged(items);
-    assert!(found.redundant.is_empty(), "{found:?}");
-    assert_eq!(found.admitted, 2, "{found:?}");
-    assert!(found.unproved.is_empty(), "the derivation proves it by probing: {found:?}");
+    let items = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\n    give 1_u64;\n  } else {\n    give 3_u64;\n  }\n  let y = x;\n  if x != 2_u64 {\n    set y = 0_u64;\n  }\n  return y;\n}\n";
+    let (kept, records) = checked(items, "pick");
+    let mut state = kept.state().expect("the state forms");
+    walk(&kept.form, &kept.function, &records, &mut state);
+    let conditions = redundancy::conditions(&kept.form, &kept.function);
+    let [_, probed] = conditions.as_slice() else {
+        panic!("two conditions: {conditions:?}");
+    };
+    let mut edges = Edges { form: &kept.form };
+    let posed = redundancy::condition(&mut state, &kept.form, &kept.function, probed, Instance::Own, &mut edges)
+        .expect("judged");
+    assert_eq!(posed, Posed::Judged(None));
+    let relation = edges
+        .edge(&mut state, probed.block, 1)
+        .expect("an edge")
+        .expect("the stand-in states the comparison");
+    let point = state.end(probed.block);
+    assert!(!basis(&mut state, point, Some(&relation)).expect("a basis"));
+    assert_eq!(judge(&mut state, point, &relation).expect("judged").outcome, Outcome::Proved);
 }
 
 /// [OP-5, DER-3] a contradictory entering state admits its condition.

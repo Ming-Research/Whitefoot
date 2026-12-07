@@ -276,7 +276,9 @@ impl Sources<'_, '_, '_> {
         let mut found = None;
         let mut outermost = None;
         for node in self.nodes(span.source)? {
-            if self.extent(span.source, node)? != (span.start, span.end) {
+            // A node that covers no source bytes, such as an empty
+            // repetition, has no extent and is no site.
+            if self.extent(span.source, node).ok() != Some((span.start, span.end)) {
                 continue;
             }
             outermost.get_or_insert(node);

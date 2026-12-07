@@ -65,14 +65,17 @@ fn syntax_nodes(inputs: &[SourceInput<'_>], source: usize) -> Vec<(Production, S
     let mut stack: Vec<NodeId> = vec![view.root()];
     let mut found = Vec::new();
     while let Some(node) = stack.pop() {
-        let coordinate = view.coordinate(node).expect("an extent");
+        stack.extend(view.children(node).expect("children").iter().rev().copied());
+        // A node that covers no source bytes has no extent.
+        let Ok(coordinate) = view.coordinate(node) else {
+            continue;
+        };
         let (start, end) = (coordinate.start().value() as usize, coordinate.end().value() as usize);
         found.push((
             view.production(node).expect("a production"),
             Span { source, start, end },
             inputs[source].bytes()[start..end].to_vec(),
         ));
-        stack.extend(view.children(node).expect("children").iter().rev().copied());
     }
     found
 }
@@ -89,7 +92,7 @@ fn node_at(inputs: &[SourceInput<'_>], source: usize, text: &str, production: Pr
         .into_iter()
         .filter(|(found, span, _)| *found == production && span.start == start)
         .map(|(_, span, _)| span)
-        .last()
+        .next_back()
         .unwrap_or_else(|| panic!("a {production:?} starts at {text}"))
 }
 
@@ -179,7 +182,7 @@ fn redundant_repairs(inputs: &[SourceInput<'_>], check: Check<'_>, failure: &Com
         (Some("OP-5"), Some("RedundantCondition")) => {
             vec![test_repair(inputs, check, site, failure.detail().contains("decided: True"))]
         }
-        (Some("PRF-1"), Some("RedundantUseBlock")) => {
+        (Some("PRF-1"), Some("UndischargedSourceProof")) if failure.detail().contains("RedundantUseBlock") => {
             let found = enclosing(inputs, site.source, site.start, &[Production::InvariantStmt]);
             vec![entry_like(Deletion::RemoveUseBlock { invariant: found[0].0 })]
         }
@@ -189,10 +192,7 @@ fn redundant_repairs(inputs: &[SourceInput<'_>], check: Check<'_>, failure: &Com
         }
         (Some("EFF-2"), Some("EffectMismatch")) if listed(failure, "missing").is_empty() => {
             let extra = listed(failure, "extra");
-            let Some((signature, _)) = enclosing(inputs, site.source, site.start, &[Production::FnDecl])
-                .into_iter()
-                .last()
-            else {
+            let Some((signature, _)) = enclosing(inputs, site.source, site.start, &[Production::FnDecl]).pop() else {
                 return Vec::new();
             };
             syntax_nodes(inputs, site.source)
