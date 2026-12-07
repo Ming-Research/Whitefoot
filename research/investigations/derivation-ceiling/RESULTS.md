@@ -83,7 +83,7 @@ the join keeps the bounds every arm proves.
 
   The study predicted the second answer: its shallow-reach candidate with
   no split, `v3-shallow-d`, loses this chain from three joins on
-  (`data/model-check.csv` at `d4b01a3c7`; from six with a split). With the
+  (the study's `data/model-check.csv` at `d4b01a3c7`; from six with a split). With the
   switch present but
   wired to nothing, the check fails, reporting the near-only judgment proved
   (run [47772654646](https://github.com/Ming-Research/Whitefoot/actions/runs/47772654646),
