@@ -953,6 +953,9 @@ impl Representation<'_, '_> {
                         },
                     )?;
                 }
+                IrAnalysisInstruction::LoopSplit { .. } => {
+                    return Err(RewriteFailure::Unsupported("a range split"));
+                }
                 IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::Malformed),
             }
             for write in new_contents {

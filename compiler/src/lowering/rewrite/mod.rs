@@ -94,8 +94,20 @@ fn rewrite_function(
     attach(&mut function)?;
     validated(&function)?;
     let context = setup.context(index).map_err(RewriteFailure::Lowering)?;
-    let mut layout = expand(&mut function, checked, &context)?;
+    let mut layout = expand(
+        &mut function,
+        checked,
+        &context,
+        setup.overlap,
+        setup.permissions(checked),
+    )?;
     validated(&function)?;
+    for chunk in &layout.chunks {
+        validated(&chunk.function)?;
+    }
+    if !layout.chunks.is_empty() {
+        return Err(RewriteFailure::Unsupported("a range split"));
+    }
     represent(
         &mut function,
         &mut layout,

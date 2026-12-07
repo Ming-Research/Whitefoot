@@ -493,6 +493,21 @@ pub enum IrAnalysisInstruction {
         limit: IrValueId,
         needles: Vec<IrProbeNeedle>,
     },
+    /// A range split of a counted loop [PAR-2] in place of the loop, whose
+    /// blocks are the synthesized chunk `chunk` of the expanded function: the
+    /// chunk runs from `lower` to `upper` over the contents of `captures` and,
+    /// for a reduction, the content of `accumulator`. `result` is the
+    /// reduction's value or the map's token; each root the loop carries gets
+    /// a new content. Only the expanded phase holds it.
+    LoopSplit {
+        result: IrValueId,
+        chunk: u32,
+        lower: IrValueId,
+        upper: IrValueId,
+        captures: Vec<IrRootId>,
+        accumulator: Option<IrRootId>,
+        new_contents: Vec<IrNewContent>,
+    },
     /// One proof instruction.
     Proof(IrProof),
 }
@@ -610,6 +625,13 @@ impl IrAnalysisInstruction {
                 .chain(call.new_contents.iter().map(|write| write.content))
                 .collect(),
             Self::Destructure { fields, .. } => fields.iter().map(|(_, value)| *value).collect(),
+            Self::LoopSplit {
+                result,
+                new_contents,
+                ..
+            } => std::iter::once(*result)
+                .chain(new_contents.iter().map(|write| write.content))
+                .collect(),
             Self::Atomic(step) => step.results(),
             Self::Await { .. } | Self::Release { .. } | Self::Discard { .. } | Self::Proof(_) => {
                 Vec::new()
@@ -624,7 +646,9 @@ impl IrAnalysisInstruction {
                 root: *root,
                 content: *result,
             }],
-            Self::Write { new_contents, .. } => new_contents.clone(),
+            Self::Write { new_contents, .. } | Self::LoopSplit { new_contents, .. } => {
+                new_contents.clone()
+            }
             Self::Call { call, .. } => call.new_contents.clone(),
             Self::Rebind {
                 root, new_content, ..
@@ -677,6 +701,7 @@ impl IrAnalysisInstruction {
             | Self::ContextAwait { .. }
             | Self::ContextJoin { .. }
             | Self::Atomic(_)
+            | Self::LoopSplit { .. }
             | Self::Proof(_) => None,
         }
     }
@@ -698,7 +723,8 @@ impl IrAnalysisInstruction {
             | Self::ContextAwait { .. }
             | Self::ContextJoin { .. }
             | Self::Atomic(_)
-            | Self::ByteProbe { .. } => matches!(phase, IrPhase::Expanded),
+            | Self::ByteProbe { .. }
+            | Self::LoopSplit { .. } => matches!(phase, IrPhase::Expanded),
             _ => phase.is_symbolic(),
         }
     }
@@ -728,6 +754,7 @@ impl IrAnalysisInstruction {
                 call.arguments.iter().map(|argument| &argument.value).collect()
             }
             Self::ContextAwait { start, .. } => vec![start],
+            Self::LoopSplit { lower, upper, .. } => vec![lower, upper],
             Self::Atomic(step) => step.operand_refs(),
             Self::Construct { fields, .. } => fields.iter().collect(),
             Self::Destructure { value, .. }
@@ -773,6 +800,7 @@ impl IrAnalysisInstruction {
                 .map(|argument| &mut argument.value)
                 .collect(),
             Self::ContextAwait { start, .. } => vec![start],
+            Self::LoopSplit { lower, upper, .. } => vec![lower, upper],
             Self::Atomic(step) => step.operands_mut(),
             Self::Construct { fields, .. } => fields.iter_mut().collect(),
             Self::Destructure { value, .. }

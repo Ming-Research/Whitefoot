@@ -1,0 +1,624 @@
+//! Range splits [PAR-2]. Today's lowering outlines a counted loop the
+//! checker permits into a synthesized chunk, which a synthesized splitter
+//! calls over halves of the index range, and calls the splitter where the
+//! loop stood. This step outlines each such loop's blocks, in the order the
+//! layout gives them, into a chunk in the expanded phase, and leaves a
+//! placeholder where the loop stood. Whether the chunk's frame fits, and so
+//! whether the loop is split at all, is decided once types have their target
+//! form.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{CountedLoop, Layout, Regions, RewriteFailure, intern, whole_place};
+use crate::semantic::model::IntegerType;
+use crate::semantic::{
+    BindingId, CheckedFunction, CheckedPlaceRoot, CheckedStatement, CheckedType,
+    FunctionPermissions, LoopActualization, LoopPermission,
+};
+use crate::{
+    IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrNewContent, IrOrigin,
+    IrParameterOf, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrSynthesis, IrTerminator,
+    IrType, IrValueId, NodePath, OverlapLowering,
+};
+
+/// One counted loop outlined into its chunk.
+#[derive(Clone, Debug)]
+pub(crate) struct Outlined {
+    /// The chunk, in the expanded phase. Its parameters are the seed, the
+    /// lower and the upper endpoint; each capture's content comes in by an
+    /// entry content.
+    pub(crate) function: IrFunction,
+    /// The chunk's blocks are in today's order already; its counted loops.
+    pub(crate) layout: Layout,
+    /// The root of each binding in scope at the loop but the accumulator,
+    /// in binding order: the chunk's captures before any is pruned.
+    pub(crate) captures: Vec<IrRootId>,
+    pub(crate) actualization: LoopActualization,
+    /// The loop statement.
+    pub(crate) statement: NodePath,
+}
+
+/// The bindings in scope at the statement `target` within `statements`, the
+/// enclosing scopes' included, or `None` where `target` is not there.
+fn scope_at(statements: &[CheckedStatement], target: &NodePath, scope: &mut Vec<BindingId>) -> bool {
+    for statement in statements {
+        if statement.ledger_path() == Some(target) {
+            return true;
+        }
+        let mark = scope.len();
+        let found = match statement {
+            CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                arms.iter().any(|arm| {
+                    scope.truncate(mark);
+                    scope.extend(arm.binders.iter().map(|binder| binder.binding));
+                    scope_at(&arm.body, target, scope)
+                })
+            }
+            CheckedStatement::Loop { body, .. } => scope_at(body, target, scope),
+            CheckedStatement::CountedRange { binder, body, .. } => {
+                scope.push(*binder);
+                scope_at(body, target, scope)
+            }
+            CheckedStatement::Atomic { targets, body, .. } => {
+                scope.extend(targets.iter().map(|target| target.binding));
+                scope_at(body, target, scope)
+            }
+            _ => false,
+        };
+        if found {
+            return true;
+        }
+        scope.truncate(mark);
+        match statement {
+            CheckedStatement::Let { binding, .. }
+            | CheckedStatement::PropagateLet { binding, .. }
+            | CheckedStatement::ValueMatchLet { binding, .. } => scope.push(*binding),
+            CheckedStatement::DestructuringLet { bindings, .. } => {
+                scope.extend(bindings.iter().map(|(binding, _, _)| *binding));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The root that stands for `binding` at a capture: the path a reference
+/// variable holds, or the binding's own storage.
+fn capture_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, RewriteFailure> {
+    let roots = &function.analysis.roots;
+    let index = roots
+        .iter()
+        .position(|root| root.key == IrRootKey::Holder(binding))
+        .or_else(|| {
+            roots
+                .iter()
+                .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+        })
+        .ok_or(RewriteFailure::Malformed)?;
+    IrRootId::from_index(index).ok_or(RewriteFailure::Malformed)
+}
+
+fn storage_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, RewriteFailure> {
+    function
+        .analysis
+        .roots
+        .iter()
+        .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+        .and_then(IrRootId::from_index)
+        .ok_or(RewriteFailure::Malformed)
+}
+
+fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFailure> {
+    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+    function.values.push(ty);
+    Ok(value)
+}
+
+fn root_type(function: &IrFunction, root: IrRootId) -> IrType {
+    IrType::Checked(function.analysis.roots[root.index()].ty)
+}
+
+/// A new value of `root`'s type.
+fn fresh_content(function: &mut IrFunction, root: IrRootId) -> Result<IrValueId, RewriteFailure> {
+    let ty = root_type(function, root);
+    fresh(function, ty)
+}
+
+/// The values an instruction defines.
+fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
+    match instruction {
+        IrInstruction::Define { result, .. } => vec![*result],
+        IrInstruction::Analysis(analysis) => analysis.results(),
+        IrInstruction::IndexedMark { .. }
+        | IrInstruction::StoreSlice { .. }
+        | IrInstruction::Store { .. }
+        | IrInstruction::Drops(_) => Vec::new(),
+    }
+}
+
+/// Outlines every counted loop of `function` that today's lowering would
+/// split under `overlap`, as `permissions` permit, into a chunk in
+/// `layout`, leaving a placeholder where it stood.
+pub(super) fn outline(
+    function: &mut IrFunction,
+    checked: &CheckedFunction,
+    regions: &Regions,
+    statements: &HashMap<&NodePath, &CheckedStatement>,
+    layout: &mut Layout,
+    overlap: OverlapLowering,
+    permissions: Option<&FunctionPermissions>,
+) -> Result<(), RewriteFailure> {
+    if overlap != OverlapLowering::On {
+        return Ok(());
+    }
+    let Some(permissions) = permissions else {
+        return Ok(());
+    };
+    let mut candidates = Vec::new();
+    for (index, region) in function.analysis.regions.iter().enumerate() {
+        let IrRegionKind::CountedLoop(_) = region.kind else {
+            continue;
+        };
+        let node = region.node.ok_or(RewriteFailure::Malformed)?;
+        let path = function
+            .analysis
+            .nodes
+            .get(node.index())
+            .ok_or(RewriteFailure::Malformed)?;
+        let Some(permission) = permissions
+            .loops
+            .iter()
+            .find(|judged: &&LoopPermission| judged.statement == *path)
+        else {
+            continue;
+        };
+        let Some(actualization) = permission.actualization else {
+            continue;
+        };
+        if !permission.indexed.is_empty() {
+            return Err(RewriteFailure::Unsupported("a split with indexed families"));
+        }
+        candidates.push((IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?, actualization));
+    }
+    // A candidate inside another is outlined with it, into its chunk.
+    for (region, _) in &candidates {
+        let mut parent = function.analysis.regions[region.index()].parent;
+        while let Some(enclosing) = parent {
+            if candidates.iter().any(|(candidate, _)| *candidate == enclosing) {
+                return Err(RewriteFailure::Unsupported("a split inside a split"));
+            }
+            parent = function.analysis.regions[enclosing.index()].parent;
+        }
+    }
+    let mut outlined = Vec::with_capacity(candidates.len());
+    let mut removed = HashSet::new();
+    for (chunk, (region, actualization)) in candidates.into_iter().enumerate() {
+        let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::Malformed)?;
+        outlined.push(outline_one(
+            function,
+            checked,
+            regions,
+            statements,
+            layout,
+            region,
+            actualization,
+            chunk,
+            &mut removed,
+        )?);
+    }
+    remove_blocks(function, layout, &removed)?;
+    layout.chunks = outlined;
+    Ok(())
+}
+
+/// Outlines the counted loop region `region` into chunk number `chunk`,
+/// noting the blocks it takes from `function` in `removed`.
+#[allow(clippy::too_many_arguments)]
+fn outline_one(
+    function: &mut IrFunction,
+    checked: &CheckedFunction,
+    regions: &Regions,
+    statements: &HashMap<&NodePath, &CheckedStatement>,
+    layout: &mut Layout,
+    region: IrRegionId,
+    actualization: LoopActualization,
+    chunk: u32,
+    removed: &mut HashSet<IrBlockId>,
+) -> Result<Outlined, RewriteFailure> {
+    let node = function.analysis.regions[region.index()]
+        .node
+        .ok_or(RewriteFailure::Malformed)?;
+    let path = function
+        .analysis
+        .nodes
+        .get(node.index())
+        .ok_or(RewriteFailure::Malformed)?
+        .clone();
+    let Some(CheckedStatement::CountedRange { binder, .. }) = statements.get(&path).copied() else {
+        return Err(RewriteFailure::Malformed);
+    };
+    let origin = IrOrigin {
+        node,
+        statement: region,
+    };
+    let exit = *regions.own[region.index()]
+        .last()
+        .ok_or(RewriteFailure::Malformed)?;
+    let counted_index = layout
+        .counted
+        .iter()
+        .position(|counted| counted.continuation == exit)
+        .ok_or(RewriteFailure::Unsupported("a split loop no iteration completes"))?;
+    let CountedLoop {
+        blocks: range,
+        lower,
+        upper,
+        ..
+    } = layout.counted[counted_index].clone();
+    let taken = layout.order[range.clone()].to_vec();
+    let header = *taken.first().ok_or(RewriteFailure::Malformed)?;
+    let entry = function.analysis.regions[region.index()].entry;
+
+    // The captures: every binding in scope at the loop, by binding id, but
+    // the accumulator, which the seed stands for.
+    let mut scope = checked
+        .parameters
+        .iter()
+        .map(|parameter| parameter.binding)
+        .collect::<Vec<_>>();
+    if !scope_at(checked.body.as_deref().unwrap_or_default(), &path, &mut scope) {
+        return Err(RewriteFailure::Malformed);
+    }
+    let accumulator = match actualization {
+        LoopActualization::IndependentMap => None,
+        LoopActualization::Reduction { accumulator, .. } => Some(accumulator),
+    };
+    scope.retain(|binding| Some(*binding) != accumulator);
+    scope.sort_by_key(|binding| binding.0);
+    scope.dedup();
+    let captures = scope
+        .iter()
+        .map(|binding| capture_root(function, *binding))
+        .collect::<Result<Vec<_>, _>>()?;
+    let binder = storage_root(function, *binder)?;
+    let accumulator = accumulator
+        .map(|binding| storage_root(function, binding))
+        .transpose()?;
+
+    // Every edge of the loop's blocks stays among them but the exit's.
+    let position = taken
+        .iter()
+        .enumerate()
+        .map(|(position, block)| (*block, position + 1))
+        .collect::<HashMap<_, _>>();
+    let header_block = &function.blocks[header.index()];
+    let header_parameters = header_block.parameters.clone();
+    let header_roles = header_block.parameter_roles.clone();
+    if !function.blocks[exit.index()].parameters.is_empty() {
+        return Err(RewriteFailure::Unsupported("a split loop whose exit joins"));
+    }
+
+    // The chunk: a copy of the function's tables and values, with the
+    // loop's blocks after an entry that takes the captures' contents.
+    let mut outlined = function.clone();
+    outlined.synthesis = Some(IrSynthesis::Chunk);
+    outlined.source_calls = Vec::new();
+    outlined.counted_ranges = Vec::new();
+    outlined.overlaps = Vec::new();
+    let u64_type = IrType::Checked(intern(&mut outlined, CheckedType::Integer(IntegerType::U64))?);
+    let seed_type = match accumulator {
+        Some(root) => root_type(&outlined, root),
+        None => IrType::Checked(intern(&mut outlined, CheckedType::Unit)?),
+    };
+    let seed = fresh(&mut outlined, seed_type)?;
+    let lower_parameter = fresh(&mut outlined, u64_type)?;
+    let upper_parameter = fresh(&mut outlined, u64_type)?;
+    outlined.parameters = vec![
+        (seed, seed_type),
+        (lower_parameter, u64_type),
+        (upper_parameter, u64_type),
+    ];
+    let mut entry_instructions = Vec::new();
+    let mut contents = HashMap::new();
+    let carried = header_roles
+        .iter()
+        .filter_map(|role| match role.of {
+            IrParameterOf::Content(root) if root != binder && Some(root) != accumulator => Some(root),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for root in captures.iter().chain(&carried) {
+        if contents.contains_key(root) {
+            continue;
+        }
+        let result = fresh_content(&mut outlined, *root)?;
+        entry_instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::EntryContent {
+            result,
+            root: *root,
+        }));
+        contents.insert(*root, result);
+    }
+    let binder_place = whole_place(&mut outlined, binder)?;
+    let binder_content = fresh_content(&mut outlined, binder)?;
+    entry_instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::Write {
+        place: binder_place,
+        value: lower_parameter,
+        new_contents: vec![IrNewContent {
+            root: binder,
+            content: binder_content,
+        }],
+        declares: true,
+        displaces_live_value: false,
+        releases_displaced_storage: false,
+        atomic_read_out: false,
+    }));
+    let arguments = header_roles
+        .iter()
+        .map(|role| match role.of {
+            IrParameterOf::Content(root) if root == binder => Ok(binder_content),
+            IrParameterOf::Content(root) if Some(root) == accumulator => Ok(seed),
+            IrParameterOf::Content(root) => contents.get(&root).copied().ok_or(RewriteFailure::Malformed),
+            IrParameterOf::Delivered => Err(RewriteFailure::Malformed),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let entry_count = entry_instructions.len();
+    let mut blocks = vec![IrBlock {
+        parameters: Vec::new(),
+        instructions: entry_instructions,
+        terminator: IrTerminator::Jump {
+            target: IrBlockId(1),
+            arguments,
+            drops: Vec::new(),
+        },
+        origins: vec![origin; entry_count],
+        parameter_roles: Vec::new(),
+    }];
+    let renumber = |block: IrBlockId| {
+        position
+            .get(&block)
+            .and_then(|position| IrBlockId::from_index(*position))
+            .ok_or(RewriteFailure::Unsupported("an edge out of a split loop"))
+    };
+    let mut defined = HashSet::from([seed, lower_parameter, upper_parameter]);
+    for block in &taken {
+        let mut copy = function.blocks[block.index()].clone();
+        if *block == exit {
+            // The chunk's exit gives back the map's token or the reduction's
+            // value; what follows the loop stays with the function.
+            copy.instructions.clear();
+            copy.origins.clear();
+            copy.terminator = match accumulator {
+                None => IrTerminator::Return {
+                    value: seed,
+                    drops: Vec::new(),
+                },
+                Some(root) => {
+                    let place = whole_place(&mut outlined, root)?;
+                    let value = fresh_content(&mut outlined, root)?;
+                    copy.instructions
+                        .push(IrInstruction::Analysis(IrAnalysisInstruction::Read { result: value, place }));
+                    copy.origins.push(origin);
+                    IrTerminator::Return {
+                        value,
+                        drops: Vec::new(),
+                    }
+                }
+            };
+        } else {
+            retarget(&mut copy.terminator, &renumber)?;
+        }
+        for (value, _) in &copy.parameters {
+            defined.insert(*value);
+        }
+        for instruction in &copy.instructions {
+            defined.extend(results(instruction));
+        }
+        blocks.push(copy);
+    }
+    // The upper endpoint is the one value from before the loop the loop
+    // reads; the chunk takes it as a parameter.
+    for block in &mut blocks[1..] {
+        let mut outside = false;
+        let mut remap = |value: IrValueId| {
+            if value == upper {
+                upper_parameter
+            } else {
+                if !defined.contains(&value) && !contents.values().any(|content| *content == value) {
+                    outside = true;
+                }
+                value
+            }
+        };
+        for instruction in &mut block.instructions {
+            instruction.remap_operands(&mut remap);
+        }
+        block.terminator.remap_operands(&mut remap);
+        if outside {
+            return Err(RewriteFailure::Unsupported("a value from before a split loop"));
+        }
+    }
+    outlined.blocks = blocks;
+    let offset = range.start;
+    let mut chunk_layout = Layout {
+        order: (0..outlined.blocks.len())
+            .map(|block| IrBlockId::from_index(block).ok_or(RewriteFailure::Malformed))
+            .collect::<Result<Vec<_>, _>>()?,
+        ..Layout::default()
+    };
+    for counted in &layout.counted {
+        if counted.blocks.start >= range.start && counted.blocks.end <= range.end {
+            let (lower, upper) = if counted.continuation == exit {
+                (lower_parameter, upper_parameter)
+            } else {
+                (counted.lower, counted.upper)
+            };
+            chunk_layout.counted.push(CountedLoop {
+                blocks: (counted.blocks.start - offset + 1)..(counted.blocks.end - offset + 1),
+                continuation: renumber(counted.continuation)?,
+                lower,
+                upper,
+            });
+        }
+    }
+
+    // The function: the placeholder where the loop was entered, then what
+    // followed the loop, each carried root with a new content.
+    let result_type = seed_type;
+    let result = fresh(function, result_type)?;
+    let mut new_contents = Vec::new();
+    let mut replaced = HashMap::new();
+    for ((value, _), role) in header_parameters.iter().zip(&header_roles) {
+        let IrParameterOf::Content(root) = role.of else {
+            return Err(RewriteFailure::Malformed);
+        };
+        if root == binder {
+            continue;
+        }
+        let content = fresh_content(function, root)?;
+        new_contents.push(IrNewContent { root, content });
+        replaced.insert(*value, content);
+    }
+    let split = IrInstruction::Analysis(IrAnalysisInstruction::LoopSplit {
+        result,
+        chunk,
+        lower,
+        upper,
+        captures: captures.clone(),
+        accumulator,
+        new_contents,
+    });
+    let after = std::mem::replace(
+        &mut function.blocks[exit.index()],
+        IrBlock {
+            parameters: Vec::new(),
+            instructions: Vec::new(),
+            terminator: IrTerminator::Unreachable,
+            origins: Vec::new(),
+            parameter_roles: Vec::new(),
+        },
+    );
+    let entry_block = &mut function.blocks[entry.index()];
+    if !matches!(entry_block.terminator, IrTerminator::Jump { target, .. } if target == header) {
+        return Err(RewriteFailure::Malformed);
+    }
+    entry_block.instructions.push(split);
+    entry_block.origins.push(origin);
+    entry_block.instructions.extend(after.instructions);
+    entry_block.origins.extend(after.origins);
+    entry_block.terminator = after.terminator;
+    for block in &taken {
+        removed.insert(*block);
+    }
+    let remap = |value: IrValueId| replaced.get(&value).copied().unwrap_or(value);
+    for (index, block) in function.blocks.iter_mut().enumerate() {
+        if removed.contains(&IrBlockId::from_index(index).ok_or(RewriteFailure::Malformed)?) {
+            continue;
+        }
+        for instruction in &mut block.instructions {
+            instruction.remap_operands(&remap);
+        }
+        block.terminator.remap_operands(&remap);
+    }
+
+    // The layout without the loop's blocks.
+    let length = range.len();
+    layout.order.drain(range.clone());
+    let mut counted = Vec::with_capacity(layout.counted.len());
+    for mut entry in std::mem::take(&mut layout.counted) {
+        if entry.blocks.start >= range.start && entry.blocks.end <= range.end {
+            continue;
+        }
+        if entry.blocks.start >= range.end {
+            entry.blocks = (entry.blocks.start - length)..(entry.blocks.end - length);
+        } else if entry.blocks.end >= range.end {
+            entry.blocks.end -= length;
+        }
+        counted.push(entry);
+    }
+    layout.counted = counted;
+    Ok(Outlined {
+        function: outlined,
+        layout: chunk_layout,
+        captures,
+        actualization,
+        statement: path,
+    })
+}
+
+/// Points every edge of `terminator` at the block `renumber` gives.
+fn retarget(
+    terminator: &mut IrTerminator,
+    renumber: impl Fn(IrBlockId) -> Result<IrBlockId, RewriteFailure>,
+) -> Result<(), RewriteFailure> {
+    match terminator {
+        IrTerminator::Unreachable | IrTerminator::Return { .. } => {}
+        IrTerminator::Jump { target, .. } => *target = renumber(*target)?,
+        IrTerminator::Match { targets, .. } => {
+            for target in targets {
+                target.block = renumber(target.block)?;
+            }
+        }
+        IrTerminator::IntegerMatch {
+            targets, default, ..
+        } => {
+            for target in targets {
+                target.block = renumber(target.block)?;
+            }
+            if let Some(default) = default {
+                *default = renumber(*default)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Removes the blocks in `removed`, which no edge reaches any more, and
+/// renumbers the others in `function` and `layout`.
+fn remove_blocks(
+    function: &mut IrFunction,
+    layout: &mut Layout,
+    removed: &HashSet<IrBlockId>,
+) -> Result<(), RewriteFailure> {
+    if removed.is_empty() {
+        return Ok(());
+    }
+    let mut numbers = Vec::with_capacity(function.blocks.len());
+    let mut next = 0_usize;
+    for index in 0..function.blocks.len() {
+        let block = IrBlockId::from_index(index).ok_or(RewriteFailure::Malformed)?;
+        if removed.contains(&block) {
+            numbers.push(None);
+        } else {
+            numbers.push(Some(IrBlockId::from_index(next).ok_or(RewriteFailure::Malformed)?));
+            next += 1;
+        }
+    }
+    let renumber = |block: IrBlockId| {
+        numbers
+            .get(block.index())
+            .copied()
+            .flatten()
+            .ok_or(RewriteFailure::Malformed)
+    };
+    let blocks = std::mem::take(&mut function.blocks);
+    for (index, mut block) in blocks.into_iter().enumerate() {
+        if numbers[index].is_none() {
+            continue;
+        }
+        retarget(&mut block.terminator, &renumber)?;
+        function.blocks.push(block);
+    }
+    for block in &mut layout.order {
+        *block = renumber(*block)?;
+    }
+    for counted in &mut layout.counted {
+        counted.continuation = renumber(counted.continuation)?;
+    }
+    if !layout.ledgers.is_empty() {
+        return Err(RewriteFailure::Unsupported("an atomic statement beside a split loop"));
+    }
+    for region in &mut function.analysis.regions {
+        region.entry = renumber(region.entry).unwrap_or(region.entry);
+    }
+    Ok(())
+}

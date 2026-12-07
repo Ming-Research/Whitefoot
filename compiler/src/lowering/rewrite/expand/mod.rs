@@ -13,19 +13,24 @@
 //! gone.
 
 mod atomic;
+mod chunks;
 mod contexts;
 mod probe;
+
+pub(crate) use chunks::Outlined;
 
 use std::collections::HashMap;
 
 use super::{RewriteFailure, expect_phase};
 use crate::lowering::builder::{AtomicLedger, LoweringContext};
-use crate::semantic::{CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType};
+use crate::semantic::{
+    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionPermissions,
+};
 use crate::ir::IrCheckedType;
 use crate::{
     IrBlock, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrMatchTarget,
     IrOperation, IrPhase, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrTerminator,
-    IrValueId, NodePath,
+    IrValueId, NodePath, OverlapLowering,
 };
 
 /// The id of checked type `ty` in `function`'s type table, which gains it
@@ -84,6 +89,8 @@ pub(crate) struct Layout {
     /// Each atomic statement's lock ledger, in statement order, over the
     /// expanded phase's blocks.
     pub(crate) ledgers: Vec<AtomicLedger>,
+    /// Each counted loop outlined for a range split, in statement order.
+    pub(crate) chunks: Vec<Outlined>,
 }
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
@@ -166,12 +173,15 @@ fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatemen
     found
 }
 
-/// Expands `function`, which `checked` built, and gives the order of its
-/// blocks today's lowering allocates.
+/// Expands `function`, which `checked` built, as today's lowering lowers it
+/// under `overlap` with the loop permissions `permissions`, and gives the
+/// order of its blocks today's lowering allocates.
 pub(crate) fn expand(
     function: &mut IrFunction,
     checked: &CheckedFunction,
     context: &LoweringContext<'_>,
+    overlap: OverlapLowering,
+    permissions: Option<&FunctionPermissions>,
 ) -> Result<Layout, RewriteFailure> {
     expect_phase(function, IrPhase::Attached)?;
     let regions = Regions::of(function)?;
@@ -190,11 +200,12 @@ pub(crate) fn expand(
             order: vec![IrBlockId(0)],
             counted: Vec::new(),
             ledgers,
+            chunks: Vec::new(),
         },
         updates: Vec::new(),
     };
     walk.region(IrRegionId(0))?;
-    let layout = walk.layout;
+    let mut layout = walk.layout;
     // Every block is placed once.
     let mut placed = vec![false; function.blocks.len()];
     for block in &layout.order {
@@ -209,6 +220,15 @@ pub(crate) fn expand(
         return Err(RewriteFailure::Malformed);
     }
     function.phase = IrPhase::Expanded;
+    chunks::outline(
+        function,
+        checked,
+        &regions,
+        &statements,
+        &mut layout,
+        overlap,
+        permissions,
+    )?;
     Ok(layout)
 }
 

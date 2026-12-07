@@ -2,6 +2,7 @@
 //! output passes the validator for its phase and differs from its input
 //! only as the step says.
 
+use super::expand::Layout;
 use super::{RewriteFailure, attach, expand, rewrite_checked, validated};
 use crate::ir::compare::{IrFunctionComparison, compare_programs};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, byte_walk_source, with_checked};
@@ -352,6 +353,97 @@ fn dump_chunks() {
     dump("chunks", CHUNKS, &["write_work"], crate::OverlapLowering::On);
 }
 
+/// A reduction over 32 parameters that every iteration reads, so that its
+/// chunk's frame cannot fit the lane even with only the captures it uses.
+fn wide_reduction() -> Vec<u8> {
+    use std::fmt::Write as _;
+    let parameters = (0..32)
+        .map(|index| format!("a{index}: u64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut body = String::from("    let bias1 = a0 +wrap a1;\n");
+    for index in 2..32 {
+        let _ = writeln!(body, "    let bias{index} = bias{} +wrap a{index};", index - 1);
+    }
+    format!(
+        "fn folded({parameters}) -> result: u64 pure {{\n  let total = 0_u64;\n  for @items (i in 0_u64..2_u64) {{\n{body}    set total = total +wrap bias31;\n  }}\n  return total;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    )
+    .into_bytes()
+}
+
+/// The placeholder each split loop leaves in its function, with the
+/// captures it names.
+fn loop_splits(function: &IrFunction) -> Vec<(u32, usize, bool)> {
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::LoopSplit {
+                chunk,
+                captures,
+                accumulator,
+                ..
+            }) => Some((*chunk, captures.len(), accumulator.is_some())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Both a loop whose chunk will be kept and one whose chunk will be refused
+/// are outlined: the refusal reads target types, which this step does not
+/// have yet.
+#[test]
+fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
+    use crate::{IrSynthesis, IrTerminator};
+    for (source, name, captures, reduction) in [
+        (CHUNKS.to_vec(), "write_work", 3, false),
+        (wide_reduction(), "folded", 32, true),
+    ] {
+        let (parent, layout) = expanded_with(&source, name, OverlapLowering::On);
+        assert_eq!(validated(&parent), Ok(()));
+        assert_eq!(loop_splits(&parent), vec![(0, captures, reduction)], "{name}");
+        assert!(layout.counted.is_empty(), "{name}: the loop left the function");
+        assert_eq!(layout.order.len(), parent.blocks.len());
+        let [chunk] = layout.chunks.as_slice() else {
+            panic!("{name}: one chunk");
+        };
+        let function = &chunk.function;
+        assert_eq!(function.phase, IrPhase::Expanded);
+        assert_eq!(function.synthesis, Some(IrSynthesis::Chunk));
+        assert_eq!(validated(function), Ok(()), "{name}'s chunk");
+        assert_eq!(function.parameters.len(), 3, "seed, lower and upper");
+        let entries = function.blocks[0]
+            .instructions
+            .iter()
+            .filter(|instruction| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { .. }))
+            })
+            .count();
+        assert!(entries >= captures, "{name}: each capture comes in");
+        assert!(
+            matches!(&function.blocks[0].terminator, IrTerminator::Jump { target, .. } if target.index() == 1),
+            "{name}: the chunk enters its loop"
+        );
+        let [counted] = chunk.layout.counted.as_slice() else {
+            panic!("{name}: the chunk is one counted loop");
+        };
+        assert_eq!(counted.blocks, 1..function.blocks.len());
+        assert_eq!(
+            (counted.lower, counted.upper),
+            (function.parameters[1].0, function.parameters[2].0)
+        );
+        let IrTerminator::Return { value, .. } = &function.blocks[counted.continuation.index()].terminator else {
+            panic!("{name}: the chunk's exit returns");
+        };
+        assert_eq!(
+            *value == function.parameters[0].0,
+            !reduction,
+            "{name}: a map gives back its seed, a reduction its accumulator"
+        );
+    }
+}
+
 /// Without overlap the counted loop over two range references is an
 /// ordinary loop: it measures one range, reads its elements and writes the
 /// other's.
@@ -499,12 +591,18 @@ const ATOMICS: &[u8] = include_bytes!("../../../../tests/programs/bound_context_
 
 /// The expanded phase of the function named `name` in `source`.
 fn expanded_of(source: &[u8], name: &str) -> IrFunction {
+    expanded_with(source, name, OverlapLowering::Off).0
+}
+
+/// The expanded phase of the function named `name` in `source` under
+/// `overlap`, with the layout the step writes.
+fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunction, Layout) {
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut expanded = None;
         let _ = crate::lowering::builder::lower_program_with(
             &checked,
-            OverlapLowering::Off,
+            overlap,
             target,
             None,
             |setup| {
@@ -519,8 +617,15 @@ fn expanded_of(source: &[u8], name: &str) -> IrFunction {
                     .unwrap_or_else(|failure| panic!("{name}'s analysis phase builds: {failure:?}"));
                 attach(&mut function).expect("attaches");
                 let context = setup.context(index)?;
-                expand(&mut function, checked_function, &context).expect("expands");
-                expanded = Some(function);
+                let layout = expand(
+                    &mut function,
+                    checked_function,
+                    &context,
+                    overlap,
+                    setup.permissions(checked_function),
+                )
+                .expect("expands");
+                expanded = Some((function, layout));
                 (0..setup.variants.len())
                     .map(|index| setup.lower_function(index))
                     .collect::<Result<Vec<_>, _>>()
