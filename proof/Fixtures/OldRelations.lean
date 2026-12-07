@@ -183,10 +183,15 @@ def contractCtx (f : Whitefoot.FnDecl) : PlaceCtx oldSetting :=
   { params := paramTys f, results := [(f.result, f.resultTy)] }
 
 /-- What a loop header invariant or an invariant statement at a position
-reads: the bindings live there. -/
+reads: the bindings live there, the parameters among them apart. A name is
+a parameter where no `let` in scope declares it again. -/
 def liveCtx (p : Whitefoot.Program) (f : Whitefoot.FnDecl) (pos : Whitefoot.Pos) :
     PlaceCtx oldSetting :=
-  { live := scopeTysAt p f pos }
+  let binders := scopeAt f pos
+  let isParam := fun (b : String × Whitefoot.Ty) =>
+    List.lookup b.1 binders == some b.1 && f.params.any (·.name == b.1)
+  let scope := scopeTysAt p f pos
+  { params := scope.filter isParam, live := scope.filter (!isParam ·) }
 
 /-- A relation of the old fragment, where it is written: its function, the
 place, the position of its loop or its invariant statement (the body for a

@@ -27,7 +27,9 @@ case. This catches a meaning that makes a true instance false, and not one
 that makes a false instance true, which the probes of
 `Fixtures/Relations.lean` catch. The monitor prints, for each place, the
 relations written and those evaluated at least once, fails when a place has
-none evaluated, and lists each relation never evaluated.
+none evaluated, and lists each relation never evaluated. Before the cases it
+runs its own probe, `entryProbe`, whose postcondition reads a parameter its
+function sets, which no case of the fragment reaches.
 -/
 
 open Kernel
@@ -53,7 +55,7 @@ def describe : Outcome Fixture.Pt → String
 the case's relations, where it is written, its name in reports, its
 translation, the reads it owes [REL-4], and the bindings it reads, each with
 its source name, binder name, type, and whether it is a parameter, which every
-place reads at its value at entry [MSR-3]. -/
+place reads at its value at entry [MSR-3, REL-3]. -/
 structure Owed where
   index : Nat
   written : Fixture.Written
@@ -140,11 +142,13 @@ def showHeld : Held → String
   | .owned _ => "a value"
   | .ref _ => "a reference"
 
-/-- The roots a relation reads in an activation: a parameter at its value at
-the activation's entry, any other binding at its current value. -/
+/-- The roots a relation reads in an activation, each in the store its
+place's row reads it in (`PlaceKind.storeOf`): a parameter at its value at
+the activation's entry, any other binding at its value at the point. -/
 def rootsOf (o : Owed) (act : ActId) (entry now : Store) : List (RootEntry Fixture.oldSetting) :=
   o.reads.filterMap fun (x, b, ty, param) =>
-    ((if param then entry else now).get? (Place.binding act b)).map fun h =>
+    let store := o.written.place.storeOf (if param then .parameter else .live) entry now
+    (store.get? (Place.binding act b)).map fun h =>
       { name := x, root := .binding act b, held := h, ty }
 
 /-- Evaluate one owed instance, with these roots besides the bindings it
@@ -259,6 +263,34 @@ def watchRun (c : Case) : Outcome Fixture.Pt × Watch :=
     | none => w
   watchFrom c budget m w
 
+/-- The monitor's own probe of MSR-3. No case of the fragment reaches a
+postcondition that reads a parameter its function sets, so this program
+does: `kept`'s postcondition holds where `count` is read at its value at the
+function's entry, 5, and is false where it is read at the exit, where `set`
+has made it 1. -/
+def entryProbe : String :=
+  "fn kept(count: u64) -> total: u64 pure contract {\n" ++
+  "  ensures total == count;\n" ++
+  "} {\n" ++
+  "  let saved = count;\n" ++
+  "  set count = 1_u64;\n" ++
+  "  return saved;\n" ++
+  "}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+  "  let total = kept(count: 5_u64);\n" ++
+  "  return std::process::exit_status(code: 0_u8);\n" ++
+  "}\n"
+
+/-- The problems the monitor's probe finds: none when its one postcondition
+is evaluated and holds. -/
+def probeProblems : List String :=
+  match Whitefoot.parseProgram entryProbe with
+  | .error _ => ["the monitor's probe: the older model's parser does not read it"]
+  | .ok p =>
+    let (_, w) := watchRun (Case.of p)
+    (if w.evaluated.toList == [true] then [] else ["the monitor's probe: its postcondition was not evaluated"]) ++
+      w.failures.toList.map fun f => s!"the monitor's probe: {f}"
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -269,7 +301,7 @@ def main : IO UInt32 := do
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
-  let mut problems : Array String := #[]
+  let mut problems : Array String := probeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0

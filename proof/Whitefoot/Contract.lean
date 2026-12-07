@@ -114,7 +114,8 @@ a counted loop's binder at the header's current values, proved and owed at
 each input, all of the header's invariants as one batch. A local invariant
 reads the bindings live where it is written, at its point. The parameters
 are read at their entry version by every place, a declaration whose
-definition the build supplies included. -/
+definition the build supplies included, so at a header or an invariant the
+live parameters are roots of their own kind, read at entry. -/
 def PlaceKind.row : PlaceKind → PlaceRow
   | .requirement =>
     { roots := [.parameter, .constant, .definition], version := fun _ => .entry,
@@ -132,18 +133,36 @@ def PlaceKind.row : PlaceKind → PlaceRow
     { roots := [.binder], version := fun _ => .site, domain := .binderFunction,
       substitutes := .siteValue, owedAt := .typeSites }
   | .headerInvariant =>
-    { roots := [.live, .counted], version := fun _ => .current, domain := .eachHeaderInput,
-      substitutes := .inputValues, owedAt := .headerInputs }
+    { roots := [.parameter, .live, .counted],
+      version := fun k =>
+        match k with
+        | .parameter => .entry
+        | _ => .current,
+      domain := .eachHeaderInput, substitutes := .inputValues, owedAt := .headerInputs }
   | .localInvariant =>
-    { roots := [.live], version := fun _ => .current, domain := .entering,
-      substitutes := .currentValues, owedAt := .itsPoint }
+    { roots := [.parameter, .live],
+      version := fun k =>
+        match k with
+        | .parameter => .entry
+        | _ => .current,
+      domain := .entering, substitutes := .currentValues, owedAt := .itsPoint }
+
+/-- The store a root of a kind is read in at a place: the store at the
+function's entry for a root the place's row reads at entry, and the store at
+the point for any other, which holds a result binder's value at the selected
+exit and a live binding's current value [REL-3, MSR-3]. -/
+def PlaceKind.storeOf (k : PlaceKind) (kind : RootKind) (entry now : Store) : Store :=
+  match k.row.version kind with
+  | .entry => entry
+  | .exit | .site | .current => now
 
 -- spec MSR-3 692b9dd4a1fab4e9
 /-- What chapters 6 and 9 give a place: the parameters with their types after
 substitution [FN-2], the reference parameters whose declared row writes the
 referent [EFF-1], the named consts and const generics in scope, the block's
 definitions, the result binders, a route's field binders, a type invariant's
-binder, the bindings live at a header or an invariant, a counted loop's
+binder, the bindings live at a header or an invariant (there `params` holds
+the live parameters and `live` the other live bindings), a counted loop's
 binder, whether the build supplies the function's definition [SCOPE-3],
 which changes neither the spelling nor the versions of its parameters'
 reads, and for a type invariant whether its declaring type admits one

@@ -1,0 +1,184 @@
+# Part L7 of the Lean model: the relation language of chapter 10
+
+Item 495 (L7) models chapter 10 of `spec/next/kernel-spec.md`, relations and
+contracts: REL-1 to REL-6 and MSR-3, 82 counted lines, in five files of the
+library `Whitefoot` (`proof/Whitefoot/RelSetting.lean`, `Relation.lean`,
+`RelMeaning.lean`, `Contract.lean` and `RelStatements.lean`). This note
+records how the part meets the parts not built yet, the readings it makes
+where the text leaves a choice, what its checks on the conformance fragment
+cover, and how large it came out. It serves P7 (item 509), which proves the
+part's statements, and the parts that fill its interface. It is a design
+record and a measurement on the day it names; it is deleted with `spec/next/`
+at the switch (C13).
+
+## How the part meets the parts not built yet
+
+A relation reads values and places as part L1's machine holds them: a field
+or a payload is a part of an `Owned` aggregate, a variant is its tag, a
+subscript selects a part through TYPE-12's slot map, and a referent selection
+follows the place a `Held.ref` root holds into the store at entry or at the
+point. A read is defined exactly where those steps reach a value, so
+`DefinedReadIsMachineRead` states that a defined read is one the machine
+makes with no stuck step.
+
+Everything else chapter 10 reads is defined by chapters no part models yet.
+The owner chose, in this work, to collect it in one interface that each later
+part instantiates rather than wait for those parts (decision
+`lean-parts-read-unmodeled-chapters-through-an-interface`). The interface has
+two halves: `RelSetting`, what the types, ownership, the operation table and
+the constants give every relation, and `PlaceCtx`, what chapter 9 gives the
+one place a relation is written at.
+
+| Field | What it is | Rule | Part that fills it |
+| --- | --- | --- | --- |
+| `RelSetting.Ty`, `sameTy`, `named`, `int`, `isInteger` | types, a written type name after substitution, the integer types | TYPE-1, FN-2 | L3, L6 |
+| `isEquality` | the equality types | OP-16 | L5 |
+| `variants`, `field`, `payloadField` | declaration order of variants and fields, and their types | TYPE-12 | L3 |
+| `accessible` | whether a field is accessible where the relation is written | MOD-5 | L13 |
+| `referent`, `element`, `slot`, `hasMeasure`, `measure` | referent and element types, the slot map, the measures | TYPE-7, TYPE-12 | L3, L4 |
+| `History`, `refValid` | the execution so far, and whether the reference a root holds is valid on it | REF-2 | L4 |
+| `rowType`, `rowTotal`, `rowQuery`, `rowValue` | an operation row's result type, whether its domain is total, whether it is a domain query, its value | OP-17 | L5 |
+| `constant` | named consts and integer const generics | CONST-2, MSR-6 | L3 |
+| `PlaceCtx.params`, `results`, `routeFields` | parameters and results with their types after substitution | FN-1, FN-2 | L6 |
+| `written` | the reference parameters whose declared row writes the referent | EFF-1 | L6 |
+| `consts`, `defines` | the consts in scope and the block's definitions | CONST-2, REL-3 | L3, L6 |
+| `binder`, `declAdmits` | a type invariant's binder, and whether its type admits invariants | MOD-6 | L3, L13 |
+| `live`, `counted` | the bindings live at a header or an invariant, a counted loop's binder | LIV-1, FN-11 | L4, L6 |
+| `supplied` | whether the build supplies the definition | SCOPE-3 | L14 |
+| `Derivation` | a state, whether an obligation is derived in it, and the frames it describes | DER-1, STATE-1 | L8, L9 |
+
+Validity is a fact about the reference a root holds, kept by the history of
+the execution, and not a function of the target place and the store: REF-2
+establishes it where the reference is formed, ends it at a write of a proper
+prefix, and keeps it across a write of the contents.
+
+### Hand-offs
+
+- **Part L2.** `Relation.lean` holds the tree each production of REL-1
+  yields, marked by the production's lines; which token sequences derive it
+  is chapter 4's grammar, which L2 recognizes over the same productions. The
+  map from L2's node to this tree is written by whichever of L2 and L7 merges
+  second.
+- **Part L4 and item 492.** Item 492 adds to L1 a form of reference that
+  records the selected elements in order, and two events, a reference bound
+  to a root and bindings leaving scope. The new reference form meets L7 in
+  one function, `stepDeref` in `RelMeaning.lean`, which follows the one form
+  L1 has today: whichever of 492 and 495 merges second adds the branch that
+  reads a subscript through the recorded elements. The events define
+  `History` and `refValid`, which L7 only reads, so they need no change to
+  L7. 492's change to what a release walks does not meet L7.
+
+## Readings the model makes
+
+Where the text leaves a choice, the model takes a reading, stated in the doc
+comment of the definition that makes it.
+
+- **A bound variable and an affine expression have an integer type, and no
+  rule reads which.** A range clause's bound variable takes `int 64 true`,
+  and a sum, difference or product takes its left side's type (`typeOf`).
+  REL-2 reads only that both sides are integers.
+- **A read with no step is defined** (`Term.definedIn`). REL-4 states
+  definedness through subscripts, payload selections and referent
+  selections, so a root, a bound variable or a constant alone owes nothing.
+- **`P unchanged` of a measure compares the measure's two values, and of a
+  place the two values whole** (`evalRel`). MSR-3 compares "the version P
+  selects at the exit with the version the same selection held at entry";
+  for a place the model compares the two value trees, tags, handles and
+  vacant parts included, which is the strongest reading and the one an
+  `unchanged` of a type with no value equality needs.
+- **A parameter is read at its entry value at every place**, header and
+  local invariants included, as MSR-3's first sentence states without naming
+  a place. REL-3's rows for a loop header invariant and a local invariant
+  read "the header's current values" and "the current values" of the live
+  bindings, which differ from the entry values only for a parameter set
+  before the header or the invariant; whether a parameter passed by value may
+  be set is SET-1's, which the draft does not state yet. The place table
+  (`PlaceKind.row`) gives the live parameters at a header and at an
+  invariant a root kind of their own, read at entry, and `PlaceKind.storeOf`
+  gives each root's store from the row, which the monitor of `Runs.lean`
+  uses.
+- **The infix `defined` row's type argument is its left operand's type**
+  (`evalRel`, `Rel.domAtom?`), the type both operands of such a row share.
+- **A range whose ends are not defined does not hold** (`holdsFrom`): its
+  reads are owed by REL-4 outside the clause, so an instance is never judged
+  over an undefined range.
+
+## What the checks on the conformance fragment cover
+
+`lake exe runs` judges the formation of every relation that an accept or run
+case of the older fragment writes and, during each run, evaluates each owed
+instance with part L7's meaning where REL-3's place table owes it. The
+fixture's walk (`resumeAtWith` in `Fixtures/OldFragment.lean`) reports the
+loop headers and invariant statements a transfer passes, none of which takes
+a step, and the monitor replays each step's row to learn them.
+
+Measured on 2026-12-07 at commit f65026dc2, in this work's temporary proof
+workflow: the 40 accept and run cases of the fragment that write a relation
+write 120, and every one is formed. During the runs, the monitor evaluated
+69 of them at least once, and every instance it evaluated held with its owed
+reads defined.
+
+| Place | Written and formed | Evaluated at least once |
+| --- | --- | --- |
+| requirement | 76 | 41 |
+| postcondition | 22 | 19 |
+| loop header invariant | 13 | 8 |
+| invariant statement | 9 | 1 |
+
+Each of the other 51 is written in a function that the case's `main` does
+not reach, so no run makes an instance of it:
+
+| Case | Function | Relations never evaluated |
+| --- | --- | --- |
+| `ent3-pos-s4-both-sided-displaced-requirement` | `pick` | requires 0 to 5 |
+| `ent3-pos-s4-commuted-displaced-requirement` | `pick` | requires 0 to 5 |
+| `ent3-pos-s4-displaced-requirement-chain` | `pick` | requires 0 to 5 |
+| `ent3-pos-s4-subtracted-requirement` | `pick` | requires 0 to 5 |
+| `ent3-pos-s7-division-rows` | `at_most`, `below`, `within` | requires 0; requires 0; requires 0 and 1 |
+| `ent4-pos-offset-join` | `probe` | invariant statement `tightened` |
+| `ent4-pos-offset-late-bound` | `probe` | invariant statement `tightened` |
+| `ent4-pos-offset-loop` | `probe` | loop header invariant `bounded` |
+| `ent5-pos-header-temporarily-false` | `probe` | loop header invariant `bounded` |
+| `ent5-pos-quotient-alias-after-set` | `alias_before_set` | ensures 0 |
+| `fn9-pos-direct-set-receiver` | `choose`, `relay` | ensures 0 of each |
+| `inv1-pos-grouping-node-count` | `check` | invariant statement `zero` |
+| `inv1-pos-l0-equality` | `probe`, `same` | loop header invariant `tied`; requires 0 |
+| `inv1-pos-l0-join` | `probe` | requires 0; invariant statements `left`, `right`, `tightened` |
+| `inv1-pos-l0-local` | `probe` | requires 0; invariant statements `bounded`, `tightened` |
+| `inv1-pos-l0-two-term` | `probe` | requires 0; loop header invariant `bounded` |
+| `inv1-pos-sequential-guarded-steps` | `sum_paced` | loop header invariant `paced` |
+| `op5-pos-redundant-uninhabited` | `choose` | requires 0 |
+| `v033-pos-uninhabited-contract` | `impossible` | requires 0 and 1 |
+
+The one invariant statement evaluated is `op2-pos-runtime-division-aliases`'s.
+No case reaches a postcondition that reads a parameter its function sets, so
+the run cannot tell a parameter read at entry from one read at the exit; the
+monitor's own probe, `entryProbe` in `Runs.lean`, is such a program.
+
+This check catches a meaning that makes a true instance false. A meaning
+that makes a false instance true is caught by the probes of
+`Fixtures/Relations.lean`: each comparison at its boundary in both truth
+values, each other atom and truth row true and false, each REL-5 condition
+failing once with its stage, the chapter's examples, and REL-6's order.
+
+## Density
+
+Measured on 2026-12-07 over the part as this work's head has it, counted as
+LEAN-L1.md counts: a Lean line is neither blank nor only comment, doc
+comments included in the comments, and a specification line is a counted line
+of a block as `Coverage.lean` cuts it. The same count gives 886 for the
+library at eb2fa8316, LEAN-L1.md's figure.
+
+| Quantity | Value |
+| --- | --- |
+| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,292 |
+| counted lines of chapter 10 (7 rules) | 82, of which 5 are `Rejection: none.` |
+| Lean lines per counted line of chapter 10 | 15.8 (16.8 per line that states behavior) |
+| Lean lines per rule of chapter 10 | 185 |
+| statements of part L7 | 9, none proved, 67 lines in `RelStatements.lean` |
+| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 811 |
+
+Chapter 10 is denser per rule than chapter 2 (89 Lean lines per rule)
+because its seven rules are long: REL-1 alone carries 21 grammar lines and
+REL-3 a table of five places. Per counted line it falls between chapter 2's
+17.4 and the older model's definitions, about 8.
