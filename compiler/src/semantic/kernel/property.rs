@@ -663,6 +663,12 @@ impl<V: Types> Resolver<'_, V> {
                 Verdict::Holds => {}
                 Verdict::Fails => return Some(false),
                 Verdict::ByParts => pending.extend(self.proper_parts(&kind, row)),
+                Verdict::ByState => {
+                    let Kind::Prelude { arguments, .. } = &kind else {
+                        return None;
+                    };
+                    pending.extend(arguments.first());
+                }
             }
         }
         Some(true)
@@ -707,12 +713,9 @@ impl<V: Types> Resolver<'_, V> {
                         Verdict::ByParts
                     }
                 }
-                Droppable::AsState => {
-                    let Kind::Prelude { arguments, .. } = kind else {
-                        return None;
-                    };
-                    Verdict::from(this.droppable(*arguments.first()?)?)
-                }
+                // The walk goes on into the state, so a state that holds a
+                // handle to itself is met again and adds nothing.
+                Droppable::AsState => Verdict::ByState,
             })
         })
     }
@@ -937,7 +940,10 @@ impl<V: Types> Resolver<'_, V> {
 enum Verdict {
     Holds,
     Fails,
+    /// As every proper owned part.
     ByParts,
+    /// As the state a handle names.
+    ByState,
 }
 
 impl From<bool> for Verdict {

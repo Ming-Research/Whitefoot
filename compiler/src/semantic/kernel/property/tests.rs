@@ -235,6 +235,39 @@ fn capabilities_and_release_follow_the_cells() {
     assert_eq!(resolver.release_does_work(12), Some(true));
 }
 
+/// [OWN-1, SHARE-1] a handle's drop is its state's, and a state that holds a
+/// handle to itself is met again by the walk and adds nothing: the walk ends
+/// with the capability the other parts give.
+#[test]
+fn a_state_holding_its_own_handle_has_the_drop_its_other_parts_give() {
+    let types = toy(vec![
+        // 2: struct { next: 3; value: u8 }; 3: Shared<2>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![3, U8],
+        },
+        prelude(PreludeStruct::Shared, vec![2], Capacity::Runtime),
+        // 4: the same state with a nodrop struct, 6, beside its handle 5.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![5, 6],
+        },
+        prelude(PreludeStruct::Shared, vec![4], Capacity::Runtime),
+        Kind::Struct {
+            declared: declared(false, true),
+            fields: Vec::new(),
+        },
+    ]);
+    let resolver = Resolver {
+        table: &TABLE,
+        types: &types,
+    };
+    assert_eq!(resolver.droppable(3), Some(true));
+    assert_eq!(resolver.droppable(2), Some(true));
+    assert_eq!(resolver.droppable(5), Some(false));
+    assert_eq!(resolver.droppable(4), Some(false));
+}
+
 /// [CONST-2, TYPE-9] a const item over owned parts, and the places a
 /// cell's content takes.
 #[test]

@@ -195,7 +195,7 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     }
     println!("## differences excused, by entry");
     for (expected, count) in EXPECTED.iter().zip(&used) {
-        println!("{}\t{count}", expected.name);
+        println!("{}\t{count}\t{}", expected.name, expected.ground);
     }
     println!("## cases whose rejection a difference decides: {}", decided.len());
     for entry in &decided {
