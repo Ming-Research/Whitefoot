@@ -840,7 +840,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
             "fn map_cleared(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(key), writes(map) {
   match map^[key] {
     Some(value: kept) => {
-      map_clear(map: map);
+      map_clear::<Box<u64>>(map: map);
       return kept^.inner;
     }
     None() => {
