@@ -61,6 +61,7 @@ use super::corpus::{
 };
 use super::json;
 
+mod draft_runs;
 mod ledger;
 mod uncalled_readers;
 
