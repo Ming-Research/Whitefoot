@@ -379,7 +379,7 @@ infix_op       := "+" | "+wrap" | "+defined" | "+checked" | "+sat"
                 | "*" | "*wrap" | "*defined" | "*checked" | "*sat"
                 | "/" | "/defined" | "/checked"
                 | "%" | "%defined" | "%checked"
-compare_op     := "==" | "!=" | "<" | "<=" | ">" | ">=" | "=="
+compare_op     := "==" | "!=" | "<" | "<=" | ">" | ">="
 atom           := literal | "move" place | place | borrow_expr
 call           := ("musttail" | "spawn")? callee ("::" targs)? "(" ( atom_list | fieldinit_list )? ")"
 callee         := OPNAME | IDENT ("::" callee_path)? | ("pkg" | "std") "::" callee_path
