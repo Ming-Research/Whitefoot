@@ -1,6 +1,8 @@
 # Temporary, for work W500 (#500): proof.yml's checks on each push to the
 # work's branch and to the engine's try branches of it, which start no proof
-# run. Removed before the full check.
+# run. Each stage's output is kept, and the last step writes the error lines
+# of each failing stage to the run's summary, which the run's page shows
+# without signing in. Removed before the full check.
 name: tmp-proof-l12
 
 on:
@@ -33,28 +35,74 @@ jobs:
       - name: Sentence coverage
         if: always()
         working-directory: proof
-        run: perl ../.github/run-check.pl proof-coverage lake exe coverage
+        run: |
+          status=0
+          perl ../.github/run-check.pl proof-coverage lake exe coverage > "$RUNNER_TEMP/stage-1-coverage.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/stage-1-coverage.log"
+          echo "$status" > "$RUNNER_TEMP/stage-1-coverage.status"
+          exit "$status"
 
       - name: Proofs
         if: always()
         working-directory: proof
-        run: perl ../.github/run-check.pl proof-build lake build
+        run: |
+          status=0
+          perl ../.github/run-check.pl proof-build lake build > "$RUNNER_TEMP/stage-2-build.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/stage-2-build.log"
+          echo "$status" > "$RUNNER_TEMP/stage-2-build.status"
+          exit "$status"
 
       - name: Theorem table of the draft's model
         if: always()
         working-directory: proof
-        run: perl ../.github/run-check.pl proof-theorems lake exe theorems
+        run: |
+          status=0
+          perl ../.github/run-check.pl proof-theorems lake exe theorems > "$RUNNER_TEMP/stage-3-theorems.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/stage-3-theorems.log"
+          echo "$status" > "$RUNNER_TEMP/stage-3-theorems.status"
+          exit "$status"
 
       - name: Conformance cases in the fragment
         if: always()
         working-directory: proof
-        run: perl ../.github/run-check.pl proof-conformance lake exe conformance
+        run: |
+          status=0
+          perl ../.github/run-check.pl proof-conformance lake exe conformance > "$RUNNER_TEMP/stage-4-conformance.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/stage-4-conformance.log"
+          echo "$status" > "$RUNNER_TEMP/stage-4-conformance.status"
+          exit "$status"
 
       - name: The draft's machine on the fragment's cases
         if: always()
         working-directory: proof
-        run: perl ../.github/run-check.pl proof-runs lake exe runs
+        run: |
+          status=0
+          perl ../.github/run-check.pl proof-runs lake exe runs > "$RUNNER_TEMP/stage-5-runs.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/stage-5-runs.log"
+          echo "$status" > "$RUNNER_TEMP/stage-5-runs.status"
+          exit "$status"
 
       - name: Hold every stage to its time budget
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Write each failing stage's errors to the run's summary
+        if: always()
+        run: |
+          for status_file in "$RUNNER_TEMP"/stage-*.status; do
+            [ -f "$status_file" ] || continue
+            stage=$(basename "$status_file" .status)
+            log="$RUNNER_TEMP/$stage.log"
+            if [ "$(cat "$status_file")" = 0 ]; then
+              echo "- $stage: passed" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            {
+              echo "## $stage: exit $(cat "$status_file")"
+              echo '~~~~'
+              grep -nE -A14 'error' "$log" | head -n 600
+              echo '--- last lines ---'
+              tail -n 40 "$log"
+              echo '~~~~'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
