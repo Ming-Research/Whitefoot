@@ -20,9 +20,8 @@
 # `start` installs nothing there and `wait` only checks what the image holds.
 #
 # The `sanitizers` mode installs clang, lld, the sanitizer runtimes, and llvm,
-# which provides llvm-symbolizer; the measured install kept llvm, and whether
-# the job needs the symbolizer is not shown. It adds no recommended packages,
-# so lldb, clangd and their dependency libipt2 are not installed.
+# which provides llvm-symbolizer. No mode adds recommended packages, so lldb,
+# clangd and their dependency libipt2 are not installed.
 #
 # The default mode installs clang and lld, and the clang mode clang alone: the
 # compute bench links its programs with the default linker, so it needs no lld.
@@ -40,8 +39,9 @@
 # Environment: HOST_TOOLCHAIN_DIR (the log and the status file; default under
 # RUNNER_TEMP), HOST_TOOLCHAIN_LIMIT (seconds `wait` waits for the install;
 # default 600), HOST_TOOLCHAIN_LLVM (the LLVM major to install, read once when
-# the install command is printed; default the major .github/llvm-major beside
-# this script pins, and compiler-release names its source commit's pin here),
+# the install command is printed, and must be a number; default the major
+# .github/llvm-major beside this script pins, and compiler-release names its
+# source commit's pin here),
 # and, for the self-test only, HOST_TOOLCHAIN_INSTALL and
 # HOST_TOOLCHAIN_CHECK (the commands that stand in for the install and the
 # check).
@@ -78,6 +78,14 @@ install_command() {
     else
         version=$(tr -d '[:space:]' < "$here/llvm-major")
     fi
+    # The major is written into the apt suite, the package names and the links,
+    # so a value that is not a number is refused before any command is printed.
+    case "$version" in
+    ''|*[!0-9]*)
+        echo "host toolchain: the LLVM major '$version' is not a number" >&2
+        return 1
+        ;;
+    esac
     case "$1" in
     '') install_chain "$version" "clang-$version lld-$version" 'clang ld.lld' ;;
     clang) install_chain "$version" "clang-$version" clang ;;
@@ -138,19 +146,21 @@ wait_for_install() {
         fi
         return 0
     fi
-    waited=0
+    # Both the limit and the printed time come from the clock, not from a count
+    # of polls: each poll takes its sleep plus the shell's own time, so a count
+    # would fall short of the real wait by an amount that grows with its length.
+    began=$(date +%s)
     while [ ! -f "$dir/status" ]; do
-        if [ "$waited" -ge "$((limit * 5))" ]; then
+        if [ "$(($(date +%s) - began))" -ge "$limit" ]; then
             echo "host toolchain: the install did not end in $limit s" >&2
             show_log
             return 1
         fi
         sleep 0.2
-        waited=$((waited + 1))
     done
     status=$(cat "$dir/status")
-    # The gate's log reads this line for the time the stage waited on the install.
-    echo "host toolchain: waited $((waited / 5)) s for the install"
+    # For people reading the log; nothing parses this line.
+    echo "host toolchain: waited $(($(date +%s) - began)) s for the install"
     show_log
     if [ "$status" != 0 ]; then
         echo "host toolchain: the install ended with status $status" >&2
@@ -200,7 +210,7 @@ self_test() {
     # The install is waited for and its output is shown.
     run_case 'a finished install passes' ok Linux 'echo installed-marker' true 5 || return 1
     grep -q installed-marker "$work/out" || { echo 'self-test: the install output is not shown' >&2; return 1; }
-    # The wait says how long it waited, for the gate's log to read.
+    # The wait says how long it waited.
     grep -q 'host toolchain: waited [0-9][0-9]* s' "$work/out" || { echo 'self-test: the wait does not say how long it waited' >&2; return 1; }
     # An install that fails fails the wait, whatever the check says.
     run_case 'a failed install fails' fail Linux 'echo broken; exit 3' true 5 || return 1
@@ -241,6 +251,26 @@ self_test() {
     [ ! -f "$work/background/status" ] || { echo 'self-test: start waited for the install' >&2; return 1; }
     sh "$me" wait > /dev/null 2>&1 || { echo 'self-test: the background wait failed' >&2; return 1; }
     [ -f "$work/background/status" ] || { echo 'self-test: wait returned before the install ended' >&2; return 1; }
+    # The printed wait is read from the clock: it agrees with an outside clock
+    # read around the same wait. Each reading is whole seconds, so each of the
+    # two differences can be a second off: the bound is two seconds.
+    HOST_TOOLCHAIN_DIR=$work/clock
+    HOST_TOOLCHAIN_INSTALL='sleep 6'
+    HOST_TOOLCHAIN_CHECK=true
+    HOST_TOOLCHAIN_LIMIT=12
+    RUNNER_OS=Linux
+    export HOST_TOOLCHAIN_DIR HOST_TOOLCHAIN_INSTALL HOST_TOOLCHAIN_CHECK HOST_TOOLCHAIN_LIMIT RUNNER_OS
+    sh "$me" start > /dev/null 2>&1 || { echo 'self-test: the clock case failed to start' >&2; return 1; }
+    t0=$(date +%s)
+    sh "$me" wait > "$work/clock-out" 2>&1 || { echo 'self-test: the clock case wait failed' >&2; cat "$work/clock-out" >&2; return 1; }
+    t1=$(date +%s)
+    printed=$(sed -n 's/^host toolchain: waited \([0-9][0-9]*\) s for the install$/\1/p' "$work/clock-out")
+    [ -n "$printed" ] || { echo 'self-test: the wait prints no waited time' >&2; return 1; }
+    outside=$((t1 - t0))
+    if [ "$printed" -gt $((outside + 2)) ] || [ "$printed" -lt $((outside - 2)) ]; then
+        echo "self-test: the wait says $printed s, an outside clock says $outside s" >&2
+        return 1
+    fi
     # The sanitizer mode's install is a valid command that names the packages
     # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
     # The assertions below name every failing part, so one run shows each part
@@ -273,6 +303,9 @@ self_test() {
     *clang-23*) ;;
     *) echo 'self-test: HOST_TOOLCHAIN_LLVM does not set the major of the install' >&2; bad=1 ;;
     esac
+    # A major that is not a number fails the install command and prints none.
+    bad_major=$(HOST_TOOLCHAIN_LLVM=22x sh "$me" install-command 2>/dev/null) && { echo 'self-test: a non-numeric LLVM major printed an install command' >&2; bad=1; }
+    [ -z "$bad_major" ] || { echo 'self-test: a non-numeric LLVM major printed output' >&2; bad=1; }
     # The sanitizer check passes with its parts present and fails when one is
     # missing. The check text names the host's clang, so these cases run it with
     # /usr/bin/clang replaced by a stand-in in a directory of their own, with PATH
