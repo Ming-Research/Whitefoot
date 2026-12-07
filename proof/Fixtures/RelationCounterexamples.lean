@@ -185,4 +185,125 @@ def keptThroughBinder : Term := .deref (.name "cc")
     | _ => false
   | _ => false
 
+/-! ## FormalBindingRefines: an entry former inside an entry former
+
+`framed` sees through every former (`dropEntry`) and `normAt` collapses a
+nested one, while `evalVal` reads `entry(entry(P.len))` through its general
+arm, which forms no read of a measure. -/
+
+def keptLen : Term := .measure (.deref (.name "keep")) "len"
+
+def nestedFormal : Contract :=
+  { params := ["keep"], result := "res", requires := [],
+    ensures := [{ route := none, body := .rel (.cmp .eq keptLen (.entry (.entry keptLen))) }] }
+
+#guard (bindingOwed nestedFormal quiet fun t => t.beq keptLen).isEmpty
+#guard match evalVal setting fr keptLen, evalVal setting fr (.entry keptLen) with
+  | some (.int 1), some (.int 1) => true
+  | _, _ => false
+#guard evalRel setting fr (.cmp .eq keptLen (.entry (.entry keptLen))) == none
+
+/-! ## FormalBindingRefines: `unchanged` of a bare name
+
+A const with no place in the store at the point folds to its integer, so
+`KeepsUnwritten` holds of it, while `unchanged` reads its place. -/
+
+def constOnlyAtEntry : RelFrame setting :=
+  { entry := { roots := [(.constant "N", .owned (u 8))] }, now := {}, history := [], roots := [] }
+
+def unchangedConstFormal : Contract :=
+  { params := ["p"], result := "res", requires := [],
+    ensures := [{ route := none, body := .rel (.unchanged (.name "N")) }] }
+
+#guard (bindingOwed unchangedConstFormal quiet fun t => t.beq (.name "N")).isEmpty
+#guard match evalVal setting constOnlyAtEntry (.name "N"),
+    evalVal setting constOnlyAtEntry (.entry (.name "N")) with
+  | some (.int 8), some (.int 8) => true
+  | _, _ => false
+#guard evalRel setting constOnlyAtEntry (.unchanged (.name "N")) == none
+
+/-! ## InstanceIsSubstitution: a step from a bound variable
+
+`readAt` of a name ignores the frame's bound variables, so a read that
+begins at a bound variable reads a root of the same name. -/
+
+/-- Whether two of the probes' types are one. -/
+def sameT (a b : T) : Bool := a == b
+
+def shadowFrame : RelFrame setting :=
+  { entry := {}, now := {}, history := [], bound := [("y", 0)],
+    roots := [{ name := "y", root := rootOf "y", held := .owned (pairV 0 0 0), ty := .pair }] }
+
+def signedX : RootEntry setting :=
+  { name := "x", root := rootOf "x", held := .owned (.int 64 true 0), ty := .int 64 true }
+
+def loOfX : Rel := .cmp .eq (.field (.name "x") "lo") (.lit 64 false 0)
+
+#guard match evalVal setting shadowFrame (.name "y") with
+  | some (.int 0) => true
+  | _ => false
+#guard match typeOf setting shadowFrame.tyOf (.name "y") with
+  | some t => sameT t (.int 64 true)
+  | none => false
+#guard loOfX.reads.all (·.hasEntry == false)
+#guard (List.lookup "x" shadowFrame.bound).isNone
+#guard evalRel setting { shadowFrame with roots := signedX :: shadowFrame.roots } loOfX == none
+#guard evalRel setting shadowFrame (loOfX.substMany [("x", .name "y")]) == some true
+
+/-! ## OwedInstancesHold: a bound variable named as a parameter
+
+A setting in which every type has a measure `len`, so that the bound
+variable's `len` is formed; it gives no integer value a measure. -/
+
+def lenSetting : RelSetting where
+  Ty := T
+  sameTy a b := a == b
+  named := tNamed
+  int := T.int
+  isInteger := isInt
+  isEquality := tEquality
+  variants := tVariants
+  field := tField
+  payloadField := tPayloadField
+  accessible := tAccessible
+  referent := tReferent
+  element := tElement
+  slot := tSlot
+  hasMeasure _ m := m == "len"
+  measure := tMeasure
+  History := List Root
+  refValid h r := h.contains r
+  rowType := tRowType
+  rowTotal := tRowTotal
+  rowQuery := tRowQuery
+  rowValue := tRowValue
+  constant := tConstant
+  Carried := String
+  carries := tCarries
+
+def shadowingRequirement : Stated :=
+  .range { name := "R", binders := [{ var := "p", lo := .lit 64 false 0, hi := .lit 64 false 1 }],
+           guards := [], concl := [.cmp .eq (.measure (.name "p") "len") (.lit 64 false 0)] }
+
+def shadowCallee : Contract :=
+  { params := ["p"], result := "r", requires := [shadowingRequirement], ensures := [] }
+
+def shadowCalleeFrame : RelFrame lenSetting :=
+  { entry := {}, now := {}, history := [],
+    roots := [{ name := "p", root := rootOf "p", held := .owned (arrV [1]), ty := .arr u64 }] }
+
+def shadowCallerFrame : RelFrame lenSetting :=
+  { entry := {}, now := {}, history := [],
+    roots := [{ name := "a", root := rootOf "a", held := .owned (arrV [1]), ty := .arr u64 }] }
+
+-- The requirement is formed at the requirement place over the parameter.
+#guard (statedFailure lenSetting { params := [("p", .arr u64)] } .requirement shadowingRequirement).isNone
+-- What the call owes holds in the caller: the renamed bound variable's
+-- `len` is not defined there, so the conclusion is owed nowhere.
+#guard match owedAtCall shadowCallee [.name "a"] with
+  | [.holds .requirement 0 s none] => decideStated lenSetting shadowCallerFrame s
+  | _ => false
+-- In the callee the conclusion reads the parameter's `len`, 1, and fails.
+#guard !decideStated lenSetting shadowCalleeFrame shadowingRequirement
+
 end RelCounter
