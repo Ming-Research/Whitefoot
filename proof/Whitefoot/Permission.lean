@@ -410,4 +410,11 @@ def SiteView.member : SiteView Q → Nat → Member Q
   | .loop it, _ => it
   | .certified l, _ => l.iteration
 
+/-- The cells a site's members accumulate, by their number, and how [PAR-4],
+as the judgment that permits the site reads them. -/
+def SiteView.acc (J : Judges Q) : SiteView Q → Nat → Option AccBy
+  | .run ms => J.accOf .statements ms
+  | .loop it => J.accOf .loop [it]
+  | .certified l => J.accOf .certificate [l.iteration]
+
 end Kernel

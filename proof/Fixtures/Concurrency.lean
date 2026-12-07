@@ -347,6 +347,194 @@ def siteInStatement : Script := ⟨[
 #guard sameUnderBoth siteInStatement takeAll
 #guard (finals siteInStatement takeAll).map (·.ended) == [some (renderHeld (status 12))]
 
+/-- Each member calls a function that takes an input value into the member's
+part of `A`: the callee's activation executes for the member [WAIT-2], so the
+input is keyed by the member's origin under both choices. -/
+def callInMember : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1))])] [] (0, 2)),
+    exitTens ],
+  [ fun a => .read (v a "r") fun r => .finish (.call (2, 0) [("r", r)] none (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => inputThrough a (2, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard sameUnderBoth callInMember { takeAll with inputs := { inputValue := byOrigin } }
+  { inputs := { inputValue := byOrigin } }
+#guard exitOf (run callInMember { inputs := { inputValue := byOrigin } }) == some 12
+
+/-- Four zero codes. -/
+def fourZeros : Owned :=
+  Owned.agg false 0 (.full (u8 0) (.full (u8 0) (.full (u8 0) (.full (u8 0) .nil))))
+
+/-- The root reaches two sites in turn, each of two members that take an
+input value into their own part of `A`. -/
+def twoSites : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned fourZeros) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1))])] [] (0, 2)),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 2))]), ((1, 0), [("r", .ref (at' a "A" 3))])] [] (0, 3)),
+    fun a => .read (at' a "A" 0) fun w => .read (at' a "A" 1) fun x =>
+      .read (at' a "A" 2) fun y => .read (at' a "A" 3) fun z =>
+      .finish (.ret (some (match w, x, y, z with
+        | .owned (.int _ _ p), .owned (.int _ _ q), .owned (.int _ _ r), .owned (.int _ _ s) =>
+          status (p * 1000 + q * 100 + r * 10 + s)
+        | _, _, _, _ => status 0))) ],
+  [ fun a => inputThrough a (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- The choice that takes only the root's second site. -/
+def secondSiteOnly : Env :=
+  { overlap := fun o n => o.isEmpty && n == 1, inputs := { inputValue := byOrigin } }
+
+#guard sameUnderBoth twoSites secondSiteOnly { inputs := { inputValue := byOrigin } }
+#guard exitOf (run twoSites secondSiteOnly) == some 1234
+-- The first site, not taken, still counts: the second is site 1, and only its
+-- members are recorded as taken.
+#guard (machineOf (run twoSites secondSiteOnly)).members.map (fun (o, k) => (o, k.site, k.taken)) ==
+  [([0], 0, false), ([1], 0, false), ([2], 1, true), ([3], 1, true)]
+
+/-! ## What the statements take of a site
+
+Each instance below is one the statements of `Concurrency.lean` leave out by
+a premise or a condition, with the machine's behavior that makes it needed. -/
+
+/-- Whether every member a machine reached has returned (`MembersReturned`). -/
+def membersReturnedB (m : Machine Pt) : Bool :=
+  m.strands.all fun st => st.frames.all fun f => m.members.all fun (y, _) => !y.isPrefixOf f.origin
+
+/-- `PermissionKeepsInOrder` (a) decided over one instance's interleavings:
+every final that overlaps nothing and in which every member returned is a
+final of the choice `env` makes, with the same store, end and history, and
+some final is. -/
+def inOrderFinalsMatched (c : Script) (env : Env) : Bool :=
+  match explore c env.inOrder 80 (Machine.start c) with
+  | some ms =>
+    let a := (ms.filter membersReturnedB).map seen
+    let b := finals c env
+    !a.isEmpty && !b.isEmpty && a.all fun f => b.contains f
+  | none => false
+
+/-- The observables of each final [EXEC-7]: the way it ends and its
+history. -/
+def observablesOf (c : Script) (env : Env) : List (Option String × List String) :=
+  ((finals c env).map fun s => (s.ended, s.history)).eraseDups
+
+#guard inOrderFinalsMatched localWrite takeAll
+#guard inOrderFinalsMatched reduction takeAll
+#guard inOrderFinalsMatched nestedAccumulation takeAll
+
+/-- The first member reads a binding its activation does not have, so its
+first step is not defined; the second writes its own part of `A`. -/
+def stuckMember : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((2, 0), []), ((1, 0), [("r", .ref (at' a "A" 1)), ("x", .owned (u8 2))])] [] (0, 2)),
+    exitTens ],
+  [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "missing") fun _ => .finish (.goto (2, 1)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard (pathJudges).runPermits [{ accesses := [] }, { accesses := [wr ["A", "1"]] }]
+-- Neither choice ends, and neither has a host event; taken, the second member
+-- runs and writes `A[1]` while the first is stuck, so the stores differ: the
+-- final that overlaps nothing has the first member's frame left on the root
+-- strand, and (a) is stated of finals whose members all returned.
+#guard observablesOf stuckMember {} == observablesOf stuckMember takeAll
+#guard observablesOf stuckMember {} == [(none, [])]
+#guard (finals stuckMember {}).map (·.store) != (finals stuckMember takeAll).map (·.store)
+#guard (explore stuckMember {} 80 (Machine.start stuckMember)).map
+  (fun ms => ms.all fun m => !membersReturnedB m) == some true
+
+/-- The sum of two codes: an operation with an accumulation identity, `0`. -/
+def addCodes : Owned → Owned → Owned
+  | .int b s p, .int _ _ q => .int b s (p + q)
+  | acc, _ => acc
+
+/-- Exit with the code a place holds. -/
+def exitWith (p : Place) : Row Pt :=
+  .read p fun x => .finish (.ret (some (match x with
+    | .owned (.int _ _ c) => status c
+    | _ => status 0)))
+
+/-- Write `op old d` to `p`, from the value `old` read from it. -/
+def writeCombined (op : Owned → Owned → Owned) (p : Place) (d : Owned) (next : Control Pt) :
+    Held → Row Pt
+  | .owned w => .write p (.owned (op w d)) (.finish next)
+  | _ => .outside "not a cell"
+
+/-- Accumulate `x` into the cell the reference `c` names, by `op`. -/
+def accumulateBy (op : Owned → Owned → Owned) (a : ActId) (next : Pt) : Row Pt :=
+  .read (v a "x") fun x => .read (v a "c") fun c =>
+    match x, c with
+    | .owned d, .ref p => .read p (writeCombined op p d (.goto next))
+    | _, _ => .outside "not a reference"
+
+/-- Two members accumulate 3 and 4 into `C` at a site whose code lists the
+cells `cells`. -/
+def accumulateInto (cells : ActId → List Cell) : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])] (cells a) (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => accumulateBy addCodes a (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Each member's view: it reads `C` only as its accumulation's old value and
+accumulates by `add`. -/
+def accumulatorView : Member Path' :=
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] },
+                 { use := .opWrite 0 "add" true true, place := some ["C"] }] }
+
+#guard (pathJudges (identities := ["add"])).runPermits [accumulatorView, accumulatorView]
+-- The view accumulates cell 0. With the code listing it, both choices end
+-- with 7 and no race.
+#guard ((SiteView.run [accumulatorView, accumulatorView]).acc (pathJudges (identities := ["add"])) 0).isSome
+#guard sameUnderBoth (accumulateInto fun a => [{ cell := v a "C", family := .op (u8 0) addCodes }]) takeAll
+#guard exitOf (run (accumulateInto fun a => [{ cell := v a "C", family := .op (u8 0) addCodes }]) takeAll) ==
+  some 7
+-- With the code listing no cell, the members reach `C` itself and race when
+-- taken: `SitesFaithful` (1) leaves this code out, its view accumulating a
+-- cell the code does not list.
+#guard !raceFree (accumulateInto fun _ => []) takeAll
+
+/-- The first member makes a waiting host call and writes its outcome to its
+own part of `A`; the second writes its own part. -/
+def waitingMember : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((2, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1)), ("x", .owned (u8 2))])]
+      [] (0, 2)),
+    exitTens ],
+  [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .finish (.host p (2, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Host outcomes of code 1. -/
+def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } }
+
+-- In order the waiting call completes and the execution ends with 12; taken,
+-- the member stops at its waiting call [PAR-1]. A view that says the member
+-- may wait is refused, so `SitesFaithful` (2) leaves out the view that says
+-- it does not.
+#guard (finals waitingMember outcomeOne).map (·.ended) == [some (renderHeld (status 12))]
+#guard (finals waitingMember { outcomeOne with overlap := fun _ _ => true }).map (·.ended) == [none]
+#guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
+#guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
+
 /-! ## Host effects of independent members -/
 
 /-- Two members each make a host call that does not wait and write its
@@ -389,22 +577,22 @@ def apartB (m : Machine Pt) (x y : StrandId) : Bool :=
 def hostConflictB (a b : EvKind) : Bool :=
   a.hostAccesses.any fun x => b.hostAccesses.any fun y => x.overlaps y && (x.writes || y.writes)
 
-/-- Whether `h` comes from `h₀` by at most `fuel` exchanges of adjacent
-events that `HostOrderAdmits` allows. -/
-def admitsB (m : Machine Pt) : Nat → List (StrandId × EvKind) → List (StrandId × EvKind) → Bool
-  | 0, h₀, h => h₀ == h
-  | fuel + 1, h₀, h =>
-    h₀ == h ||
-      (List.range (h₀.length - 1)).any fun i =>
-        match h₀[i]?, h₀[i + 1]? with
+/-- Whether the events `h`, by at most `fuel` exchanges of adjacent events
+that `HostOrderAdmits` allows, come to the history `target` as it shows. -/
+def admitsB (m : Machine Pt) : Nat → List Event → List (StrandId × EvKind) → Bool
+  | 0, h, target => h.map Event.proj == target
+  | fuel + 1, h, target =>
+    h.map Event.proj == target ||
+      (List.range (h.length - 1)).any fun i =>
+        match h[i]?, h[i + 1]? with
         | some a, some b =>
-          apartB m a.1 b.1 && !hostConflictB a.2 b.2 &&
-            admitsB m fuel (h₀.take i ++ b :: a :: h₀.drop (i + 2)) h
+          apartB m a.origin b.origin && !hostConflictB a.kind b.kind &&
+            admitsB m fuel (h.take i ++ b :: a :: h.drop (i + 2)) target
         | _, _ => false
 
 /-- `HostOrderAdmits` decided for the fixtures' short histories. -/
 def admits (m : Machine Pt) (h₀ h : List Event) : Bool :=
-  admitsB m (h₀.length * h₀.length) (h₀.map Event.proj) (h.map Event.proj)
+  admitsB m (h.length * h.length) h (h₀.map Event.proj)
 
 /-- The run of the taken choice with member 2's host effect first. -/
 def swappedRun : Machine Pt := machineOf (run twoHosts { secondFirst with overlap := fun _ _ => true })
@@ -418,6 +606,47 @@ def inOrderRun : Machine Pt := machineOf (run twoHosts memberOrder)
 #guard (history swappedRun.trace).map Event.proj != (history inOrderRun.trace).map Event.proj
 #guard admits swappedRun (history inOrderRun.trace) (history swappedRun.trace)
 #guard (seen swappedRun).store == (seen inOrderRun).store
+
+/-- Each member accumulates its `x` into `C` and, in the same step, makes a
+host call that does not wait, its outcome written to its own part of `A`. The
+host events' accesses reach `C` in order and each member's copy when taken. -/
+def hostAccumulate : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 2))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("r", .ref (at' a "A" 0)), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("r", .ref (at' a "A" 1)), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := .op (u8 0) addCodes }] (0, 3)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "x") fun x => .read (v a "c") fun c => .read (v a "r") fun r =>
+      match x, c, r with
+      | .owned d, .ref cp, .ref rp => .read cp (writeCombined addCodes cp d (.hostNow rp (1, 1)))
+      | _, _, _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- The host effects in member order, and member 2's first, taking the site. -/
+def hostsInOrder : Env := { inputs := { hostOrder := [[0], [1]] } }
+def hostsReversed : Env := { inputs := { hostOrder := [[1], [0]] }, overlap := fun _ _ => true }
+
+#guard (pathJudges (identities := ["add"])).runPermits
+  [{ accesses := accumulatorView.accesses ++ [wr ["A", "0"]] },
+   { accesses := accumulatorView.accesses ++ [wr ["A", "1"]] }]
+-- Both choices end alike, with one store and one history as it shows: the
+-- accesses a host event carries are no part of it.
+#guard sameUnderBoth hostAccumulate { hostsInOrder with overlap := fun _ _ => true } hostsInOrder
+#guard observablesOf hostAccumulate hostsInOrder ==
+  observablesOf hostAccumulate { hostsInOrder with overlap := fun _ _ => true }
+#guard exitOf (run hostAccumulate hostsInOrder) == some 7
+/-- The taken choice with member 2's host effect first. -/
+def accumulateSwapped : Machine Pt := machineOf (run hostAccumulate hostsReversed)
+-- Its history comes to the in-order one's by one exchange: the members'
+-- accumulations reach their own copies, so their host events do not
+-- conflict.
+#guard accumulateSwapped.ended.isSome
+#guard admits accumulateSwapped (history (machineOf (run hostAccumulate hostsInOrder)).trace)
+  (history accumulateSwapped.trace)
+#guard (seen accumulateSwapped).store == (seen (machineOf (run hostAccumulate hostsInOrder))).store
 
 /-! ## Controls -/
 
@@ -471,6 +700,59 @@ def sharedSwapped : Machine Pt :=
 #guard sharedSwapped.ended.isSome
 #guard !admits sharedSwapped (history (machineOf (run sharedHosts memberOrder)).trace)
   (history sharedSwapped.trace)
+
+/-! ## The place a close gives the state to
+
+[EXEC-2]: a frozen object's value admits reads only, and a shared object's
+state admits writes only within a statement that may write it; [SHARE-1]:
+nothing a frozen value holds changes; [SHARE-2]: a statement on a read-only
+handle writes nothing of its state. -/
+
+/-- The last handle of a shared object holding 7 is closed with a frozen
+object's part as the place that receives the state. -/
+def closeIntoFrozen : Script := ⟨[[
+  fun a => .finish (.create .frozen (pair 0 0) (v a "f") (0, 1)),
+  fun a => .finish (.create .shared (u8 7) (v a "s") (0, 2)),
+  fun a => .read (v a "f") (handleOf fun fo => .finish (.close (v a "s") ⟨.frozen fo, [0]⟩ (0, 3))),
+  fun a => .read (v a "f") (handleOf fun fo => exitWith ⟨.frozen fo, [0]⟩)
+]]⟩
+
+-- The close is not defined, and the frozen value is the one it was created
+-- with.
+#guard stuckAt (run closeIntoFrozen) []
+#guard ((machineOf (run closeIntoFrozen)).store.root? (.frozen ([], 0))).map renderHeld ==
+  some (renderOwned (pair 0 0))
+
+/-- In a statement on a read-only handle, the last handle of another object
+holding 7 is closed with a part of the statement's state as the place that
+receives that object's state. -/
+def closeInReadOnly : Script := ⟨[[
+  fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+  fun a => .finish (.create .shared (u8 7) (v a "t") (0, 2)),
+  fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o { readOnly := true } (0, 3))),
+  fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
+  fun _ => .finish (.atomicEnd (0, 5)),
+  fun _ => .finish (.ret (some (status 0)))
+]]⟩
+
+-- The close is not defined, and the state is the one it was created with.
+#guard stuckAt (run closeInReadOnly) []
+#guard ((machineOf (run closeInReadOnly)).store.root? (.state ([], 0))).map renderHeld ==
+  some (renderOwned (pair 0 0))
+
+/-- The same close in a statement on a handle that may write the state gives
+it the closed object's state. -/
+def closeInStatement : Script := ⟨[[
+  fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+  fun a => .finish (.create .shared (u8 7) (v a "t") (0, 2)),
+  fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 3))),
+  fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
+  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0]⟩ fun x =>
+    .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
+  fun a => exitWith (v a "seen")
+]]⟩
+
+#guard exitOf (run closeInStatement) == some 7
 
 /-! ## Separation certificates -/
 
