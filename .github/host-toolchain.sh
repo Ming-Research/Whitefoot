@@ -262,7 +262,7 @@ self_test() {
     printf '#!/bin/sh\n%s "$1"\n%s 0.3\n' "$real_sleep" "$real_sleep" > "$work/slow-poll/sleep" || return 1
     chmod +x "$work/slow-poll/sleep" || return 1
     HOST_TOOLCHAIN_DIR=$work/clock
-    HOST_TOOLCHAIN_INSTALL='sleep 6'
+    HOST_TOOLCHAIN_INSTALL='sleep 4'
     HOST_TOOLCHAIN_CHECK=true
     HOST_TOOLCHAIN_LIMIT=12
     RUNNER_OS=Linux
@@ -288,18 +288,20 @@ self_test() {
     # major is given by the environment, so the names are fixed here.
     bad=0
     expect_install() {
-        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $1 install command is not printed" >&2; bad=1; return 0; }
-        sh -n -c "$cmd" || { echo "self-test: the $1 install command is not valid shell" >&2; bad=1; }
+        # The gate's mode is the empty string; name it in the messages.
+        mode_name=${1:-default}
+        cmd=$(HOST_TOOLCHAIN_LLVM=22 sh "$me" install-command "$1") || { echo "self-test: the $mode_name install command is not printed" >&2; bad=1; return 0; }
+        sh -n -c "$cmd" || { echo "self-test: the $mode_name install command is not valid shell" >&2; bad=1; }
         for word in lldb clangd liblldb libipt2 llvm.sh; do
             case "$cmd" in
-            *"$word"*) echo "self-test: the $1 install command names $word" >&2; bad=1 ;;
+            *"$word"*) echo "self-test: the $mode_name install command names $word" >&2; bad=1 ;;
             esac
         done
         flat=$(printf '%s\n' "$cmd" | tr -d '\\' | tr '\n' ' ')
         packages=$(printf '%s\n' "$flat" | sed -n 's/.*--no-install-recommends \([^&]*\)&&.*/\1/p' | sed 's/ *$//')
         links=$(printf '%s\n' "$flat" | grep -o "ln -sf '/usr/bin/[^']*' /usr/bin/[^ ]*" | sed 's#.* /usr/bin/##' | tr '\n' ' ' | sed 's/ *$//')
-        [ "$packages" = "$2" ] || { echo "self-test: the $1 install names packages '$packages', not '$2'" >&2; bad=1; }
-        [ "$links" = "$3" ] || { echo "self-test: the $1 install links '$links', not '$3'" >&2; bad=1; }
+        [ "$packages" = "$2" ] || { echo "self-test: the $mode_name install names packages '$packages', not '$2'" >&2; bad=1; }
+        [ "$links" = "$3" ] || { echo "self-test: the $mode_name install links '$links', not '$3'" >&2; bad=1; }
     }
     expect_install '' 'clang-22 lld-22' 'clang ld.lld'
     expect_install clang 'clang-22' 'clang'
