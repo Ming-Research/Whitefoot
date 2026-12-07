@@ -419,7 +419,7 @@ fn grows_at_most_five_fold(name: &str, chain: Generator) {
             .all(|(_, outcome)| *outcome == Outcome::Proved);
         assert!(proved && goals == 1, "{name} at {k}: {:?}", walked.invariants);
         let now = counts(&walked.work);
-        report.push(format!("{k}\t{now:?}"));
+        report.push(format!("{k}\t{now:?}\tjoins {:?}", counts(&walked.joins)));
         if let Some(before) = previous
             && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
         {
@@ -429,7 +429,7 @@ fn grows_at_most_five_fold(name: &str, chain: Generator) {
     }
     assert!(
         over.is_empty(),
-        "{name}: {}\nlength, then probes, theory calls, literals:\n{}",
+        "{name}: {}\nlength, then probes, theory calls, literals, in all and in the joins:\n{}",
         over.join("\n"),
         report.join("\n")
     );

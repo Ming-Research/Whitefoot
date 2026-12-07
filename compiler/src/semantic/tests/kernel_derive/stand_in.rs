@@ -31,6 +31,8 @@ pub(super) struct Walked {
     pub(super) invariants: Vec<(String, Outcome)>,
     /// The derivation's work over the walk, the joins' bounds included.
     pub(super) work: Work,
+    /// The joins' share of it.
+    pub(super) joins: Work,
 }
 
 /// Walks `form`, the analysis phase of `function`, adding the stand-in's
@@ -49,6 +51,7 @@ pub(super) fn walk(
     let mut walked = Walked {
         invariants: Vec::new(),
         work: Work::default(),
+        joins: Work::default(),
     };
     let entry = Point {
         block: blocks[0],
@@ -128,7 +131,8 @@ pub(super) fn walk(
             }
         }
     }
-    walked.work = add(walked.work, state.join_work());
+    walked.joins = state.join_work();
+    walked.work = add(walked.work, walked.joins);
     walked
 }
 

@@ -183,7 +183,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let mut holed = Vec::with_capacity(path.len());
         for step in &path {
             if let Step::Index(index) = step {
-                subscripts.push(Lin::atom(self.atom(AtomKey::Value(*index))?));
+                subscripts.push(self.lin(AtomKey::Value(*index))?);
                 holed.push(Step::Index(HOLE));
             } else {
                 holed.push(*step);
@@ -199,12 +199,52 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(AtomKind::Read { base, subscripts })
     }
 
-    fn lin_of(&mut self, linear: &Linear<ValueId>) -> Result<Lin, StateFailure> {
-        let mut terms = Vec::with_capacity(linear.terms.len());
-        for (value, coefficient) in &linear.terms {
-            terms.push((self.atom(AtomKey::Value(*value))?, Num::from(*coefficient)));
+    /// The integer a constant key stands for: an integer literal's value at
+    /// its type, a storage row's constant, or a truth literal's tag.
+    fn constant_of(&self, key: AtomKey) -> Option<Num> {
+        let (AtomKey::Value(value) | AtomKey::Tag(value)) = key else {
+            return None;
+        };
+        match (self.state.node(value), key) {
+            (Node::Constant(constant), AtomKey::Value(_)) => Some(Num::from(*constant)),
+            (Node::Operation { row, operands }, _) if operands.is_empty() => {
+                // The row's type is the checked type the value is read at.
+                match (self.state.operation_row(*row), key, self.state.type_of(value)) {
+                    (
+                        Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
+                        AtomKey::Value(_),
+                        Some(CheckedType::Integer(ty)),
+                    ) => Some(constant_value(ty, *bits)),
+                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_), _) => {
+                        Some(Num::from(i128::from(*truth)))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
         }
-        Ok(Lin::of(terms, Num::from(linear.constant)))
+    }
+
+    /// What a key stands for in a literal: a constant's integer, since a
+    /// literal is its mathematical value [REL-2], and otherwise its atom.
+    pub(crate) fn lin(&mut self, key: AtomKey) -> Result<Lin, StateFailure> {
+        match self.constant_of(key) {
+            Some(constant) => Ok(Lin::constant(constant)),
+            None => Ok(Lin::atom(self.atom(key)?)),
+        }
+    }
+
+    /// `constant + sum coefficient * value`, constants folded.
+    fn sum(&mut self, terms: &[(ValueId, i128)], constant: i128) -> Result<Lin, StateFailure> {
+        let mut lin = Lin::constant(Num::from(constant));
+        for (value, coefficient) in terms {
+            lin = lin.plus(&self.lin(AtomKey::Value(*value))?.scaled(&Num::from(*coefficient)));
+        }
+        Ok(lin)
+    }
+
+    fn lin_of(&mut self, linear: &Linear<ValueId>) -> Result<Lin, StateFailure> {
+        self.sum(&linear.terms, linear.constant)
     }
 
     fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
@@ -238,11 +278,7 @@ impl<'s, 'f> Former<'s, 'f> {
             Relation::Not(inner) => self.alternatives(inner, !positive)?,
             Relation::Atom(Atom::Domain(atom)) => vec![vec![self.domain(atom, positive)?]],
             Relation::Atom(Atom::Compare(atom)) => {
-                let mut terms = Vec::with_capacity(atom.terms().len());
-                for (value, coefficient) in atom.terms() {
-                    terms.push((self.atom(AtomKey::Value(*value))?, Num::from(*coefficient)));
-                }
-                let lin = Lin::of(terms, Num::from(atom.constant()));
+                let lin = self.sum(atom.terms(), atom.constant())?;
                 let literal = match atom.op() {
                     CompareOp::Le => Literal::at_most(&lin, &Lin::default()),
                     CompareOp::Eq => Literal::equal(&lin, &Lin::default()),
@@ -307,15 +343,15 @@ impl<'s, 'f> Former<'s, 'f> {
             Fact::Selection { value, selected } => {
                 let literal = match selected {
                     Selected::Tag(tag) => Literal::equal(
-                        &Lin::atom(self.atom(AtomKey::Tag(*value))?),
+                        &self.lin(AtomKey::Tag(*value))?,
                         &Lin::constant(Num::from(i128::from(*tag))),
                     ),
                     Selected::Integer(integer) => Literal::equal(
-                        &Lin::atom(self.atom(AtomKey::Value(*value))?),
+                        &self.lin(AtomKey::Value(*value))?,
                         &Lin::constant(Num::from(*integer)),
                     ),
                     Selected::Other(set) => Literal::excluded(
-                        Lin::atom(self.atom(AtomKey::Value(*value))?),
+                        self.lin(AtomKey::Value(*value))?,
                         set.iter().map(|member| Num::from(*member)),
                     ),
                 };
@@ -440,7 +476,7 @@ impl<'s, 'f> Former<'s, 'f> {
     }
 
     fn condition(&mut self, condition: &Condition, holds: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
-        let value = |former: &mut Self, value: ValueId| former.atom(AtomKey::Value(value)).map(Lin::atom);
+        let value = |former: &mut Self, value: ValueId| former.lin(AtomKey::Value(value));
         Ok(match *condition {
             Condition::Equal(left, right) => {
                 let (left, right) = (value(self, left)?, value(self, right)?);
@@ -518,8 +554,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 then,
                 otherwise,
             } if cases => {
-                let then = Lin::atom(self.atom(Self::sub_key(key, then))?);
-                let otherwise = Lin::atom(self.atom(Self::sub_key(key, otherwise))?);
+                let then = self.lin(Self::sub_key(key, then))?;
+                let otherwise = self.lin(Self::sub_key(key, otherwise))?;
                 let mut held = vec![vec![Literal::equal(&this, &then)]];
                 let mut alternatives = Vec::new();
                 for condition in &conditions {
@@ -549,14 +585,14 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.atom(AtomKey::Selector(join))?;
                 let mut inputs = Vec::with_capacity(arms.len());
                 for input in &arms {
-                    inputs.push(Lin::atom(self.atom(Self::sub_key(key, *input))?));
+                    inputs.push(self.lin(Self::sub_key(key, *input))?);
                 }
                 self.join_names.entry(join).or_default().push(atom);
                 self.joins.entry(join.0).or_default().values.push((this, inputs));
             }
             Node::Offset { value: base, by } => {
                 if matches!(key, AtomKey::Value(_)) {
-                    let base = Lin::atom(self.atom(AtomKey::Value(base))?);
+                    let base = self.lin(AtomKey::Value(base))?;
                     self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
                 }
             }
@@ -565,21 +601,8 @@ impl<'s, 'f> Former<'s, 'f> {
                     self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
                 }
             }
-            Node::Operation { row, operands } if operands.is_empty() => {
-                // The row's type is the checked type the value is read at.
-                let ty = self.state.type_of(value);
-                let constant = match (self.state.operation_row(row), key, ty) {
-                    (
-                        Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
-                        AtomKey::Value(_),
-                        Some(CheckedType::Integer(ty)),
-                    ) => Some(constant_value(ty, *bits)),
-                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_), _) => {
-                        Some(Num::from(i128::from(*truth)))
-                    }
-                    _ => None,
-                };
-                if let Some(constant) = constant {
+            Node::Operation { .. } => {
+                if let Some(constant) = self.constant_of(key) {
                     self.give(Literal::equal(&this, &Lin::constant(constant)), true);
                 }
             }

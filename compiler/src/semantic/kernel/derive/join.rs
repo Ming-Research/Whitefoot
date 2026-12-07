@@ -136,7 +136,7 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
                 } else {
                     AtomKey::Value(value)
                 };
-                form = form.plus(&Lin::atom(former.atom(key)?).scaled(coefficient));
+                form = form.plus(&former.lin(key)?.scaled(coefficient));
             }
             former.equalities()?;
             let units = connected(&former.problem.given, &former.problem.atoms, &form);
