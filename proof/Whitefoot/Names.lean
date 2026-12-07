@@ -28,7 +28,7 @@ namespace Kernel
 
 open Modules (Program ModId FileId DeclView RecordView Site Rejection StmtW StmtKind ArmHead ArmW
   Generic Param FnSigW PlaceW PStep AtomW ExprW CallW CVTok TyW WTok ConstW CTerm Target DeclRef
-  Domain FieldView MemberView BindEntry Sig STok AliasView)
+  Domain FieldView MemberView BindEntry Sig STok AliasView indexed)
 
 /-! ## Domains and declaration classes -/
 
@@ -760,12 +760,13 @@ part L13's `resolveName` finds in each of the domain's L13 domains, with
 its classes in that domain, and the prelude's built-in bounds. -/
 def moduleCandidates (sc : Scope) (dom : NameDomain) (name : String) : List Found :=
   let ts := (dom.moduleDomains.filterMap fun md => Modules.resolveName sc.pr sc.p sc.m sc.f md name).flatMap
-    fun t => ((targetClasses sc.pr sc.l3 t).filter (·.domain == dom)).map (.target t)
+    fun t => ((targetClasses sc.pr sc.l3 t).filter (·.domain == dom)).map fun c => Found.target t c
   let bounds := if dom == .builtinBound then
       ((sc.l3.prelExtra.filter fun x => x.1 == name && x.2 == .builtinBound).map fun x =>
         Found.target (.prelude x.1 .typeName) x.2)
     else []
-  (ts ++ bounds).foldl (fun acc x => if acc.any (·.key == x.key) then acc else acc ++ [x]) []
+  (ts ++ bounds).foldl (fun (acc : List Found) (x : Found) => if acc.any (·.key == x.key) then acc else acc ++ [x])
+    []
 
 -- spec TYPE-6 5e29061b1586fb44
 -- spec TYPE-6 15d0e04d52391c1f
@@ -785,7 +786,7 @@ def lookup (sc : Scope) (u : NameUse) : Except Miss Found :=
   match u.path.single? with
   | none =>
     let ts := (u.domain.moduleDomains.filterMap fun md => Modules.resolvePath sc.pr sc.p sc.m sc.f md u.path).flatMap
-      fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map (.target t)
+      fun t => ((targetClasses sc.pr sc.l3 t).filter u.admits.contains).map fun c => Found.target t c
     match ts with
     | [x] => .ok x
     | _ => .error .qualified

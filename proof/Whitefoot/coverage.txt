@@ -163,23 +163,23 @@ rule CONST-2
 #   Fixtures/Types.lean       the guard that a float const gets `outside`, by
 #                             one that it is accepted with its value
 
-pending TYPE-1 L3
-pending TYPE-2 L3
-pending TYPE-3 L3
-pending TYPE-4 L3
-pending TYPE-8 L3
-pending TYPE-10 L3
-pending TYPE-7 L3
-pending TYPE-5 L3
-pending SET-1 L3
-pending TYPE-6 L3
-pending MSR-6 L3
-pending CONST-1 L3
-pending FN-2 L3
-pending FN-3 L3
-pending FN-4 L3
-pending FN-5 L3
-pending FN-6 L3
+rule TYPE-1
+rule TYPE-2
+rule TYPE-3
+rule TYPE-4
+rule TYPE-8
+rule TYPE-10
+rule TYPE-7
+rule TYPE-5
+rule SET-1
+rule TYPE-6
+rule MSR-6
+rule CONST-1
+rule FN-2
+rule FN-3
+rule FN-4
+rule FN-5
+rule FN-6
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
@@ -188,6 +188,16 @@ outside TYPE-12 953d76235c5d08e6 the table of values' separator row states no be
 outside TYPE-12 c833f6d704d7ffa4 the property table's header row states no behavior; the theorems program checks the column names against the library's
 outside TYPE-12 b1b440dea4e67373 the property table's separator row states no behavior
 outside TYPE-12 53e87809fe712882 Rejection: none.
+outside TYPE-1 93abf3b6a938b514 the primitive table's header row states no behavior; the theorems program checks the table's cells against the library's
+outside TYPE-1 953d76235c5d08e6 the primitive table's separator row states no behavior
+outside TYPE-1 53e87809fe712882 Rejection: none.
+outside TYPE-3 53e87809fe712882 Rejection: none.
+outside TYPE-4 53e87809fe712882 Rejection: none.
+outside MSR-6 53e87809fe712882 Rejection: none.
+outside TYPE-6 fd60ad8434522496 the domain table's header row states no behavior
+outside TYPE-6 953d76235c5d08e6 the domain table's separator row states no behavior
+outside TYPE-6 77783b0a66af64f1 the visibility table's header row states no behavior
+outside TYPE-6 af858b76a8c02f23 the visibility table's separator row states no behavior
 outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
 outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
 outside OP-9 53e87809fe712882 Rejection: none.

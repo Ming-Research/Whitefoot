@@ -30,6 +30,9 @@ import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
 import Whitefoot.Names
 import Whitefoot.Declarations
+import Whitefoot.Typing
+import Whitefoot.Generics
+import Whitefoot.Chapter6
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
