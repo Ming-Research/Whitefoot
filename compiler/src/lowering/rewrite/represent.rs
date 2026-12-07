@@ -641,29 +641,8 @@ impl Representation<'_, '_> {
         }
         let mut value = root;
         for field in fields {
-            let IrType::Nominal(nominal) = self.value_type(value)? else {
-                return Err(RewriteFailure::Malformed);
-            };
-            let IrNominalKind::Struct { fields: declared } = &self
-                .context
-                .nominals
-                .get(nominal.index())
-                .ok_or(RewriteFailure::Malformed)?
-                .kind
-            else {
-                return Err(RewriteFailure::Malformed);
-            };
-            let field_type = declared.get(*field as usize).ok_or(RewriteFailure::Malformed)?.ty;
-            value = self.define(
-                out,
-                field_type,
-                IrOperation::ProjectStruct {
-                    aggregate: value,
-                    nominal,
-                    field: *field,
-                    consume_root: false,
-                },
-            )?;
+            let (field_type, projection) = self.field_projection(value, *field)?;
+            value = self.define(out, field_type, projection)?;
         }
         let ty = lower_type(self.context.erasure, ty).map_err(RewriteFailure::Lowering)?;
         if self.value_type(value)? != ty {
@@ -673,6 +652,73 @@ impl Representation<'_, '_> {
             subject: IrDropSubject::Value(value),
             ty,
         })
+    }
+
+    /// The type of field `field` of `value`, a struct held as a value, and
+    /// the projection that reads it without consuming `value`.
+    fn field_projection(
+        &self,
+        value: IrValueId,
+        field: u32,
+    ) -> Result<(IrType, IrOperation), RewriteFailure> {
+        let IrType::Nominal(nominal) = self.value_type(value)? else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let IrNominalKind::Struct { fields } = &self
+            .context
+            .nominals
+            .get(nominal.index())
+            .ok_or(RewriteFailure::Malformed)?
+            .kind
+        else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let ty = fields.get(field as usize).ok_or(RewriteFailure::Malformed)?.ty;
+        Ok((
+            ty,
+            IrOperation::ProjectStruct {
+                aggregate: value,
+                nominal,
+                field,
+                consume_root: false,
+            },
+        ))
+    }
+
+    /// A read of the field path below `place`'s root, which is held as a
+    /// value: each field projected from the root's content in turn, as
+    /// today's lowering projects a binding's struct path.
+    fn read_value_fields(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        result: IrValueId,
+        place: &IrPlace,
+        state: &State,
+    ) -> Result<(), RewriteFailure> {
+        let mut fields = Vec::with_capacity(place.steps.len());
+        for step in &place.steps {
+            let IrStep::Field(field) = step else {
+                return Err(RewriteFailure::Unsupported("a path below a root held as a value"));
+            };
+            fields.push(*field);
+        }
+        let Some((last, prefix)) = fields.split_last() else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let mut value = state
+            .get(place.base.index())
+            .copied()
+            .flatten()
+            .ok_or(RewriteFailure::Malformed)?;
+        for field in prefix {
+            let (ty, projection) = self.field_projection(value, *field)?;
+            value = self.define(out, ty, projection)?;
+        }
+        let (ty, projection) = self.field_projection(value, *last)?;
+        if self.value_type(result)? != ty {
+            return Err(RewriteFailure::Malformed);
+        }
+        self.define_as(out, result, ty, projection)
     }
 
     /// Rewrites one block's instructions from the contents at its entry.
@@ -1053,18 +1099,11 @@ impl Representation<'_, '_> {
                     };
                     match step {
                         IrStep::Field(field) => {
-                            let ty = self.value_type(result)?;
-                            self.define_as(
-                                &mut rewritten,
-                                result,
-                                ty,
-                                IrOperation::ProjectStruct {
-                                    aggregate: value,
-                                    nominal,
-                                    field,
-                                    consume_root: false,
-                                },
-                            )?;
+                            let (ty, projection) = self.field_projection(value, field)?;
+                            if self.value_type(result)? != ty {
+                                return Err(RewriteFailure::Malformed);
+                            }
+                            self.define_as(&mut rewritten, result, ty, projection)?;
                         }
                         IrStep::Deref => {
                             let IrNominalKind::Box { referent, .. } = self
@@ -1348,6 +1387,9 @@ impl Representation<'_, '_> {
                 }
                 _ => Err(RewriteFailure::Unsupported("a path below a range element")),
             };
+        }
+        if place.steps.first() != Some(&IrStep::Referent) && self.storage(place.base)? == Storage::Value {
+            return self.read_value_fields(out, result, place, state);
         }
         if let Some((IrStep::Measure(measure), prefix)) = place.steps.split_last() {
             let run = IrPlace {
