@@ -1,0 +1,1399 @@
+diff --git a/compiler/src/driver/tests/kernel_corpus.rs b/compiler/src/driver/tests/kernel_corpus.rs
+index 71fcf03bf..0f0c59dde 100644
+--- a/compiler/src/driver/tests/kernel_corpus.rs
++++ b/compiler/src/driver/tests/kernel_corpus.rs
+@@ -246,3 +246,130 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
+         "the corpus has cases refused at a refuted local invariant ({invariants}) and functions refused at a refuted postcondition ({postconditions})"
+     );
+ }
++
++/// Experiment of item 761, not for merge: the derivation's time by phase
++/// over every conformance case walked with stand-in facts, and what cheaper
++/// procedures prove of the same problems. It fails on purpose: its message
++/// is the report.
++#[test]
++fn x761_profile_of_the_corpus() {
++    use crate::semantic::kernel::derive::profile::Profile;
++    let cases = conformance_cases(|path| {
++        path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
++    });
++    let started = std::time::Instant::now();
++    let profiles = over_cases(&cases, |path| {
++        let relations = Relations::start();
++        let states = States::profiling();
++        let _ = check_case(path);
++        let profile = states.finish_profile();
++        drop(relations.finish());
++        profile
++    });
++    let mut total = Profile::default();
++    for (_, profile) in profiles {
++        total.merge(profile);
++    }
++    panic!(
++        "x761 corpus profile: {} cases in {:.1} s of wall time\n{}",
++        cases.len(),
++        started.elapsed().as_secs_f64(),
++        total.report()
++    );
++}
++
++/// Experiment of item 761, not for merge: the same profile over the
++/// repository's `apps/firn`, its module program checked once.
++#[test]
++fn x761_profile_of_firn() {
++    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
++        .parent()
++        .expect("the compiler package lives directly under the repository root")
++        .join("apps")
++        .join("firn");
++    let started = std::time::Instant::now();
++    let profiles = over_cases(&[root], |path| {
++        let limits = super::CompilerLimits::default();
++        let graph = crate::form_module_program_graph(&path.join("modules.wfg"), limits)
++            .unwrap_or_else(|failure| panic!("firn's graph forms: {failure:?}"));
++        let sources = crate::discover_module_sources(path, &graph)
++            .unwrap_or_else(|failure| panic!("firn's records read: {failure}"));
++        let inputs = sources
++            .iter()
++            .map(|source| {
++                crate::SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role)
++            })
++            .collect::<Vec<_>>();
++        // The active checker alone, then again with each function walked.
++        let alone = std::time::Instant::now();
++        let refusal = crate::check_module_program(&graph, &inputs, limits)
++            .err()
++            .map(|failure| failure.to_string());
++        let alone = alone.elapsed().as_secs_f64();
++        let relations = Relations::start();
++        let states = States::profiling();
++        let walked = std::time::Instant::now();
++        let _ = crate::check_module_program(&graph, &inputs, limits);
++        let walked = walked.elapsed().as_secs_f64();
++        let profile = states.finish_profile();
++        drop(relations.finish());
++        (refusal, alone, walked, profile)
++    });
++    let (_, (refusal, alone, walked, profile)) = profiles.into_iter().next().expect("firn is checked");
++    panic!(
++        "x761 firn profile: refusal {refusal:?}, the active check alone {alone:.1} s, with the walks {walked:.1} s, in all {:.1} s\n{}",
++        started.elapsed().as_secs_f64(),
++        profile.report()
++    );
++}
++
++/// Experiment of item 761, not for merge: the same profile over the
++/// programs of `tests/programs`, each a file or a module program's
++/// directory, at any depth.
++#[test]
++fn x761_profile_of_the_programs() {
++    use crate::semantic::kernel::derive::profile::Profile;
++    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
++        .parent()
++        .expect("the compiler package lives directly under the repository root")
++        .join("tests")
++        .join("programs");
++    let mut cases = Vec::new();
++    let mut pending = vec![root];
++    while let Some(directory) = pending.pop() {
++        if directory.join("modules.wfg").is_file() {
++            cases.push(directory);
++            continue;
++        }
++        for entry in std::fs::read_dir(&directory).expect("a programs directory reads") {
++            let path = entry.expect("an entry reads").path();
++            if path.is_dir() {
++                pending.push(path);
++            } else if path.extension().is_some_and(|extension| extension == "wf") {
++                cases.push(path);
++            }
++        }
++    }
++    cases.sort();
++    let started = std::time::Instant::now();
++    let profiles = over_cases(&cases, |path| {
++        let relations = Relations::start();
++        let states = States::profiling();
++        let refused = check_case(path).is_some();
++        let profile = states.finish_profile();
++        drop(relations.finish());
++        (refused, profile)
++    });
++    let mut total = Profile::default();
++    let mut refused = 0;
++    for (_, (refusal, profile)) in profiles {
++        refused += usize::from(refusal);
++        total.merge(profile);
++    }
++    panic!(
++        "x761 programs profile: {} programs, {refused} refused, in {:.1} s of wall time\n{}",
++        cases.len(),
++        started.elapsed().as_secs_f64(),
++        total.report()
++    );
++}
+diff --git a/compiler/src/semantic/kernel/derive.rs b/compiler/src/semantic/kernel/derive.rs
+index 563924ddf..eeba267ab 100644
+--- a/compiler/src/semantic/kernel/derive.rs
++++ b/compiler/src/semantic/kernel/derive.rs
+@@ -24,6 +24,8 @@ pub(crate) mod literal;
+ pub(crate) mod number;
+ pub(crate) mod problem;
+ #[cfg(test)]
++pub(crate) mod profile;
++#[cfg(test)]
+ pub(crate) mod recording;
+ pub(crate) mod search;
+ pub(crate) mod theory;
+diff --git a/compiler/src/semantic/kernel/derive/profile.rs b/compiler/src/semantic/kernel/derive/profile.rs
+new file mode 100644
+index 000000000..11b0a89a1
+--- /dev/null
++++ b/compiler/src/semantic/kernel/derive/profile.rs
+@@ -0,0 +1,1012 @@
++//! Experiment of item 761, not for merge: where the derivation's time goes
++//! over a function walked with stand-in facts, and how many of its proved
++//! obligations a cheaper procedure over the same problem would have proved.
++//!
++//! The walk gives the facts the probes' stand-in gives (the requirements at
++//! entry, a branch's comparison on each arm, the result of an exact `+` or
++//! `-` whose domain is proved, a proved local invariant) and poses each
++//! exact `+` or `-` row's domain, each local invariant and each unrouted
++//! postcondition at each return. Each obligation is judged by the whole
++//! derivation, and beside it by four procedures over the same formed
++//! problem: the theory step on every literal given with no case (the first
++//! thing the search does), the theory step on the literals connected to the
++//! goal, a difference closure over those, and interval substitution over
++//! those.
++
++use std::cell::Cell;
++use std::time::{Duration, Instant};
++
++use super::super::relation::recording::{Site, formed_at, formed_below};
++use super::super::relation::{Exact, Formed, Linear, Read, Relation, Root, Sum, Written, compare};
++use super::super::state::facts::Fact;
++use super::super::state::values::ValueId;
++use super::super::state::{Point, State, StateFailure, Types};
++use super::interval;
++use super::literal::{AtomId, Lin, Literal, Rel};
++use super::number::Num;
++use super::problem::{Former, hold, integer_range};
++use super::search::Given;
++use super::theory::{AtomKind, Theory, TheoryWork, Unit};
++use crate::ir::{
++    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
++    IrTerminator, IrValueId,
++};
++use crate::semantic::entailment::EntailmentCallee;
++use crate::semantic::model::{CheckedFunction, CheckedType};
++use crate::semantic::postcondition::CheckedPostcondition;
++
++thread_local! {
++    static JOINS: Cell<u128> = const { Cell::new(0) };
++    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
++}
++
++/// The payload of the panic that ends a walk past its deadline.
++struct PastDeadline;
++
++/// Adds the time one join's bounds took.
++pub(crate) fn join_time(time: Duration) {
++    JOINS.with(|joins| joins.set(joins.get() + time.as_nanos()));
++}
++
++/// Ends the walk under way on this thread where it is past its deadline.
++pub(crate) fn check_deadline() {
++    if DEADLINE.with(Cell::get).is_some_and(|deadline| Instant::now() > deadline) {
++        std::panic::panic_any(PastDeadline);
++    }
++}
++
++pub(crate) const PHASES: [&str; 12] = [
++    "state", "facts", "joins", "form", "ceiling", "search", "rest", "first", "index", "slice", "closure", "interval",
++];
++const STATE: usize = 0;
++const FACTS: usize = 1;
++const JOIN: usize = 2;
++const FORM: usize = 3;
++const CEILING: usize = 4;
++const SEARCH: usize = 5;
++const REST: usize = 6;
++const FIRST: usize = 7;
++const INDEX: usize = 8;
++const SLICE: usize = 9;
++const CLOSURE: usize = 10;
++const INTERVAL: usize = 11;
++
++const DOMAIN: usize = 0;
++const INVARIANT: usize = 1;
++const POSTCONDITION: usize = 2;
++
++/// What the walks of one recording found.
++#[derive(Clone, Debug, Default)]
++pub(crate) struct Profile {
++    pub(crate) functions: usize,
++    pub(crate) skipped: usize,
++    pub(crate) failures: Vec<String>,
++    pub(crate) abandoned: Vec<String>,
++    pub(crate) panicked: Vec<String>,
++    /// Obligations posed: domains, local invariants, postconditions.
++    pub(crate) posed: [usize; 3],
++    pub(crate) proved: usize,
++    pub(crate) refuted: usize,
++    pub(crate) open: usize,
++    pub(crate) over: usize,
++    /// Of the proved, those each procedure proves by itself: interval,
++    /// closure, slice, first.
++    pub(crate) alone: [usize; 4],
++    /// Of the proved, by the first procedure that proves it in the order
++    /// interval, closure, slice, first, and then the search alone.
++    pub(crate) cascade: [usize; 5],
++    /// Obligations a procedure proves and the derivation does not.
++    pub(crate) beyond: Vec<String>,
++    pub(crate) nanos: [u128; 12],
++    pub(crate) operand_intervals: usize,
++    pub(crate) operand_interval_nanos: u128,
++    pub(crate) atoms: (usize, usize),
++    pub(crate) given: (usize, usize),
++    pub(crate) sliced: (usize, usize),
++    pub(crate) choices: usize,
++    pub(crate) rules: usize,
++    pub(crate) calls: usize,
++    pub(crate) literals: usize,
++    pub(crate) probes: usize,
++    pub(crate) splits: usize,
++    /// Obligations by the time the derivation took: up to 10 us, 100 us,
++    /// 1 ms, 10 ms, 100 ms, 1 s, and more.
++    pub(crate) histogram: [usize; 7],
++    /// The time of the derivation in each of those classes.
++    pub(crate) histogram_nanos: [u128; 7],
++    pub(crate) slowest: Vec<(u128, String)>,
++    pub(crate) walked_nanos: u128,
++    /// By kind of obligation (proved by the first theory call; proved, not
++    /// by it, and by the closure or the intervals; proved by the search
++    /// alone; not proved): how many, then the time of its facts and joins,
++    /// of forming and the ceilings, of the search and the rest, of the first
++    /// call, of the index and the slice, of the closure, of the intervals.
++    pub(crate) by_kind: [[u128; 8]; 4],
++    /// The same by the number of literals given with no case: up to 8, 16,
++    /// 32, 64, 128, and more.
++    pub(crate) by_size: [[u128; 8]; 6],
++}
++
++fn tally(pair: &mut (usize, usize), value: usize) {
++    pair.0 += value;
++    pair.1 = pair.1.max(value);
++}
++
++impl Profile {
++    pub(crate) fn merge(&mut self, other: Self) {
++        self.functions += other.functions;
++        self.skipped += other.skipped;
++        self.failures.extend(other.failures);
++        self.abandoned.extend(other.abandoned);
++        self.panicked.extend(other.panicked);
++        for (total, more) in self.posed.iter_mut().zip(other.posed) {
++            *total += more;
++        }
++        self.proved += other.proved;
++        self.refuted += other.refuted;
++        self.open += other.open;
++        self.over += other.over;
++        for (total, more) in self.alone.iter_mut().zip(other.alone) {
++            *total += more;
++        }
++        for (total, more) in self.cascade.iter_mut().zip(other.cascade) {
++            *total += more;
++        }
++        self.beyond.extend(other.beyond);
++        for (total, more) in self.nanos.iter_mut().zip(other.nanos) {
++            *total += more;
++        }
++        self.operand_intervals += other.operand_intervals;
++        self.operand_interval_nanos += other.operand_interval_nanos;
++        for (total, more) in [
++            (&mut self.atoms, other.atoms),
++            (&mut self.given, other.given),
++            (&mut self.sliced, other.sliced),
++        ] {
++            total.0 += more.0;
++            total.1 = total.1.max(more.1);
++        }
++        self.choices += other.choices;
++        self.rules += other.rules;
++        self.calls += other.calls;
++        self.literals += other.literals;
++        self.probes += other.probes;
++        self.splits += other.splits;
++        for (total, more) in self.histogram.iter_mut().zip(other.histogram) {
++            *total += more;
++        }
++        for (total, more) in self.histogram_nanos.iter_mut().zip(other.histogram_nanos) {
++            *total += more;
++        }
++        for (total, more) in self.by_kind.iter_mut().zip(other.by_kind) {
++            for (total, more) in total.iter_mut().zip(more) {
++                *total += more;
++            }
++        }
++        for (total, more) in self.by_size.iter_mut().zip(other.by_size) {
++            for (total, more) in total.iter_mut().zip(more) {
++                *total += more;
++            }
++        }
++        self.slowest.extend(other.slowest);
++        self.slowest.sort_by(|left, right| right.cmp(left));
++        self.slowest.truncate(12);
++        self.walked_nanos += other.walked_nanos;
++    }
++
++    /// The report a test prints.
++    pub(crate) fn report(&self) -> String {
++        let ms = |nanos: u128| format!("{:.1}", nanos as f64 / 1e6);
++        let mut out = String::new();
++        let posed: usize = self.posed.iter().sum();
++        out.push_str(&format!(
++            "functions {} (skipped {}, failed {}, abandoned {}, panicked {}), walked {} ms\n",
++            self.functions,
++            self.skipped,
++            self.failures.len(),
++            self.abandoned.len(),
++            self.panicked.len(),
++            ms(self.walked_nanos)
++        ));
++        out.push_str(&format!(
++            "posed {posed}: domains {}, invariants {}, postconditions {}\n",
++            self.posed[0], self.posed[1], self.posed[2]
++        ));
++        out.push_str(&format!(
++            "outcomes: proved {}, refuted {}, open {}, over a ceiling {}\n",
++            self.proved, self.refuted, self.open, self.over
++        ));
++        out.push_str(&format!(
++            "of the proved, alone: interval {}, closure {}, slice {}, first {}\n",
++            self.alone[0], self.alone[1], self.alone[2], self.alone[3]
++        ));
++        out.push_str(&format!(
++            "of the proved, first to prove: interval {}, closure {}, slice {}, first {}, search only {}\n",
++            self.cascade[0], self.cascade[1], self.cascade[2], self.cascade[3], self.cascade[4]
++        ));
++        out.push_str(&format!("proved by a procedure and not by the derivation: {}\n", self.beyond.len()));
++        for line in self.beyond.iter().take(10) {
++            out.push_str(&format!("  {line}\n"));
++        }
++        out.push_str("time, ms:");
++        for (name, nanos) in PHASES.iter().zip(self.nanos) {
++            out.push_str(&format!(" {name} {}", ms(nanos)));
++        }
++        out.push('\n');
++        out.push_str(&format!(
++            "operand intervals {} in {} ms\n",
++            self.operand_intervals,
++            ms(self.operand_interval_nanos)
++        ));
++        out.push_str(&format!(
++            "sizes, sum and max: atoms {:?}, given {:?}, sliced {:?}; choices {}, rules {}\n",
++            self.atoms, self.given, self.sliced, self.choices, self.rules
++        ));
++        out.push_str(&format!(
++            "search work: theory calls {}, literals {}, probes {}, splits {}\n",
++            self.calls, self.literals, self.probes, self.splits
++        ));
++        out.push_str(&format!(
++            "obligations by derivation time (<=10us, 100us, 1ms, 10ms, 100ms, 1s, more): {:?}\n",
++            self.histogram
++        ));
++        out.push_str("their time, ms:");
++        for nanos in self.histogram_nanos {
++            out.push_str(&format!(" {}", ms(nanos)));
++        }
++        out.push('\n');
++        out.push_str("columns: count, then ms of facts+joins, form+ceiling, search+rest, first, index+slice, closure, interval\n");
++        for (label, row) in ["proved by the first call", "proved, not by it, by closure or interval", "proved by the search alone", "not proved"]
++            .iter()
++            .zip(self.by_kind)
++        {
++            out.push_str(&format!("  {label}: {}", row[0]));
++            for nanos in &row[1..] {
++                out.push_str(&format!(" {}", ms(*nanos)));
++            }
++            out.push('\n');
++        }
++        for (label, row) in ["given <= 8", "<= 16", "<= 32", "<= 64", "<= 128", "more"].iter().zip(self.by_size) {
++            out.push_str(&format!("  {label}: {}", row[0]));
++            for nanos in &row[1..] {
++                out.push_str(&format!(" {}", ms(*nanos)));
++            }
++            out.push('\n');
++        }
++        out.push_str("slowest functions, ms:");
++        for (nanos, name) in &self.slowest {
++            out.push_str(&format!(" {name} {};", ms(*nanos)));
++        }
++        out.push('\n');
++        for (label, list) in [
++            ("failures", &self.failures),
++            ("abandoned", &self.abandoned),
++            ("panicked", &self.panicked),
++        ] {
++            if !list.is_empty() {
++                out.push_str(&format!(
++                    "{label}: {}\n",
++                    list.iter().take(12).cloned().collect::<Vec<_>>().join("; ")
++                ));
++            }
++        }
++        out
++    }
++}
++
++/// The most time the walks of one recording take before the rest are skipped.
++const BUDGET: Duration = Duration::from_secs(900);
++/// The most time one function's walk takes.
++const DEADLINE_AFTER: Duration = Duration::from_secs(10);
++
++/// Walks one function into `total`, within the deadline.
++pub(crate) fn of_function(
++    form: &IrFunction,
++    function: &CheckedFunction,
++    callees: &[EntailmentCallee],
++    types: Types<'_>,
++    total: &mut Profile,
++) {
++    if total.walked_nanos > BUDGET.as_nanos() {
++        total.skipped += 1;
++        return;
++    }
++    let mut profile = Profile {
++        functions: 1,
++        ..Profile::default()
++    };
++    DEADLINE.with(|deadline| deadline.set(Some(Instant::now() + DEADLINE_AFTER)));
++    let started = Instant::now();
++    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        walk(form, function, callees, types, &mut profile)
++    }));
++    DEADLINE.with(|deadline| deadline.set(None));
++    let nanos = started.elapsed().as_nanos();
++    match outcome {
++        Ok(Ok(())) => {}
++        Ok(Err(failure)) => profile.failures.push(format!("{}: {}", form.name, failure.0)),
++        Err(payload) => {
++            if payload.is::<PastDeadline>() {
++                profile.abandoned.push(form.name.clone());
++            } else {
++                profile.panicked.push(form.name.clone());
++            }
++        }
++    }
++    profile.walked_nanos = nanos;
++    profile.slowest.push((nanos, form.name.clone()));
++    total.merge(profile);
++}
++
++fn walk(
++    form: &IrFunction,
++    function: &CheckedFunction,
++    callees: &[EntailmentCallee],
++    types: Types<'_>,
++    profile: &mut Profile,
++) -> Result<(), StateFailure> {
++    let started = Instant::now();
++    let mut state = State::new(form, function.id, callees, types)?;
++    profile.nanos[STATE] += started.elapsed().as_nanos();
++    let mut blocks = (0..form.blocks.len())
++        .filter_map(|block| u32::try_from(block).ok().map(IrBlockId))
++        .filter(|block| state.reachable(*block))
++        .collect::<Vec<_>>();
++    blocks.sort_by_key(|block| state.rank(*block));
++    let Some(first) = blocks.first().copied() else {
++        return Ok(());
++    };
++    let entry = Point { block: first, index: 0 };
++    for requirement in function.requirements.iter().filter(|requirement| requirement.subject.is_none()) {
++        if let Some(Formed::Plain(relation)) = formed_below(Site::Requires, &requirement.clause)
++            && let Some(relation) = over_values(&relation, &mut |read| state.value_of(entry, read))?
++        {
++            state.add(entry, Fact::Relation(relation));
++        }
++    }
++    for block in blocks {
++        let body = &form.blocks[block.index()];
++        for (index, instruction) in body.instructions.iter().enumerate() {
++            let point = Point { block, index };
++            let after = Point { block, index: index + 1 };
++            match instruction {
++                IrInstruction::Define {
++                    result,
++                    operation:
++                        IrOperation::Integer {
++                            operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),
++                            arguments,
++                            ..
++                        },
++                    ..
++                } => {
++                    let [left, right] = arguments.as_slice() else {
++                        continue;
++                    };
++                    let result = state.class(*result)?;
++                    let Some(CheckedType::Integer(ty)) = state.type_of(result) else {
++                        continue;
++                    };
++                    let left = state.class(*left)?;
++                    let right = state.class(*right)?;
++                    let started = Instant::now();
++                    interval(&mut state, point, left)?;
++                    interval(&mut state, point, right)?;
++                    profile.operand_interval_nanos += started.elapsed().as_nanos();
++                    profile.operand_intervals += 2;
++                    let mut sum = Sum::term(left);
++                    let sign: i128 = if *operation == IrIntegerOperation::AddExact { 1 } else { -1 };
++                    sum.add_term(right, &Exact::from(sign));
++                    let (low, high) = integer_range(ty);
++                    let (Ok(upper), Ok(lower)) = (
++                        compare(&sum, Written::LessEqual, &Sum::constant(high.exact())),
++                        compare(&sum, Written::GreaterEqual, &Sum::constant(low.exact())),
++                    ) else {
++                        continue;
++                    };
++                    let domain = Relation::And(vec![upper, lower]);
++                    if measure(&mut state, point, &domain, DOMAIN, profile, &form.name)?
++                        && let Ok(fact) = compare(&Sum::term(result), Written::Equal, &sum)
++                    {
++                        state.add(after, Fact::Relation(fact));
++                    }
++                }
++                IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
++                    let Some(Formed::Plain(relation)) = formed_at(Site::LocalInvariant, &proof.node_path) else {
++                        continue;
++                    };
++                    let Some(goal) = over_values(&relation, &mut |read| state.value_of(point, read))? else {
++                        continue;
++                    };
++                    if measure(&mut state, point, &goal, INVARIANT, profile, &form.name)? {
++                        state.add(after, Fact::Relation(goal));
++                    }
++                }
++                _ => {}
++            }
++        }
++        if let IrTerminator::Return { value, .. } = &body.terminator {
++            let returned = state.class(*value)?;
++            let point = state.end(block);
++            for clause in function.postconditions.iter().filter(|clause| formable(clause)) {
++                let Some(Formed::Plain(relation)) = formed_below(Site::Ensures, &clause.selector.block) else {
++                    continue;
++                };
++                let goal = over_values(&relation, &mut |read| match &read.root {
++                    Root::Result(0) if read.steps.is_empty() => Ok(Some(returned)),
++                    Root::Result(_) => Ok(None),
++                    _ => state.value_of(point, read),
++                })?;
++                if let Some(goal) = goal {
++                    measure(&mut state, point, &goal, POSTCONDITION, profile, &form.name)?;
++                }
++            }
++        }
++        if let IrTerminator::Match { scrutinee, targets, .. } = &body.terminator
++            && let Some((written, left, right)) = comparison(form, *scrutinee)
++        {
++            let (left, right) = (Sum::term(state.class(left)?), Sum::term(state.class(right)?));
++            for target in targets {
++                if state.arm_sources(target.block).len() != 1 {
++                    continue;
++                }
++                let selected = if target.tag == 1 { written } else { negation(written) };
++                if let Ok(fact) = compare(&left, selected, &right) {
++                    state.add(
++                        Point {
++                            block: target.block,
++                            index: 0,
++                        },
++                        Fact::Relation(fact),
++                    );
++                }
++            }
++        }
++    }
++    Ok(())
++}
++
++/// Judges one obligation with the whole derivation and with each procedure,
++/// timing each; whether the derivation proves it.
++fn measure(
++    state: &mut State<'_>,
++    point: Point,
++    goal: &Relation<ValueId>,
++    kind: usize,
++    profile: &mut Profile,
++    function: &str,
++) -> Result<bool, StateFailure> {
++    profile.posed[kind] += 1;
++    let joins_before = JOINS.with(Cell::get);
++    let started = Instant::now();
++    let facts = state.facts(point)?;
++    let facts_nanos = started.elapsed().as_nanos();
++    let joins = JOINS.with(Cell::get) - joins_before;
++    profile.nanos[JOIN] += joins;
++    profile.nanos[FACTS] += facts_nanos.saturating_sub(joins);
++
++    let started = Instant::now();
++    let mut former = Former::new(state, point);
++    for fact in &facts {
++        former.fact(fact)?;
++    }
++    let negated = former.alternatives(goal, false)?;
++    let held = former.alternatives(goal, true)?;
++    former.open()?;
++    let base = former.problem;
++    let form_nanos = started.elapsed().as_nanos();
++    profile.nanos[FORM] += form_nanos;
++
++    let started = Instant::now();
++    let mut negation = base.clone();
++    hold(&mut negation, negated.clone(), true);
++    let ceiling = negation.ceiling(&[]);
++    let ceiling_nanos = started.elapsed().as_nanos();
++    profile.nanos[CEILING] += ceiling_nanos;
++    if ceiling.is_some() {
++        profile.over += 1;
++        return Ok(false);
++    }
++    tally(&mut profile.atoms, negation.atoms.len());
++    tally(&mut profile.given, negation.given.len());
++    profile.choices += negation.choices.len();
++    profile.rules += negation.rules.len();
++
++    // The whole derivation.
++    let started = Instant::now();
++    let (proved, work) = negation.contradictory();
++    let search_nanos = started.elapsed().as_nanos();
++    profile.nanos[SEARCH] += search_nanos;
++    profile.calls += work.theory.calls;
++    profile.literals += work.theory.literals;
++    profile.probes += work.probes_root + work.probes_below;
++    profile.splits += work.splits;
++    let mut rest_nanos = 0;
++    if proved {
++        profile.proved += 1;
++    } else {
++        let started = Instant::now();
++        let mut affirmed = base.clone();
++        hold(&mut affirmed, held, true);
++        let (refuted, _) = affirmed.contradictory();
++        if refuted {
++            profile.refuted += 1;
++        } else {
++            let _ = negation.undecided();
++            profile.open += 1;
++        }
++        rest_nanos = started.elapsed().as_nanos();
++        profile.nanos[REST] += rest_nanos;
++    }
++    let whole = facts_nanos + form_nanos + ceiling_nanos + search_nanos + rest_nanos;
++    let class = [10_000_u128, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000]
++        .iter()
++        .position(|limit| whole <= *limit)
++        .unwrap_or(6);
++    profile.histogram[class] += 1;
++    profile.histogram_nanos[class] += whole;
++
++    // The procedures, each over the same problem.
++    let theory = Theory { atoms: &base.atoms };
++    let mut spent = TheoryWork::default();
++    let given = base
++        .given
++        .iter()
++        .map(|given| Unit::given(given.literal.clone()))
++        .collect::<Vec<_>>();
++    let started = Instant::now();
++    let first = negated.iter().all(|alternative| {
++        let mut units = given.clone();
++        units.extend(alternative.iter().cloned().map(Unit::given));
++        theory.contradiction(&units, &mut spent).is_some()
++    });
++    let first_nanos = started.elapsed().as_nanos();
++    profile.nanos[FIRST] += first_nanos;
++
++    let started = Instant::now();
++    let index = Index::new(&base.given, &base.atoms);
++    let index_nanos = started.elapsed().as_nanos();
++    profile.nanos[INDEX] += index_nanos;
++
++    let started = Instant::now();
++    let slices = negated
++        .iter()
++        .map(|alternative| index.connected(&base.given, alternative))
++        .collect::<Vec<_>>();
++    let slice = slices
++        .iter()
++        .all(|units| theory.contradiction(units, &mut spent).is_some());
++    let slice_nanos = started.elapsed().as_nanos();
++    profile.nanos[SLICE] += slice_nanos;
++    tally(&mut profile.sliced, slices.iter().map(Vec::len).max().unwrap_or(0));
++
++    let started = Instant::now();
++    let closure = slices.iter().all(|units| closure_refutes(units));
++    let closure_nanos = started.elapsed().as_nanos();
++    profile.nanos[CLOSURE] += closure_nanos;
++
++    let started = Instant::now();
++    let interval = slices
++        .iter()
++        .zip(&negated)
++        .all(|(units, alternative)| interval_refutes(units, alternative));
++    let interval_nanos = started.elapsed().as_nanos();
++    profile.nanos[INTERVAL] += interval_nanos;
++
++    let found = [interval, closure, slice, first];
++    let kind = if !proved {
++        3
++    } else if first {
++        0
++    } else if closure || interval {
++        1
++    } else {
++        2
++    };
++    let size = [8_usize, 16, 32, 64, 128]
++        .iter()
++        .position(|limit| base.given.len() <= *limit)
++        .unwrap_or(5);
++    let row = [
++        1,
++        facts_nanos,
++        form_nanos + ceiling_nanos,
++        search_nanos + rest_nanos,
++        first_nanos,
++        index_nanos + slice_nanos,
++        closure_nanos,
++        interval_nanos,
++    ];
++    for (total, more) in profile.by_kind[kind].iter_mut().zip(row) {
++        *total += more;
++    }
++    for (total, more) in profile.by_size[size].iter_mut().zip(row) {
++        *total += more;
++    }
++    if proved {
++        for (count, found) in profile.alone.iter_mut().zip(found) {
++            *count += usize::from(found);
++        }
++        profile.cascade[found.iter().position(|found| *found).unwrap_or(4)] += 1;
++    } else if found.contains(&true) && profile.beyond.len() < 40 {
++        profile
++            .beyond
++            .push(format!("{function} at {point:?}: {found:?} for {goal:?}"));
++    }
++    Ok(proved)
++}
++
++/// For each atom, the given literals that name it and the atoms it is
++/// linked with: a read with the atoms of its subscripts and with the other
++/// reads of its version.
++struct Index {
++    literals: Vec<Vec<u32>>,
++    linked: Vec<Vec<AtomId>>,
++}
++
++impl Index {
++    fn new(given: &[Given], atoms: &[AtomKind]) -> Self {
++        let mut literals = vec![Vec::new(); atoms.len()];
++        for (position, given) in given.iter().enumerate() {
++            for atom in given.literal.atoms() {
++                if let Some(list) = literals.get_mut(atom as usize) {
++                    list.push(u32::try_from(position).unwrap_or(u32::MAX));
++                }
++            }
++        }
++        let mut linked = vec![Vec::new(); atoms.len()];
++        let mut by_base: std::collections::BTreeMap<u32, Vec<AtomId>> = std::collections::BTreeMap::new();
++        for (atom, kind) in atoms.iter().enumerate() {
++            let AtomKind::Read { base, subscripts } = kind else {
++                continue;
++            };
++            let atom = AtomId::try_from(atom).unwrap_or(AtomId::MAX);
++            by_base.entry(*base).or_default().push(atom);
++            for named in subscripts.iter().flat_map(Lin::atoms) {
++                if (named as usize) < atoms.len() {
++                    linked[atom as usize].push(named);
++                    linked[named as usize].push(atom);
++                }
++            }
++        }
++        for reads in by_base.values() {
++            if reads.len() > 1 {
++                for read in reads {
++                    linked[*read as usize].extend(reads.iter().copied().filter(|other| other != read));
++                }
++            }
++        }
++        Self { literals, linked }
++    }
++
++    /// The alternative's literals with the given literals connected to them.
++    fn connected(&self, given: &[Given], alternative: &[Literal]) -> Vec<Unit> {
++        let mut reached = vec![false; self.literals.len()];
++        let mut taken = vec![false; given.len()];
++        let mut pending = alternative.iter().flat_map(Literal::atoms).collect::<Vec<_>>();
++        let mut units = alternative.iter().cloned().map(Unit::given).collect::<Vec<_>>();
++        while let Some(atom) = pending.pop() {
++            let Some(seen) = reached.get_mut(atom as usize) else {
++                continue;
++            };
++            if *seen {
++                continue;
++            }
++            *seen = true;
++            pending.extend(self.linked[atom as usize].iter().copied());
++            for position in &self.literals[atom as usize] {
++                let position = *position as usize;
++                if !taken[position] {
++                    taken[position] = true;
++                    units.push(Unit::given(given[position].literal.clone()));
++                    pending.extend(given[position].literal.atoms());
++                }
++            }
++        }
++        units
++    }
++}
++
++/// `lin <= 0` divided by its coefficients' common divisor, the bound floored.
++fn tightened(lin: &Lin) -> Lin {
++    let divisor = lin.divisor();
++    if divisor.is_zero() || divisor == Num::ONE {
++        return lin.clone();
++    }
++    let bound = lin.constant.neg().div_floor(&divisor).unwrap_or_default();
++    Lin {
++        terms: lin
++            .terms
++            .iter()
++            .map(|(atom, value)| (*atom, value.div_exact(&divisor).unwrap_or_default()))
++            .collect(),
++        constant: bound.neg(),
++    }
++}
++
++fn small(value: &Num) -> Option<i128> {
++    match value {
++        Num::Small(value) => Some(*value),
++        Num::Big(_) => None,
++    }
++}
++
++/// The difference `left - right <= bound` a bound literal states, node 0
++/// standing for zero; `None` for any other shape.
++fn difference(lin: &Lin, nodes: &mut Vec<AtomId>) -> Option<(usize, usize, i128)> {
++    let mut node = |atom: AtomId| match nodes.iter().position(|known| *known == atom) {
++        Some(position) => position + 1,
++        None => {
++            nodes.push(atom);
++            nodes.len()
++        }
++    };
++    let bound = small(&lin.constant)?.checked_neg()?;
++    match lin.terms.as_slice() {
++        [(atom, coefficient)] => match small(coefficient)? {
++            1 => Some((node(*atom), 0, bound)),
++            -1 => Some((0, node(*atom), bound)),
++            _ => None,
++        },
++        [(first, left), (second, right)] => match (small(left)?, small(right)?) {
++            (1, -1) => Some((node(*first), node(*second), bound)),
++            (-1, 1) => Some((node(*second), node(*first), bound)),
++            _ => None,
++        },
++        _ => None,
++    }
++}
++
++/// Whether the difference closure alone finds the units contradictory: the
++/// bounds between two atoms, or one atom and zero, closed under transitivity
++/// and tightened at each disequality's constant [ENT-4, rules 1 to 3].
++fn closure_refutes(units: &[Unit]) -> bool {
++    let mut nodes = Vec::new();
++    let mut bounds = Vec::new();
++    let mut unequal = Vec::new();
++    for unit in units {
++        let literal = &unit.literal;
++        match literal.rel {
++            Rel::Le => {
++                let lin = tightened(&literal.lin);
++                if lin.is_constant() {
++                    if lin.constant.is_positive() {
++                        return true;
++                    }
++                } else if let Some(bound) = difference(&lin, &mut nodes) {
++                    bounds.push(bound);
++                }
++            }
++            Rel::Eq => {
++                if literal.lin.is_constant() {
++                    if !literal.lin.constant.is_zero() {
++                        return true;
++                    }
++                } else if let Some((left, right, bound)) = difference(&literal.lin, &mut nodes)
++                    && let Some(negated) = bound.checked_neg()
++                {
++                    bounds.push((left, right, bound));
++                    bounds.push((right, left, negated));
++                }
++            }
++            Rel::Ne => {
++                if literal.lin.is_constant() {
++                    if literal.lin.constant.is_zero() {
++                        return true;
++                    }
++                } else if let Some(pair) = difference(&literal.lin, &mut nodes) {
++                    unequal.push(pair);
++                }
++            }
++            _ => {}
++        }
++    }
++    let count = nodes.len() + 1;
++    if count > 160 {
++        return false;
++    }
++    let mut closed: Vec<Option<i128>> = vec![None; count * count];
++    for node in 0..count {
++        closed[node * count + node] = Some(0);
++    }
++    for (left, right, bound) in bounds {
++        let cell = &mut closed[left * count + right];
++        if cell.is_none_or(|known| bound < known) {
++            *cell = Some(bound);
++        }
++    }
++    loop {
++        for middle in 0..count {
++            for left in 0..count {
++                let Some(first) = closed[left * count + middle] else {
++                    continue;
++                };
++                for right in 0..count {
++                    let Some(second) = closed[middle * count + right] else {
++                        continue;
++                    };
++                    let Some(sum) = first.checked_add(second) else {
++                        continue;
++                    };
++                    let cell = &mut closed[left * count + right];
++                    if cell.is_none_or(|known| sum < known) {
++                        *cell = Some(sum);
++                    }
++                }
++            }
++        }
++        if (0..count).any(|node| closed[node * count + node].is_some_and(|bound| bound < 0)) {
++            return true;
++        }
++        let mut changed = false;
++        for (left, right, constant) in &unequal {
++            if closed[left * count + right] == Some(*constant) {
++                closed[left * count + right] = constant.checked_sub(1);
++                changed = true;
++            }
++            if let Some(negated) = constant.checked_neg()
++                && closed[right * count + left] == Some(negated)
++            {
++                closed[right * count + left] = negated.checked_sub(1);
++                changed = true;
++            }
++        }
++        if !changed {
++            return false;
++        }
++    }
++}
++
++fn raise(low: &mut std::collections::BTreeMap<AtomId, Num>, atom: AtomId, bound: Num) {
++    if low.get(&atom).is_none_or(|known| *known < bound) {
++        low.insert(atom, bound);
++    }
++}
++
++fn lower(high: &mut std::collections::BTreeMap<AtomId, Num>, atom: AtomId, bound: Num) {
++    if high.get(&atom).is_none_or(|known| bound < *known) {
++        high.insert(atom, bound);
++    }
++}
++
++/// Whether interval substitution alone refutes the alternative: each atom's
++/// interval is what the units' bounds and equalities over that one atom give
++/// it, and a bound of the alternative is false at every point of the box.
++fn interval_refutes(units: &[Unit], alternative: &[Literal]) -> bool {
++    let mut low: std::collections::BTreeMap<AtomId, Num> = std::collections::BTreeMap::new();
++    let mut high: std::collections::BTreeMap<AtomId, Num> = std::collections::BTreeMap::new();
++    for unit in units {
++        let literal = &unit.literal;
++        if alternative.contains(literal) {
++            continue;
++        }
++        let [(atom, coefficient)] = literal.lin.terms.as_slice() else {
++            continue;
++        };
++        // coefficient * atom + constant (<=, ==) 0.
++        let minus = literal.lin.constant.neg();
++        match literal.rel {
++            Rel::Le => {
++                if coefficient.is_positive() {
++                    if let Some(bound) = minus.div_floor(coefficient) {
++                        lower(&mut high, *atom, bound);
++                    }
++                } else if let Some(bound) = literal.lin.constant.div_ceil(&coefficient.neg()) {
++                    raise(&mut low, *atom, bound);
++                }
++            }
++            Rel::Eq => match minus.div_exact(coefficient) {
++                Some(value) => {
++                    raise(&mut low, *atom, value.clone());
++                    lower(&mut high, *atom, value);
++                }
++                None => return true,
++            },
++            _ => {}
++        }
++    }
++    if low
++        .iter()
++        .any(|(atom, bound)| high.get(atom).is_some_and(|top| top < bound))
++    {
++        return true;
++    }
++    // The least and the greatest value of an expression over the box.
++    let extreme = |lin: &Lin, least: bool| -> Option<Num> {
++        let mut sum = lin.constant.clone();
++        for (atom, coefficient) in &lin.terms {
++            let end = if coefficient.is_positive() == least {
++                low.get(atom)?
++            } else {
++                high.get(atom)?
++            };
++            sum = sum.plus(&coefficient.times(end));
++        }
++        Some(sum)
++    };
++    alternative.iter().any(|literal| match literal.rel {
++        Rel::Le => extreme(&literal.lin, true).is_some_and(|least| least.is_positive()),
++        Rel::Eq => {
++            extreme(&literal.lin, true).is_some_and(|least| least.is_positive())
++                || extreme(&literal.lin, false).is_some_and(|greatest| greatest.is_negative())
++        }
++        _ => false,
++    })
++}
++
++/// Whether a postcondition clause can be posed with no fact source.
++fn formable(clause: &CheckedPostcondition) -> bool {
++    clause.selector.variant.is_none()
++        && clause.selector.route.is_none()
++        && !clause.selected_returns.is_empty()
++        && clause.selected_returns.iter().all(|selected| selected.values.len() == 1)
++}
++
++/// A relation over the values `value` names for its reads; `None` where a
++/// read names none or a coefficient leaves i128.
++fn over_values(
++    relation: &Relation<Read>,
++    value: &mut dyn FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
++) -> Result<Option<Relation<ValueId>>, StateFailure> {
++    let mut missing = None;
++    let mapped = relation.map_keys(&mut |read| match value(read) {
++        Ok(Some(value)) => Linear {
++            terms: vec![(value, 1)],
++            constant: 0,
++        },
++        Ok(None) => {
++            missing.get_or_insert(Ok(()));
++            Linear::<ValueId>::constant(0)
++        }
++        Err(failure) => {
++            missing = Some(Err(failure));
++            Linear::<ValueId>::constant(0)
++        }
++    });
++    match (missing, mapped) {
++        (Some(Err(failure)), _) => Err(failure),
++        (Some(Ok(())), _) | (None, Err(_)) => Ok(None),
++        (None, Ok(goal)) => Ok(Some(goal)),
++    }
++}
++
++/// The comparison an integer comparison row defining `value` states, with
++/// its operands.
++fn comparison(form: &IrFunction, value: IrValueId) -> Option<(Written, IrValueId, IrValueId)> {
++    form.blocks.iter().flat_map(|body| &body.instructions).find_map(|instruction| {
++        let IrInstruction::Define {
++            result,
++            operation: IrOperation::Integer {
++                operation, arguments, ..
++            },
++            ..
++        } = instruction
++        else {
++            return None;
++        };
++        let [left, right] = arguments.as_slice() else {
++            return None;
++        };
++        let written = match operation {
++            IrIntegerOperation::Equal => Written::Equal,
++            IrIntegerOperation::NotEqual => Written::NotEqual,
++            IrIntegerOperation::Less => Written::Less,
++            IrIntegerOperation::LessEqual => Written::LessEqual,
++            IrIntegerOperation::Greater => Written::Greater,
++            IrIntegerOperation::GreaterEqual => Written::GreaterEqual,
++            _ => return None,
++        };
++        (*result == value).then_some((written, *left, *right))
++    })
++}
++
++const fn negation(written: Written) -> Written {
++    match written {
++        Written::Equal => Written::NotEqual,
++        Written::NotEqual => Written::Equal,
++        Written::Less => Written::GreaterEqual,
++        Written::LessEqual => Written::Greater,
++        Written::Greater => Written::LessEqual,
++        Written::GreaterEqual => Written::Less,
++    }
++}
+diff --git a/compiler/src/semantic/kernel/derive/tests/properties.rs b/compiler/src/semantic/kernel/derive/tests/properties.rs
+index 5bdf9714d..7297e1c3c 100644
+--- a/compiler/src/semantic/kernel/derive/tests/properties.rs
++++ b/compiler/src/semantic/kernel/derive/tests/properties.rs
+@@ -492,3 +492,114 @@ fn the_generated_literals_reach_every_kind() {
+     }
+     assert!(kinds.iter().all(|count| *count > 10), "{kinds:?}");
+ }
++
++fn gcd(left: i128, right: i128) -> i128 {
++    if right == 0 { left.abs() } else { gcd(right, left % right) }
++}
++
++/// Experiment of item 761: what [ENT-6]'s AUTO proves from two premises is
++/// refuted by the theory step. AUTO adds two premises `p . x <= bp` and
++/// `q . x <= bq`, divides the sum by a factor k of its coefficients with the
++/// bound rounded down, and proves the target `t . x <= c` where the rest,
++/// `t - (p + q) / k`, is at most `c - floor((bp + bq) / k)` by interval
++/// substitution over each atom's bounds. The theory step tightens only each
++/// literal as written; the negated target `t . x >= c + 1` still has no
++/// rational solution with the premises, because rounding the divided bound
++/// down moves it by less than one.
++#[test]
++fn x761_a_tightened_sum_of_two_premises_is_refuted_by_the_theory() {
++    let mut stream = Stream(0x0761_a070);
++    let (mut checked, mut tightened, mut consistent) = (0, 0, 0);
++    let count = 4_usize;
++    for _ in 0..30000 {
++        let atoms = plain(count);
++        let mut low = Vec::new();
++        let mut high = Vec::new();
++        let mut literals = Vec::new();
++        for atom in 0..count {
++            let least = stream.small(4);
++            let greatest = least + i128::from(stream.next(5) as u8);
++            low.push(least);
++            high.push(greatest);
++            literals.push(Literal::at_most(&c(least), &x(atom as AtomId)));
++            literals.push(Literal::at_most(&x(atom as AtomId), &c(greatest)));
++        }
++        let premise = |stream: &mut Stream| -> (Vec<i128>, i128) {
++            ((0..count).map(|_| stream.small(3)).collect(), stream.small(6))
++        };
++        let (p, bp) = premise(&mut stream);
++        let (q, bq) = premise(&mut stream);
++        let sum = p.iter().zip(&q).map(|(left, right)| left + right).collect::<Vec<i128>>();
++        let bound = bp + bq;
++        let divisor = sum.iter().fold(0_i128, |divisor, value| gcd(divisor, *value));
++        if divisor == 0 {
++            continue;
++        }
++        let factors = (1..=divisor).filter(|factor| divisor % factor == 0).collect::<Vec<i128>>();
++        let factor = factors[stream.next(factors.len() as u64) as usize];
++        let rest = (0..count)
++            .map(|_| if stream.next(2) == 0 { 0 } else { stream.small(2) })
++            .collect::<Vec<i128>>();
++        let rest_bound = rest
++            .iter()
++            .enumerate()
++            .map(|(atom, value)| if *value > 0 { value * high[atom] } else { value * low[atom] })
++            .sum::<i128>();
++        let target = sum
++            .iter()
++            .zip(&rest)
++            .map(|(left, right)| left / factor + right)
++            .collect::<Vec<i128>>();
++        let target_bound = bound.div_euclid(factor) + rest_bound;
++        let lin_of = |coefficients: &[i128]| {
++            Lin::of(
++                coefficients
++                    .iter()
++                    .enumerate()
++                    .map(|(atom, value)| (atom as AtomId, n(*value))),
++                n(0),
++            )
++        };
++        literals.push(Literal::at_most(&lin_of(&p), &c(bp)));
++        literals.push(Literal::at_most(&lin_of(&q), &c(bq)));
++        consistent += usize::from(!refutes(&atoms, &literals));
++        literals.push(Literal::below(&c(target_bound), &lin_of(&target)));
++        checked += 1;
++        tightened += usize::from(factor > 1 && bound.rem_euclid(factor) != 0);
++        assert!(
++            refutes(&atoms, &literals),
++            "p {p:?} <= {bp}, q {q:?} <= {bq}, factor {factor}, rest {rest:?}, box {low:?} to {high:?}, target {target:?} <= {target_bound}"
++        );
++    }
++    assert!(
++        checked > 20000 && tightened > 400 && consistent > 3000,
++        "{checked} checked, {tightened} tightened, {consistent} consistent"
++    );
++}
++
++/// Experiment of item 761: [ENT-4]'s tightening of a bound at a
++/// disequality's constant is a case split of [DER-1] and no part of the
++/// theory step, so the basis [DER-3] does not make it: `x - y <= 3` and
++/// `x - y != 3` with `x - y >= 3` are not contradictory to the theory step
++/// alone, and are to the decision.
++#[test]
++fn x761_a_bound_tightened_at_a_disequality_needs_a_split() {
++    let (first, second): (AtomId, AtomId) = (0, 1);
++    let difference = Lin::of([(first, n(1)), (second, n(-1))], n(0));
++    let literals = vec![
++        Literal::at_most(&difference, &c(3)),
++        Literal::unequal(&difference, &c(3)),
++        Literal::at_most(&c(3), &difference),
++    ];
++    let atoms = plain(2);
++    assert!(!refutes(&atoms, &literals));
++    let problem = Problem {
++        atoms,
++        given: literals
++            .into_iter()
++            .map(|literal| Given { literal, reaches: true })
++            .collect(),
++        ..Problem::default()
++    };
++    assert_eq!(problem.decide().0, Verdict::Contradictory);
++}
+diff --git a/compiler/src/semantic/kernel/derive/theory.rs b/compiler/src/semantic/kernel/derive/theory.rs
+index d627523ce..dd9aa75ed 100644
+--- a/compiler/src/semantic/kernel/derive/theory.rs
++++ b/compiler/src/semantic/kernel/derive/theory.rs
+@@ -281,6 +281,8 @@ impl Theory<'_> {
+     /// The splits a contradiction among the units rests on, or `None` when
+     /// they are consistent in the theory.
+     pub(crate) fn contradiction(&self, units: &[Unit], work: &mut TheoryWork) -> Option<Tags> {
++        #[cfg(test)]
++        super::profile::check_deadline();
+         work.calls += 1;
+         work.literals += units.len();
+         let solved = self.solve(units);
+@@ -328,6 +330,8 @@ impl Theory<'_> {
+     /// least and greatest integers the form can take once tightened as a
+     /// literal over it is [OP-18]. A side with no bound is `None`.
+     pub(crate) fn bounds(&self, units: &[Unit], form: &Lin, work: &mut TheoryWork) -> Option<(Option<Num>, Option<Num>)> {
++        #[cfg(test)]
++        super::profile::check_deadline();
+         work.calls += 1;
+         work.literals += units.len();
+         let solved = self.solve(units);
+diff --git a/compiler/src/semantic/kernel/state/facts.rs b/compiler/src/semantic/kernel/state/facts.rs
+index 68eb81388..cefdbb81d 100644
+--- a/compiler/src/semantic/kernel/state/facts.rs
++++ b/compiler/src/semantic/kernel/state/facts.rs
+@@ -216,7 +216,11 @@ impl State<'_> {
+             return Ok(bounds.clone());
+         }
+         let join = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
++        #[cfg(test)]
++        let started = std::time::Instant::now();
+         let (bounds, work) = derive::join::bounds(self, join, &arms)?;
++        #[cfg(test)]
++        derive::profile::join_time(started.elapsed());
+         self.cache.work = derive::add(self.cache.work, work);
+         self.cache.bounds.insert(block, (arms, bounds.clone()));
+         Ok(bounds)
+diff --git a/compiler/src/semantic/kernel/state/recording.rs b/compiler/src/semantic/kernel/state/recording.rs
+index 7a98f110e..c4aa200c4 100644
+--- a/compiler/src/semantic/kernel/state/recording.rs
++++ b/compiler/src/semantic/kernel/state/recording.rs
+@@ -14,6 +14,7 @@ use std::cell::RefCell;
+ use std::collections::HashMap;
+ use std::sync::{Arc, Mutex, PoisonError};
+ 
++use super::super::derive::profile::{Profile, of_function as profile_of};
+ use super::super::derive::recording::{Summary, exercise as derivation_of};
+ use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
+ use super::{Point, State, StateFailure, Types};
+@@ -63,6 +64,9 @@ struct Recorded {
+     records: Vec<StateRecord>,
+     keep: Vec<String>,
+     kept: Vec<KeptForm>,
++    /// Experiment of item 761: where set, each function is only walked into
++    /// this profile.
++    profile: Option<Profile>,
+ }
+ 
+ /// The records of one recording, shared by the threads that record into it.
+@@ -92,6 +96,23 @@ impl Recording {
+         Self(sink)
+     }
+ 
++    /// Experiment of item 761: a recording that only walks each function
++    /// into a profile.
++    pub(crate) fn profiling() -> Self {
++        let sink = Sink(Arc::new(Mutex::new(Recorded {
++            profile: Some(Profile::default()),
++            ..Recorded::default()
++        })));
++        join(Some(sink.clone()));
++        Self(sink)
++    }
++
++    /// The profile of a recording started by [`Self::profiling`].
++    pub(crate) fn finish_profile(self) -> Profile {
++        let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
++        recorded.profile.take().unwrap_or_default()
++    }
++
+     pub(crate) fn finish(self) -> (Vec<StateRecord>, Vec<KeptForm>) {
+         let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
+         (
+@@ -127,6 +148,29 @@ pub(crate) fn observe(
+     let Some(Sink(recorded)) = current() else {
+         return;
+     };
++    let profile = recorded
++        .lock()
++        .unwrap_or_else(PoisonError::into_inner)
++        .profile
++        .as_ref()
++        .map(|profile| profile.walked_nanos);
++    if let Some(walked_nanos) = profile {
++        let mut walked = Profile {
++            walked_nanos,
++            ..Profile::default()
++        };
++        profile_of(form, function, callees, types, &mut walked);
++        walked.walked_nanos -= walked_nanos.min(walked.walked_nanos);
++        if let Some(total) = recorded
++            .lock()
++            .unwrap_or_else(PoisonError::into_inner)
++            .profile
++            .as_mut()
++        {
++            total.merge(walked);
++        }
++        return;
++    }
+     let outcome = exercise(form, function.id, callees, types);
+     let derivation = derivation_of(form, function, callees, types);
+     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
