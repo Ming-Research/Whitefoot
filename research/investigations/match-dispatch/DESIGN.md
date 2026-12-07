@@ -1804,7 +1804,269 @@ CoreMark takes `BrTableN` for 9.15M of its table dispatches. The gain is
 small but stable, and the validation is the interpreter's own, as wasmi's
 is, so the step is kept.
 
-### Constructor and runtime-boundary audit
+### Sequential successor bounds proved at load
+
+**Question and proposed change.** Can the translator's terminal `Return`
+remove the code-length comparison on every sequential dispatch, including
+a conditional branch's not-taken path? The candidate validates the last
+translated instruction at load time and promises, on success,
+`forall ends(j in 0_u64..code^.inner.len) when j + 1_u64 == code^.inner.len: code^.inner[j] is Return`.
+The interpreter requires this fact. Its match on the current instruction
+then excludes the last index in every sequential arm; the code is read-only
+through the loop. Taken branches retain their existing target checks.
+This uses the active specification's variant relation ([RANGE-1], v0.169
+when this was written; the conformance case `range3-pos-variant-final-stop`
+has the same shape on a payload-free enum), with no local copy or repeated
+invariant to help the checker. The load check names every other variant in
+its own arm because an enum `match` has no wildcard arm [ERR-2]; the
+generator writes them, 362 arms and 315 more generated lines in all. A
+refusal by the checker or poor lowering stops this part of the experiment:
+the minimal semantic witness and the refusal (rule and span) are recorded
+here and reported, the interpreter source stays as it is, and no workaround
+and no failing test case is added.
+
+**Comparison fixed before measuring.** The comparison is the measurement
+`interpreter-compare` of `wf-agents.toml` (`measure/interpreter-compare`), run
+by the engine on the NUC and requested through `run_tests`; its first
+two attempts (below) failed in the prepare step for lack of `/usr/bin/clang`
+and took no timing. Everything in this section was committed (07c05d929 and
+164f552c4) before the counted requests below were made.
+
+- Two requests on the commit that carries this record, with
+  `iterations=2000` and with `iterations=20000`. The base is the commit the
+  change began from, whose generator and templates write the base interpreter
+  source; the candidate's own write the candidate's; the candidate's compiler
+  builds both, so the interpreter source is all that differs. The twin is a
+  second checkout of the base, whose ratio to the base is the run's own noise.
+  Every launch checks the list, matrix and state CRCs and the final CRC (0x4983
+  at 2000, 0x382f at 20000).
+- The metric that decides is `wall`, the launch's wall seconds, judged to the
+  declared resolution of 2 in a hundred of the base's value; `cpu` (user plus
+  system seconds) is recorded beside it as support and judges nothing. The
+  plan first written for this experiment named user+sys CPU time and the 14900K
+  workflow judged wall time with a residual check; this comparison uses the
+  measurement's `wall` because that is what it judges, and the machine is
+  emptied for it.
+- Every request's run id, its printed result per piece (ratios, intervals,
+  the twin's ratio, rounds and slices used) and its `cpu` ratio are copied
+  into this record. A request whose twin is told apart from the base is invalid
+  data: it is not counted, it is recorded with its twin ratio, and the request
+  is made again; a request that stops for another reason (a failed step, the
+  time limit) is recorded and made again once its cause is fixed or reported.
+- Machine code: the handlers of `Copy`, `Copy2`, `I32Add`, `I32AddA`,
+  `I32AddD`, `I32AddAD`, `BrIf`, `BrUnless`, `BrIfC`, `BrUnlessC` and `Jump` are
+  disassembled from the base and candidate images that a hosted runner builds
+  with the compiler of the commit to merge, and the compare and
+  conditional-jump counts of each pair are read, with the full text of `Copy`
+  and `BrIf`.
+
+The floors and the residual limit of the 14900K runs below belong to the
+earlier workflow's rule and do not apply to the measurement; those runs stay
+as the record of what was tried.
+
+**Rejection criterion.** Keep the change only if, in a counted request at each
+of the two sizes, the measurement tells the candidate's `wall` apart from the
+base's and faster, the inspected handlers lose the successor comparison, every
+result is correct, and the change adds no complexity or maintenance cost and
+fits the interpreter's architecture. A candidate within the resolution of the
+base at either size (the gain is not told apart), a slowdown, an unstable
+sign between sizes or between requests of one size, a wrong CRC, invalid timing
+data, or a proof workaround rejects adoption: the interpreter sources go back
+to main's and only this record is merged. The expected gain is 2% to 3%, near
+the 2% resolution, so "within the resolution" is a likely outcome and
+rejects; the criterion is not loosened after a result. The compiler refusing
+the candidate source stops the experiment: the minimal semantic witness and
+the refusal (rule and span) go into this record and the report of
+observations, the interpreter source stays as it is, no workaround and no
+failing test case is added.
+
+**Evidence.** Source preparation is not evidence of compiler acceptance or
+performance. Results, run ids and the verdict are added below after the
+measurements; this section's criteria are not changed after them.
+
+**Result: acceptance and machine code (hosted).** Two runs of a temporary
+hosted workflow of this work (removed with it) on GitHub's ubuntu-24.04, clang
+22.1.8, which builds the base's and the candidate's source with the
+candidate's compiler and disassembles the handlers of both images. Run
+45759837374 was on commit e1f0431cc (base 1caef2cd5, AMD EPYC 7763). After
+main's compiler had moved on, run 47772923618 was on commit 3cd2d4192, whose
+compiler is the one the NUC requests above used (no file under `compiler/` or
+`lib/` differs between 164f552c4 and 3cd2d4192); its base is the merge base
+with main, whose generator and templates are those of the NUC base (no change
+under `research/experiments/match-dispatch/wasm` between 1834f51b7 and main).
+This host decides no ratio. The counts below are those of run 47772923618.
+
+- The compiler accepted the candidate source in both runs: the build step
+  succeeded, so the range walk proved `pc + 1 < n` in every sequential arm of
+  the 362-arm `run` from the `ends` fact, and the `ends` postcondition of the
+  load check at its `Return` arm. The conformance case
+  `range3-pos-variant-final-stop` had covered only the two-variant shape; this
+  is the first compile of the payload-carrying enum with the conditional-branch
+  not-taken edge.
+- Generated source (from the same generator on both commits): `if next < n`
+  351 times in the base, 0 in the candidate; 25867 and 26182 lines.
+- Handlers, counted from `objdump -d` of the two images (instructions, `cmp` or
+  `test`, conditional jumps; base then candidate): `Copy` 20/1/1 then 9/0/0;
+  `Copy2` 24/1/1 then 13/0/0; `I32Add` 22/1/1 then 11/0/0; `I32AddA` 21/1/1
+  then 10/0/0; `I32AddD` 19/1/1 then 9/0/0; `I32AddAD` 17/1/1 then 7/0/0;
+  `BrIf` 26/3/3 then 25/2/2; `BrUnless` 26/3/3 then 25/2/2; `BrIfC` 25/3/3
+  then 24/2/2; `BrUnlessC` 25/3/3 then 24/2/2; `Jump` unchanged 17/1/1. The
+  earlier run's counts are the same except that its base `BrIfC` and
+  `BrUnlessC` had 24 instructions. In `Copy` the base's `lea 0x1(%r13)`,
+  `cmp %r9,%rax`, `jae` and the trap block are gone: the candidate increments
+  `%r13` and jumps to the next handler, 9 instructions in all. In `BrIf` the
+  not-taken path (`inc %r13`, load the next handler, advance `%r8`, `jmp *%rax`)
+  no longer compares; the taken path keeps its target comparison (`cmp %rax,%r9`
+  and `jbe` to the trap block).
+- The earlier run also ran CoreMark on both images as a two-round trial at 2000
+  and 20000 iterations with every CRC checked; both steps passed. Its ratios
+  (candidate/base 0.9490 at 2000, 0.9694 at 20000, twin 1.0017 and 1.0341) are
+  two rounds on a shared host and judge nothing.
+
+**Result: 14900K runs not counted.** Six dispatches of `interpreter-compare`
+on the 14900K, from main, gave no counted timing. The first two (candidate
+e1f0431cc, base 1caef2cd5) were given no residual limit and no floor. The
+others (candidate f6eeea63b, base ecbb44629, the merge base with main) were
+given the 0.005 s limit set before measuring. Their timing is not
+reinterpreted.
+
+| run | iterations | outcome | candidate/base (95%) | twin/base (95%) | twin noise | spread (upper) | residual median / max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 45762228469 | 2000 | timed, no limit | 0.8856 [0.7658, 0.9981] | 1.0166 [0.8205, 1.1671] | 0.1733 | 0.1187 (0.2728) | 0.0026 / 0.0904 s |
+| 45762241095 | 20000 | timed, no limit | 0.9247 [0.6816, 1.1243] | 0.9258 [0.6926, 1.3772] | 0.3423 | 0.2749 (0.3798) | 1.0278 / 3.7313 s |
+| 45821257675 | 2000 | residual above the limit | 0.8720 [0.6063, 1.0016] | 0.9486 [0.7573, 1.0906] | 0.1666 | 0.1215 (0.2665) | 0.0578 / 0.5154 s |
+| 45822651066 | 20000 | stopped by the self-test | - | - | - | - | - |
+| 45823019723 | 2000 | stopped by the self-test | - | - | - | - | - |
+
+The twin, a byte copy of the base, differs from it by a median 12% at 2000 and
+27% at 20000 in the first pair, and by 12% at 2000 in run 45821257675. The
+20000 run's median residual is 1.03 s against the 0.005 s limit; single launches
+of one image at 2000 took 0.39 s to 0.61 s of CPU time (run 45821257675: rounds
+0 and 1 at 0.39 s, rounds 2 to 4 at 0.5 s to 0.6 s, rounds 8 and 9 at 0.58 s
+with wall time equal to CPU time). The two runs stopped by the self-test (the
+instrument's own CPU-bound counter did not get most of its wall time, 12:47:39
+to 12:48:00 and 12:48:38 to 12:48:58 UTC, before any timing or build) ran while
+a `tests` job of another `fast` run (45822829834, runner 14900k-6) had been
+going since 12:46:44. The floors the timed runs would print (coremark=0.2728,
+0.3799 and 0.2665) are noise, not a floor to judge with.
+
+The cause of the first three was not isolated. Observed (checked with
+`gh run view` and the jobs API): for the first pair, job `par-suite paired
+(14900k)` of another work's temporary workflow, run 45748510034, was in
+progress on the same machine from 03:22 UTC to past 06:05 UTC, and other works'
+CI ran on it at the same time. For run 45821257675 (timing 12:38:46 to 12:39:06
+UTC) the jobs API lists no other job on a runner labelled 14900k in that
+window: the engine's `fast` jobs of this work and of other works (runners
+14900k-2, 14900k-7, 14900k) ended by 12:38:36 or began at 12:39:22, so
+repository CI jobs do not account for it and no process outside the
+repository's CI is visible to the API. The 14900K serves several runner
+instances (14900k, 14900k-2, 14900k-3, -5, -6 and -7 appear in these runs) for
+every work's checks, including the `fast` run that `run_tests` starts, so a
+quiet window is not given by the dispatch. Competing load on the pinned CPU or
+its sibling thread, or a change of the core's clock after the build step's
+load, would give the CPU times seen and is the inferred cause; the instrument
+records neither.
+
+**Result: floor runs.** The first run of each size, given no floor, measured
+it. Both passed the residual check and count as floor measurements; the
+numbers and their runs are in
+[`research/experiments/interpreter-compare/RESULTS.md`](../../experiments/interpreter-compare/RESULTS.md#14900k-noise-floors-of-interpreter-compare)
+(2000 iterations: run 45822634878, `coremark=0.0115`; 20000 iterations: run
+45821277644, `coremark=0.0623`). The 2000 run is clean and read candidate/base
+0.9329 [0.9254, 0.9507] with its twin at 0.9998 [0.9942, 1.0114]; being given
+no floor, it decides nothing. The 20000 run's floor was measured while other
+works' `tests` jobs shared the machine (RESULTS.md) and is wide.
+
+**Result: deciding runs, none counted.** Each size's deciding run was given
+the floor of its floor run, `residual_limit` 0.005 s and 10 rounds. Both of
+the first dispatches were stopped by the self-test (the two rows above whose
+outcome says so). The two redispatches ran, and neither counts:
+
+| run | iterations | floor given | candidate/base (95%) | twin/base (95%) | twin noise | spread (upper) | residual median / max | outcome |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 45823210607 | 20000 | 0.0623 | 0.9893 [0.7279, 1.3928] | 1.0996 [0.8613, 1.7932] | 0.4660 | 0.2377 (0.7932) | 0.0012 / 4.0998 s | not counted: spread above the floor |
+| 45823324268 | 2000 | 0.0115 | 0.9183 [0.5790, 1.5470] | 0.9959 [0.8182, 1.4328] | 0.3073 | 0.1246 (0.5033) | 0.4169 / 0.6069 s | not counted: residual above the limit |
+
+Single launches took between 3.72 s and 6.57 s of CPU time at 20000
+iterations in run 45823210607 (the floor run's launches took 4.1 s to 5.9 s),
+and wall time was up to twice the CPU time at 2000 in run 45823324268. The jobs API lists, on other runner instances of the same machine
+and overlapping the 20000 timing (12:52:05 to 12:54:40 UTC), the `tests` jobs
+of `fast` runs 45822829834 (14900k-6, from 12:46:44 to 12:56:21), 45823391755
+(14900k-4, 12:50:28 to 12:52:23) and 45823582922 (14900k-5, 12:51:46 to
+12:53:16), and for the 2000 timing (12:57:07 UTC) two further `tests` jobs
+(from 12:56:09 and 12:57:59). So the machine was not quiet in either run, and
+neither run's numbers are read. No 14900K deciding run counts; the ratios of
+the not-counted runs (0.9893 and 0.9183) and of the two floor runs (0.9194 and
+0.9329) are not evidence, and the decision rests on the two NUC requests
+recorded below.
+
+
+**Result: NUC requests, prepare step failed.** Two requests of the measurement
+`interpreter-compare` on commit b2a5c5006 (base b41404ac1), with
+`iterations=2000` (run 47704817325) and `iterations=20000` (run 47705788859),
+each failed in the prepare step before any round: the NUC had no
+`/usr/bin/clang`, and `whitefootc` printed `cannot start /usr/bin/clang
+--version: No such file or directory` (the measurement's script reports any
+compile failure as the candidate's compiler refusing the base's source, which
+is not what happened here). No timing was taken. The owner installs clang and
+lld on the NUC and the two requests are made again on the commit that carries
+the criterion above.
+
+**Result: NUC requests, counted.** The two requests were made again on commit
+164f552c4 (the commit that carries the criterion above; base 1834f51b7, the
+commit the change began from), `iterations=2000` as workflow run 47771172312
+and `iterations=20000` as run 47771625941, one slice of six rounds each, one
+core. Every job of both passed: the prepare step built the base's source (and
+so the twin's) and the candidate's with the candidate's compiler, which
+accepted the candidate's source, and every launch passed `measure_run.py`'s
+check of the list, matrix, state and final CRCs (a wrong value raises there).
+The compiler is the same on this branch's head: the merge of main after
+164f552c4 changed no file under `compiler/`. The requests held the NUC for 208 s
+and 264 s with no wait. Ratios are candidate or twin over base, median of the
+six per-round ratios and its 95% interval (with six rounds, the range of the
+ratios); the base's and candidate's medians are in seconds.
+
+| iterations | metric | base median | candidate median | candidate/base | twin/base | printed verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2000 | `wall` | 0.772637 | 0.722316 | 0.9339 [0.9226, 0.9405] | 1.0003 [0.9691, 1.0435] | lower; the twin's interval holds 1 |
+| 2000 | `cpu` | 0.772033 | 0.721812 | 0.9339 [0.9229, 0.9407] | 1.0005 [0.9696, 1.0070] | reported, decides nothing |
+| 20000 | `wall` | 7.4237 | 6.912777 | 0.9303 [0.9237, 0.9342] | 1.0010 [0.9910, 1.0124] | lower; the twin's interval holds 1 |
+| 20000 | `cpu` | 7.422659 | 6.898175 | 0.9298 [0.9271, 0.9307] | 0.9991 [0.9944, 1.0160] | reported, decides nothing |
+
+The candidate's launch was shorter than the base's of the same round in all six
+rounds at both sizes, and its whole interval lies below the twin's at both. At
+2000 the twin's interval is wide, to 1.0435, because of one round: its twin
+launch took 0.8038 s of wall time against 0.7753 s of CPU time, while the other
+five twin ratios lie between 0.9691 and 1.0038; the measurement counts the
+request and the candidate's interval is clear of the twin's either way. Both
+requests are counted: no twin was told apart from the base, no step failed.
+
+The gain, 6% to 8% of the base's `wall` at each size, is more than the 2% to 3%
+estimated before the change from the handlers' share of the dispatches. The
+measurement does not isolate why. A reading that agrees with the hosted machine
+code above is that the removed compare and conditional jump are about half of
+each sequential handler (`Copy` 20 instructions to 9), more than the estimate's
+per-dispatch step; the images' code layout also changed, and no layout control
+was run (the code-placement controls cover the compute kernels only). Both are
+guesses, and nothing here measures a part of the gain.
+
+**Verdict against the criterion above: kept.** At both sizes a counted request
+tells the candidate's `wall` apart from the base's and faster, by 6% to 8%; the
+inspected sequential handlers lost the compare and conditional jump (`Copy`
+20 to 9 instructions, `BrIf`'s not-taken path with no compare); every launch's
+CRCs passed; and the compiler accepted the source with the one added `requires`
+and no workaround. The change adds no hand-written source: against main the
+generator and the two templates gain 78 lines and lose 81, removing 351
+`if next < n` tests and 208 of the 246 trap statements, and the generated
+source grows by 315 lines (26182 against 25867), the three lines a variant adds
+to the load check, which the generator writes from the variant list, so a new
+instruction needs no hand-written arm for it. The fact is stated where the
+existing load facts about branch targets and tables are, as the load check's
+`ensures` and `run`'s `requires`, and a module whose translated code is empty
+or does not end in `Return` now fails the load with reason 26 where it would
+have trapped at run time. What is not shown: one benchmark (CoreMark), one
+machine and one core, and the cause of the gain beyond the estimate (above).
+
 
 The handler-word repair distinguishes values built by emitted constructors
 from values that linked code may produce. The eligibility census in

@@ -609,6 +609,7 @@ fn stable_type_spelling(program: &IrProgram, ty: IrType) -> Result<String, Backe
         IrType::Range { element: held } => format!("range<{}>", element(held)?),
         IrType::KeySet => "keyset".to_owned(),
         IrType::Entries { element: held } => format!("entries<{}>", element(held)?),
+        IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
         IrType::RuntimeBoxPayload { nominal } => format!(
             "payload<{}>",
             program
@@ -703,6 +704,7 @@ fn reachable_types(program: &IrProgram, seeds: Vec<IrType>) -> Result<Vec<IrType
                 pending.push(program.element(element).ok_or(BackendFailure::InvalidIr)?);
             }
             IrType::RuntimeBoxPayload { .. } | IrType::KeySet => {}
+            IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
             IrType::Address(referent) => pending.push(referent.ty()),
             IrType::Nominal(id) => {
                 let nominal = program.nominal(id).ok_or(BackendFailure::InvalidIr)?;
@@ -1165,6 +1167,7 @@ fn emit_cleanup_jobs(
                 | IrType::Range { .. }
                 | IrType::RuntimeBoxPayload { .. }
                 | IrType::Address(_) => {}
+                IrType::Checked(_) => return Err(BackendFailure::InvalidIr),
             },
         }
     }

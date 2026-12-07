@@ -5,6 +5,7 @@
 //! language feature not implemented yet is reported as an unsupported compiler
 //! capability, never as a source-language rejection.
 
+mod analysis_form;
 mod check;
 mod entailment;
 mod entry;
@@ -1753,6 +1754,20 @@ pub enum SemanticCompilerFailure {
     /// undischarged, or a judgment that answered no record. The function is
     /// not accepted (`design/compiler/acceptance-records.md`).
     ObligationContract,
+    /// The analysis-phase IR built from a checked function broke an invariant
+    /// of its phase: a builder defect, never a source verdict.
+    AnalysisForm {
+        /// The function instance's dense identity.
+        function: u32,
+        /// The invariant broken and where.
+        violation: crate::ir::IrViolation,
+    },
+    /// The analysis-phase builder met a checked function it has no encoding
+    /// for: a builder defect, never a source verdict.
+    AnalysisFormBuild {
+        /// The function instance's dense identity.
+        function: u32,
+    },
 }
 
 /// Whole-unit semantic success and its only lowering authority.

@@ -343,6 +343,11 @@ pub enum LoweringFailure {
     /// module that names a symbol nothing defines. It is never a source
     /// verdict, so the driver reports it as the unsupported capability it is.
     UnimplementedPreludeRow(&'static str),
+    /// Capability stop: a map placed where the draft's rules form it as an
+    /// ordinary value ([`crate::RuleSet::Draft`]), named by its shape. This
+    /// lowering builds a map only as a shared object's whole state and a
+    /// reference's referent, the places the active rules admit [TYPE-9].
+    MapValue(&'static str),
 }
 
 impl From<crate::target::TargetLayoutFailure> for LoweringFailure {
@@ -430,6 +435,7 @@ mod tests;
 pub(crate) use builder::layout_ceiling;
 #[cfg(test)]
 pub(crate) use builder::lower_checked;
+pub(crate) use builder::lower_source_argument;
 pub(crate) use builder::lower_checked_from;
 #[cfg(test)]
 pub(crate) use builder::lower_checked_with_layout;

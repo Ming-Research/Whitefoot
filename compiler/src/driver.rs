@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod cache;
 mod diagnostic;
+mod draft_rules;
 mod entry_records;
 mod module_syntax;
 mod packages;
@@ -26,6 +27,8 @@ mod pinned_sentences;
 
 use cache::Fields;
 pub use cache::{BuildCache, content_digest, running_compiler_identity};
+use draft_rules::FrontEnd;
+pub use draft_rules::{check_module_entry_under, check_module_program_under, check_under};
 pub(crate) use diagnostic::Place;
 use diagnostic::{Anchor, Head, Record};
 pub use diagnostic::{
@@ -336,9 +339,10 @@ impl CompilationFailure {
                 CompilationStage::TargetLayout,
                 CompilationFailureKind::TargetLayout,
             ),
-            // An unavailable compiler-owned body is a capability stop after
-            // semantic acceptance, never a source verdict.
-            LoweringFailure::UnimplementedPreludeRow(_) => (
+            // An unavailable compiler-owned body, or a map the draft's rules
+            // place where this lowering builds none, is a capability stop
+            // after semantic acceptance, never a source verdict.
+            LoweringFailure::UnimplementedPreludeRow(_) | LoweringFailure::MapValue(_) => (
                 CompilationStage::Lowering,
                 CompilationFailureKind::Unsupported,
             ),
@@ -754,7 +758,7 @@ pub fn compile(
 /// executable-caller construction, so a later target or backend failure cannot
 /// become a source rejection or erase successful source acceptance [STOR-6].
 pub fn check(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Result<(), CompilationFailure> {
-    with_checked_program(inputs, None, limits, |_, _| Ok(()))
+    check_under(inputs, limits, crate::RuleSet::Active)
 }
 
 /// [`compile`] with the [PAR-1 candidate] overlap lowering named explicitly.
@@ -785,7 +789,13 @@ pub fn check_with_cache(
     limits: CompilerLimits,
     cache: &BuildCache,
 ) -> Result<(), CompilationFailure> {
-    with_checked_program_using(inputs, None, limits, Some(cache), |_, _| Ok(()))
+    with_checked_program_using(
+        inputs,
+        None,
+        limits,
+        FrontEnd::Active(Some(cache)),
+        |_, _| Ok(()),
+    )
 }
 
 /// [`compile_with_overlap`] reusing and recording proof receipts in `cache`
@@ -831,7 +841,7 @@ pub fn compile_for_emission(
             written: None,
             fragments,
         },
-        cache,
+        FrontEnd::Active(cache),
     )
     .map(|reported| (reported.module, reported.ledger))
 }
@@ -973,9 +983,7 @@ pub fn check_module_program(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records(graph, inputs);
-    let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, None)
+    check_module_program_under(graph, inputs, limits, crate::RuleSet::Active)
 }
 
 /// Checks a module program through the same DIAG-1 program-wide syntax gate
@@ -994,7 +1002,7 @@ pub fn check_module_program_with_cache(
 ) -> Result<(), CompilationFailure> {
     let inputs = &with_library_records(graph, inputs);
     let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, Some(cache))
+    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::Active(Some(cache)))
 }
 
 /// Checks one module against the interfaces it may name [MOD-8]: the
@@ -1284,7 +1292,7 @@ fn module_verdict_using(
         cache,
         MODULE_VERDICTS,
         (&check.material, &check.reading),
-        || match check.run_using(graph, limits, cache, prepared) {
+        || match check.run_using(graph, limits, FrontEnd::Active(cache), prepared) {
             Ok(checked) => {
                 judged = checked;
                 let pending = judged
@@ -1397,7 +1405,7 @@ fn module_rejection(
             &rechecked,
             Some(graph.modules()),
             limits,
-            cache,
+            FrontEnd::Active(cache),
             |_, _| Ok(()),
         ) {
             Ok(()) => break true,
@@ -1645,7 +1653,7 @@ impl<'input> ModuleCheck<'input> {
         &self,
         graph: &crate::ModuleGraph,
         limits: CompilerLimits,
-        cache: Option<&BuildCache>,
+        front: FrontEnd<'_>,
         prepared: Option<CanonicalSyntaxUnit>,
     ) -> Result<Vec<Judged>, CompilationFailure> {
         let continuation = |_: CheckedProgram, resolved: &ResolvedSyntaxUnit| {
@@ -1662,12 +1670,12 @@ impl<'input> ModuleCheck<'input> {
                 .collect())
         };
         match prepared {
-            Some(canonical) => with_canonical_program_using(canonical, cache, continuation),
+            Some(canonical) => with_canonical_program_using(canonical, front.cache(), continuation),
             None => with_checked_program_using(
                 &self.selected,
                 Some(graph.modules()),
                 limits,
-                cache,
+                front,
                 continuation,
             ),
         }
@@ -1940,13 +1948,14 @@ fn require_module_verdicts(
     inputs: &[SourceInput<'_>],
     modules: &[crate::ModuleId],
     limits: CompilerLimits,
-    cache: Option<&BuildCache>,
+    front: FrontEnd<'_>,
 ) -> Result<(), CompilationFailure> {
+    let cache = front.cache();
     let checks = modules
         .iter()
         .map(|module| ModuleCheck::new(graph, inputs, *module, false))
         .collect::<Vec<_>>();
-    let prepared = module_syntax::prepare(graph, inputs, &checks, limits, cache)?;
+    let prepared = module_syntax::prepare(graph, inputs, &checks, limits, front)?;
     for (check, canonical) in checks.iter().zip(prepared) {
         if let Some(cache) = cache
             && validated_acceptance(graph, inputs, check, limits, cache)?.is_some()
@@ -1962,7 +1971,7 @@ fn require_module_verdicts(
         }
         // A rejection is left to a module check, which records it with its
         // impact report; a build needs only its first failure.
-        let judged = check.run_using(graph, limits, cache, canonical)?;
+        let judged = check.run_using(graph, limits, front, canonical)?;
         if let Some(cache) = cache {
             record_acceptances(graph, inputs, check, &judged, limits, cache);
             let pending = judged
@@ -2262,7 +2271,13 @@ pub fn entry_verdict(
                 .iter()
                 .map(|module| ModuleCheck::new(graph, inputs, *module, false))
                 .collect::<Vec<_>>();
-            let prepared = match module_syntax::prepare(graph, inputs, &checks, limits, cache) {
+            let prepared = match module_syntax::prepare(
+                graph,
+                inputs,
+                &checks,
+                limits,
+                FrontEnd::Active(cache),
+            ) {
                 Ok(prepared) => prepared,
                 Err(failure) => return outcome_of(Err(failure), inputs),
             };
@@ -2296,7 +2311,7 @@ pub fn entry_verdict(
                     &selected,
                     Some(graph.modules()),
                     limits,
-                    cache,
+                    FrontEnd::Active(cache),
                     |checked, resolved| admit_entry(&checked, resolved, &selection),
                 )
                 .map(|()| Vec::new()),
@@ -2741,16 +2756,7 @@ pub fn check_module_entry(
     entry: ModuleEntry<'_>,
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records(graph, inputs);
-    let selection = entry_selection(graph, entry)?;
-    let (modules, selected) = composition_inputs(graph, inputs, selection.module);
-    require_module_verdicts(graph, inputs, &modules, limits, None)?;
-    with_checked_program(
-        &selected,
-        Some(graph.modules()),
-        limits,
-        |checked, resolved| admit_entry(&checked, resolved, &selection),
-    )
+    check_module_entry_under(graph, inputs, entry, limits, crate::RuleSet::Active)
 }
 
 /// The function a module program entry names [MOD-9].
@@ -2888,7 +2894,7 @@ pub fn build_module_entry_for_emission(
                 }
             }
             entry_records::Comparison::Changed(changed) => {
-                require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+                require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::Active(cache))?;
                 verdicts_held = true;
                 if let Some(cache) = cache
                     && recorded
@@ -2918,7 +2924,7 @@ pub fn build_module_entry_for_emission(
         }
     }
     if !verdicts_held {
-        require_module_verdicts(graph, inputs, &modules, limits, cache)?;
+        require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::Active(cache))?;
     }
     let reported = compile_selected(
         &selected,
@@ -2926,7 +2932,7 @@ pub fn build_module_entry_for_emission(
         limits,
         overlap,
         &selection,
-        cache,
+        FrontEnd::Active(cache),
     )?;
     if let Some(cache) = cache {
         let table = entry_records::RecordTable::build(
@@ -3020,7 +3026,7 @@ fn compile_reporting(
             written: None,
             fragments: false,
         },
-        None,
+        FrontEnd::Active(None),
     )
 }
 
@@ -3076,15 +3082,15 @@ fn compile_selected(
     limits: CompilerLimits,
     overlap: crate::OverlapLowering,
     selection: &Selection<'_>,
-    receipts: Option<&BuildCache>,
+    front: FrontEnd<'_>,
 ) -> Result<Reported, CompilationFailure> {
-    with_checked_program_using(inputs, modules, limits, receipts, |checked, resolved| {
+    with_checked_program_using(inputs, modules, limits, front, |checked, resolved| {
         if modules.is_some() {
             admit_entry(&checked, resolved, selection)?;
         }
         lower_selected(
             inputs,
-            (modules, limits, overlap, receipts),
+            (modules, limits, overlap, front),
             selection,
             resolved,
             checked,
@@ -3438,33 +3444,38 @@ fn with_checked_program<T, F>(
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
-    with_checked_program_using(inputs, modules, limits, None, continuation)
+    with_checked_program_using(inputs, modules, limits, FrontEnd::Active(None), continuation)
 }
 
-/// [`with_checked_program`] whose checker takes and keeps proof receipts in
-/// `receipts` [MOD-8]. A reused analysis keeps what later stages read of it,
-/// the permission evidence the permission table is judged from included
+/// [`with_checked_program`] under `front`'s rules, whose checker takes and
+/// keeps proof receipts in its cache when it has one [MOD-8]. A reused
+/// analysis keeps what later stages read of it, the permission evidence the
+/// permission table is judged from included
 /// (`check_semantics_with_receipts`), so the checked program is the same one
 /// whether the overlap lowering is on or off.
 fn with_checked_program_using<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
-    receipts: Option<&BuildCache>,
+    front: FrontEnd<'_>,
     continuation: F,
 ) -> Result<T, CompilationFailure>
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
+    let rule_set = front.rule_set();
     let bundle = match modules {
-        Some(modules) => {
-            SourceBundle::with_prelude_and_modules(inputs, modules.to_vec(), limits.source)
-        }
-        None => SourceBundle::with_prelude(inputs, limits.source),
+        Some(modules) => SourceBundle::with_prelude_and_modules_under(
+            inputs,
+            modules.to_vec(),
+            limits.source,
+            rule_set,
+        ),
+        None => SourceBundle::with_prelude_under(inputs, limits.source, rule_set),
     }
     .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, false)?;
-    with_canonical_program_using(canonical, receipts, continuation)
+    with_canonical_program_using(canonical, front.cache(), continuation)
 }
 
 /// Resumes the ordinary front end after all records have passed DIAG-1's
@@ -3560,11 +3571,11 @@ where
 
 fn lower_selected(
     inputs: &[SourceInput<'_>],
-    (modules, limits, overlap, receipts): (
+    (modules, limits, overlap, front): (
         Option<&[crate::ModuleRecord]>,
         CompilerLimits,
         crate::OverlapLowering,
-        Option<&BuildCache>,
+        FrontEnd<'_>,
     ),
     selection: &Selection<'_>,
     resolved: &ResolvedSyntaxUnit,
@@ -3612,7 +3623,7 @@ fn lower_selected(
             limits,
             overlap,
             &caller_selection,
-            receipts,
+            front,
         ) {
             Ok(reported) => return Ok(reported),
             // The JSON rendering is one line by construction, which is what an

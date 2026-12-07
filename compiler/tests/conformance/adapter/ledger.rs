@@ -1,0 +1,397 @@
+//! The verdict ledger held to its targets beside the walk
+//! (`spec/next/README.md`, "The verdict ledger";
+//! `research/investigations/spec-redesign/SKELETON.md`, "The side-by-side
+//! comparison").
+//!
+//! Before the switch the active rules are the acceptance path, and the walk
+//! holds every manifest case to the manifest's verdict. This test holds each
+//! ledger entry that names a target, and so each case new to the redesigned
+//! language, to that target under the draft's rules
+//! ([`whitefoot::RuleSet::Draft`]): its source verdict, reached through the
+//! same front end with no cache, compared by the walk's own matcher with each
+//! cited id mapped through the rule map, since the compiler cites the active
+//! specification's ids and a target cites the draft's. A `run` target is
+//! compared as acceptance, since lowering does not change before the switch.
+//! A stop as unsupported under the draft's rules is counted and listed and
+//! fails nothing until the switch, which needs the count to be zero.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use whitefoot::{
+    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, RuleSet, SourceInput,
+    check_module_entry_under, check_module_program_under, check_under, discover_module_sources,
+    form_module_program_graph,
+};
+
+use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
+use super::super::json::{self, Value};
+use super::{failure_verdict, shard};
+
+/// Each active rule id's destinations in the draft: the distinct `new` of its
+/// rows that do not retire, a `keep` row's being the id itself
+/// (`spec/next/README.md`, "A case's rules").
+type RuleMap = BTreeMap<String, BTreeSet<String>>;
+
+/// One ledger line.
+#[derive(Debug)]
+struct Entry {
+    id: String,
+    /// The entry's target with its position assertion; `None` for a
+    /// removed case, which runs nothing.
+    target: Option<(Expectation, Option<Span>)>,
+    /// Whether the source is new to the redesigned language, in
+    /// `tests/conformance/next/cases/`, and not a manifest case.
+    new_case: bool,
+}
+
+/// What judging the entries found.
+#[derive(Debug, Default)]
+struct Report {
+    judged: usize,
+    failures: Vec<String>,
+    unsupported: Vec<String>,
+}
+
+fn repository() -> PathBuf {
+    corpus::corpus_directory()
+        .parent()
+        .and_then(Path::parent)
+        .expect("the corpus lives at tests/conformance below the repository root")
+        .to_path_buf()
+}
+
+fn rule_map_of(text: &str) -> Result<RuleMap, String> {
+    let mut map = RuleMap::new();
+    for (number, line) in text.lines().enumerate().skip(1) {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        let [old, _part, disposition, new, ..] = fields.as_slice() else {
+            return Err(format!(
+                "rule map line {}: fewer than four fields",
+                number + 1
+            ));
+        };
+        if *old == "-" {
+            continue;
+        }
+        let destinations = map.entry((*old).to_owned()).or_default();
+        if *disposition != "retire" {
+            destinations.insert((*new).to_owned());
+        }
+    }
+    Ok(map)
+}
+
+/// The rule map of `spec/next/rules/`.
+fn rule_map() -> RuleMap {
+    let directory = repository().join("spec").join("next").join("rules");
+    let mut map = RuleMap::new();
+    for path in files_with_extension(&directory, "tsv") {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+        let rows = rule_map_of(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        for (old, destinations) in rows {
+            map.entry(old).or_default().extend(destinations);
+        }
+    }
+    map
+}
+
+fn files_with_extension(directory: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut paths = std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", directory.display()))
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths
+}
+
+fn entry(value: &Value) -> Result<Entry, String> {
+    let id = value
+        .get("id")
+        .and_then(Value::string)
+        .ok_or("id must be a string")?
+        .to_owned();
+    let class = value
+        .get("class")
+        .and_then(Value::string)
+        .ok_or_else(|| format!("{id}: class must be a string"))?;
+    let target = match (value.get("target"), value.get("removed")) {
+        (Some(target), None) => {
+            let span = target.get("span").map(Span::read).transpose()?;
+            Some((corpus::expectation(target)?, span))
+        }
+        (None, Some(Value::True)) => None,
+        _ => {
+            return Err(format!(
+                "{id}: an entry has exactly one of target and removed"
+            ));
+        }
+    };
+    Ok(Entry {
+        id,
+        target,
+        new_case: class == "new-case",
+    })
+}
+
+fn entries_of(text: &str) -> Result<Vec<Entry>, String> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim().is_empty())
+        .map(|(number, line)| {
+            json::parse(line)
+                .and_then(|value| entry(&value))
+                .map_err(|error| format!("line {}: {error}", number + 1))
+        })
+        .collect()
+}
+
+/// Every entry of `tests/conformance/next/ledger/`, sorted by id.
+fn ledger() -> Vec<Entry> {
+    let directory = corpus::corpus_directory().join("next").join("ledger");
+    let mut entries = Vec::new();
+    for path in files_with_extension(&directory, "jsonl") {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+        entries.extend(
+            entries_of(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+        );
+    }
+    entries.sort_by(|left, right| left.id.cmp(&right.id));
+    entries
+}
+
+/// Whether `reached` meets `target` once each cited id is mapped: the walk's
+/// matcher, with the target's rule among the destinations of the rule the
+/// compiler cited in place of equality.
+fn matched(target: &Expectation, span: Option<Span>, reached: &Verdict, map: &RuleMap) -> bool {
+    let cites = |cited: Option<&String>, wanted: &str| {
+        cited.is_some_and(|cited| map.get(cited).is_some_and(|to| to.contains(wanted)))
+    };
+    let verdict = match (target, reached) {
+        (Expectation::Accept | Expectation::Run(_), Verdict::Accept) => true,
+        (Expectation::Reject(rule), Verdict::Reject(reached)) => {
+            reached.len() == 1 && cites(reached[0].rule.as_ref(), rule)
+        }
+        (Expectation::RejectDiagnostics(expected), Verdict::Reject(reached)) => {
+            expected.len() == reached.len()
+                && expected.iter().zip(reached).all(|(expected, reached)| {
+                    cites(reached.rule.as_ref(), &expected.rule)
+                        && reached.coordinate == Some(expected.coordinate)
+                        && expected
+                            .expected
+                            .as_ref()
+                            .is_none_or(|terminals| reached.expected.as_ref() == Some(terminals))
+                })
+        }
+        (Expectation::Unsupported, Verdict::Unsupported(_)) => true,
+        _ => false,
+    };
+    verdict
+        && span.is_none_or(|span| {
+            matches!(reached, Verdict::Reject(reached)
+            if reached.len() == 1
+                && reached[0].coordinate == Some(DiagnosticCoordinate {
+                    source_ordinal: 0,
+                    byte_start: span.start,
+                    byte_end: span.end,
+                }))
+        })
+}
+
+/// Judges each entry with a target by the verdict `reach` gives it, printing
+/// one `entry <id>` line for each; a removed entry runs nothing.
+fn judge(entries: &[&Entry], map: &RuleMap, reach: impl Fn(&Entry) -> Verdict) -> Report {
+    let mut report = Report::default();
+    for &entry in entries {
+        let Some((target, span)) = &entry.target else {
+            continue;
+        };
+        report.judged += 1;
+        let reached = reach(entry);
+        if matches!(reached, Verdict::Unsupported(_)) && *target != Expectation::Unsupported {
+            println!("entry {} unsupported", entry.id);
+            report
+                .unsupported
+                .push(format!("  {} reached {reached:?}", entry.id));
+        } else if matched(target, *span, &reached, map) {
+            println!("entry {} ok", entry.id);
+        } else {
+            println!("entry {} FAILED", entry.id);
+            report.failures.push(format!(
+                "  {} want {target:?} reached {reached:?}",
+                entry.id
+            ));
+        }
+    }
+    report
+}
+
+/// An entry's source verdict under the draft's rules.
+fn reach_under_draft(entry: &Entry) -> Verdict {
+    let directory = if entry.new_case {
+        corpus::corpus_directory().join("next").join("cases")
+    } else {
+        corpus::corpus_directory().join("cases")
+    };
+    match check_under_draft(&directory, &entry.id) {
+        Ok(()) => Verdict::Accept,
+        Err(failure) => failure_verdict(&failure),
+    }
+}
+
+/// The source check of the case `id` in `directory` under the draft's rules:
+/// a one-record case through the source check, a module-form case through
+/// the program check and then each named entry's.
+pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), CompilationFailure> {
+    let limits = CompilerLimits::default();
+    let root = directory.join(id);
+    if !root.join("modules.wfg").is_file() {
+        let path = directory.join(format!("{id}.wf"));
+        let source = std::fs::read(&path)
+            .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+        let logical = format!("{id}.wf");
+        return check_under(
+            &[SourceInput::new(&logical, &source)],
+            limits,
+            RuleSet::Draft,
+        );
+    }
+    let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
+        Ok(graph) => graph,
+        Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
+        Err(ModuleProgramFailure::Discovery(failure)) => panic!("{id}: {failure}"),
+    };
+    let sources =
+        discover_module_sources(&root, &graph).unwrap_or_else(|failure| panic!("{id}: {failure}"));
+    let inputs: Vec<_> = sources
+        .iter()
+        .map(|source| {
+            SourceInput::new(&source.logical_path, &source.bytes)
+                .in_module(source.module, source.role)
+        })
+        .collect();
+    check_module_program_under(&graph, &inputs, limits, RuleSet::Draft)?;
+    graph.entries().iter().try_for_each(|named| {
+        check_module_entry_under(
+            &graph,
+            &inputs,
+            ModuleEntry::Named(named.name()),
+            limits,
+            RuleSet::Draft,
+        )
+    })
+}
+
+/// The ledger's targets hold under the draft's rules. The walk's parts run
+/// this test beside the walk, each over the entries its shard names
+/// (`.github/shard-tests.pl`).
+#[test]
+fn the_ledger_reaches_its_target_under_the_draft_rules() {
+    let entries = ledger();
+    let map = rule_map();
+    let (shard, shards) = shard();
+    let selected = entries
+        .iter()
+        .skip(shard)
+        .step_by(shards)
+        .collect::<Vec<_>>();
+    let report = judge(&selected, &map, reach_under_draft);
+    for line in report.failures.iter().chain(&report.unsupported) {
+        println!("{line}");
+    }
+    println!(
+        "verdict ledger: {} entries with a target judged, {} failed, {} unsupported under the draft's rules",
+        report.judged,
+        report.failures.len(),
+        report.unsupported.len()
+    );
+    assert!(
+        report.failures.is_empty(),
+        "{} ledger entries miss their target under the draft's rules",
+        report.failures.len()
+    );
+}
+
+const FIXTURE_MAP: &str = "old\tpart\tdisposition\tnew\titem\tnote
+KEEP-1\tall\tkeep\tKEEP-1\tS1\t
+OLD-2\tall\tmerge\tKEEP-1\tS1\t
+SPLIT-3\t1-2\trenumber\tLEFT-3\tS2\t
+SPLIT-3\t3-4\trenumber\tRIGHT-3\tS2\t
+GONE-4\tall\tretire\t-\tS3\t
+-\t-\tnew\tNEW-5\tS3\t
+";
+
+fn reject(rule: &str) -> Verdict {
+    Verdict::Reject(vec![corpus::RejectedDiagnostic {
+        rule: Some(rule.to_owned()),
+        coordinate: None,
+        expected: None,
+    }])
+}
+
+#[test]
+fn the_rule_map_gives_each_cited_id_its_destinations() {
+    let map = rule_map_of(FIXTURE_MAP).expect("the fixture map reads");
+    let destinations = |id: &str| {
+        map.get(id)
+            .map(|to| to.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    assert_eq!(destinations("KEEP-1"), ["KEEP-1"]);
+    assert_eq!(destinations("OLD-2"), ["KEEP-1"]);
+    assert_eq!(destinations("SPLIT-3"), ["LEFT-3", "RIGHT-3"]);
+    assert!(destinations("GONE-4").is_empty());
+    assert!(destinations("NEW-5").is_empty());
+    assert!(rule_map_of("old\tpart\nKEEP-1\tall\n").is_err());
+}
+
+#[test]
+fn ledger_entries_are_held_to_their_targets_under_mapped_rules() {
+    let map = rule_map_of(FIXTURE_MAP).expect("the fixture map reads");
+    let entries = entries_of(concat!(
+        r#"{"id":"merged","target":{"kind":"reject","rule":"KEEP-1"},"class":"renumbered","why":"w"}"#,
+        "\n",
+        r#"{"id":"split","target":{"kind":"reject","rule":"RIGHT-3"},"class":"renumbered","why":"w"}"#,
+        "\n",
+        r#"{"id":"differs","target":{"kind":"accept"},"class":"tightened","why":"w"}"#,
+        "\n",
+        r#"{"id":"retired-cite","target":{"kind":"reject","rule":"GONE-4"},"class":"tightened","why":"w"}"#,
+        "\n",
+        r#"{"id":"gap","target":{"kind":"accept"},"class":"new-case","why":"w"}"#,
+        "\n",
+        r#"{"id":"ran","target":{"kind":"run","exit":3},"class":"run-behavior","why":"w"}"#,
+        "\n",
+        r#"{"id":"gone","removed":true,"replaced_by":[],"obligations":[{"old":null,"new":null,"why":"w"}],"class":"capability-retired","why":"w"}"#,
+        "\n",
+    ))
+    .expect("the fixture ledger reads");
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.id == "gap" && entry.new_case)
+    );
+    let all = entries.iter().collect::<Vec<_>>();
+    let report = judge(&all, &map, |entry| match entry.id.as_str() {
+        "merged" => reject("OLD-2"),
+        "split" => reject("SPLIT-3"),
+        "differs" => reject("KEEP-1"),
+        "retired-cite" => reject("GONE-4"),
+        "gap" => Verdict::Unsupported("a capability the draft's front end lacks".to_owned()),
+        "ran" => Verdict::Accept,
+        other => panic!("entry {other} is judged though it names no target"),
+    });
+    assert_eq!(report.judged, 6, "{report:?}");
+    let failed = report
+        .failures
+        .iter()
+        .map(|line| line.split_whitespace().next().unwrap_or_default())
+        .collect::<Vec<_>>();
+    assert_eq!(failed, ["differs", "retired-cite"], "{report:?}");
+    assert_eq!(report.unsupported.len(), 1, "{report:?}");
+    assert!(report.unsupported[0].contains("gap"), "{report:?}");
+    assert!(entries_of(r#"{"id":"both","target":{"kind":"accept"},"removed":true,"class":"tightened","why":"w"}"#).is_err());
+    assert!(entries_of(r#"{"id":"neither","class":"tightened","why":"w"}"#).is_err());
+}

@@ -16,9 +16,13 @@ ENT-3.S17	all	merge	STATE-2	S8	integer selection facts
 ENT-4	all	merge	DER-1	S8	the three conclusions stay, given by the one derivation; the difference closure leaves the specification as a shortcut
 ENT-4.OT	all	merge	DER-1	S8	origin transport: two expressions with one origin are one value, which the one derivation reads
 CALL-6	all	keep	CALL-6	S8	
-PRF-1	all	keep	PRF-1	S8	one of the three redundancy rules
+PRF-1	all	keep	PRF-1	S8	one of the three redundancy rules; its redundant-block rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the proof block; TYPE-6's role table selects its premise and multiplicity lookup rejections: stage resolution, at the use
 RANGE-3	all	renumber	DER-1	S8	the one derivation, renamed from the range derivation
 RANGE-4	all	renumber	PRF-2	S8	range fact instances in a certificate
 -	-	new	STATE-1	S8	the state definition
 -	-	new	STATE-2	S8	the sources of facts: each publishes facts about values at one instruction or edge
 -	-	new	DER-2	S8	the structural ceiling N, set after experiment E1
+DIAG-1	311-312	merge	PRF-1	S8	the certificate's rejection precedence; stage semantic; Rejection: [PRF-1] at the failed condition's site (the smallest source node), payload condition, goal, disposition, residual, with the conditions in the order of line 311
+DIAG-1	309-310	merge	STATE-2	S8	the order of one invariant's judgments: its name and formation (REL-5), then the base batch, each backedge batch and the exhaustion export at the loop header, an instance not derived being REL-6's rejection; stage semantic
+DIAG-1	313-313	merge	STATE-2	S8	no written invariant conclusion enters the state before its judgment succeeds, and no later invariant gives evidence to an earlier one
+DIAG-2	22-24	merge	STATE-2	S8	the induction hypotheses within one recursive component, and when a proved invariant enters the state

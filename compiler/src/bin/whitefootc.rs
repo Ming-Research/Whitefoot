@@ -2516,6 +2516,21 @@ mod tests {
         assert!(!failure.contains("FORM-2"), "{failure}");
     }
 
+    /// The command line judges under the active rules alone: a map in a
+    /// field, which the draft's rules admit, is refused [TYPE-9].
+    #[test]
+    fn the_command_line_checks_under_the_active_rules() {
+        let directory = FormatDirectory::new();
+        let source = directory.write(
+            "map_field.wf",
+            b"struct Store {\n  table: ConcurrentHashMap<u64>;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+        );
+        let failure = run_sources("--check", &[&source])
+            .expect_err("the active rules refuse a map in a field")
+            .render(DiagnosticFormat::Text);
+        assert!(failure.contains("TYPE-9"), "{failure}");
+    }
+
     #[test]
     fn formatting_grammar_failure_matches_check_and_preserves_every_file() {
         let directory = FormatDirectory::new();
