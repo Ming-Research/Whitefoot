@@ -241,9 +241,9 @@ def fnActual (pr : Params) (p : Program) (m : ModId) (f : FileId) (i : Inst) : F
   | .path q tys => (resolveFn pr p m f q).map fun r => ⟨r, tys.map (substTy i.tys)⟩
   | .formal k => i.fns[k]?
 
--- spec MOD-17 ac8bf43f6b80f14f
+-- spec MOD-17 2665853b0618d6fb
 /-- What an instance's checked body calls, in every branch: each call of a
-function as the concrete instance the call selects [FN-6], its type
+function as the concrete instance the call selects [FN-2], its type
 arguments with the instance's actuals substituted; each call of a
 function-kind formal as the function-kind actual the instance names; and
 each operation. An erased proof annotation writes no call. -/
@@ -298,7 +298,7 @@ def closureLoop (pr : Params) (p : Program) :
       closureLoop pr p k (qs ++ (List.range new.length).map (· + vs.length))
         (vs ++ new.map fun j => (j, some q))
 
--- spec MOD-17 ac8bf43f6b80f14f
+-- spec MOD-17 2665853b0618d6fb
 /-- An entry's execution closure, in breadth-first order from the entry:
 the entry function and every instance its checked body reaches through its
 calls. Definitions it does not reach impose nothing on the entry. -/
@@ -306,7 +306,7 @@ def closure (pr : Params) (p : Program) (e : DeclRef) : List (Inst × Option Nat
   (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).1
 
 /-- Whether an entry's closure walk ended within its fuel: finite
-instantiation is FN-6's (part L6), and a statement over the closure takes
+instantiation is FN-6's (part L3), and a statement over the closure takes
 it as a premise. -/
 def closureEnds (pr : Params) (p : Program) (e : DeclRef) : Bool :=
   (closureLoop pr p pr.fuel [0] [(⟨e, [], []⟩, none)]).2
@@ -420,7 +420,7 @@ def pendingDecls (p : Program) (supplied : DeclRef → Bool) (m : ModId) : List 
 
 /-- An entry's own conditions, each judged in the semantic stage: every
 declared function has its definition, every required concrete instance
-checks (`instanceCheck`, FN-2 and FN-6, part L6, which reports at the
+checks (`instanceCheck`, FN-2 and FN-6, part L3, which reports at the
 template's source and names a call that requested the instance), and the
 entry's no-heap requirement over its own closure. -/
 def entryConditions (pr : Params) (instanceCheck : Program → Inst → List Rejection)

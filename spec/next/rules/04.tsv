@@ -25,7 +25,7 @@ GRAM-10	4-6	merge	GRAM-8	S2	named arm binders
 GRAM-10	7-7	merge	REL-1	S7	the route production, which REL-1's fence writes with one or more field binders
 GRAM-10	8-10	merge	REL-5	S7	the route's admission and its rejection at a misspelled field, REL-5 condition 3
 GRAM-11	all	merge	GRAM-8	S2	named call arguments
-GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence; the lookup of an IDENT header (TYPE-6's role table) is TYPE-6's lookup condition, as this rule's text says
+GRAM-12	1-11	keep	GRAM-12	S2	the scrutinee-class table becomes the rule's first sentence; the lookup of an IDENT header, whose admitted class this rule's text gives, is TYPE-6's lookup condition, as this rule's text says
 GRAM-12	12-13	merge	GRAM-14	S2	the integer arm set
 GRAM-12	14-17	keep	GRAM-12	S2	
 -	-	new	GRAM-13	S2	the construct table
