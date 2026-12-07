@@ -1150,7 +1150,7 @@ def overlay(root, known, routes):
         expect = case.get("expect") or {}
         line = {"id": case_id, "source": source, "expect": case.get("expect"), "rules": rules,
                 "removed": False, "owed": False,
-                "destinations": {rule: routes[rule] for rule in ambiguous},
+                "destinations": {rule: routes[rule][1:] for rule in ambiguous},
                 "rejection_rules": routes.get(expect["rule"], [expect["rule"]]) if "rule" in expect else []}
         if case_id in entries:
             entry = entries[case_id][1]
