@@ -52,7 +52,7 @@ outside EXEC-6 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside EXEC-7 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EXEC-8 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside STOR-8 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside STOR-8 8d06103ecceb2533 the size arithmetic of an allocation is OP-9's (part L5); the machine computes no size
+outside STOR-8 8d06103ecceb2533 the size arithmetic of an allocation is OP-9's (part L3); the machine computes no size
 outside STOR-8 ea947a951d96b901 effect rows are EFF-1's (part L6) and overlap permission PAR-1's (part L12)
 
 # Chapter 1, scope, trusted base and the safety statement: part L14.
@@ -117,8 +117,13 @@ pending MOD-10 L13
 pending MOD-11 L13
 pending MOD-16 L13
 
-# Chapter 6, types and the type property table: part L3.
+# Chapter 6, types, the type property table and constants: part L3.
 pending TYPE-12 L3
+pending TYPE-9 L3
+pending MSR-1 L3
+pending OP-9 L3
+pending OP-16 L3
+pending CONST-2 L3
 
 # Chapter 7, places, ownership and references: part L4.
 pending OWN-15 L4
