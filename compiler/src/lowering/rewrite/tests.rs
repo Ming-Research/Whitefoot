@@ -753,9 +753,9 @@ fn whole(pair: &Pair) -> result: Pair reads(pair) {
 }
 
 fn constants() -> result: u64 pure {
-  let entry = table[2_u64];
+  let picked = table[2_u64];
   let count = table.len;
-  let wide = cvt::<u8, u64>(entry);
+  let wide = cvt::<u8, u64>(picked);
   let sum = wide +wrap count;
   return sum +wrap limit;
 }
