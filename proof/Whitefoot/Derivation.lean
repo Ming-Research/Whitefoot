@@ -700,6 +700,7 @@ def basis (ch : TheoryChoice) (p : Problem) : Bool :=
   let (st, _) := St.init p .negated
   theory ch st.reads (st.bounds ++ st.lits)
 
+-- spec DER-3 f4c8c5a8315dfd13
 /-- A branch condition [OP-5] and a certificate [PRF-1] are redundant when
 the basis decides the relation they are asked for; a stronger derivation
 decides no further redundancy. -/
