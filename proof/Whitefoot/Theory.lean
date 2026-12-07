@@ -351,7 +351,7 @@ def theory (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Bool :=
   | some sol =>
     domClash sol ls || sameClash sol ls ||
     ls.any (fun l => match l with
-      | .ne e => (sol.apply e).isConst
+      | .ne e => sol.apply e == 0
       | .excl e s => (sol.apply e).isConst && s.contains (sol.apply e).const
       | _ => false) ||
     fm ch (ls.filterMap (fun l => match l with
