@@ -735,6 +735,7 @@ const STORAGE: &[u8] = br#"struct Pair {
 }
 
 const limit: u64 = 7_u64;
+
 const table: Array<u8, 4> =[10_u8, 20_u8, 30_u8, 40_u8];
 
 fn measured(value: u64) -> result: u64 pure {
