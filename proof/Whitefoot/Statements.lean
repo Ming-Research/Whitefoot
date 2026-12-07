@@ -78,7 +78,7 @@ def MeetsExhaustion {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) 
   ∃ s, stepStrand c env m s = StrandStep.stop Stop.exhausted
 
 -- spec EXEC-7 be201504eebf0fb7
-/-- EXEC-7, line 3: of code no execution of which, in any order of its inputs,
+/-- EXEC-7, line 4: of code no execution of which, in any order of its inputs,
 has a stuck strand or a race (`SafeRuns`), two executions that receive the
 same inputs in the same order, whose orders name every ordered effect each
 took, under one trusted base, and neither of which meets resource
@@ -108,13 +108,13 @@ def InputsDetermineContexts : Prop :=
         strandEvents m₁.trace s = strandEvents m₂.trace s)) ∧
     observable m₁ = observable m₂
 
-/-- EXEC-2, line 6: each creation makes an object distinct from every object
+/-- EXEC-2, line 7: each creation makes an object distinct from every object
 that exists, so no two objects of an execution share an identity. -/
 def CreationFresh : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
     Reaches c env (Machine.start c) m → (m.objects.map (·.1)).Nodup
 
-/-- EXEC-2, lines 8 and 9: in every execution, each object's life ends at
+/-- EXEC-2, lines 9 and 10: in every execution, each object's life ends at
 most once. -/
 def EndOfLifeOnce : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
