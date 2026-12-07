@@ -2,6 +2,7 @@ import Fixtures.OldFragment
 import Fixtures.OldRelations
 import Fixtures.Examples
 import Fixtures.Orders
+import Fixtures.Determinism
 import Fixtures.Relations
 import Fixtures.RelationCorners
 import Fixtures.Types
