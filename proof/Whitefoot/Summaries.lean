@@ -151,7 +151,7 @@ def iterateRounds (step : Table → Table) : Nat → Table → Table
     if S' == S then S else iterateRounds step n S'
 
 /-- Every key's summary empty: where the rounds start. -/
-def initTable (inv : Inventory) : Table := (keys inv).map fun k => (k, { hit := true })
+def initTable (inv : Inventory) : Table := (keys inv).map fun k => (k, {})
 
 /-- The least fixed point of the rounds. -/
 def summaries (P : Follow) (inv : Inventory) : Table :=
