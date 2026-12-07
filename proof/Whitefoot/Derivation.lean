@@ -414,7 +414,7 @@ those the first round's instances' literals compare it with. -/
 def elaborate (p : Problem) (u : Use) : Elab :=
   let (st0, schemas) := St.init p u
   let st1 := openAll p st0
-  let (st2, inst1) := instRound schemas st1 st1.reads st1.lits
+  let (st2, inst1) := instRound schemas st1 st1.reads st1.allLits
   let st3 := openAll p st2
   let named1 := implAtoms inst1
   let reads1 := st3.reads.filter (fun r => named1.contains r.atom)
