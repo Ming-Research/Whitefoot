@@ -708,14 +708,16 @@ impl ParameterFacts {
         function: &crate::semantic::CheckedFunction,
         parameter: &CheckedParameter,
     ) -> Self {
-        let declared = |paths: &[crate::semantic::model::CheckedStatePath]| {
-            paths
-                .iter()
-                .filter(|path| path.root == parameter.declaration)
-                .collect::<Vec<_>>()
-        };
-        let writes = declared(&function.declared_state_writes);
-        let reads = declared(&function.declared_state_reads);
+        let writes = function
+            .declared_state_writes
+            .iter()
+            .filter(|path| path.root == parameter.declaration)
+            .collect::<Vec<_>>();
+        let reads = function
+            .declared_state_reads
+            .iter()
+            .filter(|path| path.root == parameter.declaration)
+            .collect::<Vec<_>>();
         let reference = parameter.mode == CheckedMode::Reference;
         Self {
             readonly: parameter.mode.is_reference() && writes.is_empty(),
