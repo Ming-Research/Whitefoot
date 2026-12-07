@@ -33,11 +33,12 @@ def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store
   match p.root, p.steps with
   | .binding r, .deref :: rest =>
     if b.isRef r then
-      let formed : Option (RPlace Ty) := b.nodes.findSome? fun nd => nd.evs.findSome? fun e =>
-        match e with
-        | .formRef r' q => if r' == r then some q else none
+      let start : Option Sel :=
+        match st.root? (.binding act r) with
+        | some (.ref q) => some (.one q)
+        | some (.range es) => some (.elems es)
         | _ => none
-      formed.bind fun q => concretize tc val st act (q.extend rest)
+      rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
     else concretize tc val st act p
   | _, _ => concretize tc val st act p
 
