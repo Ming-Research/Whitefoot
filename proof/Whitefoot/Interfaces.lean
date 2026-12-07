@@ -1,0 +1,221 @@
+import Whitefoot.Store
+
+/-!
+# What part L6 reads of the parts not built yet
+
+Chapter 9's judgments read a function's resolved body, the types of its
+values and OWN-7's judgment of whether two places overlap. The parts that own
+them, L2 (the construct table's cells), L3 (types) and L4 (places, ownership,
+liveness), have not been built, so L6 states here the little it reads of
+each, and each part gives it when it merges: the part that merges later makes
+its definitions produce these, and the judgments of chapter 9 do not change.
+What L6 reads of the relation language, part L7, is in `RelLink.lean`.
+-/
+
+namespace Kernel
+
+/-- How a parameter receives its argument, or an expression gives a value
+[FN-1]: an owned value, a reference, or a reference of either range-reference
+kind [TYPE-8], which part L3 defines. -/
+inductive PassMode where
+  | owned
+  | ref
+  | rangeRef
+  deriving DecidableEq, Repr
+
+/-- The four parts of a window besides its slots [WIN-2]. -/
+inductive WinPart where
+  | next
+  | last
+  | filled
+  | free
+  deriving DecidableEq, Repr
+
+-- spec EFF-1 079008bdfe503aed
+/-- One step of a path as its root's type reads it: a field selection, an
+enum payload step, a measure, a window part [WIN-2], a page selection
+[REF-4], or a whole-index or range position. A position names a value
+parameter of the callable in a signature, and the caller's value at a call
+(`subst` in `Calls.lean`); a signature holds no index expression. Which
+written `.IDENT` step is a field, a measure or a window part is the reading
+of the root's type, part L3's; the written form is `EffStep` (`Effects.lean`).
+A bare root names the whole state its parameter supplies, and a path of
+fields only that substate. -/
+inductive RStep where
+  | field (name : String)
+  | payload (variant : String) (field : String)
+  | measure (name : String)
+  | part (p : WinPart)
+  | page (pos : String)
+  | index (pos : String)
+  | range (lo hi : String)
+  deriving DecidableEq, Repr
+
+namespace RStep
+
+/-- Whether the step is a position: an index, a range or a page. -/
+def isPosition : RStep → Bool
+  | .index _ => true
+  | .range _ _ => true
+  | .page _ => true
+  | _ => false
+
+-- spec EFF-1 f9aab5ae9061f59f
+/-- Whether a parameter of either range-reference kind [TYPE-8] supplies the
+step: its bare root names its element storage, its length measure the
+captured length, and subscript and range steps select within that run; it
+supplies no capacity, head, window part or page. A measure path names the
+descriptor word that supports it [OP-15]. -/
+def rangeRefAdmits : RStep → Bool
+  | .part _ => false
+  | .page _ => false
+  | .measure n => n == "length"
+  | _ => true
+
+/-- The value names a position step names. -/
+def names : RStep → List String
+  | .index p => [p]
+  | .range lo hi => [lo, hi]
+  | .page p => [p]
+  | _ => []
+
+end RStep
+
+/-- The root of a resolved place [REF-1]: storage a parameter supplies
+(`formal`), storage the activation owns (`binding`), or a constant. -/
+inductive SRoot where
+  | formal (name : String)
+  | binding (name : String)
+  | constant (name : String)
+  deriving DecidableEq, Repr
+
+/-- A place as a function's code names it: a root and the steps below it,
+after ordinary place resolution [REF-1]. At a call, a position step holds the
+caller's value the position takes. -/
+structure SPath where
+  root : SRoot
+  steps : List RStep
+  deriving DecidableEq, Repr
+
+/-- One access a construct contributes to its function's row: a read, or a
+write, which a consumption, a move out and a free count as [EFF-1]. -/
+structure SAccess where
+  write : Bool
+  path : SPath
+  deriving DecidableEq, Repr
+
+/-- The verdict of OWN-7's one judgment of two places at a program point:
+they overlap, or they are proved disjoint. -/
+inductive Verdict where
+  | overlap
+  | disjoint
+  deriving DecidableEq, Repr
+
+/-- OWN-7's judgment, which part L4 defines (work 492): whether two places at
+a program point whose state is an `S` overlap or are proved disjoint, by
+different roots, by positions the state proves apart, or by window parts.
+It is the one judgment of overlap that every access, effect, validity, fact
+and permission judgment asks; chapter 9 asks it of a call's compared pairs
+[EFF-5] and has no overlap relation of its own. -/
+class PathOverlap (S : Type) where
+  judge : S → SPath → SPath → Verdict
+
+/-- What chapter 9 reads of the types, which part L3 defines: the values of a
+type [TYPE-1]; the decoded range of an integer type; the variants of an enum
+type; and, for the prelude's success-or-failure enum [PRE-1], its success and
+failure types. Types are compared by equality, with no conversion [TYPE-4]. -/
+class TypeSys (T : Type) where
+  values : T → Owned → Prop
+  intRange : T → Option (Int × Int)
+  variants : T → Option (List String)
+  resultParts : T → Option (T × T)
+
+/-- A label of a match arm [GRAM-12]: a variant, or an integer value. -/
+inductive Label where
+  | variant (name : String)
+  | int (v : Int)
+  deriving DecidableEq, Repr
+
+/-- An argument of a call as the call site resolves it, after argument
+evaluation [REF-1, OWN-1]: a reference argument and the path set it names,
+or a by-value argument, with the place a move consumes or a copy reads (none
+for a temporary), the places its offset atoms read, and the caller's value it
+supplies, which an index name of the callee's row takes [EFF-5]. -/
+inductive Arg where
+  | ref (paths : List SPath)
+  | byValue (move : Bool) (place : Option SPath) (offsets : List SPath) (value : String)
+  deriving DecidableEq, Repr
+
+/-- A call site: the callee its name resolves to, directly, through a named
+member or through a function parameter [FN-3, FN-5], and its arguments in
+order. A call through a function parameter or a member names the
+instantiated formal, whose boundary is the program's function of that name. -/
+structure CallSite where
+  callee : String
+  args : List Arg
+  deriving DecidableEq, Repr
+
+/-- What the parts that own them give of a call marked as a guaranteed
+self-tail transfer [FN-10]: whether it is the sole expression of a return
+statement and its callee resolves directly to the enclosing function at that
+function's own generic arguments (L2, L3 [FN-6]); each still-live owned
+binding, the parameters included, with whether it admits its ordinary scope
+release [PROV-6]; each live valid reference binding with the bindings its
+paths are rooted at; and the bindings whose release is nonempty [STOR-3]
+(L4). -/
+structure TailFacts where
+  soleReturn : Bool
+  directSelf : Bool
+  liveOwned : List (String × Bool)
+  liveRefs : List (String × List String)
+  nonemptyRelease : List String
+  deriving DecidableEq, Repr
+
+/-- A node of a resolved body that chapter 9 judges. -/
+inductive Node (T : Type) where
+  /-- A call, binding `dests` results. -/
+  | call (site : CallSite) (dests : Nat)
+  /-- A return statement with the mode and type of each written expression. -/
+  | ret (written : List (PassMode × T))
+  /-- A return whose sole expression is a call marked as a guaranteed
+  self-tail transfer [GRAM-5]. -/
+  | tail (site : CallSite) (facts : TailFacts)
+  /-- The forwarding construct [GRAM-4], its operand's mode and type. -/
+  | propagate (mode : PassMode) (operand : T)
+  /-- A match over a scrutinee of a type, its labeled arms' labels in order,
+  and whether it ends in an else arm [GRAM-12]. -/
+  | matchOn (scrutinee : T) (arms : List (List Label)) (hasElse : Bool)
+  /-- Any other node. -/
+  | other
+
+-- spec FN-11 5e7986c55ecd9df1
+-- spec FN-11 75ae4118c91fcb74
+-- spec FN-11 f2326bf41c82611e
+-- spec FN-11 a6ebd20dcfd77e88
+/-- A function's resolved body as part L2 gives it: its nodes, numbered; its
+statements in the deterministic traversal order of [DIAG-4]; its entry, its
+normal exit and its return sink; the structural normal-control edges, those
+the Control cells of the construct table give [GRAM-13] (a statement's
+normal successor is the entry of its next sibling statement, or its block's
+normal exit when none follows; a block's entry reaches its first statement,
+or its normal exit when it holds none; the body's normal exit has none); and
+each node's contribution by the Declared effect cells. The edges are
+structural: no constant evaluation, proof or backend reachability removes
+one, and a call with a normal result edge keeps it, so a call never proves
+divergence or stands for a return. The graph, its nodes and their identities
+are the source's, kept even where one concrete instance is proved uninhabited
+[STATE-1], which changes only that instance's disposition and lowering. -/
+structure Body (T : Type) where
+  nodes : List (Node T)
+  statements : List Nat
+  entry : Nat
+  normalExit : Nat
+  returnSink : Nat
+  succ : Nat → List Nat
+  contributes : Nat → List SAccess
+
+/-- The node a body numbers `i`. -/
+def Body.node {T : Type} (b : Body T) (i : Nat) : Node T :=
+  b.nodes.getD i .other
+
+end Kernel

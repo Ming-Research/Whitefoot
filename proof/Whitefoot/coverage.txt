@@ -25,8 +25,15 @@
 #
 # only when it states nothing of the machine's behavior (`Rejection: none.`)
 # or when another rule owns its whole content, which the reason names with
-# its part. Every rule or table row a chapter adds needs its entry here in the
-# same change (spec/next/README.md). Lines starting with `#` are comments.
+# its part. Appendix B's host modules (PRE-2) have a third ground, the owner's
+# choice that the model has one host call layer: a host module's declaration
+# text is read by the grammar, type and module rules of parts L2, L3 and L13,
+# and what it says the host produces, or which histories it permits, is an
+# input of the execution that the trusted base constrains [HOST-3, SCOPE-3],
+# which every statement of part L6 takes as a parameter (`HostPermits`), so
+# each such line is listed outside with that reason. Every rule or table row a
+# chapter adds needs its entry here in the same change (spec/next/README.md).
+# Lines starting with `#` are comments.
 
 # Chapter 2, the execution model: part L1.
 rule EXEC-1
@@ -164,20 +171,37 @@ pending OP-13 L5
 pending OP-14 L5
 
 # Chapter 9, functions, calls, effects and host execution events: part L6.
-pending FN-1 L6
-pending FN-11 L6
-pending FN-7 L6
-pending FN-10 L6
-pending WAIT-1 L6
-pending EFF-1 L6
-pending EFF-2 L6
-pending EFF-3 L6
-pending EFF-5 L6
-pending ERR-1 L6
-pending ERR-2 L6
-pending ERR-3 L6
-pending HOST-2 L6
-pending HOST-3 L6
+rule FN-1
+rule FN-11
+rule FN-7
+rule FN-10
+rule WAIT-1
+rule EFF-1
+rule EFF-2
+rule EFF-3
+rule EFF-5
+rule ERR-1
+rule ERR-2
+rule ERR-3
+rule HOST-2
+rule HOST-3
+
+# Lines of chapter 9 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside FN-1 43dc618b6c9fe776 the instantiation of a generic function's boundary is FN-2's (part L3); L6 judges each concrete instance
+outside FN-1 af0ae0753328bde5 a function parameter's formation and an actual's refinement are FN-4's (part L3)
+outside FN-1 6364ccf9f49254e0 the visibility of a signature is TYPE-6's table (part L3)
+outside FN-1 7f0caa5ccc3add6e a reference used where its referent's value is required is TYPE-7's (part L3), a returned reference REF-3's (part L4)
+outside FN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-2 9ae29c646d01beeb where a write is admitted is SET-1's (part L4); an effect path grants no permission
+outside EFF-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-5 c69a4722f43c6bb7 the invalidation of live references by a call's substituted writes is REF-2's (part L4)
+outside ERR-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside ERR-3 fecdae004b31765c the evaluation of a forwarded operand is OWN-1's (part L4)
+outside ERR-3 a962891312d39f0a places reached through references, dead roots and loop escapes keep REF-2's, OWN-1's and OWN-11's judgments (part L4) and TYPE-7's (part L3)
+outside HOST-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside HOST-3 e1804a41397ec480 a returned handle is an ordinary owned value under OWN-1 and PROV-6 (part L4)
+outside HOST-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 10, relations: part L7.
 pending REL-1 L7
@@ -219,5 +243,453 @@ pending STOR-6 L14
 # modules and the histories of host execution events they permit, part L6;
 # appendix C's program in canonical form, part L2.
 pending PRE-1 L13
-pending PRE-2 L6
+rule PRE-2
 pending EX-1 L2
+
+# Appendix B's lines, but for its sentence on host modules themselves, which
+# `Host.lean` marks: each on the ground the header states, or on another
+# rule's.
+outside PRE-2 6cfd741280d9057a which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 ad6adebf3d88856b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 42ee20c5ea0265eb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d85b5a0d8437d975 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a129c10aa2929f62 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 4225b69e7a77c0da declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 374c2e8967b6757a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 dc1fd7b45cf2ebd7 a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
+outside PRE-2 1a67ebc3f891ef8c a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
+outside PRE-2 8a237c14b55bc237 a host module's opaque structs and their row of the type property table [TYPE-2, TYPE-12, MOD-6], part L3
+outside PRE-2 52426b375bd3a557 which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 a8109b8d9c825f77 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 af63f04c86020e88 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e93f1323e8c298fb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 8005774196cb0dcc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7a35ad734d3b79dd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 abbf23284d98bced declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ca362fd70a479723 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 15460ffa84d01d84 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 be77bd5a3e35727c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 53eb7e2e505450af declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6aeb6f2a810e1a72 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 248261f7bf806468 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1548967946fdaf12 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1f66007686747abb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1334961c3278a034 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9b8d77aae52fec23 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 76c996fccf42c522 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6039da6d6ffbb48e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 8b91104b1a5ef0bd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 923f26a77f33f8bc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 cea240dd1f80225d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 4e40af583e92927e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 42e8a1b8f0e7707f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c8915b7b6c73d758 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9bff5f34e929d49b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 793e169a029e4baf declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f8150e3853c9de2b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ddef3205d6d61073 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 309ae18c98e0f6dd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 722dad0f56baa1a9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 93d3846a72cb143f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 62b4a58a89398a8c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 d43e006cc1b0d6b3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 3698e1ba35ef494e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5ff9cb7afb3a4ac3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1; and the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 f78eefff5b67824b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 cf440961b313fb64 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a526fb47856eb065 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a0ed50b053555ae1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ddd29aa0a5b1319e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 08706167eae2a90a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 74a4910e681eb7ce the Changes by itself cell of the type property table [TYPE-12], part L3; and what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5ccfee8ba2bff602 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 bffaabd9ead241ce the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 b9307e4f317a0c47 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 6ab678b309e0be2f the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 fe1f9fe5192a08bf the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 709a6739477a1b75 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 f7e1169da2090f95 which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 12fa84ac771dd26c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c13ef9fbe56f54dc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ed1aa722e693eebd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b0efdda4e35666f8 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 5a2b86605e564a19 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b9334a2777b07bd2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6e1c00dda047d1c2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3a129fd05aa7995d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6d184026f8400d0f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 185c74c5b0fba0ed declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a36df5c8b5080ee8 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3e41b27bc6b60a16 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 00ab4e60ed8e857f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 21acb87220f32190 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 74c64c53c7ac1b8c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 22d89220020b137f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 83778a691c8a2540 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9cc40e3106ca0ccc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 361915a3d9e35007 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a507399202c1fb44 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 770584c49a0f8994 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 565220189a16f13a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 078660e96d2b78eb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 11339183ba8dbfaf declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 67b6366851cd8b7c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a3149e93447b57f4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 513cf5837de18ecd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7d12a6b2b66561a3 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 fa968d35779ef63f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2d3efcc52d9414f4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a1eb8efafe93dcba declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 24ecd7fff16318bc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 41835382a1e1006a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1952580c90218a35 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7c1be726b7582c83 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 8041a36dc7b310f1 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3a4e43acd39ec176 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9ab90113b489fdb5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d702f9f0c87f411b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 34487466b9b2a166 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 adde8b0d37411f3a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e7f3db17c92c166d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e290cdbebc70bb66 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2289098f1cbe027e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2c07f1468f346987 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f496f1de44c53298 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bb4827bcbc9fa7cf declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 46428818683f9738 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 26f265e9db56de0f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b64ba94abc518da6 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e00a74813e424319 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c532e4cc90abde51 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 95a5611bd0030970 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 11b5d0f1bcae4855 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6e36e829657d67b4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0cadacbe84d7fbe4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c73d002fae2e91cb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a02b1a933b34dd67 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ae477a175efaa874 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 2b49faae42912db1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 735fafb0cc748d4f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 285e46c6c0a13488 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 52f70c29d95faae9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1a14b4c5ccf82c80 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ed4d3cfc506ec234 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 d25c58a27346cc28 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ce3bb43bec0ba253 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 0a762bac55563aac what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 d5c11e9bbf4bebbf what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ad58b611a3a87c4a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 e798867e687c7139 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 23e1e2a2452f24a3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5918b208036f2172 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 6e80c1796f9266e8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 60e2291d96d2303e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 c26f0cc872492978 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5dd5418863a66d50 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 563b7a0c5c8f7c8d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1120900f7498e18c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 67ac171febef76e7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 688131a424e984a7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 e19893efc30d5d17 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 3c46e71dc8e2fd11 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 94027d856ba66cfa what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 2bed942d8e2015e6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 6e851dec51d5c4a1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 220f6f640995907c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 61eec653a4c953d5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 8bd46d8a9acf9443 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 517481365e012507 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 aabe6a9eec680f50 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 fd755f0afa009ba3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 98cef9d475523505 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ac52952e955da093 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 95c2c72fd2995227 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 35b49bfbf3e481f5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 4705e6e03f3d2f9a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 bfb9d17cf1646105 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b4bdc28c3ff5d0bb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a58bd4c97db4f6ff what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 d1b1816fa052e5cb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 d6005a012f739fdd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1ae57d8cbd1c6bb9 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 189b72f46aea0583 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 06681681343d4fcd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5516f197355a8a30 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5d478b43eef37f87 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 682fe040444cbc9f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 357cac8ec09fefbd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 16a2bc3bc1c48b6a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5d3f184310b194c0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1b61b426566ad278 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 11ce55d3e6462cec what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 495261fd4bba3528 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5a06808fa9b060da what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 7632176e15697f2e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 3cb0fd141eaa7232 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 860833c273f01a8a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 daace7954623a19e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b397365fc8cb300d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ec030aa5e05d7315 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a9bff1ea0fa2f39b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ba6367e9efbd3ba4 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a1d19a715cc5c043 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ebc79e157bada493 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 3f430e078b9d42bd what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 faefaa7ec75bebd6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 024ae1e478e76189 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 de5a175209ef615c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 cbd95785cfbbfa3f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b41e9ecef26c3179 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 eb4051bfd19fac24 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b308d7f5f4d7b530 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 43e9f7c87e5a2ec7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 0a4037a11bf2083c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 4f8841e415f742a3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 13efea57c7b02d55 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 2d17c333221eb023 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5133ae502f7b9e8f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 2c1597439536c5c3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 273f5f4a5f48e002 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1fb7ae60e647ca69 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 9de98fdd8fb72761 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1a8cd70ba2e78e6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 0d642a34b4bac9c8 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 6c5533d4bd7eee5d the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 d2156b9f16ed4e06 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 21b0de6ed43ec0d3 which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 a43885422a2fbfd0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 11862f0eb3eef32a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 29f7300d091e16a8 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 19f12b0e3a5236a4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2afccc2f13da07e1 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 26a7f12eda4e56be declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ce0f86771bd3ae03 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 442e2eee0d201047 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 5651ea2ec9b64708 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 06fb9f0a546676af declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 8cb0f80f5648395e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7673ff9ad683acc9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 77d5ad3037e0e74d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e41446eca97cf304 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 22dcde46d209e133 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 78f1c922a3636358 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c946802a0cd7fd51 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 43975d6fad87a92a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b2890d5e06f23bfe declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 edd3c3a751626084 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e19a21ac77078f38 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 529244d98b6503d8 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 2fd5119856498bd5 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 e6bbbdd42229e217 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 8657e717c1d333af which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 4798af990dc9e5bb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f0049177ba4594b7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 eefd7b0a95df6509 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2a87d664502893d8 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 79b16ecd2f719976 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a147fc9b9a96f1b6 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ce63090dff8cb937 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3f100d2362eb504f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0ee70170036194a2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 23d99505e8fd8ae4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 95023ef1347c14c3 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9cfab4447761b464 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 77071ca3e70661df declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bd0cda31b97d7edb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d791f4db51fa918b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3751f793f07c3faa declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3106e71e4c833eae declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 4cb6ecda73cdfd71 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 37be10d84c63556f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e8957e7735eece84 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ede32ec5d8e33377 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 afe39629f0ce7892 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ac73982f573124ba declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 039679a69534fa45 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 620c7018b1ae5ef0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0b403ac5521bd38e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 05cf42955175fb66 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 debd3a89cde0caa9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7e7015a8ce2eb05f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bb85c423b99ae069 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a66a658d8ef77143 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b79532ba961d5428 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2abe3d1a8a3fb852 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 074f88730a8d935d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 4f7f92e87840b19c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c02a605f8e304d76 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 97e6c2a378e743e0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a1e23e63c4adaf76 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 62c936b9439887d9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 95a76e4193ea584a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a7c9c82ad945d71c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 96cde51d77f87517 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 98d5c9a2464e0c0a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 79429360ebda08b5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bc0068eb68e31136 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 499ee7be1415cbac declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e19545d86f84e000 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 82bfb3ad78012a65 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 8fe005230ce580cc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e94176c91de490fb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 886ecb1fd24d10aa declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6c7d31ffa43e2e08 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ca809d2b0a262e95 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 acd773e43b6129e1 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 46c02b88dfc28411 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 8d1e38522a4cc1a2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a45553e67c4ba228 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f66d6be85fe6e28c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f602790fc57e3578 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 48fa1f6de025b810 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1bd25c551197bd34 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 fe9a738de083f3a5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c04982c78c9778ce declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 27e1ef66acd70a1a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b9df6fb1e019c824 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b2c432e1eaab75b2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ce562443e0a197d9 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 87599ed144800062 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c7636f8a2c7ad874 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b14cd8b14c82caf2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 770bde69c4704ba0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f9d31695e3e0a2ff declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0792949b6bbe157b the constructors, fields, moves and linearity of a host module's types [TYPE-2, PROV-6, PROG-3], parts L3, L4 and L13
+outside PRE-2 0fa51e36f7dd2158 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 6b55987c4a47afc1 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 89ab3a34e83ef1d3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1c927cd5f1d30580 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 98638ac6f929492c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 27d7f08dce732145 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 527a0e0b54853167 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 247ae5885bbbc663 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 f76efd97d6f7beef what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 cca369a5a860f85b what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 c4ef158965ba0a33 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 55cf74e7f1f63855 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b32ae409e69af457 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 cda1aee1b3a2f163 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 c582dc40e64ce10a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ab4b47aaf0aed14d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 70e3fd38460d5158 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 1216d2ba7fa28c1c what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 82f8f213ad0b3636 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b364d0e5573401a4 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 50375e28ee6ad9bc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 4be0f5e80714d173 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 15c3abbbb328efa7 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 890bac3e7db3c58a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 faa07de2105859ba what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 eac36a1255303033 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 26c4082d88595989 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 9550111a5376bbfa the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 a294eef551dd28d6 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 69317581e961ed47 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 b75930910a6d665c the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 77410837117c3e64 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 41893638ade56c9d which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 2ddf409915199716 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f94596c5e794e366 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2b166066afcc3479 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 5fea9454e7b94a14 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 59d063acf88b0eef declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 132b068de130fd2c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1bd96cc0fd70a1da declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 28a60396cdda9b0f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d7a4b7ae6bf4e332 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 fafba7d9b23f619a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2b741c528031fd0b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7713554645cd96ae declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 62e7664009242fbc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 15eca9d9d688a8d2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 c3ffb174f7454221 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 78a151c1b89a836c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a48c16cc8ca7b98d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7fb8cf50b4be4019 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 dfe4cc341c6c9462 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0a1d329930f7064e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 12b846c23124e734 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1ac57fd0c7d0b863 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bdfc7eb4025deb35 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2c679a2d382250c5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2cdfbec178c56117 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9fcd74291f068cb4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 414247e33711aa89 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1e9bc7c24c6009de declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3d38877103bea4c7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 7f112d03f42e9137 the constructors, fields, moves and linearity of a host module's types [TYPE-2, PROV-6, PROG-3], parts L3, L4 and L13
+outside PRE-2 0b791dbfe53c2dc5 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 2206733fcca07935 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b43836671e97f63a what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 d62f4b072a425349 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 5938cdc1f187bc49 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 21b816ecbd0e1500 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 0ed49c7804ad4ca3 the Changes by itself cell of the type property table [TYPE-12], part L3
+outside PRE-2 763e083904fca53d which modules are host modules and their records [MOD-10], part L13
+outside PRE-2 a291a98b9e8738fb declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9f0b6e5f103a6c61 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6848d0b58f1183d0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 228768a16c20509a declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 98fea5a208128d5c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b22d0a5eee911792 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f1e497c163495572 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 e7c08d674c074883 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d05b4fb49e8dbc18 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 627eb8207f04954d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 5797b9fbf08de95c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 538299ccfde8caf0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d51a7d625a5e8c2c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 80e4c0ea8cae21e5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9aa98bb4f6c3bed0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 cc3ae8373cb7dca3 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 d8ce6c363002d71b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 f4c6753fc389d733 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9fdb26ef24e107d0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0c8b7bfe4a8bbf21 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 895b00f43fb18a80 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 0e02693667ddc08c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2789d18aa5095fbd declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1fd3642a7130896b declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 a32bdd3fca6bd0c0 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bf415b2258aeb691 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 5da18dcbe2a0d65e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ff0a4092beb91e67 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 625b482b445e3682 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 5fb716f6fea71d5c declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 bea87531b8e07e03 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 9de416d3e7a9ffee declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 99b480f51e6707b1 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 df2efdac0133fc52 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1313ba66f7f0bac5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6f0d1862109ede6f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 018f86e2aa48e366 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 948f7fc3ece411fe declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 6875c8bdb42dcda7 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 990391db285a9489 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 dd022e31c7110b24 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 b8662a60f52710dc declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 308c7ba9f9ae7615 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 ae35d2f6440cf9e3 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 3adc6ef0ed9aa270 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 23dfb9ccf0330687 the constructors, fields, moves and linearity of a host module's types [TYPE-2, PROV-6, PROG-3], parts L3, L4 and L13
+outside PRE-2 fd1678de73a513c3 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 4932ab2d0f9a1bfc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 82ef20cfa3193e23 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 e225011db669791f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a8e72e5c08a3600d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 a7549d2a9a51cec2 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 45fc28dc761e4b8d what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 51df12b9ea4899fc what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 5b8678297ade4a6e what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 bd87ad79c7b796fb what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b60f617fceef5974 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 c876f2542967dcf6 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b0c45fe42626e082 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 31b225452ab47422 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 f129b1a98c541835 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 6b8b9e74a2060d52 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 ec0169036809696f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 4807b48173b996d0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 b700c6b3cc31ffa0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 0da0f4be9d30f51f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of every L6 statement (HostPermits); owner's pre2-coverage, option 1
+outside PRE-2 53e87809fe712882 Rejection: none. states no behavior of the machine

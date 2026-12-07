@@ -45,6 +45,17 @@ inductive StrandStep (P : Type) where
 
 variable {C P : Type}
 
+/-- Why a return is not defined when its results are not one for each of
+its caller's destinations [FN-1]. -/
+def whyResults : String := "a return whose results are not one for each destination"
+
+/-- Why a self-tail transfer's end of the replaced activation is not defined:
+a binding of it still holds a value whose release does work [FN-10]. -/
+def whyTailRelease : String := "a tail transfer leaves a value whose release does work"
+
+/-- Why an overlapped strand's host call is not defined [HOST-2, WAIT-2]. -/
+def whyMemberHost : String := "an overlapped strand at a host call"
+
 /-- Whether a held value's release does work. -/
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
@@ -53,6 +64,22 @@ def Held.releaseWork : Held → Bool
 /-- The store with an activation's parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
   args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) store
+
+/-- Write each place its value, in order, as a row's writes are. -/
+def writeAll (m : Machine P) (s : StrandId) (holding : List ObjId) :
+    List (Place × Held) → Except String (Machine P)
+  | [] => .ok m
+  | (p, v) :: rest =>
+    match lifecycleWrite m s holding p v with
+    | .ok m => writeAll m s holding rest
+    | .error e => .error e
+
+/-- The host produces the outcome `v` of strand `s`'s `call`-th host call and
+writes `writes` through its arguments [HOST-2, HOST-3]: the event that fixes
+them, then the writes. -/
+def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
+    (writes : List (Place × Held)) : Except String (Machine P) :=
+  writeAll (m.emit s [.hostProduce call v writes]) s holding writes
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
@@ -119,12 +146,35 @@ def reduceCells (m : Machine P) (s : StrandId) (holding : List ObjId) (acts : Li
 
 -- spec WAIT-2 6bb521decb5702e9
 -- spec WAIT-2 37c1d559b090ed8b
+-- spec HOST-2 bab4a054b1102861
+-- spec HOST-2 a8b40a50f3fad47d
+-- spec HOST-2 34839e3d310bb09d
+-- spec FN-1 42b8249c4810e866
+-- spec FN-10 04ae5dc58304ec37
+-- spec FN-10 e67aa406138473d0
 /-- Carry out the control a row ended with, for strand `st` whose running
 frame is `f`. A call pushes an activation on the caller's own strand, so it
 executes there, in order; only `start` and `overlap` begin strands, whose
-steps interleave with others' (`Reaches`). An overlapped member never
-reaches a host call: none contains a waiting call [PAR-1, PAR-2], and the
-machine gives such a step no meaning.
+steps interleave with others' (`Reaches`). A return hands its results back
+together, result ordinal `i` to the caller's `i`-th destination, and a
+caller names them only through those destinations [FN-1].
+
+A host call that waits becomes outstanding and the strand waits legally
+until the host produces its outcome (`hostStep`); one that does not wait
+completes in its own step, its outcome produced at once. A host call that
+ends the execution (`endExecution`) does not complete, and what holds after
+the end is [EXEC-8]'s. Only a waiting host call ends the execution by a
+call, so no overlapped member holds one [WAIT-2]: none contains a waiting
+call [PAR-1, PAR-2], and the machine gives such a step no meaning.
+
+A self-tail transfer (`tail`) captures its arguments, then runs the
+activation's remaining releases in their ordinary order, then ends the
+replaced activation, its bindings leaving the store (`Pending.drop`), while
+the new activation's parameters already hold the captured values and its
+frame takes the old one's place, so no caller continuation, result copy or
+release remains and the strand's frames do not grow [FN-10]. The transfer
+leaves the activation, so the contexts it started must have been joined
+[WAIT-3].
 
 A return that leaves behind a value whose release does work, in a binding of
 its activation or as a result no destination receives, is not defined. This
@@ -143,32 +193,40 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   let here := fun (next : P) => { f with point := next } :: callers
   match ctl with
   | .goto next => .next (m.setStrand { st with frames := here next }) eff
-  | .call entry args dest resume =>
+  | .call entry args dests resume =>
     let act : ActId := (s, st.acts)
     .next (({ m with store := bindArgs m.store act args } : Machine P).setStrand
-      { st with frames := { point := entry, act, dest } :: here resume, acts := st.acts + 1 }) eff
-  | .ret result =>
-    let received := !callers.isEmpty && f.dest.isSome
+      { st with frames := { point := entry, act, dests } :: here resume, acts := st.acts + 1 }) eff
+  | .ret results =>
+    let received := !callers.isEmpty && !f.dests.isEmpty
     if !f.children.isEmpty then
       .stop (.stuck "a return before the contexts its activation started are joined")
     else if s.isEmpty && callers.isEmpty then
-      .next (({ m with ended := some (result.getD (.owned .unit)) } : Machine P).emit s [.ended])
-        (eff ++ [.host, .ending])
+      .next (({ m with ended := some (results.head?.getD (.owned .unit)) } : Machine P).emit s
+        [.ended]) (eff ++ [.host, .ending])
+    else if received && results.length != f.dests.length then
+      .stop (.stuck whyResults)
     else if (m.store.activation f.act).any Held.releaseWork then
       .stop (.stuck "a return while a binding of the activation holds a value whose release does work")
-    else if !received && (result.map Held.releaseWork).getD false then
+    else if !received && results.any Held.releaseWork then
       .stop (.stuck "a return of a value whose release does work to no destination")
     else
       match callers with
       | g :: rest =>
         let m : Machine P := { m with store := m.store.dropActivation f.act }
-        match f.dest, result with
-        | some d, some v =>
-          match lifecycleWrite m s st.holding d v with
-          | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
-          | .error e => .stop (.stuck e)
-        | _, _ => .next (m.setStrand { st with frames := g :: rest }) eff
+        match writeAll m s st.holding (if received then f.dests.zip results else []) with
+        | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
+        | .error e => .stop (.stuck e)
       | [] => .next (m.setStrand { st with completed := true, frames := [] }) eff
+  | .tail entry args releases =>
+    if !f.children.isEmpty then
+      .stop (.stuck "a tail transfer before the contexts its activation started are joined")
+    else
+      let act : ActId := (s, st.acts)
+      .next (({ m with store := bindArgs m.store act args } : Machine P).setStrand
+        { st with frames := { point := entry, act, dests := f.dests } :: callers,
+                  acts := st.acts + 1,
+                  pending := st.pending ++ releases.map Pending.release ++ [Pending.drop f.act] }) eff
   | .start entry args next =>
     let child := s ++ [st.started]
     let act : ActId := (child, 0)
@@ -215,17 +273,34 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next (m.setStrand { st with holding := [], frames := here next, pending := pend ++ st.pending })
         (eff ++ st.holding.map Effect.handleEnd)
     | .error e => .stop (.stuck e)
-  | .host dest next =>
-    if st.member then .stop (.stuck "an overlapped strand at a host call")
+  | .host fn args waits dest writes next =>
+    let k := st.hostCalls
+    if st.member then .stop (.stuck whyMemberHost)
+    else if waits then
+      .next ((m.emit s [.hostCall fn args k]).setStrand
+        { st with mode := .host k dest writes next none, hostCalls := k + 1 }) (eff ++ [.host])
     else
-      .next ((m.emit s [.hostCall]).setStrand
-        { st with mode := .host dest next, hostCalls := st.hostCalls + 1 }) (eff ++ [.host])
+      -- A host call that does not wait completes in its own step: the host
+      -- produces its outcome and the context resumes with it at once.
+      let v := env.inputs.hostOutcome s k
+      let ws := writes.zip (env.inputs.hostWrites s k)
+      match produce (m.emit s [.hostCall fn args k]) s st.holding k v ws with
+      | .error e => .stop (.stuck e)
+      | .ok m' =>
+        match lifecycleWrite (m'.emit s [.hostResume k]) s st.holding dest v with
+        | .ok m'' => .next (m''.setStrand { st with frames := here next, hostCalls := k + 1 })
+            (eff ++ [.host, .host, .host])
+        | .error e => .stop (.stuck e)
   | .input dest next =>
     match lifecycleWrite m s st.holding dest (env.inputs.inputValue s st.inputs) with
     | .ok m => .next (m.setStrand { st with frames := here next, inputs := st.inputs + 1 }) eff
     | .error e => .stop (.stuck e)
-  | .endExecution status =>
-    .next (({ m with ended := some status } : Machine P).emit s [.ended]) (eff ++ [.host, .ending])
+  | .endExecution fn args status =>
+    if st.member then .stop (.stuck whyMemberHost)
+    else
+      .next ((({ m with ended := some status } : Machine P).emit s
+        [.hostCall fn args st.hostCalls, .ended]).setStrand { st with hostCalls := st.hostCalls + 1 })
+        (eff ++ [.host, .host, .ending])
 
 -- spec EXEC-5 37d029fb801eee2f
 /-- Execute the row at the running frame's point: its accesses, then its
@@ -253,6 +328,11 @@ def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → Strand
     match endOfLife m st.id o r with
     | .ok (m, pend) => .next (m.setStrand { st with pending := pend ++ st.pending }) []
     | .error e => .stop (.stuck e)
+  | .drop act =>
+    if (m.store.activation act).any Held.releaseWork then
+      .stop (.stuck whyTailRelease)
+    else
+      .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the
 next step of some strand that has not completed meets it. -/
@@ -262,9 +342,9 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 -- spec EXEC-8 c5792c7f782b4389
 /-- The next step of strand `s`. Once the execution has ended no strand takes
 a step, so no join, release or other scope exit executes; the end is the
-return of the entry, which the root context `[]` executes, or a context's end
-event or the host's termination (`Control.endExecution`), and when several
-could end it the first to execute does. Exhaustion, which the trusted base
+return of the entry, which the root context `[]` executes, a context's end
+event (`Control.endExecution`), or the host's termination (`hostStep`), and
+when several could end it the first to execute does. Exhaustion, which the trusted base
 decides, stops the whole execution: once it has met exhaustion, every strand
 that has not completed is in that stop, whatever its step would have done
 [STOR-8, SCOPE-3]. -/
@@ -298,11 +378,13 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
                 let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
                 .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
               | .error e => .stop (.stuck e)
-          | .host dest next =>
-            let v := env.inputs.hostOutcome s (st.hostCalls - 1)
-            match lifecycleWrite (m.emit s [.hostOutcome]) s st.holding dest v with
-            | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run } next)) [.host]
-            | .error e => .stop (.stuck e)
+          | .host k dest _ next produced =>
+            match produced with
+            | none => .stop (.waits .host)
+            | some v =>
+              match lifecycleWrite (m.emit s [.hostResume k]) s st.holding dest v with
+              | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run } next)) [.host]
+              | .error e => .stop (.stuck e)
           | .atomic targets next =>
             let busy := targets.find? fun o =>
               m.strands.any fun x => x.id != s && x.holding.contains o
@@ -367,34 +449,95 @@ def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Optio
   | .next m' e => if stepInTurn env m s e then some (commit m' e) else none
   | _ => none
 
+/-- The strands with an outstanding waiting host call whose outcome the host
+has not produced. -/
+def outstanding (m : Machine P) : List (Strand P) :=
+  m.strands.filter fun st =>
+    !st.completed &&
+      (match st.mode with
+       | .host _ _ _ _ none => true
+       | _ => false)
+
+/-- Whether the inputs say that the host terminates the execution now: as many
+host effects as `termination` names have taken effect. -/
+def terminates (env : Env) (m : Machine P) : Bool :=
+  match env.inputs.termination with
+  | some (k, _) => decide (k ≤ m.hostDone)
+  | none => false
+
+/-- The host's step that the inputs allow [HOST-2]. Once the execution has
+ended or met exhaustion the host takes none. When `termination` says so it
+terminates the execution with its status, also where no host call is
+outstanding. Otherwise it produces the outcome of one outstanding waiting
+host call, the call of the strand the order of host effects names next, or,
+once that order is used up, of the first strand with one: the outcome and
+what it writes through the arguments are the inputs' (`Inputs.hostOutcome`,
+`Inputs.hostWrites`), the writes take effect now, and the strand takes the
+outcome at its resume. A host call that does not wait has no such step: it
+completes in the step that makes it (`applyControl`). -/
+def hostStep (env : Env) (m : Machine P) : Option (Machine P) :=
+  match m.ended with
+  | some _ => none
+  | none =>
+    if m.exhausted env then none
+    else
+      match env.inputs.termination, terminates env m with
+      | some (_, status), true =>
+        some (commit (({ m with ended := some status } : Machine P).emit []
+          [.hostTermination status]) [.host, .ending])
+      | _, _ =>
+        let cands := outstanding m
+        let chosen : Option (Strand P) :=
+          match env.inputs.hostOrder[m.hostDone]? with
+          | some s => cands.find? (·.id == s)
+          | none => cands.head?
+        match chosen with
+        | none => none
+        | some st =>
+          match st.mode with
+          | .host k dest writes next none =>
+            let v := env.inputs.hostOutcome st.id k
+            let ws := writes.zip (env.inputs.hostWrites st.id k)
+            match produce m st.id st.holding k v ws with
+            | .ok m' =>
+              some (commit (m'.setStrand { st with mode := .host k dest writes next (some v) }) [.host])
+            | .error _ => none
+          | _ => none
+
+/-- A step of a source that the inputs allow: a strand's (`stepBy`) or the
+host's (`hostStep`). -/
+def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : Source → Option (Machine P)
+  | .strand s => stepBy c env m s
+  | .host => hostStep env m
+
 /-- The machine at the start of an execution: the entry, in the root
 context, in activation 0. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
   { strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0) }] }], record }
 
 /-- The machines an execution of code may pass through, from `m`: each a
-step of some strand the inputs allow. -/
+step of some strand or of the host that the inputs allow. -/
 inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → Prop where
   | refl (m : Machine P) : Reaches c env m m
-  | step (m m' m'' : Machine P) (s : StrandId) :
-      stepBy c env m s = some m' → Reaches c env m' m'' → Reaches c env m m''
+  | step (m m' m'' : Machine P) (src : Source) :
+      stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
 
-/-- A machine at which no strand takes a further step. -/
+/-- A machine at which neither a strand nor the host takes a further step. -/
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
-  ∀ s, stepBy c env m s = none
+  ∀ src, stepAt c env m src = none
 
 -- spec WAIT-2 595bf723476d9bff
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
-gives the strand that tries to step, is fair when each strand that can step
+gives the strand, or the host, that tries to step, is fair when each strand that can step
 at some turn either steps or stops being able to at some later turn. This is
 the progress premise: a strand that does not wait, or whose host outcome has
 been produced or whose joined strand has completed, eventually takes its next
 step, and a begun atomic statement whose object is free eventually takes
 effect. -/
-def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StrandId) : Prop :=
-  (∀ n, ms (n + 1) = (stepBy c env (ms n) (sched n)).getD (ms n)) ∧
-  ∀ n s, (stepBy c env (ms n) s).isSome →
-    ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepBy c env (ms k) s).isSome) ∨ (stepBy c env (ms k) s).isNone)
+def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → Source) : Prop :=
+  (∀ n, ms (n + 1) = (stepAt c env (ms n) (sched n)).getD (ms n)) ∧
+  ∀ n s, (stepAt c env (ms n) s).isSome →
+    ∃ k, n ≤ k ∧ ((sched k = s ∧ (stepAt c env (ms k) s).isSome) ∨ (stepAt c env (ms k) s).isNone)
 
 /-- How a run of the interpreter ends. -/
 inductive Outcome (P : Type) where
@@ -413,21 +556,24 @@ def stopsOf [Code C P] (c : C) (env : Env) (m : Machine P) : List (StrandId × S
     | .stop x => some (st.id, x)
     | _ => none
 
-/-- The step the interpreter takes, one that `stepBy` allows: the first
-strand whose step the inputs do not order, else the first whose ordered
-effects are in turn. When the inputs allow no strand's step, the run takes
-none. -/
+/-- The step the interpreter takes, one that `stepAt` allows: the host's
+termination when the inputs say it terminates now; else the first strand
+whose step the inputs do not order; else the first whose ordered effects are
+in turn; else the host's production of an outcome. When the inputs allow no
+step, the run takes none. -/
 def pick [Code C P] (c : C) (env : Env) (m : Machine P) : Option (Machine P) :=
-  let cs := m.strands.filterMap fun st =>
-    match stepStrand c env m st.id with
-    | .next m' e => some (st.id, m', e)
-    | _ => none
-  match cs.find? (fun (_, _, e) => e.all (· == .inner)) with
-  | some (_, m', e) => some (commit m' e)
-  | none =>
-    match cs.find? (fun (s, _, e) => stepInTurn env m s e) with
+  if terminates env m then hostStep env m
+  else
+    let cs := m.strands.filterMap fun st =>
+      match stepStrand c env m st.id with
+      | .next m' e => some (st.id, m', e)
+      | _ => none
+    match cs.find? (fun (_, _, e) => e.all (· == .inner)) with
     | some (_, m', e) => some (commit m' e)
-    | none => none
+    | none =>
+      match cs.find? (fun (s, _, e) => stepInTurn env m s e) with
+      | some (_, m', e) => some (commit m' e)
+      | none => hostStep env m
 
 -- spec EXEC-8 cf5cf92e6d642f49
 /-- Run from a machine for at most `fuel` steps. When no strand can step, the

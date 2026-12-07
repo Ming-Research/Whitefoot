@@ -32,16 +32,27 @@ structure Cell where
   copy : String
   family : Family
 
+/-- A host function's identity: its qualified name in its host module
+[HOST-3]. -/
+abbrev HostFn := String
+
 /-- Where control goes after a step, over the program's points `P`. -/
 inductive Control (P : Type) where
   /-- Go on at a point of the same activation. -/
   | goto (next : P)
   /-- A call: a new activation of the callee starts at `entry`, in the
-  caller's strand, its parameters bound to `args`; its result is written to
-  `dest`, and the caller goes on at `resume`. -/
-  | call (entry : P) (args : List (String × Held)) (dest : Option Place) (resume : P)
-  /-- Return from the activation with its result. -/
-  | ret (result : Option Held)
+  caller's strand, its parameters bound to `args`; its results are written to
+  `dests`, result ordinal `i` to the `i`-th, and the caller goes on at
+  `resume` [FN-1]. -/
+  | call (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P)
+  /-- Return from the activation with its results, one for each declared
+  result, handed back together [FN-1]. -/
+  | ret (results : List Held)
+  /-- A guaranteed self-tail transfer [FN-10]: the actual values `args` are
+  captured, the activation's remaining releases `releases` run in their
+  order, then the parameters receive the captured values all together and
+  execution restarts at `entry`, the activation being replaced and not kept. -/
+  | tail (entry : P) (args : List (String × Held)) (releases : List Place)
   /-- Start a context executing the call at `entry` [WAIT-3]. -/
   | start (entry : P) (args : List (String × Held)) (next : P)
   /-- Wait for every context this activation started, then go on. -/
@@ -66,14 +77,21 @@ inductive Control (P : Type) where
   | atomicBegin (targets : List ObjId) (next : P)
   /-- Complete the executing atomic statement. -/
   | atomicEnd (next : P)
-  /-- Start a host call whose outcome goes to `dest` [HOST-2]. -/
-  | host (dest : Place) (next : P)
+  /-- A host call of `fn` with the argument values `args` [HOST-2, HOST-3]:
+its outcome goes to `dest`, and what the host writes through the arguments
+goes to `writes`, the places its substituted row writes. A call that `waits`
+becomes outstanding until the host produces its outcome; one that does not
+completes in its own step. -/
+  | host (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place)
+      (next : P)
   /-- Write to `dest` a value a row or a declaration of appendix A or B states
   to be an input of the execution [EXEC-7]. -/
   | input (dest : Place) (next : P)
-  /-- A context's end event, or the host's termination, ending the execution
-  with a status [EXEC-8]. -/
-  | endExecution (status : Held)
+  /-- A waiting host call of `fn` with the argument values `args` whose
+  permitted histories end with its context's end event: the call starts, and
+  the context ends the execution with a status [EXEC-8, HOST-2]. The host's
+  termination is a step of the host's (`hostStep`), not of a row. -/
+  | endExecution (fn : HostFn) (args : List Owned) (status : Held)
 
 -- spec EXEC-1 095cbe38de2d13e3
 -- spec EXEC-5 37d029fb801eee2f

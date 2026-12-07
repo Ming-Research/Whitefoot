@@ -11,7 +11,26 @@ four stops.
 
 namespace Kernel
 
-/-- What one step did that the definitions below read. -/
+-- spec HOST-2 f41464d1cf81855d
+-- spec HOST-2 c86b9153fb557e9c
+-- spec HOST-2 953d76235c5d08e6
+-- spec HOST-2 d3f1f428bd30448f
+-- spec HOST-2 1cba864c3632569c
+-- spec HOST-2 f798e261da9dcd1a
+-- spec HOST-2 153df6af8f802b8a
+-- spec HOST-2 ae59ce969aa9552d
+/-- What one step did that the definitions below read. The host execution
+events are HOST-2's five: a context's host call (`hostCall`), the host's
+production of its outcome (`hostProduce`), the context's resume with it
+(`hostResume`), a context's end of the execution (`ended`), and the host's
+termination (`hostTermination`). Each names its source (`Event.source`), its
+context (`Event.strand`), the outstanding call it concerns (the context's
+call count, `call`), and its change of state: the call becomes outstanding;
+its outcome and what the host writes through its arguments are fixed once;
+the context takes the outcome and goes on; the execution ends with a status.
+A produced outcome does not change, since a call has one `hostProduce`
+(`WellFormedHistory` in `Host.lean`), and a deadline or a cancellation is an
+outcome the host produces like any other. -/
 inductive EvKind where
   /-- An access the step made. -/
   | access (a : Access)
@@ -37,23 +56,48 @@ inductive EvKind where
   | handleEnd (o : ObjId)
   /-- An object's life ends; `received` when a close receives its state. -/
   | endOfLife (o : ObjId) (received : Bool)
-  /-- A host call starts, a host execution event [HOST-2]. -/
-  | hostCall
-  /-- The host produces a call's outcome and the context resumes with it. -/
-  | hostOutcome
+  /-- A context starts its `call`-th host call, of `fn` with the argument
+  values `args`: the call becomes outstanding [HOST-2]. -/
+  | hostCall (fn : HostFn) (args : List Owned) (call : Nat)
+  /-- The host produces the outcome of the context's `call`-th host call and
+  writes `writes` through its arguments; its source is the host. -/
+  | hostProduce (call : Nat) (outcome : Held) (writes : List (Place × Held))
+  /-- The context takes the produced outcome of its `call`-th host call and
+  goes on. -/
+  | hostResume (call : Nat)
   /-- Allocations are freed by a release. -/
   | free (allocations : Nat)
-  /-- The execution ends. -/
+  /-- A context ends the execution: the entry's return, or a waiting host call
+  whose permitted histories end with it [HOST-2]. -/
   | ended
-  deriving DecidableEq, Repr
+  /-- The host terminates the execution with a status, at any point, also
+  where no host call is outstanding; its source is the host. -/
+  | hostTermination (status : Held)
+  deriving BEq
 
-/-- An event, with the strand whose step made it. -/
+/-- An event, with the context or strand whose step made it, or whose host
+call a host event concerns. -/
 structure Event where
   strand : StrandId
   kind : EvKind
+  deriving BEq
+
+/-- What makes a step: a strand, or the host. The host produces outcomes and
+terminates the execution; every other step is a strand's [HOST-2]. -/
+inductive Source where
+  | strand (s : StrandId)
+  | host
   deriving DecidableEq, Repr
 
 namespace Event
+
+/-- The source of an event: the host for a produced outcome and a
+termination, the strand otherwise. -/
+def source (e : Event) : Source :=
+  match e.kind with
+  | .hostProduce .. => .host
+  | .hostTermination _ => .host
+  | _ => .strand e.strand
 
 /-- Whether the event is a shared effect [SHARE-3]: an atomic statement's
 point, a close, or a read or a claim of a one-word cell. -/
@@ -67,9 +111,18 @@ def shared (e : Event) : Bool :=
 /-- Whether the event is a host execution event. -/
 def host (e : Event) : Bool :=
   match e.kind with
-  | .hostCall => true
-  | .hostOutcome => true
+  | .hostCall .. => true
+  | .hostProduce .. => true
+  | .hostResume _ => true
   | .ended => true
+  | .hostTermination _ => true
+  | _ => false
+
+/-- Whether the event ends the execution. -/
+def ending (e : Event) : Bool :=
+  match e.kind with
+  | .ended => true
+  | .hostTermination _ => true
   | _ => false
 
 end Event
@@ -156,6 +209,15 @@ table or a declaration of appendix A or B states to be an input, by strand
 and count. Each order lists the strands in turn. -/
 structure Inputs where
   hostOutcome : StrandId → Nat → Held := fun _ _ => .owned .unit
+  /-- What the host writes through a host call's arguments, by strand and by
+  the count of that strand's host calls: one value for each write place of
+  the call in order, fewer when the host writes fewer [HOST-3]. These are
+  keyed by strand as L1 keys every input; for a context that is the context
+  itself, and no overlapped member makes a host call. -/
+  hostWrites : StrandId → Nat → List Held := fun _ _ => []
+  /-- Whether the host terminates the execution, and where: once this many
+  host effects have taken effect, with this status [HOST-2]. -/
+  termination : Option (Nat × Held) := none
   hostOrder : List StrandId := []
   sharedOrder : List StrandId := []
   handleEndOrder : ObjId → List StrandId := fun _ => []
@@ -165,7 +227,9 @@ structure Inputs where
 -- spec EXEC-7 9aee4b2059eb8028
 /-- The external history of an execution: its host execution events, each
 with its strand, in order. With the way the execution ends this is its
-observable behavior (`Observable` in `Statements.lean`). -/
+observable behavior (`Observable` in `Statements.lean`). It is HOST-2's
+external history, the one list the histories appendix B permits are
+predicates over (`HostPermits` in `Host.lean`). -/
 def history (t : Array Event) : List Event :=
   t.toList.filter Event.host
 

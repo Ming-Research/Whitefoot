@@ -1,0 +1,78 @@
+import Whitefoot.Interpreter
+import Whitefoot.Boundary
+
+/-!
+# The host call layer (HOST-2, HOST-3, appendix B)
+
+The model has one host call layer: a host function is called through its
+boundary like any function; its outcome and what it writes through its
+arguments are inputs of the execution (`Inputs.hostOutcome`,
+`Inputs.hostWrites`); and the host's own steps produce outcomes and
+terminate the execution (`hostStep`). Which histories each host module of
+appendix B permits is not modeled function by function: every statement
+that reads the host takes the permitted histories as a parameter
+(`HostPermits`), so it holds of every host that meets the appendix.
+-/
+
+namespace Kernel
+
+/-- Whether a list of host execution events has HOST-2's shape, read in
+order, given the calls already started (`called`), the outcomes already
+produced (`produced`) and the resumes taken (`resumed`), each by context and
+call count, and whether the execution has ended (`over`): no event follows
+an end; a call starts once; an outcome is produced once, for a started call,
+since an outcome once produced does not change; and a context resumes once,
+with a produced outcome. -/
+def wellFormedFrom (called produced resumed : List (StrandId × Nat)) (over : Bool) :
+    List Event → Bool
+  | [] => true
+  | e :: rest =>
+    !over &&
+      (match e.kind with
+       | .hostCall _ _ k =>
+         !called.contains (e.strand, k) &&
+           wellFormedFrom ((e.strand, k) :: called) produced resumed false rest
+       | .hostProduce k _ _ =>
+         called.contains (e.strand, k) && !produced.contains (e.strand, k) &&
+           wellFormedFrom called ((e.strand, k) :: produced) resumed false rest
+       | .hostResume k =>
+         produced.contains (e.strand, k) && !resumed.contains (e.strand, k) &&
+           wellFormedFrom called produced ((e.strand, k) :: resumed) false rest
+       | .ended => wellFormedFrom called produced resumed true rest
+       | .hostTermination _ => wellFormedFrom called produced resumed true rest
+       | _ => wellFormedFrom called produced resumed false rest)
+
+/-- A history has HOST-2's shape (`wellFormedFrom`). -/
+def WellFormedHistory (h : List Event) : Prop :=
+  wellFormedFrom [] [] [] false h = true
+
+-- spec PRE-2 e2aa98a1588aedbe
+-- spec HOST-3 1600037b1a95cdca
+/-- The histories of host execution events a host permits. Each function a
+host module of appendix B declares is a host function [HOST-3] and a call of
+one is a host call; what the appendix states of a host function is the
+outcomes the host may produce for its calls and the histories the module
+permits, and a host that meets the appendix gives no other history. A host
+call's outcome and what it writes through its arguments are inputs of the
+execution, constrained only by its contract [REL-1] and by these histories,
+and it promises no type invariant [REL-3]. The model states no host module's
+permitted histories: a statement that reads the host holds for every
+`HostPermits`, the trusted base giving the one a real host meets. -/
+abbrev HostPermits := List Event → Prop
+
+/-- The inputs of executions of code give histories a host permits: every
+machine an execution reaches has a permitted history so far. -/
+def InputsPermitted {C P : Type} [Code C P] (permits : HostPermits) (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → permits (history m.trace)
+
+-- spec HOST-3 66b5f4bb91d5c5b0
+/-- The places a host call may write through its arguments: the places of
+the write entries of its substituted row (`substRow` in `Effects.lean`), as
+`place` resolves each path in the calling activation. A host function reads
+and writes only through its arguments, within its row [EFF-5], and the
+machine's host step writes only the places its `Control.host` names
+(`produce`), which a realization takes from here (`RealizesCalls`). -/
+def hostWritePlaces (place : SPath → Option Place) (effects : List SAccess) : List Place :=
+  (effects.filter (·.write)).filterMap fun a => place a.path
+
+end Kernel

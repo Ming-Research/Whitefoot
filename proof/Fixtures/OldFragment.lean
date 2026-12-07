@@ -294,7 +294,7 @@ def rowOf (p : Whitefoot.Program) (pt : Pt) (act : ActId) : Row Pt :=
           Row Pt := fun g as dest resume =>
         withArgs act scope as fun args =>
           match resume with
-          | some r => .finish (.call (entryOf g) args dest r)
+          | some r => .finish (.call (entryOf g) args dest.toList r)
           | none => .outside "a function body falls through"
       let again : Pt := { pt with phase := 1 }
       match s, pt.phase with
@@ -316,8 +316,8 @@ def rowOf (p : Whitefoot.Program) (pt : Pt) (act : ActId) : Row Pt :=
       | .ret e, 0 =>
         match callOf p e with
         | some (g, as) => callTo g as (some tmp) (some again)
-        | none => withExpr p act scope e fun v => .finish (.ret (some (.owned v)))
-      | .ret _, 1 => .consume tmp fun h => .finish (.ret (some h))
+        | none => withExpr p act scope e fun v => .finish (.ret [.owned v])
+      | .ret _, 1 => .consume tmp fun h => .finish (.ret [h])
       | .if_ c _ _ _, 0 =>
         match callOf p c with
         | some (g, as) => callTo g as (some tmp) (some again)

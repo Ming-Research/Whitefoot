@@ -63,7 +63,7 @@ def twoStatements : Script := ⟨[
       .write (v a "seen") x (.finish (.atomicEnd (0, 8)))),
     fun a => .read (v a "seen") fun x =>
       match x with
-      | .owned (.int _ _ c) => .finish (.ret (some (status c)))
+      | .owned (.int _ _ c) => .finish (.ret [(status c)])
       | _ => .outside "not a u8" ],
   [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin [o] (1, 1))),
     fun a => .read (v a "h") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
@@ -72,7 +72,7 @@ def twoStatements : Script := ⟨[
         .write ⟨.state o, []⟩ (.owned (u8 (c * 10 + 2))) (.finish (.atomicEnd (1, 2)))
       | _ => .outside "not a u8"),
     fun a => .finish (.release [v a "h"] (1, 3)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- SHARE-3 line 1: an atomic statement takes effect at one point; line 3: the
@@ -106,7 +106,7 @@ def claimInsideStatement : Script := ⟨[
     fun _ => .finish (.atomicEnd (0, 8)),
     fun a => .read (v a "x") fun _ => .finish (.goto (0, 9)),
     fun _ => .finish (.join (0, 10)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret [(status 0)]) ],
   [ fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
@@ -115,7 +115,7 @@ def claimInsideStatement : Script := ⟨[
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 2))),
     fun a => .finish (.release [v a "h"] (1, 3)),
     fun a => .finish (.release [v a "w"] (1, 4)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 /-- The root's statement takes effect before `[0]`'s claim, and `[0]` ends
@@ -149,7 +149,7 @@ def statementFromItsBegin : Script := ⟨[
     fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 5))),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret [(status 0)]) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
@@ -158,7 +158,7 @@ def statementFromItsBegin : Script := ⟨[
       | _ => .outside "not a reference",
     fun a => .read (v a "w") (handleOf fun o => .read ⟨.word o, []⟩ fun _ => .finish (.goto (1, 3))),
     fun a => .finish (.release [v a "w"] (1, 4)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- EXEC-2 line 7: an atomic statement on an object counts as one handle of it
@@ -182,7 +182,7 @@ def closeIsShared : Script := ⟨[
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 6))),
     fun a => .finish (.close (v a "o") (v a "got") (0, 7)),
     fun _ => .finish (.join (0, 8)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret [(status 0)]) ],
   [ fun a => .read (v a "w") (handleOf fun o =>
       .claim ⟨.word o, []⟩ (claimWith 2) fun _ => .finish (.goto (1, 1))),
     fun a => .read (v a "r") fun r =>
@@ -190,7 +190,7 @@ def closeIsShared : Script := ⟨[
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun a => .finish (.release [v a "w"] (1, 3)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- SHARE-3 line 3: a close is a shared effect. EXEC-4 line 2: the one total
@@ -213,14 +213,14 @@ def createIsNotShared : Script := ⟨[
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
     fun a => .finish (.create .word (u8 0) (v a "w") (0, 4)),
     fun _ => .finish (.join (0, 5)),
-    fun _ => .finish (.ret (some (status 0))) ],
+    fun _ => .finish (.ret [(status 0)]) ],
   [ fun a => .finish (.create .word (u8 0) (v a "c") (1, 1)),
     fun a => .read (v a "r") fun r =>
       match r with
       | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 2)))
       | _ => .outside "not a reference",
     fun a => .finish (.release [v a "c"] (1, 3)),
-    fun _ => .finish (.ret none) ]
+    fun _ => .finish (.ret []) ]
 ]⟩
 
 -- SHARE-3 line 3 lists the shared effects exactly: atomic statements, closes,
@@ -233,8 +233,8 @@ def createIsNotShared : Script := ⟨[
 statuses 3 and 4. -/
 def twoEnds : Script := ⟨[
   [ fun _ => .finish (.start (1, 0) [] (0, 1)),
-    fun _ => .finish (.endExecution (status 3)) ],
-  [ fun _ => .finish (.endExecution (status 4)) ]
+    fun _ => .finish (.endExecution "exit_now" [u8 3] (status 3)) ],
+  [ fun _ => .finish (.endExecution "exit_now" [u8 4] (status 4)) ]
 ]⟩
 
 -- EXEC-8 line 2: when several contexts end the execution, the first end to
@@ -248,7 +248,7 @@ def writeIntoConsumed : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 (.full (u8 1) .nil))) (.finish (.goto (0, 1))),
   fun a => .finish (.release [v a "x"] (0, 2)),
   fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 2)) (.finish (.goto (0, 3))),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret [(status 0)])
 ]]⟩
 
 /-- The same write with no release before it. -/
@@ -256,7 +256,7 @@ def writeIntoOwned : Script := ⟨[[
   fun a => .write (v a "x") (.owned (Owned.agg true 0 (.full (u8 1) .nil))) (.finish (.goto (0, 1))),
   fun a => .write ⟨.binding a "x", [0]⟩ (.owned (u8 2)) (.finish (.goto (0, 2))),
   fun a => .finish (.release [v a "x"] (0, 3)),
-  fun _ => .finish (.ret (some (status 0)))
+  fun _ => .finish (.ret [(status 0)])
 ]]⟩
 
 -- CHAPTERS-1-2.md, "A second release is stuck": a write into the content of a

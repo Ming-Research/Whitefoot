@@ -72,6 +72,14 @@ inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
 
+/-- Whether two held values are the same value or the same place. -/
+def Held.beq : Held → Held → Bool
+  | .owned v, .owned w => v == w
+  | .ref p, .ref q => p == q
+  | _, _ => false
+
+instance : BEq Held := ⟨Held.beq⟩
+
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write
 gives the place a new value, and a consumption takes the value and leaves

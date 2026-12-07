@@ -18,3 +18,17 @@ CreationFresh L1 open
 EndOfLifeOnce L1 open
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 open
+CallReadsBoundaryOnly L6 proved callReadsBoundaryOnly
+CallStepsProgress L6 open
+CompletesByReturn L6 open
+CallRowComposes L6 open
+ArgumentsDoNotInterfere L6 open
+TailTransferKeepsStack L6 open
+TailTransferAsCall L6 open
+WaitingOnlyUnderWaiting L6 open
+MatchSelectsExactlyOne L6 open
+PropagateForwards L6 proved propagateForwards
+HostHistoryWellFormed L6 open
+EndKeepsProducedEffects L6 open
+HostCallWithinRow L6 open
+PureLicenceSound L6 open

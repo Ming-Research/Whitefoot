@@ -1,0 +1,445 @@
+import Fixtures.Examples
+
+/-!
+# Probes of chapter 9's judgments and of the host call layer
+
+Each `#guard` transcribes a conformance case, named by its id, or a history
+of `research/investigations/spec-redesign/SKELETON.md`, and fails the build
+when the model gives another answer. The judgments run over a small fixture
+type system and over a fixture of OWN-7's judgment that follows its
+sentences: different roots are disjoint, two fields or two payload fields of
+one variant are disjoint, two positions are disjoint when the state proves
+them apart, and every other first difference overlaps. The fixture is
+rewritten over part L4's judgment when it lands. The machine probes run
+scripts of probe rows (`Examples.lean`), and the history probes read the
+histories those runs make.
+-/
+
+namespace Probe.Calls
+
+open Kernel
+
+/-- The fixture's types. -/
+inductive Ty where
+  | u8
+  | u64
+  | color
+  | errA
+  | errB
+  | result (ok err : Ty)
+  deriving DecidableEq, Repr
+
+instance : TypeSys Ty where
+  values t v :=
+    match t, v with
+    | .u8, .int _ _ i => 0 ≤ i ∧ i ≤ 255
+    | _, _ => True
+  intRange t :=
+    match t with
+    | .u8 => some (0, 255)
+    | .u64 => some (0, 18446744073709551615)
+    | _ => none
+  variants t :=
+    match t with
+    | .color => some ["Red", "Green", "Blue"]
+    | .result _ _ => some ["Ok", "Err"]
+    | _ => none
+  resultParts t :=
+    match t with
+    | .result o e => some (o, e)
+    | _ => none
+
+/-- A fixture contract clause: the places it reads through reference
+parameters. -/
+structure Clause where
+  reads : List FootRead
+
+instance : ContractReads Clause := ⟨Clause.reads⟩
+
+/-- The state at a call: the pairs of position values it proves apart. -/
+abbrev Facts := List (String × String)
+
+/-- The fixture of OWN-7's judgment over the steps below one root. -/
+def judgeSteps (facts : Facts) : List RStep → List RStep → Verdict
+  | a :: p, b :: q =>
+    if a = b then judgeSteps facts p q
+    else
+      match a, b with
+      | .field f, .field g => if f == g then .overlap else .disjoint
+      | .payload v f, .payload w g => if v == w && f != g then .disjoint else .overlap
+      | .index i, .index j =>
+        if facts.contains (i, j) || facts.contains (j, i) then .disjoint else .overlap
+      | _, _ => .overlap
+  | _, _ => .overlap
+
+instance : PathOverlap Facts where
+  judge facts p q := if p.root != q.root then .disjoint else judgeSteps facts p.steps q.steps
+
+/-- A row entry. -/
+def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
+
+/-- A reference parameter and a value parameter. -/
+def refP (n : String) : Param Ty := { name := n, mode := .ref, type := .u8 }
+def valP (n : String) (t : Ty := .u64) : Param Ty := { name := n, mode := .owned, type := t }
+
+/-- A boundary. -/
+def bnd (params : List (Param Ty)) (row : EffRow) (waits : Bool := false)
+    (requires : List Clause := []) (results : List Ty := []) : Boundary Ty Clause :=
+  { params, results, row, waits, requires, ensures := [], supplied := false }
+
+/-- A place of the caller's own storage. -/
+def loc (n : String) (steps : List RStep := []) : SPath := { root := .binding n, steps }
+
+/-- A body of one node that contributes `accs`. -/
+def oneNode (accs : List SAccess) : Body Ty :=
+  { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+    succ := fun _ => [], contributes := fun i => if i == 0 then accs else [] }
+
+-- EFF-1: eff1-neg-read-subsumed-by-write, a read entry covered by a write of
+-- its own path.
+#guard eff1Check ["p"] [ent .reads "p" [], ent .writes "p" []] == some ⟨0, .covered 1⟩
+-- EFF-1: eff1-neg-read-below-read-path.
+#guard eff1Check ["stats"] [ent .reads "stats" [], ent .reads "stats" [.field "count"]] ==
+  some ⟨1, .covered 0⟩
+-- EFF-1: eff1-neg-write-below-written-path.
+#guard eff1Check ["pair"] [ent .writes "pair" [], ent .writes "pair" [.field "first"]] ==
+  some ⟨1, .covered 0⟩
+-- EFF-1: a root that is no reference parameter, and a repeated path.
+#guard eff1Check ["p"] [ent .reads "q" []] == some ⟨0, .rootNotReference⟩
+#guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "x"]] == some ⟨1, .repeated⟩
+-- EFF-1: a read of one field beside a write of another is well formed.
+#guard eff1Check ["p"] [ent .reads "p" [.field "x"], ent .writes "p" [.field "y"]] == none
+
+-- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
+-- and the covering reads(p).
+#guard eff2Check [] (bnd [refP "p"] [ent .reads "p" [], ent .writes "p" [.field "left"]])
+  (oneNode [⟨true, ⟨.formal "p", [.field "left"]⟩⟩]) == none
+-- EFF-2: eff2-neg-declared-unexhibited.
+#guard eff2Check [] (bnd [refP "p"] [ent .writes "p" []]) (oneNode []) ==
+  some (.unexhibited (ent .writes "p" []))
+-- EFF-2: eff2-neg-undeclared-exhibited, an append writes target.next.
+#guard eff2Check [] (bnd [refP "target"] []) (oneNode [⟨true, ⟨.formal "target", [.part .next]⟩⟩]) ==
+  some (.undeclared ⟨true, ⟨.formal "target", [.part .next]⟩⟩)
+-- EFF-2: an access to the activation's own storage contributes nothing.
+#guard eff2Check [] (bnd [refP "p"] []) (oneNode [⟨true, loc "x"⟩]) == none
+-- EFF-2: a dynamic element maps to its nearest statically nameable path.
+#guard project ["i"] ⟨false, ⟨.formal "v", [.index "k"]⟩⟩ == some ⟨false, ⟨.formal "v", []⟩⟩
+#guard project ["i"] ⟨false, ⟨.formal "v", [.index "i"]⟩⟩ == some ⟨false, ⟨.formal "v", [.index "i"]⟩⟩
+
+/-- `f(values, i, j)` reads element `i` and writes element `j`. -/
+def twoIndices : Boundary Ty Clause :=
+  bnd [refP "values", valP "i", valP "j"]
+    [ent .reads "values" [.index "i"], ent .writes "values" [.index "j"]]
+
+/-- A call of it on the caller's `v` with positions `a` and `b`. -/
+def twoIndicesCall : CallSite :=
+  { callee := "f", args := [.ref [loc "v"], .byValue false none [] "a", .byValue false none [] "b"] }
+
+-- EFF-5: eff5-neg-one-argument-index-positions, compared and not proved apart.
+#guard (eff5Check ([] : Facts) twoIndices twoIndicesCall).isSome
+-- EFF-5: the same call where the state proves the positions apart.
+#guard (eff5Check ([("a", "b")] : Facts) twoIndices twoIndicesCall).isNone
+
+-- EFF-5: a read of one variant's payload field and a write of another's are
+-- not compared, so no proof is needed.
+#guard (eff5Check ([] : Facts)
+  (bnd [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" [.payload "None" "x"]])
+  { callee := "g", args := [.ref [loc "o"]] }).isNone
+-- EFF-5: eff5-pos-one-argument-covering-read, reads(s) and writes(s.count)
+-- of one argument are not compared.
+#guard (eff5Check ([] : Facts) (bnd [refP "s"] [ent .reads "s" [], ent .writes "s" [.field "count"]])
+  { callee := "g", args := [.ref [loc "o"]] }).isNone
+-- EFF-5: eff5-pos-index-beside-last-not-compared.
+#guard (eff5Check ([] : Facts)
+  (bnd [refP "w", valP "i"] [ent .reads "w" [.index "i"], ent .writes "w" [.part .last]])
+  { callee := "g", args := [.ref [loc "o"], .byValue false none [] "a"] }).isNone
+
+-- EFF-5 clause 2: a by-value move of a place that another argument reads.
+#guard (eff5Check ([] : Facts) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
+  { callee := "g", args := [.ref [loc "v"], .byValue true (some (loc "v")) [] "v"] }).isSome
+-- The same with a copy: a read beside a read is admitted.
+#guard (eff5Check ([] : Facts) (bnd [refP "r", valP "x" .u8] [ent .reads "r" []])
+  { callee := "g", args := [.ref [loc "v"], .byValue false (some (loc "v")) [] "v"] }).isNone
+
+/-- `h(a, b)` writes `a.value` and requires a fact of `b.value`. -/
+def contractAlias : Boundary Ty Clause :=
+  bnd [refP "a", refP "b"] [ent .writes "a" [.field "value"]]
+    (requires := [⟨[⟨"b", [.plain (.field "value")]⟩]⟩])
+
+-- EFF-5: eff5-neg-contract-field-alias, the contract read of `b.value` joins
+-- the comparison against the write through `a`.
+#guard (eff5Check ([] : Facts) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "x"]] }).isSome
+-- EFF-5: eff5-pos-contract-field-separate.
+#guard (eff5Check ([] : Facts) contractAlias { callee := "h", args := [.ref [loc "x"], .ref [loc "y"]] }).isNone
+-- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
+-- to its run.
+#guard keepOrWiden [.plain (.field "items"),
+    .position (.index "k") ⟨["k"], true, false, false⟩] == [.field "items"]
+-- EFF-5: eff5-pos-contract-requires-field-position-kept.
+#guard keepOrWiden [.plain (.field "items"),
+    .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+
+/-- A boundary for FN-10's probes: `walk(r, n)`, `r` a reference. -/
+def walker : Boundary Ty Clause := bnd [refP "r", valP "n"] []
+
+/-- Tail facts that meet every condition. -/
+def goodTail : TailFacts :=
+  { soleReturn := true, directSelf := true, liveOwned := [("n", true)], liveRefs := [],
+    nonemptyRelease := [] }
+
+def selfCall (r : SPath) : CallSite := { callee := "walk", args := [.ref [r], .byValue false none [] "m"] }
+
+-- FN-10: fn10-pos-self-transfer.
+#guard fn10Check walker (selfCall ⟨.formal "r", []⟩) goodTail == none
+-- FN-10: fn10-neg-not-return.
+#guard fn10Check walker (selfCall ⟨.formal "r", []⟩) { goodTail with soleReturn := false } ==
+  some .notSoleSelfReturn
+-- FN-10: fn10-neg-other-callee.
+#guard fn10Check walker (selfCall ⟨.formal "r", []⟩) { goodTail with directSelf := false } ==
+  some .notSoleSelfReturn
+-- FN-10: fn10-neg-local-reference.
+#guard fn10Check walker (selfCall (loc "buf")) goodTail == some (.argumentRooted 0)
+-- FN-10: fn10-neg-pending-release, a live reference to an owner whose
+-- release is nonempty.
+#guard fn10Check walker (selfCall ⟨.formal "r", []⟩)
+  { goodTail with liveRefs := [("view", ["box"])], nonemptyRelease := ["box"] } ==
+  some (.ownerRelease "box")
+
+-- WAIT-1: wait1-neg-waiting-call-in-plain-function.
+#guard wait1Check (bnd [] []) (bnd [] [] (waits := true)) { callee := "close", args := [] } ==
+  some ⟨"close"⟩
+-- WAIT-1: wait1-pos-waiting-chain-to-entry.
+#guard wait1Check (bnd [] [] (waits := true)) (bnd [] [] (waits := true))
+  { callee := "close", args := [] } == none
+
+/-- Every value of `u8` as a labeled arm. -/
+def allU8 : List (List Label) := (List.range 256).map fun k => [Label.int k]
+
+-- ERR-2: err2-pos-integer-full-u8-run.
+#guard err2Check Ty.u8 allU8 false == none
+-- ERR-2: err2-neg-integer-missing-else.
+#guard err2Check Ty.u8 [[.int 0]] false == some ⟨.unselectedInt 1⟩
+-- ERR-2: err2-neg-integer-complete-with-else.
+#guard err2Check Ty.u8 allU8 true == some ⟨.uselessElse⟩
+-- ERR-2: err2-neg-missing-variant.
+#guard err2Check Ty.color [[.variant "Red"], [.variant "Green"]] false ==
+  some ⟨.unselectedVariants ["Blue"]⟩
+-- ERR-2: err2-pos-exhaustive-match.
+#guard err2Check Ty.color [[.variant "Red"], [.variant "Green"], [.variant "Blue"]] false == none
+-- ERR-2: a value two arms select.
+#guard err2Check Ty.u8 [[.int 3], [.int 3]] true == some ⟨.twice (.int 3)⟩
+-- ERR-2: a 64-bit type's values are counted, never listed.
+#guard err2Check Ty.u64 [[.int 0]] true == none
+#guard err2Check Ty.u64 [[.int 0]] false == some ⟨.unselectedInt 1⟩
+
+-- ERR-3: err3-pos-propagate.
+#guard (err3Check (bnd [] [] (results := [.result .u8 .errA])) .owned (.result .u8 .errA)).isNone
+-- ERR-3: err3-neg-error-type-mismatch.
+#guard (err3Check (bnd [] [] (results := [.result .u8 .errB])) .owned (.result .u8 .errA)).isSome
+-- ERR-3: a forwarded operand through a reference.
+#guard (err3Check (bnd [] [] (results := [.result .u8 .errA])) .ref (.result .u8 .errA)).isSome
+
+/-- A waiting host call, then a return of its outcome. -/
+def waitsThenSteps : Script := ⟨[[
+  fun a => .finish (.host "read" [] true (v a "got") [] (0, 1)),
+  fun a => .read (v a "got") fun x =>
+    match x with
+    | .owned (.int _ _ c) => .finish (.ret [status c])
+    | _ => .outside "not a u8" ]]⟩
+
+def readGives9 : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 9) } }
+
+/-- The machine after the context's host call. -/
+def afterCall : Option (Machine Pt) :=
+  stepAt waitsThenSteps readGives9 (Machine.start waitsThenSteps) (.strand [])
+
+-- HOST-2: before the host produces the outcome the context waits legally,
+-- and after it the context steps.
+#guard (match afterCall with
+  | some m =>
+    (match stepStrand waitsThenSteps readGives9 m [] with
+     | .stop (.waits .host) => true
+     | _ => false)
+  | none => false)
+#guard (match afterCall.bind (hostStep readGives9) with
+  | some m => (stepAt waitsThenSteps readGives9 m (.strand [])).isSome
+  | none => false)
+#guard exitOf (run waitsThenSteps readGives9) == some 9
+
+/-- A function that counts `n` down by self-tail transfers and returns 7;
+the root calls it with 3. -/
+def tailLoop : Script := ⟨[
+  [ fun a => .finish (.call (1, 0) [("n", .owned (u8 3))] [v a "r"] (0, 1)),
+    fun a => .read (v a "r") fun x =>
+      match x with
+      | .owned (.int _ _ c) => .finish (.ret [status c])
+      | _ => .outside "not a u8" ],
+  [ fun a => .read (v a "n") fun x =>
+      match x with
+      | .owned (.int _ _ k) =>
+        if k == 0 then .finish (.ret [.owned (u8 7)])
+        else .finish (.tail (1, 0) [("n", .owned (u8 (k - 1)))] [])
+      | _ => .outside "not a u8" ]
+]⟩
+
+/-- The same count by ordinary calls whose results are returned at once. -/
+def callLoop : Script := ⟨[
+  [ fun a => .finish (.call (1, 0) [("n", .owned (u8 3))] [v a "r"] (0, 1)),
+    fun a => .read (v a "r") fun x =>
+      match x with
+      | .owned (.int _ _ c) => .finish (.ret [status c])
+      | _ => .outside "not a u8" ],
+  [ fun a => .read (v a "n") fun x =>
+      match x with
+      | .owned (.int _ _ k) =>
+        if k == 0 then .finish (.ret [.owned (u8 7)])
+        else .finish (.call (1, 0) [("n", .owned (u8 (k - 1)))] [v a "r"] (1, 1))
+      | _ => .outside "not a u8",
+    fun a => .consume (v a "r") fun h => .finish (.ret [h]) ]
+]⟩
+
+/-- The root strand's frame counts along the interpreter's run. -/
+def framesAlong (c : Script) (env : Env) : Nat → Machine Pt → List Nat
+  | 0, _ => []
+  | k + 1, m =>
+    match m.strand? [] with
+    | some st =>
+      st.frames.length :: (match pick c env m with
+        | some m' => framesAlong c env k m'
+        | none => [])
+    | none => []
+
+-- FN-10: fn10-pos-self-transfer, the transfer keeps the stack: the strand
+-- never has more than its two frames, while the same count by calls grows.
+#guard exitOf (run tailLoop) == some 7
+#guard (framesAlong tailLoop {} 60 (Machine.start tailLoop)).all (· ≤ 2)
+#guard exitOf (run callLoop) == some 7
+#guard (framesAlong callLoop {} 60 (Machine.start callLoop)).any (· > 2)
+
+/-- S3: the root context's host call writes `out` through its argument and
+resumes; context `[0]` makes a host call that stays outstanding; then the
+root calls `exit_now(1)` and ends the execution. -/
+def s3 : Script := ⟨[
+  [ fun a => .finish (.host "write" [] true (v a "n") [v a "out"] (0, 1)),
+    fun _ => .finish (.start (1, 0) [] (0, 2)),
+    fun _ => .finish (.endExecution "exit_now" [u8 1] (status 1)) ],
+  [ fun a => .finish (.host "read" [] true (v a "got") [] (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The order of host effects of S3, and what the write call writes. -/
+def s3Env : Env :=
+  { inputs := { hostOrder := [[], [], [], [0], [], []],
+                hostOutcome := fun _ _ => .owned (u8 4),
+                hostWrites := fun s k => if s == [] && k == 0 then [.owned (u8 5)] else [] } }
+
+/-- The machine a run ends with. -/
+def machineOf : Outcome Pt → Machine Pt
+  | .ended _ m => m
+  | .stopped _ m => m
+  | .outOfFuel m => m
+
+-- SKELETON S3: the produced write stays, the status is the end's, and no event
+-- follows the end: `[0]`'s outstanding call is never resumed.
+#guard exitOf (run s3 s3Env) == some 1
+#guard (machineOf (run s3 s3Env)).store.get? (v ([], 0) "out") == some (.owned (u8 5))
+#guard history (traceOf (run s3 s3Env)) ==
+  [ Event.mk [] (.hostCall "write" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 4)) [(v ([], 0) "out", .owned (u8 5))]),
+    Event.mk [] (.hostResume 0), Event.mk [0] (.hostCall "read" [] 0),
+    Event.mk [] (.hostCall "exit_now" [u8 1] 1), Event.mk [] .ended ]
+#guard wellFormedFrom [] [] [] false (history (traceOf (run s3 s3Env)))
+
+/-- The outcome a history produced for each call of `fn`, in order. -/
+def outcomesOf (fn : String) (h : List Event) : List Held :=
+  let calls := h.filterMap fun e =>
+    match e.kind with
+    | .hostCall f _ k => if f == fn then some (e.strand, k) else none
+    | _ => none
+  h.filterMap fun e =>
+    match e.kind with
+    | .hostProduce k v _ => if calls.contains (e.strand, k) then some v else none
+    | _ => none
+
+/-- The integers of a list of outcomes. -/
+def ints (vs : List Held) : List Int :=
+  vs.filterMap fun
+    | .owned (.int _ _ i) => some i
+    | _ => none
+
+/-- Whether a list of integers never decreases. -/
+def nondecreasing : List Int → Bool
+  | a :: b :: rest => decide (a ≤ b) && nondecreasing (b :: rest)
+  | _ => true
+
+/-- An example of what `std::time` permits: the monotonic clock's readings
+never decrease, and a reading after `sleep_until(d)` produced `Ok` is not
+below `d` (H1). The readings are the outcomes of `now`, and `sleep_until`'s
+deadline is its argument. -/
+def clockOk (h : List Event) : Bool :=
+  let readings := ints (outcomesOf "now" h)
+  let deadlines := h.filterMap fun e =>
+    match e.kind with
+    | .hostCall f [.int _ _ d] _ => if f == "sleep_until" then some d else none
+    | _ => none
+  nondecreasing readings && deadlines.all fun d => readings.all fun t => decide (d ≤ t)
+
+/-- The example as a `HostPermits`. -/
+def clockPermits : HostPermits := fun h => clockOk h = true
+
+/-- Two readings of the clock. -/
+def twoReadings : Script := ⟨[[
+  fun a => .finish (.host "now" [] true (v a "t0") [] (0, 1)),
+  fun a => .finish (.host "now" [] true (v a "t1") [] (0, 2)),
+  fun _ => .finish (.ret [status 0]) ]]⟩
+
+def readings (first second : Int) : Env :=
+  { inputs := { hostOutcome := fun _ k => .owned (.int 64 false (if k == 0 then first else second)) } }
+
+-- A clock that never goes back is permitted; one that does is not.
+#guard clockOk (history (traceOf (run twoReadings (readings 3 5))))
+#guard !clockOk (history (traceOf (run twoReadings (readings 5 3))))
+
+/-- H1: `sleep_until(10)` produces `Ok`, then `now` reads 4. -/
+def sleepThenNow : Script := ⟨[[
+  fun a => .finish (.host "sleep_until" [.int 64 false 10] true (v a "s") [] (0, 1)),
+  fun a => .finish (.host "now" [] true (v a "t") [] (0, 2)),
+  fun _ => .finish (.ret [status 0]) ]]⟩
+
+-- SKELETON H1, forbidden: a reading below a deadline already reached.
+#guard !clockOk (history (traceOf (run sleepThenNow (readings 0 4))))
+#guard clockOk (history (traceOf (run sleepThenNow (readings 0 12))))
+
+-- SKELETON H2, forbidden: after `read#1` produced its bytes, a cancellation
+-- produces a second outcome. The machine's history has one outcome per call,
+-- since the cancellation is an input that produces nothing once an outcome
+-- is produced, and the hand-written H2 is not well formed.
+#guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps readGives9)))
+#guard !wellFormedFrom [] [] [] false
+  [ Event.mk [0] (.hostCall "read" [] 0), Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []),
+    Event.mk [0] (.hostProduce 0 (.owned (u8 0)) []), Event.mk [0] (.hostResume 0) ]
+
+/-- What `exit_now` permits: a history whose context end follows a call of
+`exit_now` by the same context, and which ends there. -/
+def exitNowEnds (h : List Event) : Bool :=
+  match h.reverse with
+  | e :: c :: _ =>
+    e.kind == .ended && c.strand == e.strand &&
+      (match c.kind with
+       | .hostCall f _ _ => f == "exit_now"
+       | _ => false)
+  | _ => false
+
+-- `exit_now` ends the execution with its context end event (S3's run).
+#guard exitNowEnds (history (traceOf (run s3 s3Env)))
+
+/-- SKELETON H3: the host terminates the execution where no host call is
+outstanding. -/
+def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } }
+
+-- SKELETON H3, allowed: the execution ends with the host's status, and the
+-- history is the termination alone.
+#guard exitOf (run waitsThenSteps terminatesAtOnce) == some 2
+#guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2))]
+#guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps terminatesAtOnce)))
+
+end Probe.Calls

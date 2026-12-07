@@ -1,0 +1,117 @@
+# Part L6 of the Lean model: calls, effects and the host call layer
+
+Item 494 (L6) models chapter 9 of `spec/next/kernel-spec.md`, the rules
+FN-1, FN-11, FN-7, FN-10, WAIT-1, EFF-1, EFF-2, EFF-3, EFF-5, ERR-1, ERR-2,
+ERR-3, HOST-2 and HOST-3, and appendix B's host modules, PRE-2, in the
+library `Whitefoot` (`proof/Whitefoot/`). This note records what the part
+reads of parts not built yet, the premises it leaves to them, how it is to be
+joined with the parts built beside it, and the readings it made of the text.
+It is a design record of the work; it is deleted with `spec/next/` at the
+switch (C13).
+
+## What L6 reads of other parts
+
+Chapter 9 judges a function's resolved body, the types of its values and
+whether two places overlap. Parts L2, L3 and L4 own them and have not
+merged, so `Interfaces.lean` states the little L6 reads of each:
+
+| Interface | Owning part | What it is |
+| --- | --- | --- |
+| `Body`, `Node` | L2 (GRAM-13), L3, L4 | a body's structural graph by the Control cells, its nodes in DIAG-4's order, each node's kind and the facts the owning parts give of it, and each node's contribution by the Declared effect cells |
+| `TypeSys` | L3 | a type's values, an integer type's range, an enum's variants, the success-or-failure enum's two types |
+| `PathOverlap` | L4 (OWN-7) | OWN-7's one judgment of two places at a point: overlap, or proved disjoint |
+| `RStep`, `SPath`, `Arg` | L3, L4 (REF-1) | a resolved place and a resolved call argument |
+| `ContractReads` (`RelLink.lean`) | L7 (work 495) | the places a contract clause reads through reference parameters, with what EFF-5 reads of each position |
+
+No L6 file outside `Interfaces.lean` judges whether two places overlap:
+EFF-5's own sentence on declared paths of one parameter
+(`overlapEverywhere`) only selects which pairs are compared.
+
+## Premises other parts owe
+
+Each statement about executions takes these as hypotheses, each defined once
+in `Realize.lean`; part L14, which composes the three safety theorems, proves
+them from the parts that own them.
+
+| Premise | Owning part and rule | What it says |
+| --- | --- | --- |
+| `RealizesCalls` | L2 and L4 (work 492's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says |
+| `ControlCellsStructural` | L2, GRAM-13 | the code's control follows the body's structural graph |
+| `ValuesWellTyped` | L3, TYPE rules | a match or a forwarding reads a value of its operand's type |
+| `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
+| `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1 | no return or transfer leaves a value whose release does work |
+| `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
+| `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
+| `OverlapSound` | L4, OWN-7 | a `disjoint` verdict is true of the concrete places |
+| `RowCoverHyp` | L4, the effect-cover lemma (work 492's `EffectCover`) | every access a step makes through a parameter lies under a path its node exhibits |
+
+The library defines no `EffectCover`: `RowCoverHyp` is its statement over
+L6's names, replaced by L4's when both have merged.
+
+## Joining the parts built beside L6
+
+- **L7 (work 495).** The owner decided that whichever of L6 and L7 merges
+  later makes the instances match the interface, touching only the interface
+  layer. Everything L6 takes from L7 is in `RelLink.lean`; when work 495 has
+  merged, its clause syntax becomes an instance of `ContractReads`, and a map
+  from L6's `Boundary` onto its `PlaceCtx` is written there. L6 needs no
+  derivation of its own: whether two positions are proved apart is asked of
+  the state by OWN-7's judgment.
+- **L1's concurrency rework (item 500).** The owner decided that whichever of
+  L6 and item 500 merges later aligns the machine. L6's host inputs are keyed
+  by the context that makes the call and its count of host calls, as L1 keys
+  every input; for a context this is the same as keying by member, and no
+  overlapped member makes a host call.
+- **L4 (work 492).** `RealizesCalls` overlaps `RealizesProgram`, and
+  `RowCoverHyp` is `EffectCover`; the part that merges later makes one a
+  conjunct of the other.
+
+## The machine's changes
+
+- The host's own steps: `Source` is a strand or the host, and `stepAt`,
+  `Reaches`, `Final`, `Fair` and `pick` range over both. The host produces
+  the outcome of an outstanding waiting call, with what it writes through
+  the call's arguments, and terminates the execution where the inputs say
+  (`Inputs.termination`), also where no call is outstanding.
+- One host event type: a call (with the function and its argument values),
+  a produced outcome (with the writes), a resume, a context end and a host
+  termination. The external history is the list of these, and appendix B's
+  histories are predicates over it.
+- A strand at a waiting host call whose outcome is not produced is in the
+  legal wait `Stop.waits .host`; a host call that does not wait completes in
+  its own step.
+- A return carries a list of results, and a call a list of destinations.
+- A guaranteed self-tail transfer (`Control.tail`) replaces the running
+  frame, owes the remaining releases and then the end of the replaced
+  activation (`Pending.drop`), and keeps the frame count.
+
+## Readings of the text
+
+- **The derived context record of a forwarded failure (ERR-3).** The
+  checked program attaches it to the failure edge and writes it at no site.
+  The model's forwarding returns the failure unchanged and does not carry the
+  record, since the record is in no host execution event and so in no
+  observable behavior.
+- **`exit_now`.** HOST-2's context end by a waiting host call is a call event
+  followed by the context end event in one step (`Control.endExecution`),
+  as SKELETON's S3 lists them.
+- **EFF-3's licence for host functions.** Deduplicating two calls of a host
+  function removes the events of one of them from the external history.
+  `PureLicenceSound` compares histories with the events of the deduplicated
+  function left out, and takes as a premise that such a host function is
+  deterministic (`HostDeterministic`), which appendix B does not state.
+- **EFF-1's canonical order.** The rule states the order, and its rejection
+  names three conditions, none of them the order; the model's judgment
+  checks the three.
+
+## Appendix B
+
+The owner chose to model the host call layer alone (decision
+`the-host-layer-is-modeled-once`). Of PRE-2's 576 counted lines, its
+sentence on host modules themselves is marked on `HostPermits`; its
+declaration text, its outcomes and histories, its type property cells and
+its `Rejection: none.` are listed outside in `proof/Whitefoot/coverage.txt`,
+444 distinct lines, each with its ground. `Fixtures/Calls.lean` writes three
+of the appendix's histories as examples over the machine's histories: a
+clock that never goes back, a cancellation after a produced outcome, and
+`exit_now`.

@@ -1,0 +1,300 @@
+import Whitefoot.Realize
+import Whitefoot.Statements
+
+/-!
+# The statements of part L6
+
+The sentences of chapter 9 and of HOST-2 and HOST-3 that state a consequence
+rather than a definition, each written as a closed `Prop` and listed in
+`theorems.txt`. A statement about executions takes `RealizesCalls` and the
+premises other parts owe (`Realize.lean`), each by its name. The statements
+that read what the host produces take the histories the host permits
+(`HostPermits`) as a parameter; the others hold for every input.
+-/
+
+namespace Kernel
+
+-- spec FN-1 7453851e98109215
+/-- FN-1, line 2: a call is judged through the callee's boundary alone. Two
+programs whose callees of one name have one boundary give a call the same
+verdict, whatever the callees' definitions; so strengthening a requirement
+or a postcondition, a change of the boundary, is a change every caller
+sees. -/
+def CallReadsBoundaryOnly : Prop :=
+  ∀ (T K S : Type) [ContractReads K] [PathOverlap S] (p q : Prog T K) (self : Boundary T K)
+    (st : S) (i : Nat) (site : CallSite),
+    boundaryOf p site.callee = boundaryOf q site.callee →
+    callCheck p self st i site = callCheck q self st i site
+
+theorem callReadsBoundaryOnly : CallReadsBoundaryOnly := by
+  intro T K S _ _ p q self st i site h
+  unfold callCheck
+  rw [h]
+
+/-- Chapter 9 excludes its own stuck steps: in an execution of code that
+realizes an accepted program, given the premises the other parts owe, no
+strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
+is the form the first safety theorem (part L14) takes it in. -/
+def CallStepsProgress : Prop :=
+  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
+    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (s : StrandId) (why : String),
+    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    ValuesWellTyped c prog r env → TypeValuesExact r →
+    ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
+    Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) → ¬ L6Stuck why
+
+/-- FN-11: a function of an accepted program completes only by a return: no
+execution of code that realizes it reaches its body's normal exit. -/
+def CompletesByReturn : Prop :=
+  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
+    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : Body T),
+    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
+    prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
+
+/-- EFF-2, EFF-5 and HOST-3: rows compose. Given part L4's effect-cover
+lemma, every access a step of an accepted program's function makes outside
+its activation's own bindings, a callee's included, a host function's among
+them, lies under an entry of the function's declared row, a write under a
+write entry. -/
+def CallRowComposes : Prop :=
+  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
+    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+    (m m' : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
+    (f : Fn T K) (b : Body T) (a : Access),
+    Accepted prog states → RealizesCalls c prog r → RowCoverHyp c prog r env →
+    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
+    m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
+    prog.fn? fn = some f → f.body = some b →
+    EvKind.access a ∈ ((m'.trace.toList.drop m.trace.size).filter (·.strand == s)).map (·.kind) →
+    (∀ x, a.place.root ≠ .binding fr.act x) →
+    ∃ e ∈ f.boundary.row, ∃ p, r.place fr.act ⟨.formal e.root, e.steps⟩ = some p ∧
+      p.covers a.place ∧ (a.writes → e.cat = .writes)
+
+/-- EFF-5: the arguments of a call of an accepted program do not interfere.
+Given that OWN-7's `disjoint` verdicts are true (part L4), at every call
+step two compared effects of which one writes name places that do not
+overlap. -/
+def ArgumentsDoNotInterfere : Prop :=
+  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
+    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : Body T)
+    (site : CallSite) (dests : Nat) (callee : Boundary T K) (x y : CallEffect) (p q : Place),
+    Accepted prog states → RealizesCalls c prog r → OverlapSound c r env states →
+    Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
+    r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    b.node i = .call site dests → boundaryOf prog site.callee = some callee →
+    (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) →
+    (x.access.write || y.access.write) = true →
+    r.place fr.act x.access.path = some p → r.place fr.act y.access.path = some q →
+    p.overlaps q = false
+
+-- spec FN-10 1e51c8f184a719cf
+/-- FN-10: a guaranteed self-tail transfer keeps the stack: the step that
+transfers leaves the strand with as many frames as before. An unmarked call
+carries no such guarantee, and the guarantee bounds only the frames the
+transfer keeps, not what argument evaluation, release or the rest of the
+program uses, and proves no termination. -/
+def TailTransferKeepsStack : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId)
+    (st st' : Strand P) (f : Frame P) (callers : List (Frame P)) (e : P)
+    (args : List (String × Held)) (rel : List Place),
+    m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
+    Code.rowAt c f.point f.act = .finish (.tail e args rel) →
+    stepBy c env m s = some m' → m'.strand? s = some st' → st'.frames.length = st.frames.length
+
+/-- FN-10: a self-tail transfer acts as a call of the function whose results
+the caller returns at once, after the remaining releases: the new
+activation starts at the entry with its parameters holding the captured
+arguments, it returns to the replaced activation's destinations in the
+replaced activation's caller, and the releases and then the end of the
+replaced activation are owed before its first row. -/
+def TailTransferAsCall : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) (callers : List (Frame P)) (e : P)
+    (args : List (String × Held)) (rel : List Place),
+    m.strand? s = some st → st.frames = f :: callers → st.pending = [] → st.mode = .run →
+    Code.rowAt c f.point f.act = .finish (.tail e args rel) →
+    stepBy c env m s = some m' →
+    ∃ st' f', m'.strand? s = some st' ∧ st'.frames = f' :: callers ∧ f'.point = e ∧
+      f'.dests = f.dests ∧ (∀ a ∈ args, m'.store.get? (Place.binding f'.act a.1) = some a.2) ∧
+      st'.pending = st.pending ++ rel.map Pending.release ++ [Pending.drop f.act]
+
+/-- WAIT-1: a context that waits for a host outcome does so only under
+waiting functions: in an execution of code that realizes an accepted
+program, every activation of a strand stopped at a host wait is of a
+function that waits. -/
+def WaitingOnlyUnderWaiting : Prop :=
+  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
+    (prog : Prog T K) (states : String → Nat → S) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (s : StrandId) (st : Strand P),
+    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.waits .host) →
+    m.strand? s = some st →
+    ∀ fr ∈ st.frames, ∀ (fn : String) (i : Nat) (f : Fn T K),
+      r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.boundary.waits = true
+
+/-- The number of arms of a match that select a value: the labeled arms
+that name it, and the else arm when none does. -/
+def armsSelecting (variant : Option String) (int : Option Int) (arms : List (List Label))
+    (hasElse : Bool) : Nat :=
+  let labeled := (arms.filter fun ls => ls.any fun l => l.selects variant int).length
+  labeled + (if hasElse && labeled == 0 then 1 else 0)
+
+/-- ERR-2: a match that passes the coverage judgment selects each value of
+its scrutinee's type by exactly one arm, given that the types' values are
+what part L3 says they are. -/
+def MatchSelectsExactlyOne : Prop :=
+  ∀ (T P : Type) [TypeSys T] (r : Realization T P) (t : T) (arms : List (List Label))
+    (hasElse : Bool) (v : Owned),
+    TypeValuesExact r → err2Check t arms hasElse = none → TypeSys.values t v →
+    armsSelecting (r.variantOf t v) v.intValue arms hasElse = 1
+
+/-- ERR-3: the forwarding construct consumes its operand once and dispatches
+its variant: on success it writes the payload to its binding and goes on, on
+failure it returns the failure, unchanged. -/
+def PropagateForwards : Prop :=
+  ∀ (P : Type) (okTag errTag : Nat) (operand dest : Place) (next : P) (h : Bool) (x : Owned),
+    okTag ≠ errTag →
+    propagateRow okTag errTag operand dest next =
+        .consume operand (propagateCont okTag errTag dest next) ∧
+      propagateCont okTag errTag dest next (.owned (.agg h okTag (.full x .nil))) =
+        .write dest (.owned x) (.finish (.goto next)) ∧
+      propagateCont okTag errTag dest next (.owned (.agg h errTag (.full x .nil))) =
+        .finish (.ret [.owned (.agg h errTag (.full x .nil))])
+
+theorem propagateForwards : PropagateForwards := by
+  intro P okTag errTag operand dest next h x hne
+  have hne' : errTag ≠ okTag := fun e => hne e.symm
+  refine ⟨rfl, ?_, ?_⟩
+  · simp [propagateCont]
+  · simp [propagateCont, hne']
+
+/-- HOST-2: every execution's external history has the shape of HOST-2's
+event table: a call is started once, its outcome produced at most once and
+only after it starts, the context resumes once with the produced outcome,
+and no event follows an end. It holds for every input, so it takes no
+`HostPermits`. -/
+def HostHistoryWellFormed : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
+    Reaches c env (Machine.start c) m → WellFormedHistory (history m.trace)
+
+/-- HOST-2 and EXEC-8 (SKELETON's S3): the step that ends an execution keeps
+everything before it: the trace so far is kept, a place no access of the
+ending step writes holds what it held, so an outcome the host produced and
+what it wrote stay, and no step follows. It holds for every input. -/
+def EndKeepsProducedEffects : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (src : Source) (p : Place),
+    Reaches c env (Machine.start c) m → m.ended = none → stepAt c env m src = some m' →
+    m'.ended.isSome = true →
+    m.trace.toList <+: m'.trace.toList ∧ (∀ src', stepAt c env m' src' = none) ∧
+      (((m'.trace.toList.drop m.trace.size).all fun e =>
+          match e.kind with
+          | .access a => !(a.writes && a.place.overlaps p)
+          | _ => true) = true →
+        m'.store.get? p = m.store.get? p)
+
+/-- HOST-3: the host writes through a waiting host call's arguments only the
+places its `Control.host` names, which a realization takes from the write
+entries of the host function's substituted row (`RealizesCalls`). A host
+call that does not wait writes the same places in its own step
+(`applyControl`). It holds for every input. -/
+def HostCallWithinRow : Prop :=
+  ∀ (P : Type) (env : Env) (m m' : Machine P),
+    hostStep env m = some m' →
+    ∀ e ∈ m'.trace.toList.drop m.trace.size, ∀ (k : Nat) (v : Held) (ws : List (Place × Held)),
+      e.kind = .hostProduce k v ws →
+      ∃ st ∈ m.strands, st.id = e.strand ∧
+        ∃ (dest : Place) (writes : List Place) (next : P),
+          st.mode = .host k dest writes next none ∧ ws.map Prod.fst <+: writes
+
+/-- The premise appendix B does not state: a host function with an empty
+row that does not wait gives equal outcomes for equal arguments within one
+permitted history. Without it EFF-3's licence has no ground for host
+functions; `PureLicenceSound` takes it as a hypothesis. -/
+def HostDeterministic {T K : Type} (prog : Prog T K) (permits : HostPermits) : Prop :=
+  ∀ (h : List Event) (s s' : StrandId) (fn : String) (args : List Owned) (k k' : Nat)
+    (v v' : Held) (ws ws' : List (Place × Held)) (f : Fn T K),
+    permits h → prog.fn? fn = some f → f.host = true → f.boundary.row = [] →
+    f.boundary.waits = false →
+    Event.mk s (.hostCall fn args k) ∈ h → Event.mk s' (.hostCall fn args k') ∈ h →
+    Event.mk s (.hostProduce k v ws) ∈ h → Event.mk s' (.hostProduce k' v' ws') ∈ h → v = v'
+
+/-- A history with the events of the host calls of functions `fns` left
+out: each call, its produced outcome and its resume. -/
+def dropCalls (fns : List String) : List (StrandId × Nat) → List Event → List Event
+  | _, [] => []
+  | gone, e :: rest =>
+    match e.kind with
+    | .hostCall fn _ k =>
+      if fns.contains fn then dropCalls fns ((e.strand, k) :: gone) rest
+      else e :: dropCalls fns gone rest
+    | .hostProduce k _ _ =>
+      if gone.contains (e.strand, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
+    | .hostResume k =>
+      if gone.contains (e.strand, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
+    | _ => e :: dropCalls fns gone rest
+
+/-- The rows of a step that copies the values of `src` to `dst`, in order,
+and goes on at `next`. -/
+def copyRow {P : Type} : List Place → List Place → P → Row P
+  | s :: ss, d :: ds, next => .read s fun h => .write d h (copyRow ss ds next)
+  | _, _, next => .finish (.goto next)
+
+/-- Code `c'` is code `c` with the call at node `j` of function `fn`
+deduplicated with the call at node `i` of the same activation: it copies the
+results that call's destinations `src` hold to its own destinations `dst`
+and goes on where the call would resume, and every other row is `c`'s. -/
+def DedupedAt {T C P : Type} [Code C P] (c c' : C) (r : Realization T P) (fn : String)
+    (i j : Nat) : Prop :=
+  (∀ pt act, r.site pt ≠ some (fn, j) → Code.rowAt c' pt act = Code.rowAt c pt act) ∧
+  ∀ pt act, r.site pt = some (fn, j) →
+    ∃ (src dst : List Place) (resume : P), src.length = dst.length ∧
+      Code.rowAt c' pt act = copyRow src dst resume ∧
+      (∀ pt' : P, r.site pt' = some (fn, i) →
+        RowEnds (fun ctl => ∃ e args res, ctl = .call e args src res) (fun _ => True)
+          (Code.rowAt c pt' act)) ∧
+      RowEnds (fun ctl => ∃ e args, ctl = .call e args dst resume) (fun _ => True) (Code.rowAt c pt act)
+
+/-- The two calls at nodes `i` and `j` of function `fn` receive equal
+arguments in each activation: no write between them reaches what they
+read. Parts L4 and L8 give it from the program. -/
+def ArgsUnchangedBetween {T C P : Type} [Code C P] (c : C) (r : Realization T P) (env : Env)
+    (fn : String) (i j : Nat) : Prop :=
+  ∀ (m m' : Machine P) (s s' : StrandId) (st st' : Strand P) (fr fr' : Frame P) (store store' : Store)
+    (accs accs' : List Access) (e e' : P) (args args' : List (String × Held)) (d d' : List Place)
+    (res res' : P),
+    Reaches c env (Machine.start c) m → Reaches c env m m' →
+    m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
+    m'.strand? s' = some st' → st'.frames.head? = some fr' → r.site fr'.point = some (fn, j) →
+    fr'.act = fr.act →
+    execRow st.holding (Code.rowAt c fr.point fr.act) m.store [] = .ok store accs (.call e args d res) →
+    execRow st'.holding (Code.rowAt c fr'.point fr'.act) m'.store [] =
+      .ok store' accs' (.call e' args' d' res') →
+    args = args'
+
+/-- EFF-3: deduplicating a licensed call with an equal call with equal
+arguments changes no observable behavior, apart from the events of the
+deduplicated host call itself. A licensed callee has an empty row, reaches
+no one-word cell and creates nothing (facts parts L3 and L4 give), and does
+not wait; the host's histories are permitted ones (`HostPermits`), and a
+host function with an empty row that does not wait is deterministic
+(`HostDeterministic`, the premise appendix B does not state). -/
+def PureLicenceSound : Prop :=
+  ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
+    (prog : Prog T K) (states : String → Nat → S) (c c' : C) (r : Realization T P) (env : Env)
+    (permits : HostPermits) (fn : String) (i j : Nat) (site : CallSite) (d d' : Nat)
+    (f : Fn T K) (b : Body T) (callee : Boundary T K),
+    Accepted prog states → RealizesCalls c prog r → InputsPermitted permits c env →
+    HostDeterministic prog permits →
+    prog.fn? fn = some f → f.body = some b → b.node i = .call site d → b.node j = .call site d' →
+    boundaryOf prog site.callee = some callee → licensed callee false false = true →
+    ArgsUnchangedBetween c r env fn i j → DedupedAt c c' r fn i j →
+    ∀ m₁ : Machine P, Reaches c env (Machine.start c) m₁ → Final c env m₁ →
+      ∃ m₂ : Machine P, Reaches c' env (Machine.start c') m₂ ∧ Final c' env m₂ ∧
+        dropCalls [site.callee] [] (history m₂.trace) = dropCalls [site.callee] [] (history m₁.trace) ∧
+        m₂.ended = m₁.ended
+
+end Kernel

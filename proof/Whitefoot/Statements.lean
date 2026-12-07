@@ -95,10 +95,11 @@ def EndOfLifeOnce : Prop :=
         | .endOfLife o' _ => o' == o
         | _ => false).length ≤ 1
 
-/-- EXEC-8, line 2: once the execution has ended no strand takes a step. -/
+/-- EXEC-8, line 2: once the execution has ended no strand takes a step,
+and neither does the host. -/
 def EndedTakesNoStep : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId),
-    m.ended.isSome = true → stepBy c env m s = none
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (src : Source),
+    m.ended.isSome = true → stepAt c env m src = none
 
 -- spec STOR-8 f44375a8a146a933
 /-- STOR-8, lines 2 and 3: allocation fails in no step, and a strand stops
@@ -112,9 +113,12 @@ def AllocationTotal : Prop :=
       ∃ x ∈ m.strands, x.completed = false ∧ env.exhaust x.id x.steps = true)
 
 theorem endedTakesNoStep : EndedTakesNoStep := by
-  intro C P _ c env m s h
+  intro C P _ c env m src h
   cases hm : m.ended with
   | none => simp [hm] at h
-  | some v => simp [stepBy, stepStrand, hm]
+  | some v =>
+    cases src with
+    | strand s => simp [stepAt, stepBy, stepStrand, hm]
+    | host => simp [stepAt, hostStep, hm]
 
 end Kernel

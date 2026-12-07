@@ -1,0 +1,103 @@
+import Whitefoot.Graph
+import Whitefoot.Calls
+import Whitefoot.Match
+
+/-!
+# Chapter 9's judgments of a function
+
+A function passes chapter 9 when its body completes only by returns, each
+node of its body passes the rule that judges its kind, its row is well
+formed, and its row is exact. A rejection names its rule, its site and its
+payload.
+-/
+
+namespace Kernel
+
+variable {T K S : Type}
+
+/-- A rejection of chapter 9, with the node it is at where it is at one. A
+call whose callee's name resolves to no function is not one this chapter
+judges: name resolution is another part's, and `unresolved` only keeps the
+judgment total. -/
+inductive L6Fail (T : Type) where
+  | fn1 (f : Fn1Fail T)
+  | fn11 (f : Fn11Fail)
+  | fn10 (node : Nat) (f : Fn10Fail)
+  | wait1 (node : Nat) (f : Wait1Fail)
+  | eff1 (f : Eff1Fail)
+  | eff2 (f : Eff2Fail)
+  | eff5 (node : Nat) (f : Eff5Fail)
+  | err2 (node : Nat) (f : Err2Fail)
+  | err3 (node : Nat) (f : Err3Fail T)
+  | unresolved (node : Nat) (callee : String)
+
+-- spec FN-1 21ab60044be41602
+-- spec FN-11 21ab60044be41602
+-- spec FN-10 21ab60044be41602
+-- spec WAIT-1 21ab60044be41602
+-- spec EFF-1 21ab60044be41602
+-- spec EFF-2 21ab60044be41602
+-- spec EFF-5 21ab60044be41602
+-- spec ERR-2 21ab60044be41602
+-- spec ERR-3 21ab60044be41602
+/-- The stage that judges each rule of chapter 9 that rejects: the semantic
+stage [DIAG-4]. -/
+def L6Fail.stage : L6Fail T → Stage := fun _ => .semantic
+
+/-- The judgments of a call at node `i`, at a point whose state is `st`:
+WAIT-1, then EFF-5, through the callee's boundary alone. -/
+def callCheck [ContractReads K] [PathOverlap S] (prog : Prog T K) (self : Boundary T K) (st : S)
+    (i : Nat) (site : CallSite) : Option (L6Fail T) :=
+  match boundaryOf prog site.callee with
+  | none => some (.unresolved i site.callee)
+  | some callee =>
+    match wait1Check self callee site with
+    | some f => some (.wait1 i f)
+    | none => (eff5Check st callee site).map (L6Fail.eff5 i)
+
+-- spec FN-10 99f45b788236a11e
+/-- The judgment of node `i` by the rule of its kind. A marked self-tail call
+is judged by FN-10 and by every ordinary call judgment; the marker supplies
+no proof and changes no result shape. -/
+def nodeCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog : Prog T K)
+    (self : Boundary T K) (st : S) (i : Nat) : Node T → Option (L6Fail T)
+  | .ret written => (returnCheck i self.results written).map L6Fail.fn1
+  | .call site _ => callCheck prog self st i site
+  | .tail site facts =>
+    (match fn10Check self site facts with
+     | some f => some (.fn10 i f)
+     | none => callCheck prog self st i site)
+  | .propagate mode t => (err3Check self mode t).map (L6Fail.err3 i)
+  | .matchOn t arms hasElse => (err2Check t arms hasElse).map (L6Fail.err2 i)
+  | .other => none
+
+/-- Chapter 9's judgment of a function whose body's points have the states
+`states`: FN-11 first, so an unreachable statement is rejected before any
+other judgment of the function; then each node in order; then EFF-1 and
+EFF-2 of its row. A definition the build supplies has no body, and only its
+row's form is judged. -/
+def fnCheck [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog : Prog T K)
+    (states : Nat → S) (f : Fn T K) : Option (L6Fail T) :=
+  match f.body with
+  | none => (eff1Check f.boundary.refParams f.boundary.row).map L6Fail.eff1
+  | some b =>
+    match fn11Check b with
+    | some x => some (.fn11 x)
+    | none =>
+      let fails := (List.range b.nodes.length).filterMap fun i =>
+        nodeCheck prog f.boundary (states i) i (b.node i)
+      match fails.head? with
+      | some x => some x
+      | none =>
+        match eff1Check f.boundary.refParams f.boundary.row with
+        | some x => some (.eff1 x)
+        | none => (eff2Check prog f.boundary b).map L6Fail.eff2
+
+/-- A program passes chapter 9: every function passes `fnCheck`, the state
+at each point of each function's body being `states`'s, which part L8
+defines [STATE-1]. -/
+def Accepted [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] (prog : Prog T K)
+    (states : String → Nat → S) : Prop :=
+  ∀ f ∈ prog, fnCheck prog (states f.name) f = none
+
+end Kernel

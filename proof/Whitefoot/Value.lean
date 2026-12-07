@@ -167,4 +167,27 @@ an allocation or is or holds a handle. -/
 def Owned.releaseWork (v : Owned) : Bool :=
   !v.handles.isEmpty || v.allocations != 0
 
+mutual
+/-- Whether two values are the same tree, Lean's equality of `Owned` computed
+node by node, so that events which carry values, such as a host call's
+arguments and outcome, can be compared. -/
+def Owned.beq : Owned → Owned → Bool
+  | .int b s v, .int b' s' v' => b == b' && s == s' && v == v'
+  | .unit, .unit => true
+  | .handle o, .handle o' => o == o'
+  | .agg h t ps, .agg h' t' ps' => h == h' && t == t' && Parts.beq ps ps'
+  | _, _ => false
+
+/-- Whether two lists of parts are the same, part by part. -/
+def Parts.beq : Parts → Parts → Bool
+  | .nil, .nil => true
+  | .vacant r, .vacant r' => Parts.beq r r'
+  | .full v r, .full v' r' => Owned.beq v v' && Parts.beq r r'
+  | _, _ => false
+end
+
+instance : BEq Owned := ⟨Owned.beq⟩
+
+instance : BEq Parts := ⟨Parts.beq⟩
+
 end Kernel
