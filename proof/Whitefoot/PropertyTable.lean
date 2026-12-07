@@ -829,7 +829,7 @@ def PartsCell.all : List PartsCell :=
 def CopyCell.text : CopyCell → String
   | .yes => "yes" | .byParts => "by parts" | .byBound => "by bound" | .na => "-"
 
-def CopyCell.all : List CopyCell := [.yes, .byParts, .byBound, .na]
+def CopyCell.all : List CopyCell := [.yes, .byParts, .byBound]
 
 def DropCell.text : DropCell → String
   | .yes => "yes" | .byParts => "by parts" | .asState => "as state" | .byBound => "by bound"
