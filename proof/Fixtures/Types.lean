@@ -152,7 +152,7 @@ def const2Probes : List Probe :=
       { items := [
           { name := "marker", ty := prog "Marker" [u8] [.lit 2],
             value := .construct (prog "Marker" [u64] [.lit 2]) none [] [] }] },
-    const2 "type9-neg-paged-field" []
+    const2 "const2-neg-set-target" []
       { items := [{ name := "answer", ty := i32, value := .num 1 }], writes := ["answer"] },
     const2 "const2-pos-struct-const" [("Window", { fields := [fld "width" u64, fld "height" u64] })]
       { items := [
