@@ -29,7 +29,9 @@ graph LR
   `open` in `Whitefoot/theorems.txt`.
 - `lake exe syntax` (`proof/Syntax.lean`) compares the grammar data with the
   draft's fences, checks strong LL(2) and judges every case of the overlay
-  that `.github/check-spec-next.py --overlay` writes; `proof.yml` runs it.
+  that `.github/check-spec-next.py --overlay` writes, read through
+  `proof/Overlay.lean`, the reader `lake exe runs` shares; `proof.yml` runs
+  it.
 - `Fixtures/Syntax.lean` probes each lexical defect kind, the literal
   judgments, EX-1 and the context judgments; `Fixtures/Rows.lean` runs
   programs through the construct rows; `Fixtures/Provisional.lean` holds the

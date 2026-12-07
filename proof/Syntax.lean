@@ -1,4 +1,4 @@
-import Lean.Data.Json
+import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
 
@@ -15,8 +15,8 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    each decision whose arms share a `SELECT_2` row.
 3. It judges every conformance case of the overlay file, which
    `.github/check-spec-next.py --overlay` writes from the manifest and the
-   draft's verdict ledger, by the syntactic stages, and compares the result
-   with the case's expected verdict. An accept or run case, and a reject case
+   draft's verdict ledger and `Overlay.lean` reads, by the syntactic stages,
+   and compares the result with the case's expected verdict. An accept or run case, and a reject case
    whose rule a later stage judges, passes every syntactic stage. A reject
    case whose rule is a lexical or grammar rule fails, in some segment or
    stage, a judgment of a class that the rule's conditions belong to: raw
@@ -365,21 +365,14 @@ def main (args : List String) : IO UInt32 := do
     let mut uncompared : Array String := #[]
     let mut differences : Array String := #[]
     let mut byKind : Array (String × Nat × Nat) := #[]
-    for line in (← IO.FS.readFile overlay).splitOn "\n" do
-      if line.toList.all Char.isWhitespace then continue
-      let json ← match Lean.Json.parse line with
-        | .ok j => pure j
-        | .error e => throw (IO.userError s!"an overlay line is not JSON: {e}")
-      let id := (json.getObjValAs? String "id").toOption.getD ""
-      let source := (json.getObjValAs? String "source").toOption.getD ""
-      let expect := ((json.getObjVal? "expect").toOption.bind fun e =>
-        (e.getObjValAs? String "kind").toOption).getD ""
-      let rejections : List (List String) :=
-        match (json.getObjValAs? (Array Lean.Json) "rejections").toOption with
-        | some rs => rs.toList.map fun r => ((r.getObjValAs? (Array String) "rules").toOption.getD #[]).toList
-        | none => []
-      let mut expect := expect
-      let mut rejections := rejections
+    let cases ← match ← Overlay.readFile (System.FilePath.mk overlay) with
+      | .ok cs => pure cs
+      | .error why => throw (IO.userError why)
+    for c in cases do
+      let id := c.id
+      let source := c.source
+      let mut expect := c.kind
+      let mut rejections := c.rejections
       if let some rule := List.lookup id waiting then
         waitingSeen := id :: waitingSeen
         if rejections.any (·.contains rule) then

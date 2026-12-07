@@ -340,6 +340,9 @@ language, and the switch writes it into the manifest:
 - A coverage annotation's `rule` maps the same way; an annotation of a retired
   rule is dropped.
 
+`.github/check-spec-next.py --overlay FILE` writes this table, one JSON line
+per case, and the Lean model reads it through `proof/Overlay.lean` alone.
+
 The check validates each entry's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
 map, and prints how many manifest cases are owed: those with no entry whose

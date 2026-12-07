@@ -35,6 +35,14 @@ lean_lib MachineFixtures where
 @[default_target]
 lean_lib StandardAxioms
 
+-- The reader of the specifications' rule blocks that `coverage` and `runs`
+-- share.
+lean_lib SpecText
+
+-- The reader of the overlaid verdict table, which `.github/check-spec-next.py
+-- --overlay` writes, that `syntax` and `runs` share.
+lean_lib Overlay
+
 -- `lake exe coverage` checks both models' sentence coverage of their
 -- specifications; `coverage.txt` and `Whitefoot/coverage.txt` describe it.
 @[default_target]
