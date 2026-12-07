@@ -215,7 +215,7 @@ def sameLinks (ls : List Lit) (reads : List Read) : List Link :=
 /-- The links of the problem: two reads of one version along one path, and
 reads below the two sides of an unchanged atom. -/
 def links (ls : List Lit) (reads : List Read) : List Link :=
-  (readPairs reads).map (fun pr => Link.mk pr.1.atom pr.2.atom (subDiffs pr.1 pr.2)) ++ sameLinks ls reads
+  (readPairs reads).map (fun pr => Link.mk pr.1.atom pr.2.atom (subDiffs pr.1 pr.2))
 
 /-- A link whose differences are zero at every solution and whose reads are
 not one value yet. -/
