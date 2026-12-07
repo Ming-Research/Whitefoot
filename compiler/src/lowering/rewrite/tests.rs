@@ -1133,6 +1133,35 @@ fn inspect(envelope: &Envelope) -> result: u64 reads(envelope.slot) {
   }
 }
 
+fn first(cell: &Option<u64>) -> result: u64 reads(cell) {
+  match &cell^ {
+    None() => {
+      return 0_u64;
+    }
+    Some(value: inner) => {
+      return inner^;
+    }
+  }
+}
+
+enum Tree {
+  Leaf(weight: u64);
+  Node(left: Box<Tree>, weight: u64);
+}
+
+fn heaviest(tree: &Box<Tree>) -> result: u64 writes(tree) {
+  match tree^.inner {
+    Leaf(weight: own) => {
+      set own^ = own^ +wrap 1_u64;
+      return own^;
+    }
+    Node(left: below, weight: own) => {
+      let deeper = heaviest(tree: below);
+      return deeper +wrap own^;
+    }
+  }
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -1165,7 +1194,7 @@ fn enum_matches_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(
         MATCHES,
         OverlapLowering::Off,
-        &["chosen", "ordered", "counted", "inspect"],
+        &["chosen", "ordered", "counted", "inspect", "first", "heaviest"],
     );
 }
 
@@ -1731,6 +1760,14 @@ fn either(work: Shared<Bool>, stop: Shared<Flag>) -> result: unit pure waits {
   return unit;
 }
 
+fn tried(cell: &Shared<u8>, outcome: Result<u8, unit>) -> result: Result<u8, unit> reads(cell) waits {
+  atomic value = &cell^ {
+    let inner = propagate outcome;
+    set value^ = inner;
+  }
+  return Ok<u8, unit>(value: 3_u8);
+}
+
 fn main() -> status: std::process::ExitStatus pure waits {
   let first = shared_new::<u64>(value: 1_u64);
   let second = shared_new::<u64>(value: 2_u64);
@@ -1782,7 +1819,7 @@ fn groups_of_objects_and_their_watches_compare_equal_with_todays_lowering() {
             .count();
         assert_eq!((watched, released), (2, groups), "{name}: {steps:?}");
     }
-    assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "level", "either", "main"]);
+    assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "level", "either", "tried", "main"]);
 }
 
 const MAPS: &[u8] = br#"struct Meta {

@@ -680,7 +680,15 @@ impl<'a> Expansion<'_, '_, 'a> {
                 self.entries(&statement, &mut at, &roots)?;
             }
             if self.leaves(inner, region)? {
-                self.leave_at_exit(&mut statement, inner, &mut blocks)?;
+                // A propagation gives up its groups in its `Err` block, so
+                // today's lowering allocates those blocks after its own.
+                if matches!(self.function.analysis.regions[inner.index()].kind, IrRegionKind::Branch) {
+                    let mut leaving = Vec::new();
+                    self.leave_at_exit(&mut statement, inner, &mut leaving)?;
+                    self.placement.after.entry(inner).or_default().extend(leaving);
+                } else {
+                    self.leave_at_exit(&mut statement, inner, &mut blocks)?;
+                }
             }
             self.placement.before.entry(inner).or_default().extend(blocks);
         }
