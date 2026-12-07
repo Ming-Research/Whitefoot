@@ -3,12 +3,15 @@
 
 Part L9 of the model: the problem an obligation gives the one derivation,
 the literals it is written in, and what it means for values to make it true.
-The relation language (part L7), the state (part L8) and the operation table
-(part L5) are other parts; this file defines only the layer the derivation
-reads, so that the derivation can be stated and run before they exist. A
-problem here is data: its facts with their conditions, the ranges of its
-values' types, its range facts, the reads it names, the definitions of the
-versions those reads are of (STATE-3), its joins (STATE-4), and its goal.
+The relation language is part L7, the state part L8 and the operation table
+part L5; this file defines only the layer the derivation reads, relations
+already written as integer comparisons over atoms, and imports none of them:
+turning L7's relations into these literals needs L8's state and L5's table
+(`research/investigations/spec-redesign/LEAN-L9.md`, "What the other parts
+hand to this one"). A problem here is data: its facts with their
+conditions, the ranges of its values' types, its range facts, the reads it
+names, the definitions of the versions those reads are of (STATE-3), its
+joins (STATE-4), and its goal.
 
 The types live in the namespace `Kernel.Der`, apart from the names other
 parts give their own relation and state types.
@@ -262,7 +265,8 @@ def variantLit (tag : Atom) (k : Nat) (pos : Bool) : Lit :=
   if pos then .eq (Affine.var tag - Affine.ofConst k) else .ne (Affine.var tag - Affine.ofConst k)
 
 /-- A value equality: the conjunction of its parts' comparisons, which
-[REL-1] gives (part L7 forms them); its negation is `Lit.neg` of it. -/
+[REL-1] gives (the normalization from part L7's `Rel.cmp` forms them); its
+negation is `Lit.neg` of it. -/
 def valueEq (parts : List Lit) : Lit := bandAll parts
 
 /-- What a write puts at its place [STATE-3]: an integer value, an aggregate

@@ -109,8 +109,8 @@ narrower set:
   The theory step makes a read below the one and a read below the other
   along one rest of the path one value, as it makes two reads of one version
   one value, and finds a negated unchanged atom contradictory where its two
-  reads are one read or the atom over them is a literal. Part L7 forms it
-  from `P unchanged`.
+  reads are one read or the atom over them is a literal. It is what L7's
+  `Rel.unchanged`, the relation `P unchanged`, becomes.
 - **A domain atom's components** are values, affine expressions, so an
   instance's components are its tuple's values and two instances' atoms
   clash only where their components are equal.
@@ -159,19 +159,56 @@ rule's claim and stays open for item 511.
 
 ## What the other parts hand to this one
 
-L9 defines the layer the derivation reads and imports nothing of parts L5,
-L7 and L8, which are not on main. What joins them:
+L9 defines the layer the derivation reads and imports no other part. Part
+L7, the relation language, is on main (PR676). L9 still does not import it,
+because L7's relations become L9's literals only with what two other parts
+give:
+- the versions each read is of and the conditions each fact holds under,
+  which are part L8's state;
+- the meaning of a `call` term or a `defined` row, an operation table row,
+  which is part L5's.
 
+Parts L2, L5 and L8 are not on main. What joins them:
+
+- **L7's derivation interface.** L7 states the derivation it needs in
+  `proof/Whitefoot/Contract.lean`:
+  - `structure Derivation (σ : RelSetting)`, with `State`, `derives` and
+    `models`;
+  - `DerivationSound σ D`, what is derived holds in every frame the state
+    describes.
+
+  Its statements `FormalBindingRefines` and `OwedInstancesHold`
+  (`RelStatements.lean`) take `DerivationSound σ D` as a premise. L9 fills
+  the structure once L8 gives a map, here called `toProblem`, from a state
+  and an `Obligation` to a `Problem`:
+  - `derives st o` is `derive s (toProblem st o) == .proved`;
+  - `models` is L8's STATE-1 meaning of a state.
+
+  `DerOutcomesHold` gives `DerivationSound` together with a statement that
+  this map keeps the meaning: every frame `models` admits gives an `Interp`
+  that is a `Model` of the problem, under which the problem's goal holding
+  gives `ObligationHolds`.
+- **The normalization from L7's relations.** It writes L7's `Rel` and `Term`
+  as L9's `Lit` and `Affine`:
+  - a `Rel.cmp` on integers by DER-1 line 2's rewriting (`ofCmp`);
+  - a value equality, a `Rel.cmp` whose sides are not integers, as its parts'
+    comparisons (`valueEq`);
+  - `Rel.isV` as a tag comparison (`variantLit`);
+  - `Rel.truth1` and `Rel.truth2` as the truth rows;
+  - `Rel.bare`, a domain query, as a domain atom (`Lit.dom`);
+  - `Rel.defined` by the domain of the row it names;
+  - `Rel.unchanged` as `Lit.same`;
+  - a `Stated.range` clause as a `Schema`, or as the goal `Goal.clause`;
+  - each read `Term` as a `Read`, and each integer `Term` as an `Affine`.
+
+  The normalization needs a statement that it keeps the meaning.
 - **L8's theory step.** Item 496's plan takes DER-1's theory step as a
-  setting `theoryContra : List Relation → Bool` and assumes, in its
-  `StateLaws`, that a contradictory set has no frame. L9's `theory` takes
-  `List Lit` and the reads; what connects them is a normalization from L7's
-  `Relation` to L9's `Lit` (DER-1 line 2's rewriting of comparisons, the
-  variant atom as a tag comparison, a value equality as its parts'
-  comparisons) with a statement that it keeps the meaning. With it,
-  `DerTheorySound` gives L8's premise. L8's fixture `OldStates`, which runs a
-  stand-in interval theory until then, is where the fragment's cases first
-  run through this theory end to end.
+  setting `theoryContra` over a list of relations. In its `StateLaws`, it
+  assumes that a contradictory set has no frame. L9's `theory` takes
+  `List Lit` and the reads. Through the normalization above,
+  `DerTheorySound` gives L8's premise. L8's fixture `OldStates` runs a
+  stand-in interval theory until then; it is where the fragment's cases
+  first run through this theory end to end.
 - **The problem of an obligation.** No item's plan maps L8's state to an L9
   `Problem` for obligations that need instances, definitions or joins: its
   facts with their conditions as selector equalities, its versions as
@@ -185,9 +222,9 @@ L7 and L8, which are not on main. What joins them:
 ## Which problems stand in for which cases
 
 No conformance case runs through L9 alone: forming a problem from a program
-needs parts L2, L7 and L8. Until they exist, `proof/Fixtures/Derivation.lean`
-writes the deciding obligation of these cases by hand and checks its outcome
-with `#guard`, under three strategies:
+needs parts L2, L7 and L8. Until L2 and L8 exist,
+`proof/Fixtures/Derivation.lean` writes the deciding obligation of these
+cases by hand and checks its outcome with `#guard`, under three strategies:
 
 | Problem | Stands in for | Outcome checked |
 | --- | --- | --- |
