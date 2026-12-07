@@ -210,10 +210,17 @@ proof-syntax                    10         10         10         10          10 
 # 20 or more runs was set by the former rule on 2026-10-23. xeon-8573c, with 13
 # and 8 runs of the two programs rows, takes the row's largest class value (its
 # own runs give less).
+# The owner raised the programs cells that full checks of item 483 exceeded on
+# 2026-12-07: corpus-tsan-programs in its 420 cell (epyc-9v74) and its three 450
+# cells (the checks name no CPU model), corpus-asan-programs in its 420 cell
+# (epyc-9v74). Each is 1.1 times the largest job time recorded for the stage
+# (498 s for tsan, 474 s for asan), rounded up to 5 s. Those job times include
+# setup; the stages themselves took 471.8 s and 445.4 s in the check. The cells
+# were not recomputed per CPU model, because the engine's records name none.
 compiler/corpus-asan-conformance 460        360        260        320         460         -      -
-compiler/corpus-asan-programs   465        420        290        465         465         -      -
+compiler/corpus-asan-programs   465        525        290        465         465         -      -
 compiler/corpus-tsan-conformance 355        365        300        350         365         -      -
-compiler/corpus-tsan-programs   450        420        310        450         450         -      -
+compiler/corpus-tsan-programs   550        550        310        550         550         -      -
 
 # map-sanitizers.yml, on changes to the concurrent map's runtime or test
 map-asan                        35         35         35         35          35          20     -

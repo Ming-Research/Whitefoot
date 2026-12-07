@@ -98,7 +98,7 @@ Each class `lake exe syntax` found, on the overlay of the day:
 | a relation's `<` or `>` rendered attached | every case that writes one | the draft: `clause_op` takes `compare_op` (above) |
 | `-1_u8` judged as having no literal shape (FORM-5) while the case cites FORM-7, which the active specification and the compiler give | 1 | the draft: FORM-5's integer sentence restated FORM-7's sign and range conditions; it now leaves them to FORM-7, and the model's integer shape admits a `-` for every suffix (tmp-l2 run 47835641885 showed the difference) |
 | a tab rejected as FORM-8's control byte, the ledger citing FORM-2 | 1 | the ledger: `x-form-form2-tab-indent` targets FORM-8, which FORM-2's first line merges into |
-| a std::snapshot capture rejected by HOLD-1, which retires whole | 4 | the ledger: removed, `capability-retired`, as T8-HANDOFFS proposed and the owner's answer retired-syntax-ledger did for the held clauses |
+| a std::snapshot capture rejected by HOLD-1, which retires whole | 4 | the ledger: removed, `capability-retired`, as T8-HANDOFFS proposed; `t3.jsonl` of the T3 ledger (PR661) holds these four, and this work's 19 rows of the held clauses (the owner's answer retired-syntax-ledger) beside them, as its record `T3-TARGETS.md` section 8 expects |
 | a contract definition `a *wrap 3_u64`, which no relation derives | 1 | the ledger: `x-base64-rfc-vectors-run` is replaced by a copy writing the exact product, which the draft front end accepts |
 | a reserved name as a binder or field, TYPE-6's under OP-7 | 3 | ready lines below |
 | a bare value as a range guard, or a call as a range endpoint, REL-5's | 5 | ready lines below |
