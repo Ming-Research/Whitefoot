@@ -110,7 +110,8 @@ case of the older fragment writes and, during each run, evaluates each owed
 instance with part L7's meaning where REL-3's place table owes it. The
 fixture's walk (`resumeAtWith` in `Fixtures/OldFragment.lean`) reports the
 loop headers and invariant statements a transfer passes, none of which takes
-a step, and the monitor replays each step's row to learn them.
+a step, and the monitor runs the case on the same rows with each point
+carrying them, so that each step tells it what is owed.
 
 Measured on 2026-12-07 at commit f65026dc2, in this work's temporary proof
 workflow: the 40 accept and run cases of the fragment that write a relation

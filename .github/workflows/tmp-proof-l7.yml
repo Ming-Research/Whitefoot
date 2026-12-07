@@ -4,6 +4,7 @@
 # branch has them, then each reverted fault commit of the branch (subject
 # `Fault <n> [<tool>]:`) with the tool the fault is for, and reports each
 # output as a check annotation, which the work reads without the job's log.
+# It also times main's runs check on the same runner.
 name: tmp-proof-l7
 
 on:
@@ -68,6 +69,12 @@ jobs:
               status=1
             fi
           done
+          # The runs check of main on this runner, to compare its time with
+          # the branch's.
+          git worktree add -q "$RUNNER_TEMP/main" origin/main
+          ( cd "$RUNNER_TEMP/main/proof" && lake build runs > "$RUNNER_TEMP/main-build.txt" 2>&1 &&
+            perl ../.github/run-check.pl proof-runs lake exe runs ) > "$RUNNER_TEMP/main-runs.txt" 2>&1 || true
+          report notice "proof-runs on main" "$RUNNER_TEMP/main-runs.txt"
           exit $status
 
       - name: The fault commits
@@ -115,7 +122,11 @@ jobs:
               report error "Fault $n [$tool] was not detected" "$out" 2
               status=1
             else
-              report warning "Fault $n [$tool] detected" "$out"
+              # The indented list of relations the runs tool never
+              # evaluated would fill the report's tail: leave it out so that
+              # the report shows the problems.
+              grep -v '^  ' "$out" > "$out.shown" || true
+              report warning "Fault $n [$tool] detected" "$out.shown"
             fi
             git checkout -q "$head"
           done < "$RUNNER_TEMP/faults.txt"

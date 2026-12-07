@@ -21,13 +21,16 @@ each of its activations, its postconditions at each return, with its
 parameters at entry and its result binder holding the returned value, a
 loop's header invariants at each input of its header, and an invariant
 statement at the point the transfer that passes it reaches, in that state,
-since it makes no step. Every case is accepted, so by SAFE-2 each instance
+since it makes no step. Such a case runs on the same rows with each point
+carrying what the walk to it passed (`Watched`), so that each step tells the
+monitor what it owes. Every case is accepted, so by SAFE-2 each instance
 holds at each arrival, its owed reads defined; one that does not fails the
 case. This catches a meaning that makes a true instance false, and not one
 that makes a false instance true, which the probes of
 `Fixtures/Relations.lean` catch. The monitor prints, for each place, the
-relations written and those evaluated at least once, fails when a place has
-none evaluated, and lists each relation never evaluated. Before the cases it
+relations written, those evaluated at least once and the instances
+evaluated, fails when a place has none evaluated, and lists each relation
+never evaluated. Before the cases it
 runs its own probe, `entryProbe`, whose postcondition reads a parameter its
 function sets, which no case of the fragment reaches.
 -/
@@ -46,10 +49,26 @@ def stopText : Stop → String
   | .ended => "ended"
   | .stuck why => s!"stuck: {why}"
 
-def describe : Outcome Fixture.Pt → String
+def describe {P : Type} : Outcome P → String
   | .ended _ _ => "ended with a value that reports no exit status"
   | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
   | .outOfFuel _ => s!"took {budget} steps without ending"
+
+/-- What the checks read of a run's outcome: the value it ended with, whether
+a strand stopped stuck, and the outcome as a report describes it. -/
+structure Ending where
+  value : Option Held
+  stuck : Bool
+  text : String
+
+def Ending.of {P : Type} (o : Outcome P) : Ending :=
+  { value := match o with
+      | .ended h _ => some h
+      | _ => none,
+    stuck := match o with
+      | .stopped ss _ => ss.any fun (_, x) => match x with | .stuck _ => true | _ => false
+      | _ => false,
+    text := describe o }
 
 /-- A relation a case writes, prepared once for the monitor: its place among
 the case's relations, where it is written, its name in reports, its
@@ -77,40 +96,11 @@ def prepare (p : Whitefoot.Program) (index : Nat) (w : Fixture.Written) : Owed :
   { index, written := w, key := w.key, rel, reads,
     owed := (rel.map fun r => (Stated.rel r).owedReads).getD [] }
 
-/-- The positions of a block's statements, from index `i`, whose row may owe
-something: a call, a return, or a transfer whose walk may pass a loop header
-or an invariant statement. The monitor replays the rows at these positions
-only; every other row is a transfer that passes nothing. -/
-partial def mattersIn (p : Whitefoot.Program) (f : Whitefoot.FnDecl) (b : Whitefoot.Pos) :
-    Nat → List Whitefoot.Stmt → List Whitefoot.Pos
-  | _, [] => []
-  | i, s :: rest =>
-    let here := b ++ [i]
-    let passes := fun (r : Option (Whitefoot.Pos × List Fixture.Passed)) =>
-      match r with
-      | some (_, ps) => !ps.isEmpty
-      | none => false
-    let calls := fun (e : Whitefoot.Expr) => (Fixture.callOf p e).isSome
-    let this : Bool :=
-      match s with
-      | .ret _ | .loop _ _ _ | .brk _ | .cont _ => true
-      | .invariant _ _ => false
-      | .let_ _ e | .set _ e | .call e => calls e || passes (Fixture.followingWith f.body here)
-      | .if_ c _ _ _ =>
-        calls c || passes (Fixture.enterWith f.body here 0) || passes (Fixture.enterWith f.body here 1)
-    let inner :=
-      match s with
-      | .loop _ _ body => mattersIn p f (here ++ [0]) 0 body
-      | .if_ _ thn els _ => mattersIn p f (here ++ [0]) 0 thn ++ mattersIn p f (here ++ [1]) 0 els
-      | _ => []
-    (if this then [here] else []) ++ inner ++ mattersIn p f b (i + 1) rest
-
 /-- What the monitor knows of a case before it runs: each function's
-relations and the positions whose rows it replays. -/
+relations. -/
 structure Case where
   program : Whitefoot.Program
   rels : List (String × List Owed)
-  matters : List (String × List Whitefoot.Pos)
   count : Nat
 
 /-- Prepare a case's relations. -/
@@ -119,19 +109,35 @@ def Case.of (p : Whitefoot.Program) : Case :=
   let owed := written.zipIdx.map fun (w, i) => prepare p i w
   { program := p,
     rels := p.fns.map fun f => (f.name, owed.filter (·.written.fn.name == f.name)),
-    matters := p.fns.map fun f => (f.name, mattersIn p f [] 0 f.body),
     count := owed.length }
+
+/-- A case's program as the monitor runs it: the rows of `Fixture.Prog`, each
+point a row goes to carrying what the walk to it passed
+(`Fixture.rowOfWith`), so that every step tells the monitor which loop
+headers and invariant statements it passed. The points and steps are those
+of `Fixture.Prog`. -/
+structure Watched where
+  program : Whitefoot.Program
+
+/-- A point of a watched program, with what the walk to it passed. -/
+abbrev WPt := Fixture.Pt × List Fixture.Passed
+
+instance : Code Watched WPt where
+  entry c :=
+    match c.program.fn? "main" with
+    | some f => Fixture.entryWith f
+    | none => ({ fn := "main", pos := [] }, [])
+  rowAt c pt act := Fixture.rowOfWith Prod.mk c.program pt.1 act
 
 /-- What the monitor of one run keeps. -/
 structure Watch where
   /-- The store at the entry of each activation that has not returned,
   newest first. -/
   entries : List (ActId × Store) := []
-  /-- What the walk to its caller's resume point passes, for each activation
-  that has not returned, newest first. -/
-  resumes : List (ActId × List Fixture.Passed) := []
   /-- Whether each relation of the case was evaluated, by its index. -/
   evaluated : Array Bool := #[]
+  /-- How many instances of each relation were evaluated, by its index. -/
+  instances : Array Nat := #[]
   /-- Each instance that did not hold. -/
   failures : Array String := #[]
 
@@ -155,7 +161,8 @@ def rootsOf (o : Owed) (act : ActId) (entry now : Store) : List (RootEntry Fixtu
 reads. -/
 def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
     (extra : List (RootEntry Fixture.oldSetting)) : Watch :=
-  let w := { w with evaluated := w.evaluated.modify o.index fun _ => true }
+  let w := { w with evaluated := w.evaluated.modify o.index fun _ => true,
+                    instances := w.instances.modify o.index (· + 1) }
   let roots := extra ++ rootsOf o act entry now
   let fr : RelFrame Fixture.oldSetting := { entry, now, history := (), roots }
   let failed := fun (why : String) =>
@@ -193,73 +200,81 @@ def passes (c : Case) (act : ActId) (fn : String) (passed : List Fixture.Passed)
       | .invariant q => judgeAll c w fn .localInvariant q act entry now) w
 
 /-- The running frame of the machine's one strand. -/
-def topFrame (m : Machine Fixture.Pt) : Option (Kernel.Frame Fixture.Pt) :=
+def topFrame {P : Type} (m : Machine P) : Option (Kernel.Frame P) :=
   match m.strands with
   | [st] => st.frames.head?
   | _ => none
 
-/-- Observe one step from `m` to `m'`: where the row may owe something,
-replay it with the points annotated by what their walks pass, and evaluate
-what the step owes. The fragment runs one strand, and its rows make only
-transfers, calls and returns. -/
-def observe (c : Case) (m m' : Machine Fixture.Pt) (w : Watch) : Watch :=
-  match m.strands with
-  | [st] =>
-    match st.pending, st.mode, st.frames with
-    | [], .run, f :: callers =>
-      if !((List.lookup f.point.fn c.matters).getD []).contains f.point.pos then w
-      else
-        let row := Fixture.rowOfWith (fun q passed => (q, passed)) c.program f.point f.act
-        match execRow st.holding row m.store [] with
-        | .stuck _ => w
-        | .ok atExit _ ctl =>
-          match ctl with
-          | .goto (_, passed) => passes c f.act f.point.fn passed m'.store w
-          | .call (_, passedEntry) _ _ (_, passedResume) =>
-            match topFrame m' with
-            | some g =>
-              let w := { w with entries := (g.act, m'.store) :: w.entries,
-                                resumes := (g.act, passedResume) :: w.resumes }
-              let w := judgeAll c w g.point.fn .requirement [] g.act m'.store m'.store
-              passes c g.act g.point.fn passedEntry m'.store w
-            | none => w
-          | .ret (some h) =>
-            let entry := (List.lookup f.act w.entries).getD atExit
-            let result : List (RootEntry Fixture.oldSetting) :=
-              match c.program.fn? f.point.fn with
-              | some fd => [{ name := fd.result, root := .binding f.act "%exit", held := h, ty := fd.resultTy }]
-              | none => []
-            let w := judgeAll c w f.point.fn .postcondition [] f.act entry atExit result
-            let resume := (List.lookup f.act w.resumes).getD []
-            let w := { w with entries := w.entries.filter (·.1 != f.act),
-                              resumes := w.resumes.filter (·.1 != f.act) }
-            match callers, topFrame m' with
-            | _ :: _, some g => passes c g.act g.point.fn resume m'.store w
-            | _, _ => w
-          | _ => w
-    | _, _, _ => w
+/-- At a return from the running frame `f`, evaluate its function's
+postconditions over the store its return row leaves, before the activation's
+bindings go, with its parameters at entry and its result binder holding the
+returned value; then the activation's entry store is no longer kept. -/
+def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) (w : Watch) :
+    Watch :=
+  let fn := f.point.1.fn
+  let entry := List.lookup f.act w.entries
+  let w := { w with entries := w.entries.filter (·.1 != f.act) }
+  match execRow st.holding (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
+  | .ok atExit _ (.ret (some h)) =>
+    let result : List (RootEntry Fixture.oldSetting) :=
+      match c.program.fn? fn with
+      | some fd => [{ name := fd.result, root := .binding f.act "%exit", held := h, ty := fd.resultTy }]
+      | none => []
+    judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w
 
+/-- Observe one step from `m` to `m'` and evaluate what it owes. The fragment
+runs one strand, and its rows make only transfers, calls and returns: a
+transfer moves the running frame to a point, a call pushes the callee's
+frame at its first point, and a return pops the running frame, or ends the
+execution where it is the entry's. Each point the step reaches carries what
+the walk to it passed, owed in the state the step leaves; a call also owes the
+callee's requirements, and a return the returning function's
+postconditions. -/
+def observe (c : Case) (m m' : Machine WPt) (w : Watch) : Watch :=
+  match m.strands, m'.strands with
+  | [st], [st'] =>
+    match st.pending, st.mode, st.frames, st'.frames with
+    | [], .run, f :: callers, frames' =>
+      if m'.ended.isSome || decide (frames'.length ≤ callers.length) then
+        let w := returned c st f m.store w
+        match frames', m'.ended with
+        | g :: _, none => passes c g.act g.point.1.fn g.point.2 m'.store w
+        | _, _ => w
+      else
+        match frames' with
+        | g :: _ =>
+          if frames'.length == callers.length + 1 then
+            passes c g.act g.point.1.fn g.point.2 m'.store w
+          else
+            let w := { w with entries := (g.act, m'.store) :: w.entries }
+            let w := judgeAll c w g.point.1.fn .requirement [] g.act m'.store m'.store
+            passes c g.act g.point.1.fn g.point.2 m'.store w
+        | [] => w
+    | _, _, _, _ => w
+  | _, _ => w
+
 /-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
-def watchFrom (c : Case) : Nat → Machine Fixture.Pt → Watch → Outcome Fixture.Pt × Watch
+def watchFrom (c : Case) : Nat → Machine WPt → Watch → Outcome WPt × Watch
   | 0, m, w => (.outOfFuel m, w)
   | n + 1, m, w =>
     match m.ended with
     | some v => (.ended v m, w)
     | none =>
-      match pick (Fixture.Prog.mk c.program) {} m with
+      match pick (Watched.mk c.program) {} m with
       | some m' => watchFrom c n m' (observe c m m' w)
-      | none => (.stopped (stopsOf (Fixture.Prog.mk c.program) {} m) m, w)
+      | none => (.stopped (stopsOf (Watched.mk c.program) {} m) m, w)
 
 /-- Run a case with the monitor: the entry's requirements and what the walk
 to its first point passes are owed at the start. -/
-def watchRun (c : Case) : Outcome Fixture.Pt × Watch :=
-  let m := Machine.start (Fixture.Prog.mk c.program) false
-  let w : Watch := { entries := [(([], 0), m.store)], evaluated := Array.replicate c.count false }
-  let w := match c.program.fn? "main" with
+def watchRun (c : Case) : Outcome WPt × Watch :=
+  let m := Machine.start (Watched.mk c.program) false
+  let w : Watch := { evaluated := Array.replicate c.count false, instances := Array.replicate c.count 0 }
+  let w := match topFrame m with
     | some f =>
-      let w := judgeAll c w "main" .requirement [] ([], 0) m.store m.store
-      passes c ([], 0) "main" (Fixture.entryWith f).2 m.store w
+      let w := { w with entries := [(f.act, m.store)] }
+      let w := judgeAll c w f.point.1.fn .requirement [] f.act m.store m.store
+      passes c f.act f.point.1.fn f.point.2 m.store w
     | none => w
   watchFrom c budget m w
 
@@ -306,9 +321,11 @@ def main : IO UInt32 := do
   let mut ran := 0
   let mut acceptCases := 0
   let mut accepted := 0
-  -- Each relation written, with its case, and the keys of those evaluated.
+  -- Each relation written, with its case, the keys of those evaluated, and
+  -- how many instances of each place were evaluated.
   let mut written : Array (String × Fixture.Written) := #[]
   let mut evaluated : Array String := #[]
+  let mut instances : Array (PlaceKind × Nat) := #[]
   for line in manifest.splitOn "\n" do
     if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
     let json ← match Lean.Json.parse line with
@@ -331,40 +348,38 @@ def main : IO UInt32 := do
           | .ok () => pure ()
           | .error why => problems := problems.push s!"{id} ({kind}): {o.key} is not formed: {why}"
       let (o, w) :=
-        if c.count == 0 then (Kernel.run (Fixture.Prog.mk p) {} budget false, ({} : Watch))
-        else watchRun c
+        if c.count == 0 then (Ending.of (Kernel.run (Fixture.Prog.mk p) {} budget false), ({} : Watch))
+        else
+          let (o, w) := watchRun c
+          (Ending.of o, w)
       for (_, os) in c.rels do
         for r in os do
           if w.evaluated[r.index]?.getD false then
             evaluated := evaluated.push s!"{id} {r.key}"
+          instances := instances.push (r.written.place, w.instances[r.index]?.getD 0)
       for f in w.failures do
         problems := problems.push s!"{id} ({kind}): {f}"
       if kind == "run" then
         runCases := runCases + 1
         let expected := (expect.getObjValAs? Int "exit").toOption.getD 0
-        match o with
-        | .ended h _ =>
-          match Fixture.statusOf h with
-          | some code =>
-            if code == expected then ran := ran + 1
-            else problems := problems.push s!"{id} (run): exit status {code}, expected {expected}"
-          | none => problems := problems.push s!"{id} (run): {describe o}, expected exit {expected}"
-        | _ => problems := problems.push s!"{id} (run): {describe o}, expected exit {expected}"
+        match o.value.bind Fixture.statusOf with
+        | some code =>
+          if code == expected then ran := ran + 1
+          else problems := problems.push s!"{id} (run): exit status {code}, expected {expected}"
+        | none => problems := problems.push s!"{id} (run): {o.text}, expected exit {expected}"
       else
         acceptCases := acceptCases + 1
-        match o with
-        | .stopped ss _ =>
-          if ss.any (fun (_, x) => match x with | .stuck _ => true | _ => false) then
-            problems := problems.push s!"{id} (accept): {describe o}"
-          else accepted := accepted + 1
-        | _ => accepted := accepted + 1
+        if o.stuck then problems := problems.push s!"{id} (accept): {o.text}"
+        else accepted := accepted + 1
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
   let mut never : Array String := #[]
   for (place, name) in places do
     let here := written.filter fun (_, r) => r.place == place
     let seen := here.filter fun (id, r) => evaluated.contains s!"{id} {r.key}"
-    IO.println s!"relations: {name}: {here.size} written and formed, {seen.size} evaluated in a run"
+    let count := (instances.filter (·.1 == place)).foldl (fun n (_, k) => n + k) 0
+    IO.println (s!"relations: {name}: {here.size} written and formed, {seen.size} evaluated in a run, " ++
+      s!"{count} instances evaluated")
     if seen.size == 0 then
       problems := problems.push s!"no {name} was evaluated in any run"
     for (id, r) in here do
