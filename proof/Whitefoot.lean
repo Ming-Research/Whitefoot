@@ -7,6 +7,7 @@ import Whitefoot.Heap
 import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
+import Whitefoot.HappensBefore
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
