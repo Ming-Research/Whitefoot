@@ -50,26 +50,10 @@ the engine cancels at `too_long`.
   by round), as a report only. Pieces whose base value is 0 (`:llvm_differs`,
   `:program_differs`) are listed and left out of `d`. No value is set from `d`. The
   declaration keeps saying that this measurement reports, not tells apart.
-- **`too_long`, the same value for both declarations.**
-  `T = 1.5 x max over sides s of (C_s + R_s)`, rounded up to 5 minutes and capped
-  at 1 hour.
-  - `C_s` is the prepare-phase time of side `s` in the run in which that side's
-    compiler was built cold, including that build and the program's cold build
-    that the same phase makes when a piece needs a warm cache. Each side builds
-    the compiler of its own commit; the base and the twin share one cache entry,
-    so the twin builds nothing of its own. The build's own length is written on
-    the log as `measure-build-cache: built KEY in N s` and is recorded beside
-    `C_s` as the compiler's part; it does not replace `C_s`.
-  - `R_s` is one time-phase round of side `s`, the longest piece's completed round.
-    `firn-bytes` has no time-phase round, so its `R_s` is 0 and its `T` is 1.5
-    times the largest `C_s`, subject to the same rounding, cap and cut rules.
-  - A side whose compiler was cached in every run has no `C_s`. It takes the
-    largest `C` of another side as a proxy, and the record says it is a proxy.
-  - If no side has a `C`, `T` stays 1 hour, and the record names the missing
-    reading.
-  - If any cut of kind B or C occurred, `T` is 1 hour: a kind-B piece has no
-    measured round, and a kind-C cut lies in a preparation whose time is not
-    separated. A kind-A cut does not set `T` to 1 hour.
+- **`too_long`.** The rule written here for it, `T = 1.5 x max over sides s of (C_s + R_s)` with `R_s` one round,
+  was withdrawn by item 785 (section "Item 785" below): a slice is the preparation of every side plus six rounds of every
+  piece, so `C_s + R_s` is far below the time a first slice takes, and a `T` from it would cancel every first slice of
+  `firn-build`. No value was set from it.
 - **Override.** The first `firn-build` run sets its resolution wall to 0.005 for
   that run only. No argument changes. The engine stops a piece once its interval
   is within the resolution, so with the declared 0.02 the stop point would cap
@@ -85,10 +69,9 @@ the engine cancels at `too_long`.
   not used.
 - A piece that the run does not report, and that is neither a kind-A nor a kind-B
   piece, is not given a value; the record says so.
-- If a side's preparation time cannot be read from the engine's records, the
-  `too_long` of both declarations stays 1 hour and the record names the missing
-  reading. The build-length line gives the compiler's part of the build only; it
-  does not replace the preparation time.
+- If the seconds of a first slice cannot be read, the `too_long` of both
+  declarations stays 1 hour and the record names the missing reading. Item 785
+  reads them from GitHub's public step times of the slice's job.
 - A computed `T` above 1 hour is set to 1 hour, and the record says the value was
   capped.
 
@@ -126,16 +109,16 @@ engine accepted both measurement names, so it reads the declarations.
    tool reports it as cancelled by someone else. No artifact was uploaded, and
    the engine's `cancelled` table has no row for this work, so the records do
    not say who cancelled it. The measure job's `timeout-minutes` is 60
-   (`.github/workflows/measure.yml`, line 88), which fits the 3631 s; this is a
-   guess, not checked, because `gh` is not authenticated on this machine. No
-   measurement file exists, so no piece is kind A or kind B and no piece is
+   (`.github/workflows/measure.yml`, line 88), which fits the 3631 s. Item 785
+   read the job's public step times: the preparation took 353 s and the time
+   step was cancelled after 54 minutes, so this was no cut in the preparation.
+   No measurement file exists, so no piece is kind A or kind B and no piece is
    reported. The rule gives no value: `too_long` stays 1 hour and `resolution`
    stays 0.02.
 
 The engine's records hold no timing rows for the measure jobs (`timed_jobs` has
-only the fast workflow's checks of this work). So the preparation time `C_s` of
-each side, and each side's cold or warm state, cannot be read from them. The
-`too_long` rule names that missing reading, and `too_long` stays 1 hour.
+only the fast workflow's checks of this work), so they do not give the seconds of
+a measure job's steps. GitHub's public jobs API does (item 785, below).
 
 The question firn-build-cancelled, whether to run firn-build again, was not
 answered, so its recommended option 2 applies: no retry, and the declared values
@@ -157,10 +140,153 @@ it and the run it came from.
   that rests on one rests on a lower bound, and the record says so.
 - The NUC is shared with other measurements, and the engine empties it for each
   run; the readings are one sample of its noise.
-- The too-long cap applies to a slice, not to the whole run.
+- `too_long` is the time of all the slices of a request together, and each slice's job also ends at the
+  workflow's 60 minutes (item 785, V3 and V10).
 - A slice cancelled before it uploads its artifact leaves no reading. The rule
   gives no value for it, and the record does not infer what it measured.
-- Three facts are not known, and this record does not verify them: (a) each
-  side's cold preparation time in seconds; (b) why firn-build run 47838468929 was
-  cancelled, where the job's 60-minute timeout is a guess; (c) whether the engine
-  can report preparation seconds for a measure job.
+- Three facts were not known when the runs were made: (a) each side's cold
+  preparation time in seconds; (b) why firn-build run 47838468929 was cancelled;
+  (c) whether preparation seconds can be reported for a measure job. Item 785
+  reads (a) for firn-build, and the time of the cancelled step that (b) needs,
+  from GitHub's public step times, which are also (c)'s source (section "Item
+  785").
+
+## Item 785: why the first runs were cut, and the values
+
+Item 785 asks why the preparation of the two measurements is thought to have
+passed the hour, how a request can end inside it, and what `resolution` and
+`too_long` the NUC's readings give. The values set above stay as declared until
+the section "Values set by item 785" below gives others.
+
+### Facts
+
+- **V1, the two runs' steps** (GitHub's public jobs API,
+  `GET /repos/Ming-Research/Whitefoot/actions/runs/<id>/jobs`, read without
+  authentication on 2026-12-07; the job logs answer 403 without admin rights).
+
+  | run | step | start | end | conclusion |
+  | --- | --- | --- | --- | --- |
+  | 47826580930 (`firn-bytes`) | Prepare the measurement | 13:04:41 | 14:04:43 | cancelled |
+  | 47826580930 | Time the measurement | 14:04:43 | 14:04:43 | skipped |
+  | 47838468929 (`firn-build`) | Prepare the measurement | 14:09:24 | 14:15:17 | success (353 s) |
+  | 47838468929 | Time the measurement | 14:15:17 | 15:09:29 | cancelled |
+
+  The `firn-build` job ran 14:09:16 to 15:09:32, 60 min 16 s; the `firn-bytes`
+  job 13:04:32 to 14:04:48. So `firn-build`'s preparation was not what passed the
+  hour: its time step ran 54 minutes and ended with the job. `firn-bytes` spent
+  the whole hour in its preparation.
+- **V2, who cancelled** (engine table `machine_holds`, work 767, call/55).
+  `firn-bytes` ended `over_limit` after 3625 s, so the engine cancelled it at its
+  `too_long`. `firn-build` ended `cancelled`, not `over_limit`, after 3631 s,
+  which fits the job's `timeout-minutes: 60` and V1's job length; the job's log,
+  which would say it, cannot be read.
+- **V3, the slice** (the engine's `crates/carry_base/src/comparing.rs`,
+  `FIRST: u32 = 6`). The first slice of a request runs six rounds of every piece
+  on three sides, the base, the twin and the candidate; each later slice runs as
+  many rounds as all before it, and starts only when the engine's estimate of it
+  fits the time left. So the first slice of the default `firn-build` request is
+  6 x 6 x 3 = 108 runs of the compiler on firn-test in one job, one CPU each.
+- **V4, what an agent sees** (the engine's `crates/carry/src/host/github/fast.rs`
+  and `log.rs`). A failed measurement job gives the agent the last 4000 bytes of
+  the failed step's log. A cancelled job gives nothing. `ci/measure.py` prints a
+  measurement's output only when the measurement fails, and drops the seconds
+  that `prepare` takes. A request too large for the hour is therefore cancelled
+  with no reading and no reason; the seconds of each step reach only the step
+  summary of the run page, for someone who is logged in, and GitHub's public step
+  times.
+- **V10, the limit** (the engine's `fast.rs`: the limit of a later slice is
+  `too_long` less the time the earlier slices used). `too_long` is the time of all
+  slices together. The workflow's `timeout-minutes: 60` is the longest one slice's
+  job may take.
+- **Cause.** The default `firn-build` first slice is 108 compiler runs on one CPU
+  of the NUC and cannot end in an hour; a firn-test rebuild after a one-line edit
+  took about 76 processor seconds on one core of another machine
+  (`research/experiments/cache-slots/README.md`), and the NUC is probably slower
+  per core (a guess, not measured). `firn-bytes` runs about 17 compiler runs per
+  side in its preparation (one build from nothing, one `--emit-llvm`, five
+  rebuilds, ten builds of the growth series), 51 in all, before any round.
+- **The rule above for `too_long` is defective.** `1.5 x max (C_s + R_s)`, with
+  `R_s` one round of one piece, is the time of one preparation and one run, but a
+  slice is the preparation of three sides and 108 runs (V3).
+
+### Rules (written before any NUC run of item 785)
+
+**The values.** `S` is the seconds of the slice-0 job's two steps, `Prepare the
+measurement` plus `Time the measurement`, from GitHub's public step times
+(V1), in a run where the candidate's compiler was built cold, that is, the
+first request on its commit.
+
+- `too_long` of each measurement is `min(60 min, ceil5(1.5 x S))`, with `ceil5`
+  rounding up to 5 minutes. The record says whether the engine ran a second slice
+  and how many comparisons ended unresolved at the first look.
+- `resolution` of `firn-build` is the rule above (the largest twin `d` over the
+  pieces, rounded up to the next 0.005, at least 0.005, with the cut kinds A, B
+  and C), from the run with `resolution` wall 0.005.
+- `firn-bytes` keeps `resolution = {}`.
+- If a final run is cancelled or `S` passes 40 minutes, scenarios are dropped from
+  the end of the order below and the run is repeated; the hour is not raised.
+
+**The default's size.** A default request must end its first slice inside 40
+minutes: one look (6 rounds), with the rest of the hour left to the harness's own
+steps, the compiler's cold build and noise. A request that names fewer scenarios
+may get a second slice, which the engine starts only when its estimate fits the
+time left (V3).
+
+**Probes.** Each probe is one `firn-build` request of one scenario, with
+`resolution` wall 0.5 for the probe only: the comparison then ends at the first
+look unless the twin's interval holds no 1. All probes run on one fixed commit,
+which holds the timing code, so that only the first request builds the candidate's
+compiler and the kept builds from nothing; the timing code is not changed until
+the last probe. Readings come only from the request's slice-0 job (V1):
+
+- `P(s)` is its prepare step in seconds;
+- `t_c(s)` is its time step divided by 18 (6 rounds x 3 sides of one piece), the
+  seconds of one call at `cpus=c`, copies and clean-up included. The few lines the
+  harness runs besides are inside the 18.
+
+The record gives for each probe its run ids, the number of slices it ran (a later
+slice adds nothing to the readings; its NUC time is recorded), `P`, the time step
+and `t_c`.
+
+**The order and the estimate.** The order is `cold-check`, `edit-function-body`,
+`none`, `edit-line`, `edit-doc-body`, `edit-doc-interface`.
+
+- `P_cold` is `P` of the first probe, which builds the compilers cold, plus `P` of
+  the first probe of a rebuild scenario, which builds the kept builds from nothing
+  cold. This counts the trial checks twice, so the estimate errs large.
+- `E(set, c) = P_cold + 18 x sum of t_c(s) over the set.`
+- The `firn-build` default is the longest prefix of the order with `E <= 40 min`,
+  at the `cpus` value that gives the longer prefix and at 1 on a tie.
+- Four CPUs: probe the scenarios in the order at `cpus=4`, and stop at the first
+  one whose prefix has `E(prefix, 4) > 40 min`, since the later ones cannot enter
+  the default.
+- One CPU: one request, `scenarios=cold-check cpus=1`, gives `t_1(cold-check)`.
+  The compiler's wall at one CPU is never below its wall at four for the same
+  call, up to noise, so `t_4` of a rebuild scenario bounds its `t_1` from below. If
+  `P_cold + 18 x (t_1(cold-check) + t_4(edit-function-body)) > 40 min`, one CPU
+  cannot hold two scenarios, no other one-CPU probe runs, and the one-CPU prefix is
+  at most `cold-check`. Otherwise `edit-function-body` is requested at `cpus=1`,
+  and the one-CPU prefix goes on the same way while it can still tie. A request
+  cancelled at the hour still gives a lower bound of `t_1`: its time step.
+- `firn-bytes`: the default is all scenarios but `ten-builds`, less those the
+  estimate drops. Per side the preparation makes one build from nothing, one
+  `--emit-llvm` and five rebuilds, unpinned, so
+  `E_bytes = P_compilers + 3 x (cold + llvm + 5 x rebuild) + 0.5 s x (6 rounds x
+  pieces x 3 sides)`. `P_compilers` is `P` of the first probe; `cold` is half the
+  part of `P_cold` that built the kept builds from nothing (that part is `P` of the
+  first rebuild probe less `P` of a later rebuild probe whose builds were kept);
+  `llvm` is `t_4(cold-check)`, a proxy for the front end; `rebuild` is the mean
+  `t_4` of the probed rebuild scenarios. If `E_bytes > 40 min`, scenarios are
+  dropped from the end of `edit-doc-interface`, `edit-doc-body`, `edit-line`,
+  `none`, `edit-function-body`. `ten-builds` is added only if `E_bytes` plus ten
+  rebuilds stays within 40 minutes.
+- If neither `cpus` value holds `cold-check` and one rebuild scenario, nothing is
+  changed and the owner is asked whether to raise the hour, which is set by the
+  engine's measure workflow.
+
+**What the rules reject.** A default whose final first slice passes 40 minutes; a
+value that disagrees with these rules computed from the recorded readings.
+
+### Readings and values
+
+None yet.
