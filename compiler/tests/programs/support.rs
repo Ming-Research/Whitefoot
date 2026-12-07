@@ -17,8 +17,9 @@ use whitefoot::{
 };
 
 use crate::support::{
-    COMPILE_ARGUMENTS, LINK_LIBRARIES, append_runtime_objects,
-    append_runtime_objects_with_guard_counters, clang_link, require_sanitized, sanitized,
+    COMPILE_ARGUMENTS, LINK_LIBRARIES, LoadFailure, append_runtime_objects,
+    append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
+    sanitized,
 };
 // Only `build_app`, which exists on Linux alone, selects a sanitizer.
 #[cfg(target_os = "linux")]
@@ -371,27 +372,16 @@ pub fn compile_corpus_module_program(name: &str, entry: &str) -> whitefoot::Llvm
 /// in-process, reading its graph and every record the graph registers, with
 /// the overlap lowering the program cases use.
 fn compile_module_program_at(root: &Path, name: &str, entry: &str) -> whitefoot::LlvmModule {
-    let graph =
-        whitefoot::form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default())
-            .unwrap_or_else(|failure| panic!("{name}'s graph must form: {failure:?}"));
-    let sources = whitefoot::discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{name}'s records must read: {failure}"));
-    let inputs = sources
-        .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
-        .collect::<Vec<_>>();
+    let limits = CompilerLimits::default();
+    let program = match load_module_program(root, limits) {
+        Ok(program) => program,
+        Err(LoadFailure::Source(failure)) => panic!("{name}'s graph must form: {failure:?}"),
+        Err(LoadFailure::Input(failure)) => panic!("{name}'s records must read: {failure}"),
+    };
     sanitized(crate::support::timed("whitefoot-compile", || {
-        whitefoot::compile_module_program(
-            &graph,
-            &inputs,
-            whitefoot::ModuleEntry::Named(entry),
-            CompilerLimits::default(),
-            OverlapLowering::On,
-        )
-        .unwrap_or_else(|failure| panic!("{name} must compile: {failure}"))
+        program
+            .compile(entry, limits, OverlapLowering::On)
+            .unwrap_or_else(|failure| panic!("{name} must compile: {failure}"))
     }))
 }
 
