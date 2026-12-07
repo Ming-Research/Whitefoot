@@ -356,7 +356,7 @@ def goalLits (st : St) (g : Goal) (u : Use) : List Lit × List Schema × St :=
     let (σ, st) := bindSchema st s fresh
     let rng := rangeLits s σ fresh
     let disj := borAll (s.concls.map (fun c => bandAll (c.2.map (Lit.subst σ) ++ [(Lit.subst σ c.1).neg])))
-    (s.guards.map (Lit.subst σ) ++ [disj], [], st)
+    (rng ++ s.guards.map (Lit.subst σ) ++ [disj], [], st)
 
 /-- The type ranges as literals. -/
 def rangeBounds (rs : List (Atom × Int × Int)) : List Lit :=
