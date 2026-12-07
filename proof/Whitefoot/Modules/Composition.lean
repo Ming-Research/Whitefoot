@@ -253,7 +253,7 @@ def callsOf (pr : Params) (p : Program) (i : Inst) : List CallStep :=
   | some (n, f, d) =>
     d.calls.filterMap fun c =>
       match c.callee with
-      | .formal _ => none
+      | .formal k => (i.fns[k]?).map fun a => .inst ⟨a.fn, a.tys, []⟩ c.site
       | .func q tys fns =>
         (resolveFn pr p n f q).map fun r =>
           .inst ⟨r, tys.map (substTy i.tys), fns.filterMap (fnActual pr p n f i)⟩ c.site
