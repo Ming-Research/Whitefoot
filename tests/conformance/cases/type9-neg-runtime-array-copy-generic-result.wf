@@ -1,0 +1,11 @@
+fn copy_out<T: copy>(cell: &T) -> result: T reads(cell) {
+  doc "Returns a copy of the referent.";
+  return cell^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "TYPE-9, FN-2: the instance at Array<u8> meets the bound copy, and its result takes a value's place, which a runtime-capacity Array never takes, so the instance is refused.";
+  let filters = box_array_filled::<u8>(count: 4_u64, value: 16_u8);
+  let copied = copy_out::<Array<u8>>(cell: &filters.inner);
+  return std::process::exit_status(code: 0_u8);
+}

@@ -642,7 +642,11 @@ referent, so without the signatures its cell was never asked.
 - At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
   OWN-1 gives an `Array` of either capacity form its element's capabilities,
   as the draft's row does, and the active copy walk answered false. Item 478
-  fixed the walk.
+  fixed the walk, and three conformance cases hold the fix to the active
+  rules: `own1-pos-copy-bound-takes-runtime-array-referent`, which a copy
+  bound refused before it, and the TYPE-9 refusals
+  `type9-neg-runtime-array-content-bare-copy` and
+  `type9-neg-runtime-array-copy-generic-result`.
 - At 8c8a787a4 one guard record answered otherwise, from
   `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first
@@ -689,8 +693,11 @@ host name, or walk a type's parts):
 Subscript, Measures and Reference origin are decided while a place is
 formed, step by step, in each of the 24 sites above, with no predicate over a
 type that a record could compare: the plan's per-site OP-4, MSR-1 and REF-4
-records would need a key per place step. The new checker's place block reads
-these cells, and its own comparison is where they meet the active checker.
+records would need a key per place step. The new checker forms that key in
+the block that reads these cells, and that block's own comparison is where
+they meet the active checker: Subscript and Reference origin in C2's
+place-to-value state table, item 469, and Measures in C4's fact sources,
+item 471.
 48 further sites branch on a kind for no property: they form or resolve
 types and places, render names, select a lowering representation, or
 substitute regions.
