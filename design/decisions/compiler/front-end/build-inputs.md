@@ -8,6 +8,10 @@ The build script derives the specification's SHA-256 identity and grammar tables
 - replaced: A `Status:` line repeating the version, a committed copy of the generated parser tables and a test comparing a fresh generation with that copy was on main; the owner changed it, because each copy needs synchronization work and gives no other source of truth.
 - rejected: an agent proposed removing the grammar generator and keeping only a frozen table; the owner rejected it, because grammar amendments still need a reproducible path from the normative productions to the parser's data.
 
+### decision build-derives-the-draft-type-property-table
+The build script derives the checker's type property table from `spec/next/kernel-spec.md` and `spec/next/kernel-appendix.md`, beside the active specification's identity and grammar.
+- rejected: an agent proposed a hand-written table in the compiler, compared with the active checker and aligned with the specification at the switch; the owner rejected it, because two tables drift unseen until then, which outweighs the sanitizer and I/O host runs of each merge editing the draft.
+
 ### decision python-checks-spec-document-integrity
 The existing Python conformance tooling checks the specification's duplicate definitions and unresolved rule references straight from its Markdown.
 - replaced: A Rust specification-checker binary, built and run to repeat same-source identity comparisons, was on main; the owner changed it, because duplicate definitions and unresolved rule references need no compiler run or native artifact.

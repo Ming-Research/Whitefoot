@@ -1,0 +1,226 @@
+//! [TYPE-12] the type property table of the redesigned specification beside
+//! the active checker, over the conformance corpus (C11 of
+//! `research/investigations/spec-redesign/SKELETON.md`).
+//!
+//! Every type property the active checker decides while it checks a case,
+//! on a whole type or where a type is written, is recorded with what the
+//! table gives for the same type (`semantic::check::property_shadow`). The
+//! two agree, or the difference is one the redesign made on purpose: an
+//! entry of [`EXPECTED`] that names the one cell, row membership or site it
+//! changed. Where such a difference decides a case's rejection, the case
+//! has an entry in the verdict ledger, `tests/conformance/next/ledger`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use super::conformance_walk::{check_case, conformance_cases, over_cases};
+use crate::semantic::kernel::property::recording::{Change, EXPECTED, Record, Recording};
+
+/// The repository root.
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler package lives directly under the repository root")
+}
+
+/// A case's id: its file's stem, or its directory's name.
+fn case_id(path: &Path) -> String {
+    let name = if path.is_dir() {
+        path.file_name()
+    } else {
+        path.file_stem()
+    };
+    name.and_then(|name| name.to_str()).unwrap_or("?").to_owned()
+}
+
+/// The text of the first `"key":"…"` string field of a JSON line; the
+/// manifest's ids, kinds and rules and the ledger's ids hold no escaped
+/// quote.
+fn string_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let marker = format!("\"{key}\":\"");
+    let start = line.find(&marker)? + marker.len();
+    let length = line[start..].find('"')?;
+    Some(&line[start..start + length])
+}
+
+/// The rule of each case the manifest expects rejected, by case id.
+fn rejecting_rules() -> BTreeMap<String, String> {
+    let manifest = std::fs::read_to_string(root().join("tests/conformance/manifest.jsonl"))
+        .expect("the manifest reads");
+    manifest
+        .lines()
+        .filter_map(|line| {
+            let id = string_field(line, "id")?;
+            let expect = &line[line.find("\"expect\":")?..];
+            if string_field(expect, "kind")? != "reject" {
+                return None;
+            }
+            Some((id.to_owned(), string_field(expect, "rule")?.to_owned()))
+        })
+        .collect()
+}
+
+/// The case ids of every verdict ledger entry.
+fn ledger_ids() -> BTreeSet<String> {
+    let directory = root().join("tests/conformance/next/ledger");
+    let mut ids = BTreeSet::new();
+    for entry in std::fs::read_dir(directory).expect("the ledger reads") {
+        let text = std::fs::read_to_string(entry.expect("a ledger file reads").path())
+            .expect("a ledger file reads");
+        ids.extend(
+            text.lines()
+                .filter_map(|line| string_field(line, "id"))
+                .map(str::to_owned),
+        );
+    }
+    ids
+}
+
+/// One case's first refusal and its records, each once.
+fn case_records(path: &Path) -> (Option<String>, Vec<Record>) {
+    let recording = Recording::start();
+    let refusal = check_case(path);
+    let mut records = recording.finish();
+    let mut seen = BTreeSet::new();
+    records.retain(|record| seen.insert(format!("{record:?}")));
+    (refusal, records)
+}
+
+/// The entry of [`EXPECTED`] that a disagreeing record is, if any.
+fn expected_for(record: &Record) -> Option<usize> {
+    (0..EXPECTED.len()).find(|&index| match EXPECTED[index].change {
+        // Setting the one cell or row membership back to what the active
+        // rules give gives the active answer.
+        Change::Table(_) => record.under.get(index) == Some(&Some(record.old)),
+        Change::Site {
+            question,
+            type_prefix,
+            admitted,
+        } => {
+            record.question == question
+                && record.refused.as_ref().is_some_and(|(part, place)| {
+                    part.starts_with(type_prefix) && !admitted.contains(place)
+                })
+        }
+    })
+}
+
+/// One record of one case, for the lists below.
+fn line(case: &str, record: &Record) -> String {
+    format!(
+        "{case}\t{:?}\t{}\t{}old {} new {:?}{}",
+        record.question,
+        record.ty,
+        record
+            .site
+            .as_deref()
+            .map(|site| format!("at {site}\t"))
+            .unwrap_or_default(),
+        record.old,
+        record.new,
+        record
+            .refused
+            .as_ref()
+            .map(|(part, place)| format!("\trefused {part} at {place:?}"))
+            .unwrap_or_default()
+    )
+}
+
+/// [TYPE-12] every type property the active checker decides on a type a
+/// conformance case forms, accepted or stopped, the type property table
+/// gives alike, except where an entry of [`EXPECTED`] names the one cell, row
+/// membership or site whose change the redesign made: setting that cell or
+/// membership back to the active rules' value must give the active answer,
+/// and every entry must excuse some record. A case whose manifest rejection
+/// such a difference decides has a verdict ledger entry. The test prints
+/// the records compared and the differences excused, by question, for the
+/// research record.
+#[test]
+fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed() {
+    let cases = conformance_cases(|path| {
+        path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
+    });
+    assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
+    let results = over_cases(&cases, case_records);
+    let rejecting = rejecting_rules();
+    let ledger = ledger_ids();
+    let mut used = vec![0_usize; EXPECTED.len()];
+    let mut compared = BTreeMap::<String, (usize, usize)>::new();
+    let mut unexcused = Vec::new();
+    let mut unresolved = Vec::new();
+    let mut owed = BTreeSet::new();
+    let mut decided = BTreeSet::new();
+    for (path, (refusal, records)) in &results {
+        let case = case_id(path);
+        for record in records {
+            let counts = compared.entry(format!("{:?}", record.question)).or_default();
+            counts.0 += 1;
+            let Some(new) = record.new else {
+                unresolved.push(line(&case, record));
+                continue;
+            };
+            if new == record.old {
+                continue;
+            }
+            counts.1 += 1;
+            let Some(entry) = expected_for(record) else {
+                unexcused.push(line(&case, record));
+                continue;
+            };
+            used[entry] += 1;
+            // The difference decides the case's rejection when the case is
+            // rejected by a rule that reads the property and the rejection
+            // names the type or the part refused.
+            let names = |text: &str| {
+                text.contains(&record.ty)
+                    || record
+                        .refused
+                        .as_ref()
+                        .is_some_and(|(part, _)| text.contains(part.as_str()))
+            };
+            if let (Some(rule), Some(refusal)) = (rejecting.get(&case), refusal)
+                && record.question.rules().contains(&rule.as_str())
+                && names(refusal.as_str())
+            {
+                decided.insert(format!("{case}\t{}\t{}", EXPECTED[entry].name, line(&case, record)));
+                if !ledger.contains(&case) {
+                    owed.insert(case.clone());
+                }
+            }
+        }
+    }
+    println!("## records compared, and differences excused, by question");
+    for (question, (records, differences)) in &compared {
+        println!("{question}\t{records}\t{differences}");
+    }
+    println!("## differences excused, by entry");
+    for (expected, count) in EXPECTED.iter().zip(&used) {
+        println!("{}\t{count}", expected.name);
+    }
+    println!("## cases whose rejection a difference decides: {}", decided.len());
+    for entry in &decided {
+        println!("{entry}");
+    }
+    let unused = EXPECTED
+        .iter()
+        .zip(&used)
+        .filter(|(_, count)| **count == 0)
+        .map(|(expected, _)| expected.name)
+        .collect::<Vec<_>>();
+    unexcused.sort();
+    unexcused.dedup();
+    unresolved.sort();
+    unresolved.dedup();
+    assert!(
+        unexcused.is_empty() && unresolved.is_empty() && unused.is_empty() && owed.is_empty(),
+        "{} records the table answers otherwise with no expected difference:\n{}\n{} records the table cannot read:\n{}\nexpected differences that excuse no record: {unused:?}\ncases whose rejection a difference decides with no ledger entry: {owed:?}",
+        unexcused.len(),
+        unexcused.iter().take(60).cloned().collect::<Vec<_>>().join("\n"),
+        unresolved.len(),
+        unresolved.iter().take(30).cloned().collect::<Vec<_>>().join("\n"),
+    );
+    assert!(
+        compared.values().map(|(records, _)| records).sum::<usize>() > 1000,
+        "the corpus forms types: {compared:?}"
+    );
+}

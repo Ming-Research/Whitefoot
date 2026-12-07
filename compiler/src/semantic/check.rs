@@ -20,6 +20,7 @@ mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
+mod property_shadow;
 pub(crate) mod publication;
 mod range_clauses;
 mod range_type_invariants;
@@ -960,7 +961,11 @@ fn check_semantics_attempt(
         );
         let result = checker.check_program(&CheckContext::default());
         let result = checker.analysis.match_diagnostics.finish(result);
-        checker.analysis.finish_musttail_checks(result)
+        let result = checker.analysis.finish_musttail_checks(result);
+        // A test's recording of type properties reads what this attempt
+        // formed, on a stop as on success.
+        types.record_property_types();
+        result
     })
 }
 
