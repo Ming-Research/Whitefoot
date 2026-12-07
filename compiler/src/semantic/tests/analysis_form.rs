@@ -594,7 +594,7 @@ fn retarget() -> result: u64 pure {
   return a.x +wrap b.x;
 }
 
-fn reread(first: &Array<u64, 4>, second: &Array<u64, 4>) -> result: u64 reads(first), reads(second) {
+fn reread(first: &Array<u64, 4>, second: &Array<u64, 4>) -> result: u64 reads(second) {
   let r = &first^;
   set r = &second^;
   return r^[0_u64];
