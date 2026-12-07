@@ -110,12 +110,39 @@ the engine cancels at `too_long`.
 
 ## Runs
 
-Not yet run. Filled from the run results and the engine's records.
+Both requests ran on commit f0107e1a6, which holds the code and the record
+commits from 61bc79e36 on. Its static group passed (fast run 47826584168). The
+engine accepted both measurement names, so it reads the declarations.
+
+1. `firn-bytes`, default arguments, one CPU (run 47826580930). The engine's hold
+   record gives `over_limit` after 3625 s: the engine cancelled the slice at its
+   `too_long` of 1 hour. No round finished and no reading was uploaded. Every
+   quantity is computed in the preparation, and no piece has an interval, so the
+   cut is kind C. `too_long` stays 1 hour, and no value is set.
+2. `firn-build`, `resolution` wall 0.005 for this run only, default arguments,
+   four CPUs as declared (run 47838468929). The hold record gives `cancelled`,
+   not `over_limit`, after 3631 s, with 255 s of waiting before it began. The run
+   tool reports it as cancelled by someone else. No artifact was uploaded, and
+   the engine's `cancelled` table has no row for this work, so the records do
+   not say who cancelled it. The measure job's `timeout-minutes` is 60
+   (`.github/workflows/measure.yml`, line 88), which fits the 3631 s; this is a
+   guess, not checked, because `gh` is not authenticated on this machine. No
+   measurement file exists, so no piece is kind A or kind B and no piece is
+   reported. The rule gives no value: `too_long` stays 1 hour and `resolution`
+   stays 0.02.
+
+The engine's records hold no timing rows for the measure jobs (`timed_jobs` has
+only the fast workflow's checks of this work). So the preparation time `C_s` of
+each side, and each side's cold or warm state, cannot be read from them. The
+`too_long` rule names that missing reading, and `too_long` stays 1 hour.
 
 ## Values set
 
-Not yet set. Each value is written with the rule step that gives it and the run
-it came from.
+None. Neither measurement gave the readings the rule needs, so the rule gives no
+value. The declared values stand: `firn-build` has `resolution = { wall = 0.02 }`
+and `too_long = "1h"`; `firn-bytes` has `resolution = {}` and `too_long = "1h"`.
+Each value, once a run gives readings, is written with the rule step that gives
+it and the run it came from.
 
 ## Limits
 
@@ -126,3 +153,5 @@ it came from.
 - The NUC is shared with other measurements, and the engine empties it for each
   run; the readings are one sample of its noise.
 - The too-long cap applies to a slice, not to the whole run.
+- A slice cancelled before it uploads its artifact leaves no reading. The rule
+  gives no value for it, and the record does not infer what it measured.
