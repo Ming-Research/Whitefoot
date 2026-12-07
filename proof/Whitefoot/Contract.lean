@@ -388,7 +388,7 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
       | some ta, some tb =>
         if σ.isInteger ta && σ.isInteger tb then none
         else if op != .eq && op != .ne then
-          some (fail k 1 "an ordered comparison of a side that is no integer, which is no form of REL-1")
+          some (fail k 2 "an ordered comparison of a side that is no integer, which is no form of REL-1")
         else if σ.sameTy ta tb && σ.isEquality ta then none
         else some (fail k 2 "a value equality of two sides of different types, or of no equality type")
       | _, _ => some (fail k 1 "a comparison of a term with no type")
