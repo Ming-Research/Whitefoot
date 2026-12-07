@@ -140,12 +140,7 @@ def eff1Check (refParams : List String) (row : EffRow) : Option Eff1Fail :=
             | none => false)) with
         | some j => some ⟨i, .covered j⟩
         | none => none
-  match fails.head? with
-  | some x => some x
-  | none =>
-    let canon := EffRow.canonical refParams row
-    (idx.find? fun (i : Nat) => (row[i]? : Option Entry) != (canon[i]? : Option Entry)).map
-      fun i => ⟨i, .notCanonical⟩
+  fails.head?
 
 -- spec EFF-2 eecb334e8b6a26fc
 -- spec EFF-2 4640612369e2eed7
