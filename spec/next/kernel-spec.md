@@ -704,7 +704,7 @@ A struct declaration may carry `opaque`, written before its capability modifier 
 A value of an opaque struct is formed only by a definition the build supplies: a construction record [OP-13] or another prelude function [PRE-1] forms the prelude's opaque structs, and a host function those of the host modules [PRE-2], so an opaque struct that a program declares has no value.
 A field may carry `readonly`, and a source field carries it only together with `public` [MOD-6]. Inside the module that declares a source struct its readonly field is an ordinary field; outside that module, and everywhere for a field the prelude declares, no place that ends at or passes through a readonly field or a measure [MSR-1] is written, neither as an assignment's target [SET-1] nor as an argument at a reference parameter whose callee's row writes it [EFF-5].
 A construction gives a readonly field its value as it gives every field [GRAM-8], a construction outside the declaring module supplying none [MOD-5], and an assignment of the whole value that holds the field replaces it; its value otherwise changes only through a prelude function whose row writes it [PRE-1, OP-10], and a row may name a readonly field among its writes, since a row reports every change its callees make [EFF-2]. `readonly` states that a field is not assignable, not that its value is constant.
-A nominal type is never among its own owned parts [OWN-15] other than below a part whose Layout ceiling cell is a pair, whose parts enter no sequence [OP-9], since its layout would otherwise hold itself. Such a cycle is the chain of fields and payload fields that reaches the type from itself, and it is judged at each instance [FN-2], so a generic nominal written with the declaring type as its argument is judged at that instance. In the declarations below the cycle passes through `x` and `p`, and condition 4 is reported at `p`, whose written type names `S`, while `x`'s names only a type parameter:
+A nominal type is never among its own proper owned parts [OWN-15] other than below a part whose Layout ceiling cell is a pair, whose parts enter no sequence [OP-9], since its layout would otherwise hold itself. Such a cycle is the chain of fields and payload fields that reaches the type from itself, and it is judged at each instance [FN-2], so a generic nominal written with the declaring type as its argument is judged at that instance. In the declarations below the cycle passes through `x` and `p`, and condition 4 is reported at `p`, whose written type names `S`, while `x`'s names only a type parameter:
 
 ```
 struct P<T> { x: T; }
@@ -716,7 +716,7 @@ The rejected conditions, each judged in the semantic stage [DIAG-4]:
 1. a construction whose type name names an opaque struct, at the construction;
 2. a struct destructuring whose type name names an opaque struct, at the destructuring statement;
 3. a place through a readonly field that is not ordinary where it is written, or through a measure, written as an assignment's target or as an argument at a reference parameter whose callee's row writes it, at that target place or that argument;
-4. a nominal type among its own owned parts other than below a part whose Layout ceiling cell is a pair, at the first field or payload field, in source order, on that cycle whose written type names a nominal type of the cycle.
+4. a nominal type among its own proper owned parts other than below a part whose Layout ceiling cell is a pair, at the first field or payload field, in source order, on that cycle whose written type names a nominal type of the cycle.
 
 Rejection: [TYPE-2] at the failed condition's site, payload the condition and the opaque struct, the field or measure, or the cycle's nominal types in order, with a repair [DIAG-5].
 
@@ -916,7 +916,6 @@ Rejection: none.
 [TYPE-7] A read through a reference is written: the referent step after a place whose selected kind is a reference [TYPE-8] denotes the place that reference names, and no other construct reads, consumes or writes through a reference [TYPE-4, META-2].
 After a reference to one referent of type T, the step denotes a place of type T [GRAM-5], which a use copies when T has copy and consumes when it does not [OWN-16].
 After a reference to a run, the step denotes the run of elements that the reference names [REF-4], which is admitted only as the base of an element subscript [OP-4], of a range step [REF-4] or of its length measure [MSR-1].
-The judgment of a reference used as a value is exclusive: where condition 1 below rejects, no rule that judges that value's mode or type forms a rejection [TYPE-5, OP-7].
 The rejected conditions, each judged in the semantic stage [DIAG-4]:
 
 1. a reference binding used where a value of its referent type is required, at the place that names it;
@@ -1188,7 +1187,7 @@ So no recursion forms ever more instances. In the declaration below the edge fro
 struct P<T> { item: T; rest: Option<Box<P<Option<T>>>>; }
 ```
 
-The rules that walk a type's owned parts [OWN-15] compare nominal types as instances, and they end because the instances are finite: the walk of the invariants a type carries stops before a part whose nominal type is already on its path [INV-2], and a layout cycle is a nominal type among its own owned parts [TYPE-2]. With ever more instances, every step of such a walk could reach a nominal type not yet on its path, and the walk would not end.
+The rules that walk a type's owned parts [OWN-15] compare nominal types as instances, and they end because the instances are finite: the walk of the invariants a type carries stops before a part whose nominal type is already on its path [INV-2], and a layout cycle is a nominal type among its own proper owned parts [TYPE-2]. With ever more instances, every step of such a walk could reach a nominal type not yet on its path, and the walk would not end.
 Rejection: [FN-6] at the call or the type that supplies that argument, payload the cycle of functions and nominals and the changed argument, with a repair [DIAG-5].
 
 ## 7. Places, ownership and references
@@ -1713,7 +1712,7 @@ A row lists read entries and write entries, each naming exactly one path, which 
 A path's root names the storage its reference parameter refers to, so a path never dereferences [FORM-1].
 Frame residency is not an allocation, and allocation and release carry no effect entry [STOR-8].
 The spellings `external`, `blocks`, `memory`, `world` and `capability` are not grammar atoms, effects or reserved words; they are identifiers wherever any other lowercase identifier is.
-A path continues from its root through field selections, enum payload steps, measure and window-part names [TYPE-10, WIN-2], page selections [REF-4], and whole-index or range positions supplied as arguments. A by-value parameter has no entry: the call records the consumption or the read of its argument [EFF-5]. A signature holds no index expression; an index enters a path only through a name that resolves to a value parameter of the same callable, evaluated once at the call. A bare parameter names the whole state that parameter supplies, and a field path only that substate.
+A path continues from its root through field selections, enum payload steps, measure names [MSR-1] and window-part names [TYPE-10, WIN-2], page selections [REF-4], and whole-index or range positions supplied as arguments. A by-value parameter has no entry: the call records the consumption or the read of its argument [EFF-5]. A signature holds no index expression; an index enters a path only through a name that resolves to a value parameter of the same callable, evaluated once at the call. A bare parameter names the whole state that parameter supplies, and a field path only that substate.
 For a parameter of either range-reference kind [TYPE-8], the bare root names its element storage, its length measure the captured length, and subscript and range suffixes select within that run [REF-4]; neither kind supplies a capacity, a head, window parts or pages. A measure path names the descriptor word that supports it [OP-15].
 The row describes observations and changes of ordinary Whitefoot state. It does not tell memory from outside state, describes no scheduling mechanism and carries no capability category; every type follows the same path, exactness, substitution and ownership rules.
 A read entry states every observation at its path and below it. A write entry states that the operation writes, replaces, moves out of or frees the storage at its path and below it, so it states every access there.

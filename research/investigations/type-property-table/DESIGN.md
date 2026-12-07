@@ -751,7 +751,7 @@ that a rule forms no rejection there (DIAG-4).
 | Active text | Precedence | In the draft |
 | --- | --- | --- |
 | TYPE-5 #13 and #22 | a mode or type mismatch after TYPE-7's implicit-read exclusivity | TYPE-7 is defined before TYPE-5, and TYPE-5 condition 4 forms no rejection where TYPE-7 condition 1 rejects |
-| DIAG-1 #280 | a wrong operand type, other than TYPE-7's case, is OP-1's | TYPE-7 (chapter 6) before OP-7 (chapter 8), and TYPE-7's exclusivity sentence |
+| DIAG-1 #280 | a wrong operand type, other than TYPE-7's case, is OP-1's | TYPE-7 (chapter 6) before OP-7 (chapter 8), and OP-7's sentence that TYPE-5 judges operand agreement after TYPE-7's exclusivity |
 | TYPE-6 #571 | GRAM-10's binder freshness, not TYPE-6's shadowing | TYPE-6 condition 2 before conditions 4 and 5, the first condition at an event |
 | SET-1 #11 and #14 | TYPE-2 and CONST-2 own their violations, and every other cites SET-1 | TYPE-2 is defined before SET-1, and SET-1 forms no rejection where TYPE-2 or CONST-2 rejects the target, CONST-2 being defined after it |
 | SET-1 #6 and #7 | a reference variable's target is REF-1's or TYPE-7's | SET-1 forms no rejection for it; TYPE-7 condition 4 |
