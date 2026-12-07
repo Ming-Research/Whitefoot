@@ -144,6 +144,7 @@ impl<'unit> Checker<'_, 'unit> {
                                 .declarations
                                 .consumed_place(check_context, place, bindings)?
                                 .owned,
+                            self.types.declarations.rule_set(),
                         )
                         .to_owned(),
                     )

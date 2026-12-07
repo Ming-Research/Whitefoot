@@ -55,10 +55,10 @@ fn module_inputs<'a>(
 }
 
 /// A fresh cache directory for one test, removed by the returned guard.
-struct CacheDirectory(std::path::PathBuf);
+pub(super) struct CacheDirectory(std::path::PathBuf);
 
 impl CacheDirectory {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
             "whitefoot-driver-cache-{}-{name}",
             std::process::id()
@@ -67,7 +67,7 @@ impl CacheDirectory {
         Self(path)
     }
 
-    fn open(&self) -> super::BuildCache {
+    pub(super) fn open(&self) -> super::BuildCache {
         super::BuildCache::open(&self.0, [7; 32]).expect("the cache opens")
     }
 }
@@ -3757,7 +3757,7 @@ fn an_entry_build_reuses_every_analysis_its_module_verdicts_recorded() {
         &super::with_library_records(&graph, &inputs),
         &modules,
         CompilerLimits::default(),
-        Some(&cache),
+        super::FrontEnd::Active(Some(&cache)),
     )
     .expect("every module is accepted");
     let (_, recorded) = cache.receipt_counts();

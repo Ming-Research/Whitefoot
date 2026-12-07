@@ -4,8 +4,34 @@
 //! the standard library's host modules [PRE-2], not prelude records.
 
 use crate::source::PreludeSource;
+use crate::spec::RuleSet;
 
-pub(crate) const DECLARATIONS: &[(&str, PreludeSource, &str)] = &[
+/// One prelude record: its logical path, its kind and its text.
+pub(crate) type Record = (&'static str, PreludeSource, &'static str);
+
+/// The prelude records a unit is formed with under `rule_set`, in order.
+/// The draft's records are the active ones with `shared_map_new` replaced by
+/// `map_new` in its place, so both lists have one length and one order.
+pub(crate) fn declarations(rule_set: RuleSet) -> impl Iterator<Item = &'static Record> {
+    DECLARATIONS.iter().map(move |record| match rule_set {
+        RuleSet::Draft if record.0 == SHARED_MAP_NEW => &DRAFT_MAP_NEW,
+        RuleSet::Active | RuleSet::Draft => record,
+    })
+}
+
+/// The path of the active record the draft replaces.
+const SHARED_MAP_NEW: &str = "prelude/shared_map_new.wf";
+
+/// [SHARE-1] under the draft's rules a map is an ordinary affine value, made
+/// alone and placed wherever an affine value may be.
+static DRAFT_MAP_NEW: Record = (
+    "prelude/map_new.wf",
+    PreludeSource::Function,
+    r#"fn map_new<V: drop>(capacity: u64) -> result: ConcurrentHashMap<V> pure;
+"#,
+);
+
+pub(crate) const DECLARATIONS: &[Record] = &[
     // [PRE-1] writes the five storage shapes first, then the cell. [TYPE-2]
     // makes each of the six an opaque struct
     // with a constructor entry that exists to be refused, and [TYPE-9] keeps

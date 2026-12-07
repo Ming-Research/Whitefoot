@@ -77,6 +77,15 @@ fn peek(value: &u8) -> result: u8 reads(value) {
   return value^;
 }
 
+fn bump_box(value: &Box<u64>) -> result: unit writes(value) {
+  set value^.inner = value^.inner +wrap 1_u64;
+  return unit;
+}
+
+fn peek_box(value: &Box<u64>) -> result: u64 reads(value) {
+  return value^.inner;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -196,6 +205,68 @@ fn writes_through_a_copied_payload(store: &Shared<ConcurrentHashMap<u8>>) -> res
   }
   return unit;
 }
+
+fn writes_a_matched_set_element(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &key[0_u64..2_u64]);
+  atomic entries = &store^[keys] {
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: kept) => {
+          set kept^.inner = 2_u64;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn calls_a_writer_on_a_matched_set_element(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &key[0_u64..2_u64]);
+  atomic entries = &store^[keys] {
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: kept) => {
+          bump_box(value: kept);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn writes_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        set kept^.inner = 2_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn calls_a_writer_on_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        bump_box(value: kept);
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
 "#
     );
     let names = [
@@ -208,6 +279,13 @@ fn writes_through_a_copied_payload(store: &Shared<ConcurrentHashMap<u8>>) -> res
         "writes_a_field",
         "writes_through_a_copy",
         "writes_through_a_copied_payload",
+        // [OWN-13] a match through `^` on a non-copy element binds the
+        // payload as a reference into the held entry, so a write through it
+        // writes the entry.
+        "writes_a_matched_set_element",
+        "calls_a_writer_on_a_matched_set_element",
+        "writes_a_matched_map_entry",
+        "calls_a_writer_on_a_matched_map_entry",
     ];
     let readers: Vec<_> = names
         .iter()
@@ -270,9 +348,83 @@ fn reads_a_field(store: &Shared<ConcurrentHashMap<Pair>>) -> result: u8 reads(st
   }
   return right;
 }
+
+fn reads_a_matched_set_element(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store) waits {
+  let seen = 0_u64;
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &key[0_u64..2_u64]);
+  atomic entries = &store^[keys] {
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: kept) => {
+          set seen = kept^.inner;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+fn calls_a_reader_on_a_matched_set_element(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store) waits {
+  let seen = 0_u64;
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &key[0_u64..2_u64]);
+  atomic entries = &store^[keys] {
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: kept) => {
+          set seen = peek_box(value: kept);
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+fn reads_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store) waits {
+  let seen = 0_u64;
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        set seen = kept^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+
+fn calls_a_reader_on_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store) waits {
+  let seen = 0_u64;
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        set seen = peek_box(value: kept);
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
 "#
     );
-    let names = ["copies_out", "calls_a_reader", "reads_a_field"];
+    let names = [
+        "copies_out",
+        "calls_a_reader",
+        "reads_a_field",
+        "reads_a_matched_set_element",
+        "calls_a_reader_on_a_matched_set_element",
+        "reads_a_matched_map_entry",
+        "calls_a_reader_on_a_matched_map_entry",
+    ];
     let writers: Vec<_> = names
         .iter()
         .zip(reads_of(&source, &names))
@@ -281,6 +433,106 @@ fn reads_a_field(store: &Shared<ConcurrentHashMap<Pair>>) -> result: u8 reads(st
     assert!(
         writers.is_empty(),
         "these write nothing of their entry, so each reads it: {writers:?}"
+    );
+}
+
+/// [OWN-13] a payload bound by a match through `^` on a held element names
+/// the entry's path extended by the payload step, and [REF-1, EFF-5] carry it
+/// through a copied reference, a nested match, a loop and an exchange, so
+/// each of these writes the entry and holds it alone, as `writes_a_payload`
+/// does for a payload with no subscript.
+#[test]
+fn a_statement_that_writes_a_matched_element_by_another_route_holds_its_entry_alone() {
+    let source = format!(
+        "{PRELUDE}{}",
+        r#"
+enum Parcel {
+  Full(owner: Box<u64>);
+  Vacant();
+}
+
+fn writes_through_a_copy_of_a_matched_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        let same = kept;
+        set same^.inner = 2_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn writes_a_payload_of_a_matched_entry(store: &Shared<ConcurrentHashMap<Parcel>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: parcel) => {
+        match parcel^ {
+          Full(owner: kept) => {
+            set kept^.inner = 2_u64;
+          }
+          Vacant() => {
+          }
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn writes_matched_set_elements_in_a_loop(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &key[0_u64..2_u64]);
+  atomic entries = &store^[keys] {
+    for (at in 0_u64..entries^.len) {
+      match entries^[at] {
+        Some(value: kept) => {
+          set kept^.inner = 2_u64;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn exchanges_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  let fresh = box_new::<u64>(value: 9_u64);
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        swap(first: kept, second: &fresh);
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+"#
+    );
+    let names = [
+        "writes_through_a_copy_of_a_matched_entry",
+        "writes_a_payload_of_a_matched_entry",
+        "writes_matched_set_elements_in_a_loop",
+        "exchanges_a_matched_map_entry",
+    ];
+    let readers: Vec<_> = names
+        .iter()
+        .zip(reads_of(&source, &names))
+        .filter_map(|(name, reads)| reads.then_some(*name))
+        .collect();
+    assert!(
+        readers.is_empty(),
+        "these write their entry, so each must hold it alone: {readers:?}"
     );
 }
 

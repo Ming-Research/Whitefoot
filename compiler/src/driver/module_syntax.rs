@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use super::entry_records::remember_meanings;
 use super::{
     Acceptance, BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
-    CompilationStage, CompilerLimits, MODULE_VERDICTS, ModuleCheck, content_digest, decode_outcome,
-    finish_syntax, interface_record, module_name, segment_syntax,
+    CompilationStage, CompilerLimits, FrontEnd, MODULE_VERDICTS, ModuleCheck, content_digest,
+    decode_outcome, finish_syntax, interface_record, module_name, segment_syntax,
 };
 use crate::{CanonicalSyntaxUnit, ModuleGraph, SourceBundle, SourceId, SourceInput, SyntaxCoordinate};
 
@@ -107,16 +107,18 @@ pub(super) fn prepare(
     inputs: &[SourceInput<'_>],
     checks: &[ModuleCheck<'_>],
     limits: CompilerLimits,
-    cache: Option<&BuildCache>,
+    front: FrontEnd<'_>,
 ) -> Result<Vec<Option<CanonicalSyntaxUnit>>, CompilationFailure> {
+    let cache = front.cache();
     let formed = crate::in_parallel(checks, |check| -> Result<_, CompilationFailure> {
         if cache.is_some_and(|cache| already_admitted(graph, check, cache)) {
             return Ok(None);
         }
-        let bundle = SourceBundle::with_prelude_and_modules(
+        let bundle = SourceBundle::with_prelude_and_modules_under(
             &check.selected,
             graph.modules().to_vec(),
             limits.source,
+            front.rule_set(),
         )
         .map_err(CompilationFailure::source_envelope)?;
         let result = segment_syntax(&bundle, limits, false);
