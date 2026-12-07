@@ -238,19 +238,11 @@ pub(crate) fn expand(
         return Err(RewriteFailure::Unsupported("an atomic statement beside a guarded call"));
     }
     let mut placement = Placement::default();
-    let mut ledgers = Vec::new();
-    let mut callbacks = Vec::new();
-    let mut held_entries = HashMap::new();
-    atomic::atomics(
-        function,
-        context,
-        &regions,
-        &statements,
-        &mut placement,
-        &mut ledgers,
-        &mut callbacks,
-        &mut held_entries,
-    )?;
+    let atomic::Atomics {
+        ledgers,
+        callbacks,
+        held_entries,
+    } = atomic::atomics(function, context, &regions, &statements, &mut placement)?;
     probe::probes(function, checked, &statements, &mut placement)?;
     let mut walk = Walk {
         function,

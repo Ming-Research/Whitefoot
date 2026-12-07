@@ -30,19 +30,17 @@ use crate::{
 };
 
 /// Expands every atomic statement of `function`, recording the blocks it
-/// adds in `placement`, each statement's lock ledger in `ledgers`, each
-/// helper guard's wake callback in `callbacks` and the records of each
-/// borrow of the entries a key set names in `held_entries`.
+/// adds in `placement`, and gives each statement's lock ledger, each helper
+/// guard's wake callback and the records of each borrow of the entries a key
+/// set names.
 pub(super) fn atomics(
     function: &mut IrFunction,
     context: &LoweringContext<'_>,
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     placement: &mut Placement,
-    ledgers: &mut Vec<AtomicLedger>,
-    callbacks: &mut Vec<Callback>,
-    held_entries: &mut HashMap<IrValueId, HeldEntries>,
-) -> Result<(), RewriteFailure> {
+) -> Result<Atomics, RewriteFailure> {
+    let mut gathered = Atomics::default();
     let atomics = function
         .analysis
         .regions
@@ -61,14 +59,25 @@ pub(super) fn atomics(
             statements,
             placement: &mut *placement,
             records,
-            callbacks: &mut *callbacks,
-            held_entries: &mut *held_entries,
+            callbacks: &mut gathered.callbacks,
+            held_entries: &mut gathered.held_entries,
         };
         let ledger = expansion.atomic(region)?;
         records = expansion.records;
-        ledgers.push(ledger);
+        gathered.ledgers.push(ledger);
     }
-    Ok(())
+    Ok(gathered)
+}
+
+/// What expanding a function's atomic statements gives its layout.
+#[derive(Default)]
+pub(super) struct Atomics {
+    /// Each statement's lock ledger, in statement order.
+    pub(super) ledgers: Vec<AtomicLedger>,
+    /// Each helper guard's wake callback.
+    pub(super) callbacks: Vec<Callback>,
+    /// The records of each borrow of a key set's entries in a held map.
+    pub(super) held_entries: HashMap<IrValueId, HeldEntries>,
 }
 
 /// One target, by the hold that gives its holder root the state.
