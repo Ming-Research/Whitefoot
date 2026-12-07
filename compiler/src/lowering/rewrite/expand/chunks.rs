@@ -472,7 +472,11 @@ fn outline_one(
 
     // The function: the placeholder where the loop was entered, then what
     // followed the loop, each carried root with a new content.
-    let result_type = seed_type;
+    // Typed in the function's own table: the chunk's grew apart from it.
+    let result_type = match accumulator {
+        Some(root) => root_type(function, root),
+        None => IrType::Checked(intern(function, CheckedType::Unit)?),
+    };
     let result = fresh(function, result_type)?;
     let mut new_contents = Vec::new();
     let mut replaced = HashMap::new();
