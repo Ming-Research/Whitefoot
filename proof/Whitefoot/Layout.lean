@@ -41,7 +41,7 @@ the target cannot allocate, is heap exhaustion. -/
 def segmentsSize (target : Nat) (block : Nat → Nat → Nat) (lengths : List Nat) : SizeOutcome :=
   let total := lengths.foldl (· + ·) 0
   if total ≤ u64Max then
-    if block lengths.length total ≤ target then .size (block lengths.length total) else .exhausted
+    if block 0 total ≤ target then .size (block 0 total) else .exhausted
   else .exhausted
 
 /-- Whether a step meets exhaustion: a size outcome the heap cannot serve. The
