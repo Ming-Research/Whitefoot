@@ -65,8 +65,10 @@ What this merge makes concrete is in the repository, not restated here:
 
 `retired.tsv` rows name the item whose text makes the retired rule
 unnecessary. An S item may add `new` rows to its own files, and splits a row
-into part rows when it writes the rule that receives the part; the check holds
-that no id is reserved twice and that no reserved id is an id that retires.
+into part rows when it writes the rule that receives a part whose judgment
+moves; a list that becomes cells of a table leaves its row whole. The check
+holds that no id is reserved twice and that no reserved id is an id that
+retires.
 S2 and S7 own the grammar change together: chapter 4 keeps the grammar and
 chapter 10 the productions of relations.
 

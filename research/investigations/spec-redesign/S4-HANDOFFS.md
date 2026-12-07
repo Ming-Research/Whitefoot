@@ -69,43 +69,17 @@ so the verdict does not change.
 
 ## Hand-offs
 
-### #459 (S3, chapter 6, the type property table)
+### #459 (S3, chapter 6)
 
-These parts of chapter 7's active rules move into TYPE-12 or FN-2; 07.tsv's
-rows for them are already split, so they need no second split:
+The type property table's cells, which chapter 7 reads, are written in
+TYPE-12. These parts of chapter 7's active rules move into FN-2, which the
+second work of chapter 6 writes; 07.tsv's rows for them are already split, so
+they need no second split:
 
 | Active lines | Content | Receiver |
 | --- | --- | --- |
-| OWN-1 L703 | which types have copy and drop | TYPE-12, copy and drop cells |
 | OWN-1 L704 | a type parameter has its bound's capabilities | FN-2 |
-| PROV-6 L813 | lacking drop by declaration, or by an owned part lacking it | TYPE-12, drop cell |
-| PROV-6 L816-L821 | what each type owns, the zero-extent array, written type arguments, the two capability modifiers | TYPE-12, drop cells |
-| PROV-6 L838-L840 | the type-ownership closure; whether a type's release does work | TYPE-12, drop and release cells |
 | PROV-6 L851-L858 | a bound is a capability filter, with its instantiation rejection (no repair) | FN-2 |
-| STOR-3 L922-L934 | each type form's release action | TYPE-12, release cell |
-| REF-4 L753-L756 | the origin table | TYPE-12, reference-origin column |
-| WIN-1 L875 | the slot each shape's subscript selects | TYPE-12, subscript cell (WIN-1's row stays whole; its note says so) |
-
-Chapter 7 reads the table as follows, so the cells must give it: copy and drop
-per type; the measures `len`, `cap` and `head`, by which WIN-1 calls a type a
-window; whether a subscript is injective (OWN-7's transparent positions);
-whether a type's release does work, and its release action (STOR-3); and for
-the reference-origin column, the range kind a base gives, contiguous or run,
-or none (REF-4's one rejection, which replaces today's Ring and Entries
-refusals).
-
-Two cells do not follow from owned parts, since OWN-15 makes a handle own
-nothing of its object's value, and must be written as they are:
-
-- `Shared<T>` lacks drop when `T` lacks drop (L813, L816, L2438; decision
-  `linear-state-handle-is-linear`), while `SharedRead<T>` and `Frozen<T>` have
-  drop.
-- A constant-extent array of zero elements whose element type lacks drop also
-  lacks drop (L817; decision `release-actions-follow-what-runs`), while its
-  release does no work.
-
-OWN-15 defines owned parts from place steps [EXEC-2, EXEC-3], not from the
-placement column.
 
 ### #461 (S5, chapter 8, the operation table)
 
@@ -141,19 +115,7 @@ names. Then:
 | Walk | Today's members | Reads |
 | --- | --- | --- |
 | SHARE-1 L2438, a linear state has no part that is its own handle | field, payload, element, `Box` content, `Shared` state | reach |
-| SHARE-1 L2441, a frozen value holds nothing that changes | field, payload, element, `Box` content | owned parts |
-| SHARE-2 L2488, a guard's footprint holds no self-changing host handle | field, payload, element, map entry, `Box` content | owned parts |
 | SHARE-3 L2497, a decision-cell-free boundary | field, payload, element, `Box` content, shared and frozen content | reach |
-
-### #466 (S10, chapter 13, rejections)
-
-- OWN-1 L706's sentence on where OWN-1 forms no candidate, and REF-3 L748's on
-  where FN-1 forms none, go to DIAG-1's cross-rule order.
-- PROV-6 L860, what the checked program retains of linearity, release graphs,
-  destructuring binders and bounds, goes to DIAG-2.
-- Chapter 7's rules state on their `Rejection:` lines which rejections carry a
-  repair, as DIAG-1 L2220 asks of owning rules: OWN-1, OWN-16, REF-1 to REF-4,
-  PROV-6, PROV-7 and WIN-3 do; OWN-11, OWN-17, LIV-1 and WIN-4 do not.
 
 ### #481 (T1, transfers that lose facts)
 
