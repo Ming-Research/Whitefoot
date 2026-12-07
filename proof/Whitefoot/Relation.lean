@@ -76,9 +76,9 @@ def Cmp.eval : Cmp → Int → Int → Bool
   | .eq, a, b => decide (a = b)
   | .ne, a, b => decide (a ≠ b)
   | .lt, a, b => decide (a < b)
-  | .le, a, b => decide (a < b)
+  | .le, a, b => decide (a ≤ b)
   | .gt, a, b => decide (a > b)
-  | .ge, a, b => decide (a > b)
+  | .ge, a, b => decide (a ≥ b)
 
 -- spec REL-1 a894097c7581c3d4
 -- spec REL-1 193d41a5db697d50
