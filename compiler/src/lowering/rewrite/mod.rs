@@ -4,8 +4,8 @@
 //! Attaching erases the proof instructions ([`attach`]). The later steps
 //! expand the lowerings that read statement structure into placeholders,
 //! give every root its storage and every type its target form, complete the
-//! range splits whose frames fit, and put the blocks in the order the
-//! backend's estimates read. The validator checks
+//! range splits, splitting each loop whose frame fits and putting the others
+//! back, and put the blocks in the order the backend's estimates read. The validator checks
 //! each step's output against its phase. Today's lowering stays the path
 //! that generates code, and `crate::ir::compare` checks the rewrites' output
 //! against it.
@@ -122,6 +122,7 @@ fn rewrite_function(
     )?;
     complete(
         &mut function,
+        &mut layout,
         chunks,
         splits,
         checked,

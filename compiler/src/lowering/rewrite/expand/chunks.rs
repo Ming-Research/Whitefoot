@@ -36,6 +36,12 @@ pub(crate) struct Outlined {
     pub(crate) actualization: LoopActualization,
     /// The loop statement, which the actualization ledger names.
     pub(crate) statement: NodePath,
+    /// Where the loop's blocks stood in the function's layout, which a
+    /// refused split puts them back at.
+    pub(crate) position: usize,
+    /// Where the loop's counted ranges stood among the function's, which a
+    /// refused split puts them back at.
+    pub(crate) counted_at: usize,
 }
 
 /// The bindings in scope at the statement `target` within `statements`, the
@@ -527,8 +533,10 @@ fn outline_one(
     let length = range.len();
     layout.order.drain(range.clone());
     let mut counted = Vec::with_capacity(layout.counted.len());
+    let mut counted_at = None;
     for mut entry in std::mem::take(&mut layout.counted) {
         if entry.blocks.start >= range.start && entry.blocks.end <= range.end {
+            counted_at.get_or_insert(counted.len());
             continue;
         }
         if entry.blocks.start >= range.end {
@@ -540,16 +548,18 @@ fn outline_one(
     }
     layout.counted = counted;
     Ok(Outlined {
+        counted_at: counted_at.ok_or(RewriteFailure::Malformed)?,
         function: outlined,
         layout: chunk_layout,
         captures,
         actualization,
         statement: path,
+        position: range.start,
     })
 }
 
 /// Points every edge of `terminator` at the block `renumber` gives.
-fn retarget(
+pub(crate) fn retarget(
     terminator: &mut IrTerminator,
     renumber: impl Fn(IrBlockId) -> Result<IrBlockId, RewriteFailure>,
 ) -> Result<(), RewriteFailure> {

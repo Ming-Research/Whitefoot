@@ -1,25 +1,38 @@
 //! Completing: the range splits of a function, once it and its chunks are
 //! represented. Today's lowering builds a candidate's chunk, keeps only the
 //! captures the chunk uses when its frame is estimated too wide, and splits
-//! the loop when the frame then fits the lane. This step does the same with
-//! each chunk the expanding step outlined, and puts the split, with the
-//! captures it passes, where the placeholder stood.
+//! the loop when the frame then fits the lane; otherwise it puts the chunk's
+//! blocks back into the function where the loop was. This step does the same
+//! with each chunk the expanding step outlined: it puts the split, with the
+//! captures it passes, where the placeholder stood, or the chunk's blocks.
 
-use super::expand::Outlined;
-use super::represent::{CaptureSource, PendingSplit, represent};
+use std::cmp::Reverse;
+
+use super::expand::{CountedLoop, Layout, Outlined, retarget};
+use super::represent::{Capture, CaptureSource, PendingSplit, represent};
 use super::{RewriteFailure, order, validated};
 use crate::lowering::builder::{
-    LoweringContext, chunk_symbol, frame_estimate, identity, prune_capture_parameters,
-    split_detail, split_line, splitter,
+    LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
+    prune_capture_parameters, split_detail, split_line, splitter,
 };
 use crate::semantic::{CheckedFunction, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
-use crate::{IrConstant, IrFunction, IrInstruction, IrOperation, IrType, IrValueId, OverlapLowering};
+use crate::{
+    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrTerminator, IrType,
+    IrValueId, OverlapLowering,
+};
 
 const U64: IrType = IrType::Integer {
     width: 64,
     signed: false,
 };
+
+/// A new value of `ty` in `function`.
+fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFailure> {
+    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+    function.values.push(ty);
+    Ok(value)
+}
 
 /// Defines a new value of `ty` in `function` by `operation`, in `out`.
 fn define(
@@ -28,8 +41,7 @@ fn define(
     ty: IrType,
     operation: IrOperation,
 ) -> Result<IrValueId, RewriteFailure> {
-    let result = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
-    function.values.push(ty);
+    let result = fresh(function, ty)?;
     out.push(IrInstruction::Define {
         result,
         ty,
@@ -38,13 +50,44 @@ fn define(
     Ok(result)
 }
 
+/// What goes where a placeholder stood.
+enum Completion {
+    /// A split: the instructions that pass its captures and split the loop.
+    Kept(Vec<IrInstruction>),
+    /// A split refused for its frame: the chunk, which goes back into the
+    /// function.
+    Refused(Refused),
+}
+
+/// A refused split's chunk, represented, in today's block order and with
+/// only the captures it uses, and where its loop stood in the function.
+struct Refused {
+    chunk: IrFunction,
+    captures: Vec<Capture>,
+    position: usize,
+    counted_at: usize,
+}
+
+/// A refused split's blocks in the function, which its layout does not
+/// place yet: the block that takes the split's result, then the chunk's.
+struct Placed {
+    position: usize,
+    chunk: u32,
+    counted_at: usize,
+    blocks: Vec<IrBlockId>,
+    /// The chunk's counted loops, their ranges from the first of `blocks`.
+    counted: Vec<CountedLoop>,
+}
+
 /// Completes every range split of `function`, the physical function `index`
-/// of `checked` whose symbol is `symbol`: `splits` are the placeholders the
-/// representing step met and `chunks` the chunks the expanding step
-/// outlined, by the chunk numbers the placeholders name.
+/// of `checked` whose symbol is `symbol` and whose block order is `layout`:
+/// `splits` are the placeholders the representing step met and `chunks` the
+/// chunks the expanding step outlined, by the chunk numbers the placeholders
+/// name.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete<'c>(
     function: &mut IrFunction,
+    layout: &mut Layout,
     chunks: Vec<Outlined>,
     splits: Vec<PendingSplit>,
     checked: &CheckedFunction,
@@ -57,7 +100,7 @@ pub(crate) fn complete<'c>(
         return Err(RewriteFailure::Malformed);
     }
     let mut splits = splits.into_iter().map(Some).collect::<Vec<_>>();
-    let mut inserts = Vec::with_capacity(chunks.len());
+    let mut completions = Vec::with_capacity(chunks.len());
     // In statement order, as today's lowering reserves the helpers.
     for (number, outlined) in chunks.into_iter().enumerate() {
         let split = splits
@@ -70,6 +113,8 @@ pub(crate) fn complete<'c>(
             layout: mut chunk_layout,
             actualization,
             statement,
+            position,
+            counted_at,
             ..
         } = outlined;
         let signature = &split.signature;
@@ -113,11 +158,7 @@ pub(crate) fn complete<'c>(
         let reconstructions = signature
             .captures
             .iter()
-            .map(|capture| match capture.source {
-                CaptureSource::Direct(_) => 0,
-                CaptureSource::BoxSlot { .. } => 1,
-                CaptureSource::Payload { .. } => 2,
-            })
+            .map(|capture| reconstruction_count(capture.source))
             .sum();
         let needed = if wide {
             prune_capture_parameters(&mut chunk, reconstructions, &[]).map_err(RewriteFailure::Lowering)?
@@ -131,7 +172,8 @@ pub(crate) fn complete<'c>(
             .filter_map(|(capture, needed)| needed.then_some(*capture))
             .collect::<Vec<_>>();
         let capture_types = captures.iter().map(|capture| capture.ty).collect::<Vec<_>>();
-        if estimate(&mut capture_types.iter().copied())? > LANE_FRAME_BYTES
+        let bytes = estimate(&mut capture_types.iter().copied())?;
+        if bytes > LANE_FRAME_BYTES
             && parallel_lane_frame_layout(
                 context.target,
                 context.nominals,
@@ -146,7 +188,21 @@ pub(crate) fn complete<'c>(
             .map_err(|failure| RewriteFailure::Lowering(failure.into()))?
             .is_none()
         {
-            return Err(RewriteFailure::Unsupported("a split refused for its frame"));
+            context.synthesis.borrow_mut().note(split_line(
+                symbol,
+                &statement,
+                &frame_decline_detail(bytes, captures.len()),
+            ));
+            completions.push((
+                split,
+                Completion::Refused(Refused {
+                    chunk,
+                    captures,
+                    position,
+                    counted_at,
+                }),
+            ));
+            continue;
         }
         let ((splitter_ordinal, splitter_name), (chunk_ordinal, chunk_name)) = match reserved {
             Some(pair) => pair,
@@ -244,20 +300,220 @@ pub(crate) fn complete<'c>(
             &statement,
             &split_detail(actualization, captures.len()),
         ));
-        inserts.push((split.block, split.at, out));
+        completions.push((split, Completion::Kept(out)));
     }
     // From the last place in each block first, so the others' places hold.
-    inserts.sort_by_key(|insert| std::cmp::Reverse((insert.0, insert.1)));
-    for (block, at, out) in inserts {
-        let instructions = &mut function
-            .blocks
-            .get_mut(block)
-            .ok_or(RewriteFailure::Malformed)?
-            .instructions;
-        if at > instructions.len() {
-            return Err(RewriteFailure::Malformed);
+    completions.sort_by_key(|(split, _)| Reverse((split.block, split.at)));
+    let mut placed = Vec::new();
+    for (split, completion) in completions {
+        match completion {
+            Completion::Kept(out) => {
+                let instructions = &mut function
+                    .blocks
+                    .get_mut(split.block)
+                    .ok_or(RewriteFailure::Malformed)?
+                    .instructions;
+                if split.at > instructions.len() {
+                    return Err(RewriteFailure::Malformed);
+                }
+                instructions.splice(split.at..split.at, out);
+            }
+            Completion::Refused(refused) => placed.push(splice(function, &split, refused)?),
         }
-        instructions.splice(at..at, out);
     }
+    // From the last place first too, and of two at one place the later loop
+    // first, so that the earlier one's blocks go before its.
+    placed.sort_by_key(|placed| Reverse((placed.position, placed.chunk)));
+    for placed in placed {
+        place(layout, placed)?;
+    }
+    Ok(())
+}
+
+/// How many instructions at the start of a chunk's entry rebuild a capture
+/// passed from `source`.
+const fn reconstruction_count(source: CaptureSource) -> usize {
+    match source {
+        CaptureSource::Direct(_) => 0,
+        CaptureSource::BoxSlot { .. } => 1,
+        CaptureSource::Payload { .. } => 2,
+    }
+}
+
+/// Puts a refused split's chunk into `function` where its placeholder
+/// stood, as today's lowering reuses a refused candidate: the placeholder's
+/// block enters the chunk's blocks, which take the function's values for
+/// its seed, endpoints and captures, each of the chunk's returns goes to a
+/// new block that takes the split's result, and what followed the
+/// placeholder goes on there.
+fn splice(
+    function: &mut IrFunction,
+    split: &PendingSplit,
+    refused: Refused,
+) -> Result<Placed, RewriteFailure> {
+    let Refused {
+        mut chunk,
+        captures,
+        position,
+        counted_at,
+    } = refused;
+    let mut out = Vec::new();
+    let seed = match split.seed {
+        Some(seed) => seed,
+        None => define(
+            function,
+            &mut out,
+            IrType::Unit,
+            IrOperation::Constant(IrConstant::Unit),
+        )?,
+    };
+    // Each of the chunk's values becomes a new one of the function's, but its
+    // parameters and what rebuilds its captures, which stand for the
+    // function's own values and slots.
+    let mut values = chunk
+        .values
+        .iter()
+        .map(|ty| fresh(function, *ty))
+        .collect::<Result<Vec<_>, _>>()?;
+    let parameters = chunk
+        .parameters
+        .iter()
+        .map(|(value, _)| *value)
+        .collect::<Vec<_>>();
+    if parameters.len() != 3 + captures.len() {
+        return Err(RewriteFailure::Malformed);
+    }
+    for (parameter, actual) in parameters.iter().zip([seed, split.lower, split.upper]) {
+        values[parameter.index()] = actual;
+    }
+    let entry = chunk.blocks.first_mut().ok_or(RewriteFailure::Malformed)?;
+    let mut rebuilt = 0;
+    for (parameter, capture) in parameters[3..].iter().zip(&captures) {
+        let address = match capture.source {
+            CaptureSource::Direct(value) => {
+                values[parameter.index()] = value;
+                continue;
+            }
+            CaptureSource::BoxSlot { address, .. } | CaptureSource::Payload { address, .. } => address,
+        };
+        rebuilt += reconstruction_count(capture.source);
+        let Some(IrInstruction::Define { result, .. }) = entry.instructions.get(rebuilt - 1) else {
+            return Err(RewriteFailure::Malformed);
+        };
+        values[result.index()] = address;
+    }
+    entry.instructions.drain(..rebuilt);
+    chunk.remap_values(|value| values[value.index()]);
+
+    let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+    let first = continuation.index() + 1;
+    let block = |original: IrBlockId| {
+        IrBlockId::from_index(first + original.index()).ok_or(RewriteFailure::Malformed)
+    };
+    let result_type = split.signature.result;
+    *function
+        .values
+        .get_mut(split.result.index())
+        .ok_or(RewriteFailure::Malformed)? = result_type;
+    let entered = function
+        .blocks
+        .get_mut(split.block)
+        .ok_or(RewriteFailure::Malformed)?;
+    if split.at > entered.instructions.len() {
+        return Err(RewriteFailure::Malformed);
+    }
+    let after = entered.instructions.split_off(split.at);
+    entered.instructions.extend(out);
+    let terminator = std::mem::replace(
+        &mut entered.terminator,
+        IrTerminator::Jump {
+            target: block(IrBlockId(0))?,
+            arguments: Vec::new(),
+            drops: Vec::new(),
+        },
+    );
+    function.blocks.push(IrBlock {
+        parameters: vec![(split.result, result_type)],
+        instructions: after,
+        terminator,
+        origins: Vec::new(),
+        parameter_roles: Vec::new(),
+    });
+    let count = chunk.blocks.len();
+    for mut original in std::mem::take(&mut chunk.blocks) {
+        original.terminator = match original.terminator {
+            IrTerminator::Return { value, drops } => IrTerminator::Jump {
+                target: continuation,
+                arguments: vec![value],
+                drops,
+            },
+            mut terminator => {
+                retarget(&mut terminator, block)?;
+                terminator
+            }
+        };
+        function.blocks.push(original);
+    }
+    if split.calls > function.source_calls.len() {
+        return Err(RewriteFailure::Malformed);
+    }
+    function
+        .source_calls
+        .splice(split.calls..split.calls, chunk.source_calls);
+    let counted = chunk
+        .counted_ranges
+        .iter()
+        .map(|range| {
+            Ok(CountedLoop {
+                blocks: (range.blocks.start + 1)..(range.blocks.end + 1),
+                continuation: block(range.continuation)?,
+                lower: range.lower,
+                upper: range.upper,
+            })
+        })
+        .collect::<Result<Vec<_>, RewriteFailure>>()?;
+    let blocks = (continuation.index()..first + count)
+        .map(|index| IrBlockId::from_index(index).ok_or(RewriteFailure::Malformed))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Placed {
+        position,
+        chunk: split.chunk,
+        counted_at,
+        blocks,
+        counted,
+    })
+}
+
+/// Puts a spliced chunk's blocks where its loop's stood in `layout`, and its
+/// counted loops where the loop's stood among the function's: a loop that
+/// completed before it keeps its range, one that encloses it grows by its
+/// blocks, and one after it moves past them.
+fn place(layout: &mut Layout, placed: Placed) -> Result<(), RewriteFailure> {
+    let Placed {
+        position,
+        counted_at,
+        blocks,
+        counted,
+        ..
+    } = placed;
+    if position > layout.order.len() || counted_at > layout.counted.len() {
+        return Err(RewriteFailure::Malformed);
+    }
+    let added = blocks.len();
+    layout.order.splice(position..position, blocks);
+    for entry in &mut layout.counted[counted_at..] {
+        if entry.blocks.start >= position {
+            entry.blocks = (entry.blocks.start + added)..(entry.blocks.end + added);
+        } else {
+            entry.blocks.end += added;
+        }
+    }
+    layout.counted.splice(
+        counted_at..counted_at,
+        counted.into_iter().map(|mut entry| {
+            entry.blocks = (entry.blocks.start + position)..(entry.blocks.end + position);
+            entry
+        }),
+    );
     Ok(())
 }

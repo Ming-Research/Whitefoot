@@ -17,7 +17,7 @@ mod chunks;
 mod contexts;
 mod probe;
 
-pub(crate) use chunks::Outlined;
+pub(crate) use chunks::{Outlined, retarget};
 
 use std::collections::HashMap;
 

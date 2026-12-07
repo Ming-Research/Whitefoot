@@ -86,20 +86,28 @@ output against the phase it produces
 2. Expanding (`expand/`): each lowering that reads statement structure is
    done while the regions are still there, and writes placeholders, which
    only the phase `Expanded` admits: a spawn's context start, await and
-   join (`contexts.rs`), an atomic statement's steps (`atomic.rs`), and a
-   byte-walk loop's probe (`probe.rs`). The step also writes down the order
-   in which today's lowering allocates the blocks.
+   join (`contexts.rs`), an atomic statement's steps (`atomic.rs`), a
+   byte-walk loop's probe (`probe.rs`), and a counted loop that may be
+   split [PAR-2], outlined into a chunk of its own behind a loop-split
+   placeholder (`chunks.rs`). The step also writes down the order in which
+   today's lowering allocates the blocks.
 3. Representing (`represent.rs`): every root gets its storage and every type
    its target form in one step, because the IR's address type names only a
    target type (`IrAddressed`, `compiler/src/ir.rs`). The placeholders
-   become run-time operations. Phase `Run`.
-4. Ordering (`order.rs`): the blocks are put in the written order, which
+   become run-time operations, but the loop split, which needs its chunk
+   represented first. Phase `Run`.
+4. Completing (`complete.rs`): each outlined chunk is represented and
+   ordered, and its captures pruned when its frame is estimated too wide,
+   as today's lowering does; a frame that then fits the lane gives the
+   split, its chunk and its splitter, and one that does not puts the
+   chunk's blocks back where the loop was.
+5. Ordering (`order.rs`): the blocks are put in the written order, which
    the loop-depth and work estimates read by position.
-5. The block-parameter, weight and call-grain passes of today's lowering,
+6. The block-parameter, weight and call-grain passes of today's lowering,
    unchanged.
 
 Placeholders so far: `ContextStart`, `ContextAwait`, `ContextJoin`,
-`Atomic` and `ByteProbe` (`compiler/src/ir/analysis.rs`).
+`Atomic`, `ByteProbe` and `LoopSplit` (`compiler/src/ir/analysis.rs`).
 
 ## Coverage, by corpus and mode
 

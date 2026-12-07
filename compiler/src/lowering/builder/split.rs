@@ -1671,12 +1671,6 @@ pub(in crate::lowering) const fn identity(combine: LoopCombine, ty: IrType) -> O
     })
 }
 
-/// The symbols the two synthesized halves are emitted under, by the source
-/// function they came from and their number among its helpers.
-///
-/// Both live in the `wf__par_` namespace [FORM-3] puts out of reach of every
-/// source IDENT, so a synthesized function can never collide with a declared
-/// one.
 /// One actualization ledger line about the loop at `node_path` in the
 /// function named `function_name`.
 pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath, detail: &str) -> String {
@@ -1687,6 +1681,12 @@ pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath,
         .collect::<Vec<_>>()
         .join(".");
     format!("PAR split       {function_name}  loop at {path}  {detail}")
+}
+
+/// What the ledger says of a loop not split because its frame, estimated at
+/// `bytes` over `captures` captured bindings, does not fit the lane.
+pub(in crate::lowering) fn frame_decline_detail(bytes: u64, captures: usize) -> String {
+    format!("declined: {}", Decline::FrameTooWide { bytes, captures }.reason())
 }
 
 /// What the ledger says of a loop split over `captures` captured bindings.
@@ -1703,6 +1703,12 @@ pub(in crate::lowering) fn split_detail(actualization: LoopActualization, captur
     }
 }
 
+/// The symbols the two synthesized halves are emitted under, by the source
+/// function they came from and their number among its helpers.
+///
+/// Both live in the `wf__par_` namespace [FORM-3] puts out of reach of every
+/// source IDENT, so a synthesized function can never collide with a declared
+/// one.
 pub(in crate::lowering) fn splitter_symbol(name: &str) -> String {
     format!("_par_split_{name}")
 }

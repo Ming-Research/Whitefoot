@@ -112,6 +112,8 @@ pub(crate) struct PendingSplit {
     /// The accumulator's content where the loop is entered.
     pub(crate) seed: Option<IrValueId>,
     pub(crate) signature: ChunkSignature,
+    /// How many source calls the function made before the loop.
+    pub(crate) calls: usize,
 }
 
 /// Represents `function`, the physical function `index` of `checked`, whose
@@ -1138,6 +1140,7 @@ impl Representation<'_, '_> {
                         upper,
                         seed,
                         signature: ChunkSignature { result: ty, captures },
+                        calls: self.source_calls.len(),
                     });
                 }
                 IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::Malformed),

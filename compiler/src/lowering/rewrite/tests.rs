@@ -489,10 +489,38 @@ fn kept_range_splits_compare_equal_with_todays_lowering() {
     }
 }
 
+/// A reduction whose frame does not fit even with only the captures its
+/// chunk uses: today's lowering declines the split and puts the chunk's
+/// blocks back into the function, and the rewrite does the same.
+#[test]
+fn a_refused_range_split_compares_equal_with_todays_lowering() {
+    let source = wide_reduction();
+    assert_rewritten_equal(&source, OverlapLowering::On, &["folded"]);
+    with_checked(&source, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
+        let ledger = &rewritten.program.actualization;
+        assert!(
+            ledger.iter().any(|line| line.contains("folded") && line.contains("declined:")),
+            "the split is declined: {ledger:?}"
+        );
+        assert!(
+            rewritten.program.functions.iter().all(|function| function.synthesis.is_none()),
+            "no chunk or splitter is synthesized"
+        );
+    });
+}
+
 #[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_pruned_reduction() {
     dump("pruned", &fitting_reduction(28), &["folded"], crate::OverlapLowering::On);
+}
+
+#[test]
+#[ignore = "prints the two forms for reading"]
+fn dump_refused_reduction() {
+    dump("refused", &wide_reduction(), &["folded"], crate::OverlapLowering::On);
 }
 
 /// Without overlap the counted loop over two range references is an
