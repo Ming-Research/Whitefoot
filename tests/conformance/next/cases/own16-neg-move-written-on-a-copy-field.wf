@@ -1,0 +1,14 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "OWN-16: the field left is a u64, which has copy, so a consumption written on it is the rejection; the copy is written bare.";
+  let pair = Pair(left: 1_u64, right: 2_u64);
+  let taken = move pair.left;
+  return exit_status(code: 0_u8);
+}
