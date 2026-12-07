@@ -1,0 +1,13 @@
+fn probe(a: &Slots<u8, 4>, b: &Slots<u8, 4>) -> result: u8 writes(a), reads(b) contract {
+  requires a^.len >= 2_u64;
+  requires b^.len >= 2_u64;
+} {
+  doc "A write through one reference parameter gives its own referent a new version and no other, so the length requirement on b still derives the subscript read after taking from a.";
+  let taken = take_back(window: a);
+  let x = b^[1_u64];
+  return x +wrap taken;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
