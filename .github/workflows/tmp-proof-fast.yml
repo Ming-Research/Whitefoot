@@ -3,6 +3,8 @@
 # (`wf-try/<branch>/call/<n>`), it runs the script of the fast workflow's job
 # `proof` on the pushed commit and on three scratch edits of it, and reports
 # each output as a check annotation, which the work reads without the job's log.
+# The job `mirror` is the fast workflow's job `proof` as it is in fast.yml, run on
+# the push, to show its steps parse and its result file and artifact are made.
 name: tmp-proof-fast
 
 on:
@@ -82,4 +84,58 @@ jobs:
             report notice "4 bad theorem table detected" "$(tail -c 4000 "$RUNNER_TEMP/table.txt"; echo; cat "$RUNNER_TEMP/logs-table/stages")"
           fi
           git checkout -q -- proof
+          # The result file the fast workflow's job writes, for a stage that failed and one that passed.
+          for outcome in failure success; do
+            python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit-$outcome/proof.xml" --tests-step proof --step "$outcome" proof
+            report notice "5 proof.xml for a step that ended with $outcome" "$(cat "$RUNNER_TEMP/junit-$outcome/proof.xml")"
+          done
           exit $status
+
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # This workflow's own copy of the check's two scripts, main's.
+      - name: Take the workflow's own scripts
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/proof-check"
+          for script in proof-check.sh proof-summary.pl; do
+            git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+          done
+          echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
+
+      # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: proof
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
+            --tests-step proof --step "$STAGE" proof
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-proof
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
