@@ -361,7 +361,7 @@ def handle (modifier : Modifier) (changes : Bool := false) : Decl :=
 /-- The host modules' opaque structs as appendix B's records declare them,
 with each one's cell in its module's table of Changes by itself. -/
 def decls : List (DeclId × Decl) :=
-  [ (.host "std::time::Clock", handle .nocopy),
+  [ (.host "std::time::Clock", handle .nocopy true),
     (.host "std::time::WallClock", handle .nocopy true),
     (.host "std::time::Instant", { isOpaque := true, fields := [{ name := "ticks", ty := Ty.u64 }] }),
     (.host "std::time::CancelSource",
