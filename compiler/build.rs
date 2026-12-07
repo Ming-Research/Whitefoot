@@ -1,4 +1,5 @@
-//! Derives the active specification's identity and grammar tables at build time.
+//! Derives the active specification's identity and grammar tables at build
+//! time, and the redesigned specification's type property table [TYPE-12].
 //!
 //! The identity used to be a generated module committed beside the source,
 //! with a test proving the committed copy matched a fresh generation. That is
@@ -19,6 +20,9 @@ use std::{env, fs, path::Path};
 #[path = "src/syntax/grammar/generator.rs"]
 mod grammar_generator;
 
+#[path = "src/semantic/kernel/property/source.rs"]
+mod type_properties;
+
 mod sha256 {
     include!("src/spec/sha256.rs");
 }
@@ -29,10 +33,19 @@ mod sha256 {
 /// rebuild.
 const SPEC: [&str; 2] = ["../spec/kernel-spec.md", "../spec/kernel-appendix.md"];
 
+/// The redesigned specification's two files, which the new checker's type
+/// property table is read from until the switch makes them the active
+/// specification (`spec/next/README.md`).
+const NEXT_SPEC: [&str; 2] = [
+    "../spec/next/kernel-spec.md",
+    "../spec/next/kernel-appendix.md",
+];
+
 fn main() {
-    for path in SPEC {
+    for path in SPEC.iter().chain(&NEXT_SPEC) {
         println!("cargo::rerun-if-changed={path}");
     }
+    println!("cargo::rerun-if-changed=src/semantic/kernel/property/source.rs");
     println!("cargo::rerun-if-changed=src/spec/sha256.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator.rs");
     println!("cargo::rerun-if-changed=src/syntax/grammar/generator/ebnf.rs");
@@ -68,4 +81,15 @@ pub const SPEC_SHA256_HEX: &str = "{hex}";
     let tables = grammar_generator::generate("spec/kernel-spec.md", text);
     let out = out.with_file_name("grammar_tables.rs");
     fs::write(&out, tables).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
+
+    let [core, appendix] = NEXT_SPEC
+        .map(|path| fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}")));
+    let table = type_properties::generate(&core, &appendix).unwrap_or_else(|faults| {
+        panic!(
+            "the type property table of spec/next [TYPE-12] does not match the property block:\n{}",
+            faults.join("\n")
+        )
+    });
+    let out = out.with_file_name("type_properties.rs");
+    fs::write(&out, table).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
 }
