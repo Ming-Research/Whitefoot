@@ -279,7 +279,8 @@ but the body's own bindings; and the states of two targets of one atomic
 statement are one root or two as [SHARE-2] states, so that pair is not
 separated either. -/
 def rootsApart : SRoot → SRoot → Bool
-  | .refParam _, .refParam _ => false
+  | .refParam _, .binding _ | .binding _, .refParam _ => true
+  | .refParam _, _ | _, .refParam _ => false
   | .state _, .state _ => false
   | a, b => a != b
 
