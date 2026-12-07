@@ -19,12 +19,12 @@ mod atomic;
 use self::atomic::{MapState, Table};
 use super::super::builder::{
     LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
-    join_description, lower_measure, lower_parameter_type, lower_source_mode,
+    join_description, lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
 };
 use super::super::lower_type;
 use super::RewriteFailure;
 use super::expand::Layout;
-use crate::semantic::{CheckedFunction, CheckedPlaceRoot, MeasureCell, MeasuredKind};
+use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
@@ -264,6 +264,7 @@ pub(crate) fn represent<'c>(
     }
 
     let rejoined = rejoined(&function.blocks);
+    let held = held_values(function);
     let mut representation = Representation {
         function,
         context,
@@ -285,6 +286,8 @@ pub(crate) fn represent<'c>(
         rejoined,
         statement_start: 0,
         scrutinees: HashMap::new(),
+        scrutinee_addresses: HashMap::new(),
+        held,
         destructured: HashMap::new(),
         tail_entry: layout.tail_entry,
         tail_parameters,
@@ -427,6 +430,11 @@ struct Representation<'f, 'c> {
     /// Each match whose arms borrow payloads, by its region: the place its
     /// scrutinee was read from and that place's address.
     scrutinees: HashMap<IrRegionId, (IrPlace, IrValueId)>,
+    /// The address each such scrutinee was loaded from, by the value read.
+    scrutinee_addresses: HashMap<IrValueId, IrValueId>,
+    /// The values a holder is bound to: among a match's payloads, those
+    /// whose binder borrows the payload rather than owning it.
+    held: std::collections::HashSet<IrValueId>,
     /// Each field a destructuring `let` binds, by its value: the struct it
     /// is projected from where its binding is written, and its ordinal.
     destructured: HashMap<IrValueId, (IrValueId, u32)>,
@@ -438,6 +446,29 @@ struct Representation<'f, 'c> {
     tail_calls: HashMap<IrValueId, Vec<IrValueId>>,
     /// The arguments of each jump back to the tail entry, by its block.
     tail_jumps: HashMap<usize, Vec<IrValueId>>,
+}
+
+/// The values `function` binds to holders: the content each holder root
+/// is rebound to.
+fn held_values(function: &IrFunction) -> std::collections::HashSet<IrValueId> {
+    let holder = |root: IrRootId| {
+        function
+            .analysis
+            .roots
+            .get(root.index())
+            .is_some_and(|root| matches!(root.key, IrRootKey::Holder(_)))
+    };
+    function
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind { root, value, .. }) if holder(*root) => {
+                Some(*value)
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -1207,6 +1238,9 @@ impl Representation<'_, '_> {
         {
             return Ok(None);
         }
+        if self.binds_held_payload(region, result) {
+            return Ok(Some(region));
+        }
         let read = self.place(place)?;
         for body in &self.function.blocks {
             for (instruction, origin) in body.instructions.iter().zip(&body.origins) {
@@ -1226,6 +1260,25 @@ impl Representation<'_, '_> {
             }
         }
         Ok(None)
+    }
+
+    /// Whether an arm of the match `region` binds a payload of its
+    /// scrutinee `value` to a holder: a binder that borrows the payload,
+    /// which the analysis form destructures from a scrutinee it has no
+    /// place for.
+    fn binds_held_payload(&self, region: IrRegionId, value: IrValueId) -> bool {
+        self.function.blocks.iter().any(|body| {
+            body.instructions.iter().zip(&body.origins).any(|(instruction, origin)| {
+                let arm = &self.function.analysis.regions[origin.statement.index()];
+                matches!(arm.kind, IrRegionKind::Arm)
+                    && arm.parent == Some(region)
+                    && matches!(
+                        instruction,
+                        IrInstruction::Analysis(IrAnalysisInstruction::Destructure { value: matched, fields, .. })
+                            if *matched == value && fields.iter().any(|(_, field)| self.held.contains(field))
+                    )
+            })
+        })
     }
 
     /// The enum and variant of the arm whose first block is `block`: the
@@ -1565,6 +1618,7 @@ impl Representation<'_, '_> {
                         IrOperation::Load { address, referent },
                     )?;
                     self.scrutinees.insert(region, (read, address));
+                    self.scrutinee_addresses.insert(result, address);
                 }
                 IrAnalysisInstruction::Read { result, place } => {
                     let read = self.place(place)?.clone();
@@ -1719,9 +1773,11 @@ impl Representation<'_, '_> {
                             let write = writable == Some(true) && !self.read_targets.contains(&borrowed.base);
                             self.borrow(&mut rewritten, result, &borrowed, &state, write)?;
                             // [REF-1] a match of a borrowed place, `match
-                            // &r^`, reads the enum at the address it borrows;
-                            // its arms project their payloads from that
-                            // address.
+                            // &r^`, whose arms bind payloads reads the enum
+                            // at the address it borrows, and those arms
+                            // project their payloads from that address; one
+                            // that binds none matches the address itself, as
+                            // today's lowering does.
                             let terminator = &self.function.blocks[block].terminator;
                             if let IrTerminator::Match {
                                 scrutinee,
@@ -1733,6 +1789,7 @@ impl Representation<'_, '_> {
                                     self.function.analysis.regions[arm.index()].kind,
                                     IrRegionKind::Branch | IrRegionKind::Initializer(_)
                                 )
+                                && self.binds_held_payload(arm, result)
                             {
                                 let IrType::Address(referent) = self.value_type(result)? else {
                                     return Err(RewriteFailure::Malformed);
@@ -1860,12 +1917,28 @@ impl Representation<'_, '_> {
                     let nominal = super::super::erased_nominal(self.context.erasure, nominal)
                         .map_err(RewriteFailure::Lowering)?;
                     for (field, result) in fields {
-                        let (projected, projection) = self.variant_projection(value, nominal, variant, field)?;
-                        let ty = match projected {
-                            IrType::Address(_) => projected,
-                            _ => self.value_type(result)?,
+                        // A binder that borrows its payload projects it from
+                        // the address its scrutinee was read from.
+                        let source = match self.scrutinee_addresses.get(&self.resolve(value)) {
+                            Some(address) if self.held.contains(&result) => *address,
+                            _ => value,
                         };
-                        self.define_as(&mut rewritten, result, ty, projection)?;
+                        let (projected, projection) = self.variant_projection(source, nominal, variant, field)?;
+                        let IrType::Address(referent) = projected else {
+                            let ty = self.value_type(result)?;
+                            self.define_as(&mut rewritten, result, ty, projection)?;
+                            continue;
+                        };
+                        // [REF-1] a borrowed payload a reference does not
+                        // carry by its address, a range, is loaded from it.
+                        let carried = lower_borrow_mode_type(CheckedMode::Reference, referent.ty(), self.context.nominals)
+                            .map_err(RewriteFailure::Lowering)?;
+                        if carried == projected {
+                            self.define_as(&mut rewritten, result, projected, projection)?;
+                        } else {
+                            let address = self.define(&mut rewritten, projected, projection)?;
+                            self.define_as(&mut rewritten, result, carried, IrOperation::Load { address, referent })?;
+                        }
                     }
                 }
                 // [GRAM-4, CALL-4] a destructuring `let` of a struct, which

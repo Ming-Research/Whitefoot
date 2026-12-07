@@ -1167,6 +1167,59 @@ fn first(cell: &Option<u64>) -> result: u64 reads(cell) {
   }
 }
 
+fn selected(cell: &Option<u64>) -> result: unit writes(cell) {
+  match &cell^ {
+    None() => {
+      return unit;
+    }
+    Some(..) => {
+      set cell^.Some.value = 41_u64;
+      return unit;
+    }
+  }
+}
+
+struct Sample {
+  byte: u8;
+  marker: u64;
+}
+
+enum Packet {
+  Empty();
+  Full(sample: Sample);
+}
+
+fn element_byte(observed: &[Option<u8>]) -> result: u8 reads(observed) {
+  if 0_u64 < observed^.len {
+    match observed^[0_u64] {
+      None() => {
+        return 2_u8;
+      }
+      Some(value: found) => {
+        return found^;
+      }
+    }
+  }
+  return 1_u8;
+}
+
+fn packet_byte(observed: &[Packet]) -> result: u8 reads(observed) {
+  if 0_u64 < observed^.len {
+    match observed^[0_u64] {
+      Full(sample: seen) => {
+        if seen^.marker == 99_u64 {
+          return seen^.byte;
+        }
+        return 3_u8;
+      }
+      Empty() => {
+        return 4_u8;
+      }
+    }
+  }
+  return 5_u8;
+}
+
 enum Tree {
   Leaf(weight: u64);
   Node(left: Box<Tree>, weight: u64);
@@ -1217,7 +1270,17 @@ fn enum_matches_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(
         MATCHES,
         OverlapLowering::Off,
-        &["chosen", "ordered", "counted", "inspect", "first", "heaviest"],
+        &[
+            "chosen",
+            "ordered",
+            "counted",
+            "inspect",
+            "first",
+            "selected",
+            "element_byte",
+            "packet_byte",
+            "heaviest",
+        ],
     );
 }
 
