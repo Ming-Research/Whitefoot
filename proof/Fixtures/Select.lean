@@ -12,10 +12,11 @@ reads the rejections by content alone (`SelectsByContent`). `ruleOrder`
 lists the rules the fixtures cite in the order `spec/next/kernel-spec.md`
 defines them; `lake exe runs` checks it against the document.
 
-The two guards below check that a module's verdict takes its rejection from
-the choice and not from where a judgment stands in the list: the citation
-at one node of the rule defined first, and the source order of sites within
-one stage.
+The guards below check that a verdict takes its rejection from the choice
+and not from where a judgment or a module stands in a list: the citation at
+one node of the rule defined first, the source order of sites within one
+stage, and, in a composition, the precedence of stages over every module of
+the unit.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -148,5 +149,32 @@ def mod7StandIn : ModuleJudgment :=
   bundleModule == some (rej "MOD-6" ⟨formsFile, 10, 12⟩ [])
 #guard moduleVerdict selectParams (fixtureSelect fun _ => 0) [mod7StandIn, mod6StandIn false] formsProgram
   bundleModule == some (rej "MOD-6" ⟨formsFile, 10, 12⟩ [])
+
+/-! ## The unit guard: a composition's stages run over every module -/
+
+def firstModule : ModId := ⟨["first"], []⟩
+def secondModule : ModId := ⟨["second"], []⟩
+
+/-- A unit of two modules, the first in the unit's module order rejected
+only in the semantic stage and the second only in the module forms
+stage. -/
+def twoModules : BoundUnit :=
+  { walk := {}, modules := [firstModule, secondModule], own := [], records := [] }
+
+def semanticInFirst : ModuleJudgment :=
+  { stage := .semantic, judge := fun _ m =>
+      if m == firstModule then [rej "MOD-17" ⟨(["first"], "a.wf"), 0, 2⟩ []] else [] }
+
+def formsInSecond : ModuleJudgment :=
+  { stage := .moduleForms, judge := fun _ m =>
+      if m == secondModule then [rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ []] else [] }
+
+def someEntry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, site := default }
+
+-- Each stage is complete over the unit before the next begins [DIAG-4], so
+-- the second module's module forms rejection is reported, not the first
+-- module's semantic one.
+#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (fun _ _ => [])
+  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
 
 end Kernel.Modules.Fixtures

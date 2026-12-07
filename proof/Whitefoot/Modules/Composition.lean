@@ -418,30 +418,35 @@ def pendingDecls (p : Program) (supplied : DeclRef → Bool) (m : ModId) : List 
     if (definitionOf p (.decl m d.name)).isSome || supplied (.decl m d.name) then none
     else some (rej "MOD-8" d.site [m.text])
 
+/-- An entry's own conditions, each judged in the semantic stage: every
+declared function has its definition, every required concrete instance
+checks (`instanceCheck`, FN-2 and FN-6, part L6, which reports at the
+template's source and names a call that requested the instance), and the
+entry's no-heap requirement over its own closure. -/
+def entryConditions (pr : Params) (instanceCheck : Program → Inst → List Rejection)
+    (supplied : DeclRef → Bool) (p : Program) (u : BoundUnit) (e : EntryDecl) : List (Stage × Rejection) :=
+  let fn := entryFunction p.ownRoot e
+  let insts := (closure pr p fn).map (·.1)
+  (u.modules.flatMap (pendingDecls p supplied) ++ insts.flatMap (instanceCheck p) ++
+    (if e.noHeap then (noHeapReport pr p fn).toList else [])).map fun r => (Stage.semantic, r)
+
 -- spec MOD-8 59fa0e4e137f95da
 -- spec MOD-8 21ab60044be41602
 -- spec MOD-17 21ab60044be41602
 -- spec MOD-9 0845ba02273d2bbb
 -- spec MOD-10 382c86c3775ac21e
-/-- An entry's composition: the selected modules' verdicts in the bound
-unit's module order, the first rejection reported; then its own
-conditions, judged in the semantic stage: every declared function has its
-definition, every required concrete instance checks (`instanceCheck`, FN-2
-and FN-6, part L6, which reports at the template's source and names a call
-that requested the instance), and the entry's no-heap requirement over its
-own closure, which imposes nothing on another entry. A standard library
-module's verdict reads only the library. -/
+/-- An entry's composition: the verdicts of the unit's modules, every
+rejection of every module given to DIAG-4's choice, since each stage is
+complete over the unit before the next begins; then the entry's own
+conditions (`entryConditions`), whose no-heap requirement imposes nothing
+on another entry. A standard library module's verdict reads only the
+library. -/
 def composes (pr : Params) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
-  match u.modules.findSome? (moduleVerdict pr sel others p) with
+  match sel (u.modules.flatMap (tagged (chapter5Judgments pr ++ others) p)) with
   | some r => some r
-  | none =>
-    let fn := entryFunction p.ownRoot e
-    let insts := (closure pr p fn).map (·.1)
-    sel ((u.modules.flatMap (pendingDecls p supplied)).map (fun r => (Stage.semantic, r)) ++
-      (insts.flatMap (instanceCheck p)).map (fun r => (Stage.semantic, r)) ++
-      (if e.noHeap then (noHeapReport pr p fn).toList.map (fun r => (Stage.semantic, r)) else []))
+  | none => sel (entryConditions pr instanceCheck supplied p u e)
 
 /-- What checking a program gives. -/
 inductive Verdict where
@@ -454,9 +459,10 @@ inductive Verdict where
 -- spec MOD-8 d7594ec68c130e72
 /-- A program's check: graph formation; then the verdict of every module of
 its own package and of every package it binds, with each named entry's
-function judged in the resolution stage, the rejection DIAG-4 selects
-reported; then each named entry's composition. A standard library module's
-verdict is judged with the library. -/
+function judged in the resolution stage; then the verdicts of the unit's
+modules, a standard library module's judged with the library; then every
+named entry's own conditions. At each step the rejection DIAG-4 selects is
+reported. -/
 def check (pr : Params) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
   match boundUnit p with
@@ -468,9 +474,12 @@ def check (pr : Params) (sel : Select) (others : List ModuleJudgment)
     match sel source with
     | some r => .reject r
     | none =>
-      match (namedEntries p).findSome? (composes pr sel others instanceCheck supplied p u) with
+      match sel (u.modules.flatMap (tagged (chapter5Judgments pr ++ others) p)) with
       | some r => .reject r
-      | none => .accept
+      | none =>
+        match sel ((namedEntries p).flatMap (entryConditions pr instanceCheck supplied p u)) with
+        | some r => .reject r
+        | none => .accept
 
 -- spec PROG-3 646d7783975bd649
 -- spec PROG-3 a5e0cfd39fa5f289
