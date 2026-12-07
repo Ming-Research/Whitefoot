@@ -18,7 +18,7 @@ the declarations of the six host modules, adds `HOST-2` where the source calls
 `exit_now` or `sleep_until` (the outcome, completion and end of a host call),
 adds `HOST-3` where it instantiates a host function at a type parameter, and
 adds `TYPE-12` where a guard reaches a self-changing host handle (the Changes by
-itself cell); `DIAG-2` becomes `STATE-2` where the case rests on a recursive
+itself cell); `DIAG-2` becomes `CALL-6` where the case rests on a recursive
 component's induction hypotheses and `FN-5` where it rests on a function-kind
 formal; `GRAM-10` becomes `GRAM-8` for named arm binders, with `OWN-13` where a
 final `..` covers fields; `GRAM-11` becomes `GRAM-8`; `GRAM-2` becomes `PROG-4`
@@ -67,7 +67,7 @@ No case.
 | `run-sysexit-code-0` | run | PRE-2 -> PRE-2 |  |
 | `run-sysexit-code-1` | run | PRE-2 -> PRE-2 |  |
 | `run-sysexit-code-2` | run | PRE-2 -> PRE-2 |  |
-| `fn9-pos-same-scc-summary` | accept | DIAG-2 -> STATE-2 |  |
+| `fn9-pos-same-scc-summary` | accept | DIAG-2 -> CALL-6 |  |
 | `accept-par3-staged-denied-exit-in-remainder` | accept | PRE-2 -> PRE-2 |  |
 | `run-sysin-read-to-end` | run | PRE-2 -> PRE-2 |  |
 | `fn8-neg-write-range-unproved` | FN-8 | PRE-2 -> PRE-2 | the expected rule FN-8 splits: choose its destination |
@@ -77,7 +77,7 @@ No case.
 | `fn10-neg-reference-requires` | FN-8 | DIAG-1 -> DIAG-4 | FN-8 becomes REL-6 (DIAG-1 lines 285-290 and the requirement part of FN-8), defined at line 1572 of spec/next/kernel-spec.md after FN-10 at line 1355: if both rejections are established at this call, DIAG-4 cites FN-10, so the target may become FN-10 |
 | `fn10-neg-release-requires` | FN-8 | DIAG-1 -> DIAG-4 | FN-8 becomes REL-6, defined at line 1572 after FN-10 at line 1355: if both rejections are established at this call, DIAG-4 cites FN-10, so the target may become FN-10 |
 | `fn10-neg-callee-effects` | FN-10 | DIAG-1 -> DIAG-4 | FN-10 (line 1355) is defined before EFF-5 (line 1425): the target stays FN-10 |
-| `fn9-pos-result-recursive-forward` | accept | DIAG-2 -> STATE-2 |  |
+| `fn9-pos-result-recursive-forward` | accept | DIAG-2 -> CALL-6 |  |
 | `fn8-neg-grow-vector-free-after-push` | FN-8 | MOD-6 -> MOD-6 | the expected rule FN-8 splits: choose its destination |
 | `cancel-drop-neg-tail-borrow` | FN-10 | PRE-2 -> PRE-2 |  |
 | `snapshot-neg-outside-atomic` | HOLD-1 | (no changed id; the case sources use std::snapshot) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
@@ -86,19 +86,19 @@ No case.
 | `snapshot-neg-projected-write` | HOLD-1 | (no changed id; the case sources use std::snapshot) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
 | `snapshot-pos-function-actual` | accept | SNAP-1 -> (retired) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
 | `snapshot-pos-forwarded-capture` | accept | SNAP-1 -> (retired) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
-| `fn9-pos-recursive-written-clause` | accept | DIAG-2 -> STATE-2 |  |
+| `fn9-pos-recursive-written-clause` | accept | DIAG-2 -> CALL-6 |  |
 | `fn9-pos-recursive-halves` | run | DIAG-2 -> DIAG-2 |  |
 | `fn9-neg-recursive-halves-bound` | FN-9 | DIAG-2 -> DIAG-2 | the expected rule FN-9 splits: choose its destination |
 | `fn9-pos-recursive-one` | run | DIAG-2 -> DIAG-2 |  |
 | `fn9-pos-recursive-mutual-written` | run | DIAG-2 -> DIAG-2 |  |
-| `fn9-neg-recursive-mutual-member-return` | FN-9 | DIAG-2 -> STATE-2 | the expected rule FN-9 splits: choose its destination |
+| `fn9-neg-recursive-mutual-member-return` | FN-9 | DIAG-2 -> CALL-6 | the expected rule FN-9 splits: choose its destination |
 | `fn9-pos-recursive-some-route` | run | DIAG-2 -> DIAG-2 |  |
 | `fn9-neg-recursive-field-write` | FN-9 | DIAG-2 -> DIAG-2 | the expected rule FN-9 splits: choose its destination |
 | `fn9-neg-recursive-own-postcondition-at-entry` | FN-9 | DIAG-2 -> DIAG-2 | the expected rule FN-9 splits: choose its destination |
 | `range2-pos-recursive-zero-fill` | run | DIAG-2 -> DIAG-2 |  |
-| `fn9-pos-recursive-cross-module-written` | accept | DIAG-2 -> STATE-2 |  |
-| `fn9-neg-recursive-cross-module-member-return` | FN-9 | DIAG-2 -> STATE-2 | the expected rule FN-9 splits: choose its destination |
-| `fn9-neg-recursive-formal-stronger-actual` | FN-9 | DIAG-2 -> STATE-2 | the expected rule FN-9 splits: choose its destination |
+| `fn9-pos-recursive-cross-module-written` | accept | DIAG-2 -> CALL-6 |  |
+| `fn9-neg-recursive-cross-module-member-return` | FN-9 | DIAG-2 -> CALL-6 | the expected rule FN-9 splits: choose its destination |
+| `fn9-neg-recursive-formal-stronger-actual` | FN-9 | DIAG-2 -> CALL-6 | the expected rule FN-9 splits: choose its destination |
 
 ## #484 (TYPE, STOR, PROV, WIN, LIV, CONST)
 
@@ -152,10 +152,10 @@ No case.
 | `type2-neg-entries-readonly-field-written-argument` | TYPE-2 | MOD-6 -> MOD-6 |  |
 | `type2-neg-map-readonly-field-written-argument` | TYPE-2 | MOD-6 -> MOD-6 |  |
 | `opaque-instant-neg-destructuring-let` | TYPE-2 | PRE-2 -> PRE-2; DIAG-1 -> DIAG-1 |  |
-| `type11-pos-recursive-enum-payload-producer` | accept | DIAG-2 -> STATE-2 |  |
-| `type11-pos-recursive-struct-producer` | accept | DIAG-2 -> STATE-2 |  |
+| `type11-pos-recursive-enum-payload-producer` | accept | DIAG-2 -> CALL-6 |  |
+| `type11-pos-recursive-struct-producer` | accept | DIAG-2 -> CALL-6 |  |
 | `type11-neg-recursive-exit-breaks-invariant` | FN-9 | DIAG-2 -> DIAG-2 | the expected rule FN-9 splits: choose its destination |
-| `type11-pos-recursive-mutual-producer` | accept | DIAG-2 -> STATE-2 |  |
+| `type11-pos-recursive-mutual-producer` | accept | DIAG-2 -> CALL-6 |  |
 | `prov6-neg-copy-bound-call-span` | PROV-6 | DIAG-1 -> DIAG-1 | the expected rule PROV-6 splits: choose its destination |
 | `prov6-neg-listener-open-after-exit` | PROV-6 | PRE-2 -> PRE-2, HOST-2 | the expected rule PROV-6 splits: choose its destination |
 | `prov6-run-listener-closed-after-exit` | run | PRE-2 -> PRE-2, HOST-2 |  |

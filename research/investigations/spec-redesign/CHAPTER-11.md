@@ -3,10 +3,11 @@
 Item 464 (S8) wrote chapter 11, proof, in `spec/next/kernel-spec.md`, its rows
 in `spec/next/rules/11.tsv` and the rows of `08.tsv` and `10.tsv` it moved,
 and the `pending` lines of its rules in `proof/Whitefoot/coverage.txt`. This
-note serves the works that build on it: T1 (#481), T2 (#482) and T3 (#483)
-for verdicts, C2 to C8 and C12 for the checker, S2 for the grammar, and L8 to
-L11 for the model. It is a design record, not an implemented capability, and
-it is deleted with `spec/next/` at the switch (C13).
+note serves the works that build on it: T1 (#481), T2 (#482), T3 (#483),
+T5 (#485) and T8 (#488) for verdicts, C2 (#469) to C8 (#475) and C12 (#479)
+for the checker, S2 (#458) for the grammar, and L8 (#496) to L11 (#499) for
+the model. It is a design record, not an implemented capability, and it is
+deleted with `spec/next/` at the switch (C13, #480).
 
 ## The owner's answers this chapter follows
 
@@ -99,9 +100,9 @@ deleting the step or by a lemma `use (...)` before it:
 - `tests/programs/compute/bfs.wf` lines 40 and 121;
 - `tests/programs/compute/radix_scatter.wf` lines 106, 110, 175, 197, 198,
   201, 202 and 215;
-- 34 conformance cases with 53 such steps: `gram4-neg-multiplied-use-relation-bare`,
-  `gram4-neg-typed-multiplicity`, six `inv1-*`, five `msr4-*`, two `op5-*`
-  and nineteen `prf1-*`, found by `grep -E '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)'`
+- 34 conformance cases with 53 such steps: `gram4-neg-multiplied-use-relation-bare`
+  and `gram4-neg-typed-multiplicity` (T8), six `inv1-*` and nineteen `prf1-*`
+  (T3), five `msr4-*` (T1) and two `op5-*` (T5), found by `grep -E '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)'`
   over `tests/conformance/cases`.
 
 `histogram.wf`, `prefix.wf` and `stencil.wf` multiply by a named value, a form
