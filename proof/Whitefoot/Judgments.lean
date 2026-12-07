@@ -5,7 +5,7 @@ import Whitefoot.Constants
 
 Each judgment takes the facts of a program it reads as data and gives a
 verdict: acceptance, or the rejection the rule states at its site. The facts
-the rules that are not in the draft yet would give (the places a function's
+the rules that are not modeled yet would give (the places a function's
 type parameter takes in its signature and body [FN-2], the consts a lexical
 lookup sees [TYPE-6]) are inputs here; #764 models those rules.
 -/

@@ -19,7 +19,7 @@ OP-4	all	keep	OP-4	S5	its list of subscriptable bases becomes a column of the ty
 OP-5	1-4	keep	OP-5	S5	a branch condition's type, with no conversion, and its rejection; a contract predicate in the same lines is a relation, which has no value mode or type [REL-2], and whose form, a truth-valued read standing only in a variant atom, is REL-5's
 OP-5	5-5	merge	REL-2	S7	a contract predicate and an invariant relation are relations, which evaluate nothing and are erased; a certificate's erasure is PRF-1's, and OP-5 keeps a branch condition as executed control flow by citing GRAM-6
 OP-5	6-16	keep	OP-5	S5	the type judgment adds no runtime check; one of the redundancy rules, judged by the basis of chapter 11 (DER-3); its decided-condition rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the test and its dead branch, keeping the selected branch
-OP-7	all	keep	OP-7	S5	the parts that restate other rules are dropped (#352 section 6); TYPE-6's role table selects its callee lookup rejection (the role row of old OP-1): stage resolution, at the use, payload spelling and TYPE-6's classes; its argument and operand rejections (old DIAG-1 278-282 and 284): stage semantic
+OP-7	all	keep	OP-7	S5	the parts that restate other rules are dropped (#352 section 6); its text states the callee lookup (the role row of old OP-1), so a failed one is its rejection: stage resolution, at the use, payload spelling and TYPE-6's classes; its argument and operand rejections (old DIAG-1 278-282 and 284): stage semantic
 OP-10	all	keep	OP-10	S5	
 OP-11	all	keep	OP-11	S5	
 OP-12	all	keep	OP-12	S5	
