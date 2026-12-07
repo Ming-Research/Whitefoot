@@ -143,9 +143,7 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (Loc Ty × Ty)
         cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
       else []
     leafSiblings c l ++ covered
-  | .call _ args _ _ _ => args.flatMap fun
-    | .own l => leafSiblings c l
-    | .ref _ => []
+  | .call _ _ _ _ _ => []
   | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafSiblings c)
   | .share _ s _ => s.leaves.flatMap (leafSiblings c)
   | .update _ _ args _ => args.flatMap fun
