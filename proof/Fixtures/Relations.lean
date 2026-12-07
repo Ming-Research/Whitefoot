@@ -134,6 +134,11 @@ def tConstant : String → Option (T × Option Int)
   | "ORIGIN" => some (.pair, none)
   | _ => none
 
+/-- The invariants a type carries: `Pair`'s `ordered`. -/
+def tCarries : T → List String
+  | .pair => ["ordered"]
+  | _ => []
+
 /-- The probes' setting. The history is the list of roots whose references
 are valid. -/
 def setting : RelSetting where
@@ -159,6 +164,8 @@ def setting : RelSetting where
   rowQuery := tRowQuery
   rowValue := tRowValue
   constant := tConstant
+  Carried := String
+  carries := tCarries
 
 /-! ## Values, stores and the frame -/
 
@@ -465,6 +472,21 @@ def invCtx : PlaceCtx setting := { binder := some ("w", .pair) }
   (fun e => (e.condition, e.stage)) == some (4, .semantic)
 #guard (typeInvariantFailure setting { invCtx with declAdmits := false } [ordered] ordered).map
   (·.condition) == some 4
+-- REL-3's type invariant row at a function boundary: each parameter whose
+-- type, or whose referent's type, carries an invariant owes it as a
+-- requirement; each result whose type carries one, and each written reference
+-- whose referent's type does, gives it as a postcondition; in parameter or
+-- result order, then the carried set's; a supplied definition gains none.
+def boundaryCtx : PlaceCtx setting :=
+  { params := [("p", .pair), ("i", u64), ("r", .ref .pair), ("k", .ref .pair)],
+    results := [("res", .pair)], written := ["r"] }
+def positions (c : PlaceCtx setting) : List (String × String × PlaceKind) :=
+  (invariantPositions setting c).map fun (x, inv, k) => (x, (inv : String), k)
+#guard positions boundaryCtx ==
+  [("p", "ordered", .requirement), ("r", "ordered", .requirement), ("k", "ordered", .requirement),
+   ("res", "ordered", .postcondition), ("r", "ordered", .postcondition)]
+#guard positions { boundaryCtx with supplied := true } ==
+  [("p", "ordered", .requirement), ("r", "ordered", .requirement), ("k", "ordered", .requirement)]
 -- Condition 6, in the contract presence stage.
 #guard (blockFailure { defines := [], requires := [], ensures := [] }).map
   (fun e => (e.condition, e.stage)) == some (6, .contractPresence)

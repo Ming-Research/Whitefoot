@@ -103,5 +103,12 @@ structure RelSetting where
   instances (L6) resolves const generics per instance before they reach a
   setting, or gives their values with the instance. -/
   constant : String → Option (Ty × Option Int)
+  /-- An invariant a type carries [INV-2]: one the type declares, or one the
+  type of one of its owned parts declares, lifted to the path that reaches
+  that part (L11). -/
+  Carried : Type
+  /-- The invariants a type carries, in the carried set's order: by path, a
+  shorter path first, then in the declaring type's order [INV-2] (L11). -/
+  carries : Ty → List Carried
 
 end Kernel

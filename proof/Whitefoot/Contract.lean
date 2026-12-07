@@ -94,8 +94,8 @@ structure PlaceRow where
 
 -- spec REL-3 f1c8e3c6f5dfdac6
 -- spec REL-3 1d01c676eb91b31e
--- spec REL-3 bc265f2980300f4a
--- spec REL-3 9d34ec3fb1ebebf1
+-- spec REL-3 783f65730ccf48ce
+-- spec REL-3 ba36446874e19d2a
 -- spec REL-3 f4a07e4978c05836
 -- spec MSR-3 dc1ae5fc8e19624a
 /-- The place table. A requirement reads the parameters, named consts and
@@ -542,10 +542,9 @@ def routedCtx (σ : RelSetting) (ctx : PlaceCtx σ) (rt : Route) : PlaceCtx σ :
         (σ.payloadField ty rt.variant b.field).map fun (_, fty) => (b.bound, fty) }
   | none => ctx
 
--- spec REL-5 91c711854d65d68d
-/-- Condition 4: a type invariant's declaring type declares no generic
-parameters, is not opaque, and has each field private or public and
-readonly, which the context's `declAdmits` says; its invariant names are
+-- spec REL-5 63057f1cffe9887a
+/-- Condition 4: a type invariant's declaring type is not opaque and has each
+field private or public and readonly, which the context's `declAdmits` says; its invariant names are
 distinct; and its relation reads its binder. -/
 def typeInvariantFailure (σ : RelSetting) (ctx : PlaceCtx σ) (all : List TypeInvariant)
     (inv : TypeInvariant) : Option Failure :=
@@ -630,32 +629,34 @@ def selectionFailure (contradictory : Bool) (exits : List ExitInfo) (variants : 
   else none
 
 -- spec REL-3 35503342afb4244a
-/-- A type invariant's positions at a function boundary, judged on the
-instance's types after substitution: as a requirement, each parameter of the
-declaring type or a reference to it; as a postcondition, each result of that
-type and each written reference to it, unless the build supplies the
-definition, which owes the requirements and gains none of these. -/
-def invariantPositions (σ : RelSetting) (ctx : PlaceCtx σ) (decl : σ.Ty) :
-    List (String × PlaceKind) :=
-  let isDecl := fun (ty : σ.Ty) => σ.sameTy ty decl
-  let isRefTo := fun (ty : σ.Ty) =>
-    match σ.referent ty with
-    | some r => σ.sameTy r decl
-    | none => false
-  let reqs := ctx.params.filterMap fun (x, ty) =>
-    if isDecl ty || isRefTo ty then some (x, PlaceKind.requirement) else none
+-- spec REL-3 783f65730ccf48ce
+/-- The type invariant positions at a function boundary, judged on the
+instance's types after substitution, each with the carried invariant it
+owes or gives [INV-2]: as requirements, each parameter whose type, or whose
+referent's type, carries an invariant; as postconditions, each result whose
+type carries one and each written reference whose referent's type carries
+one, unless the build supplies the definition, which owes the requirements
+and gains none of these. They are in parameter or result order, then in the
+carried set's order. -/
+def invariantPositions (σ : RelSetting) (ctx : PlaceCtx σ) :
+    List (String × σ.Carried × PlaceKind) :=
+  let viaRef := fun (ty : σ.Ty) => ((σ.referent ty).map σ.carries).getD []
+  let reqs := ctx.params.flatMap fun (x, ty) =>
+    (σ.carries ty ++ viaRef ty).map fun c => (x, c, PlaceKind.requirement)
   let posts :=
     if ctx.supplied then []
     else
-      ctx.results.filterMap (fun (x, ty) => if isDecl ty then some (x, PlaceKind.postcondition) else none) ++
-        ctx.params.filterMap fun (x, ty) =>
-          if isRefTo ty && ctx.written.contains x then some (x, PlaceKind.postcondition) else none
+      ctx.results.flatMap (fun (x, ty) => (σ.carries ty).map fun c => (x, c, PlaceKind.postcondition)) ++
+        ctx.params.flatMap fun (x, ty) =>
+          if ctx.written.contains x then (viaRef ty).map fun c => (x, c, PlaceKind.postcondition)
+          else []
   reqs ++ posts
 
--- spec REL-3 d8c952ca1fb7015b
-/-- An instance at which a relation is formed: a generic function's symbolic
-instance, where a value whose type is a type parameter is an integer, and
-each concrete instance, where `==` over a type that is not an integer is
+-- spec REL-3 408095560fcf49a8
+/-- An instance at which a relation is formed, in a generic function and in a
+type invariant of a type with type parameters: the symbolic instance, where
+a value whose type is a type parameter is an integer, and each concrete
+instance, where `==` over a type that is not an integer is
 value equality. A concrete instance in which such a value's type is one its
 use does not admit is inactive: it owes nothing and holds nowhere. -/
 inductive Instance (Ty : Type) where

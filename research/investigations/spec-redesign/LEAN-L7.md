@@ -25,8 +25,8 @@ Everything else chapter 10 reads is defined by chapters no part models yet.
 The owner chose, in this work, to collect it in one interface that each later
 part instantiates rather than wait for those parts (decision
 `lean-parts-read-unmodeled-chapters-through-an-interface`). The interface has
-two halves: `RelSetting`, what the types, ownership, the operation table and
-the constants give every relation, and `PlaceCtx`, what chapter 9 gives the
+two halves: `RelSetting`, what the types, ownership, the operation table, the
+constants and the invariants a type carries give every relation, and `PlaceCtx`, what chapter 9 gives the
 one place a relation is written at.
 
 | Field | What it is | Rule | Part that fills it |
@@ -39,6 +39,7 @@ one place a relation is written at.
 | `History`, `refValid` | the execution so far, and whether the reference a root holds is valid on it | REF-2 | L4 |
 | `rowType`, `rowTotal`, `rowQuery`, `rowValue` | an operation row's result type, whether its domain is total, whether it is a domain query, its value | OP-17 | L5 |
 | `constant` | a named const's or an integer const generic's type, and the integer it folds to where its type is an integer; a named const's value, of any type, is read at its place `Root.constant` in the store | CONST-2, MSR-6 | L3 |
+| `Carried`, `carries` | the invariants a type carries, which REL-3's type invariant row owes at a function boundary, in the carried set's order | INV-2 | L11 |
 | `PlaceCtx.params`, `results`, `routeFields` | parameters and results with their types after substitution | FN-1, FN-2 | L6 |
 | `written` | the reference parameters whose declared row writes the referent | EFF-1 | L6 |
 | `consts`, `defines` | the consts in scope and the block's definitions | CONST-2, REL-3 | L3, L6 |
@@ -187,12 +188,12 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,308 |
+| Lean lines of part L7 (`RelSetting`, `Relation`, `RelMeaning`, `Contract`, `RelStatements`) | 1,307 |
 | counted lines of chapter 10 (7 rules) | 82, of which 5 are `Rejection: none.` |
-| Lean lines per counted line of chapter 10 | 16.0 (17.0 per line that states behavior) |
+| Lean lines per counted line of chapter 10 | 15.9 (17.0 per line that states behavior) |
 | Lean lines per rule of chapter 10 | 187 |
 | statements of part L7 | 9, none proved, 68 lines in `RelStatements.lean` |
-| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 829 |
+| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 846 |
 
 Chapter 10 is denser per rule than chapter 2 (89 Lean lines per rule)
 because its seven rules are long: REL-1 alone carries 21 grammar lines and

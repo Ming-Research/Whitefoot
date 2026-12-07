@@ -82,6 +82,8 @@ def oldSetting : RelSetting where
   rowQuery _ := false
   rowValue _ _ _ := none
   constant _ := none
+  Carried := Unit
+  carries _ := []
 
 /-- An atom of the old fragment as a term. -/
 def ofAtom : Whitefoot.Atom → Option Term
