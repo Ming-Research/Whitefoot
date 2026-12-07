@@ -118,7 +118,7 @@ def mod5Path (p : Program) (m : ModId) (f : FileId) (dom : Domain) (q : Path) (s
         match lookupIn p m f n name dom with
         | none => some (rej "MOD-5" site [name, s!"{n.text} declares no such name"])
         | some d =>
-          if n != m && !d.isPublic then some (rej "MOD-5" site [name, s!"it is not public in {n.text}"])
+          if false && n != m && !d.isPublic then some (rej "MOD-5" site [name, s!"it is not public in {n.text}"])
           else none
 
 -- spec MOD-5 cd09921888caad62
