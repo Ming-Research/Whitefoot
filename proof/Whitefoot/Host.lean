@@ -58,8 +58,9 @@ permits, and a host that meets the appendix gives no other history. A host
 call's outcome and what it writes through its arguments are inputs of the
 execution, constrained only by its contract [REL-1] and by these histories,
 and it promises no type invariant [REL-3]. The model states no host module's
-permitted histories: a statement that reads the host holds for every
-`HostPermits`, the trusted base giving the one a real host meets. -/
+permitted histories: a statement whose truth depends on the outcomes or
+histories the host produces holds for every `HostPermits`, the trusted base
+giving the one a real host meets. -/
 abbrev HostPermits := List Event → Prop
 
 /-- The inputs of executions of code give histories a host permits: every
