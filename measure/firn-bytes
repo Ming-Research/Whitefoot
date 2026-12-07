@@ -1,0 +1,53 @@
+# The measurement `firn-bytes`: bytes, not seconds, of what the compiler of each side's commit builds from a Whitefoot
+# program, with no timing (research/investigations/compile-speed). The program is Firn's `firn-test` (the default),
+# Halo's end-to-end program or the candidate's `apps/firn`, as for `firn-build`. The twin's commit is the base's, so its
+# compiler is the base's and its difference from the base is the compiler's own uncertainty.
+#
+# A piece is `SCENARIO:QUANTITY`, and the one metric `bytes`; a scenario has only the quantities it has a comparison or a
+# count for, so that no piece reads 0 for a comparison that was not made:
+#   cold-build:llvm_bytes, :program_bytes, :fragment_text, :cache_written   what a build from nothing writes: the LLVM
+#       text of the whole program (`--emit-llvm`, from which the fragments are cut), the linked program, the fragment
+#       text handed to clang, and the size of the files new in the cache;
+#   cold-build:llvm_differs, :program_differs   how many places the LLVM text and the linked program differ from the
+#       base's, so 0 is byte-identical (the base's own are 0);
+#   none, edit-line, edit-doc-interface, edit-doc-body, edit-function-body: :fragment_text, :cache_written, :program_bytes
+#       of a rebuild, which starts from the cache the build from nothing left;
+#   ten-builds:cache_bytes, :thinlto_bytes   the size of the cache directory, and of what lies in its thinlto
+#       directories, after ten builds in a row, each with another value in one edited place; the compiler makes a thinlto
+#       directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without.
+# The builds run where the compiler's process id is the same every time, which the compiler writes into the program
+# (`bwrap --unshare-pid`); the machine must have bubblewrap, and the measurement says so where it does not.
+#
+# Every quantity of a side is worked out in the prepare phase, base first, and the time phase gives it back; a rebuild
+# needs a build from nothing in the side's own scratch, which a request of `scenarios=` that names one needs too.
+#
+# What the request may say (`arguments`): `program=`, `fragments=` and `scenarios=a,b,...`, as for `firn-build`
+# (`scenarios=` takes `ten-builds` too, and not `cold-check`).
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+tool=$MEASURE_CANDIDATE/.github/measure-firn.py
+
+case "$MEASURE_PHASE" in
+  pieces)
+    python3 -B -I "$tool" pieces firn-bytes > "$MEASURE_ROWS"
+    ;;
+
+  prepare)
+    # shellcheck disable=SC1091
+    . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
+    export MEASURE_REPO=$MEASURE_CANDIDATE
+    tree=$(measure_tree "$(git rev-parse HEAD)")
+    measure_log_compiler "$MEASURE_SIDE" "$tree"
+    echo "$tree" > "$MEASURE_SCRATCH/compiler-tree"
+    python3 -B -I "$tool" prepare firn-bytes
+    ;;
+
+  time)
+    python3 -B -I "$tool" time firn-bytes
+    ;;
+
+  *)
+    echo "firn-bytes: no phase $MEASURE_PHASE" >&2
+    exit 1
+    ;;
+esac
