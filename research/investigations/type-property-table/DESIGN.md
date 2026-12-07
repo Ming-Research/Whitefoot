@@ -776,7 +776,7 @@ named none; the cases that pin them, where any do, are item 484's to change.
 - A nominal type whose layout holds itself through no pair: TYPE-2 condition
   4, in the semantic stage at each instance, at the first field or payload
   field on the cycle whose written type names a nominal of the cycle; with
-  `struct P<T> { x: T }` and `struct S { p: P<S> }`, `S`'s field `p`. The
+  `struct P<T> { x: T; }` and `struct S { p: P<S>; }`, `S`'s field `p`. The
   active text named no rule (section 9), and the compiler stops such a program
   as unsupported (`RecursiveNominalLayout`). No case pins it. Item 484 owes a
   case for a struct holding itself directly, two structs holding each other
@@ -831,6 +831,10 @@ sentences:
 - The walks over parts cite one definition: TYPE-2 condition 4 is a walk over
   owned parts (OWN-15) stopped below a part whose Layout ceiling cell is a
   pair, and FN-2 decides a generic nominal's capabilities at each instance from
-  its row, whose `by parts` cells read OWN-15.
+  its row, whose `by parts` cells read OWN-15. Such a walk compares nominal
+  types as instances, as INV-2's walk of carried invariants does, and FN-6
+  states that it ends because a program has finitely many instances, the
+  structural rule refusing a nominal that holds itself at an argument built
+  from its own parameter.
 - PAR-2 reads `injective` from the Subscript cell, and no rule this work wrote
   lists the bases it admits.

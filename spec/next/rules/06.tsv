@@ -19,7 +19,7 @@ FN-2	all	keep	FN-2	S3	generics, and item 335's sentence: every relation a declar
 FN-3	all	keep	FN-3	S3	generics; its bound, group-use and function-argument lookups are its own condition 1: stage resolution, at the use, with TYPE-6's lookup payload; it receives DIAG-1's interface and binding table checks (rows below)
 FN-4	all	keep	FN-4	S3	generics; lines 8 to 12 (the contract refinement and frame discharge) restate REL-6's binding of a formal's contract and are dropped; line 7 (the held requirement) leaves with HOLD-1 (retired by S7)
 FN-5	all	keep	FN-5	S3	it receives DIAG-2 lines 57 and 58 (row below); the sentence on CALL-6's support restates CALL-6 and is dropped
-FN-6	all	keep	FN-6	S3	its examples of closed terms become a fenced example
+FN-6	all	keep	FN-6	S3	its examples of closed terms become a fenced example; it states that a program has finitely many function and nominal type instances, with a fenced nominal it rejects for nesting at ever new instances, and that the walks comparing nominal types as instances (INV-2's carried invariants, TYPE-2's layout cycle) end because of it
 OP-9	all	keep	OP-9	S3	the layout ceilings become a column of the type property table
 OP-16	all	keep	OP-16	S3	its list of types with `==` becomes a column of the type property table
 -	-	new	TYPE-12	S3	the type property table

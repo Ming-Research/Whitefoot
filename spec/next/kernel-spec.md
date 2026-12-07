@@ -707,8 +707,8 @@ A construction gives a readonly field its value as it gives every field [GRAM-8]
 A nominal type is never among its own owned parts [OWN-15] other than below a part whose Layout ceiling cell is a pair, whose parts enter no sequence [OP-9], since its layout would otherwise hold itself. Such a cycle is the chain of fields and payload fields that reaches the type from itself, and it is judged at each instance [FN-2], so a generic nominal written with the declaring type as its argument is judged at that instance. In the declarations below the cycle passes through `x` and `p`, and condition 4 is reported at `p`, whose written type names `S`, while `x`'s names only a type parameter:
 
 ```
-struct P<T> { x: T }
-struct S { p: P<S> }
+struct P<T> { x: T; }
+struct S { p: P<S>; }
 ```
 
 The rejected conditions, each judged in the semantic stage [DIAG-4]:
@@ -1171,7 +1171,7 @@ The rejected conditions, each judged in the semantic stage [DIAG-4] at the calle
 
 Rejection: [FN-5] at the callee, payload the condition, the written application and the in-scope applications of its interface.
 
-[FN-6] Recursion is permitted, and instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
+[FN-6] Recursion is permitted, and a program has finitely many instances of its functions and of its nominal types: instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
 The graph's nodes are the source function and source nominal templates, and its edges are calls, instantiated nominal uses in signatures and fields, function arguments, and calls through function parameters once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
 Within every recursive component, each argument that an edge supplies at position i is either the calling declaration's own parameter at position i, of the same kind and forwarded unchanged, or a closed term: a type, const or function argument in which no type, const or function parameter of the calling declaration occurs at any depth. For a caller with the type parameter T:
 
@@ -1182,6 +1182,13 @@ not closed: Box<T>   fn helper::<T>   fn nested::<fn work>
 
 The criterion rejects some finite permutation cycles. Every component of an instance key reached through a cycle comes from the entry key's component at the same position or from the finite set of closed terms that the program writes, so the instance set is finite; acyclic expansion is finite, and checking visits each admitted instance once, assuming no behavior law and using no search, depth, fuel or work budget.
 An argument on a cycle that is neither, a term built from a caller parameter or a caller parameter at another position or of another kind, is rejected in the semantic stage [DIAG-4].
+So no recursion forms ever more instances. In the declaration below the edge from P to P supplies an argument built from T, so P would have a new instance at each depth of nesting, and this rule rejects the type of the field that writes it:
+
+```
+struct P<T> { item: T; rest: Option<Box<P<Option<T>>>>; }
+```
+
+The rules that walk a type's owned parts [OWN-15] compare nominal types as instances, and they end because the instances are finite: the walk of the invariants a type carries stops before a part whose nominal type is already on its path [INV-2], and a layout cycle is a nominal type among its own owned parts [TYPE-2]. With ever more instances, every step of such a walk could reach a nominal type not yet on its path, and the walk would not end.
 Rejection: [FN-6] at the call or the type that supplies that argument, payload the cycle of functions and nominals and the changed argument, with a repair [DIAG-5].
 
 ## 7. Places, ownership and references
