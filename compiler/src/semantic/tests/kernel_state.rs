@@ -390,6 +390,7 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
                         root: s,
                         path: vec![Step::Field(1)],
                     },
+                    argument: Some(0),
                 },
                 Access {
                     kind: AccessKind::Write,
@@ -397,6 +398,7 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
                         root: t,
                         path: vec![Step::Field(0)],
                     },
+                    argument: Some(1),
                 },
             ],
             "carry(from: &s, to: &t) reads s.b and writes t.a"

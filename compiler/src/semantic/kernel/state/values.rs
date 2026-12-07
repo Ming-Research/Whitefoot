@@ -44,6 +44,18 @@ pub(crate) enum Step {
     },
 }
 
+impl Step {
+    /// The values the step names.
+    pub(crate) fn values(&self) -> Vec<ValueId> {
+        match *self {
+            Self::Index(value) | Self::Key(value) | Self::Page(value) => vec![value],
+            Self::Range { start, end } => vec![start, end],
+            Self::Part { length, .. } => length.into_iter().collect(),
+            Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) => Vec::new(),
+        }
+    }
+}
+
 pub(crate) type Path = Vec<Step>;
 
 /// One condition on integer values; a [`Node::Cond`] holds the conjunction of

@@ -16,6 +16,33 @@ use crate::semantic::entailment::{
 };
 
 impl Checker<'_, '_> {
+    /// Opens the new checker's permission group of this inventory where a
+    /// compiler test records: its callee rows, types and each function's
+    /// boundary.
+    #[cfg(test)]
+    fn open_permission_group(&self, functions: &[CheckedFunctionInventory], callees: &[EntailmentCallee]) {
+        use super::super::kernel::permission::{Boundary, recording};
+        if !recording::active() {
+            return;
+        }
+        let boundaries = functions
+            .iter()
+            .map(|checked| Boundary {
+                one_word: self.types.one_word_boundary(checked.function.id).unwrap_or(true),
+                postconditions: !checked.function.postconditions.is_empty()
+                    || !checked.function.range_facts.postconditions.is_empty(),
+            })
+            .collect();
+        recording::open_group(
+            callees,
+            super::super::kernel::state::Types {
+                nominals: &self.types.nominals,
+                elements: &self.types.elements,
+            },
+            boundaries,
+        );
+    }
+
     /// Analyzes every function of the inventory, or only those `analyzed`
     /// marks. A caller that restricts the set must include every component
     /// that can publish a postcondition summary an analyzed body reads.
@@ -34,6 +61,8 @@ impl Checker<'_, '_> {
         allow_receipts: bool,
         judged: Option<&[bool]>,
     ) -> Result<PostconditionSchedule, CheckStop> {
+        #[cfg(test)]
+        self.open_permission_group(functions, callees);
         let selected = |index: usize| analyzed.is_none_or(|analyzed| analyzed[index]);
         // [OP-5, FN-2] condition redundancy is a source judgment: symbolic
         // validation judges each canonical generic body under its written

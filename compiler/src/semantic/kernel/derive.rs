@@ -33,11 +33,12 @@ mod tests;
 
 use super::relation::Relation;
 use super::state::facts::Fact;
-use super::state::values::ValueId;
+use super::state::loops::CountedLoop;
+use super::state::values::{Condition, ValueId};
 use super::state::{Point, State, StateFailure};
 use crate::ir::IrBlockId;
 use instances::Ceiling;
-use literal::Lin;
+use literal::{Lin, Literal};
 use number::Num;
 use problem::{AtomKey, Former, hold};
 use search::{Problem, Work};
@@ -127,8 +128,21 @@ fn form(
     for fact in facts {
         former.fact(fact)?;
     }
-    let (negated, held) = match goal {
-        Some(goal) => (former.alternatives(goal, false)?, Some(former.alternatives(goal, true)?)),
+    let sides = match goal {
+        Some(goal) => Some((former.alternatives(goal, false)?, former.alternatives(goal, true)?)),
+        None => None,
+    };
+    close(former, sides)
+}
+
+/// A goal's alternatives where it fails, and where it holds.
+type Sides = (Vec<Vec<Literal>>, Vec<Vec<Literal>>);
+
+/// A formed problem's two problems: with the alternatives where its goal
+/// fails, and with those where it holds; with no goal, the problem alone.
+fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, StateFailure> {
+    let (negated, held) = match sides {
+        Some((negated, held)) => (negated, Some(held)),
         None => (vec![Vec::new()], None),
     };
     former.open()?;
@@ -162,29 +176,94 @@ fn decide_with(
     facts: &[Fact],
     goal: Option<&Relation<ValueId>>,
 ) -> Result<(Outcome, Work), StateFailure> {
-    let (negation, affirmed) = match form(state, point, facts, goal)? {
-        Formed::Over(ceiling) => return Ok((Outcome::OverCeiling(ceiling), Work::default())),
+    Ok(decide_formed(form(state, point, facts, goal)?))
+}
+
+/// A formed problem decided: proved where the problem with the goal's
+/// negation is contradictory, refuted where the one with the goal is.
+fn decide_formed(formed: Formed) -> (Outcome, Work) {
+    let (negation, affirmed) = match formed {
+        Formed::Over(ceiling) => return (Outcome::OverCeiling(ceiling), Work::default()),
         Formed::Problems { negation, affirmed } => (negation, affirmed),
     };
     let (proved, mut work) = negation.contradictory();
     if proved {
-        return Ok((Outcome::Proved, work));
+        return (Outcome::Proved, work);
     }
     if let Some(affirmed) = affirmed {
         let (refuted, more) = affirmed.contradictory();
         work = add(work, more);
         if refuted {
-            return Ok((Outcome::Refuted, work));
+            return (Outcome::Refuted, work);
         }
     }
     let (undecided, more) = negation.undecided();
     work = add(work, more);
-    Ok((
+    (
         Outcome::Open {
             undecided: undecided.into_iter().map(IrBlockId).collect(),
         },
         work,
-    ))
+    )
+}
+
+/// Whether two paths that meet where `conditions` all hold are apart
+/// [PAR-1, PAR-2]: `Proved` where the one derivation finds the conditions
+/// contradictory with the facts, so the places are disjoint; `Refuted` where
+/// it derives them all, so the places meet. Each condition's two operand
+/// groups are named in the iterations its pair gives, 0 outside two
+/// iterations.
+///
+/// With `iterations`, the problem is formed over two iterations of that loop
+/// at the point after its endpoints [PAR-2]: the facts there, and each
+/// iteration's binder within the range and different from the other's.
+pub(crate) fn meeting(
+    state: &mut State<'_>,
+    point: Point,
+    iterations: Option<&CountedLoop>,
+    conditions: &[(Condition, (u8, u8))],
+) -> Result<(Outcome, Work), StateFailure> {
+    let (point, mut former) = match iterations {
+        Some(iterations) => (iterations.entry, Former::over_iterations(state, iterations.clone())),
+        None => (point, Former::new(state, point)),
+    };
+    let facts = former.state.facts(point)?;
+    for fact in &facts {
+        former.fact(fact)?;
+    }
+    if let Some(iterations) = iterations {
+        let lower = former.lin(AtomKey::Value(iterations.lower))?;
+        let upper = former.lin(AtomKey::Value(iterations.upper))?;
+        let mut binders = Vec::with_capacity(2);
+        for copy in [1, 2] {
+            former.set_copy(copy);
+            let binder = former.lin(AtomKey::Value(iterations.counter))?;
+            former.hold(
+                vec![vec![Literal::at_most(&lower, &binder), Literal::below(&binder, &upper)]],
+                true,
+            );
+            binders.push(binder);
+        }
+        former.set_copy(0);
+        former.hold(vec![vec![Literal::unequal(&binders[0], &binders[1])]], true);
+    }
+    let mut all = vec![Vec::new()];
+    let mut failing = Vec::new();
+    for (condition, copies) in conditions {
+        let holds = former.condition(*copies, condition, true)?;
+        all = all
+            .iter()
+            .flat_map(|left: &Vec<Literal>| {
+                holds.iter().map(move |right| {
+                    let mut both = left.clone();
+                    both.extend(right.iter().cloned());
+                    both
+                })
+            })
+            .collect();
+        failing.extend(former.condition(*copies, condition, false)?);
+    }
+    Ok(decide_formed(close(former, Some((all, failing)))?))
 }
 
 /// The work of two decisions together.

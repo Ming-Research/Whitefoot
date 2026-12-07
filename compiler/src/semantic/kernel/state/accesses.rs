@@ -51,6 +51,8 @@ impl Accessed {
 pub(crate) struct Access {
     pub(crate) kind: AccessKind,
     pub(crate) place: Accessed,
+    /// The reference argument of a call whose row entry the access is.
+    pub(crate) argument: Option<u32>,
 }
 
 /// The paths one reference argument's row entries name at each place the
@@ -102,6 +104,7 @@ impl State<'_> {
                         root: *root,
                         path: Vec::new(),
                     },
+                    argument: None,
                 });
             }
             IrAnalysisInstruction::Call { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
@@ -145,10 +148,11 @@ impl State<'_> {
             accesses.push(Access {
                 kind,
                 place: Accessed::Unresolved { within: Some(within) },
+                argument: None,
             });
             return Ok(());
         };
-        self.target_accesses(kind, &targets, subscripts, accesses)?;
+        self.target_accesses(kind, &targets, subscripts, None, accesses)?;
         for root in reached {
             if !targets.iter().any(|(target, _)| target == root) {
                 accesses.push(Access {
@@ -156,18 +160,21 @@ impl State<'_> {
                     place: Accessed::Unresolved {
                         within: Some(vec![*root]),
                     },
+                    argument: None,
                 });
             }
         }
         Ok(())
     }
 
-    /// One access of `kind` for each resolved target.
+    /// One access of `kind` for each resolved target, of the call argument
+    /// `argument` where it is one.
     fn target_accesses(
         &mut self,
         kind: AccessKind,
         targets: &[(IrRootId, RawPath)],
         subscripts: Subscripts,
+        argument: Option<u32>,
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         for (root, raw) in targets {
@@ -178,7 +185,7 @@ impl State<'_> {
                     within: Some(vec![*root]),
                 },
             };
-            accesses.push(Access { kind, place });
+            accesses.push(Access { kind, place, argument });
         }
         Ok(())
     }
@@ -204,11 +211,13 @@ impl State<'_> {
             let Some(reference) = &argument.reference else {
                 continue;
             };
+            let at = u32::try_from(position).ok();
             let unknown = |kind| Access {
                 kind,
                 place: Accessed::Unresolved {
                     within: Some(reference.roots.clone()),
                 },
+                argument: at,
             };
             if !known {
                 accesses.push(unknown(AccessKind::Read));
@@ -234,7 +243,7 @@ impl State<'_> {
                     accesses.push(unknown(AccessKind::Write));
                     continue;
                 };
-                self.target_accesses(AccessKind::Write, &targets, subscripts, accesses)?;
+                self.target_accesses(AccessKind::Write, &targets, subscripts, at, accesses)?;
                 continue;
             }
             let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
@@ -246,6 +255,7 @@ impl State<'_> {
                         place: Accessed::Unresolved {
                             within: Some(vec![*root]),
                         },
+                        argument: at,
                     });
                 }
             }
@@ -264,6 +274,7 @@ impl State<'_> {
         subscripts: Subscripts,
         accesses: &mut Vec<Access>,
     ) -> Result<Vec<IrRootId>, StateFailure> {
+        let argument = u32::try_from(position).ok();
         let Some(rows) = self.argument_rows(call, position, entries, None, subscripts, None)? else {
             let within = call
                 .arguments
@@ -273,6 +284,7 @@ impl State<'_> {
             accesses.push(Access {
                 kind,
                 place: Accessed::Unresolved { within },
+                argument,
             });
             return Ok(Vec::new());
         };
@@ -283,12 +295,14 @@ impl State<'_> {
                 Some(paths) => accesses.extend(paths.into_iter().map(|path| Access {
                     kind,
                     place: Accessed::Path { root, path },
+                    argument,
                 })),
                 None => accesses.push(Access {
                     kind,
                     place: Accessed::Unresolved {
                         within: Some(vec![root]),
                     },
+                    argument,
                 }),
             }
         }

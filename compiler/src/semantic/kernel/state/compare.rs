@@ -11,7 +11,7 @@
 //! with no condition, since two key sets can hold one key at different
 //! positions.
 
-use super::values::{Condition, Step};
+use super::values::{Condition, Step, ValueId};
 use crate::semantic::places::{WindowPart, parts_overlap};
 
 /// How a read path stands to a written path.
@@ -59,34 +59,102 @@ enum Pair {
 
 /// How the path `read` stands to the path `written`, below one root.
 pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
+    walk(read, written, &|_| true).0
+}
+
+/// One condition under which two paths meet, with the path its first operand
+/// group comes from: the left operand of `Equal`, `Less` and `RangesMeet`,
+/// the index of `Within` and `AtOrPast`, and the run of `RangePast`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Sided {
+    pub(crate) condition: Condition,
+    pub(crate) read_first: bool,
+}
+
+/// How two paths stand where a value both name may stand for a different
+/// value in each [PAR-2].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum SidedOverlap {
+    Disjoint,
+    /// They may overlap, and nothing says where.
+    Possible,
+    /// Where every condition holds they meet; elsewhere they are disjoint.
+    /// A meeting is certain where they share storage there, and otherwise
+    /// they only may.
+    Meet { conditions: Vec<Sided>, certain: bool },
+}
+
+/// [`compare`] for two paths whose values are read apart: a subscript both
+/// name is one value in both only where `same` says so, and otherwise a
+/// condition on its two values.
+pub(crate) fn compare_sides(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> SidedOverlap {
+    let (overlap, sides) = walk(read, written, same);
+    match overlap {
+        Overlap::Disjoint => SidedOverlap::Disjoint,
+        Overlap::Possible => SidedOverlap::Possible,
+        Overlap::Meet { conditions, .. } => {
+            let certain = !sides.last().is_some_and(|(_, may)| *may);
+            SidedOverlap::Meet {
+                conditions: conditions
+                    .into_iter()
+                    .zip(sides)
+                    .map(|(condition, (read_first, _))| Sided { condition, read_first })
+                    .collect(),
+                certain,
+            }
+        }
+    }
+}
+
+/// The comparison, with each condition's orientation and whether it was
+/// followed by a pair that only may overlap.
+fn walk(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> (Overlap, Vec<(bool, bool)>) {
     let mut conditions = Vec::new();
+    let mut sides = Vec::new();
     for (read_step, written_step) in read.iter().zip(written) {
-        match pair(*read_step, *written_step) {
+        let (answer, read_first) = pair(*read_step, *written_step, same);
+        match answer {
             Pair::Same => {}
-            Pair::Disjoint => return Overlap::Disjoint,
-            Pair::If(condition) => conditions.push(condition),
+            Pair::Disjoint => return (Overlap::Disjoint, sides),
+            Pair::If(condition) => {
+                conditions.push(condition);
+                sides.push((read_first, false));
+            }
             Pair::IfThenStop(condition) => {
                 conditions.push(condition);
-                return Overlap::Meet {
-                    conditions,
-                    meet: Meet::Stop,
-                };
-            }
-            Pair::MayOverlap => {
-                return if conditions.is_empty() {
-                    Overlap::Possible
-                } else {
+                sides.push((read_first, false));
+                return (
                     Overlap::Meet {
                         conditions,
                         meet: Meet::Stop,
-                    }
+                    },
+                    sides,
+                );
+            }
+            Pair::MayOverlap => {
+                if let Some(last) = sides.last_mut() {
+                    last.1 = true;
+                }
+                return if conditions.is_empty() {
+                    (Overlap::Possible, sides)
+                } else {
+                    (
+                        Overlap::Meet {
+                            conditions,
+                            meet: Meet::Stop,
+                        },
+                        sides,
+                    )
                 };
             }
             Pair::Contains => {
-                return Overlap::Meet {
-                    conditions,
-                    meet: Meet::Prefix,
-                };
+                return (
+                    Overlap::Meet {
+                        conditions,
+                        meet: Meet::Prefix,
+                    },
+                    sides,
+                );
             }
         }
     }
@@ -95,13 +163,15 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
         std::cmp::Ordering::Greater => Meet::Below(written.len()),
         std::cmp::Ordering::Less => Meet::Prefix,
     };
-    Overlap::Meet { conditions, meet }
+    (Overlap::Meet { conditions, meet }, sides)
 }
 
 /// The answer for one step of the read path beside the written path's step
-/// at the same position.
-fn pair(read: Step, written: Step) -> Pair {
-    match (read, written) {
+/// at the same position, and whether a condition's first operand group comes
+/// from the read step. A value both steps name is one storage only where
+/// `same` says so.
+fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, bool) {
+    let answer = match (read, written) {
         (Step::Field(left), Step::Field(right)) => {
             if left == right {
                 Pair::Same
@@ -129,13 +199,15 @@ fn pair(read: Step, written: Step) -> Pair {
         }
         (Step::Deref, Step::Deref) | (Step::All, Step::All) => Pair::Same,
         (Step::Index(left), Step::Index(right)) => {
-            if left == right {
+            if left == right && same(left) {
                 Pair::Same
             } else {
                 Pair::If(Condition::Equal(left, right))
             }
         }
-        (Step::Page(left), Step::Page(right)) | (Step::Key(left), Step::Key(right)) if left == right => {
+        (Step::Page(left), Step::Page(right)) | (Step::Key(left), Step::Key(right))
+            if left == right && same(left) =>
+        {
             Pair::Same
         }
         (
@@ -148,7 +220,7 @@ fn pair(read: Step, written: Step) -> Pair {
                 end: right_end,
             },
         ) => {
-            if left_start == right_start && left_end == right_end {
+            if left_start == right_start && left_end == right_end && same(left_start) && same(left_end) {
                 Pair::Same
             } else {
                 Pair::IfThenStop(Condition::RangesMeet {
@@ -157,8 +229,10 @@ fn pair(read: Step, written: Step) -> Pair {
                 })
             }
         }
-        (Step::Range { start, end }, Step::Index(index))
-        | (Step::Index(index), Step::Range { start, end }) => {
+        (Step::Range { start, end }, Step::Index(index)) => {
+            return (Pair::IfThenStop(Condition::Within { index, start, end }), false);
+        }
+        (Step::Index(index), Step::Range { start, end }) => {
             Pair::IfThenStop(Condition::Within { index, start, end })
         }
         (
@@ -170,7 +244,7 @@ fn pair(read: Step, written: Step) -> Pair {
                 part: right,
                 length: Some(right_length),
             },
-        ) if left_length == right_length => {
+        ) if left_length == right_length && same(left_length) => {
             if left == right {
                 Pair::Same
             } else if parts_overlap(left, right) {
@@ -185,8 +259,8 @@ fn pair(read: Step, written: Step) -> Pair {
                 length: Some(length),
             },
             Step::Index(index),
-        )
-        | (
+        ) => return (Pair::IfThenStop(Condition::AtOrPast { index, length }), false),
+        (
             Step::Index(index),
             Step::Part {
                 part: WindowPart::Next | WindowPart::Free,
@@ -199,8 +273,8 @@ fn pair(read: Step, written: Step) -> Pair {
                 length: Some(length),
             },
             Step::Range { start, end },
-        )
-        | (
+        ) => return (Pair::IfThenStop(Condition::RangePast { start, end, length }), false),
+        (
             Step::Range { start, end },
             Step::Part {
                 part: WindowPart::Next | WindowPart::Free,
@@ -227,5 +301,6 @@ fn pair(read: Step, written: Step) -> Pair {
         // Everything else, an element read below a written `all` included,
         // may overlap.
         _ => Pair::MayOverlap,
-    }
+    };
+    (answer, true)
 }

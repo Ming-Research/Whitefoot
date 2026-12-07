@@ -21,6 +21,7 @@ pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod facts;
 mod graph;
+pub(crate) mod loops;
 mod point;
 #[cfg(test)]
 pub(crate) mod recording;
@@ -136,6 +137,16 @@ impl<'f> State<'f> {
 
     pub(crate) fn node(&self, value: ValueId) -> &Node {
         self.values.node(value)
+    }
+
+    /// The analysis phase the state is of.
+    pub(crate) const fn form(&self) -> &'f IrFunction {
+        self.form
+    }
+
+    /// Whether `value` is a root's content.
+    pub(crate) fn is_content(&self, value: IrValueId) -> bool {
+        self.graph.content_roots.contains_key(&value)
     }
 
     /// Whether `block` is reached from the function's entry.
