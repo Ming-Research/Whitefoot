@@ -1,0 +1,10 @@
+fn choose(x: u64) -> r: u64 pure {
+  doc "The program after the deletion command: two bindings of one computation compare as equal values, so the test and its dead branch are gone.";
+  let m = iand(x, 1_u64);
+  let n = iand(x, 1_u64);
+  return 1_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

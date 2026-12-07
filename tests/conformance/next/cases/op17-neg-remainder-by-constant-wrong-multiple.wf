@@ -1,0 +1,17 @@
+fn rebuilt(remainder: u64, quotient: u64, original: u64) -> result: unit pure contract {
+  requires remainder + 11_u64 * quotient == original;
+} {
+  return unit;
+}
+
+fn probe(n: u64) -> result: unit pure {
+  doc "The divisor is ten, so eleven times the quotient is not the multiple; the requirement is not derived.";
+  let quotient = n / 10_u64;
+  let remainder = n % 10_u64;
+  rebuilt(remainder: remainder, quotient: quotient, original: n);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
