@@ -1,5 +1,5 @@
 struct Holder {
-  held: Result<u64, Overflow>;
+  stored: Result<u64, Overflow>;
 }
 
 fn bounded() -> outcome: Result<u64, Overflow> pure contract {
@@ -18,8 +18,8 @@ fn needs_five(bound: u64) -> ok: unit pure contract {
 fn main() -> status: std::process::ExitStatus pure {
   doc "A Result stored in a field is the value the call returned, and the call's routed postcondition is a fact about that value [CALL-6]; the read of the field along the same path is that value [STATE-3], so the payload bound reaches the requirement of the later call on its Ok arm. Control: state3-neg-a-result-written-into-the-field-carries-no-routed-fact.";
   let outcome = bounded();
-  let holder = Holder(held: outcome);
-  match holder.held {
+  let holder = Holder(stored: outcome);
+  match holder.stored {
     Ok(value: reported) => {
       let confirmed = needs_five(bound: reported);
     }
