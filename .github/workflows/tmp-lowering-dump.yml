@@ -34,7 +34,7 @@ jobs:
         run: |
           rustup default stable
           set +e
-          perl .github/run-check.pl tmp-lowering-dump cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib lowering::rewrite::tests::dump -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/dump.txt" 2>&1
+          perl .github/run-check.pl tmp-lowering-dump cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib lowering::rewrite::tests::dump_values -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/dump.txt" 2>&1
           status=$?
           tail -n 40 "$RUNNER_TEMP/dump.txt"
           cat > "$RUNNER_TEMP/emit.py" <<'PY'

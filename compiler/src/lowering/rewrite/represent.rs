@@ -625,6 +625,56 @@ impl Representation<'_, '_> {
         }
     }
 
+    /// The release of the part at struct field path `fields` of `root`, a
+    /// value no place holds, whose checked type is `ty`: each field projected
+    /// in `out` in turn, as today's lowering releases a discarded value's
+    /// parts.
+    fn value_drop(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        root: IrValueId,
+        fields: &[u32],
+        ty: crate::semantic::CheckedType,
+    ) -> Result<IrDrop, RewriteFailure> {
+        if matches!(self.value_type(root)?, IrType::Address(_)) {
+            return Err(RewriteFailure::Unsupported("a release of a value's part through its address"));
+        }
+        let mut value = root;
+        for field in fields {
+            let IrType::Nominal(nominal) = self.value_type(value)? else {
+                return Err(RewriteFailure::Malformed);
+            };
+            let IrNominalKind::Struct { fields: declared } = &self
+                .context
+                .nominals
+                .get(nominal.index())
+                .ok_or(RewriteFailure::Malformed)?
+                .kind
+            else {
+                return Err(RewriteFailure::Malformed);
+            };
+            let field_type = declared.get(*field as usize).ok_or(RewriteFailure::Malformed)?.ty;
+            value = self.define(
+                out,
+                field_type,
+                IrOperation::ProjectStruct {
+                    aggregate: value,
+                    nominal,
+                    field: *field,
+                    consume_root: false,
+                },
+            )?;
+        }
+        let ty = lower_type(self.context.erasure, ty).map_err(RewriteFailure::Lowering)?;
+        if self.value_type(value)? != ty {
+            return Err(RewriteFailure::Malformed);
+        }
+        Ok(IrDrop {
+            subject: IrDropSubject::Value(value),
+            ty,
+        })
+    }
+
     /// Rewrites one block's instructions from the contents at its entry.
     fn block(&mut self, block: usize, mut state: State) -> Result<(), RewriteFailure> {
         let instructions = std::mem::take(&mut self.function.blocks[block].instructions);
@@ -971,16 +1021,91 @@ impl Representation<'_, '_> {
                         returned_borrow_argument: call.returned_borrow_argument,
                     });
                 }
-                IrAnalysisInstruction::Literal { .. } => return Err(RewriteFailure::Unsupported("literal")),
-                IrAnalysisInstruction::Construct { .. } => {
-                    return Err(RewriteFailure::Unsupported("construct"));
+                // Today's lowering refuses a constant it cannot give as a
+                // scalar, so no such literal reaches it.
+                IrAnalysisInstruction::Literal { .. } => {
+                    return Err(RewriteFailure::Lowering(crate::LoweringFailure::InvalidCheckedProgram));
+                }
+                IrAnalysisInstruction::Construct {
+                    result,
+                    nominal,
+                    variant,
+                    fields,
+                } => {
+                    let nominal = super::super::erased_nominal(self.context.erasure, nominal)
+                        .map_err(RewriteFailure::Lowering)?;
+                    let operation = match variant {
+                        None => IrOperation::ConstructStruct { nominal, fields },
+                        Some(variant) => IrOperation::ConstructEnum {
+                            nominal,
+                            variant,
+                            fields,
+                        },
+                    };
+                    self.define_as(&mut rewritten, result, IrType::Nominal(nominal), operation)?;
                 }
                 IrAnalysisInstruction::Destructure { .. } => {
                     return Err(RewriteFailure::Unsupported("destructure"));
                 }
-                IrAnalysisInstruction::Project { .. } => return Err(RewriteFailure::Unsupported("project")),
+                IrAnalysisInstruction::Project { result, value, step } => {
+                    let IrType::Nominal(nominal) = self.value_type(value)? else {
+                        return Err(RewriteFailure::Malformed);
+                    };
+                    match step {
+                        IrStep::Field(field) => {
+                            let ty = self.value_type(result)?;
+                            self.define_as(
+                                &mut rewritten,
+                                result,
+                                ty,
+                                IrOperation::ProjectStruct {
+                                    aggregate: value,
+                                    nominal,
+                                    field,
+                                    consume_root: false,
+                                },
+                            )?;
+                        }
+                        IrStep::Deref => {
+                            let IrNominalKind::Box { referent, .. } = self
+                                .context
+                                .nominals
+                                .get(nominal.index())
+                                .ok_or(RewriteFailure::Malformed)?
+                                .kind
+                            else {
+                                return Err(RewriteFailure::Malformed);
+                            };
+                            self.define_as(
+                                &mut rewritten,
+                                result,
+                                referent,
+                                IrOperation::BoxDeref { nominal, value },
+                            )?;
+                        }
+                        _ => return Err(RewriteFailure::Unsupported("a projection of a value by a payload, index or measure")),
+                    }
+                }
                 IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::Malformed),
-                IrAnalysisInstruction::Discard { .. } => return Err(RewriteFailure::Unsupported("discard")),
+                IrAnalysisInstruction::Discard { value, drops } => {
+                    let region = origins
+                        .get(position)
+                        .map(|origin| origin.statement)
+                        .ok_or(RewriteFailure::Malformed)?;
+                    if !matches!(
+                        self.function.analysis.regions[region.index()].kind,
+                        IrRegionKind::Statement
+                    ) {
+                        return Err(RewriteFailure::Unsupported("the fields a match arm's `..` covers"));
+                    }
+                    let mut released = Vec::with_capacity(drops.len());
+                    for drop in &drops {
+                        released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
+                    }
+                    if !released.is_empty() {
+                        rewritten.push(IrInstruction::Drops(released));
+                    }
+                }
                 IrAnalysisInstruction::ContextStart {
                     start,
                     call,

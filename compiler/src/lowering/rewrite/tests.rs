@@ -564,6 +564,73 @@ fn ordinary_statements_and_loops_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(BASICS, OverlapLowering::Off, &["helper", "basics", "main"]);
 }
 
+/// Structs and enum variants built from field values, fields read from
+/// values no place holds, and discarded results released whole and by
+/// their parts.
+const VALUES: &[u8] = br#"struct Pair {
+  first: u64;
+  second: u64;
+}
+
+struct Holder {
+  count: u64;
+  cell: Box<u64>;
+}
+
+enum Choice {
+  Some(value: u64);
+  Nothing();
+}
+
+fn pair(value: u64) -> result: Pair pure {
+  return Pair(first: value, second: 1_u64);
+}
+
+fn some(value: u64) -> result: Choice pure {
+  if value == 0_u64 {
+    return Choice::Nothing();
+  }
+  return Choice::Some(value: value);
+}
+
+fn fields(value: u64) -> result: u64 pure {
+  return pair(value: value).first +wrap pair(value: 2_u64).second;
+}
+
+fn boxed(value: u64) -> result: Box<u64> pure {
+  return box_new::<u64>(value: value);
+}
+
+fn holder(value: u64) -> result: Holder pure {
+  return Holder(count: value, cell: box_new::<u64>(value: value));
+}
+
+fn discards(value: u64) -> result: u64 pure {
+  boxed(value: value);
+  holder(value: value);
+  return value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+#[ignore = "prints the two forms for reading"]
+fn dump_values() {
+    dump("values", VALUES, &["fields", "discards"], OverlapLowering::Off);
+}
+
+#[test]
+fn constructions_projections_and_discards_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        VALUES,
+        OverlapLowering::Off,
+        &["pair", "some", "fields", "boxed", "holder", "discards"],
+    );
+}
+
 /// The report gives a function today's lowering stands in for as not
 /// rewritten, whatever it compares as, a differing function as failed at its
 /// first difference, and a differing program table on a line of its own,
