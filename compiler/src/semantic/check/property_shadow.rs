@@ -259,8 +259,9 @@ impl TypeContext<'_> {
     }
 
     /// The types this check formed: every complete nominal instance, every
-    /// element type, and the types their fields, payloads, contents and
-    /// states name.
+    /// element type, the types their fields, payloads, contents and states
+    /// name, and the type of each parameter and result of each signature,
+    /// a reference's referent included.
     fn formed_types(&self) -> BTreeSet<CheckedType> {
         let mut formed = BTreeSet::new();
         for (index, nominal) in self.nominals.iter().enumerate() {
@@ -290,6 +291,10 @@ impl TypeContext<'_> {
             }
         }
         formed.extend(self.elements.iter().copied());
+        for signature in &self.signatures {
+            formed.extend(signature.parameters.iter().map(|parameter| parameter.ty));
+            formed.insert(signature.result);
+        }
         formed
     }
 
