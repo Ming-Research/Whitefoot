@@ -325,7 +325,6 @@ structure ConstProgram where
   hidden : List (String × String) := []
   declared : List (String × String) := []
   writes : List String := []
-  deriving Repr
 
 -- spec CONST-2 4a03f5b2de71108a
 /-- The first IDENT `cvalue`, in item order, whose lookup finds no visible
