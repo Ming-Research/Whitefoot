@@ -127,13 +127,10 @@ reaches a host call: none contains a waiting call [PAR-1, PAR-2], and the
 machine gives such a step no meaning.
 
 A return that leaves behind a value whose release does work, in a binding of
-its activation or as a result no destination receives, is not defined. This
-is the model's choice until the construct table's return row [GRAM-13] gives
-a return's accesses and [STOR-3, LIV-1] the releases on its edge: a handle
-ends only when a close or a release consumes it [EXEC-2, EXEC-3], so a return
-that dropped it would leave an object whose end of life never comes, and
-chapter 2 states no step that ends it. The choice holds of every return but
-the one that ends the execution, the return of the root context's last
+its activation or as a result no destination receives, is not defined: a
+handle ends only when a close or a release consumes it [EXEC-2], so the
+object would never reach its end of life. This holds of every return but the
+one that ends the execution, the return of the root context's last
 activation [EXEC-8]; the last return of a started context or an overlapped
 member leaves its activation for the join, which reads the members' copies,
 and its result reaches no one. -/
@@ -194,7 +191,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .error e => .stop (.stuck e)
   | .close handle dest next =>
     let o := match m.store.get? handle with
-      | some (.owned (.handle o)) => [Effect.shared, Effect.handleEnd o]
+      | some (.owned (.handle o)) => [Effect.handleEnd o]
       | _ => []
     match close m s st.holding handle dest with
     | .ok (m, pend) =>
@@ -204,16 +201,13 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     .next (m.setStrand { st with frames := here next,
                                  pending := st.pending ++ places.map Pending.release }) eff
   | .atomicBegin targets next =>
-    if !st.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
-    else
-      match beginStatement m s targets.eraseDups with
-      | .ok m => .next (m.setStrand { st with mode := .atomic targets.eraseDups next }) eff
-      | .error e => .stop (.stuck e)
+    if st.holding.isEmpty then .next (m.setStrand { st with mode := .atomic targets next }) eff
+    else .stop (.stuck "an atomic statement inside another")
   | .atomicEnd next =>
     match completeStatement m s st.holding with
     | .ok (m, pend) =>
       .next (m.setStrand { st with holding := [], frames := here next, pending := pend ++ st.pending })
-        (eff ++ st.holding.map Effect.handleEnd)
+        (eff ++ [.shared] ++ st.holding.map Effect.handleEnd)
     | .error e => .stop (.stuck e)
   | .host dest next =>
     if st.member then .stop (.stuck "an overlapped strand at a host call")
@@ -254,20 +248,13 @@ def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → Strand
     | .ok (m, pend) => .next (m.setStrand { st with pending := pend ++ st.pending }) []
     | .error e => .stop (.stuck e)
 
-/-- Whether the execution has met exhaustion: the trusted base says that the
-next step of some strand that has not completed meets it. -/
-def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
-  m.strands.any fun x => !x.completed && env.exhaust x.id x.steps
-
 -- spec EXEC-8 c5792c7f782b4389
 /-- The next step of strand `s`. Once the execution has ended no strand takes
 a step, so no join, release or other scope exit executes; the end is the
 return of the entry, which the root context `[]` executes, or a context's end
 event or the host's termination (`Control.endExecution`), and when several
-could end it the first to execute does. Exhaustion, which the trusted base
-decides, stops the whole execution: once it has met exhaustion, every strand
-that has not completed is in that stop, whatever its step would have done
-[STOR-8, SCOPE-3]. -/
+could end it the first to execute does. A strand meets exhaustion when the
+trusted base says so, whatever its step would have done. -/
 def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : StrandStep P :=
   match m.ended with
   | some _ => .stop .ended
@@ -276,7 +263,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
     | none => .absent
     | some st =>
       if st.completed then .completed
-      else if m.exhausted env then .stop .exhausted
+      else if env.exhaust s st.steps then .stop .exhausted
       else
         let st := { st with steps := st.steps + 1 }
         match st.pending with
@@ -309,8 +296,10 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
             match busy with
             | some o => .stop (.waits (.atomic o))
             | none =>
-              .next ((m.emit s (targets.map EvKind.atomicEffect)).setStrand
-                (Strand.goto { st with mode := .run, holding := targets } next)) [.shared]
+              let os := targets.eraseDups
+              match beginStatement m s os with
+              | .ok m' => .next (m'.setStrand (Strand.goto { st with mode := .run, holding := os } next)) [.shared]
+              | .error e => .stop (.stuck e)
 
 /-- Whether an order's place gives strand `s` its turn: it names `s`, or the
 order's list is used up. -/
