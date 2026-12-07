@@ -122,7 +122,8 @@ narrower set:
   its earlier reads, as in `inv[perm[k]]`; an instance replaces them in
   order, and REL-1's meaning gives each its value the same way.
 
-Three smaller readings, each the narrower one:
+Three smaller readings, each the narrower one, stated where the model makes
+them (`derive`, `elaborate` and `Problem`):
 
 - The outcome is over a ceiling when the obligation's problem, the one with
   its negation, exceeds one. The problem with the obligation in its place,

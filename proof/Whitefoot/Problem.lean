@@ -324,9 +324,11 @@ inductive Goal where
 /-- A problem of the one derivation, before steps 1 and 2: the facts of the
 state at the obligation's point, each with its condition, a list of selector
 equalities over the branches taken; the bounds its joins record (STATE-4,
-computed there over their forms alone); the range of each value's type; its
-range facts; the reads it names; the definitions of the versions they are of;
-its joins; the obligation; and the first atom it does not use. -/
+computed there over their forms alone, each a form `F <= c`, so a bound
+holds no combination, disequality or exclusion to split); the range of each
+value's type; its range facts; the reads it names; the definitions of the
+versions they are of; its joins; the obligation; and the first atom it does
+not use. -/
 structure Problem where
   facts : List (List Lit × Lit)
   -- spec DER-2 930eac6552869c6c

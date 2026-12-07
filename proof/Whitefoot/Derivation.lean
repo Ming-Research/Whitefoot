@@ -410,9 +410,12 @@ def St.allLits (st : St) : List Lit :=
 -- spec DER-1 401e6c7cc1a4be07
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
-and definitions. A family is instantiated in the first round at the values
-every literal of the problem compares its value with, and in the second at
-those the first round's instances' literals compare it with. -/
+and definitions. The second round forms the tuples every bound variable of
+which a read of the first round's instances selects, not tuples that mix
+those values with the first round's. A family is instantiated in the first
+round at the values every literal of the problem compares its value with,
+and in the second at those the first round's instances' literals compare it
+with. -/
 def elaborate (p : Problem) (u : Use) : Elab :=
   let (st0, schemas) := St.init p u
   let st1 := openAll p st0
@@ -700,10 +703,11 @@ inductive Outcome where
 -- spec DER-1 cc4d8a9848e0e6a5
 -- spec DER-1 07a21ed249a71238
 -- spec DER-2 2fbcece2b9dd10c5
-/-- The one derivation of an obligation: over a ceiling when its problem
-exceeds one; proved when every branch of the problem is contradictory;
-refuted when every branch of the problem with the obligation in place of its
-negation is; and otherwise open. A certificate's steps are derived by this
+/-- The one derivation of an obligation: over a ceiling when its problem,
+the one with its negation, exceeds one; proved when every branch of the
+problem is contradictory; refuted when every branch of the problem with the
+obligation in place of its negation is, that problem exceeding no ceiling;
+and otherwise open. A certificate's steps are derived by this
 same function [PRF-1, part L10]. -/
 def derive (s : Strategy) (p : Problem) : Outcome :=
   let e := elaborate p .negated
