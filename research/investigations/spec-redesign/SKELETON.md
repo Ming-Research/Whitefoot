@@ -846,7 +846,11 @@ it merges makes the change:
     `decided-conditions-rejected` in
     `language/checks-and-proofs/redundant-tests.md` judge redundancy by the
     basis (DER-3; the answers to `redundancy-basis` and
-    `certificate-redundancy-basis`);
+    `certificate-redundancy-basis`), and in the same file
+    `contradictory-state-test-admitted` admits a condition whose entering
+    state the basis finds contradictory (OP-5), not one that only the full
+    derivation finds contradictory (the answers to `forced-cases` and
+    `redundancy-basis`);
   - a decision for the three certificate step forms and the retired ones
     (the answer to `certificate-step-forms`), and one for naming a type
     invariant as `use NAME(value, ...)` (the answer to `type-invariant-use`);
