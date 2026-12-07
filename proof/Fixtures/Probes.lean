@@ -23,7 +23,7 @@ def graphProbes : List Probe :=
    graphProbe "mod10-neg-standard-entry" "MOD-10",
    graphProbe "mod11-neg-binding-cycle" "MOD-11", graphProbe "mod11-neg-package-bound-twice" "MOD-11",
    graphProbe "mod11-neg-name-bound-twice" "MOD-11", graphProbe "mod11-neg-location-not-relative" "MOD-11",
-   graphProbe "mod11-neg-dependency-root-unbound" "MOD-11",
+   graphProbe "mod11-neg-dependency-root-unbound" "MOD-16",
    graphProbe "mod11-neg-dependency-names-no-bound-module" "MOD-16"]
 
 /-- The transcribed probes. -/
