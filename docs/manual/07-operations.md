@@ -359,7 +359,7 @@ fn narrow(v: u32) -> result: u8 pure {
 能过：浮点转整数要先舍入成整数值，再 `cvt.checked`；NaN、无穷和放不下的值是 `Err`。
 
 ```whitefoot
-fn nearest(x: f64) -> result: i32 pure {
+fn round_to_int(x: f64) -> result: i32 pure {
   let r = froundeven(x);
   match cvt.checked::<f64, i32>(r) {
     Ok(value: n) => {
