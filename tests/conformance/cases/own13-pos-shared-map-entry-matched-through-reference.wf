@@ -63,15 +63,13 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let present_index = key_set_insert(keys: &keys, key: present);
   let through_set = 0_u64;
   atomic entries = &store[keys] {
-    if present_index < entries^.len {
-      match entries^[present_index] {
-        Some(value: kept) => {
-          set kept^.inner = kept^.inner +wrap 20_u64;
-          set through_set = kept^.inner;
-        }
-        None() => {
-          set through_set = 1000_u64;
-        }
+    match entries^[present_index] {
+      Some(value: kept) => {
+        set kept^.inner = kept^.inner +wrap 20_u64;
+        set through_set = kept^.inner;
+      }
+      None() => {
+        set through_set = 1000_u64;
       }
     }
   }
@@ -81,24 +79,20 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let read_back = 0_u64;
   let absent_seen = 0_u64;
   atomic entries = &store[keys] {
-    if present_index < entries^.len {
-      match entries^[present_index] {
-        Some(value: kept) => {
-          set read_back = kept^.inner;
-        }
-        None() => {
-          set read_back = 1000_u64;
-        }
+    match entries^[present_index] {
+      Some(value: kept) => {
+        set read_back = kept^.inner;
+      }
+      None() => {
+        set read_back = 1000_u64;
       }
     }
-    if absent_index < entries^.len {
-      match entries^[absent_index] {
-        Some(value: kept) => {
-          set absent_seen = kept^.inner;
-        }
-        None() => {
-          set absent_seen = 1_u64;
-        }
+    match entries^[absent_index] {
+      Some(value: kept) => {
+        set absent_seen = kept^.inner;
+      }
+      None() => {
+        set absent_seen = 1_u64;
       }
     }
   }

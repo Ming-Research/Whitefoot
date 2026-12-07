@@ -348,7 +348,7 @@ fn main() -> status: ExitStatus pure {
   place_back(window: &ring, value: move opening);
   place_back(window: &ring, value: move thirteen);
   let front = take_front(window: &ring);
-  match front {
+  match move front {
     Empty() => {
     }
     Held(..) => {
@@ -369,7 +369,7 @@ fn main() -> status: ExitStatus pure {
   place_back(window: &runtime_ring.inner, value: move vacant);
   place_back(window: &runtime_ring.inner, value: move seventeen);
   let runtime_front = take_front(window: &runtime_ring.inner);
-  match runtime_front {
+  match move runtime_front {
     Empty() => {
     }
     Held(..) => {
