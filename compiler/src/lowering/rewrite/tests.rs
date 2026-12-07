@@ -2367,4 +2367,11 @@ fn a_split_loop_in_an_atomic_statement_compares_equal_with_todays_lowering() {
         );
     });
     assert_rewritten_equal(SPLIT_IN_ATOMIC, OverlapLowering::On, &["main"]);
+    // The loop reads entries of the map the statement holds whole: the chunk
+    // takes and enters nothing, and reads each entry through the state.
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/programs/parallel/map_read_fold.wf"),
+        OverlapLowering::On,
+        &["main"],
+    );
 }
