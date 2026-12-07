@@ -123,6 +123,20 @@ def exhaustsAtThird : Env :=
 -- No interleaving has a stuck strand or a race.
 #guard safe exhaustBesideEnd (free exhaustsAtThird) 8
 
+/-- Whether some strand of the machine has met resource exhaustion. -/
+def meetsExhaustion (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  m.strands.any fun st =>
+    match stepStrand c env m st.id with
+    | .stop .exhausted => true
+    | _ => false
+
+-- The second execution meets exhaustion and the first does not: a statement
+-- that takes only executions that meet none leaves the second out.
+#guard (after exhaustBesideEnd exhaustsAtThird [[], []]).any fun m =>
+  !meetsExhaustion exhaustBesideEnd exhaustsAtThird m
+#guard (after exhaustBesideEnd exhaustsAtThird [[], [0], [0]]).any fun m =>
+  meetsExhaustion exhaustBesideEnd exhaustsAtThird m
+
 /-! ## 3. An order that names a strand that never takes its turn
 
 Contexts `[0]` and `[1]` each read the other's variable of the root and write

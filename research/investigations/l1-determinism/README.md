@@ -138,4 +138,17 @@ pins, against the library built at that commit.
    `AllocationTotal` from one lemma on the shape of a step) each checked at
    the first check, at 7208ddf56, in about a second.
 
-Questions 5 and 6: to be filled from their checks.
+7. **A share did not commute with the end of a last handle.** On the machine
+   of f33222b66 the guards of section 6 as first written held: where one
+   strand is about to end an object's last handle and another to share the
+   object, both steps are allowed, no strand is stuck there or after the end
+   of the handle, the two orders give two states, and the share is stuck only
+   after the end of life, a step later. 53a1a381e changes the machine: a share
+   and the begin of an atomic statement are defined only for an object that
+   has a handle that has not ended. On it the share is stuck at the step
+   after the end of the handle, and the stages of `proof.yml`'s job pass as
+   in result 3.
+
+Question 6: to be filled from its check. The first check of
+`executionsAgree`, at f33222b66, failed on the names of two variables in its
+last proof; the lemmas before it checked.

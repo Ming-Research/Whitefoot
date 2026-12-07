@@ -72,11 +72,10 @@ structure Ending {E R : Type} (step halt : M → L → Option M) (eqv : M → M 
   compStep : ∀ m a n b, step m a = some n → comp m b → comp n b
   compHalt : ∀ m a n b, halt m a = some n → comp n b → comp m b
 
-/-- How an execution finishes from the state `p` its steps reach: by a step
-that ends it, or where no label has a step of either kind. -/
-inductive Finish (step halt : M → L → Option M) (p : M) : M → Prop where
-  | ended (a : L) (n : M) : halt p a = some n → Finish step halt p n
-  | stopped : (∀ a, step p a = none) → (∀ a, halt p a = none) → Finish step halt p p
+/-- How an execution finishes in `m` from the state `p` its steps reach: by a
+step that ends it, or where no label has a step of either kind. -/
+def Finish (step halt : M → L → Option M) (p m : M) : Prop :=
+  (∃ a, halt p a = some m) ∨ ((∀ a, step p a = none) ∧ (∀ a, halt p a = none) ∧ m = p)
 
 variable [DecidableEq L]
 
@@ -330,50 +329,27 @@ theorem executionsAgree (h : Commuting step eqv good) (k : Ending step halt eqv 
   obtain ⟨x, y, r, r', hx, hy, e, cx, cy⟩ := residual h h1 w2 p2 hg h2
   have g1 : good p1 := goodPath h h1 hg
   have g2 : good p2 := goodPath h h2 hg
-  cases f1 with
-  | stopped s1 t1 =>
-    cases hx with
-    | cons _ m' _ a _ ha _ => cases (s1 a).symm.trans ha
-    | nil =>
-      cases f2 with
-      | stopped s2 t2 =>
-        cases hy with
-        | cons _ m' _ a _ ha _ => cases (s2 a).symm.trans ha
-        | nil =>
-          refine ⟨k.outEqv _ _ e, fun c => ?_⟩
-          have q := k.evEqv _ _ c e
-          exact ⟨Or.inl (by rw [q]; exact Pre.refl _), fun _ _ => q⟩
-      | ended b n' hn' =>
-        obtain ⟨_, n2, hn2, _, _⟩ := haltPath h k hy b n' g2 hn'
-        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ b n2 (h.symm _ _ e) hn2
-        cases (t1 b).symm.trans hn3
-  | ended a n hn =>
-    obtain ⟨_, n1, hn1, o1, v1⟩ := haltPath h k hx a n g1 hn
-    cases f2 with
-    | stopped s2 t2 =>
-      cases hy with
-      | cons _ m' _ b _ hb _ => cases (s2 b).symm.trans hb
-      | nil =>
-        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ a n1 e hn1
-        cases (t2 a).symm.trans hn3
-    | ended b n' hn' =>
-      obtain ⟨_, n2, hn2, o2, v2⟩ := haltPath h k hy b n' g2 hn'
+  unfold Finish at f1 f2
+  rcases f1 with ⟨a, hn⟩ | ⟨s1, t1, hm1⟩
+  · obtain ⟨_, n1, hn1, o1, v1⟩ := haltPath h k hx a m1 g1 hn
+    rcases f2 with ⟨b, hn'⟩ | ⟨s2, t2, hm2⟩
+    · obtain ⟨_, n2, hn2, o2, v2⟩ := haltPath h k hy b m2 g2 hn'
       obtain ⟨n3, hn3, o3, v3⟩ := k.haltEqv _ _ b n2 (h.symm _ _ e) hn2
       have hab : a = b := k.oneEnd _ a b n1 n3 (goodPath h hx g1) hn1 hn3
       have hn3' : halt r a = some n3 := by rw [hab]; exact hn3
       have hk : n1 = n3 := Option.some.inj (hn1.symm.trans hn3')
       have v3' : ev n3 a = ev n2 a := by rw [hab]; exact v3
-      have v2' : ev n2 a = ev n' a := by rw [hab]; exact v2
-      have v1' : ev n3 a = ev n a := by rw [← hk]; exact v1
-      have o1' : out n3 = out n := by rw [← hk]; exact o1
-      have q : ev n a = ev n' a := v1'.symm.trans (v3'.trans v2')
+      have v2' : ev n2 a = ev m2 a := by rw [hab]; exact v2
+      have v1' : ev n3 a = ev m1 a := by rw [← hk]; exact v1
+      have o1' : out n3 = out m1 := by rw [← hk]; exact o1
+      have q : ev m1 a = ev m2 a := v1'.symm.trans (v3'.trans v2')
       refine ⟨o1'.symm.trans (o3.trans o2), fun c => ?_⟩
       by_cases hca : c = a
       · rw [hca]
         exact ⟨Or.inl (by rw [q]; exact Pre.refl _), fun _ _ => q⟩
       · have hcb : c ≠ b := by rw [← hab]; exact hca
-        have e1 : ev n c = ev p1 c := k.evHalt p1 a n c hn hca
-        have e2 : ev n' c = ev p2 c := k.evHalt p2 b n' c hn' hcb
+        have e1 : ev m1 c = ev p1 c := k.evHalt p1 a m1 c hn hca
+        have e2 : ev m2 c = ev p2 c := k.evHalt p2 b m2 c hn' hcb
         obtain ⟨pp1, z1⟩ := evPath k hx c
         obtain ⟨pp2, z2⟩ := evPath k hy c
         have qq : ev r c = ev r' c := k.evEqv r r' c e
@@ -389,9 +365,28 @@ theorem executionsAgree (h : Commuting step eqv good) (k : Ending step halt eqv 
             rw [e1, e2, ← z2 hy0, ← qq]
             exact pp1
         · intro c1 c2
-          have w1' := (compPath k hx c (k.compHalt p1 a n c hn c1)).1
-          have w2' := (compPath k hy c (k.compHalt p2 b n' c hn' c2)).1
+          have w1' := (compPath k hx c (k.compHalt p1 a m1 c hn c1)).1
+          have w2' := (compPath k hy c (k.compHalt p2 b m2 c hn' c2)).1
           rw [e1, e2, ← z1 w1', ← z2 w2']
           exact qq
+    · cases hy with
+      | cons _ m' _ b _ hb _ => cases (s2 b).symm.trans hb
+      | nil =>
+        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ a n1 e hn1
+        cases (t2 a).symm.trans hn3
+  · cases hx with
+    | cons _ m' _ a _ ha _ => cases (s1 a).symm.trans ha
+    | nil =>
+      rcases f2 with ⟨b, hn'⟩ | ⟨s2, t2, hm2⟩
+      · obtain ⟨_, n2, hn2, _, _⟩ := haltPath h k hy b m2 g2 hn'
+        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ b n2 (h.symm _ _ e) hn2
+        cases (t1 b).symm.trans hn3
+      · cases hy with
+        | cons _ m' _ a _ ha _ => cases (s2 a).symm.trans ha
+        | nil =>
+          rw [hm1, hm2]
+          refine ⟨k.outEqv _ _ e, fun c => ?_⟩
+          have q := k.evEqv _ _ c e
+          exact ⟨Or.inl (by rw [q]; exact Pre.refl _), fun _ _ => q⟩
 
 end Trial
