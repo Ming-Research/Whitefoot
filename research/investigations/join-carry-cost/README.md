@@ -1,0 +1,127 @@
+# The join rule's revision and its cost on long chains
+
+Item #787 changes the draft's join rule [STATE-4] (`spec/next/kernel-spec.md`)
+and the new checker's join (`compiler/src/semantic/kernel/derive/join.rs`) in
+the four places the study #783 found. #783 measured that, under the rule as
+drafted, the work the joins hand to the theory step on a chain of tens of
+joins grows 7.75 to 11.55 times each time the chain doubles (run 47886553833,
+[one-derivation-on-values](../one-derivation-on-values/RESULTS.md)). This
+record states the question, the arms that answer it, and the criterion, all
+written before the first measured run. [RESULTS.md](RESULTS.md) gives the
+numbers.
+
+## The four changes
+
+- **E1.** An input is left out of a join only where the basis finds its facts
+  contradictory [DER-3], not where the whole derivation does.
+- **E2.** An arm form comes from a fact a remaining input holds that the
+  fork's state does not hold. The code before took none from a fact every
+  input holds.
+- **E3.** A join's supremum of a form reads another join's bound where the
+  bound names a connected value, and connects nothing further through it (the
+  owner's #450 `join-reach`). It reads the type ranges of the connected
+  values. A bound the type ranges of its own values give is not recorded.
+- **E4.** A state form's margin is the sum of this join's recorded movement
+  bounds of the places it names, each in the direction that raises the form
+  (#783 `carry-rule` option 1).
+  - A form whose margin is at most 0 is not bounded. The join carries it, at
+    the constant it came from, to later joins. It is no fact, and only a later
+    join whose fork the carrying join dominates reads it.
+  - Any other state form is bounded and recorded, including where its bound
+    is its constant plus its margin (#787 `equal-bound` option 1). Its bound
+    is carried where it is at most that constant.
+
+## Question
+
+With these changes, does the derivation's work on chains of joins grow at most
+five-fold per doubling of the chain? Do the probe programs keep their
+verdicts? Which change brings which part of the drop?
+
+## Arms
+
+Each arm adds one change to the one before, so each drop can be attributed to
+one change:
+
+| Arm | Code |
+| --- | --- |
+| B0 | main at `ff29558554e0` as merged into the branch, the join as #470 merged it |
+| B1 | B0 and E1 |
+| B2 | B1 and E4 |
+| B3 | B2 and E3 |
+| B4 | B3 and E2: the change as merged |
+| B3-drop | B3 with a bound at its constant plus its margin left unrecorded (`equal-bound` option 2), measured for the record of the owner's choice and not merged |
+
+B1 to B4 and B3-drop are the merged code with the later changes taken out,
+built on the merged code's interfaces. B0 is main's code with the new probe
+file.
+
+## Instrument
+
+The chain test `semantic::tests::kernel_derive::probes` reports, for each
+chain and each length:
+
+- the probes;
+- the theory-step calls;
+- the literals handed to the theory step, in all and in the joins, the joins'
+  input checks included;
+- the wall time of the judgment.
+
+A report-only commit makes the test fail with that report. The chains:
+
+- q-chainsym, q-flagchain and q-guarded, from #450;
+- q-guarded-goals: q-guarded with a goal after each join;
+- q-steps: q-chainsym with an inequality over the current value after each
+  step.
+
+B0 and B1 are measured at 16, 32 and 64. B0's q-guarded at 64 took 249 s
+(run 47915916334), and at 128 it is extrapolated to about 340 million
+literals. From B2 on, each arm gets one 16/32/64 sample, then 64/128/256.
+
+## Criterion, written before the runs
+
+From the item's background:
+
+1. On every chain, each doubling of the length multiplies each of the three
+   counts at most five-fold.
+2. The 21 probes of #450 keep the verdicts #470 gives them, and `q_tie_k4` is
+   proved.
+3. The new probes get the verdicts below.
+4. The corpus test and the tripwire test pass.
+
+Where a change fails one of these, that change does not merge, and the data
+goes back to the owner.
+
+## Expected verdicts of the new probes
+
+| Probe | B0 | B1 | B2 | B3 | B4 | B3-drop |
+| --- | --- | --- | --- | --- | --- | --- |
+| `q_carry_k3` | proved | proved | proved | proved | proved | proved |
+| `q_pop_k3` | proved | proved | proved | proved | proved | proved |
+| `q_reread_k2` | proved | proved | proved | proved | proved | open |
+| `q_reread_two_k2` | proved | proved | proved | proved | proved | open |
+| `q_carry_across_paths` | not proved | not proved | not proved | not proved | not proved | not proved |
+
+These are inferences from hand traces against the draft and the code, not
+measurements:
+
+- `q_carry_k3` is #783's minimal example.
+- `q_pop_k3` is three conditional takes from the back of a sequence whose
+  length is an integer. The form through a deque's length waits for the call
+  facts of #471.
+- The two `q_reread` probes are the plan review's witnesses.
+- `q_carry_across_paths` is the design review's witness. Its goal is false at
+  a = 100, b = 5, so no arm proves it; on a commit whose joins read carried
+  forms with no domination test, it is proved.
+
+## Expected growth
+
+Inferred, not measured. On q-guarded at join j:
+
+- The forms `next_k - i <= 1` have the margin 0 and are carried with no theory
+  call.
+- `i - next_j <= -1` has the margin 1, and its bound equals its constant plus
+  its margin.
+- `i - n <= -1` is bounded at -1 and carried.
+
+Each supremum reads the O(j) earlier bounds naming `n` without following
+them, so the literals grow about four-fold per doubling.
