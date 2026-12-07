@@ -7,8 +7,10 @@
 
 ## Writing examples
 
-The gate checks every Markdown file under `docs/guide/`, plus the
-repository's root `README.md` and `README.zh-CN.md`. Articles under
+The gate checks every Markdown file under `docs/guide/` and under
+`docs/manual/` (the Chinese language manual, which follows this convention
+without a marker of its own), plus the repository's root `README.md` and
+`README.zh-CN.md`. Articles under
 `docs/articles/` and the essays in `docs/` are not checked: an article states
 its results at the compiler revision it names. A `whitefoot` fence holds a
 complete Whitefoot program in canonical layout. Its info string selects the

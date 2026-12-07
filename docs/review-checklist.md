@@ -108,6 +108,11 @@ Source: [branch and main boundary](../AGENTS.md#branch-and-main-boundary).
   explain what changed and their selection ground. A PR marked ready has the
   owner's approval of every specification change it carries and a
   `spec/log.md` entry naming its rules.
+- [ ] **V4 — Manual.** A change that makes some form pass or fail changes the
+  entry of [the manual](manual/README.md) that states that boundary in the same
+  change, and the completion report names the entries changed or says the
+  manual does not state the form. A form whose verdict the draft specification
+  would change is not written into the manual before the switch.
 
 Existing checks: `git diff --check` for patch whitespace; `make static` for
 repository invariants, the specification's title, change log entries and

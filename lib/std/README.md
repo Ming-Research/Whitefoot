@@ -26,7 +26,7 @@ modules checked like any other; their interfaces are their documentation.
 | [`std::collections::ordered_map`](collections/ordered_map/module.wfm) | Owning B-tree with supplied ordering, insertion/replacement, complete deletion and rebalancing, borrowed lookup/edit, ordered and bounded-range visitation, positioned cursors that step either way and report their rank, and explicit consumption. The tree itself is private. |
 
 The caller-selected capacity ceiling bounds backing growth, or logical entries
-for the fixed-node ordered map. See [the writing guide](https://github.com/Ming-Research/Whitefoot-kit/blob/main/docs/writing.md#where-should-each-piece-of-data-live)
+for the fixed-node ordered map. See [the language manual](../../docs/manual/README.md)
 for the contracts and [the container investigation](../../research/investigations/containers-and-resources/X1-LIBRARY.md)
 for comparison evidence and remaining interface limits. These evolving libraries
 do not claim native parity for every operation.
