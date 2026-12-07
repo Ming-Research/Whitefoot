@@ -277,14 +277,14 @@ fn report() -> result: u8 pure doc "Reports the answer.";
 ```whitefoot part=app/modules.wfg root=app
 package lib = "../lib";
 
-pkg::use: [lib];
+pkg::client: [lib];
 ```
 
-```whitefoot part=app/use/module.wfm
+```whitefoot part=app/client/module.wfm
 public fn report() -> result: u8 pure doc "Reports the answer.";
 ```
 
-```whitefoot part=app/use/report.wf
+```whitefoot part=app/client/report.wf
 fn report() -> result: u8 pure {
   let value = lib::answer();
   return value;
@@ -310,7 +310,7 @@ fn answer() -> result: u8 pure {
 ```whitefoot part=app/modules.wfg over=previous reject MOD-11
 package lib = "./lib";
 
-pkg::use: [lib];
+pkg::client: [lib];
 ```
 
 ## 接受了也要看
