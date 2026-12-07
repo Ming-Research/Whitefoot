@@ -224,47 +224,47 @@ which the draft maps to [DER-1], so every reject of a ceiling is a ready line
 of section 5.
 
 **The atoms pair.** `rel6-pos-atoms-within-the-ceiling` and
-`rel6-neg-atoms-past-the-ceiling` are one program at array lengths 1300 and 2049:
+`rel6-neg-atoms-past-the-ceiling` are one program at array lengths 300 and 4097:
 a function whose array `targets[0]` is filled with `value` calls a function that
 requires `targets^[k][N-1] == expected`. The owed read of the last element
 selects the fill fact, whose one instance has a conclusion for each element
-([DER-1] step 1), and a conclusion compares two reads of different versions, the
-filled element of the call's result and the value's element, which are two
-distinct atoms after step 2 and before step 3 solves any equality. Both targets
-are bounds from [DER-2]'s text over the source:
+([DER-1] step 1), each conclusion comparing the filled element of the call's
+result with the value's element. [DER-2]'s text does not fix what an atom is:
+[REL-1] says an atom is a comparison, [DER-2] counts a problem 'after step 2
+adds every definition', [DER-1] puts the range of each value's type into the
+problem, and the design and the active compiler count values. The pair holds
+under every reading, by bounds that do not depend on which is taken:
 
-- the reject's problem holds at least 2 * 2049 = 4098 atoms, whatever else it
-  counts, so it is over the ceiling and the requirement owed at the call rejects
-  at [REL-6] with the disposition over a ceiling;
-- the accept's problem holds at most three atoms for each element (a third
-  atom for a definition of a copy of the argument's value, which the active
-  rules add and the draft's [CALL-6] does not need) and the few atoms of the
-  rest of the problem (the owed binder, the window's length, the expected
-  value, the literals of the facts), so at most 3 * 1300 + 100 = 4000 atoms,
+- Narrowest reading (an atom is a comparison; type ranges and definitions are
+  not counted): one atom for each element, the conclusion. The reject's problem
+  holds at least 4097 atoms, over the ceiling whichever wider reading is taken,
+  so the requirement owed at the call rejects at [REL-6] with the disposition
+  over a ceiling.
+- Widest reading (every read an atom, every value's type range two comparisons,
+  definitions counted): for each element three reads (the call result's element,
+  the value's element, and the element of the copy of the argument's value that
+  the active rules define and the draft's [CALL-6] does not need), two range
+  comparisons for each of the three `u8` values (6), the conclusion (1) and the
+  copy's definition (1): 11, bounded by 12. The rest of the problem (the owed
+  binder, the window's length, the expected value, the facts' literals) is at
+  most 100. The accept's problem holds at most 12 * 300 + 100 = 3700 atoms,
   inside the ceiling; the instance is formed and the requirement derived.
 
-The two lengths are not neighbours because [DER-2]'s text does not fix the count
-to the atom. It says 'atoms' where [REL-1] says that an atom is a comparison; it
-counts a problem 'after step 2 adds every definition', and leaves open what the
-rest of the problem holds (the bound variable of the negated obligation, the
-window's length, the ranges of the types) and, where the state defines a read
-through a copy, whether that definition counts. A pair exactly at 4096 and 4097
-needs a shape whose atoms the text counts singly, and C3 writes it once the
-text names what an atom is (an observation of this item).
+The two lengths are not neighbours for this reason. A pair exactly at 4096 and
+4097 needs the text to name what an atom is, and C3 writes it then (an
+observation of this item).
 
-The active compiler was used only to see that both lengths lie near the
-ceiling, not as the source of a target. A grid of lengths of this one source in
-fast runs 47828550288, 47828962686 and 47830945419 found that it accepts every
-length up to 1363 and rejects every length from 1364 on, and rejects 2049; the
-grids are not kept. Its boundary is consistent with three atoms for each
-element and a constant of 5 to 7, which is where the 'at most three' above
-comes from; the draft's own count is at least two for each element.
+The active compiler is not the source of a target. It was used only to see that
+it agrees with the two targets: a grid of lengths of this one source in fast
+runs 47828550288, 47828962686 and 47830945419 showed that it accepts every
+length up to 1363 (300 included) and rejects every length from 1364 on, with
+RANGE-3; the reject side rests on the bounds above. The grids are not kept.
 
 
 | Pair | Accept | Reject | Where |
 | --- | --- | --- | --- |
-| 4096 atoms of one problem | `rel6-pos-atoms-within-the-ceiling` (an array of 1300 elements, at most 4000 atoms) | `rel6-neg-atoms-past-the-ceiling` (2049, at least 4098) | accept in the ledger, reject in group D |
-| 4096 atoms, an aggregate equality over a range of 10^9 elements | `range3-pos-vacuous-aggregate-expansion` (the empty range forms no instance, though the array has 4097 elements; not owed) | `range3-neg-aggregate-atom-ceiling` (at least 2 * 10^9 atoms) | group D |
+| 4096 atoms of one problem | `rel6-pos-atoms-within-the-ceiling` (an array of 300 elements, at most 3700 atoms under the widest reading) | `rel6-neg-atoms-past-the-ceiling` (4097 elements, at least 4097 under the narrowest) | accept in the ledger, reject in group D |
+| 4096 atoms, an aggregate equality over a range of 10^9 elements | `range3-pos-vacuous-aggregate-expansion` (the empty range forms no instance, though the array has 4097 elements; not owed) | `range3-neg-aggregate-atom-ceiling` (at least 10^9 atoms under every reading) | group D |
 | 256 instances of one fact | `rel6-pos-instances-at-the-ceiling` (255 guarded reads of `cells^[j]` for j = 0 to 254 and the owed binder: 256 values) | `rel6-neg-instances-past-the-ceiling` (256 guarded reads and the owed binder: 257) | accept in the ledger, reject in group D |
 | 256 instances over two rounds | `rel6-pos-instances-of-two-rounds-at-the-ceiling` (127 guarded reads and the owed binder: 128 tuples of `known` in the first round, as many more in the second through `cells^[next^[k]]`: 256) | `rel6-neg-instances-of-two-rounds-past-the-ceiling` (128 guarded reads: 129 and 129, 258) | accept in the ledger, reject in group D |
 
@@ -376,7 +376,7 @@ changed. Ground of every line: the line's `why`.
 
 ```jsonl
 {"id": "range3-neg-aggregate-atom-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "REL-6"], "class": "over-ceiling", "why": "The owed obligation is the callee requirement's instance at the call [REL-3, REL-6], an aggregate equality of 10^9 elements whose projections form more than 4096 atoms, so its problem is over the atoms' ceiling [DER-2]. An outcome over a ceiling is not proved: a required obligation over a ceiling rejects under its own rule, REL-6, with the disposition over a ceiling [DER-2, DIAG-1]. Conclusion section 6, kind 2 (over the ceiling): there is no N; the ceilings are DER-2's 4096 atoms and 256 instances of one fact (research/investigations/derivation-ceiling/DESIGN.md, 'What the owner chose')."}
-{"id": "rel6-neg-atoms-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-atoms-within-the-ceiling: the array has 2049 elements, so the one instance of the filled fact that the owed read selects has 2049 conclusions, each over two distinct reads (the filled element of the call's result and the value's element, reads of different versions), and the problem holds at least 2 * 2049 = 4098 atoms after step 2, before step 3 solves any equality. The outcome is over a ceiling [DER-2], which is not proved, and the requirement owed at the call rejects under its own rule, REL-6, with the disposition over a ceiling [DER-2, DIAG-1]. The active compiler rejects it at RANGE-3, which the draft maps to DER-1 and not to REL-6."}
+{"id": "rel6-neg-atoms-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-atoms-within-the-ceiling: the array has 4097 elements, so the one instance of the filled fact that the owed read selects has 4097 conclusions, and under the narrowest reading of 'atom' (an atom is a comparison [REL-1], type ranges and definitions not counted) each conclusion is one atom, so the problem holds at least 4097 atoms after step 2, and more under every wider reading. The outcome is over a ceiling [DER-2], which is not proved, and the requirement owed at the call rejects under its own rule, REL-6, with the disposition over a ceiling [DER-2, DIAG-1]. The active compiler rejects it at RANGE-3, which the draft maps to DER-1 and not to REL-6."}
 {"id": "rel6-neg-instances-of-two-rounds-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-instances-of-two-rounds-at-the-ceiling: 128 guarded reads give 258 tuples across the two rounds, past the ceiling, so the obligation is over a ceiling and REL-6 rejects."}
 {"id": "rel6-neg-instances-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-instances-at-the-ceiling: 256 guarded reads and the owed read select 257 values, one past the ceiling, so the obligation is over a ceiling, which is not proved, and REL-6 rejects with the disposition over a ceiling [DER-2, DIAG-1]."}
 ```

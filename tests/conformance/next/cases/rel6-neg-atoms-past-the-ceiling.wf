@@ -1,12 +1,12 @@
-fn need(targets: &[Array<u8, 2049>], expected: u8) -> result: unit pure contract {
-  requires forall last(k in 0_u64..targets^.len): targets^[k][2048_u64] == expected;
+fn need(targets: &[Array<u8, 4097>], expected: u8) -> result: unit pure contract {
+  requires forall last(k in 0_u64..targets^.len): targets^[k][4096_u64] == expected;
 } {
   return unit;
 }
 
-fn forward(value: Array<u8, 2049>) -> result: unit pure {
-  let targets = array_filled::<Array<u8, 2049>, 1>(value: value);
-  need(targets: &targets[0_u64..1_u64], expected: value[2048_u64]);
+fn forward(value: Array<u8, 4097>) -> result: unit pure {
+  let targets = array_filled::<Array<u8, 4097>, 1>(value: value);
+  need(targets: &targets[0_u64..1_u64], expected: value[4096_u64]);
   return unit;
 }
 
