@@ -32,6 +32,15 @@ HostHistoryWellFormed L6 open
 EndKeepsProducedEffects L6 open
 HostCallWithinRow L6 open
 PureLicenceSound L6 open
+ReadsDetermineMeaning L7 open
+DefinedReadIsMachineRead L7 open
+InstanceIsSubstitution L7 open
+ConstantsFoldExactly L7 open
+EntryFormerOneRead L7 open
+RangeDecided L7 open
+FormalBindingRefines L7 open
+OwedInstancesHold L7 open
+RoutedOwedOnlyOnVariant L7 open
 TableNamesDistinct L3 open
 EveryTypeOneRow L3 open
 CellsCommuteWithSubstitution L3 open

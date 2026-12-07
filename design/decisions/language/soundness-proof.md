@@ -18,6 +18,10 @@ The model of `spec/next/` models the host call layer once; appendix B's host dec
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the owner rejected it, because it restates POSIX and Windows behaviour in several thousand lines that help no safety theorem, and every host function change would change Lean.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
+### decision lean-parts-read-unmodeled-chapters-through-an-interface
+The Lean model's relation part reads the machine's values and places, and merged parts' definitions over them, directly, and the rest of other chapters through one interface their parts instantiate.
+- rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
+
 ### decision draft-lines-before-a-rule-form-a-lead-block
 The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
 - rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
