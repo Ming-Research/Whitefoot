@@ -1694,8 +1694,9 @@ fn level(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
 }
 
 fn either(work: Shared<Bool>, stop: Shared<Flag>) -> result: unit pure waits {
+  let off = False();
   atomic item = &work, state = &stop when bor(item^, state^.fired) {
-    set item^ = false;
+    set item^ = off;
   }
   return unit;
 }
@@ -1709,8 +1710,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let three = shared_share::<u64>(shared: &first);
   let four = shared_share::<u64>(shared: &second);
   level(first: move three, second: move four);
-  let work = shared_new::<Bool>(value: true);
-  let flag = Flag(fired: false);
+  let yes = True();
+  let work = shared_new::<Bool>(value: yes);
+  let no = False();
+  let flag = Flag(fired: no);
   let stop = shared_new::<Flag>(value: flag);
   let five = shared_share::<Bool>(shared: &work);
   let six = shared_share::<Flag>(shared: &stop);
