@@ -1,0 +1,20 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Token {
+  id: u64;
+}
+
+fn finish(token: Token) -> result: u64 pure {
+  let Token(id: value) = move token;
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "OWN-17: the consumption of token kills the binding, and an assignment of the complete binding revives it, so the second consumption reads a live binding.";
+  let token = Token(id: 1_u64);
+  let first = finish(token: move token);
+  set token = Token(id: 2_u64);
+  let second = finish(token: move token);
+  return exit_status(code: 0_u8);
+}
