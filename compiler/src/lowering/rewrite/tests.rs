@@ -513,9 +513,9 @@ fn expanded_of(source: &[u8], name: &str) -> IrFunction {
                 let context = setup.context(index)?;
                 expand(&mut function, checked_function, &context).expect("expands");
                 expanded = Some(function);
-                Ok((0..setup.variants.len())
+                (0..setup.variants.len())
                     .map(|index| setup.lower_function(index))
-                    .collect::<Result<Vec<_>, _>>()?)
+                    .collect::<Result<Vec<_>, _>>()
             },
         )
         .expect("lowers");
