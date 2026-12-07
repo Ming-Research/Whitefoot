@@ -321,27 +321,46 @@ impl State<'_> {
             self.looking.remove(&key);
             self.leaves.insert(key, value);
         }
-        if let Some(ty) = self.known_type(Some(content), &path) {
+        if let Some(ty) = self.place_type(content, &path)? {
             self.values.note_type(value, ty)?;
         }
         Ok(value)
     }
 
-    /// The checked type of the value at `path` below `content`, where the
-    /// state knows it without the program's type declarations: a measure is
-    /// a u64 [MSR-1], and a storage root's whole value has the root's type.
-    fn known_type(&self, content: Option<IrValueId>, path: &[Step]) -> Option<CheckedType> {
-        match path.last() {
-            Some(Step::Measure(_)) => Some(CheckedType::Integer(IntegerType::U64)),
-            Some(_) => None,
-            None => {
-                let root = self.graph.content_roots.get(&content?)?;
-                let root = self.form.analysis.roots.get(root.index())?;
-                match root.key {
-                    IrRootKey::Storage(_) => self.form.analysis.types.get(root.ty.index()).copied(),
-                    IrRootKey::Holder(_) => None,
-                }
-            }
+    /// The checked type of the place `path` names below a content of a
+    /// storage root: the root's type, walked down the path. A run, and a
+    /// path below a reference variable's content, have none.
+    fn place_type(&self, content: IrValueId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
+        let root = self
+            .graph
+            .content_roots
+            .get(&content)
+            .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
+        match self.root_type(*root)? {
+            Some(ty) => Ok(self.types.walk(ty, path)?.ty()),
+            None => Ok(None),
+        }
+    }
+
+    /// The checked type of a storage root's value; a reference variable's
+    /// root holds a path, which has none.
+    pub(super) fn root_type(&self, root: IrRootId) -> Result<Option<CheckedType>, StateFailure> {
+        let root = self
+            .form
+            .analysis
+            .roots
+            .get(root.index())
+            .ok_or_else(|| StateFailure(format!("root {} is not in the function", root.index())))?;
+        match root.key {
+            IrRootKey::Storage(_) => self
+                .form
+                .analysis
+                .types
+                .get(root.ty.index())
+                .copied()
+                .map(Some)
+                .ok_or_else(|| StateFailure(format!("root type {} is not in the function", root.ty.index()))),
+            IrRootKey::Holder(_) => Ok(None),
         }
     }
 
@@ -1224,7 +1243,11 @@ impl State<'_> {
 
     /// The value at `path` below `value`.
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
-        let ty = self.known_type(None, &path);
+        let ty = match (self.values.ty(value), path.last()) {
+            (Some(ty), _) => self.types.walk(ty, &path)?.ty(),
+            (None, Some(Step::Measure(_))) => Some(CheckedType::Integer(IntegerType::U64)),
+            (None, _) => None,
+        };
         let below = self.sub_of(value, path)?;
         if let Some(ty) = ty {
             self.values.note_type(below, ty)?;

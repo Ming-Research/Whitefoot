@@ -165,8 +165,9 @@ impl Values {
         self.types.get(id.index()).copied().flatten()
     }
 
-    /// Records the checked type `id` was read at [validator rule 2]: a value
-    /// read at two types is a defect of the table.
+    /// Records the checked type `id` has as an IR value or as the value of a
+    /// place [validator rule 2]: a value of two types is a defect of the
+    /// table.
     pub(super) fn note_type(&mut self, id: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
         let slot = &mut self.types[id.index()];
         match *slot {

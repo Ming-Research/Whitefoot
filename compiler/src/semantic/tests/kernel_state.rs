@@ -15,7 +15,9 @@ use crate::ir::{
     IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::kernel::relation::{Exact, Sum, Written, compare as relate};
+use crate::semantic::kernel::relation::{
+    DomainSide, Exact, Read, Root, Step as ReadStep, Sum, Version, Written, compare as relate,
+};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
@@ -63,7 +65,7 @@ fn kept<'k>(forms: &'k [KeptForm], name: &str) -> &'k KeptForm {
 fn with_state_of(items: &str, name: &str, run: impl FnOnce(&KeptForm, &mut State<'_>)) {
     let forms = forms_of(items, &[name]);
     let form = kept(&forms, name);
-    let mut state = State::new(&form.form, &form.callees).expect("the state forms");
+    let mut state = form.state().expect("the state forms");
     run(form, &mut state);
 }
 
@@ -328,6 +330,26 @@ fn swap_gives_each_place_the_others_old_value() {
             .expect("a value")
             .expect("active holds a value");
         assert_eq!(exit, entry, "active^.inner.len at exit: {:?}", state.node(exit));
+        // The postcondition's reads name those values: a read keys `inner`
+        // as field 0 of the `Box`.
+        let length_read = |position: u32, version: Version| Read {
+            root: Root::Parameter(position),
+            steps: vec![
+                ReadStep::Referent,
+                ReadStep::Field(0),
+                ReadStep::Measure(CheckedMeasure::Length),
+            ],
+            version,
+            domain: DomainSide::ProvedBefore,
+        };
+        let at_exit = state
+            .value_of(return_point(form), &length_read(0, Version::AtPoint))
+            .expect("a value");
+        assert_eq!(at_exit, Some(entry), "active^.inner.len: {at_exit:?}");
+        let saved_at_entry = state
+            .value_of(return_point(form), &length_read(1, Version::Entry))
+            .expect("a value");
+        assert_eq!(saved_at_entry, Some(entry), "entry(saved)^.inner.len: {saved_at_entry:?}");
     });
 }
 
@@ -379,7 +401,7 @@ fn a_join_keeps_only_values_every_arm_holds() {
     let items = "fn arms(flag: Bool, x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  if flag {\n    set s.a = Inner(x: x);\n  } else {\n    set s.a = Inner(x: 3_u64);\n  }\n  let kept = s.b;\n  let chosen = s.a.x;\n  return chosen;\n}\n\nfn g(v: u8) -> r: u8 pure contract {\n  ensures r == v;\n} {\n  return v;\n}\n\nfn witness() -> r: u8 pure {\n  let a = array_filled::<u8, 1>(value: 255_u8);\n  let y = a[0_u64];\n  let y0 = y;\n  if y < 255_u8 {\n    set y = y + 1_u8;\n    let w = g(v: y);\n    set y = w;\n  }\n  let after = y;\n  return y0;\n}\n";
     let forms = forms_of(items, &["arms", "witness"]);
     let arms = kept(&forms, "arms");
-    let mut state = State::new(&arms.form, &arms.callees).expect("the state forms");
+    let mut state = arms.state().expect("the state forms");
     let before = bound(arms, &mut state, 2);
     let kept_value = bound(arms, &mut state, 4);
     let chosen = bound(arms, &mut state, 5);
@@ -390,7 +412,7 @@ fn a_join_keeps_only_values_every_arm_holds() {
         state.node(chosen)
     );
     let witness = kept(&forms, "witness");
-    let mut state = State::new(&witness.form, &witness.callees).expect("the state forms");
+    let mut state = witness.state().expect("the state forms");
     let y = bound(witness, &mut state, 1);
     let after = bound(witness, &mut state, 4);
     assert!(
@@ -473,12 +495,12 @@ fn an_array_element_and_an_enum_payload_follow_the_same_rules() {
     let items = "fn elements(i: u64, x: u64) -> result: u64 pure contract {\n  requires i < 4_u64;\n} {\n  let a = array_filled::<u64, 4>(value: 0_u64);\n  set a[i] = x;\n  let same = a[i];\n  return same;\n}\n\nfn payload(s: Slot) -> result: u64 pure {\n  match s {\n    Full(value: inner) => {\n      return inner;\n    }\n    Empty() => {\n      return 0_u64;\n    }\n  }\n}\n";
     let forms = forms_of(items, &["elements", "payload"]);
     let elements = kept(&forms, "elements");
-    let mut state = State::new(&elements.form, &elements.callees).expect("the state forms");
+    let mut state = elements.state().expect("the state forms");
     let same = bound(elements, &mut state, 2);
     let x = parameter_value(elements, &mut state, "x");
     assert_eq!(same, x, "a[i]: {:?}", state.node(same));
     let payload = kept(&forms, "payload");
-    let mut state = State::new(&payload.form, &payload.callees).expect("the state forms");
+    let mut state = payload.state().expect("the state forms");
     let s = root(&payload.form, storage(parameter(&payload.function, "s")));
     let returned = payload
         .form
@@ -511,9 +533,9 @@ fn the_state_is_deterministic_and_symbolic_instances_build() {
         "a symbolic instance of pass is built"
     );
     for form in &forms {
-        assert_eq!(exercise(&form.form, &form.callees), Ok(()), "{}", form.function.name);
-        let mut first = State::new(&form.form, &form.callees).expect("the state forms");
-        let mut second = State::new(&form.form, &form.callees).expect("the state forms");
+        assert_eq!(exercise(&form.form, &form.callees, form.types()), Ok(()), "{}", form.function.name);
+        let mut first = form.state().expect("the state forms");
+        let mut second = form.state().expect("the state forms");
         for index in 0..form.form.values.len() {
             let value = IrValueId(u32::try_from(index).expect("a value id"));
             let one = first.class(value);
@@ -572,7 +594,7 @@ fn give_return_destructuring_and_match_bindings_only_move_values() {
     let items = "fn moves(p: Outer, flag: Bool) -> result: u64 pure {\n  let Outer(a: left, b: right) = p;\n  let chosen = if flag {\n    give right;\n  } else {\n    give right;\n  }\n  return chosen;\n}\n\nfn bound_payload(s: Slot) -> result: u64 pure {\n  let got = match s {\n    Full(value: inner) => {\n      give inner;\n    }\n    Empty() => {\n      give 0_u64;\n    }\n  }\n  return got;\n}\n";
     let forms = forms_of(items, &["moves", "bound_payload"]);
     let moves = kept(&forms, "moves");
-    let mut state = State::new(&moves.form, &moves.callees).expect("the state forms");
+    let mut state = moves.state().expect("the state forms");
     let p = root(&moves.form, storage(parameter(&moves.function, "p")));
     let chosen = bound(moves, &mut state, 1);
     let returned = return_value(&moves.form);
@@ -584,7 +606,7 @@ fn give_return_destructuring_and_match_bindings_only_move_values() {
         state.node(chosen)
     );
     let payload = kept(&forms, "bound_payload");
-    let mut state = State::new(&payload.form, &payload.callees).expect("the state forms");
+    let mut state = payload.state().expect("the state forms");
     let s = root(&payload.form, storage(parameter(&payload.function, "s")));
     let got = bound(payload, &mut state, 0);
     let Node::Select { arms, .. } = state.node(got).clone() else {
@@ -617,7 +639,7 @@ fn an_end_place_and_an_end_take_change_one_slot() {
     let items = "fn ends(row: &Slots<u64, 4>, x: u64, k: u64) -> result: u64 writes(row) contract {\n  requires row^.len < 4_u64;\n  requires k < row^.len;\n} {\n  let n = row^.len;\n  let early = row^[k];\n  place_back(window: row, value: x);\n  let placed = row^[n];\n  let kept = row^[k];\n  return kept;\n}\n\nfn take(row: &Slots<u64, 4>, k: u64) -> result: u64 writes(row) contract {\n  requires k < row^.len;\n} {\n  let early = row^[k];\n  let taken = take_back(window: row);\n  return taken;\n}\n";
     let forms = forms_of(items, &["ends", "take"]);
     let ends = kept(&forms, "ends");
-    let mut state = State::new(&ends.form, &ends.callees).expect("the state forms");
+    let mut state = ends.state().expect("the state forms");
     let n = bound(ends, &mut state, 0);
     let early = bound(ends, &mut state, 1);
     let placed = bound(ends, &mut state, 3);
@@ -634,7 +656,7 @@ fn an_end_place_and_an_end_take_change_one_slot() {
         }
     );
     let take = kept(&forms, "take");
-    let mut state = State::new(&take.form, &take.callees).expect("the state forms");
+    let mut state = take.state().expect("the state forms");
     let row = root(&take.form, storage(parameter(&take.function, "row")));
     let early = bound(take, &mut state, 0);
     let taken = bound(take, &mut state, 1);

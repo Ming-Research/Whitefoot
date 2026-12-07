@@ -23,12 +23,14 @@ mod point;
 pub(crate) mod recording;
 pub(crate) mod rows;
 mod table;
+pub(crate) mod types;
 mod validate;
 pub(crate) mod values;
 
 use std::collections::{HashMap, HashSet};
 
 pub(crate) use rows::StorageRow;
+pub(crate) use types::Types;
 
 use facts::Fact;
 use values::{Node, Path, ValueId};
@@ -60,10 +62,11 @@ impl Point {
 }
 
 /// The state of one analysis-phase function under its program's callee
-/// rows.
+/// rows and type declarations.
 pub(crate) struct State<'f> {
     form: &'f IrFunction,
     callees: &'f [EntailmentCallee],
+    types: Types<'f>,
     graph: graph::Graph,
     values: values::Values,
     classes: HashMap<IrValueId, ValueId>,
@@ -78,13 +81,18 @@ pub(crate) struct State<'f> {
 }
 
 impl<'f> State<'f> {
-    pub(crate) fn new(form: &'f IrFunction, callees: &'f [EntailmentCallee]) -> Result<Self, StateFailure> {
+    pub(crate) fn new(
+        form: &'f IrFunction,
+        callees: &'f [EntailmentCallee],
+        types: Types<'f>,
+    ) -> Result<Self, StateFailure> {
         if form.phase != crate::ir::IrPhase::Analysis {
             return Err(StateFailure(format!("{} is not in the analysis phase", form.name)));
         }
         Ok(Self {
             form,
             callees,
+            types,
             graph: graph::Graph::new(form)?,
             values: values::Values::default(),
             classes: HashMap::new(),

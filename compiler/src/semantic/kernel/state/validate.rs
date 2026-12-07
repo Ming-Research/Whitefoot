@@ -1,8 +1,9 @@
 //! The state's own checks: each selection has one arm per arm of its join,
-//! a value has one checked type, the type of each place where the state
-//! knows it (checked as each value is formed), each condition compares
-//! integers of one known type, and a fact names only values defined where it
-//! holds.
+//! a value has one checked type, which is both its IR value's type and the
+//! type of each place it is held at, the root's type walked down the place's
+//! path, every step of which selects a part of that type (checked as each
+//! value is formed); each condition compares integers of one known type, and
+//! a fact names only values defined where it holds.
 
 use super::facts::Fact;
 use super::graph::Def;

@@ -37,9 +37,9 @@ impl State<'_> {
     /// The value a relation's read [REL-1] names at `point`: a parameter's or
     /// a local binding's path, at entry or at the point. Every other root
     /// names no storage of the state, and a pages, tag or whole-selection
-    /// step names no value here. A read keys a `Box`'s `inner` as field 0,
-    /// which the table keys as `Box` content, so such a read names a value
-    /// no place of the table holds.
+    /// step names no value here. A read keys a `Box`'s `inner` as field 0;
+    /// the read's steps are walked down the root's type, and field 0 of a
+    /// `Box` selects its content, as the table keys it.
     pub(crate) fn value_of(&mut self, point: Point, read: &Read) -> Result<Option<ValueId>, StateFailure> {
         let binding = match &read.root {
             Root::Parameter(position) => self.parameter_binding(*position),
@@ -81,8 +81,13 @@ impl State<'_> {
                 (storage, Vec::new())
             }
         };
+        let Some(ty) = self.root_type(root)? else {
+            return Ok(None);
+        };
+        let mut at = self.types.walk(ty, &path)?;
         for step in steps {
-            path.push(match step {
+            let step = match step {
+                ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
                 ReadStep::Field(field) => Step::Field(*field),
                 ReadStep::Payload { variant, field } => Step::Payload {
                     variant: *variant,
@@ -104,7 +109,9 @@ impl State<'_> {
                 ReadStep::Referent | ReadStep::Pages | ReadStep::Tag | ReadStep::WholeSelection => {
                     return Ok(None);
                 }
-            });
+            };
+            at = self.types.step(at, &step)?;
+            path.push(step);
         }
         if entry {
             let Some(content) = self.entry_content(root) else {

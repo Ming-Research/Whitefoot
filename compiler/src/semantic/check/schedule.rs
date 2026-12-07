@@ -114,6 +114,8 @@ impl Checker<'_, '_> {
                 let inputs = AnalysisInputs {
                     callees,
                     constants: &types.checked_constants,
+                    nominals: &types.nominals,
+                    elements: &types.elements,
                 };
                 crate::in_parallel(&fresh, |index| {
                     let checked = &functions[*index];
@@ -356,6 +358,8 @@ impl Checker<'_, '_> {
                     let inputs = AnalysisInputs {
                         callees,
                         constants: &types.checked_constants,
+                        nominals: &types.nominals,
+                        elements: &types.elements,
                     };
                     crate::in_parallel(&fresh, |index| {
                         let checked = &functions[*index];
