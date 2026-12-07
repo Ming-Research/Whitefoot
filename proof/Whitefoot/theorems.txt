@@ -27,6 +27,18 @@ RangeDecided L7 open
 FormalBindingRefines L7 open
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 open
+ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
+UninhabitedBodyDerivesAll L8 open
+WriteKeepsCovered L8 open
+EntryCovered L8 open
+SourceFactsHold L8 open
+LocalInvariantHolds L8 open
+JoinKeepsCovered L8 open
+JoinBoundsHold L8 open
+HeaderCoversEveryIteration L8 open
+CallContinuationCovered L8 open
+StepStaysCovered L8 open
+Call6RejectsContradictoryRoute L8 open
 TableNamesDistinct L3 open
 EveryTypeOneRow L3 open
 CellsCommuteWithSubstitution L3 open

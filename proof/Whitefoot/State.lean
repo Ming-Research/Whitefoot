@@ -1,0 +1,590 @@
+import Whitefoot.StateSetting
+
+/-!
+# The state and its meaning (STATE-1, STATE-3)
+
+A state at a program point names its values and versions as nodes, gives
+each root a version, says which root each name in scope reads, and holds
+facts, each a relation of chapter 10 over the names of values with the
+condition over the branches taken under which it holds. Its meaning is a
+valuation for each arrival: the content of each version with no cases, each
+value of its own, the input each join took, and the place of each root.
+Under it each node has one content (`evalAll`), each root holds its version's
+content in the arrival's store, and each fact whose condition holds is true
+in the frame that binds each value's name to its content (`frameOf`), read
+with part L7's meaning.
+-/
+
+namespace Kernel
+
+-- spec STATE-2 c56a9666fae18916
+-- spec STATE-2 953d76235c5d08e6
+/-- The rows of STATE-2's table, the sources of facts. Each fact carries the
+row it entered by; the definition that forms a row's fact admits it at the
+point or on the edge the row's second column names, and nowhere else. -/
+inductive Source where
+  | type
+  | measure
+  | row
+  | branch
+  | arm
+  | entry
+  | formation
+  | constant
+  | join
+  | header
+  | call
+  | invariant
+  deriving DecidableEq, Repr
+
+/-- Every source, in the table's order. -/
+def Source.all : List Source :=
+  [.type, .measure, .row, .branch, .arm, .entry, .formation, .constant, .join, .header, .call,
+   .invariant]
+
+/-- A source as a report names it. -/
+def Source.text : Source → String
+  | .type => "a value's type"
+  | .measure => "a read of a measure"
+  | .row => "an application of an operation table row"
+  | .branch => "a branch's condition"
+  | .arm => "a selection's arm"
+  | .entry => "a function's entry"
+  | .formation => "a reference's formation"
+  | .constant => "a read of a constant"
+  | .join => "a join"
+  | .header => "a loop header"
+  | .call => "a call"
+  | .invariant => "a local invariant"
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- A fact: a relation of chapter 10 over the names of the state's values,
+the condition over the branches taken under which it holds, and the row of
+STATE-2 it entered by. `id` is the fact's own name, by which a join tells a
+fact that every input holds from one that one input adds; `formsLater` is
+false for a bound a join records that gives no state form at a later join
+[STATE-4]. -/
+structure Fact where
+  id : String
+  cond : Cond
+  stated : Stated
+  source : Source
+  formsLater : Bool := true
+
+/-- What a node is: a value or a version. -/
+inductive NodeKind where
+  | val (v : SVal)
+  | ver (v : Ver)
+
+/-- A node of a state: a value or a version, by its name, with its type. -/
+structure Node (σ : StateSetting) where
+  name : String
+  kind : NodeKind
+  ty : σ.Ty
+
+-- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-3 18d539ec46601c5f
+/-- The state at a program point. `nodes` are its values and versions,
+newest first, each naming only older ones; `roots` gives each root
+[EXEC-2] its version; `names` gives each name a relation at the point may
+read the root it reads, so a name declared again in an inner block reads
+another root; `aliases` names a value again where STATE-3 makes two values
+one, the second name standing for the first; `facts` are its facts, in the
+order they entered; `joins` says, for each join a fact's condition may
+name, the inputs that were not left out, under the condition its join is
+reached on [STATE-4]; and `known` gives each reference parameter's referent
+the paths at or below it that its function's effect row and relations name
+[STATE-6]. Along one path facts are only added: no transfer removes one. -/
+structure State (σ : StateSetting) where
+  nodes : List (Node σ) := []
+  roots : List (String × String) := []
+  names : List (String × String) := []
+  aliases : List (String × String) := []
+  facts : List Fact := []
+  joins : List (Cond × String × List Nat) := []
+  known : List (String × List SPath) := []
+
+namespace State
+
+variable {σ : StateSetting}
+
+/-- The node of a name. -/
+def node? (st : State σ) (x : String) : Option (Node σ) :=
+  st.nodes.find? (·.name == x)
+
+/-- Whether a name is a node. -/
+def has (st : State σ) (x : String) : Bool :=
+  (st.node? x).isSome
+
+/-- The type of a node. -/
+def tyOf (st : State σ) (x : String) : Option σ.Ty :=
+  (st.node? x).map (·.ty)
+
+/-- The value a name stands for: itself, or the value it is one with. -/
+def canon (st : State σ) (x : String) : String :=
+  (st.aliases.lookup x).getD x
+
+/-- The state with a new node, unless the name is one already. -/
+def addNode (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) : State σ :=
+  if st.has name then st else { st with nodes := { name, kind := k, ty } :: st.nodes }
+
+/-- The state with `name` standing for the value `x`. -/
+def alias (st : State σ) (name x : String) : State σ :=
+  if name == x || st.has name then st else { st with aliases := (name, st.canon x) :: st.aliases }
+
+/-- The version a root has. -/
+def rootVer (st : State σ) (r : String) : Option String :=
+  st.roots.lookup r
+
+/-- The state with a root at a version. -/
+def setRoot (st : State σ) (r ver : String) : State σ :=
+  { st with roots := (r, ver) :: st.roots.filter (·.1 != r) }
+
+/-- The state with a fact, unless a fact of that name is in it already. -/
+def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : Source)
+    (later : Bool := true) : State σ :=
+  if st.facts.any (·.id == id) then st
+  else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src, formsLater := later }] }
+
+/-- The term a value is in a relation: an integer literal as itself, so that
+a fact over it reads the constant, and any other value by its name. -/
+def termOf (st : State σ) (x : String) : Term :=
+  match st.node? (st.canon x) with
+  | some ⟨_, .val (.lit (.int b s z)), _⟩ => .lit b s z
+  | _ => .name (st.canon x)
+
+end State
+
+/-- A valuation of a state's symbolic values for one arrival: the content of
+each version with no cases, each value of its own (a header version's own
+content, and the content an effect write leaves, among them), the input
+each join took, and the place in the store of each root. -/
+structure Valuation where
+  base : String → Option Owned
+  own : String → Option Held
+  took : String → Option Nat
+  place : String → Option Place
+
+/-- Whether a condition holds under a valuation: each join it names took the
+input it names. -/
+def Valuation.holds (v : Valuation) (c : Cond) : Bool :=
+  c.all fun t => v.took t.join == some t.input
+
+/-- The number of parts of a value. -/
+def Owned.partCount : Owned → Nat
+  | .agg _ _ ps => ps.length
+  | _ => 0
+
+/-- The type a symbolic path reaches from a type. -/
+def pathTy (σ : StateSetting) : σ.Ty → SPath → Option σ.Ty
+  | ty, [] => some ty
+  | ty, .field f :: rest => (σ.field ty f).bind fun (_, t) => pathTy σ t rest
+  | ty, .payload v f :: rest => (σ.payloadField ty v f).bind fun (_, t) => pathTy σ t rest
+  | ty, .index _ :: rest => (σ.element ty).bind fun t => pathTy σ t rest
+
+/-- The machine path a symbolic path takes in a value of a type, and the
+type it reaches, the subscripts having the integers `idx` gives: a field
+its declared part, a payload field its part where the value holds the
+variant, a subscript the part TYPE-12's slot map gives. A last step may name
+a part that holds no value, which a write fills. -/
+def walkPath (σ : StateSetting) (idx : String → Option Int) : Owned → σ.Ty → SPath → Option (Path × σ.Ty)
+  | _, ty, [] => some ([], ty)
+  | w, ty, .field f :: rest =>
+    match σ.field ty f with
+    | some (i, ty') =>
+      match w.at? [i], rest with
+      | some w', _ => (walkPath σ idx w' ty' rest).map fun (p, t) => (i :: p, t)
+      | none, [] => if i < w.partCount then some ([i], ty') else none
+      | none, _ :: _ => none
+    | none => none
+  | w, ty, .payload vn f :: rest =>
+    match σ.variants ty, σ.payloadField ty vn f, w with
+    | some vs, some (i, ty'), .agg _ tag _ =>
+      if indexIn vn vs == some tag then
+        match w.at? [i], rest with
+        | some w', _ => (walkPath σ idx w' ty' rest).map fun (p, t) => (i :: p, t)
+        | none, [] => if i < w.partCount then some ([i], ty') else none
+        | none, _ :: _ => none
+      else none
+    | _, _, _ => none
+  | w, ty, .index x :: rest =>
+    match σ.element ty, idx x with
+    | some ty', some z =>
+      match σ.slot ty w z with
+      | some k =>
+        match w.at? [k], rest with
+        | some w', _ => (walkPath σ idx w' ty' rest).map fun (p, t) => (k :: p, t)
+        | none, [] => if k < w.partCount then some ([k], ty') else none
+        | none, _ :: _ => none
+      | none => none
+    | _, _ => none
+
+/-- The parts of two aggregates, each pair combined by `k`; a part that holds
+no value on either side is the second's. -/
+def Parts.overlayWith (k : Owned → Owned → Owned) : Parts → Parts → Parts
+  | .full a r, .full b r' => .full (k a b) (Parts.overlayWith k r r')
+  | .vacant r, .full b r' => .full b (Parts.overlayWith k r r')
+  | .full _ r, .vacant r' => .vacant (Parts.overlayWith k r r')
+  | .vacant r, .vacant r' => .vacant (Parts.overlayWith k r r')
+  | _, q => q
+
+/-- The value `o` with each part `i` of it combined with part `i` of `h` by
+`k`, or replaced by it where either holds none. -/
+def overlayPart (o h : Owned) (i : Nat) (k : Owned → Owned → Owned) : Owned :=
+  match o.at? [i], h.at? [i] with
+  | some a, some b => (o.setAt [i] (some (k a b))).getD o
+  | _, b => (o.setAt [i] b).getD o
+
+-- spec STATE-5 76fa11ce9f035fe6
+/-- The content `o` with the parts at or below the places a pattern names
+taken from `h`: along a path at or below the pattern's place, `h`'s; along a
+path above it, the value whose parts these cases give; along every other
+path, `o`'s. A subscript of the pattern stands for any of its values, so it
+names every part, and the comparison uses no fact [STATE-5]. -/
+def overlay (σ : StateSetting) : Owned → Owned → σ.Ty → SPath → Owned
+  | _, h, _, [] => h
+  | o, h, ty, .field f :: rest =>
+    match σ.field ty f with
+    | some (i, ty') => overlayPart o h i fun a b => overlay σ a b ty' rest
+    | none => o
+  | o, h, ty, .payload vn f :: rest =>
+    match σ.payloadField ty vn f with
+    | some (i, ty') => overlayPart o h i fun a b => overlay σ a b ty' rest
+    | none => o
+  | o, h, ty, .index _ :: rest =>
+    match σ.element ty, o, h with
+    | some ty', .agg hp t ps, .agg _ _ qs =>
+      .agg hp t (Parts.overlayWith (fun a b => overlay σ a b ty' rest) ps qs)
+    | _, _, _ => h
+
+-- spec STATE-3 18d539ec46601c5f
+-- spec STATE-3 28ff4a67a73d3d95
+-- spec STATE-3 079f469e2396537b
+-- spec STATE-4 442947b56ff186d9
+-- spec STATE-5 76fa11ce9f035fe6
+/-- A node's content under a valuation, given the contents of the older
+nodes (`memo`) and the nodes' types. A value's content is its value: a value
+of its own the valuation's, a row's result its Result value at its operands,
+a read the part of its version's content its path selects, a measure the
+measure's value, a reference the path of the target whose condition holds.
+A version's content is the content the root holds: a version with no cases
+the valuation's; a written version, by STATE-3's cases over where a path
+meets the written place, the old content with the written place holding the
+written value, a value of its own for an effect write, or no value for a
+consumption; a conditional version the new or the old by its condition; a
+joined version the version the input taken passes; a header version the
+entering content with each place the body may write holding the header's
+own content. -/
+def evalNode (σ : StateSetting) (v : Valuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (n : Node σ) : Option Held :=
+  let get : String → Option Held := fun x => (memo.lookup x).join
+  let owned : String → Option Owned := fun x =>
+    match get x with
+    | some (.owned w) => some w
+    | _ => none
+  let idx : String → Option Int := fun x =>
+    match owned x with
+    | some (.int _ _ z) => some z
+    | _ => none
+  match n.kind with
+  | .val .own => v.own n.name
+  | .val (.lit w) => some (.owned w)
+  | .val (.row r args) => ((args.mapM owned).bind (σ.apply r)).map Held.owned
+  | .val (.read ver path) =>
+    match owned ver, tyOf ver with
+    | some w, some ty =>
+      match walkPath σ idx w ty path with
+      | some (p, _) => (w.at? p).map Held.owned
+      | none => none
+    | _, _ => none
+  | .val (.measure x m) =>
+    match owned x, tyOf x with
+    | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
+    | _, _ => none
+  | .val (.ref ts) =>
+    match ts.find? (fun t => v.holds t.cond) with
+    | some t =>
+      match v.place t.root, owned t.ver, tyOf t.ver with
+      | some p, some w, some ty =>
+        (walkPath σ idx w ty t.path).map fun (q, _) => Held.ref ⟨p.root, p.path ++ q⟩
+      | _, _, _ => none
+    | none => none
+  | .ver .base => (v.base n.name).map Held.owned
+  | .ver (.value x) => get x
+  | .ver (.write old place w) =>
+    let put : Option Held :=
+      match w with
+      | .value x => get x
+      | .effect => v.own n.name
+      | .consumed => none
+    if place.isEmpty then put
+    else
+      match owned old, tyOf old with
+      | some o, some ty =>
+        match walkPath σ idx o ty place, put with
+        | some (p, _), some (.owned y) => (o.setAt p (some y)).map Held.owned
+        | some (p, _), none => (o.setAt p none).map Held.owned
+        | _, _ => none
+      | _, _ => none
+  | .ver (.cond c chosen other) => if v.holds c then get chosen else get other
+  | .ver (.joined j ins) =>
+    match v.took j with
+    | some i =>
+      match ins[i]? with
+      | some x => get x
+      | none => none
+    | none => none
+  | .ver (.header entering pats) =>
+    if pats.any (·.isEmpty) then v.own n.name
+    else
+      match owned entering, tyOf entering, v.own n.name with
+      | some o, some ty, some (.owned h) =>
+        some (.owned (pats.foldl (fun acc pat => overlay σ acc h ty pat) o))
+      | _, _, _ => none
+
+/-- The content of every node of a state under a valuation, by name, each
+node after the older ones it names. -/
+def evalAll (σ : StateSetting) (v : Valuation) (st : State σ) : List (String × Option Held) :=
+  st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
+
+/-- A node's content in the contents `evalAll` gives. -/
+def contentIn (memo : List (String × Option Held)) (x : String) : Option Held :=
+  (memo.lookup x).join
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- The frame a state's facts are read in under a valuation: each value the
+state names, bound to its content, with its type. A value is no storage, so
+its entry's root is a binding of its own name, which only a reference
+value's validity reads; the stores are the arrival's, which only a referent
+selection reads. -/
+def frameOf (σ : StateSetting) (st : State σ) (memo : List (String × Option Held)) (entry now : Store)
+    (history : σ.History) : RelFrame σ.toRelSetting :=
+  { entry, now, history,
+    roots := st.nodes.filterMap fun n =>
+      match n.kind, contentIn memo n.name with
+      | .val _, some h => some { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
+      | _, _ => none }
+
+/-- A valuation chooses, for each join a state names whose condition holds,
+an input that was not left out. -/
+def Valuation.choosesIn {σ : StateSetting} (v : Valuation) (st : State σ) : Prop :=
+  ∀ e ∈ st.joins, v.holds e.1 = true → ∃ i ∈ e.2.2, v.took e.2.1 = some i
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- Each fact of a state whose condition holds is true under a valuation, in
+the frame of the state's values and these stores. -/
+def FactsHold (σ : StateSetting) (st : State σ) (v : Valuation) (entry now : Store)
+    (history : σ.History) : Prop :=
+  ∀ fact ∈ st.facts, v.holds fact.cond = true →
+    Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- STATE-1's meaning of a state for a frame of chapter 10, under a
+valuation: the valuation chooses among each join's inputs, each root the
+frame names holds the content the state gives its root's version, and every
+fact whose condition holds is true. -/
+def ModelsUnder (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) (v : Valuation) : Prop :=
+  v.choosesIn st ∧
+  (∀ e ∈ f.roots, ∃ r ver, st.names.lookup e.name = some r ∧ st.roots.lookup r = some ver ∧
+      contentIn (evalAll σ v st) ver = some e.held) ∧
+  FactsHold σ st v f.entry f.now f.history
+
+/-- A state describes a frame when some valuation makes it so: the frames
+of the arrivals the state describes, `Derivation.models`. -/
+def Models (σ : StateSetting) (st : State σ) (f : RelFrame σ.toRelSetting) : Prop :=
+  ∃ v, ModelsUnder σ st f v
+
+/-- An arrival at a point: the store there and at the activation's entry,
+the execution's history, the place of each root of the activation, and the
+input each join of the activation took most recently, which is the edge its
+activation took in the current iteration of each enclosing loop. -/
+structure Arrival (σ : StateSetting) where
+  store : Store
+  entry : Store
+  history : σ.History
+  place : String → Option Place
+  took : String → Option Nat
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- STATE-1 for one arrival, under a valuation consistent with it: the
+valuation's places and join choices are the arrival's, every root of the
+state holds in the arrival's store the content the state gives its
+version, and every fact whose condition holds is true. -/
+def CoversUnder (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : Valuation) : Prop :=
+  v.took = a.took ∧ v.place = a.place ∧ v.choosesIn st ∧
+  (∀ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ a.store.get? p = contentIn (evalAll σ v st) r.2) ∧
+  FactsHold σ st v a.entry a.store a.history
+
+/-- A state covers an arrival when some valuation consistent with it makes
+STATE-1 hold. -/
+def Covers (σ : StateSetting) (st : State σ) (a : Arrival σ) : Prop :=
+  ∃ v, CoversUnder σ st a v
+
+/-- Whether two machine values are the same. -/
+def Held.same : Held → Held → Bool
+  | .owned a, .owned b => a.same b
+  | .ref p, .ref q => p == q
+  | _, _ => false
+
+/-- Whether two optional machine values are the same. -/
+def sameHeld : Option Held → Option Held → Bool
+  | some a, some b => a.same b
+  | none, none => true
+  | _, _ => false
+
+/-- What deciding STATE-1 for an arrival under a valuation found: how many
+roots' contents it compared, how many facts it evaluated, each by its
+source, and each content or fact that failed. -/
+structure CoverReport where
+  contents : List String := []
+  facts : List Source := []
+  problems : List String := []
+
+/-- Decide STATE-1 for an arrival under a valuation whose places and join
+choices are the arrival's: each root's content, each join's choice, and
+each fact whose condition holds, decided over its finite ranges. `kind`
+names the transfer that made each version, for the report. -/
+def checkCovers (σ : StateSetting) (st : State σ) (a : Arrival σ) (v : Valuation)
+    (kind : String → String) : CoverReport :=
+  let memo := evalAll σ v st
+  let fr := frameOf σ st memo a.entry a.store a.history
+  let r : CoverReport := {}
+  let r := st.joins.foldl (fun r (c, j, ins) =>
+    if v.holds c && !(ins.any fun i => v.took j == some i) then
+      { r with problems := r.problems ++ [s!"the join {j} took an input it left out"] }
+    else r) r
+  let r := st.roots.foldl (fun r (root, ver) =>
+    let r := { r with contents := r.contents ++ [kind ver] }
+    match a.place root with
+    | some p =>
+      if sameHeld (a.store.get? p) (contentIn memo ver) then r
+      else { r with problems := r.problems ++ [s!"the root {root} does not hold the content of its version {ver}"] }
+    | none => { r with problems := r.problems ++ [s!"the root {root} has no place"] }) r
+  st.facts.foldl (fun r fact =>
+    if v.holds fact.cond then
+      let r := { r with facts := r.facts ++ [fact.source] }
+      if decideStated σ.toRelSetting fr fact.stated then r
+      else { r with problems := r.problems ++ [s!"the fact {fact.id} ({fact.source.text}) is not true"] }
+    else r) r
+
+-- spec STATE-1 1bd97dd118f67560
+/-- A state is contradictory when no valuation that chooses among its joins'
+inputs makes its facts true. -/
+def Contradictory (σ : StateSetting) (st : State σ) : Prop :=
+  ∀ v entry now history, v.choosesIn st → ¬ FactsHold σ st v entry now history
+
+/-- The relation `0 < 0`, which no frame makes true. -/
+def falsumRel : Rel := .cmp .lt (.lit 8 false 0) (.lit 8 false 0)
+
+/-- The obligation of a relation no frame makes true: a derivation derives
+it in a state exactly where it finds the state contradictory [DER-1]. -/
+def Obligation.falsum : Obligation := .holds .localInvariant 0 (.rel falsumRel) none
+
+-- spec STATE-1 1bd97dd118f67560
+/-- Whether a state is contradictory, as a rule asks it: the one derivation
+finds it so [DER-1]. -/
+def contradictoryIn {σ : StateSetting} (derives : State σ → Obligation → Bool) (st : State σ) : Bool :=
+  derives st .falsum
+
+-- spec STATE-1 fa1fbc6be5418a00
+/-- An instance whose entry state is contradictory is uninhabited: the one
+derivation derives every obligation of its body from that contradiction,
+since every state of its body holds the entry state's facts, and every other
+judgment of its body still applies. -/
+def Uninhabited {σ : StateSetting} (derives : State σ → Obligation → Bool) (entry : State σ) : Bool :=
+  contradictoryIn derives entry
+
+/-- The derivation part L8 fills: its states are this part's, and a state
+describes the frames STATE-1 gives it; whether an obligation is derived is
+part L9's, `derives`. -/
+def stateDerivation (σ : StateSetting) (derives : State σ → Obligation → Bool) : Derivation σ.toRelSetting :=
+  { State := State σ, derives, models := Models σ }
+
+namespace State
+
+variable {σ : StateSetting}
+
+-- spec STATE-3 28ff4a67a73d3d95
+-- spec STATE-3 1575058549a22603
+/-- A step that writes a place of a root gives the root a new version, named
+`ver`, whose read along a path `evalNode` gives by STATE-3's cases. A write
+removes no fact: a fact about a value of the old version stays a fact about
+that value, since facts name values and not places. -/
+def write (st : State σ) (root : String) (place : SPath) (w : WriteKind) (ver : String) : State σ :=
+  match st.rootVer root with
+  | some old =>
+    match st.tyOf old with
+    | some ty => (st.addNode ver (.ver (.write old place w)) ty).setRoot root ver
+    | none => st
+  | none => st
+
+-- spec STATE-3 079f469e2396537b
+/-- A write through a reference whose value is several paths: each target's
+root gets the new version under the condition that selects that target, and
+keeps its old version under the others. -/
+def writeThrough (st : State σ) (targets : List RefTarget) (place : SPath) (w : WriteKind)
+    (ver : String) : State σ :=
+  targets.zipIdx.foldl (fun st (t, i) =>
+    match st.rootVer t.root with
+    | some old =>
+      match st.tyOf old with
+      | some ty =>
+        let fresh := ver ++ "#" ++ toString i
+        let chosen := ver ++ "?" ++ toString i
+        let st := st.addNode fresh (.ver (.write old (t.path ++ place) w)) ty
+        (st.addNode chosen (.ver (.cond t.cond fresh old)) ty).setRoot t.root chosen
+      | none => st
+    | none => st) st
+
+/-- The paths of a reference value, each with its condition: a reference
+value's own, a joined version's inputs' each under its input's literal. -/
+def targetsOf (st : State σ) : Nat → String → List RefTarget
+  | 0, _ => []
+  | n + 1, x =>
+    match st.node? (st.canon x) with
+    | some ⟨_, .val (.ref ts), _⟩ => ts
+    | some ⟨_, .val (.read ver []), _⟩ => st.targetsOf n ver
+    | some ⟨_, .ver (.value y), _⟩ => st.targetsOf n y
+    | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => st.targetsOf n y
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      ins.zipIdx.flatMap fun (y, i) =>
+        (st.targetsOf n y).map fun t => { t with cond := { join := j, input := i } :: t.cond }
+    | _ => []
+
+-- spec STATE-3 dd48f14f8c050343
+/-- STATE-3's first bullet: two values are one without a proof exactly when
+they are one name, the results of one row at operands that are one, the
+reads of one version along one path whose subscripts are one, or the value
+of a join whose every input not left out passes that value. The state names
+such values once (`aliases`), so a transfer that makes a value one with an
+older one gives it the older one's name; a call's result and a value of its
+own are one with no other value. -/
+def oneValue (st : State σ) : Nat → String → String → Bool
+  | 0, a, b => st.canon a == st.canon b
+  | n + 1, a, b =>
+    let a := st.canon a
+    let b := st.canon b
+    a == b ||
+      match st.node? a, st.node? b with
+      | some ⟨_, .val (.row r xs), _⟩, some ⟨_, .val (.row s ys), _⟩ =>
+        r == s && xs.length == ys.length && (xs.zip ys).all fun (x, y) => st.oneValue n x y
+      | some ⟨_, .val (.read u p), _⟩, some ⟨_, .val (.read w q), _⟩ =>
+        u == w && p.length == q.length && (p.zip q).all fun (s, t) =>
+          match s, t with
+          | .index i, .index j => st.oneValue n i j
+          | s, t => s == t
+      | some ⟨_, .val (.read u []), _⟩, _ =>
+        match st.node? u with
+        | some ⟨_, .ver (.joined j ins), _⟩ =>
+          let left := (st.joins.find? (·.2.1 == j)).map (·.2.2)
+          ins.zipIdx.all fun (x, i) =>
+            !(left.getD [i]).contains i ||
+              (match st.node? x with
+               | some ⟨_, .ver (.value y), _⟩ => st.oneValue n y b
+               | _ => false)
+        | _ => false
+      | _, _ => false
+
+end State
+
+end Kernel

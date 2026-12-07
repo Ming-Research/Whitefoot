@@ -13,6 +13,13 @@ import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
+import Whitefoot.StateSetting
+import Whitefoot.State
+import Whitefoot.StateSources
+import Whitefoot.StateJoin
+import Whitefoot.StateCall
+import Whitefoot.StateCode
+import Whitefoot.StateStatements
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -36,7 +43,11 @@ model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
 the types of chapter 6, the type property table, layout ceilings, value
 equality and const items; part L7 the relation language of chapter 10, read
 on L1's values and places, with what other chapters give it collected in
-`RelSetting` and `PlaceCtx`; part L13, under `Modules/`, chapter 5's module
+`RelSetting` and `PlaceCtx`; part L8 the checker's state of chapter 11, its
+fact sources, joins, loop headers and call continuations, whose facts are
+L7's relations and which fills L7's `Derivation` with its states and what
+they describe, with what other parts give it collected in `StateSetting`;
+part L13, under `Modules/`, chapter 5's module
 graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
