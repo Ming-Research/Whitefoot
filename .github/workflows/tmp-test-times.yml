@@ -1,4 +1,4 @@
-# Temporary (work 791): the per-test seconds of the gate's parts, and a replay of
+# Temporary (work 791): the seconds of each stage of the static group, and a replay of
 # the fast workflow's own steps on a GitHub machine, to show that the test
 # runner option gives libtest's times without a rebuild and that the names,
 # the ledger entries and the refusals reach the results. Removed before the
@@ -10,64 +10,41 @@ on:
 env:
   CARGO_TERM_COLOR: never
 jobs:
-  parts:
+  static:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {group: unit, shard: 1/4, name: unit-1}
-          - {group: unit, shard: 2/4, name: unit-2}
-          - {group: unit, shard: 3/4, name: unit-3}
-          - {group: unit, shard: 4/4, name: unit-4}
-          - {group: corpus, shard: walk-1/3, name: walk-1}
-          - {group: corpus, shard: walk-2/3, name: walk-2}
-          - {group: corpus, shard: walk-3/3, name: walk-3}
-          - {group: corpus, shard: receipts, name: receipts}
-          - {group: corpus, shard: rest, name: rest}
     steps:
       - uses: actions/checkout@v4
-      - name: Set the scratch root
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Fetch main and take the review base
         run: |
-          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+          echo "DESIGN_REVIEW_BASE=$(sh .github/merge-base.sh)" >> "$GITHUB_ENV"
       - name: Install the host toolchain
         run: |
           sh .github/host-toolchain.sh start
           rustup default stable
           rustup component add clippy rustfmt
-          cargo --version
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - name: Decline core dumps
-        run: sudo sysctl -w kernel.core_pattern=core
-      - name: The part, as the gate runs it
+      - name: The static group, as the gate runs it
         env:
           TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
           WHITEFOOT_CHECK_TIMEOUT: 1800
-          STAGE_LOG: ${{ runner.temp }}/stage.log
         run: |
           set -o pipefail
-          make check-group GROUP="${{ matrix.group }}" SHARD="${{ matrix.shard }}" 2>&1 | tee "$STAGE_LOG"
-      - name: What the run step compiled, and the seconds of each test
+          make check-group GROUP=static SHARD=all 2>&1 | tee "$RUNNER_TEMP/static.log"
+      - name: The seconds of each stage
         if: always()
-        env:
-          STAGE_LOG: ${{ runner.temp }}/stage.log
         run: |
-          {
-            echo "compiling lines before the first test result and after it:"
-            awk '/^test result:/ { seen = 1 } /^ +Compiling / { if (seen) after++; else before++ } END { print before + 0, after + 0 }' "$STAGE_LOG"
-            echo "tests with a reported time: $(grep -cE ' <[0-9.]+s>$' "$STAGE_LOG")"
-            echo "tests without: $(grep -E '^test .* \.\.\. (ok|FAILED|ignored)' "$STAGE_LOG" | grep -vcE ' <[0-9.]+s>$')"
-            grep -E '^ +(Finished|Running|Executable) ' "$STAGE_LOG" | head -20
-            echo "tests over 0.5 s, slowest first:"
-            sed -nE 's/^test (.*) \.\.\. (ok|FAILED|ignored.*) <([0-9.]+)s>$/\3\t\1/p' "$STAGE_LOG" \
-              | sort -rn | awk -F '\t' '$1 >= 0.5' | head -150
-          } > "$RUNNER_TEMP/times.txt"
-          cat "$RUNNER_TEMP/times.txt"
-          body=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' "$RUNNER_TEMP/times.txt")
-          echo "::notice title=times ${{ matrix.name }}::${body:0:60000}"
+          grep -E '^== END |^(real|user|sys) ' "$RUNNER_TEMP/static.log" > "$RUNNER_TEMP/static.txt" || true
+          cat "$RUNNER_TEMP/static.txt"
+          body=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' "$RUNNER_TEMP/static.txt")
+          echo "::notice title=static stages::${body:0:3800}"
 
   replay:
     runs-on: ubuntu-24.04
@@ -136,14 +113,20 @@ jobs:
         if: always()
         run: |
           {
-            for f in refused names cases ledger named; do echo "== $f"; cat "$RUNNER_TEMP/$f" 2>/dev/null; done
-            echo "== compile lines in tests.log and cases.log"
-            grep -nE '^ +(Compiling|Finished|Running) ' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/cases.log" 2>/dev/null | head -30
-            echo "== result lines"
-            grep -hE '^(test |case )' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/cases.log" 2>/dev/null | head -40
             echo "== junit"
-            cat "$RUNNER_TEMP/junit/tests.xml" 2>/dev/null | head -60
+            python3 - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          path = os.path.join(os.environ['RUNNER_TEMP'], 'junit', 'tests.xml')
+          for suite in ET.parse(path).getroot():
+              for case in suite.iter('testcase'):
+                  kids = [k.tag for k in case]
+                  print(case.get('name')[:70], case.get('time'), ','.join(kids) or 'passed')
+              for e in suite.findall('error'):
+                  print('suite error', suite.get('name'), (e.get('message') or '')[:100])
+          PY
+            echo "== compile lines in tests.log and cases.log"
+            grep -hE '^ +(Compiling whitefoot|Finished|Running) ' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/cases.log" 2>/dev/null | cut -c1-90
           } > "$RUNNER_TEMP/replay.txt"
           cat "$RUNNER_TEMP/replay.txt"
           body=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' "$RUNNER_TEMP/replay.txt")
-          echo "::notice title=replay::${body:0:60000}"
+          echo "::notice title=replay::${body:0:3800}"

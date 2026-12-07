@@ -220,8 +220,15 @@ the part's annotation holds the tests down to about 1 s and was read for those a
 `walk-2/3` and `walk-3/3` were not read: they run the same walk and ledger tests over other shards. Every test of the
 parts carried a time (855, 855, 854, 854 results in the four unit parts, 2 in `walk-1`, 1 in `receipts`, 293 of 294 in
 `rest`: one result line there lacked it), and the step that runs the tests compiled nothing: in each part 9 `Compiling`
-lines were counted before the first test result and 0 after it, and the run step's cargo line was `Finished ... in
-0.01s`, so cargo's target runner did not change the build.
+lines were counted before the first test result and 0 after it. A replay of the fast workflow's own steps (the
+`run:` text of the steps `Read the names`, `Build the tests`, `Run the named tests` and `Name the results`, read from
+`fast.yml` and run on a hosted machine, with the commit's own `fast-state.sh`, `junit.py` and list) built the tests in
+2 m 23 s from nothing and then ran them with `Finished ... in 0.01s` and `0.00s` and no `Compiling` line, so cargo's
+target runner did not change the build; its names came out as asked: the library test and the ledger fixture test
+with `<3.502s>` and `<0.000s>` after their results, the case and one ledger entry run in the corpus program (the
+entry `ok`, the id no entry has said as such), and the corpus walk, the ledger walk and a kernel test refused with
+the part to name. The results file the replay wrote was cut from the notice that carried it and was not read; the
+job's results are read by the first request after the merge.
 
 Tests of 10 s or more, which the fast check refuses (`.github/fast-whole-walks.txt`), by seconds:
 
