@@ -39,9 +39,7 @@ a join; part L1's machine did each of these in a narrower form.
   that member's copy (`reduceCell`). Every place a control names and every
   write it makes go through the same reach (`Strand.reached`,
   `Strand.writes`), so a read-only statement's block writes its state through
-  no step, a lifecycle write included. The fixtures `nestedAccumulation` and
-  `siteInStatement` give one final under both choices; each failed before
-  this (review of item 500, point 1).
+  no step, a lifecycle write included.
 - **Origins.** Each frame carries an origin: a context's is its strand id, a
   member's is its own id whether or not its site is taken. Activation and
   object identities, input values, host outcomes, the strands an origin
@@ -161,8 +159,14 @@ block of their own. Each sentence of this one maps to these definitions:
 - `Fixtures/Concurrency.lean` explores every interleaving (`explore`) of the
   overlap instances under both choices: two members writing their own parts,
   two reading one place, the reduction into one cell, members taking inputs
-  and creating objects, and a nested site with the outer site taken and not.
-  Each gives one final, the same under both choices. The race check reads the
+  and creating objects, a nested site with the outer site taken and not, two
+  nested sites accumulating into one cell (`nestedAccumulation`), and a site
+  in an atomic statement's block (`siteInStatement`).
+  Each gives one final, the same under both choices. The last two show a
+  taken member reaching what its starter reaches: when a taken member
+  started with none of its starter's reach, the guards of both failed
+  (tmp-proof-l12 run 47823154047 on 32af8abdf, against 47823153701 on
+  a2fa2ea39). The race check reads the
   trace of one run of the taken choice (`raceFree`): members make no shared
   effect and start no strand of each other, so no order of EXEC-4 relates two
   members' accesses in any interleaving, and a conflict between them shows in
@@ -193,12 +197,12 @@ block of their own. Each sentence of this one maps to these definitions:
 
 | Measure | Value |
 | --- | --- |
-| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,135 |
-| Lean lines the part added to L1's machine files, net | 319 |
+| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,139 |
+| Lean lines the part added to L1's machine files, net | 356 |
 | counted lines of chapter 12 (9 rules) | 71, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
-| Lean lines per counted line, the machine's lines included | 20.5 (23.5 per line that states behavior or a verdict) |
+| Lean lines per counted line, the machine's lines included | 21.1 (24.1 per line that states behavior or a verdict) |
 | statements | 16, 2 proved |
-| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 898 |
+| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 961 |
 
 Lines are counted as `wc -l` gives them, comments included, as in
 `LEAN-L1.md`.
