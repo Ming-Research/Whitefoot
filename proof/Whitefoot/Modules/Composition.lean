@@ -164,7 +164,7 @@ and the other chapters', the one DIAG-4 selects reported. It reads no other
 module's implementation record. -/
 def moduleVerdict (pr : Params) (sel : Select) (others : List ModuleJudgment) (p : Program) (m : ModId) :
     Option Rejection :=
-  sel (tagged (chapter5Judgments pr ++ others) p m)
+  (tagged (chapter5Judgments pr ++ others) p m).head?.map (·.2)
 
 /-! ## What a verdict reads -/
 
