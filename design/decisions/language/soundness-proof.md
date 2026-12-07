@@ -12,3 +12,7 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 `proof.yml` gates each change to the specification, its draft or the models: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
+
+### decision the-machine-overlaps-one-code
+The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
+- replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.

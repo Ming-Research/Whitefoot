@@ -84,13 +84,13 @@ other parts give once they exist:
 | `Judges.identity` | whether a row has an accumulation identity at a cell's type | L3 (OP-17) | `CellsLawful`: such a row is associative and commutative with its identity on both sides (`AccRow.Lawful`) |
 | `Judges.body`, `Judges.callees` | what a callee's body does with a reference parameter's referent | L2 | read only for a loop's permission, PAR-4 line 8 |
 | `Judges.next`, `Judges.oneWord`, `Judges.nodes` | the boundary graph of declared boundaries, and whether a type's shared-access cell is one-word cell | L6, L3 | none: the closure visits each node once |
-| `TypeTable` | each type's linearity, placement, shared-access and changes-by-itself cells, and its owned parts | L3, L4 (OWN-15) | none; the cases state the cells their documentation gives |
+| `TypeTable` | each type's linearity, placement, shared-access and changes-by-itself cells, and its owned parts | L3, L4 (OWN-15) | `TypeTable.Closed`: the owned parts of the state a handle part names are owned parts of the type that owns the handle; `StatesTyped`: each object's state has a type whose owned parts include a handle to the type of every state its value holds a handle of. The cases state the cells their documentation gives |
 | `StartingCall`, `AtomicStmt` | where a starting call stands, what its callee is; what a statement's guard and block reach | L2, L6 | `StartArgsAreValues` for the machine's starts |
 | `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits |
 
 ## The statements
 
-`Concurrency.lean` states fourteen, listed in `proof/Whitefoot/theorems.txt`
+`Concurrency.lean` states sixteen, listed in `proof/Whitefoot/theorems.txt`
 as part L12. Two are proved, `AccumulationRecombines` and `MarkRecombines`;
 item 514 proves the rest.
 
@@ -123,8 +123,10 @@ accesses do not overlap with a write.
   never completes. The model reads PAR-2's observables as the state's, which
   the join publishes and which a starter that never passes its join never
   publishes, and host effects as HOST-1 orders them
-  (`HostEffectsFollowSharedState`, whose `late` events are exactly those of
-  members after an incomplete one).
+  (`NonCompletingIteration`: the same end and the same shared objects' states
+  as an in-order execution, and its history merged with `late` host effects of
+  the site's later members; `HostEffectsFollowSharedState` states the same
+  merge for every execution, final or not).
 
 ## The lead block of "Overlap permission"
 
@@ -136,7 +138,7 @@ block of their own. Each sentence of this one maps to these definitions:
 | The machine executes each strand's steps one at a time in the order they define. | `stepStrand`, `stepBy`, `Reaches` |
 | A permission is a licence an implementation may take within one strand, never an obligation. | `Env.overlap` and its default; `PermittedChoice` |
 | A member is one statement of a block or one iteration of a counted loop, each, when overlapped, a strand of its own. | `Control.overlap`, `SiteView`, `startMembers` |
-| Taking a permission changes no observable of the execution. | `PermissionKeepsInOrder`, `HostEffectsFollowSharedState` |
+| Taking a permission changes no observable of the execution. | `PermissionKeepsInOrder`, `HostEffectsFollowSharedState`, `NonCompletingIteration` |
 
 ## Evidence in the fragment
 
@@ -144,18 +146,26 @@ block of their own. Each sentence of this one maps to these definitions:
   overlap instances under both choices: two members writing their own parts,
   two reading one place, the reduction into one cell, members taking inputs
   and creating objects, and a nested site with the outer site taken and not.
-  Each gives one final, the same under both choices, with no race when taken.
+  Each gives one final, the same under both choices. The race check reads the
+  trace of one run of the taken choice (`raceFree`): members make no shared
+  effect and start no strand of each other, so no order of EXEC-4 relates two
+  members' accesses in any interleaving, and a conflict between them shows in
+  every trace. Checking every interleaving's trace, at a cube of its length
+  each, would take minutes of the build; the instances are kept to two steps a
+  member for the same reason.
   The controls are refused by the judgment and, forced to overlap, race
   (`twoWriters`) or have a history `HostOrderAdmits` refuses (`sharedHosts`).
   Probes cover a guarded consumer, a claim between a guard's word read and
   its point, a guard that waits forever, and a binding join.
-- `Fixtures/ConcurrencyCases.lean` transcribes 30 manifest cases: 22 rejects,
-  3 accepts and 5 runs, the runs with starts, a guard and a frozen object. `lake exe runs`
-  computes each verdict and checks it against the manifest with the ledger
-  laid over it and the rule map. Three rejecting conditions have no
-  transcribed case: SHARE-1's placement condition and PAR-3's ceiling have no
-  manifest case, and SHARE-2's named binding has only one with two targets
-  (`share-neg-target-unused`), which the one-handle condition rejects first.
+- `Fixtures/ConcurrencyCases.lean` transcribes 31 cases: 23 rejects, 3
+  accepts and 5 runs, the runs with starts, a guard and a frozen object. One,
+  `share2-neg-waiting-host-call-in-atomic`, is a case the redesign adds, in the
+  verdict ledger alone. `lake exe runs` computes each verdict and checks it
+  against the manifest with the ledger laid over it and the rule map. Three
+  rejecting conditions have no transcribed case: SHARE-1's placement condition
+  and PAR-3's ceiling have no case, and the cases that leave SHARE-2's binding
+  unnamed (`share-neg-target-unused`, `share2-neg-waiting-host-call-in-atomic`)
+  fail an earlier condition first.
   Cases whose verdict the redesign may change were left out, such as
   `range5-neg-nested-access-outer-element`.
 
@@ -163,12 +173,12 @@ block of their own. Each sentence of this one maps to these definitions:
 
 | Measure | Value |
 | --- | --- |
-| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,067 |
+| Lean lines of the part's library files (`Permission`, `Sharing`, `Concurrency`) | 1,129 |
 | Lean lines the part added to L1's machine files, net | 322 |
 | counted lines of chapter 12 (9 rules) | 71, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
-| Lean lines per counted line | 19.6 (22.4 per line that states behavior or a verdict) |
-| statements | 14, 2 proved |
-| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 855 |
+| Lean lines per counted line, the machine's lines included | 20.4 (23.4 per line that states behavior or a verdict) |
+| statements | 16, 2 proved |
+| fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 873 |
 
 Lines are counted as `wc -l` gives them, comments included, as in
 `LEAN-L1.md`.

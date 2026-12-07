@@ -97,9 +97,11 @@ jobs:
           blocks = []
           for status_file in sorted(glob.glob(os.path.join(temp, "stage-*.status"))):
               stage = os.path.basename(status_file)[: -len(".status")]
-              if open(status_file).read().strip() == "0":
-                  continue
               lines = open(os.path.join(temp, stage + ".log"), errors="replace").read().splitlines()
+              if open(status_file).read().strip() == "0":
+                  ends = [l for l in lines if l.startswith(("== END", "== BUDGET"))]
+                  print("::notice title=%s passed::%s" % (stage, " ".join(ends)))
+                  continue
               found = False
               i = 0
               while i < len(lines):
