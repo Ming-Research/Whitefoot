@@ -198,6 +198,41 @@ fn bounded_stream(stream: TcpStream) -> TcpStream {
     stream
 }
 
+/// Runs `retry_interrupted` over scripted results and returns its result with
+/// the number of calls it made.
+fn scripted_call(results: Vec<std::io::Result<usize>>) -> (std::io::Result<usize>, usize) {
+    let mut results = results.into_iter();
+    let mut calls = 0;
+    let result = retry_interrupted(|| {
+        calls += 1;
+        results.next().expect("the call is scripted")
+    });
+    (result, calls)
+}
+
+fn interrupted() -> std::io::Error {
+    std::io::Error::from(std::io::ErrorKind::Interrupted)
+}
+
+#[test]
+fn an_interrupted_call_is_retried_until_it_completes() {
+    let (result, calls) = scripted_call(vec![Err(interrupted()), Err(interrupted()), Ok(2)]);
+    assert_eq!(result.expect("the call completes after two interruptions"), 2);
+    assert_eq!(calls, 3, "each interruption is followed by one more call");
+
+    let (result, calls) = scripted_call(vec![
+        Err(interrupted()),
+        Err(std::io::Error::from(std::io::ErrorKind::TimedOut)),
+    ]);
+    let error = result.expect_err("a timeout after an interruption is reported");
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(calls, 2, "a timeout is not retried");
+
+    let (result, calls) = scripted_call(vec![Ok(0)]);
+    assert_eq!(result.expect("the end of the stream"), 0);
+    assert_eq!(calls, 1);
+}
+
 fn accept_when_ready(listener: &TcpListener) -> TcpStream {
     listener
         .set_nonblocking(true)
