@@ -5,11 +5,16 @@ name: tmp-llvm-install
 # chain of host-toolchain.sh, three fresh runs each), smoke checks of the
 # default and clang chains, the placement job's steps on the clang chain, and a
 # copy of compiler-release's pinned Linux install step. Each job prints its
-# results as TIMING, SMOKE or STEP lines in its log. Started by hand with
-# `gh workflow run tmp-llvm-install.yml --ref <branch>`. Delete this file before
-# the full check: the gate fails while a tmp- workflow exists.
+# results as TIMING, SMOKE or STEP lines in its log. A push that changes this
+# file or the host toolchain script starts it; workflow_dispatch runs it from the
+# default branch once the file is there. Delete this file before the full check:
+# the gate fails while a tmp- workflow exists.
 
 on:
+  push:
+    paths:
+      - .github/workflows/tmp-llvm-install.yml
+      - .github/host-toolchain.sh
   workflow_dispatch:
 
 jobs:
@@ -24,6 +29,8 @@ jobs:
         run: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+      # Not under run-check.pl: its host-wide lock wait would enter the timed
+      # interval, and the timing must cover the install alone.
       - name: Time the install
         env:
           MODE: ${{ matrix.mode }}
@@ -114,9 +121,12 @@ jobs:
           echo "STEP placement tools present; clang major $version"
       - name: Build the compiler and test the layout tools
         run: |
-          cargo fetch --locked --manifest-path compiler/Cargo.toml
-          make -C compiler build
-          python3 -I research/investigations/code-placement/layout.py self-test
+          perl .github/run-check.pl code-placement/fetch \
+            cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl code-placement/compiler-build \
+            make -C compiler build
+          perl .github/run-check.pl code-placement/layout-self-test \
+            python3 -I research/investigations/code-placement/layout.py self-test
       - name: Build every image and check its layout
         env:
           CPUS: "0-3"
