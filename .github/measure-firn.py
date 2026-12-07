@@ -828,6 +828,7 @@ class SelfTest(unittest.TestCase):
         self.firn_src = self.tmp / "firn-source"
         copy_tree(REPO / "apps" / "firn", self.firn_src)
         real_fetch = fetch_program
+        self.real_fetch = real_fetch
 
         def fetch(name, dest, pins):
             if name != "firn-test":
@@ -1038,6 +1039,39 @@ class SelfTest(unittest.TestCase):
             again = program_source("halo-e2e", pins, self.tmp / "kept")
             self.assertEqual(again.root, one.root)
             self.assertEqual((again.root / "one").read_text(), "changed in place")
+
+    def test_fetch_program_fetches_firn_test_with_its_submodule_and_leaves_no_git(self):
+        # setUp replaces the fetch of firn-test with a copy of apps/firn, so this test calls the real fetch. Its
+        # submodule's source is a local path, which git refuses unless the file protocol is allowed by configuration.
+        allowed = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always",
+                   "GIT_ALLOW_PROTOCOL": "file"}
+        with mock.patch.dict(os.environ, allowed):
+            halo, origin = self.tmp / "halo", self.tmp / "firn"
+            halo.mkdir()
+            origin.mkdir()
+
+            def git(where, *words):
+                done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *words], cwd=where,
+                                      capture_output=True, text=True, check=True)
+                return done.stdout.strip()
+
+            git(halo, "init", "-q")
+            (halo / "halo.wf").write_text("halo")
+            git(halo, "add", ".")
+            git(halo, "commit", "-q", "-m", "halo")
+            git(origin, "init", "-q")
+            (origin / "firn").mkdir()
+            (origin / "firn" / "modules.wfg").write_text("modules")
+            git(origin, "add", ".")
+            git(origin, "commit", "-q", "-m", "firn")
+            git(origin, "submodule", "add", "-q", str(halo), "deps/halo-wf")
+            git(origin, "commit", "-q", "-m", "firn with halo")
+            commit = git(origin, "rev-parse", "HEAD")
+            dest = self.tmp / "program"
+            self.real_fetch("firn-test", dest, {"firn-test": (str(origin), commit)})
+            self.assertEqual((dest / "firn" / "modules.wfg").read_text(), "modules")
+            self.assertEqual((dest / "deps" / "halo-wf" / "halo.wf").read_text(), "halo")
+            self.assertEqual(list(dest.rglob(".git")), [])
 
     # the kept build from nothing
     def test_the_kept_build_is_named_by_compiler_program_commit_and_split(self):

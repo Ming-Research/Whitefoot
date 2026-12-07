@@ -149,8 +149,8 @@ ok
 
 # 8. A build reports its own length on the log: a first build of a commit prints
 # one line with the commit's key and a whole number of seconds, and a call that
-# finds the entry prints no such line. The measurement reads the compiler's build
-# seconds from that line.
+# finds the entry prints no such line. The line is for the reader of the log: no
+# measurement reads it.
 fourth=$(git -C "$repo" commit-tree -m fourth -p "$three" "$(git -C "$repo" rev-parse "$three^{tree}")")
 timed=$work/timed.err
 measure_tree "$fourth" > /dev/null 2> "$timed" || die "the build of a new commit failed"
