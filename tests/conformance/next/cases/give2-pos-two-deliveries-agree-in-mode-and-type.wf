@@ -1,0 +1,18 @@
+fn pick(flag: Bool, left: u64, right: u64) -> result: u64 pure {
+  doc "Both deliveries of the value initializer give an own u64, so the binder's mode and type are the one the deliveries agree on.";
+  let chosen = if flag {
+    give left;
+  } else {
+    give right;
+  }
+  return chosen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let yes = True();
+  let picked = pick(flag: yes, left: 3_u64, right: 4_u64);
+  if picked == 3_u64 {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}
