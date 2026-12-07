@@ -555,7 +555,7 @@ def routeFailure (σ : RelSetting) (ctx : PlaceCtx σ) (rt : Route) : Option Fai
     else if rt.binds.any (fun b => (σ.payloadField ty rt.variant b.field).isNone) then
       some (fail .postcondition 3 "a route that binds a field the variant does not declare")
     else if rt.binds.any (fun b => (ctx.rootTy .postcondition [] b.bound).isSome ||
-          false) ||
+          ctx.defines.contains b.bound) ||
         (rt.binds.map (·.bound)).eraseDups.length != rt.binds.length then
       some (fail .postcondition 3 "a route that binds a name that is not fresh")
     else none
