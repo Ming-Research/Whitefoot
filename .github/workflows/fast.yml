@@ -2,11 +2,13 @@
 # what an agent waits for when it asks the engine to run tests while it
 # writes, and what the engine's check before a merge runs again of the tests
 # the full workflows failed. It runs only when the engine asks, by hand, and
-# runs only what it is asked for: the Rust tests it is given by name, and the
+# runs only what it is asked for: the Rust tests it is given by name, the
 # gate's correctness groups `static` and `runtime` when it is given them as
-# checks. Every other check is the full workflows' (gate.yml, io-hosts.yml,
-# sanitizers.yml, proof.yml, map-sanitizers.yml and design-readiness.yml),
-# which the check before a merge runs once on the commit to merge.
+# checks, and the Lean models' check `proof`, the stages proof.yml runs
+# (.github/proof-check.sh). Every other check is the full workflows' (gate.yml,
+# io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml and
+# design-readiness.yml), which the check before a merge runs once on the commit
+# to merge.
 #
 # A test is named by the name libtest gives it in `cargo test`'s output, the
 # name its JUnit result gives it: its module path and function joined by
@@ -48,8 +50,12 @@
 # `tests_step_minutes` and `tests_job_minutes`, whose defaults below are the
 # values a run of the engine takes.
 #
-# Every job that builds or tests runs on the owner's own machine, the
-# self-hosted runner `14900k`, and not on GitHub's machines. An agent waits for
+# Every job that builds or tests the compiler runs on the owner's own machine,
+# the self-hosted runner `14900k`, and not on GitHub's machines. The job `proof`
+# is the one that runs on GitHub's: it keeps the Lean stages' load off the
+# 14900K, which the other jobs already fill, and needs no toolchain installed
+# there; it builds the models from nothing each time, a few minutes. An agent
+# waits for
 # this workflow each time it asks for tests, so a run builds again only what
 # changed. The machine runs several runners at once, all as one user with one
 # home, so the crates cargo fetched stay there. The job `tests` keeps its build
@@ -135,8 +141,8 @@ on:
         default: ''
       checks:
         description: >-
-          The checks to run beside the tests, as a JSON array of the names of their jobs, ["static"],
-          ["runtime"] or both. Empty or [] for none
+          The checks to run beside the tests, as a JSON array of the names of their jobs: any of "static",
+          "runtime" and "proof". Empty or [] for none
         required: false
         default: '[]'
       budget_seconds:
@@ -551,13 +557,73 @@ jobs:
           path: ${{ runner.temp }}/junit
           if-no-files-found: ignore
 
+  # The Lean models of the specification and their proofs, by name: the five
+  # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
+  # its `proof/` holds them (an earlier commit of a branch may be named to see
+  # what its `proof/` does). The job has the checkout's own `.github`, whose
+  # scripts the stages use, but runs the two scripts of the check as main holds
+  # them, as the other jobs run fast-state.sh. It runs on GitHub's machine, not
+  # the 14900K (see above). When a stage fails, the step ends with the summary
+  # of .github/proof-summary.pl, the file, line and column of each Lean error,
+  # which is what the engine shows of a failed step; the result file, as for
+  # `static` and `runtime`, says only that the step failed.
+  proof:
+    if: ${{ contains(fromJSON(inputs.checks || '[]'), 'proof') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      # This workflow's own copy of the check's two scripts, main's.
+      - name: Take the workflow's own scripts
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir "$RUNNER_TEMP/proof-check"
+          for script in proof-check.sh proof-summary.pl; do
+            git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+          done
+          echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
+
+      # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: proof
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
+            --tests-step proof --step "$STAGE" proof
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-proof
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
   # The results of every job that ran, in the one artifact the engine reads.
   # Where no job kept results there is nothing to put together, and the
   # engine says the run uploaded none. It needs no checkout and no root, so
   # it runs on GitHub's machine, where it waits seconds for a runner and not
   # minutes behind the 14900K's queue.
   results:
-    needs: [tests, static, runtime]
+    needs: [tests, static, runtime, proof]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

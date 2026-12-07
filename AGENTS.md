@@ -299,7 +299,8 @@ program execution.
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
-  in `spec/next/`, `proof/`, the conformance cases or that workflow, drafts
+  in `spec/next/`, `proof/`, the conformance cases, that workflow or its two
+  scripts (`.github/proof-check.sh`, `.github/proof-summary.pl`), drafts
   included, and on such a push to `main` (both Lean models' sentence
   coverage, their proofs, the draft model's theorem table, and each model's
   run over the conformance cases in its fragment, on the PR's head),
@@ -317,7 +318,11 @@ program execution.
   whole machine and start only with the owner's nod.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
-  `runtime` groups when named; it keeps each work's build on the 14900K, and
+  `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
+  on GitHub's machine and, where one fails, listing each Lean error's file,
+  line and column) when named; a request names the commit to check, so an
+  earlier commit of a branch is checked by a request of its own. It keeps each
+  work's build on the 14900K, and
   `fast-state.yml` keeps main's build there after each push to `main`. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -337,7 +342,8 @@ program execution.
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. A focused result neither the existing workflows
+contributor's workstation. The Lean models' proofs are not such a
+result: the check `proof` of `run_tests` runs them. A focused result neither the existing workflows
 nor the measurements above give, such as one test filter or a compiler probe
 over a set of cases, comes from a temporary workflow on the work branch: a
 file named `tmp-<name>.yml` that a push triggers, removed before the full
