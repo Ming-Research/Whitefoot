@@ -513,8 +513,9 @@ const names: Array<u8, 1> =[97_u8];
 ";
 
 /// One misused match through `^`: what it does, the function, the rule the
-/// specification says it breaks, and the leading bytes the rejection must
-/// cite (the place or argument the rule names).
+/// specification says it breaks, and text the rejection must hold: the
+/// place or argument the rule names, or for [REF-2] the binder whose
+/// reference is used after it died.
 type Misuse = (&'static str, &'static str, &'static str, &'static str);
 
 /// Judges each misuse under `rule_set` and returns the lines of every one
@@ -525,12 +526,11 @@ fn misjudged(misuses: &[Misuse], rule_set: RuleSet) -> (usize, String) {
     for (what, function, rule, cited) in misuses {
         let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
         let verdict = verdict(&source, rule_set);
-        let expected = format!("{rule} at `{cited}");
-        if !verdict.starts_with(&expected) {
+        if !verdict.starts_with(&format!("{rule} at ")) || !verdict.contains(cited) {
             wrong += 1;
         }
         listed.push(format!(
-            "{what} under {rule_set:?} (expected {rule} at `{cited}..`): {verdict}"
+            "{what} under {rule_set:?} (expected {rule} with `{cited}`): {verdict}"
         ));
     }
     (wrong, listed.join("\n"))
@@ -708,7 +708,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a window cleared",
@@ -728,7 +728,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a window element exchanged by `swap`",
@@ -749,7 +749,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a runtime window grown",
@@ -757,7 +757,8 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
   if at < cell^.inner.len {
     match cell^.inner[at] {
       Held(owner: kept) => {
-        grow(cell: cell, capacity: cell^.inner.cap);
+        let capacity = cell^.inner.cap;
+        grow(cell: cell, capacity: capacity);
         return kept^.inner;
       }
       Empty() => {
@@ -769,7 +770,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a ring cleared",
@@ -789,7 +790,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a paged window grown under a page element",
@@ -798,7 +799,8 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
     if at < cell^.inner.pages[k].len {
       match cell^.inner.pages[k][at] {
         Held(owner: kept) => {
-          grow_paged(cell: cell, capacity: cell^.inner.cap);
+          let capacity = cell^.inner.cap;
+          grow_paged(cell: cell, capacity: capacity);
           return kept^.inner;
         }
         Empty() => {
@@ -811,7 +813,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "an element of a key set's entries replaced",
@@ -831,11 +833,11 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a map cleared under its entry",
-            "fn map_cleared(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 writes(map), reads(key) {
+            "fn map_cleared(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(key), writes(map) {
   match map^[key] {
     Some(value: kept) => {
       map_clear(map: map);
@@ -848,7 +850,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "an element of a `&Run<T>` replaced",
@@ -868,11 +870,11 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
         (
             "a payload reference given out of a value match, then its element replaced",
-            "fn given_out(window: &Slots<Slot, 2>, other: &Box<u64>, at: u64) -> result: u64 writes(window), reads(other) {
+            "fn given_out(window: &Slots<Slot, 2>, other: &Box<u64>, at: u64) -> result: u64 reads(other), writes(window) {
   if at < window^.len {
     let r = match window^[at] {
       Held(owner: kept) => {
@@ -889,7 +891,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "r^",
+            "binder: r\n",
         ),
         (
             "the control: a copy element replaced",
@@ -909,7 +911,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "seen^",
+            "binder: seen\n",
         ),
         (
             "the control: a referent with no subscript replaced",
@@ -926,7 +928,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 }
 ",
             "REF-2",
-            "kept^",
+            "binder: kept\n",
         ),
     ];
     assert_each_misuse_cites_its_rule(&misuses);
@@ -958,7 +960,7 @@ fn a_payload_matched_through_a_reference_is_never_taken_out() {
 }
 ",
             "OWN-1",
-            "kept^",
+            "at `move kept^`",
         ),
         (
             "a window element's payload read bare",
@@ -978,11 +980,11 @@ fn a_payload_matched_through_a_reference_is_never_taken_out() {
 }
 ",
             "OWN-1",
-            "kept^",
+            "at `kept^`",
         ),
         (
             "an entry's value moved out in a callee",
-            "fn entry_moved_out(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 writes(map), reads(key) {
+            "fn entry_moved_out(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(key), writes(map) {
   match map^[key] {
     Some(value: kept) => {
       let taken = move kept^;
@@ -995,7 +997,7 @@ fn a_payload_matched_through_a_reference_is_never_taken_out() {
 }
 ",
             "OWN-1",
-            "kept^",
+            "at `move kept^`",
         ),
         (
             "the control: a referent with no subscript",
@@ -1012,7 +1014,7 @@ fn a_payload_matched_through_a_reference_is_never_taken_out() {
 }
 ",
             "OWN-1",
-            "kept^",
+            "at `move kept^`",
         ),
     ];
     assert_each_misuse_cites_its_rule(&misuses);
@@ -1045,7 +1047,7 @@ fn a_payload_matched_through_a_read_only_binding_is_read_only() {
 }
 ",
             "SHARE-2",
-            "kept^",
+            "at `kept^.inner`",
         ),
         (
             "a whole target's map entry handed to a writer",
@@ -1065,7 +1067,7 @@ fn a_payload_matched_through_a_read_only_binding_is_read_only() {
 }
 ",
             "SHARE-2",
-            "kept",
+            "at `kept",
         ),
         (
             "an element of a key-set target's entries written",
@@ -1089,7 +1091,7 @@ fn a_payload_matched_through_a_read_only_binding_is_read_only() {
 }
 ",
             "SHARE-2",
-            "kept^",
+            "at `kept^.inner`",
         ),
         (
             "an array element of a state written",
@@ -1109,7 +1111,7 @@ fn a_payload_matched_through_a_read_only_binding_is_read_only() {
 }
 ",
             "SHARE-2",
-            "kept^",
+            "at `kept^.inner`",
         ),
         (
             "the control: a state field with no subscript written",
@@ -1129,7 +1131,7 @@ fn a_payload_matched_through_a_read_only_binding_is_read_only() {
 }
 ",
             "SHARE-2",
-            "kept^",
+            "at `kept^.inner`",
         ),
     ];
     assert_each_misuse_cites_its_rule(&misuses);
