@@ -26,6 +26,6 @@ DerContradictionMonotone L9 open
 DerChoiceFree L9 open
 DerOutcomesHold L9 open
 DerContradictoryStateSound L9 open
-DerCeilingIsProblemSize L9 open
+DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
 DerBasisSound L9 open
 DerBasisWithinDerivation L9 open

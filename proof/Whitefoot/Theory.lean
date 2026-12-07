@@ -143,7 +143,7 @@ def solveAll (ch : TheoryChoice) (sol : Sol) (eqs : List Affine) : Option Sol :=
   else
     match takeAt eqs (ch.eqPick eqs % eqs.length) with
     | none => some sol
-    | some (e, ⟨rest, h⟩) =>
+    | some (e, ⟨rest, _h⟩) =>
       match reduceEq ch sol (sol.apply e) with
       | none => none
       | some sol' => solveAll ch sol' rest
@@ -201,7 +201,7 @@ subscripts agree and whose values are not one. -/
 def congrReads (ch : TheoryChoice) (sol : Sol) (pairs : List (Read × Read)) : Option Sol :=
   match takeNthWhere (fun p => agreeAll sol p && !merged sol p) 0 pairs with
   | none => some sol
-  | some (p, ⟨rest, h⟩) =>
+  | some (p, ⟨rest, _h⟩) =>
     match reduceEq ch sol (sol.apply (Affine.var p.1.atom - Affine.var p.2.atom)) with
     | none => none
     | some sol' => congrReads ch sol' rest
@@ -255,7 +255,7 @@ def fmElim (ch : TheoryChoice) (vars : List Atom) (rows : List Affine) : Bool :=
   else
     match takeAt vars (ch.elim vars % vars.length) with
     | none => false
-    | some (x, ⟨rest, h⟩) => fmElim ch rest (elimRows x rows)
+    | some (x, ⟨rest, _h⟩) => fmElim ch rest (elimRows x rows)
 termination_by vars.length
 
 /-- Whether the rows `e <= 0` have no rational solution. -/

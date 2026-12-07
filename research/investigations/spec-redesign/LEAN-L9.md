@@ -5,8 +5,9 @@ Item 497 (L9) models the one derivation of chapter 11 of
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
 `Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
 and 4, the outcome, the ceilings and the basis) and
-`Whitefoot/DerivationStatements.lean` (eleven statements, listed open in
-`Whitefoot/theorems.txt` for item 511 to prove). This note records the three
+`Whitefoot/DerivationStatements.lean` (eleven statements in
+`Whitefoot/theorems.txt`: `DerCeilingIsProblemSize` proved, the other ten open
+for item 511 to prove). This note records the three
 readings the model takes where the rules leave something open, what the
 model hands to the parts that will form its problems, and which problems
 stand in for conformance cases until they can. It is a design record; it is

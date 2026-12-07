@@ -83,6 +83,23 @@ def DerCeilingIsProblemSize : Prop :=
     derive s p = .over c ↔
       ceilingOf (elaborate p .negated).atomCount (elaborate p .negated).mostInstances = some c
 
+/-- The derivation is over a ceiling only in its first case, where the
+completed problem's count names one; its other outcomes are no ceiling. -/
+theorem derCeilingIsProblemSize : DerCeilingIsProblemSize := by
+  intro s p c
+  simp only [derive, Elab.ceiling]
+  split
+  · simp_all
+  · constructor
+    · intro h
+      split at h
+      · exact Outcome.noConfusion h
+      · split at h
+        · exact Outcome.noConfusion h
+        · exact Outcome.noConfusion h
+    · intro h
+      simp_all
+
 /-- DER-3: an obligation the basis decides holds in every valuation that
 makes the state true. -/
 def DerBasisSound : Prop :=
