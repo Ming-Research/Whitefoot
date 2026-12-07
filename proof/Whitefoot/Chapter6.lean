@@ -157,12 +157,12 @@ def cvalueOf (sc : Scope) : List Modules.CVTok → Nat → Option (CValue × Lis
     | .list n =>
       ((List.range n).foldl (fun (acc : Option (List CValue × List Modules.CVTok)) _ =>
         acc.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) (some ([], rest))).map
-        fun (vs, r) => (.list vs, r)
+        fun (vs, r) => (CValue.list vs, r)
     | .construct q targs variant fields =>
       let t : Ty := elabTy! sc none (.name q targs.length :: targs.flatten)
       ((fields.foldl (fun (acc : Option (List CValue × List Modules.CVTok)) _ =>
         acc.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) (some ([], rest)))).map
-        fun (vs, r) => (.construct t variant fields vs, r)
+        fun (vs, r) => (CValue.construct t variant fields vs, r)
 
 -- spec CONST-2 4a03f5b2de71108a
 def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : ConstProgram :=
@@ -232,7 +232,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     let t9 := ((judgeType9 inv (type9Questions sc cx)).toRejection d.site).toList.map fun r => (Modules.Stage.semantic, r)
     typed ++ groupFaults sc d ++ bindingFaults sc d ++ entryFaults sc inv d ++ rawArgsOf sc d ++ consts ++ t9
   let cycles := (layoutCycleFaults inv m (ds.map (·.2))).map fun r => (Modules.Stage.semantic, r)
-  let const2 := match judgeConst2 inv (constProgramOf pr l3 p m) with
+  let const2 : List Staged := match judgeConst2 inv (constProgramOf pr l3 p m) with
     | .reject rule st at_ payload repair =>
       [(st, { rule, site := ((ds.find? (·.2.kind == .constDecl)).map (·.2.site)).getD default,
               payload := [at_, reprStr payload], repair := repair.map reprStr })]
