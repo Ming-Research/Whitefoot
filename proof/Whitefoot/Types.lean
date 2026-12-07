@@ -298,7 +298,7 @@ def decls : List (DeclId × Decl) :=
       { isOpaque := true, modifier := .nocopy, tparams := [.none], cparams := 1,
         fields := [measureField "len", measureField "cap"] }),
     (.prelude "Ring",
-      { isOpaque := true, modifier := .nocopy, tparams := [.none],
+      { isOpaque := true, modifier := .nocopy, tparams := [.none], cparams := 1,
         fields := [measureField "len", measureField "cap", measureField "head"] }),
     (.prelude "Segments",
       { isOpaque := true, modifier := .nocopy, tparams := [.none],
