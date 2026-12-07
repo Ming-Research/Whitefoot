@@ -3,8 +3,9 @@ import Fixtures.Lowering
 /-!
 # Conformance cases of chapter 7, transcribed for the model of part L4
 
-Each case is a manifest case written as the bodies chapter 7 judges: its
-functions' structural graphs and the events of their nodes. A transcription
+Each case is a conformance case, of the manifest or new in the draft's
+ledger, written as the bodies chapter 7 judges: its functions' structural
+graphs and the events of their nodes. A transcription
 keeps every binding, place, consumption, reference, assignment, call and
 scope exit of the case, writes a call of a built-in that only builds a value
 as that value (`box_new`, `array_filled`, `slots_new` and `slots_from_array`
@@ -15,7 +16,7 @@ body that releases its parameter at its end. A probe has no manifest case: it
 puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
-gives, against the verdict the draft's ledger and rule maps give the case
+gives, against its case in the overlay `check-spec-next.py --overlay` writes
 (`Runs.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, and that the lowered code of each runs as the
 record says.

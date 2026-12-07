@@ -6,3 +6,8 @@ import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
 import Fixtures.OwnershipProbes
+import Fixtures.Select
+import Fixtures.GraphReader
+import Fixtures.Modules
+import Fixtures.ModuleLocality
+import Fixtures.Probes

@@ -1057,6 +1057,13 @@ def load_manifest(path):
 
 def check(root):
     """Every fault found, and a summary line when there is none."""
+    errors, summary, _, _ = checked(root)
+    return errors, summary
+
+
+def checked(root):
+    """check's faults and summary, with the rule ids the draft knows and each
+    old id's destinations, which the overlay reads."""
     errors = []
     texts = {}
     for path, expected in ((CORE, CORE_HEADINGS), (APPENDIX, APPENDIX_HEADINGS)):
@@ -1066,7 +1073,7 @@ def check(root):
         texts[path] = (root / path).read_text()
         errors += headings(str(path), texts[path], expected)
     if len(texts) != 2:
-        return errors, None
+        return errors, None, set(), {}
 
     active = {rule: len(lines) for rule, _, _, lines in
               blocks_of(runner.active_spec_text(root))}
@@ -1109,7 +1116,8 @@ def check(root):
     errors += name_errors(core, vocabulary)
 
     known = defined | set(reserved)
-    entries, owed, ambiguous, ledger = ledger_errors(root, known, destinations(rows))
+    routes = destinations(rows)
+    entries, owed, ambiguous, ledger = ledger_errors(root, known, routes)
     errors += ledger
     sub = sum(1 for rule in active if "." in rule)
     summary = (f"spec-next: {len(rows)} map rows cover {len(active)} rule blocks "
@@ -1118,7 +1126,58 @@ def check(root):
                f"{records} host module records equal to {LIBRARY}, {entries} ledger entries; "
                f"{owed} manifest cases still owe a ledger entry, "
                f"{ambiguous} of them citing a rule with several destinations")
-    return errors, summary
+    return errors, summary, known, routes
+
+
+def overlay(root, known, routes):
+    """Each manifest case as the redesigned language reads it (README, "A
+    case's rules"): its id, its source, the EXPECT and rules its ledger entry
+    gives or else its own EXPECT and mapped rules, whether the ledger removes
+    it, whether it still owes an entry, for each cited id with several
+    destinations those destinations, and the ids a rejection's cited rule
+    may become: its destinations, or the rule an entry's target cites. Each
+    new case then enters with its source under NEXT_CASES and the target and
+    rules of its `new-case` entry. The Lean model's runs (proof/Runs.lean)
+    read this and keep no map or ledger logic of their own."""
+    entries, _ = read_ledger(root)
+    cases, _ = load_manifest(root / MANIFEST)
+    sources = runner.case_source_names(root / CASES)
+    next_cases = root / NEXT_CASES
+    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
+    lines = []
+    for case in cases:
+        case_id = case["id"]
+        cited = case.get("rules") or []
+        source = (f"{CASES}/{case_id}" if f"{case_id}/" in sources else f"{CASES}/{case_id}.wf")
+        rules, ambiguous = mapped_rules(cited, routes)
+        expect = case.get("expect") or {}
+        line = {"id": case_id, "source": source, "expect": case.get("expect"), "rules": rules,
+                "removed": False, "owed": False,
+                "destinations": {rule: routes[rule] for rule in ambiguous},
+                "rejection_rules": routes.get(expect["rule"], [expect["rule"]]) if "rule" in expect else []}
+        if case_id in entries:
+            entry = entries[case_id][1]
+            if "removed" in entry:
+                line.update(expect=None, rules=[], removed=True, rejection_rules=[])
+            else:
+                target = entry["target"]
+                line.update(expect=target, rules=entry.get("rules", rules),
+                            rejection_rules=[target["rule"]] if "rule" in target else [])
+        elif ambiguous or runner.expectation_errors(case_id, case.get("expect"), rules, known,
+                                                    sources, root / CASES):
+            line["owed"] = True
+        lines.append(line)
+    in_manifest = {case["id"] for case in cases}
+    for case_id, (_, entry) in entries.items():
+        if entry["class"] != "new-case" or case_id in in_manifest or "target" not in entry:
+            continue
+        target = entry["target"]
+        source = (f"{NEXT_CASES}/{case_id}" if f"{case_id}/" in next_sources
+                  else f"{NEXT_CASES}/{case_id}.wf")
+        lines.append({"id": case_id, "source": source, "expect": target, "rules": entry.get("rules", []),
+                      "removed": False, "owed": False, "destinations": {},
+                      "rejection_rules": [target["rule"]] if "rule" in target else []})
+    return lines
 
 
 # The self-test's repository: an active specification of seven rules and one
@@ -1635,6 +1694,32 @@ def self_test():
             failures.append("a case citing a split rule is spread over its destinations")
         if mapped_rules(["OLD-7.S1", "OLD-3"], routes) != (["NEW-1"], []):
             failures.append("a sub-id does not map by its own row, or a retired rule is kept")
+        # The overlay: without the ledger the split case is owed and names
+        # both destinations; with it, an entry's target and rules replace the
+        # case's own, a removed case says so, and a new case enters with its
+        # entry's target and rules.
+        _, _, known, routes = checked(root)
+        lines = {line["id"]: line for line in overlay(root, known, routes)}
+        split = lines.get("split", {})
+        if (not split.get("owed") or split.get("destinations") != {"OLD-7": routes["OLD-7"]}
+                or len(routes["OLD-7"]) != 2 or split.get("source") != f"{CASES}/split.wf"):
+            failures.append(f"the overlay of an owed split case is wrong: {split}")
+        if lines.get("kept", {}).get("owed") or lines.get("kept", {}).get("destinations"):
+            failures.append(f"the overlay of a mapped case is wrong: {lines.get('kept')}")
+        root = Path(scratch) / "overlay"
+        write_fixture(root)
+        _, _, known, routes = checked(root)
+        lines = {line["id"]: line for line in overlay(root, known, routes)}
+        merged, gone = lines.get("merged", {}), lines.get("snapshot", {})
+        if (merged.get("owed") or merged.get("expect") != {"kind": "reject", "rule": "NEW-1"}
+                or merged.get("rejection_rules") != ["NEW-1"]):
+            failures.append(f"the overlay does not take a ledger entry's target: {merged}")
+        if not gone.get("removed") or gone.get("expect") is not None:
+            failures.append(f"the overlay does not mark a removed case: {gone}")
+        fresh = lines.get("fresh", {})
+        if (fresh.get("source") != f"{NEXT_CASES}/fresh.wf" or fresh.get("expect") != {"kind": "accept"}
+                or fresh.get("rules") != ["OLD-6"] or fresh.get("owed") or fresh.get("removed") is not False):
+            failures.append(f"the overlay does not give a new case its entry: {fresh}")
         shutil.rmtree(scratch, ignore_errors=True)
     for failure in failures:
         print(f"spec-next self-test: {failure}", file=sys.stderr)
@@ -1647,8 +1732,17 @@ def main():
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return
+    if len(sys.argv) == 3 and sys.argv[1] == "--overlay":
+        errors, _, known, routes = checked(ROOT)
+        for error in errors:
+            print(f"spec-next: {error}", file=sys.stderr)
+        if errors:
+            raise SystemExit(1)
+        Path(sys.argv[2]).write_text("".join(json.dumps(line, sort_keys=True) + "\n"
+                                             for line in overlay(ROOT, known, routes)))
+        return
     if sys.argv[1:]:
-        raise SystemExit("usage: check-spec-next.py [--self-test]")
+        raise SystemExit("usage: check-spec-next.py [--self-test | --overlay FILE]")
     errors, summary = check(ROOT)
     for error in errors:
         print(f"spec-next: {error}", file=sys.stderr)
