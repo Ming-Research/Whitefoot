@@ -413,7 +413,7 @@ def relFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
     else
       match t.root? with
       | some x =>
-        if ctx.written.contains x && t.isRead && t.selectsReferent then termFailure σ ctx k bound t
+        if ctx.written.contains x && t.isRead then termFailure σ ctx k bound t
         else some (fail k 2 s!"unchanged of a read of {x} with no two versions: no referent it writes")
       | none => some (fail k 2 "unchanged of no read")
   | .bare t =>
