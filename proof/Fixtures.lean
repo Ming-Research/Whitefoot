@@ -1,6 +1,8 @@
 import Fixtures.OldFragment
 import Fixtures.Examples
 import Fixtures.Orders
+import Fixtures.Types
+import Fixtures.TypesTesting
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
 import Fixtures.Select

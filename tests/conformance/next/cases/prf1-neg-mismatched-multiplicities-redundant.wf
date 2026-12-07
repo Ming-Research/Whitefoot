@@ -1,0 +1,32 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const two: u8 = 2_u8;
+
+const three: u8 = 3_u8;
+
+const five: u8 = 5_u8;
+
+fn mismatched(first: u8, first_limit: u8, second: u8, second_limit: u8, third: u8, third_limit: u8) -> result: unit pure contract {
+  requires first <= first_limit;
+  requires second <= second_limit;
+  requires third <= third_limit;
+  requires first_limit <= 20_u8;
+  requires second_limit <= 20_u8;
+  requires third_limit <= 20_u8;
+} {
+  doc "The written multiplicities two, three and five do not match the target's two, two and two, and no multiplier is searched for: the target is a linear consequence of the three bounds, so the basis decides it and the certificate is redundant whatever its multiplicities.";
+  invariant first_bound: first <= first_limit;
+  invariant second_bound: second <= second_limit;
+  invariant third_bound: third <= third_limit;
+  invariant total_bound: 2_u8 * first + 2_u8 * second + 2_u8 * third <= 2_u8 * first_limit + 2_u8 * second_limit + 2_u8 * third_limit {
+    use two times (first <= first_limit);
+    use three times (second <= second_limit);
+    use five times (third <= third_limit);
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
