@@ -55,6 +55,7 @@ struct Recorded {
     home: Option<(String, String)>,
     range: bool,
     spelling: String,
+    node: Option<crate::NodePath>,
     new: Result<Formed<Read>, FormationFailure>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
@@ -70,6 +71,7 @@ impl Shadow {
                 home: recorded.home,
                 range: recorded.range,
                 spelling: recorded.spelling,
+                node: recorded.node,
                 old,
                 new: recorded.new,
                 elsewhere: recorded.elsewhere,
@@ -202,6 +204,7 @@ impl Checker<'_, '_> {
             home,
             range,
             spelling: tree.source_spelling(node).unwrap_or_default(),
+            node: tree.path(node).ok().cloned(),
             new,
             elsewhere,
         }
