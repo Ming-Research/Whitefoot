@@ -162,7 +162,7 @@ fn mix(a: u32, n: u32) -> result: u32 pure {
 
 被拒：中缀的 `&` 不是运算。
 
-```whitefoot reject OP-1
+```whitefoot reject GRAM-5
 fn mix(a: u32, b: u32) -> result: u32 pure {
   let m = a & b;
   return m;
