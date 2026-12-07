@@ -498,8 +498,6 @@ def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } 
 #guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2))]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps terminatesAtOnce)))
 
-end Probe.Calls
-
 /-! EFF-3 for a host function, the sentence on deduplicating equal calls; no
 conformance case runs a deduplicated program. `h` is a host function with an
 empty row that does not wait, and `c'` is `c` with the second call of `h`
@@ -589,3 +587,5 @@ example : OnlyCountedInputsDiffer gAtFour gAtTwo := ‚ü®rfl, rfl, rfl, rfl, rfl‚ü
   [ Event.mk [] (.hostCall "g" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 5)) []),
     Event.mk [] (.hostResume 0), Event.mk [] (.hostCall "exit_now" [u8 5] 1), Event.mk [] .ended ]
 #guard sameUpToDedup "h" (run fTwiceCalls gAtFour) (run fTwiceDeduped gAtTwo)
+
+end Probe.Calls
