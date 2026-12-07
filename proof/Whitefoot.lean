@@ -24,6 +24,10 @@ import Whitefoot.Equality
 import Whitefoot.Constants
 import Whitefoot.Judgments
 import Whitefoot.StatementsL3
+import Whitefoot.Problem
+import Whitefoot.Theory
+import Whitefoot.Derivation
+import Whitefoot.DerivationStatements
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -44,8 +48,10 @@ model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
 the types of chapter 6, the type property table, layout ceilings, value
 equality and const items; part L7 the relation language of chapter 10, read
 on L1's values and places, with what other chapters give it collected in
-`RelSetting` and `PlaceCtx`; part L13, under `Modules/`, chapter 5's module
-graph, packages, module verdicts and composition.
+`RelSetting` and `PlaceCtx`; part L9 the one derivation of chapter 11, its
+ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
+`Derivation.lean`); part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
