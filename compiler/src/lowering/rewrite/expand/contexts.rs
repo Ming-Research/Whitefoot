@@ -9,9 +9,8 @@
 
 use std::collections::HashMap;
 
-use super::{Regions, RewriteFailure};
+use super::{Regions, RewriteFailure, intern};
 use crate::semantic::{CheckedExpression, CheckedFunction, CheckedStatement, CheckedType};
-use crate::ir::IrCheckedType;
 use crate::{
     IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrOrigin, IrRegionId,
     IrRegionKind, IrTerminator, IrType, IrValueId, NodePath,
@@ -89,18 +88,9 @@ impl<'a> Expansion<'a> {
             .ok_or(RewriteFailure::Malformed)
     }
 
-    /// A new value of the unit type, which the function's type table gains
-    /// if it lacks it: a symbolic phase types every value by that table.
+    /// A new value of the unit type.
     fn fresh_unit(&mut self) -> Result<IrValueId, RewriteFailure> {
-        let types = &mut self.function.analysis.types;
-        let index = match types.iter().position(|ty| *ty == CheckedType::Unit) {
-            Some(index) => index,
-            None => {
-                types.push(CheckedType::Unit);
-                types.len() - 1
-            }
-        };
-        let ty = IrType::Checked(IrCheckedType::from_index(index).ok_or(RewriteFailure::Malformed)?);
+        let ty = IrType::Checked(intern(self.function, CheckedType::Unit)?);
         let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
         self.function.values.push(ty);
         Ok(value)
@@ -295,7 +285,12 @@ impl<'a> Expansion<'a> {
             }
             IrRegionKind::Loop(_) => Ok(own.get(1).copied()),
             IrRegionKind::CountedLoop(_) => Ok(own.last().copied()),
-            IrRegionKind::Atomic => Err(RewriteFailure::Unsupported("atomic statement")),
+            // An atomic statement's block ends where its last statement
+            // does; its own releases follow there.
+            IrRegionKind::Atomic => match self.regions.children[region.index()].last() {
+                Some(last) => self.end(*last),
+                None => Ok(Some(entry)),
+            },
             IrRegionKind::Body | IrRegionKind::Arm => Err(RewriteFailure::Malformed),
         }
     }

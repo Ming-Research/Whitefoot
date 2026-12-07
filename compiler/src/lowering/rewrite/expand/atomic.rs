@@ -1,0 +1,1109 @@
+//! Atomic statements [SHARE-2, SHARE-3]: each statement's targets in lock
+//! order with a taken word for each lazily taken group, the retried
+//! acquisition and the watch of a guard, the takes each statement of the
+//! block owes before it runs, and the release at the block's end and before
+//! every exit that leaves it.
+//!
+//! Today's lowering decides each of these from the statement's targets and
+//! the bindings each statement reads; this step reads the same facts, so
+//! the groups, their order and the lock ledger are today's.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use super::{Placement, Regions, RewriteFailure, intern};
+use crate::lowering::builder::{
+    AtomicLedger, Condition, LoweringContext, Operand, Root, WakeScope, block_bindings,
+    expression_bindings, guard_condition, statement_bindings,
+};
+use crate::semantic::model::IntegerType;
+use crate::semantic::{
+    BindingId, CheckedExpression, CheckedFunction, CheckedPlaceRoot, CheckedStatement,
+    CheckedTarget, CheckedTargetKind, CheckedType, CheckedValue,
+};
+use crate::{
+    IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
+    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrPlace,
+    IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
+    IrWakeAtom, IrWakeCode, IrWakeOperand, IrWakeTest, NodePath, SourceDescription,
+};
+
+/// Expands every atomic statement of `function`, recording the blocks it
+/// adds in `placement` and each statement's lock ledger in `ledgers`.
+pub(super) fn atomics(
+    function: &mut IrFunction,
+    context: &LoweringContext<'_>,
+    regions: &Regions,
+    statements: &HashMap<&NodePath, &CheckedStatement>,
+    placement: &mut Placement,
+    ledgers: &mut Vec<AtomicLedger>,
+) -> Result<(), RewriteFailure> {
+    let atomics = function
+        .analysis
+        .regions
+        .iter()
+        .enumerate()
+        .filter(|(_, region)| matches!(region.kind, IrRegionKind::Atomic))
+        .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed))
+        .collect::<Result<Vec<_>, _>>()?;
+    for region in atomics {
+        let mut expansion = Expansion {
+            function: &mut *function,
+            context,
+            regions,
+            statements,
+            placement: &mut *placement,
+        };
+        let ledger = expansion.atomic(region)?;
+        ledgers.push(ledger);
+    }
+    Ok(())
+}
+
+/// One target, by the hold that gives its holder root the state.
+struct Target<'a> {
+    checked: &'a CheckedTarget,
+    root: IrRootId,
+    /// The holder's content after the hold: the address of the state.
+    state: IrValueId,
+}
+
+struct Group {
+    targets: Vec<usize>,
+    flag: Option<IrValueId>,
+}
+
+/// One atomic statement as its expansion reads it.
+struct Statement<'a> {
+    region: IrRegionId,
+    origin: IrOrigin,
+    targets: Vec<Target<'a>>,
+    groups: Vec<Group>,
+    /// The group of each target binding.
+    bindings: HashMap<BindingId, usize>,
+    ledger: AtomicLedger,
+}
+
+impl Statement<'_> {
+    fn group(&self, index: usize) -> IrAtomicGroup {
+        IrAtomicGroup {
+            targets: self.groups[index]
+                .targets
+                .iter()
+                .map(|target| {
+                    let target = &self.targets[*target];
+                    (target.root, !target.checked.reads)
+                })
+                .collect(),
+        }
+    }
+
+    fn reached(&self, roots: &[Root]) -> BTreeSet<usize> {
+        roots
+            .iter()
+            .filter_map(|root| self.bindings.get(&root.binding).copied())
+            .collect()
+    }
+}
+
+struct Expansion<'f, 'c, 'a> {
+    function: &'f mut IrFunction,
+    context: &'f LoweringContext<'c>,
+    regions: &'f Regions,
+    statements: &'f HashMap<&'a NodePath, &'a CheckedStatement>,
+    placement: &'f mut Placement,
+}
+
+/// Where control is while a sequence is written: a block and the place in
+/// it where the next instruction goes.
+#[derive(Clone, Copy)]
+struct Cursor {
+    block: IrBlockId,
+    at: usize,
+}
+
+impl<'a> Expansion<'_, '_, 'a> {
+    fn statement(&self, region: IrRegionId) -> Result<&'a CheckedStatement, RewriteFailure> {
+        let node = self.function.analysis.regions[region.index()]
+            .node
+            .ok_or(RewriteFailure::Malformed)?;
+        let path = self
+            .function
+            .analysis
+            .nodes
+            .get(node.index())
+            .ok_or(RewriteFailure::Malformed)?;
+        self.statements
+            .get(path)
+            .copied()
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    fn origin(&self, region: IrRegionId) -> Result<IrOrigin, RewriteFailure> {
+        Ok(IrOrigin {
+            node: self.function.analysis.regions[region.index()]
+                .node
+                .ok_or(RewriteFailure::Malformed)?,
+            statement: region,
+        })
+    }
+
+    fn fresh(&mut self, ty: CheckedType) -> Result<IrValueId, RewriteFailure> {
+        let ty = IrType::Checked(intern(self.function, ty)?);
+        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
+        self.function.values.push(ty);
+        Ok(value)
+    }
+
+    fn new_block(&mut self) -> Result<IrBlockId, RewriteFailure> {
+        let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+        self.function.blocks.push(IrBlock {
+            parameters: Vec::new(),
+            instructions: Vec::new(),
+            terminator: IrTerminator::Unreachable,
+            origins: Vec::new(),
+            parameter_roles: Vec::new(),
+        });
+        Ok(block)
+    }
+
+    fn insert(&mut self, cursor: &mut Cursor, instruction: IrInstruction, origin: IrOrigin) {
+        let block = &mut self.function.blocks[cursor.block.index()];
+        block.instructions.insert(cursor.at, instruction);
+        block.origins.insert(cursor.at, origin);
+        cursor.at += 1;
+    }
+
+    fn step(&mut self, cursor: &mut Cursor, step: IrAtomicStep, origin: IrOrigin) {
+        self.insert(cursor, IrInstruction::Analysis(IrAnalysisInstruction::Atomic(step)), origin);
+    }
+
+    /// Ends the block at `cursor` there: what follows it, its terminator
+    /// included, moves to a new block, which the regions from `first` on
+    /// that started in the block now start in. The block is left to its
+    /// caller to terminate.
+    fn split(&mut self, cursor: Cursor, first: IrRegionId) -> Result<IrBlockId, RewriteFailure> {
+        let moved = self.new_block()?;
+        let block = &mut self.function.blocks[cursor.block.index()];
+        let instructions = block.instructions.split_off(cursor.at);
+        let origins = block.origins.split_off(cursor.at);
+        let terminator = std::mem::replace(&mut block.terminator, IrTerminator::Unreachable);
+        let target = &mut self.function.blocks[moved.index()];
+        target.instructions = instructions;
+        target.origins = origins;
+        target.terminator = terminator;
+        for region in &mut self.function.analysis.regions[first.index()..] {
+            if region.entry == cursor.block {
+                region.entry = moved;
+            }
+        }
+        Ok(moved)
+    }
+
+    fn terminate(&mut self, block: IrBlockId, terminator: IrTerminator) {
+        self.function.blocks[block.index()].terminator = terminator;
+    }
+
+    /// Whether `region` is `ancestor` or inside it.
+    fn within(&self, mut region: IrRegionId, ancestor: IrRegionId) -> bool {
+        loop {
+            if region == ancestor {
+                return true;
+            }
+            match self.function.analysis.regions[region.index()].parent {
+                Some(parent) => region = parent,
+                None => return false,
+            }
+        }
+    }
+
+    /// The last region inside `region`, by creation order.
+    fn last_within(&self, region: IrRegionId) -> IrRegionId {
+        let mut last = region;
+        for index in region.index() + 1..self.function.analysis.regions.len() {
+            let Some(id) = IrRegionId::from_index(index) else {
+                break;
+            };
+            if !self.within(id, region) {
+                break;
+            }
+            last = id;
+        }
+        last
+    }
+
+    fn next_region(&self, region: IrRegionId) -> IrRegionId {
+        IrRegionId::from_index(self.last_within(region).index() + 1).unwrap_or(region)
+    }
+
+    /// The block control is in after the statement `region`, if it can
+    /// reach the next statement.
+    fn end(&self, region: IrRegionId) -> Result<Option<IrBlockId>, RewriteFailure> {
+        let own = &self.regions.own[region.index()];
+        let entry = self.function.analysis.regions[region.index()].entry;
+        match self.function.analysis.regions[region.index()].kind {
+            IrRegionKind::Statement => match self.statement(region)? {
+                CheckedStatement::Return { .. }
+                | CheckedStatement::Break { .. }
+                | CheckedStatement::Continue { .. }
+                | CheckedStatement::Give { .. } => Ok(None),
+                _ if own.is_empty() => Ok(Some(entry)),
+                _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
+            },
+            IrRegionKind::Branch | IrRegionKind::Initializer(_) => {
+                let arms = match self.statement(region)? {
+                    CheckedStatement::Match { arms, .. }
+                    | CheckedStatement::ValueMatchLet { arms, .. } => arms.len(),
+                    _ => return Err(RewriteFailure::Unsupported("propagation")),
+                };
+                Ok(own.get(arms).copied())
+            }
+            IrRegionKind::Loop(_) => Ok(own.get(1).copied()),
+            IrRegionKind::CountedLoop(_) => Ok(own.last().copied()),
+            IrRegionKind::Atomic | IrRegionKind::Body | IrRegionKind::Arm => {
+                Err(RewriteFailure::Malformed)
+            }
+        }
+    }
+
+    /// The statement regions inside the atomic statement `region`, in
+    /// order.
+    fn inner_statements(&self, region: IrRegionId) -> Vec<IrRegionId> {
+        (region.index() + 1..=self.last_within(region).index())
+            .filter_map(IrRegionId::from_index)
+            .filter(|inner| {
+                !matches!(
+                    self.function.analysis.regions[inner.index()].kind,
+                    IrRegionKind::Arm | IrRegionKind::Body
+                )
+            })
+            .collect()
+    }
+
+    /// Expands the atomic statement `region` and gives its lock ledger.
+    fn atomic(&mut self, region: IrRegionId) -> Result<AtomicLedger, RewriteFailure> {
+        let CheckedStatement::Atomic {
+            node_path,
+            targets,
+            guard,
+            body,
+            ..
+        } = self.statement(region)?
+        else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let origin = self.origin(region)?;
+        let entry = self.function.analysis.regions[region.index()].entry;
+
+        // The statement's own instructions before its block: each target's
+        // handle and hold, then the guard and its wait.
+        let own = self.function.blocks[entry.index()]
+            .origins
+            .iter()
+            .enumerate()
+            .filter(|(_, origin)| origin.statement == region)
+            .map(|(position, _)| position)
+            .collect::<Vec<_>>();
+        let first = *own.first().ok_or(RewriteFailure::Malformed)?;
+        let ledger_site = self
+            .context
+            .lock_ledger_sources
+            .get(node_path)
+            .cloned()
+            .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
+        let mut holds = Vec::new();
+        for position in &own {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Hold {
+                root,
+                new_content,
+                key,
+                ..
+            }) = &self.function.blocks[entry.index()].instructions[*position]
+            {
+                if key.is_some() {
+                    return Err(RewriteFailure::Unsupported("a map target"));
+                }
+                holds.push((*position, *root, *new_content));
+            }
+        }
+        if holds.len() != targets.len() {
+            return Err(RewriteFailure::Malformed);
+        }
+        let setup_end = holds.last().map_or(first, |(position, _, _)| position + 1);
+        let wait = match guard {
+            Some(_) => own.iter().find_map(|position| {
+                match &self.function.blocks[entry.index()].instructions[*position] {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Await { guard }) => Some((*position, *guard)),
+                    _ => None,
+                }
+            }),
+            None => None,
+        };
+
+        let mut statement = Statement {
+            region,
+            origin,
+            targets: Vec::new(),
+            groups: Vec::new(),
+            bindings: HashMap::new(),
+            ledger: AtomicLedger::new(ledger_site.clone()),
+        };
+        for (target, (_, root, state)) in targets.iter().zip(&holds) {
+            if !matches!(target.kind, CheckedTargetKind::Object) {
+                return Err(RewriteFailure::Unsupported("a map target"));
+            }
+            statement.targets.push(Target {
+                checked: target,
+                root: *root,
+                state: *state,
+            });
+        }
+
+        // Groups in lock order, and which of them are taken before the
+        // block runs.
+        let mut grouped = BTreeMap::new();
+        for (index, target) in targets.iter().enumerate() {
+            grouped
+                .entry(target.lock_order.clone())
+                .or_insert_with(Vec::new)
+                .push(index);
+        }
+        let mut guard_roots = Vec::new();
+        if let Some(guard) = guard {
+            expression_bindings(guard, &mut guard_roots);
+        }
+        let mut body_roots = Vec::new();
+        block_bindings(body, &mut body_roots);
+        let guard_site = guard
+            .as_deref()
+            .and_then(CheckedExpression::carrier)
+            .and_then(|path| self.context.lock_ledger_sources.get(path))
+            .cloned()
+            .unwrap_or_else(|| ledger_site.clone());
+        let target_site = |target: &CheckedTarget| {
+            self.context
+                .target_ledger_sources
+                .get(&target.node_path)
+                .cloned()
+                .unwrap_or_else(|| SourceDescription::literal("<unknown site>"))
+        };
+        let mut eager_direct = BTreeMap::new();
+        for (group, indexes) in grouped.values().enumerate() {
+            let source = indexes.iter().find_map(|index| {
+                let target = &targets[*index];
+                if guard_roots.iter().any(|root| root.binding == target.binding) {
+                    Some(guard_site.clone())
+                } else if !body_roots.iter().any(|root| root.binding == target.binding) {
+                    Some(target_site(target))
+                } else {
+                    None
+                }
+            });
+            if let Some(source) = source {
+                eager_direct.insert(group, source);
+            }
+        }
+        let eager = eager_direct.keys().next_back().copied();
+
+        // The setup, in lock order: each group's targets, then its taken
+        // word when it is taken lazily.
+        let mut runs = Vec::with_capacity(holds.len());
+        let mut start = first;
+        for (position, _, _) in &holds {
+            runs.push(start..position + 1);
+            start = position + 1;
+        }
+        let block = &self.function.blocks[entry.index()];
+        let taken = |range: &std::ops::Range<usize>| {
+            block.instructions[range.clone()]
+                .iter()
+                .cloned()
+                .zip(block.origins[range.clone()].iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let runs = runs.iter().map(taken).collect::<Vec<_>>();
+        let mut setup = vec![(
+            IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Begin)),
+            origin,
+        )];
+        for (group, indexes) in grouped.into_values().enumerate() {
+            let names = indexes
+                .iter()
+                .map(|index| targets[*index].ledger_name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            statement
+                .ledger
+                .push_group(names, targets[indexes[0]].ledger_state.clone());
+            if indexes.len() > 1 {
+                return Err(RewriteFailure::Unsupported("a group of several objects"));
+            }
+            for index in &indexes {
+                setup.extend(runs[*index].iter().cloned());
+                statement.bindings.insert(targets[*index].binding, group);
+            }
+            let flag = if eager.is_some_and(|last| group <= last) {
+                None
+            } else {
+                let flag = self.fresh(CheckedType::Integer(IntegerType::U64))?;
+                setup.push((
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Flag {
+                        result: flag,
+                    })),
+                    origin,
+                ));
+                Some(flag)
+            };
+            statement.groups.push(Group {
+                targets: indexes,
+                flag,
+            });
+        }
+        let block = &mut self.function.blocks[entry.index()];
+        let (instructions, origins) = setup.into_iter().unzip::<_, _, Vec<_>, Vec<_>>();
+        let count = instructions.len();
+        let rest = block.instructions.split_off(setup_end);
+        let rest_origins = block.origins.split_off(setup_end);
+        block.instructions.truncate(first);
+        block.origins.truncate(first);
+        block.instructions.extend(instructions);
+        block.origins.extend(origins);
+        block.instructions.extend(rest);
+        block.origins.extend(rest_origins);
+        let shift = count as isize - (setup_end - first) as isize;
+        let wait = wait.map(|(position, guard)| ((position as isize + shift) as usize, guard));
+        let mut cursor = Cursor {
+            block: entry,
+            at: first + count,
+        };
+
+        let mut before = Vec::new();
+        let body_start = match (guard, wait) {
+            (Some(guard), Some((wait, holds_value))) => {
+                // The guard's instructions follow the setup up to its wait.
+                let block = &mut self.function.blocks[entry.index()];
+                let guard_instructions = block
+                    .instructions
+                    .drain(cursor.at..wait)
+                    .zip(block.origins.drain(cursor.at..wait))
+                    .collect::<Vec<_>>();
+                // The wait itself.
+                block.instructions.remove(cursor.at);
+                block.origins.remove(cursor.at);
+                let proceed_first = IrRegionId::from_index(region.index() + 1).ok_or(RewriteFailure::Malformed)?;
+                let proceed = self.split(cursor, proceed_first)?;
+                let acquire = self.new_block()?;
+                before.push(acquire);
+                self.terminate(
+                    entry,
+                    IrTerminator::Jump {
+                        target: acquire,
+                        arguments: Vec::new(),
+                        drops: Vec::new(),
+                    },
+                );
+                let mut at = Cursor {
+                    block: acquire,
+                    at: 0,
+                };
+                self.step(&mut at, IrAtomicStep::Begin, origin);
+                let mut roots = Vec::new();
+                expression_bindings(guard, &mut roots);
+                let mut read = statement.reached(&roots);
+                let mut direct = eager_direct.clone();
+                if read.is_empty() {
+                    read.extend(0..statement.groups.len());
+                    direct.extend(read.iter().map(|index| (*index, ledger_site.clone())));
+                }
+                if let Some(last) = read.last().copied().max(eager) {
+                    self.take_through(&mut statement, &mut at, last, &direct, true, &mut before)?;
+                }
+                for (instruction, origin) in guard_instructions {
+                    self.insert(&mut at, instruction, origin);
+                }
+                let watch = self.new_block()?;
+                // Today's lowering allocates the proceeding block before
+                // the watch.
+                before.push(proceed);
+                before.push(watch);
+                self.terminate(
+                    at.block,
+                    IrTerminator::Match {
+                        scrutinee: holds_value,
+                        enum_type: IrEnumType::Bool,
+                        targets: vec![
+                            IrMatchTarget {
+                                tag: 1,
+                                block: proceed,
+                            },
+                            IrMatchTarget { tag: 0, block: watch },
+                        ],
+                    },
+                );
+                let mut at = Cursor {
+                    block: watch,
+                    at: 0,
+                };
+                self.watch(&statement, &mut at, guard)?;
+                self.terminate(
+                    at.block,
+                    IrTerminator::Jump {
+                        target: acquire,
+                        arguments: Vec::new(),
+                        drops: Vec::new(),
+                    },
+                );
+                Cursor {
+                    block: proceed,
+                    at: 0,
+                }
+            }
+            (None, None) => {
+                if let Some(last) = eager {
+                    self.take_through(&mut statement, &mut cursor, last, &eager_direct, true, &mut before)?;
+                }
+                cursor
+            }
+            _ => return Err(RewriteFailure::Malformed),
+        };
+        statement.ledger.body_entry = Some(body_start.block);
+        self.placement.before.entry(region).or_default().extend(before);
+
+        // Each statement of the block first takes the lazy groups it
+        // reaches, and each exit gives up every group.
+        for inner in self.inner_statements(region) {
+            let checked = self.statement(inner)?;
+            let mut roots = Vec::new();
+            statement_bindings(checked, &mut roots);
+            let reached = statement.reached(&roots);
+            let mut blocks = Vec::new();
+            if let Some(last) = reached.last().copied() {
+                let entry = self.function.analysis.regions[inner.index()].entry;
+                let body = &self.function.blocks[entry.index()];
+                let at = body
+                    .origins
+                    .iter()
+                    .position(|origin| self.within(origin.statement, inner))
+                    .ok_or(RewriteFailure::Malformed)?;
+                let source = checked
+                    .ledger_path()
+                    .and_then(|path| self.context.lock_ledger_sources.get(path))
+                    .cloned()
+                    .unwrap_or_else(|| SourceDescription::literal("<unknown site>"));
+                let direct: BTreeMap<_, _> =
+                    reached.into_iter().map(|group| (group, source.clone())).collect();
+                let mut at = Cursor { block: entry, at };
+                self.take_lazily_through(&mut statement, &mut at, last, &direct, inner, &mut blocks)?;
+            }
+            if self.leaves(inner, region)? {
+                self.leave_at_exit(&mut statement, inner, &mut blocks)?;
+            }
+            self.placement.before.entry(inner).or_default().extend(blocks);
+        }
+
+        // The block's end, where it falls through.
+        let children = &self.regions.children[region.index()];
+        let end = match children.last() {
+            Some(last) => self.end(*last)?.map(|block| {
+                let body = &self.function.blocks[block.index()];
+                let after = body
+                    .origins
+                    .iter()
+                    .rposition(|origin| self.within(origin.statement, region))
+                    .map_or(0, |position| position + 1);
+                let at = if block == body_start.block {
+                    after.max(body_start.at)
+                } else {
+                    after
+                };
+                Cursor { block, at }
+            }),
+            None => Some(body_start),
+        };
+        if let Some(mut at) = end {
+            // The block's own releases come first, as one list.
+            let mut blocks = Vec::new();
+            let next = self.next_region(region);
+            self.leave(&mut statement, &mut at, false, next, &mut blocks)?;
+            self.placement.after.entry(region).or_default().extend(blocks);
+        }
+        Ok(statement.ledger)
+    }
+
+    /// Whether the exit statement `inner` leaves the atomic statement
+    /// `region`.
+    fn leaves(&self, inner: IrRegionId, region: IrRegionId) -> Result<bool, RewriteFailure> {
+        if !matches!(
+            self.function.analysis.regions[inner.index()].kind,
+            IrRegionKind::Statement
+        ) {
+            return Ok(false);
+        }
+        match self.statement(inner)? {
+            CheckedStatement::Return { .. } => Ok(true),
+            CheckedStatement::Break { target, .. } | CheckedStatement::Continue { target, .. } => {
+                let inside = self
+                    .function
+                    .analysis
+                    .regions
+                    .iter()
+                    .enumerate()
+                    .any(|(index, candidate)| {
+                        matches!(candidate.kind, IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if id == *target)
+                            && IrRegionId::from_index(index).is_some_and(|id| self.within(id, region))
+                    });
+                if inside {
+                    Ok(false)
+                } else {
+                    Err(RewriteFailure::Unsupported("a loop exit that leaves an atomic statement"))
+                }
+            }
+            CheckedStatement::Give { .. } => {
+                Err(RewriteFailure::Unsupported("a value initializer that leaves an atomic statement"))
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Gives up every group before the return `inner` leaves the
+    /// activation: after its value, ahead of its releases and its join.
+    fn leave_at_exit(
+        &mut self,
+        statement: &mut Statement<'_>,
+        inner: IrRegionId,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(), RewriteFailure> {
+        // A take before the statement moved its start with it.
+        let block = self.function.analysis.regions[inner.index()].entry;
+        let body = &self.function.blocks[block.index()];
+        if !matches!(body.terminator, IrTerminator::Return { .. }) {
+            return Err(RewriteFailure::Malformed);
+        }
+        let at = body
+            .instructions
+            .iter()
+            .zip(&body.origins)
+            .position(|(instruction, origin)| {
+                origin.statement == inner
+                    && matches!(
+                        instruction,
+                        IrInstruction::Analysis(
+                            IrAnalysisInstruction::Release { .. } | IrAnalysisInstruction::ContextJoin { .. }
+                        )
+                    )
+            })
+            .unwrap_or(body.instructions.len());
+        let mut cursor = Cursor { block, at };
+        let next = self.next_region(inner);
+        self.leave(statement, &mut cursor, false, next, blocks)
+    }
+
+    /// Gives up every group, last first, ends the snapshot and releases the
+    /// objects the statement counted, from `at` on.
+    fn leave(
+        &mut self,
+        statement: &mut Statement<'_>,
+        at: &mut Cursor,
+        watched: bool,
+        next: IrRegionId,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(), RewriteFailure> {
+        let origin = statement.origin;
+        statement.ledger.exits.insert(at.block);
+        for index in (0..statement.groups.len()).rev() {
+            let group = statement.group(index);
+            match statement.groups[index].flag {
+                Some(flag) => {
+                    let (work, done) = self.flag_test(at, flag, false, origin, next, blocks)?;
+                    let mut work = Cursor { block: work, at: 0 };
+                    self.step(&mut work, IrAtomicStep::Release { group, watched }, origin);
+                    self.step(&mut work, IrAtomicStep::Mark { flag, taken: false }, origin);
+                    self.terminate(
+                        work.block,
+                        IrTerminator::Jump {
+                            target: done,
+                            arguments: Vec::new(),
+                            drops: Vec::new(),
+                        },
+                    );
+                    *at = Cursor { block: done, at: 0 };
+                }
+                None => self.step(at, IrAtomicStep::Release { group, watched }, origin),
+            }
+        }
+        self.step(at, IrAtomicStep::End, origin);
+        let owned = statement
+            .targets
+            .iter()
+            .filter(|target| !target.checked.kept_by_place)
+            .map(|target| target.root)
+            .collect::<Vec<_>>();
+        if !owned.is_empty() {
+            self.step(at, IrAtomicStep::Drops { targets: owned }, origin);
+        }
+        Ok(())
+    }
+
+    /// Tests the taken word `flag` at `at`: control continues in a new
+    /// block for the work when the group is untaken (`take`) or taken
+    /// (otherwise), and both meet in a second new block holding what
+    /// followed `at`.
+    fn flag_test(
+        &mut self,
+        at: &mut Cursor,
+        flag: IrValueId,
+        take: bool,
+        origin: IrOrigin,
+        next: IrRegionId,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(IrBlockId, IrBlockId), RewriteFailure> {
+        let untaken = self.fresh(CheckedType::Bool)?;
+        self.step(at, IrAtomicStep::Untaken { result: untaken, flag }, origin);
+        let work = self.new_block()?;
+        let done = self.split(*at, next)?;
+        // Today's lowering allocates the work block before the one after.
+        blocks.push(work);
+        blocks.push(done);
+        self.terminate(
+            at.block,
+            IrTerminator::Match {
+                scrutinee: untaken,
+                enum_type: IrEnumType::Bool,
+                targets: vec![
+                    IrMatchTarget {
+                        tag: 1,
+                        block: if take { work } else { done },
+                    },
+                    IrMatchTarget {
+                        tag: 0,
+                        block: if take { done } else { work },
+                    },
+                ],
+            },
+        );
+        Ok((work, done))
+    }
+
+    /// Takes every group through `last` before the block runs, each lazy
+    /// one behind its taken word.
+    fn take_through(
+        &mut self,
+        statement: &mut Statement<'_>,
+        at: &mut Cursor,
+        last: usize,
+        direct: &BTreeMap<usize, SourceDescription>,
+        before_guard: bool,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(), RewriteFailure> {
+        let next = IrRegionId::from_index(statement.region.index() + 1).ok_or(RewriteFailure::Malformed)?;
+        self.take_groups(statement, at, last, direct, before_guard, false, next, blocks)
+    }
+
+    /// Takes the lazy groups through `last` before the statement `inner`.
+    fn take_lazily_through(
+        &mut self,
+        statement: &mut Statement<'_>,
+        at: &mut Cursor,
+        last: usize,
+        direct: &BTreeMap<usize, SourceDescription>,
+        inner: IrRegionId,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(), RewriteFailure> {
+        self.take_groups(statement, at, last, direct, false, true, inner, blocks)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn take_groups(
+        &mut self,
+        statement: &mut Statement<'_>,
+        at: &mut Cursor,
+        last: usize,
+        direct: &BTreeMap<usize, SourceDescription>,
+        before_guard: bool,
+        in_block: bool,
+        next: IrRegionId,
+        blocks: &mut Vec<IrBlockId>,
+    ) -> Result<(), RewriteFailure> {
+        let origin = statement.origin;
+        for index in 0..=last.min(statement.groups.len().saturating_sub(1)) {
+            let flag = statement.groups[index].flag;
+            // An eager group is already held in the block.
+            if flag.is_none() && in_block {
+                continue;
+            }
+            statement
+                .ledger
+                .request(index, at.block, direct, before_guard);
+            let group = statement.group(index);
+            let take = IrAtomicStep::Take {
+                group,
+                first: index == 0,
+            };
+            match flag {
+                Some(flag) => {
+                    let (work, done) = self.flag_test(at, flag, true, origin, next, blocks)?;
+                    let mut work = Cursor { block: work, at: 0 };
+                    self.step(&mut work, take, origin);
+                    self.step(&mut work, IrAtomicStep::Mark { flag, taken: true }, origin);
+                    self.terminate(
+                        work.block,
+                        IrTerminator::Jump {
+                            target: done,
+                            arguments: Vec::new(),
+                            drops: Vec::new(),
+                        },
+                    );
+                    *at = Cursor { block: done, at: 0 };
+                }
+                None => self.step(at, take, origin),
+            }
+        }
+        Ok(())
+    }
+
+    /// The watch a false guard registers before it parks.
+    fn watch(
+        &mut self,
+        statement: &Statement<'_>,
+        at: &mut Cursor,
+        guard: &CheckedExpression,
+    ) -> Result<(), RewriteFailure> {
+        let [target] = statement.targets.as_slice() else {
+            return Err(RewriteFailure::Unsupported("a guard over several targets"));
+        };
+        let targets = statement
+            .targets
+            .iter()
+            .map(|target| target.checked.binding)
+            .collect::<Vec<_>>();
+        let scope = Scope {
+            function: &*self.function,
+            context: self.context,
+        };
+        let condition = guard_condition(&scope, guard, target.checked.binding, &targets)
+            .map_err(RewriteFailure::Lowering)?;
+        let test = if matches!(condition, Condition::True) {
+            if contains_call(guard) {
+                return Err(RewriteFailure::Unsupported("a wake callback"));
+            }
+            None
+        } else {
+            let mut test = IrWakeTest {
+                values: vec![target.state],
+                atoms: Vec::new(),
+                program: Vec::new(),
+                callback: None,
+            };
+            self.wake_program(&condition, target.state, &mut test, at, statement.origin)?;
+            Some(test)
+        };
+        let site = self
+            .function
+            .analysis
+            .nodes
+            .get(statement.origin.node.index())
+            .and_then(|path| self.context.wait_report_sources.get(path))
+            .cloned()
+            .unwrap_or_else(|| {
+                SourceDescription::literal("waits for the guard of an atomic statement (source unavailable)")
+            });
+        self.step(
+            at,
+            IrAtomicStep::Watch {
+                target: target.root,
+                test,
+                site,
+            },
+            statement.origin,
+        );
+        Ok(())
+    }
+
+    /// Appends `condition`'s atoms, values and postfix codes to `test`,
+    /// evaluating each value at `at`, as today's lowering orders them.
+    fn wake_program(
+        &mut self,
+        condition: &Condition<'_>,
+        state: IrValueId,
+        test: &mut IrWakeTest,
+        at: &mut Cursor,
+        origin: IrOrigin,
+    ) -> Result<(), RewriteFailure> {
+        match condition {
+            Condition::True => Err(RewriteFailure::Malformed),
+            Condition::Atom(atom) => {
+                let field = wake_field(state, &atom.field, test)?;
+                let operand = match &atom.operand {
+                    Operand::Field(other) => IrWakeOperand::Field(wake_field(state, other, test)?),
+                    Operand::Value(value) => {
+                        let value = self.captured(value, at, origin)?;
+                        test.values.push(value);
+                        IrWakeOperand::Value(test.values.len() - 1)
+                    }
+                    Operand::False => {
+                        let value = self.fresh(CheckedType::Bool)?;
+                        self.insert(
+                            at,
+                            IrInstruction::Define {
+                                result: value,
+                                ty: self.function.values[value.index()],
+                                operation: IrOperation::Constant(IrConstant::Bool(false)),
+                            },
+                            origin,
+                        );
+                        test.values.push(value);
+                        IrWakeOperand::Value(test.values.len() - 1)
+                    }
+                };
+                let index = u8::try_from(test.atoms.len()).map_err(|_| RewriteFailure::Malformed)?;
+                test.atoms.push(IrWakeAtom {
+                    field,
+                    comparison: atom.comparison,
+                    operand,
+                });
+                test.program.push(IrWakeCode::Atom(index));
+                Ok(())
+            }
+            Condition::And(parts) | Condition::Or(parts) => {
+                let code = if matches!(condition, Condition::And(_)) {
+                    IrWakeCode::And
+                } else {
+                    IrWakeCode::Or
+                };
+                for (index, part) in parts.iter().enumerate() {
+                    self.wake_program(part, state, test, at, origin)?;
+                    if index > 0 {
+                        test.program.push(code);
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// A constant or a captured local a wake test compares against,
+    /// evaluated at `at` as today's lowering evaluates it.
+    fn captured(
+        &mut self,
+        expression: &CheckedExpression,
+        at: &mut Cursor,
+        origin: IrOrigin,
+    ) -> Result<IrValueId, RewriteFailure> {
+        match expression {
+            CheckedExpression::Constant(value) | CheckedExpression::NamedConstant { value, .. } => {
+                let constant = match *value {
+                    CheckedValue::Bool(value) => IrConstant::Bool(value),
+                    CheckedValue::Integer { ty, bits } => IrConstant::Integer {
+                        ty: IrType::Checked(intern(self.function, CheckedType::Integer(ty))?),
+                        bits,
+                    },
+                    _ => return Err(RewriteFailure::Malformed),
+                };
+                let result = self.fresh(value.ty())?;
+                self.insert(
+                    at,
+                    IrInstruction::Define {
+                        result,
+                        ty: self.function.values[result.index()],
+                        operation: IrOperation::Constant(constant),
+                    },
+                    origin,
+                );
+                Ok(result)
+            }
+            CheckedExpression::Binding { binding, ty, .. } => {
+                let root = self
+                    .function
+                    .analysis
+                    .roots
+                    .iter()
+                    .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
+                    .and_then(IrRootId::from_index)
+                    .ok_or(RewriteFailure::Malformed)?;
+                let place = whole_place(self.function, root)?;
+                let result = self.fresh(*ty)?;
+                self.insert(
+                    at,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }),
+                    origin,
+                );
+                Ok(result)
+            }
+            _ => Err(RewriteFailure::Unsupported("a wake test of a constructed value")),
+        }
+    }
+}
+
+/// The value of `test` addressing the scalar `path` selects in the state.
+fn wake_field(state: IrValueId, path: &[u32], test: &mut IrWakeTest) -> Result<usize, RewriteFailure> {
+    if !path.is_empty() {
+        return Err(RewriteFailure::Unsupported("a wake test of a state field"));
+    }
+    test.values.push(state);
+    Ok(test.values.len() - 1)
+}
+
+fn contains_call(expression: &CheckedExpression) -> bool {
+    matches!(expression, CheckedExpression::UserCall { .. })
+        || crate::semantic::model::expression_children(expression)
+            .into_iter()
+            .any(contains_call)
+}
+
+/// The place that names the whole of `root`, added if the function has
+/// none.
+fn whole_place(function: &mut IrFunction, root: IrRootId) -> Result<IrPlaceId, RewriteFailure> {
+    let places = &mut function.analysis.places;
+    if let Some(index) = places
+        .iter()
+        .position(|place| place.base == root && place.steps.is_empty())
+    {
+        return IrPlaceId::from_index(index).ok_or(RewriteFailure::Malformed);
+    }
+    places.push(IrPlace {
+        base: root,
+        steps: Vec::new(),
+        possible_roots: vec![root],
+    });
+    IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::Malformed)
+}
+
+/// What the wake-test derivation reads of a function in the expanded phase.
+struct Scope<'f, 'c> {
+    function: &'f IrFunction,
+    context: &'f LoweringContext<'c>,
+}
+
+impl<'c> WakeScope<'c> for Scope<'_, 'c> {
+    fn lowered(&self, ty: CheckedType) -> Result<IrType, crate::LoweringFailure> {
+        crate::lowering::lower_type(self.context.erasure, ty)
+    }
+
+    fn wake_nominals(&self) -> &'c [crate::IrNominal] {
+        self.context.nominals
+    }
+
+    fn wake_functions(&self) -> &'c [CheckedFunction] {
+        self.context.checked_functions
+    }
+
+    fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, crate::LoweringFailure> {
+        let roots = &self.function.analysis.roots;
+        if roots.iter().any(|root| root.key == IrRootKey::Holder(binding)) {
+            return Ok(false);
+        }
+        let Some(root) = roots
+            .iter()
+            .find(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+        else {
+            return Ok(false);
+        };
+        let checked = self
+            .function
+            .analysis
+            .types
+            .get(root.ty.index())
+            .copied()
+            .ok_or(crate::LoweringFailure::InvalidCheckedProgram)?;
+        Ok(self.lowered(checked)? == ty)
+    }
+}

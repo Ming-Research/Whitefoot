@@ -73,8 +73,8 @@ enum TableTake {
     },
 }
 #[derive(Clone, Copy)]
-struct Root {
-    binding: BindingId,
+pub(in crate::lowering) struct Root {
+    pub(in crate::lowering) binding: BindingId,
 }
 impl Root {
     fn whole(binding: BindingId) -> Self {
@@ -349,8 +349,12 @@ impl IrBuilder<'_> {
             self.leave_atomic(&region)?;
         }
         self.bindings.retain(|b, _| enclosing.contains(b));
-        self.lock_ledger
-            .extend(ledger.borrow().render(self.function_name, &self.blocks));
+        let blocks = &self.blocks;
+        self.lock_ledger.extend(ledger.borrow().render(
+            self.function_name,
+            blocks.len(),
+            |block| blocks.get(block.index()).and_then(|block| block.terminator.as_ref()),
+        ));
         Ok(())
     }
     fn u64_constant(&mut self, bits: u64) -> Result<IrValueId, LoweringFailure> {
@@ -941,7 +945,7 @@ impl IrBuilder<'_> {
 }
 /// Executable uses throughout a block, reusing the same direct-expression
 /// walk that triggers lazy acquisition while lowering each statement.
-fn block_bindings(statements: &[CheckedStatement], roots: &mut Vec<Root>) {
+pub(in crate::lowering) fn block_bindings(statements: &[CheckedStatement], roots: &mut Vec<Root>) {
     for statement in statements {
         statement_bindings(statement, roots);
         match statement {
@@ -970,7 +974,7 @@ fn block_bindings(statements: &[CheckedStatement], roots: &mut Vec<Root>) {
 }
 /// The places a statement's own expressions reach, not those of the blocks
 /// it holds.
-fn statement_bindings(statement: &CheckedStatement, roots: &mut Vec<Root>) {
+pub(in crate::lowering) fn statement_bindings(statement: &CheckedStatement, roots: &mut Vec<Root>) {
     match statement {
         CheckedStatement::Let { value, .. }
         | CheckedStatement::DestructuringLet { value, .. }
@@ -1005,7 +1009,7 @@ fn statement_bindings(statement: &CheckedStatement, roots: &mut Vec<Root>) {
     }
 }
 
-fn expression_bindings(expression: &CheckedExpression, roots: &mut Vec<Root>) {
+pub(in crate::lowering) fn expression_bindings(expression: &CheckedExpression, roots: &mut Vec<Root>) {
     match expression {
         CheckedExpression::Constant(_) | CheckedExpression::NamedConstant { .. } => {}
         CheckedExpression::Binding { binding, .. }

@@ -479,8 +479,91 @@ pub enum IrAnalysisInstruction {
     /// The join of every context the activation started, before its exit
     /// `exit` [WAIT-3]. Only the expanded phase holds it.
     ContextJoin { result: IrValueId, exit: IrNodeId },
+    /// One run-time step of an atomic statement [SHARE-2, SHARE-3]. Only the
+    /// expanded phase holds it.
+    Atomic(IrAtomicStep),
     /// One proof instruction.
     Proof(IrProof),
+}
+
+/// One run-time step of an atomic statement, placed by expanding its
+/// region. A target is named by its holder root, whose hold the
+/// representing step turns into the object and its state.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum IrAtomicStep {
+    /// The statement's snapshot begins, or begins again on a retry.
+    Begin,
+    /// The statement's snapshot ends.
+    End,
+    /// A lazily taken group's taken word, cleared. The result stands for
+    /// the word, typed by its content until the word is given its address.
+    Flag { result: IrValueId },
+    /// Whether the group whose taken word is `flag` is not taken.
+    Untaken { result: IrValueId, flag: IrValueId },
+    /// The taken word `flag` set to `taken`.
+    Mark { flag: IrValueId, taken: bool },
+    /// One group taken; `first` when the statement holds nothing before it.
+    Take { group: IrAtomicGroup, first: bool },
+    /// One group given up. After a false guard, `watched`, the statement
+    /// wrote nothing.
+    Release { group: IrAtomicGroup, watched: bool },
+    /// The watch of one object target, with the wake test a write of its
+    /// state checks.
+    Watch {
+        target: IrRootId,
+        test: Option<super::IrWakeTest>,
+        site: crate::SourceDescription,
+    },
+    /// The release of each target object the statement counted a handle of.
+    Drops { targets: Vec<IrRootId> },
+}
+
+/// The targets of one lock group, in order, each with whether the
+/// statement's block or guard may write its state.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IrAtomicGroup {
+    pub(crate) targets: Vec<(IrRootId, bool)>,
+}
+
+impl IrAtomicStep {
+    fn results(&self) -> Vec<IrValueId> {
+        match self {
+            Self::Flag { result } | Self::Untaken { result, .. } => vec![*result],
+            Self::Begin
+            | Self::End
+            | Self::Mark { .. }
+            | Self::Take { .. }
+            | Self::Release { .. }
+            | Self::Watch { .. }
+            | Self::Drops { .. } => Vec::new(),
+        }
+    }
+
+    fn operand_refs(&self) -> Vec<&IrValueId> {
+        match self {
+            Self::Untaken { flag, .. } | Self::Mark { flag, .. } => vec![flag],
+            Self::Watch { test, .. } => test.iter().flat_map(|test| &test.values).collect(),
+            Self::Begin
+            | Self::End
+            | Self::Flag { .. }
+            | Self::Take { .. }
+            | Self::Release { .. }
+            | Self::Drops { .. } => Vec::new(),
+        }
+    }
+
+    fn operands_mut(&mut self) -> Vec<&mut IrValueId> {
+        match self {
+            Self::Untaken { flag, .. } | Self::Mark { flag, .. } => vec![flag],
+            Self::Watch { test, .. } => test.iter_mut().flat_map(|test| &mut test.values).collect(),
+            Self::Begin
+            | Self::End
+            | Self::Flag { .. }
+            | Self::Take { .. }
+            | Self::Release { .. }
+            | Self::Drops { .. } => Vec::new(),
+        }
+    }
 }
 
 impl IrAnalysisInstruction {
@@ -507,6 +590,7 @@ impl IrAnalysisInstruction {
                 .chain(call.new_contents.iter().map(|write| write.content))
                 .collect(),
             Self::Destructure { fields, .. } => fields.iter().map(|(_, value)| *value).collect(),
+            Self::Atomic(step) => step.results(),
             Self::Await { .. } | Self::Release { .. } | Self::Discard { .. } | Self::Proof(_) => {
                 Vec::new()
             }
@@ -544,6 +628,7 @@ impl IrAnalysisInstruction {
             | Self::ContextStart { .. }
             | Self::ContextAwait { .. }
             | Self::ContextJoin { .. }
+            | Self::Atomic(_)
             | Self::Proof(_) => Vec::new(),
         }
     }
@@ -569,6 +654,7 @@ impl IrAnalysisInstruction {
             | Self::ContextStart { .. }
             | Self::ContextAwait { .. }
             | Self::ContextJoin { .. }
+            | Self::Atomic(_)
             | Self::Proof(_) => None,
         }
     }
@@ -580,15 +666,16 @@ impl IrAnalysisInstruction {
     }
 
     /// Whether a function of `phase` may hold the instruction: a proof
-    /// instruction only before it is attached, a context placeholder only
-    /// once expanded, the other kinds in every phase that keeps roots and
-    /// places.
+    /// instruction only before it is attached, a context or atomic
+    /// placeholder only once expanded, the other kinds in every phase that
+    /// keeps roots and places.
     pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
         match self {
             Self::Proof(_) => matches!(phase, IrPhase::Analysis),
-            Self::ContextStart { .. } | Self::ContextAwait { .. } | Self::ContextJoin { .. } => {
-                matches!(phase, IrPhase::Expanded)
-            }
+            Self::ContextStart { .. }
+            | Self::ContextAwait { .. }
+            | Self::ContextJoin { .. }
+            | Self::Atomic(_) => matches!(phase, IrPhase::Expanded),
             _ => phase.is_symbolic(),
         }
     }
@@ -618,6 +705,7 @@ impl IrAnalysisInstruction {
                 call.arguments.iter().map(|argument| &argument.value).collect()
             }
             Self::ContextAwait { start, .. } => vec![start],
+            Self::Atomic(step) => step.operand_refs(),
             Self::Construct { fields, .. } => fields.iter().collect(),
             Self::Destructure { value, .. }
             | Self::Project { value, .. }
@@ -650,6 +738,7 @@ impl IrAnalysisInstruction {
                 .map(|argument| &mut argument.value)
                 .collect(),
             Self::ContextAwait { start, .. } => vec![start],
+            Self::Atomic(step) => step.operands_mut(),
             Self::Construct { fields, .. } => fields.iter_mut().collect(),
             Self::Destructure { value, .. }
             | Self::Project { value, .. }

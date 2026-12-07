@@ -37,7 +37,10 @@ use crate::semantic::{
 use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
+pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description};
+pub(super) use lock_ledger::AtomicLedger;
+pub(super) use wake::{Condition, Operand, WakeScope, guard_condition, wake_scalar};
 pub(super) use storage::collect_addressed_bindings;
 
 #[cfg(test)]
@@ -351,12 +354,12 @@ pub(super) struct LoweringContext<'program> {
     pub(super) elements: &'program [IrType],
     pub(super) constants: &'program [IrGlobalConstant],
     /// Checked source bodies used to derive guard consequences through calls.
-    checked_functions: &'program [crate::semantic::CheckedFunction],
+    pub(super) checked_functions: &'program [crate::semantic::CheckedFunction],
     /// Every physical function's declared IR result, indexed by its IR ordinal.
     pub(super) function_results: &'program [IrType],
     pub(super) synthesis: &'program SynthesisCell,
-    lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
-    target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    pub(super) lock_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
+    pub(super) target_ledger_sources: &'program HashMap<NodePath, crate::SourceDescription>,
     pub(super) wait_report_sources: &'program HashMap<NodePath, crate::SourceDescription>,
 }
 

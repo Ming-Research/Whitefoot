@@ -5,31 +5,62 @@
 //! first and its hidden increment is exact [FN-1]; an ordinary loop that no
 //! `break` leaves gets the exit block that ends in `Unreachable`; a spawn
 //! starts a context, awaited and joined where the checker's plan says
-//! ([`contexts`]). The step
+//! ([`contexts`]); an atomic statement takes and gives up its targets as
+//! today's lowering orders them ([`atomic`]). The step
 //! also writes down, as a [`Layout`], the order in which today's lowering
 //! allocates the blocks, which the order step restores once the regions are
 //! gone.
 
+mod atomic;
 mod contexts;
 
 use std::collections::HashMap;
 
 use super::{RewriteFailure, expect_phase};
-use crate::semantic::{CheckedFunction, CheckedLoopId, CheckedStatement};
+use crate::lowering::builder::{AtomicLedger, LoweringContext};
+use crate::semantic::{CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType};
+use crate::ir::IrCheckedType;
 use crate::{
     IrBlock, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrMatchTarget,
     IrOperation, IrPhase, IrRegionId, IrRegionKind, IrTerminator, IrValueId, NodePath,
 };
 
+/// The id of checked type `ty` in `function`'s type table, which gains it
+/// if it lacks it: a symbolic phase types every value by that table.
+pub(super) fn intern(function: &mut IrFunction, ty: CheckedType) -> Result<IrCheckedType, RewriteFailure> {
+    let types = &mut function.analysis.types;
+    let index = match types.iter().position(|known| *known == ty) {
+        Some(index) => index,
+        None => {
+            types.push(ty);
+            types.len() - 1
+        }
+    };
+    IrCheckedType::from_index(index).ok_or(RewriteFailure::Malformed)
+}
+
+/// Where the blocks an expansion adds go in today's allocation order,
+/// which no region's own range gives.
+#[derive(Default)]
+pub(super) struct Placement {
+    /// Blocks placed when a region is reached, before its own.
+    before: HashMap<IrRegionId, Vec<IrBlockId>>,
+    /// Blocks placed once a region's children are.
+    after: HashMap<IrRegionId, Vec<IrBlockId>>,
+}
+
 /// What the later steps need of the statement structure once the regions
 /// are gone.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Layout {
     /// Every block, in the order today's lowering allocates them.
     pub(crate) order: Vec<IrBlockId>,
     /// Each counted loop with an update, innermost first, as today's lowering
     /// records its range when the loop is complete.
     pub(crate) counted: Vec<CountedLoop>,
+    /// Each atomic statement's lock ledger, in statement order, over the
+    /// expanded phase's blocks.
+    pub(crate) ledgers: Vec<AtomicLedger>,
 }
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
@@ -117,18 +148,24 @@ fn statements(function: &CheckedFunction) -> HashMap<&NodePath, &CheckedStatemen
 pub(crate) fn expand(
     function: &mut IrFunction,
     checked: &CheckedFunction,
+    context: &LoweringContext<'_>,
 ) -> Result<Layout, RewriteFailure> {
     expect_phase(function, IrPhase::Attached)?;
     let regions = Regions::of(function)?;
     let statements = statements(checked);
     contexts::contexts(function, checked, &regions, &statements)?;
+    let mut placement = Placement::default();
+    let mut ledgers = Vec::new();
+    atomic::atomics(function, context, &regions, &statements, &mut placement, &mut ledgers)?;
     let mut walk = Walk {
         function,
         regions: &regions,
         statements: &statements,
+        placement: &placement,
         layout: Layout {
             order: vec![IrBlockId(0)],
             counted: Vec::new(),
+            ledgers,
         },
         updates: Vec::new(),
     };
@@ -156,6 +193,7 @@ struct Walk<'a> {
     function: &'a mut IrFunction,
     regions: &'a Regions,
     statements: &'a HashMap<&'a NodePath, &'a CheckedStatement>,
+    placement: &'a Placement,
     layout: Layout,
     /// The counted loops being walked whose update block is not placed yet.
     updates: Vec<(CheckedLoopId, Option<IrBlockId>)>,
@@ -186,6 +224,17 @@ impl<'a> Walk<'a> {
     }
 
     fn region(&mut self, region: IrRegionId) -> Result<(), RewriteFailure> {
+        if let Some(before) = self.placement.before.get(&region) {
+            self.layout.order.extend(before);
+        }
+        self.region_own(region)?;
+        if let Some(after) = self.placement.after.get(&region) {
+            self.layout.order.extend(after);
+        }
+        Ok(())
+    }
+
+    fn region_own(&mut self, region: IrRegionId) -> Result<(), RewriteFailure> {
         let own = self.regions.own[region.index()].clone();
         match self.function.analysis.regions[region.index()].kind {
             IrRegionKind::Body | IrRegionKind::Arm => {
@@ -240,7 +289,12 @@ impl<'a> Walk<'a> {
                 self.children(region)
             }
             IrRegionKind::CountedLoop(id) => self.counted_loop(region, id, &own),
-            IrRegionKind::Atomic => Err(RewriteFailure::Unsupported("atomic statement")),
+            IrRegionKind::Atomic => {
+                if !own.is_empty() {
+                    return Err(RewriteFailure::Malformed);
+                }
+                self.children(region)
+            }
         }
     }
 

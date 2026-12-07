@@ -23,9 +23,10 @@ use super::RewriteFailure;
 use super::expand::Layout;
 use crate::semantic::{CheckedFunction, CheckedPlaceRoot};
 use crate::{
-    IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrFunction, IrInstruction, IrOperation,
-    IrNodeId, IrParameterOf, IrPhase, IrRootId, IrRootKey, IrSourceCall, IrSourceSignature,
-    IrTerminator, IrType, IrValueId, NodePath, OverlapLowering,
+    IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrAtomicStep, IrBlockId, IrConstant,
+    IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrOperation, IrParameterOf,
+    IrPhase, IrRegionKind, IrRootId, IrRootKey, IrSourceCall, IrSourceSignature, IrTerminator,
+    IrType, IrValueId, NodePath, OverlapLowering,
 };
 
 /// How a root's contents are held.
@@ -33,8 +34,18 @@ use crate::{
 enum Storage {
     /// As SSA values: each content is the value last committed.
     Value,
+    /// In a slot of the frame whose address the binding carries, because
+    /// the checked body borrows or reaches into it in place.
+    Address,
     /// In storage the function does not own as values.
     Memory,
+}
+
+/// Puts the pending releases of an atomic statement's block in one list.
+fn flush(out: &mut Vec<IrInstruction>, drops: &mut Vec<IrDrop>) {
+    if !drops.is_empty() {
+        out.push(IrInstruction::Drops(std::mem::take(drops)));
+    }
 }
 
 /// The content of each root at one point, by root id.
@@ -52,15 +63,24 @@ pub(crate) fn represent<'c>(
     symbol: &'c str,
 ) -> Result<(), RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
-    if !collect_addressed_bindings(checked).is_empty() {
-        return Err(RewriteFailure::Unsupported("addressed binding"));
-    }
+    let addressed = collect_addressed_bindings(checked);
     let reference_parameters = checked
         .parameters
         .iter()
         .filter(|parameter| parameter.mode.is_reference())
         .map(|parameter| parameter.binding)
         .collect::<Vec<_>>();
+    let holders = function
+        .analysis
+        .roots
+        .iter()
+        .filter_map(|root| match root.key {
+            IrRootKey::Holder(binding) => Some(binding),
+            IrRootKey::Storage(_) => None,
+        })
+        .collect::<Vec<_>>();
+    // A holder's own storage root stands for what its paths name, which the
+    // function does not own.
     let storage = function
         .analysis
         .roots
@@ -68,13 +88,28 @@ pub(crate) fn represent<'c>(
         .map(|root| match root.key {
             IrRootKey::Holder(_) => Storage::Value,
             IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))
-                if !reference_parameters.contains(&binding) =>
+                if reference_parameters.contains(&binding) || holders.contains(&binding) =>
             {
-                Storage::Value
+                Storage::Memory
             }
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) if addressed.contains(&binding) => {
+                Storage::Address
+            }
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(_)) => Storage::Value,
             IrRootKey::Storage(_) => Storage::Memory,
         })
         .collect::<Vec<_>>();
+    // Each addressed root's slot address, which its declaration defines.
+    let mut addresses = HashMap::new();
+    for (index, (root, storage)) in function.analysis.roots.iter().zip(&storage).enumerate() {
+        if *storage == Storage::Address {
+            let ty = lowered(IrType::Checked(root.ty), &function.analysis.types, context)?;
+            let referent = IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?;
+            let address = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            function.values.push(IrType::Address(referent));
+            addresses.insert(IrRootId::from_index(index).ok_or(RewriteFailure::Malformed)?, address);
+        }
+    }
 
     // The signature: one parameter for each checked parameter, which is the
     // entry content of the root its binding's value is.
@@ -116,6 +151,8 @@ pub(crate) fn represent<'c>(
         substitute: HashMap::new(),
         source_calls: Vec::new(),
         awaited: HashMap::new(),
+        addresses,
+        objects: HashMap::new(),
     };
     representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
@@ -211,6 +248,10 @@ struct Representation<'f, 'c> {
     source_calls: Vec<IrSourceCall>,
     /// The type of each bound context start's awaited result.
     awaited: HashMap<IrValueId, IrType>,
+    /// The slot address of each addressed root.
+    addresses: HashMap<IrRootId, IrValueId>,
+    /// The object and nominal each atomic target's hold loaded.
+    objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -346,72 +387,384 @@ impl Representation<'_, '_> {
         Ok(entries)
     }
 
-    /// The root a place names as a whole, where it has no steps.
-    fn whole_root(&self, place: crate::IrPlaceId) -> Result<Option<IrRootId>, RewriteFailure> {
-        let place = self
-            .function
+    /// The root and the steps below it a place names.
+    fn place(&self, place: crate::IrPlaceId) -> Result<&crate::IrPlace, RewriteFailure> {
+        self.function
             .analysis
             .places
             .get(place.index())
+            .ok_or(RewriteFailure::Malformed)
+    }
+
+    /// The run-phase type of `value`, as far as it is known here.
+    fn value_type(&self, value: IrValueId) -> Result<IrType, RewriteFailure> {
+        let value = self.resolve(value);
+        let ty = *self
+            .function
+            .values
+            .get(value.index())
             .ok_or(RewriteFailure::Malformed)?;
-        Ok(place.steps.is_empty().then_some(place.base))
+        lowered(ty, &self.function.analysis.types, self.context)
+    }
+
+    fn resolve(&self, mut value: IrValueId) -> IrValueId {
+        while let Some(next) = self.substitute.get(&value) {
+            value = *next;
+        }
+        value
+    }
+
+    /// A new run-phase value of type `ty`.
+    fn fresh(&mut self, ty: IrType) -> Result<IrValueId, RewriteFailure> {
+        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
+        self.function.values.push(ty);
+        Ok(value)
+    }
+
+    /// Defines a new value of type `ty` by `operation` in `out`.
+    fn define(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        ty: IrType,
+        operation: IrOperation,
+    ) -> Result<IrValueId, RewriteFailure> {
+        let result = self.fresh(ty)?;
+        out.push(IrInstruction::Define {
+            result,
+            ty,
+            operation,
+        });
+        Ok(result)
+    }
+
+    /// Defines `result`, which the expanded phase gave, as a value of type
+    /// `ty`.
+    fn define_as(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        result: IrValueId,
+        ty: IrType,
+        operation: IrOperation,
+    ) -> Result<(), RewriteFailure> {
+        *self
+            .function
+            .values
+            .get_mut(result.index())
+            .ok_or(RewriteFailure::Malformed)? = ty;
+        out.push(IrInstruction::Define {
+            result,
+            ty,
+            operation,
+        });
+        Ok(())
+    }
+
+    /// The address and its referent of an addressed root.
+    fn address(&self, root: IrRootId) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        let address = *self.addresses.get(&root).ok_or(RewriteFailure::Malformed)?;
+        match self.function.values.get(address.index()) {
+            Some(IrType::Address(referent)) => Ok((address, *referent)),
+            _ => Err(RewriteFailure::Malformed),
+        }
+    }
+
+    /// The address a holder's content is at `state`, and its referent.
+    fn held_address(
+        &self,
+        root: IrRootId,
+        state: &State,
+    ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        let content = state
+            .get(root.index())
+            .copied()
+            .flatten()
+            .ok_or(RewriteFailure::Malformed)?;
+        match self.value_type(content)? {
+            IrType::Address(referent) => Ok((content, referent)),
+            _ => Err(RewriteFailure::Unsupported("a holder whose path is not an address")),
+        }
+    }
+
+    /// The object and nominal of the atomic target held at `root`.
+    fn object(&self, root: IrRootId) -> Result<(IrValueId, crate::IrNominalId), RewriteFailure> {
+        self.objects.get(&root).copied().ok_or(RewriteFailure::Malformed)
+    }
+
+    /// The release of the whole of `place` today's lowering performs.
+    fn drop_of(&self, place: crate::IrPlaceId, state: &State) -> Result<IrDrop, RewriteFailure> {
+        let place = self.place(place)?;
+        if !place.steps.is_empty() {
+            return Err(RewriteFailure::Unsupported("a release below a root"));
+        }
+        let root = place.base;
+        match self.storage(root)? {
+            Storage::Address => {
+                let (address, referent) = self.address(root)?;
+                Ok(IrDrop {
+                    subject: IrDropSubject::Place(address),
+                    ty: referent.ty(),
+                })
+            }
+            Storage::Value => {
+                let content = state
+                    .get(root.index())
+                    .copied()
+                    .flatten()
+                    .ok_or(RewriteFailure::Malformed)?;
+                Ok(IrDrop {
+                    subject: IrDropSubject::Value(content),
+                    ty: self.value_type(content)?,
+                })
+            }
+            Storage::Memory => Err(RewriteFailure::Unsupported("a release of storage")),
+        }
     }
 
     /// Rewrites one block's instructions from the contents at its entry.
     fn block(&mut self, block: usize, mut state: State) -> Result<(), RewriteFailure> {
         let instructions = std::mem::take(&mut self.function.blocks[block].instructions);
+        let origins = self.function.blocks[block].origins.clone();
         let mut rewritten = Vec::with_capacity(instructions.len());
-        for instruction in instructions {
+        // The releases the block's edge performs, and those an atomic
+        // statement's block performs at its end, which form one list.
+        let mut edge_drops = Vec::new();
+        let mut block_drops: Vec<IrDrop> = Vec::new();
+        for (position, instruction) in instructions.into_iter().enumerate() {
             let analysis = match instruction {
                 IrInstruction::Analysis(analysis) => analysis,
                 other => {
+                    flush(&mut rewritten, &mut block_drops);
                     rewritten.push(other);
                     continue;
                 }
             };
+            if !matches!(analysis, IrAnalysisInstruction::Release { .. }) {
+                flush(&mut rewritten, &mut block_drops);
+            }
             let new_contents = analysis.new_contents();
             match analysis {
                 IrAnalysisInstruction::EntryContent { result, root } => {
-                    if self.storage(root)? == Storage::Value {
-                        let key = self.function.analysis.roots[root.index()].key;
-                        let value = *self
-                            .entry_values
-                            .get(&key)
-                            .ok_or(RewriteFailure::Malformed)?;
-                        self.substitute.insert(result, value);
+                    let key = self.function.analysis.roots[root.index()].key;
+                    match self.storage(root)? {
+                        Storage::Value => {
+                            let value = *self
+                                .entry_values
+                                .get(&key)
+                                .ok_or(RewriteFailure::Malformed)?;
+                            self.substitute.insert(result, value);
+                        }
+                        Storage::Address => {
+                            let value = *self
+                                .entry_values
+                                .get(&key)
+                                .ok_or(RewriteFailure::Malformed)?;
+                            self.substitute.insert(result, value);
+                            let (address, referent) = self.address(root)?;
+                            rewritten.push(IrInstruction::Define {
+                                result: address,
+                                ty: IrType::Address(referent),
+                                operation: IrOperation::AddressOf { value, referent },
+                            });
+                        }
+                        Storage::Memory => {}
                     }
                 }
                 IrAnalysisInstruction::Write {
                     place,
                     value,
                     new_contents,
+                    declares,
+                    displaces_live_value,
                     ..
                 } => {
-                    let root = self
-                        .whole_root(place)?
-                        .ok_or(RewriteFailure::Unsupported("a write below a root"))?;
-                    if self.storage(root)? != Storage::Value {
-                        return Err(RewriteFailure::Unsupported("a write to storage"));
+                    let written = self.place(place)?.clone();
+                    if displaces_live_value
+                        && crate::type_derives_release(
+                            self.context.nominals,
+                            self.context.elements,
+                            self.value_type(value)?,
+                        )
+                        .ok_or(RewriteFailure::Malformed)?
+                    {
+                        return Err(RewriteFailure::Unsupported("a write that releases what it displaces"));
                     }
-                    let [content] = new_contents.as_slice() else {
-                        return Err(RewriteFailure::Malformed);
-                    };
-                    self.substitute.insert(content.content, value);
+                    match written.steps.as_slice() {
+                        [] => match self.storage(written.base)? {
+                            Storage::Value => {
+                                let [content] = new_contents.as_slice() else {
+                                    return Err(RewriteFailure::Malformed);
+                                };
+                                self.substitute.insert(content.content, value);
+                            }
+                            Storage::Address => {
+                                let (address, referent) = self.address(written.base)?;
+                                if declares {
+                                    rewritten.push(IrInstruction::Define {
+                                        result: address,
+                                        ty: IrType::Address(referent),
+                                        operation: IrOperation::AddressOf { value, referent },
+                                    });
+                                } else {
+                                    rewritten.push(IrInstruction::Store {
+                                        address,
+                                        value,
+                                        referent,
+                                    });
+                                }
+                            }
+                            Storage::Memory => return Err(RewriteFailure::Unsupported("a write to storage")),
+                        },
+                        [crate::IrStep::Referent] => {
+                            let (address, referent) = self.held_address(written.base, &state)?;
+                            rewritten.push(IrInstruction::Store {
+                                address,
+                                value,
+                                referent,
+                            });
+                        }
+                        _ => return Err(RewriteFailure::Unsupported("a write below a root")),
+                    }
                 }
                 IrAnalysisInstruction::Read { result, place } => {
-                    let root = self
-                        .whole_root(place)?
-                        .ok_or(RewriteFailure::Unsupported("a read below a root"))?;
-                    if self.storage(root)? != Storage::Value {
-                        return Err(RewriteFailure::Unsupported("a read of storage"));
+                    let read = self.place(place)?.clone();
+                    match read.steps.as_slice() {
+                        [] => match self.storage(read.base)? {
+                            Storage::Value => {
+                                let content = state
+                                    .get(read.base.index())
+                                    .copied()
+                                    .flatten()
+                                    .ok_or(RewriteFailure::Malformed)?;
+                                self.substitute.insert(result, content);
+                            }
+                            Storage::Address => {
+                                let (address, referent) = self.address(read.base)?;
+                                self.define_as(
+                                    &mut rewritten,
+                                    result,
+                                    referent.ty(),
+                                    IrOperation::Load { address, referent },
+                                )?;
+                            }
+                            Storage::Memory => return Err(RewriteFailure::Unsupported("a read of storage")),
+                        },
+                        [crate::IrStep::Referent] => {
+                            let (address, referent) = self.held_address(read.base, &state)?;
+                            self.define_as(
+                                &mut rewritten,
+                                result,
+                                referent.ty(),
+                                IrOperation::Load { address, referent },
+                            )?;
+                        }
+                        _ => return Err(RewriteFailure::Unsupported("a read below a root")),
                     }
-                    let content = state
-                        .get(root.index())
-                        .copied()
-                        .flatten()
-                        .ok_or(RewriteFailure::Malformed)?;
-                    self.substitute.insert(result, content);
                 }
+                IrAnalysisInstruction::Take {
+                    result,
+                    place,
+                    residual_drops,
+                    cleanup,
+                } => {
+                    let taken = self.place(place)?.clone();
+                    if !taken.steps.is_empty() || !residual_drops.is_empty() || !cleanup.is_empty() {
+                        return Err(RewriteFailure::Unsupported("a move below a root"));
+                    }
+                    match self.storage(taken.base)? {
+                        Storage::Value => {
+                            let content = state
+                                .get(taken.base.index())
+                                .copied()
+                                .flatten()
+                                .ok_or(RewriteFailure::Malformed)?;
+                            self.substitute.insert(result, content);
+                        }
+                        Storage::Address => {
+                            let (address, referent) = self.address(taken.base)?;
+                            self.define_as(
+                                &mut rewritten,
+                                result,
+                                referent.ty(),
+                                IrOperation::Load { address, referent },
+                            )?;
+                        }
+                        Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
+                    }
+                }
+                IrAnalysisInstruction::Borrow { result, place, .. } => {
+                    let borrowed = self.place(place)?.clone();
+                    if !borrowed.steps.is_empty() {
+                        return Err(RewriteFailure::Unsupported("a borrow below a root"));
+                    }
+                    match self.storage(borrowed.base)? {
+                        Storage::Address => {
+                            let (address, _) = self.address(borrowed.base)?;
+                            self.substitute.insert(result, address);
+                        }
+                        _ => return Err(RewriteFailure::Unsupported("a borrow of a value")),
+                    }
+                }
+                IrAnalysisInstruction::Rebind {
+                    value, new_content, ..
+                } => {
+                    self.substitute.insert(new_content, value);
+                }
+                IrAnalysisInstruction::Release { place } => {
+                    let drop = self.drop_of(place, &state)?;
+                    let region = origins
+                        .get(position)
+                        .map(|origin| origin.statement)
+                        .ok_or(RewriteFailure::Malformed)?;
+                    if matches!(
+                        self.function.analysis.regions[region.index()].kind,
+                        IrRegionKind::Atomic
+                    ) {
+                        block_drops.push(drop);
+                    } else {
+                        edge_drops.push(drop);
+                    }
+                }
+                IrAnalysisInstruction::Hold {
+                    root,
+                    handle,
+                    key,
+                    new_content,
+                    kept_by_place,
+                    ..
+                } => {
+                    if key.is_some() {
+                        return Err(RewriteFailure::Unsupported("a map target"));
+                    }
+                    let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
+                        return Err(RewriteFailure::Unsupported("a target handle that is not an address"));
+                    };
+                    let mut object = self.define(
+                        &mut rewritten,
+                        IrType::Nominal(nominal),
+                        IrOperation::Load {
+                            address: handle,
+                            referent: IrAddressed::Nominal(nominal),
+                        },
+                    )?;
+                    if !kept_by_place {
+                        object = self.define(
+                            &mut rewritten,
+                            IrType::Nominal(nominal),
+                            IrOperation::SharedRetain { nominal, object },
+                        )?;
+                    }
+                    let checked = self.function.analysis.roots[root.index()].ty;
+                    let state_type = lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?;
+                    let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
+                    self.define_as(
+                        &mut rewritten,
+                        new_content,
+                        IrType::Address(referent),
+                        IrOperation::SharedState { nominal, object },
+                    )?;
+                    self.objects.insert(root, (object, nominal));
+                }
+                IrAnalysisInstruction::Atomic(step) => self.atomic_step(&mut rewritten, step)?,
                 IrAnalysisInstruction::Call { result, call } => {
                     if !call.new_contents.is_empty() || call.tail_transfer {
                         return Err(RewriteFailure::Unsupported("a call that writes or transfers"));
@@ -424,8 +777,10 @@ impl Representation<'_, '_> {
                         .values
                         .get_mut(result.index())
                         .ok_or(RewriteFailure::Malformed)? = ty;
-                    if call.arguments.iter().any(|argument| argument.reference.is_some()) {
-                        return Err(RewriteFailure::Unsupported("a reference argument"));
+                    if call.arguments.iter().any(|argument| {
+                        argument.reference.as_ref().is_some_and(|reference| reference.written)
+                    }) {
+                        return Err(RewriteFailure::Unsupported("a written reference argument"));
                     }
                     rewritten.push(IrInstruction::Define {
                         result,
@@ -447,9 +802,6 @@ impl Representation<'_, '_> {
                     });
                 }
                 IrAnalysisInstruction::Literal { .. } => return Err(RewriteFailure::Unsupported("literal")),
-                IrAnalysisInstruction::Take { .. } => return Err(RewriteFailure::Unsupported("take")),
-                IrAnalysisInstruction::Borrow { .. } => return Err(RewriteFailure::Unsupported("borrow")),
-                IrAnalysisInstruction::Rebind { .. } => return Err(RewriteFailure::Unsupported("rebind")),
                 IrAnalysisInstruction::Construct { .. } => {
                     return Err(RewriteFailure::Unsupported("construct"));
                 }
@@ -457,9 +809,7 @@ impl Representation<'_, '_> {
                     return Err(RewriteFailure::Unsupported("destructure"));
                 }
                 IrAnalysisInstruction::Project { .. } => return Err(RewriteFailure::Unsupported("project")),
-                IrAnalysisInstruction::Hold { .. } => return Err(RewriteFailure::Unsupported("hold")),
-                IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::Unsupported("await")),
-                IrAnalysisInstruction::Release { .. } => return Err(RewriteFailure::Unsupported("release")),
+                IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::Malformed),
                 IrAnalysisInstruction::Discard { .. } => return Err(RewriteFailure::Unsupported("discard")),
                 IrAnalysisInstruction::ContextStart {
                     start,
@@ -480,14 +830,7 @@ impl Representation<'_, '_> {
                         .collect::<Vec<_>>();
                     let types = arguments
                         .iter()
-                        .map(|value| {
-                            let ty = *self
-                                .function
-                                .values
-                                .get(value.index())
-                                .ok_or(RewriteFailure::Malformed)?;
-                            lowered(ty, &self.function.analysis.types, self.context)
-                        })
+                        .map(|value| self.value_type(*value))
                         .collect::<Result<Vec<_>, _>>()?;
                     let function = context_wrapper(
                         *self.context,
@@ -509,11 +852,7 @@ impl Representation<'_, '_> {
                             arguments,
                         }
                     };
-                    rewritten.push(IrInstruction::Define {
-                        result: start,
-                        ty: IrType::Unit,
-                        operation,
-                    });
+                    self.define_as(&mut rewritten, start, IrType::Unit, operation)?;
                 }
                 IrAnalysisInstruction::ContextAwait {
                     result,
@@ -521,17 +860,8 @@ impl Representation<'_, '_> {
                     statement,
                 } => {
                     let ty = *self.awaited.get(&start).ok_or(RewriteFailure::Malformed)?;
-                    *self
-                        .function
-                        .values
-                        .get_mut(result.index())
-                        .ok_or(RewriteFailure::Malformed)? = ty;
                     let site = await_site(self.context.wait_report_sources, self.node(statement)?);
-                    rewritten.push(IrInstruction::Define {
-                        result,
-                        ty,
-                        operation: IrOperation::ContextAwait { start, site },
-                    });
+                    self.define_as(&mut rewritten, result, ty, IrOperation::ContextAwait { start, site })?;
                 }
                 IrAnalysisInstruction::ContextJoin { result, exit } => {
                     let awaits = self
@@ -547,11 +877,7 @@ impl Representation<'_, '_> {
                         self.context.wait_report_sources,
                         self.node(exit)?,
                     );
-                    rewritten.push(IrInstruction::Define {
-                        result,
-                        ty: IrType::Unit,
-                        operation: IrOperation::ContextJoin { site },
-                    });
+                    self.define_as(&mut rewritten, result, IrType::Unit, IrOperation::ContextJoin { site })?;
                 }
                 IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::Malformed),
             }
@@ -561,7 +887,16 @@ impl Representation<'_, '_> {
                     .ok_or(RewriteFailure::Malformed)? = Some(write.content);
             }
         }
+        flush(&mut rewritten, &mut block_drops);
         self.function.blocks[block].instructions = rewritten;
+        if !edge_drops.is_empty() {
+            match &mut self.function.blocks[block].terminator {
+                IrTerminator::Jump { drops, .. } | IrTerminator::Return { drops, .. } => {
+                    drops.extend(edge_drops);
+                }
+                _ => return Err(RewriteFailure::Malformed),
+            }
+        }
         match &self.function.blocks[block].terminator {
             IrTerminator::Match {
                 enum_type: crate::IrEnumType::Source(_),
@@ -569,6 +904,122 @@ impl Representation<'_, '_> {
             } => Err(RewriteFailure::Unsupported("a match on an enum")),
             _ => Ok(()),
         }
+    }
+
+    /// One step of an atomic statement, in the run phase.
+    fn atomic_step(&mut self, out: &mut Vec<IrInstruction>, step: IrAtomicStep) -> Result<(), RewriteFailure> {
+        const WORD: IrAddressed = IrAddressed::Integer {
+            width: 64,
+            signed: false,
+        };
+        let word = WORD.ty();
+        match step {
+            IrAtomicStep::Begin => {
+                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicBegin)?;
+            }
+            IrAtomicStep::End => {
+                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicEnd)?;
+            }
+            IrAtomicStep::Flag { result } => {
+                let zero = self.define(
+                    out,
+                    word,
+                    IrOperation::Constant(IrConstant::Integer { ty: word, bits: 0 }),
+                )?;
+                self.define_as(
+                    out,
+                    result,
+                    IrType::Address(WORD),
+                    IrOperation::AddressOf {
+                        value: zero,
+                        referent: WORD,
+                    },
+                )?;
+            }
+            IrAtomicStep::Untaken { result, flag } => {
+                let taken = self.define(
+                    out,
+                    word,
+                    IrOperation::Load {
+                        address: flag,
+                        referent: WORD,
+                    },
+                )?;
+                let zero = self.define(
+                    out,
+                    word,
+                    IrOperation::Constant(IrConstant::Integer { ty: word, bits: 0 }),
+                )?;
+                self.define_as(
+                    out,
+                    result,
+                    IrType::Bool,
+                    IrOperation::Integer {
+                        operation: crate::IrIntegerOperation::Equal,
+                        operand_type: word,
+                        arguments: vec![taken, zero],
+                    },
+                )?;
+            }
+            IrAtomicStep::Mark { flag, taken } => {
+                let value = self.define(
+                    out,
+                    word,
+                    IrOperation::Constant(IrConstant::Integer {
+                        ty: word,
+                        bits: u64::from(taken),
+                    }),
+                )?;
+                out.push(IrInstruction::Store {
+                    address: flag,
+                    value,
+                    referent: WORD,
+                });
+            }
+            IrAtomicStep::Take { group, first } => {
+                let [(root, _)] = group.targets.as_slice() else {
+                    return Err(RewriteFailure::Unsupported("a group of several objects"));
+                };
+                let (object, _) = self.object(*root)?;
+                let operation = if first {
+                    IrOperation::SharedAcquire { object }
+                } else {
+                    IrOperation::SharedTake { object }
+                };
+                self.define(out, IrType::Unit, operation)?;
+            }
+            IrAtomicStep::Release { group, watched } => {
+                let [(root, wrote)] = group.targets.as_slice() else {
+                    return Err(RewriteFailure::Unsupported("a group of several objects"));
+                };
+                let (object, _) = self.object(*root)?;
+                self.define(
+                    out,
+                    IrType::Unit,
+                    IrOperation::SharedUnlock {
+                        object,
+                        wrote: *wrote && !watched,
+                    },
+                )?;
+            }
+            IrAtomicStep::Watch { target, test, site } => {
+                let (object, _) = self.object(target)?;
+                self.define(out, IrType::Unit, IrOperation::SharedWatch { object, test, site })?;
+            }
+            IrAtomicStep::Drops { targets } => {
+                let drops = targets
+                    .iter()
+                    .map(|root| {
+                        self.object(*root).map(|(object, nominal)| IrDrop {
+                            subject: IrDropSubject::Value(object),
+                            ty: IrType::Nominal(nominal),
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                out.push(IrInstruction::Drops(drops));
+            }
+        }
+        Ok(())
     }
 
     /// Removes the content parameters of roots held in storage, with their

@@ -393,3 +393,164 @@ fn a_spawn_starts_a_context_awaited_and_joined_where_the_plan_says() {
 fn spawns_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(SPAWNS, OverlapLowering::Off, &["tick", "fire", "spawns", "main"]);
 }
+
+/// An atomic statement with a guard over one object, and one whose object
+/// its block takes lazily, beside a bound spawn awaited at the loop body's
+/// end.
+const ATOMICS: &[u8] = include_bytes!("../../../../tests/programs/bound_context_block_end.wf");
+
+/// The expanded phase of the function named `name` in `source`.
+fn expanded_of(source: &[u8], name: &str) -> IrFunction {
+    with_checked(source, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let mut expanded = None;
+        let _ = crate::lowering::builder::lower_program_with(
+            checked,
+            OverlapLowering::Off,
+            target,
+            None,
+            |setup| {
+                let index = setup
+                    .symbols
+                    .iter()
+                    .position(|symbol| symbol == name)
+                    .unwrap_or_else(|| panic!("{name} is lowered"));
+                let checked_function = setup.function(index)?;
+                let mut function = ProgramAnalysis::of(setup.data)
+                    .build(checked_function)
+                    .unwrap_or_else(|failure| panic!("{name}'s analysis phase builds: {failure:?}"));
+                attach(&mut function).expect("attaches");
+                let context = setup.context(index)?;
+                expand(&mut function, checked_function, &context).expect("expands");
+                expanded = Some(function);
+                Ok((0..setup.variants.len())
+                    .map(|index| setup.lower_function(index))
+                    .collect::<Result<Vec<_>, _>>()?)
+            },
+        )
+        .expect("lowers");
+        expanded.expect("the function was expanded")
+    })
+}
+
+/// Each block's atomic steps, in order.
+fn atomic_steps(function: &IrFunction) -> Vec<Vec<crate::IrAtomicStep>> {
+    function
+        .blocks
+        .iter()
+        .map(|block| {
+            block
+                .instructions
+                .iter()
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Atomic(step)) => Some(step.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
+    use crate::IrAtomicStep;
+    let expanded = expanded_of(ATOMICS, "wait_until_set");
+    assert_eq!(expanded.phase, IrPhase::Expanded);
+    assert_eq!(validated(&expanded), Ok(()));
+    assert!(
+        !expanded.blocks.iter().flat_map(|block| &block.instructions).any(|instruction| matches!(
+            instruction,
+            IrInstruction::Analysis(IrAnalysisInstruction::Await { .. })
+        )),
+        "the guard's wait becomes the retried acquisition"
+    );
+    let steps = atomic_steps(&expanded);
+    let block_of = |wanted: &dyn Fn(&IrAtomicStep) -> bool| {
+        steps
+            .iter()
+            .position(|steps| steps.iter().any(wanted))
+            .unwrap_or_else(|| panic!("a step is placed: {steps:?}"))
+    };
+    let acquire = block_of(&|step| matches!(step, IrAtomicStep::Take { first: true, .. }));
+    assert!(
+        matches!(steps[acquire].first(), Some(IrAtomicStep::Begin)),
+        "the acquisition begins the snapshot again before it takes: {:?}",
+        steps[acquire]
+    );
+    let watch = block_of(&|step| matches!(step, IrAtomicStep::Watch { .. }));
+    let Some(IrAtomicStep::Watch { test: Some(test), .. }) = steps[watch].first() else {
+        panic!("the watch carries a wake test: {:?}", steps[watch]);
+    };
+    assert_eq!(test.atoms.len(), 1, "`value^ != 0` is one atom");
+    assert!(
+        matches!(expanded.blocks[watch].terminator, crate::IrTerminator::Jump { target, .. } if target.index() == acquire),
+        "a false guard parks and takes again"
+    );
+    let crate::IrTerminator::Match { targets, .. } = &expanded.blocks[acquire].terminator else {
+        panic!("the guard decides");
+    };
+    assert_eq!(targets.len(), 2);
+    assert_eq!(targets[1].block.index(), watch, "a false guard watches");
+    let proceed = targets[0].block.index();
+    assert!(
+        matches!(
+            steps[proceed].as_slice(),
+            [IrAtomicStep::Release { watched: false, .. }, IrAtomicStep::End]
+        ),
+        "the block runs, then releases its object and ends the snapshot: {:?}",
+        steps[proceed]
+    );
+    assert!(!steps.iter().flatten().any(|step| matches!(step, IrAtomicStep::Flag { .. })));
+}
+
+#[test]
+fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
+    use crate::IrAtomicStep;
+    let expanded = expanded_of(ATOMICS, "main");
+    assert_eq!(validated(&expanded), Ok(()));
+    let steps = atomic_steps(&expanded);
+    let flags = steps
+        .iter()
+        .flatten()
+        .filter(|step| matches!(step, IrAtomicStep::Flag { .. }))
+        .count();
+    assert_eq!(flags, 1, "the lazily taken group has one taken word");
+    let take = steps
+        .iter()
+        .position(|steps| {
+            matches!(
+                steps.as_slice(),
+                [IrAtomicStep::Take { first: true, .. }, IrAtomicStep::Mark { taken: true, .. }]
+            )
+        })
+        .unwrap_or_else(|| panic!("a block takes and marks: {steps:?}"));
+    let release = steps
+        .iter()
+        .position(|steps| {
+            matches!(
+                steps.as_slice(),
+                [IrAtomicStep::Release { watched: false, .. }, IrAtomicStep::Mark { taken: false, .. }]
+            )
+        })
+        .unwrap_or_else(|| panic!("a block releases and clears: {steps:?}"));
+    for (work, tag) in [(take, 1), (release, 0)] {
+        let tests = expanded
+            .blocks
+            .iter()
+            .filter(|block| {
+                matches!(&block.terminator, crate::IrTerminator::Match { targets, .. }
+                    if targets.iter().any(|target| target.block.index() == work && target.tag == tag))
+            })
+            .count();
+        assert_eq!(tests, 1, "one taken-word test leads to block {work}");
+    }
+    assert!(
+        steps.iter().any(|steps| matches!(steps.as_slice(), [IrAtomicStep::End])),
+        "the snapshot ends where both paths meet"
+    );
+}
+
+#[test]
+fn atomic_statements_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(ATOMICS, OverlapLowering::Off, &["wait_until_set", "main"]);
+}

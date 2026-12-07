@@ -93,9 +93,9 @@ fn rewrite_function(
     validated(&function)?;
     attach(&mut function)?;
     validated(&function)?;
-    let mut layout = expand(&mut function, checked)?;
-    validated(&function)?;
     let context = setup.context(index).map_err(RewriteFailure::Lowering)?;
+    let mut layout = expand(&mut function, checked, &context)?;
+    validated(&function)?;
     represent(
         &mut function,
         &mut layout,

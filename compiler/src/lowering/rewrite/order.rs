@@ -63,6 +63,16 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
             }
         }
     }
+    // Each atomic statement's lock ledger reads the blocks in their final
+    // order, as today's lowering renders it once the statement is lowered.
+    let blocks = &function.blocks;
+    for ledger in &layout.ledgers {
+        let mut ledger = ledger.clone();
+        ledger.renumber(renumber);
+        function.lock_ledger.extend(ledger.render(&function.name, blocks.len(), |block| {
+            blocks.get(block.index()).map(|block| &block.terminator)
+        }));
+    }
     function.counted_ranges = layout
         .counted
         .iter()
