@@ -13,9 +13,10 @@ A downstream pins by name a release made on request for a main commit whose gate
 - rejected: an agent proposed a submodule of this repository in each downstream that builds the compiler; the owner rejected it, because the downstream would compile this repository in its own CI and carry its whole tree for one executable.
 
 ### decision releases-carry-their-language-files
-A release also holds `whitefoot-language.tar.gz`, with its commit's specification and standard-library interface files, listed in the manifest and in `SHA256SUMS`.
+A release also holds `whitefoot-language.tar.gz`: its commit's specification, standard-library interface files and `docs/manual/`, listed in the manifest and in `SHA256SUMS`.
 - replaced: A release that carries no documents, with writers reading this repository at the release's commit, was on main; the owner changed it, because writers then depend on this repository's layout and network access to it, which an external user lacks.
 - rejected: an agent proposed a copy of the newest specification kept in Whitefoot-kit; the owner rejected it, because each downstream pins a different release, so the newest specification differs from the one its compiler takes.
+- rejected: the owner proposed also carrying the manual in the bundled compiler packages; the owner rejected it, because the compiler packages stay unchanged, and writers read the manual from the language package, which comes from the same commit as the compiler.
 
 ### decision releases-are-made-by-hand-and-expire
 A release is made only by hand, and a weekly run removes releases over 30 days old, except the newest lightweight release of a main commit, bundled ones of main commits and those the keep file names.
