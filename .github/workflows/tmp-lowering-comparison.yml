@@ -84,7 +84,8 @@ jobs:
               if not line or line.startswith("#"):
                   continue
               case = json.loads(line)
-              if case["expect"]["kind"] != "run":
+              # A rule covered elsewhere has a line with no case and no verdict.
+              if case.get("expect", {}).get("kind") != "run":
                   continue
               base = os.path.join(root, "tests/conformance/cases", case["id"])
               if os.path.isfile(base + ".wf"):
