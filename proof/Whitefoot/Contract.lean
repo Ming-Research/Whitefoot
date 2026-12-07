@@ -788,7 +788,7 @@ def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obliga
     (s.substMany renameExit, v)
   let unrouted := actualPosts.filterMap fun (s, v) => if v.isNone then some s else none
   let routed := fun (variant : String) =>
-    actualPosts.map (·.1)
+    actualPosts.filterMap fun (s, v) => if v == some variant then some s else none
   let framed := fun (e : Ensures) =>
     match e.route, e.body with
     | none, .rel (.cmp .eq a b) =>
