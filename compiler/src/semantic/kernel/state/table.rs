@@ -338,7 +338,7 @@ impl State<'_> {
             .get(&content)
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         match self.root_named(*root)? {
-            Some(named) => Ok(self.types.walk(named, path)?.ty()),
+            Some(named) => Ok(self.types.walk(named, path, |key| self.values.ty(key))?.ty()),
             None => Ok(None),
         }
     }
@@ -1247,7 +1247,7 @@ impl State<'_> {
     /// The value at `path` below `value`.
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
         let ty = match (self.values.ty(value), path.last()) {
-            (Some(ty), _) => self.types.walk(Named::Value(ty), &path)?.ty(),
+            (Some(ty), _) => self.types.walk(Named::Value(ty), &path, |key| self.values.ty(key))?.ty(),
             (None, Some(Step::Measure(_))) => Some(CheckedType::Integer(IntegerType::U64)),
             (None, _) => None,
         };

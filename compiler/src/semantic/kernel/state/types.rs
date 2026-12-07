@@ -3,7 +3,7 @@
 //! read of a `Box`'s `inner` selects the content the table keys it by.
 
 use super::StateFailure;
-use super::values::Step;
+use super::values::{Step, ValueId};
 use crate::semantic::model::{
     CheckedElement, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, IntegerType,
     MeasureCell, MeasuredKind,
@@ -51,9 +51,15 @@ impl Types<'_> {
         matches!(self.nominal(ty), Some(CheckedNominalKind::Box { .. }))
     }
 
-    /// What `step` names below `at`. A step `at` has no such part for is a
-    /// defect of the table or of the analysis phase.
-    pub(super) fn step(&self, at: Named, step: &Step) -> Result<Named, StateFailure> {
+    /// What `step` names below `at`, where `key` gives a subscript's checked
+    /// type. A step `at` has no such part for is a defect of the table or of
+    /// the analysis phase.
+    pub(super) fn step(
+        &self,
+        at: Named,
+        step: &Step,
+        key: impl Fn(ValueId) -> Option<CheckedType>,
+    ) -> Result<Named, StateFailure> {
         let none = || StateFailure(format!("the step {step:?} names nothing below {at:?}"));
         Ok(match (at, *step) {
             (Named::Value(ty), Step::Field(field)) => match self.nominal(ty) {
@@ -85,9 +91,17 @@ impl Types<'_> {
             (Named::Value(CheckedType::Segments { .. }), Step::Range { .. } | Step::Part { .. }) => {
                 return Err(none());
             }
-            // [SHARE-1] a key selects one entry of a keyed table.
-            (Named::Value(ty), Step::Index(_)) => match (ty.storage_element(), self.nominal(ty)) {
+            // [SHARE-1, SHARE-2] a key selects one entry of a keyed table,
+            // and a key set the run of entries of its keys.
+            (Named::Value(ty), Step::Index(index)) => match (ty.storage_element(), self.nominal(ty)) {
                 (Some(element), _) => Named::Value(self.element(element)?),
+                (
+                    None,
+                    Some(CheckedNominalKind::Shared {
+                        shape: CheckedShared::Map { entry },
+                        ..
+                    }),
+                ) if key(index) == Some(CheckedType::KeySet) => Named::Run(*entry),
                 (
                     None,
                     Some(CheckedNominalKind::Shared {
@@ -124,8 +138,13 @@ impl Types<'_> {
     }
 
     /// What `path` names below `at`.
-    pub(super) fn walk(&self, at: Named, path: &[Step]) -> Result<Named, StateFailure> {
-        path.iter().try_fold(at, |at, step| self.step(at, step))
+    pub(super) fn walk(
+        &self,
+        at: Named,
+        path: &[Step],
+        key: impl Fn(ValueId) -> Option<CheckedType>,
+    ) -> Result<Named, StateFailure> {
+        path.iter().try_fold(at, |at, step| self.step(at, step, &key))
     }
 
     fn element(&self, element: CheckedElement) -> Result<CheckedType, StateFailure> {

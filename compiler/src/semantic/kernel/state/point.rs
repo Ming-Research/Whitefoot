@@ -84,7 +84,7 @@ impl State<'_> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);
         };
-        let mut at = self.types.walk(named, &path)?;
+        let mut at = self.types.walk(named, &path, |key| self.values.ty(key))?;
         for step in steps {
             let step = match step {
                 ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
@@ -110,7 +110,7 @@ impl State<'_> {
                     return Ok(None);
                 }
             };
-            at = self.types.step(at, &step)?;
+            at = self.types.step(at, &step, |key| self.values.ty(key))?;
             path.push(step);
         }
         if entry {
