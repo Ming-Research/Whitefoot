@@ -861,7 +861,7 @@ def bindingOwed (formal actual : Contract) (keeps : Term → Bool) : List Obliga
   let framed := fun (e : Ensures) =>
     match e.body with
     | .rel (.cmp .eq a b) =>
-      e.route.isNone && (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
+      (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
         keeps (if a.hasEntry then b else a)
     | .rel (.unchanged t) => keeps t
     | _ => false
