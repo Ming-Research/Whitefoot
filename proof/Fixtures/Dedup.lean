@@ -50,12 +50,12 @@ def Rows.put (c : Rows) (pt : Pt) (row : ActId → Row Pt) : Rows :=
 theorem Rows.put_same (c : Rows) (pt : Pt) (row : ActId → Row Pt) (act : ActId) :
     Code.rowAt (c.put pt row) pt act = row act := by
   show (if pt = pt then row act else c.rowAt pt act) = row act
-  rw [if_pos rfl]
+  rw [ite_eq_left rfl]
 
 theorem Rows.put_other (c : Rows) (pt : Pt) (row : ActId → Row Pt) (p : Pt) (act : ActId)
     (h : p ≠ pt) : Code.rowAt (c.put pt row) p act = Code.rowAt c p act := by
   show (if p = pt then row act else c.rowAt p act) = c.rowAt p act
-  rw [if_neg h]
+  rw [ite_eq_right h]
 
 /-- The argument of `exit_now` a held value gives. -/
 def exitArgs : Held → List Owned
@@ -113,11 +113,11 @@ theorem siteIn_mem (l : List (Pt × String × Nat)) (pt : Pt) (x : String × Nat
     obtain ⟨p, y⟩ := e
     unfold siteIn at h
     by_cases hp : p = pt
-    · rw [if_pos hp] at h
+    · rw [ite_eq_left hp] at h
       cases h
       cases hp
       exact List.Mem.head _
-    · rw [if_neg hp] at h
+    · rw [ite_eq_right hp] at h
       exact List.Mem.tail _ (ih h)
 
 /-- Every entry of a layout meets `Q`: a conjunction, one conjunct for each
@@ -181,11 +181,11 @@ theorem node_host {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Real
     | simpa [NodeRealized, hi, hn, hg, hh] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [if_neg hi, hn]
+       rw [ite_eq_right hi, hn]
        try dsimp only
        rw [hg]
        try dsimp only
-       rw [if_pos hh]
+       rw [ite_eq_left hh]
        exact h)
 
 theorem node_source {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
@@ -198,11 +198,11 @@ theorem node_source {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Re
     | simpa [NodeRealized, hi, hn, hg, hh] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [if_neg hi, hn]
+       rw [ite_eq_right hi, hn]
        try dsimp only
        rw [hg]
        try dsimp only
-       rw [if_neg (by rw [hh]; decide)]
+       rw [ite_eq_right (by rw [hh]; decide)]
        exact h)
 
 theorem node_ret {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
@@ -215,7 +215,7 @@ theorem node_ret {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Reali
     | simpa [NodeRealized, hi, hn] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [if_neg hi, hn]
+       rw [ite_eq_right hi, hn]
        exact h)
 
 theorem node_other {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Realization T Pt}
@@ -227,7 +227,7 @@ theorem node_other {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Rea
     | simpa [NodeRealized, hi, hn] using h
     | (unfold NodeRealized
        try dsimp only
-       rw [if_neg hi, hn]
+       rw [ite_eq_right hi, hn]
        exact h)
 
 /-- A host call of `fn`, which does not wait, with an empty row and so no
