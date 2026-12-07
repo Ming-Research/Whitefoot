@@ -11,12 +11,11 @@
 # A reserved name as a loop binder or a field: TYPE-6's inventory [OP-7].
 form3-neg-counted-operation-name TYPE-6
 form3-neg-counted-mode-name TYPE-6
-form3-neg-nearest-field TYPE-6
 
 # A relation the grammar derives that REL-2 admits no value of, or that is no
 # atom REL-1 admits: REL-5's first condition.
 gram9-neg-range-binder-call REL-5
-range1-neg-bool-guard-integer REL-5
+range1-neg-bool-guard-integer GRAM-5
 range1-neg-bool-guard-reference REL-5
 range1-neg-bool-guard-compound REL-5
 range1-neg-bool-guard-bare-bool REL-5
