@@ -1,0 +1,279 @@
+import Fixtures.OwnershipCases
+
+/-!
+# Probes of the ownership model's judgments of references
+
+Each probe is a body chapter 7 judges and the verdict the specification
+gives it, checked against `checkOwnership` (or, for a body the construct
+table never produces, against `programFormed`); a probe that fails stops the
+build with the verdict the model gave. They pin judgments the transcribed
+cases do not reach: a payload selected before and carried around a loop, an
+end take beside a reference to the window itself, a call whose row may remove
+elements of a window, a counted binder written through a reference to it, a
+write of an element through a range reference, a range formed through a
+summarized location, and a reference variable used as a value.
+-/
+
+namespace OwnProbe
+
+open Kernel OwnFixture
+
+/-- The types these probes add to the fixtures' table. -/
+def extraRows : List TRow := [
+  { name := "Chain", variants := [[], ["u64", "Box<Chain>"]] },
+  { name := "Box<Chain>", fields := ["Chain"], releaseAction := true },
+  { name := "Slots<Slots<u64>>", elem := some "Slots<u64>", window := true, rangeKind := some .contiguous },
+  { name := "Node", fields := ["Slots<u64>", "Box<Node>"] },
+  { name := "Box<Node>", fields := ["Node"], releaseAction := true }]
+
+/-- The row of a type, from these probes' rows and the fixtures'. -/
+def prow (t : T) : TRow := ((extraRows ++ rows).find? (·.name == t)).getD { name := t }
+
+/-- The cells chapter 7 reads, from `prow`. -/
+def pcells : TypeCells T where
+  copy t := (prow t).copy
+  drop t := (prow t).drop
+  fields t := (prow t).fields
+  variants t := (prow t).variants
+  elem t := (prow t).elem
+  window t := (prow t).window
+  subscript := subscriptOf
+  rangeKind t := (prow t).rangeKind
+  pageSize t := (prow t).pageSize
+  segmentExtent _ _ _ := none
+  handle t := (prow t).handle
+  primitive t := (prow t).primitive
+  releaseAction t := (prow t).releaseAction
+  word := "u64"
+
+/-- A rejection, for a failing probe's message. -/
+def showRejection (r : Rejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload
+
+/-- The model accepts the program (`want = none`) or gives a rejection of the
+rule `want`. -/
+def expectVerdict (name : String) (L : Lowered) (want : Option String) : IO Unit := do
+  let got := checkOwnership pcells L.pr L.prog
+  let ok : Bool := match want with
+    | none => got.isEmpty
+    | some r => got.any (·.rule == r)
+  if !ok then
+    throw (IO.userError ("probe fails: " ++ name ++ ", want " ++ want.getD "acceptance" ++ ", got " ++
+      toString (got.map showRejection)))
+
+/-- Whether the program's nodes are formed is `want`. -/
+def expectFormed (name : String) (L : Lowered) (want : Bool) : IO Unit :=
+  if programFormed pcells L.pr L.prog == want then pure ()
+  else throw (IO.userError s!"probe fails: {name}, formed {!want}, want {want}")
+
+/-! ## A payload selected before, carried around a loop [REF-1, REF-2] -/
+
+/-- `ref1-pos-iterative-owned-link-descent`, a run case: a cursor descends a
+chain of boxed links, each iteration selecting the payload of the current
+link by a match arm and rebinding the cursor below it. The loop head's
+summary makes the cursor a cover whose retained suffix holds the arm's payload
+step; the formation `&rest^.inner` newly writes only a field. -/
+def probeDescent : Lowered := { prog := [{
+    locals := [("end", "Chain", .own), ("root", "Box<Chain>", .own), ("i", "u64", .own), ("item", "Chain", .own),
+      ("cursor", "Chain", .ref), ("total", "u64", .own), ("value", "u64", .ref), ("rest", "Box<Chain>", .ref)],
+    nodes := [
+      nd [.init "end" (.leaf (lit (strct [])))] [1],
+      nd [.init "root" (.agg true 0 [mv (B "end")])] [2],
+      nd [.init "i" (.leaf (lit (u 0)))] [3],
+      nd [] [4, 6] none (some "i"),
+      nd [.init "item" (.agg false 1 [bare (B "i"), mv (B "root")])] [5],
+      nd [.assign (B "root") (.agg true 0 [mv (B "item")]), .scopeExit [["item"]]] [] (some 3),
+      nd [.scopeExit [["i"]]] [7],
+      nd [.formRef "cursor" (at_ "root" [.field 0])] [8],
+      nd [.init "total" (.leaf (lit (u 0)))] [9],
+      nd [.test (via "cursor") 0] [10, 11],
+      nd [] [13],
+      nd [.selectRef (via "cursor") 1 [("value", 0), ("rest", 1)]] [12],
+      nd [.read (via "value"), .assign (B "total") (.leaf (lit (u 0))),
+          .formRef "cursor" (via "rest" [.field 0]), .scopeExit [["value", "rest"]]] [] (some 9),
+      nd [.scopeExit [["end", "root", "cursor", "total"]]] [14],
+      nd [retStatus 0] []] }] }
+#eval expectVerdict "ref1-pos-iterative-owned-link-descent" probeDescent none
+
+/-! ## End takes [OP-10] -/
+
+/-- `msr3-pos-entry-written-reference-ensures`, accepted under the draft: an
+end take through a reference parameter, then the parameter passed on. A
+reference to the window itself names the window and stays valid. -/
+def probePopKeeps : Lowered := { prog := [
+    { nodes := [nd [retStatus 0] []] },
+    { params := [("window", "Slots<u64>", .ref)], locals := [("last", "u64", .own)],
+      nodes := [
+        nd [.pop (via "window") "last"] [1],
+        nd [.call 2 [.ref (via "window"), .own (bare (B "last"))] [via "window"] none false] [2],
+        nd [.scopeExit [["last"]]] [3],
+        nd [retUnit] []] },
+    { params := [("window", "Slots<u64>", .ref), ("value", "u64", .own)],
+      nodes := [nd [.scopeExit [["value"]]] [1], nd [retUnit] []] }] }
+#eval expectVerdict "msr3-pos-entry-written-reference-ensures (keep)" probePopKeeps none
+
+/-- An end take ends an element reference into the window, whatever bound it
+was formed under: `0 < s.len` is proved, and the take still ends it. -/
+def probePopEnds : Lowered := {
+  prog := [{
+    locals := [("s", "Slots<u64>", .own), ("observed", "u64", .ref), ("y", "u64", .own), ("seen", "u64", .own)],
+    nodes := [
+      nd [.init "s" (.leaf (lit (full [u 1, u 2])))] [1],
+      nd [.formRef "observed" (at_ "s" [.index "Slots<u64>" 0])] [2],
+      nd [.pop (B "s") "y"] [3],
+      nd [.init "seen" (.leaf (bare (via "observed")))] [4],
+      nd [.scopeExit [["s", "observed", "y", "seen"]]] [5],
+      nd [retStatus 0] []] }],
+  facts := [(0, .ltLen 0 (B "s"))] }
+#eval expectVerdict "an end take ends an element reference" probePopEnds (some "REF-2")
+
+/-! ## Calls whose rows may remove elements [OP-10, WIN-2] -/
+
+/-- `ref2-neg-element-reference-after-range-row-pop`: the row of `pop_at`,
+substituted, writes `outer[0..2][1].last` and `outer[0..2][1].len`, which may
+take back the slot `observed = &outer[1][0]` names; nothing proves its bound
+after the call. -/
+def probeRangeRowPop : Lowered := {
+  prog := [{
+      locals := [("outer", "Slots<Slots<u64>>", .own), ("observed", "u64", .ref), ("got", "u64", .own),
+        ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "outer" (.leaf (lit (storage 2 3 0
+          [some (storage 0 4 0 [none, none, none, none]), some (storage 1 4 0 [some (u 5), none, none, none]), none])))] [1],
+        nd [.formRef "observed" (at_ "outer" [.index "Slots<Slots<u64>>" 1, .index "Slots<u64>" 0])] [2],
+        nd [.call 1 [.ref (at_ "outer" [.range "Slots<Slots<u64>>" 0 2]), .own (lit (u 1))]
+            [at_ "outer" [.range "Slots<Slots<u64>>" 0 2, .index "Slots<Slots<u64>>" 1, .part "Slots<u64>" .last],
+             at_ "outer" [.range "Slots<Slots<u64>>" 0 2, .index "Slots<Slots<u64>>" 1, .measure Layout.len]]
+            (some "got") false] [3],
+        nd [.init "seen" (.leaf (bare (via "observed")))] [4],
+        nd [.scopeExit [["outer", "observed", "got", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("part", "Range<Slots<u64>>", .ref), ("i", "u64", .own)],
+      nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
+  facts := [(0, .le 0 2), (0, .leLen 2 (B "outer"))] }
+#eval expectVerdict "ref2-neg-element-reference-after-range-row-pop" probeRangeRowPop (some "REF-2")
+
+/-- A callee of `insert_at`'s row. -/
+def insertFn : Body T := {
+  params := [("window", "Slots<u64>", .ref), ("index", "u64", .own), ("value", "u64", .own)],
+  nodes := [nd [.scopeExit [["index", "value"]]] [1], nd [retUnit] []] }
+
+/-- `observed = &w[1]`, then a call whose row is `insert_at`'s, writing
+`w.filled`, `w.next` and `w.len`, then a read through `observed`. As in
+`op10-pos-slot-reference-survives-insert-at`, the reference survives where the
+state after the call proves `1 < w.len`, as `insert_at`'s result facts do;
+without that fact it does not. -/
+def probeInsert (carried : Bool) : Lowered := {
+  prog := [{
+      locals := [("w", "Slots<u64>", .own), ("observed", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 4 0 [some (u 1), some (u 2), none, none])))] [1],
+        nd [.formRef "observed" (at_ "w" [.index "Slots<u64>" 1])] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0)), .own (lit (u 9))]
+            [at_ "w" [.part "Slots<u64>" .filled], at_ "w" [.part "Slots<u64>" .next], at_ "w" [.measure Layout.len]]
+            none false] [3],
+        nd [.init "seen" (.leaf (bare (via "observed")))] [4],
+        nd [.scopeExit [["w", "observed", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    insertFn],
+  facts := if carried then [(0, .ltLen 1 (B "w"))] else [] }
+#eval expectVerdict "a reference survives a row that may remove, its bound proved after" (probeInsert true) none
+#eval expectVerdict "a reference ends at a row that may remove, its bound not proved after" (probeInsert false)
+  (some "REF-2")
+
+/-- `observed = &w[1]`, then a call whose row is `place_back`'s, writing
+`w.next` and `w.len`: an end placement removes nothing and keeps the
+reference, with no fact about the length after it. -/
+def probePlaceKeeps : Lowered := {
+  prog := [{
+      locals := [("w", "Slots<u64>", .own), ("observed", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 2 4 0 [some (u 1), some (u 2), none, none])))] [1],
+        nd [.formRef "observed" (at_ "w" [.index "Slots<u64>" 1])] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0)), .own (lit (u 9))]
+            [at_ "w" [.part "Slots<u64>" .next], at_ "w" [.measure Layout.len]] none false] [3],
+        nd [.init "seen" (.leaf (bare (via "observed")))] [4],
+        nd [.scopeExit [["w", "observed", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    insertFn] }
+#eval expectVerdict "an end placement keeps a reference into the window" probePlaceKeeps none
+
+/-! ## A counted binder written through a reference [OWN-11] -/
+
+/-- A callee whose row writes its parameter. -/
+def bumpFn : Body T := { params := [("x", "u64", .ref)], nodes := [nd [retUnit] []] }
+
+/-- A loop counted by `i` passes `&i`, or `r = &i`, to a callee whose row
+writes it. -/
+def probeCounted (throughAlias : Bool) : Lowered := { prog := [{
+    locals := [("i", "u64", .own), ("r", "u64", .ref)],
+    nodes := [
+      nd [.init "i" (.leaf (lit (u 0)))] [1],
+      nd [] [2, 4] none (some "i"),
+      nd [.formRef "r" (B "i")] [3],
+      nd (if throughAlias then [.call 1 [.ref (via "r")] [via "r"] none false, .scopeExit [["r"]]]
+          else [.call 1 [.ref (B "i")] [B "i"] none false, .scopeExit [["r"]]]) [] (some 1),
+      nd [.scopeExit [["i"]]] [5],
+      nd [retStatus 0] []] },
+    bumpFn] }
+#eval expectVerdict "OWN-11 via &i" (probeCounted false) (some "OWN-11")
+#eval expectVerdict "OWN-11 via r = &i" (probeCounted true) (some "OWN-11")
+
+/-! ## A write of an element through a range reference [REF-2] -/
+
+/-- `part = &outer[0..2]`, `observed = &outer[1][0]`, then
+`set part^[1] = slots`: the write replaces the element `outer[1]`, a proper
+prefix of `observed`'s path one level above it, though the written place
+spells two steps. -/
+def probeRangeElementReplaced : Lowered := {
+  prog := [{
+      locals := [("outer", "Slots<Slots<u64>>", .own), ("observed", "u64", .ref),
+        ("part", "Slots<Slots<u64>>", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "outer" (.leaf (lit (storage 2 3 0
+          [some (storage 0 4 0 [none, none, none, none]), some (storage 1 4 0 [some (u 5), none, none, none]), none])))] [1],
+        nd [.formRef "observed" (at_ "outer" [.index "Slots<Slots<u64>>" 1, .index "Slots<u64>" 0]),
+            .formRange "part" (B "outer") 0 2] [2],
+        nd [.assign (via "part" [.index "Slots<Slots<u64>>" 1]) (.leaf (lit (storage 0 4 0 [none, none, none, none])))] [3],
+        nd [.init "seen" (.leaf (bare (via "observed")))] [4],
+        nd [.scopeExit [["outer", "observed", "part", "seen"]]] [5],
+        nd [retStatus 0] []] }],
+  facts := [(0, .le 0 2), (0, .leLen 2 (B "outer"))] }
+#eval expectVerdict "a write of an element through a range reference ends a reference below it"
+  probeRangeElementReplaced (some "REF-2")
+
+/-! ## A range formed through a summarized location [REF-4] -/
+
+/-- A cursor descends nodes, each holding a window, and forms
+`&cursor^.items[0..1]` in each iteration. Around the loop the cursor is a
+cover of `root.inner`; the bound `1 <= len` is the written base
+`cursor^.items`'s, proved here, and not the anchor's, which is no window. -/
+def probeCoverRange : Lowered := {
+  prog := [{
+      locals := [("root", "Box<Node>", .own), ("go", "bool", .own), ("cursor", "Node", .ref),
+        ("part", "Slots<u64>", .ref)],
+      nodes := [
+        nd [.init "root" (.leaf (lit (boxed (strct [storage 1 2 0 [some (u 1), none]]))))] [1],
+        nd [.init "go" (.leaf (lit (bool false))), .formRef "cursor" (at_ "root" [.field 0])] [2],
+        nd [.branch (B "go")] [3, 4],
+        nd [.formRange "part" (via "cursor" [.field 0]) 0 1, .formRef "cursor" (via "cursor" [.field 1, .field 0]),
+            .scopeExit [["part"]]] [] (some 2),
+        nd [.scopeExit [["root", "go", "cursor"]]] [5],
+        nd [retStatus 0] []] }],
+  facts := [(0, .le 0 1), (0, .leLen 1 (at_ "root" [.field 0, .field 0])), (0, .leLen 1 (via "cursor" [.field 0]))] }
+#eval expectVerdict "a range through a cover is bounded by its written base" probeCoverRange none
+
+/-! ## A reference variable used as a value [REF-1, REF-3] -/
+
+/-- `let y = r` written as a copy of the reference variable `r`, a body the
+construct table never produces: a rebinding is a formation through `r`. -/
+def probeRefAsValue : Lowered := { prog := [{
+    locals := [("x", "u64", .own), ("r", "u64", .ref), ("y", "u64", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (u 1)))] [1],
+      nd [.formRef "r" (B "x")] [2],
+      nd [.init "y" (.leaf (bare (B "r")))] [3],
+      nd [.scopeExit [["x", "r", "y"]]] [4],
+      nd [retStatus 0] []] }] }
+#eval expectFormed "a reference variable used as a value" probeRefAsValue false
+
+end OwnProbe
