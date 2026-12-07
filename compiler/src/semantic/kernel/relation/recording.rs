@@ -50,6 +50,9 @@ pub(crate) enum OldOutcome {
 #[derive(Clone, Debug)]
 pub(crate) struct FormationRecord {
     pub(crate) site: Site,
+    /// The standard library module, below `std`, and the function whose
+    /// relation this is, for a function a `std` module declares.
+    pub(crate) home: Option<(String, String)>,
     /// Whether the relation is a range clause.
     pub(crate) range: bool,
     pub(crate) spelling: String,
