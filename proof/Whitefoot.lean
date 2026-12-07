@@ -7,11 +7,22 @@ import Whitefoot.Heap
 import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
+import Whitefoot.TypeCells
+import Whitefoot.Places
+import Whitefoot.Ownership
+import Whitefoot.References
+import Whitefoot.Release
+import Whitefoot.Realizes
+import Whitefoot.Interface.Relations
+import Whitefoot.Interface.Constructs
+import Whitefoot.OwnStatements
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
-model"). Part L1 is the machine of chapter 2 and its interpreter.
+model"). Part L1 is the machine of chapter 2 and its interpreter; part L4
+the places, ownership, releases and references of chapter 7, with what it
+gives the construct table and the relation language under `Interface/`.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

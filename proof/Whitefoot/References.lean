@@ -1,0 +1,605 @@
+import Whitefoot.Ownership
+
+/-!
+# References and the ownership analysis of a body (REF-1, REF-2, REF-3, REF-4, OWN-8)
+
+A reference variable names a set of locations; a place written through it
+resolves to them. Its validity ends at the events of REF-2, which
+`invalidates` reads over any kind of place: the static locations here, and the
+machine's places in `Interface/Relations.lean`, so that both read one
+predicate. `analyzeBody` runs the judgments of chapter 7 over a body in one
+forward pass in source order, repeated until each loop header's summary of
+its reference variables settles.
+-/
+
+namespace Kernel
+
+/-- An event that may end a reference's validity [REF-2], over places of kind
+`α` and roots of kind `ρ`: a write, a consumption or release, roots leaving
+scope, or a window-selection invalidation that [OP-10] states, given by the
+places it reaches. -/
+inductive InvEv (α ρ : Type) where
+  | write (w : α)
+  | consume (c : α)
+  | scopeEnd (roots : List ρ)
+  | other (hit : α → Bool)
+
+/-- The relations REF-2's events are read through for one kind of place:
+whether one may be a proper prefix of another, whether one may be another or a
+prefix of it, and whether a place's ultimate root is a root. -/
+structure PlaceRel (α ρ : Type) where
+  properPrefix : α → α → Bool
+  prefixOrSelf : α → α → Bool
+  rootIs : α → ρ → Bool
+
+-- spec REF-2 14f9ab8f58be506b
+-- spec REF-2 21c00b61246747d3
+/-- Whether an event ends the validity of a reference whose selected path is
+`t`: a write of a proper prefix of it, a consumption or release of it or of a
+prefix, its ultimate root leaving scope, or a window-selection invalidation.
+A write at `t` or below it is a content write and ends nothing. -/
+def invalidates {α ρ : Type} (rel : PlaceRel α ρ) : InvEv α ρ → α → Bool
+  | .write w, t => rel.properPrefix w t
+  | .consume c, t => rel.prefixOrSelf c t
+  | .scopeEnd rs, t => rs.any (rel.rootIs t)
+  | .other hit, t => hit t
+
+variable {Ty : Type} [DecidableEq Ty]
+
+-- spec REF-2 cea591d5ef173726
+/-- REF-2's relations over static locations, judged by [OWN-7] in the state
+at the node: two index positions on one storage overlap unless proved
+distinct, and an unknown tail proves no absence of a destructive prefix. -/
+def staticRel (c : Ctx Ty) : PlaceRel (Loc Ty) String where
+  properPrefix := mayProperPrefix c.tc c.proves
+  prefixOrSelf := mayPrefixOrSelf c.tc c.proves
+  rootIs l x :=
+    match l.root with
+    | .binding y => y == x
+    | _ => false
+
+-- spec REF-1 f7daa95bdb8910ec
+-- spec REF-1 0c710c9e211d0625
+/-- The reference variable a written place reads through: its root, when the
+root is a reference variable followed by the referent step. A reference
+variable holds no storage of its own, and the storage it names is reached only
+through that step. -/
+def holderOf (c : Ctx Ty) (p : RPlace Ty) : Option String :=
+  match p.root, p.steps with
+  | .binding r, .deref :: _ => if c.body.isRef r then some r else none
+  | _, _ => none
+
+-- spec REF-1 b72da3c31497e2c3
+-- spec REF-1 141a985dbf0207e8
+/-- The locations a written place resolves to: the referent step through a
+reference variable is replaced by each location the variable names, and the
+steps after it are appended. A path starts at a binding, a parameter, a named
+constant or the state of an atomic statement's target (`SRoot`); a reference
+parameter names its own target, `SRoot.refParam`. -/
+def resolve (st : AState Ty) (p : RPlace Ty) : List (Loc Ty) :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    match st.holders.find? (·.name == r) with
+    | some h => h.targets.map (·.extend rest)
+    | none => [.path p]
+  | _, _ => [.path p]
+
+/-- Whether a written place names a window's part. -/
+def namesPart (p : RPlace Ty) : Bool :=
+  p.steps.any fun
+    | .part .. => true
+    | _ => false
+
+-- spec REF-2 df4c334b022e463d
+-- spec REF-2 3b5a5265c981b1af
+-- spec REF-2 901c3b6dca889f0b
+-- spec REF-2 cea28c7132a78fdc
+-- spec WIN-2 87c9582c0942b3e7
+/-- The judgments of an access to a written place: a use of an invalid
+reference is [REF-2]'s rejection, with the invalidating event as its payload;
+the validity is the analysis's own record (`Holder.invalid`), a judgment of
+ownership and no fact of the state the derivation reads. A place that names a
+window's part is no program's to read, write or reference [TYPE-10]. A use of
+a dead binding is [OWN-17]'s. -/
+def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+  if namesPart p then some (c.reject "TYPE-10" "a program names a window's part") else
+  match holderOf c p with
+  | some r =>
+    match st.holders.find? (·.name == r) with
+    | some h =>
+      match h.invalid with
+      | some why => some (c.reject "REF-2" s!"a use of the invalid reference {r}: {why}")
+      | none => none
+    | none => some (c.reject "REF-2" s!"a use of the reference {r}, which names no path here")
+  | none => deadUseRejection c st p
+
+/-- The state with every reference whose locations an event reaches made
+invalid, recording the event. -/
+def AState.invalidate (c : Ctx Ty) (st : AState Ty) (e : InvEv (Loc Ty) String) (why : String) :
+    AState Ty :=
+  { st with holders := st.holders.map fun h =>
+      if h.invalid.isNone && h.targets.any (invalidates (staticRel c) e) then { h with invalid := some why }
+      else h }
+
+-- spec REF-2 69c902f9bcafbe37
+/-- A write of a written place: a structural write invalidates every
+reference that it may be a proper prefix of, a summarized location's witness
+included unless the write is proved at or below its captured target or
+disjoint from its cover (`mayProperPrefix`). An ordinary store to a primitive
+leaf cannot remove a selected path, so it preserves every witness, while
+facts about the old contents are the state's to remove [STATE-1]. -/
+def writeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
+  if ((c.body.placeTy c.tc p).map c.tc.primitive).getD false then st
+  else (resolve st p).foldl (fun s w => s.invalidate c (.write w) "a write of a proper prefix of its path") st
+
+-- spec REF-2 447e62c73a11532a
+/-- A consumption of a written place. Rooted in an own-mode binding, the
+consumption ends the whole owner: every reference into it becomes invalid and
+the binding dies; a reference formed from it is never re-rooted into the
+place that received the value. Otherwise it invalidates the references into
+the places it consumes. -/
+def consumeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
+  match ownRoot c p with
+  | some x => (st.invalidate c (.consume (.path (wholeOf x))) s!"a consumption of {x} or a part of it").kill x
+  | none => (resolve st p).foldl (fun s l => s.invalidate c (.consume l) "a consumption of a prefix of its path") st
+
+/-- A use of an operand: a copy of a bare place, or a consumption. -/
+def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List Rejection
+  | .lit _ => (st, [])
+  | .use p sp =>
+    match accessRejection c st p with
+    | some r => (st, [r])
+    | none =>
+      match sp with
+      | .bare => (st, (spellingRejection c p .bare).toList)
+      | .move =>
+        match consumeRejection c p, countedRejection c c.counted [p] [] with
+        | some r, _ => (st, [r])
+        | none, some r => (st, [r])
+        | none, none => (consumeEffect c st p, [])
+
+/-- The uses of every operand, in order. -/
+def useLeaves (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) : AState Ty × List Rejection :=
+  ls.foldl (fun (s, rs) l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')) (st, [])
+
+/-- The operands of a computed value. -/
+def Src.leaves : Src Ty → List (Leaf Ty)
+  | .leaf l => [l]
+  | .agg _ _ ps => ps
+
+-- spec REF-1 9f62f0068c7b9130
+/-- A newly written payload step needs the state's current variant fact
+[STATE-2]: each payload step of a formed place, on each location it resolves
+to, asks whether the enum before it holds that variant. -/
+def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option Rejection :=
+  let written : List (StepR Ty) :=
+    match p.steps with
+    | .deref :: rest => rest
+    | s => s
+  let missing := ls.any fun l =>
+    match l with
+    | .path k =>
+      let first := k.steps.length - written.length
+      (List.range k.steps.length).any fun n =>
+        match k.steps[n]? with
+        | some (.payload v _) => decide (first ≤ n) && !c.proves (.variant (k.take n) v)
+        | _ => false
+    | .cover _ _ suf => suf.any fun
+      | .payload .. => true
+      | _ => false
+  if missing then some (c.reject "STATE-2" "a payload step without the state's current variant fact") else none
+
+-- spec REF-1 d12bff70b29c58ed
+-- spec REF-1 57a887e1916c3e22
+/-- A reference formed to a reference variable, the variable written with no
+referent step, is the rejection: it names a path and is not storage. -/
+def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option Rejection :=
+  match p.root, p.steps with
+  | .binding r, [] => if c.body.isRef r then some (c.reject "REF-1" s!"a reference formed to the reference variable {r}") else none
+  | _, _ => none
+
+/-- The state with a reference variable bound to locations, valid. -/
+def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=
+  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }] }
+
+-- spec REF-1 defaa6c7f111bee1
+-- spec REF-1 9ec65e18f02968c4
+-- spec REF-1 809e2642c03e579d
+-- spec REF-1 a8db0b47240e80ae
+-- spec REF-2 48267279994ea202
+/-- A reference formation bound to `r`: a `let` whose initializer forms a
+reference, a binder that therefore takes a reference kind, or an assignment to
+a reference variable whose right-hand side forms one, which rebinds the name
+and writes no storage. Binding to `q^` makes `r` an alias of `q`'s path. The
+captured symbols of the formed path keep the values formation read, so a
+later write of the bindings they came from changes no location. Formation
+checks that the selected place exists: its holder is valid, its root live,
+and each newly written payload step has its variant fact. -/
+def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List Rejection :=
+  match refToRefRejection c p with
+  | some x => (st, [x])
+  | none =>
+    match accessRejection c st p with
+    | some x => (st, [x])
+    | none =>
+      let ls := resolve st p
+      match payloadRejection c ls p with
+      | some x => (st, [x])
+      | none => (st.bindRef r ls, [])
+
+-- spec REF-4 2e05072e12a54198
+-- spec REF-4 255041a4e4ba6297
+-- spec REF-4 13ab8ad45b19a481
+-- spec REF-4 24d878c64e78a798
+-- spec REF-4 6ccf32465baa3c50
+/-- A range formation `&b[lo..hi]` bound to `r`: it forms a range reference
+exactly when the base type's reference-origin column gives a range kind, the
+contiguous kind or the run kind, and is the rejection otherwise; a range over
+a range reference's referent has its origin's type and so its kind. Its
+obligation `lo <= hi` and `hi <= b.len` must be proved in the state before
+the step [DER-1]. The formation, wherever it is written, captures its
+endpoints once as symbols, and its location is the base extended by the range
+step. -/
+def formRange (c : Ctx Ty) (st : AState Ty) (r : String) (b : RPlace Ty) (lo hi : Sym) :
+    AState Ty × List Rejection :=
+  match accessRejection c st b with
+  | some x => (st, [x])
+  | none =>
+    match c.body.placeTy c.tc b with
+    | none => (st, [c.reject "REF-4" "a range step over a base of no known type"])
+    | some t =>
+      match c.tc.rangeKind t with
+      | none => (st, [c.reject "REF-4" "a range step over a base whose row gives no range kind"])
+      | some _ =>
+        let ls := resolve st b
+        if c.proves (.le lo hi) && ls.all (fun l => c.proves (.leLen hi l.known)) then
+          (st.bindRef r (ls.map (·.extend [.range t lo hi])), [])
+        else (st, [c.reject "DER-1" "the range obligation lo <= hi <= len is not proved"])
+
+-- spec REF-3 45227286d0030ef0
+-- spec REF-3 ce51afeccaa2e3b5
+-- spec REF-3 10782ef7ee5a5009
+-- spec REF-3 63794645548ae135
+-- spec REF-3 087836e4a446122b
+/-- A reference stored into an aggregate, returned, or captured by a function
+value that is stored or returned is the rejection: a reference never escapes
+the function that formed or received it. A function that finds something
+returns owned data, such as an index, and its caller forms the reference. -/
+def escapeRejection (c : Ctx Ty) (r : String) (whereTo : String) : Rejection :=
+  c.reject "REF-3" s!"the reference {r} escapes: {whereTo}"
+
+-- spec OWN-13 d26f8c32c86cf44c
+/-- The binders of an arm through a reference: each names the scrutinee's
+path extended by its payload step, so sibling binders select different
+fields of one variant and [OWN-7] separates them. The selected place stays
+valid after the arm ends: only an event of REF-2 ends it. -/
+def selectRef (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat)) : AState Ty :=
+  bs.foldl (fun s (x, i) => s.bindRef x ((resolve st p).map (·.extend [.payload v i]))) st
+
+/-- The type of an operand, when it is a place. -/
+def leafTy (c : Ctx Ty) : Leaf Ty → Option Ty
+  | .lit _ => none
+  | .use p _ => c.body.placeTy c.tc p
+
+/-- Whether an operand is consumed. -/
+def Leaf.consumes : Leaf Ty → Bool
+  | .use _ .move => true
+  | _ => false
+
+-- spec REF-1 19eaeb6f1ea9abc7
+/-- A call's events: its owned operands are used in order and its reference
+arguments are resolved and checked, a bare reference variable passing that
+reference and any other place forming one; a reference has no permission
+marker, and what the callee may write is its effect row's `writes`, with the
+actual paths substituted, each a write that invalidates the references it may
+be a proper prefix of, another argument's included. A counted binder the row
+writes is [OWN-11]'s rejection. The result binds `dest`. -/
+def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
+    (dest : Option String) : AState Ty × List Rejection :=
+  let (st, rs) := args.foldl (fun (s, rs) a =>
+    match a with
+    | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
+    | .ref p =>
+      match refToRefRejection c p with
+      | some x => (s, rs ++ [x])
+      | none => (s, rs ++ (accessRejection c s p).toList)) (st, [])
+  let rs := rs ++ (countedRejection c c.counted [] writes).toList
+  let st := writes.foldl (writeEffect c) st
+  match dest with
+  | some x => (st.bind x, rs)
+  | none => (st, rs)
+
+-- spec REF-4 f43cf7e603628def
+/-- A window operation that removes the last element of `b` into `x`: the
+references whose selection it may destroy become invalid, as [OP-10] states,
+a range or page reference with the bound that formed it like any other. -/
+def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState Ty × List Rejection :=
+  match accessRejection c st b with
+  | some r => (st, [r])
+  | none =>
+    let lasts := (resolve st b).map fun l =>
+      match c.body.placeTy c.tc b with
+      | some t => l.extend [.part t .last]
+      | none => l
+    let hit := fun t => lasts.any (overlapsLoc c.tc c.proves t)
+    ((st.invalidate c (.other hit) "a window operation destroyed its selection").bind x, [])
+
+-- spec OWN-1 21ecc9441b4e2467
+-- spec OWN-13 a2309c4330f73041
+/-- The judgments and the effect of one event. An exchange consumes nothing:
+it writes both places and leaves both roots live. A struct destructuring
+binds its named fields to fresh binders of the enclosing block, each owned, as
+an own-place arm binds a payload. -/
+def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
+  | .init x s => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
+  | .assign p s =>
+    let (st, rs) := useLeaves c st s.leaves
+    let held := if (holderOf c p).isSome then accessRejection c st p else none
+    match held with
+    | some r => (st, rs ++ [r])
+    | none =>
+      match targetJudgment c st p with
+      | .rejected r => (st, rs ++ [r])
+      | .reinit x => (writeEffect c (st.bind x) p, rs)
+      | _ => (writeEffect c st p, rs)
+  | .update p =>
+    match accessRejection c st p with
+    | some r => (st, [r])
+    | none => (writeEffect c st p, [])
+  | .swap p q =>
+    match accessRejection c st p, accessRejection c st q with
+    | some r, _ => (st, [r])
+    | none, some r => (st, [r])
+    | none, none => (writeEffect c (writeEffect c st p) q, [])
+  | .read p => (st, (accessRejection c st p).toList)
+  | .formRef r p => formRef c st r p
+  | .formRange r b lo hi => formRange c st r b lo hi
+  | .test p _ => (st, (accessRejection c st p).toList)
+  | .selectRef p v bs =>
+    match accessRejection c st p with
+    | some r => (st, [r])
+    | none => (selectRef st p v bs, [])
+  | .select l v bs cov =>
+    let (st, rs) := useLeaf c st l
+    let fieldTys := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
+    let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
+    (bs.foldl (fun s (x, _) => s.bind x) st, rs)
+  | .destructure l bs cov =>
+    let (st, rs) := useLeaf c st l
+    let fieldTys := ((leafTy c l).map c.tc.fields).getD []
+    let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
+    (bs.foldl (fun s (x, _) => s.bind x) st, rs)
+  | .call _ args writes dest _ => callStep c st args writes dest
+  | .ret s r =>
+    let (st, rs) := useLeaves c st ((s.map Src.leaves).getD [])
+    match r with
+    | some _ => (st, rs ++ [escapeRejection c "the result" "returned"])
+    | none => (st, rs)
+  | .storeRef r _ => (st, [escapeRejection c r "stored into an aggregate"])
+  | .pop b x => popStep c st b x
+  | .share x s _ => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
+  | .scopeExit scopes =>
+    let names := scopes.flatten
+    (((st.invalidate c (.scopeEnd names) "its root left scope")).exit names, scopeExitRejections c st names)
+  | .branch p => (st, (accessRejection c st p).toList)
+  | .transfer _ _ => (st, [])
+
+/-! ## The pass over a body -/
+
+/-- The forward predecessors of node `j`. -/
+def preds (b : Body Ty) (j : Nat) : List Nat :=
+  (List.range j).filter fun i => ((b.nodes[i]?).map (·.succ.contains j)).getD false
+
+/-- The nodes whose backedge returns to `h`. -/
+def backPreds (b : Body Ty) (h : Nat) : List Nat :=
+  (List.range b.nodes.length).filter fun i => ((b.nodes[i]?).map (·.back == some h)).getD false
+
+/-- The loop heads. -/
+def heads (b : Body Ty) : List Nat :=
+  (List.range b.nodes.length).filter fun h => !(backPreds b h).isEmpty
+
+/-- The counted binders of the loops whose body holds node `j`. -/
+def countedAt (b : Body Ty) (j : Nat) : List String :=
+  (heads b).filterMap fun h =>
+    match (b.nodes[h]?).bind (·.counted) with
+    | some x => if (backPreds b h).any (fun e => decide (h < j) && decide (j ≤ e)) then some x else none
+    | none => none
+
+/-- The state at the entry: own-mode parameters live, and each reference
+parameter naming its own target. -/
+def entryState (b : Body Ty) : AState Ty :=
+  b.params.foldl (fun st (x, _, m) =>
+    match m with
+    | .own => st.bind x
+    | .ref => st.bindRef x [.path ⟨.refParam x, []⟩]) {}
+
+/-- Two descriptions of one reference variable joined. -/
+def mergeHolder (a b : Holder Ty) : Holder Ty :=
+  { a with targets := (a.targets ++ b.targets).eraseDups,
+           invalid := match a.invalid with
+             | some w => some w
+             | none => b.invalid }
+
+-- spec REF-1 18dc0d42088d4b7f
+-- spec OWN-13 f98dfad96a3f4c32
+/-- At a control-flow join, the join of a value selection's delivering arms
+included, a reference variable's target is the union of the path sets its
+incoming edges may name, and it is valid only where every incoming edge has
+it valid, so every check on it holds for every member. -/
+def joinHolders (xs ys : List (Holder Ty)) : List (Holder Ty) :=
+  xs.map (fun h =>
+    match ys.find? (·.name == h.name) with
+    | some g => mergeHolder h g
+    | none => h) ++ ys.filter fun g => !xs.any (·.name == g.name)
+
+/-- The longest common prefix of identical steps. -/
+def commonPrefix : List (StepR Ty) → List (StepR Ty) → List (StepR Ty)
+  | a :: as, b :: bs => if a == b then a :: commonPrefix as bs else []
+  | _, _ => []
+
+-- spec REF-1 825c18b1275706f1
+-- spec REF-1 a594dfbe717ecef5
+/-- One incoming location joined into a header's description of one
+reference variable, `tgt` naming the header and the variable. A shape already
+in the description keeps it; a location of a root the description does not
+hold adds the root; otherwise the alternatives of that root become one cover
+`R.**` whose known prefix is the longest common identical prefix of them and
+the incoming location, which an existing cover's prefix only shortens and
+further descent leaves as it is. A cover holds no nested `**`. -/
+def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (Loc Ty) :=
+  if cur.contains l then cur else
+  let r := l.root
+  let same := cur.filter (·.root == r)
+  if same.isEmpty then cur ++ [l] else
+  let pre := same.foldl (fun acc x => commonPrefix acc x.known.steps) l.known.steps
+  let cov : Loc Ty := .cover ⟨r, pre⟩ tgt []
+  if same == [cov] then cur else cur.filter (·.root != r) ++ [cov]
+
+-- spec REF-1 6de942247a5ca78e
+-- spec REF-1 21d4358c077a9688
+-- spec REF-2 ad60202307824531
+/-- The description at loop head `h` of each reference variable in scope
+there, after one more round of contributions: the current description, joined
+with what each structural backedge delivers after its scope-exit
+invalidations; validity meets over the entering and every backedge. A
+rebound variable's cover has the current target identity `(h, name)`, distinct
+for the arbitrary iteration; equal covers alone establish neither equal nor
+disjoint targets. -/
+def headerHolders (cur : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) : List (Holder Ty) :=
+  backs.foldl (fun acc s =>
+    acc.map fun g =>
+      match s.holders.find? (·.name == g.name) with
+      | some b =>
+        { g with targets := b.targets.foldl (contribute (h, g.name)) g.targets,
+                 invalid := match g.invalid with
+                   | some w => some w
+                   | none => b.invalid }
+      | none => g) cur
+
+/-- The states before and after each node of one pass, and its rejections. -/
+structure PassOut (Ty : Type) where
+  ins : List (Option (AState Ty))
+  outs : List (Option (AState Ty))
+  rejections : List Rejection
+
+/-- The holders a head's summary gives in place of the entering ones. -/
+def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : List (Holder Ty) :=
+  enter.map fun h => (summary.find? (·.name == h.name)).getD h
+
+/-- One forward pass in source order. A node's state joins its forward
+predecessors' (`joinLive`, `joinHolders`); a loop head takes its entering
+edges' liveness, judged against the backedges by `loopAgreement`, and the
+summary `extra` gives for its reference variables. -/
+def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+    (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
+  (List.range b.nodes.length).foldl (fun acc j =>
+    let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+    let ps := (preds b j).filterMap fun i => (acc.outs[i]?).bind id
+    let joined : List (Holder Ty) := ps.foldl (fun hs s => joinHolders hs s.holders) []
+    let (inSt, jr) : AState Ty × List Rejection :=
+      if j == 0 then (entryState b, [])
+      else if (heads b).contains j then
+        let (s, _) := joinLive c ps
+        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, [])
+      else
+        let (s, rs) := joinLive c ps
+        ({ s with holders := joined }, rs)
+    let node : Node Ty := (b.nodes[j]?).getD {}
+    let (out, rs) := node.evs.foldl (fun (s, rs) e => let (s', rs') := evStep c s e; (s', rs ++ rs')) (inSt, [])
+    { ins := acc.ins.set j (some inSt), outs := acc.outs.set j (some out),
+      rejections := acc.rejections ++ jr ++ rs })
+    { ins := List.replicate b.nodes.length none, outs := List.replicate b.nodes.length none, rejections := [] }
+
+/-- The loop-head agreement of every backedge. -/
+def loopRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (po : PassOut Ty) :
+    List Rejection :=
+  (List.range b.nodes.length).flatMap fun e =>
+    match (b.nodes[e]?).bind (·.back) with
+    | some h =>
+      match (po.ins[h]?).bind id, (po.outs[e]?).bind id with
+      | some enter, some back => loopAgreement { tc, pr, body := b, node := h } enter back
+      | _, _ => []
+    | none => []
+
+/-- The written places of an event. -/
+def Ev.places : Ev Ty → List (RPlace Ty)
+  | .init _ s => s.leaves.filterMap fun | .use p _ => some p | _ => none
+  | .assign p s => p :: s.leaves.filterMap fun | .use p _ => some p | _ => none
+  | .update p => [p]
+  | .swap p q => [p, q]
+  | .read p => [p]
+  | .formRef _ p => [p]
+  | .formRange _ p _ _ => [p]
+  | .test p _ => [p]
+  | .selectRef p _ _ => [p]
+  | .select (.use p _) _ _ _ => [p]
+  | .destructure (.use p _) _ _ => [p]
+  | .call _ args ws _ _ => ws ++ args.filterMap fun | .ref p => some p | .own (.use p _) => some p | _ => none
+  | .ret _ (some p) => [p]
+  | .pop p _ => [p]
+  | .branch p => [p]
+  | _ => []
+
+-- spec REF-1 5a0bc9d191aa9ec4
+/-- A bound on the rounds the header summaries need: each round that changes
+a description adds one of finitely many roots, turns a root's static shapes
+into a cover once, or shortens a cover's prefix, whose length is bounded by
+the steps the body writes. The procedure therefore ends without a pass count,
+timeout or budget that could decide a verdict. -/
+def summaryFuel (b : Body Ty) : Nat :=
+  let bindings := b.params.length + b.locals.length + 1
+  let steps := (b.nodes.flatMap fun n => n.evs.flatMap Ev.places).foldl (fun a p => a + p.steps.length) 0
+  bindings * bindings * (steps + 2) * (b.nodes.length + 1) + 2
+
+/-- Passes until every header's summary settles: the last pass, the settled
+summaries, and whether they settled within `fuel` rounds. -/
+def settle (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) :
+    Nat → List (Nat × List (Holder Ty)) → PassOut Ty × List (Nat × List (Holder Ty)) × Bool
+  | 0, extra => (runPass tc pr b extra, extra, false)
+  | n + 1, extra =>
+    let po := runPass tc pr b extra
+    let extra' := (heads b).map fun h =>
+      let cur := (((po.ins[h]?).bind id).map (·.holders)).getD []
+      (h, headerHolders cur h ((backPreds b h).filterMap fun e => (po.outs[e]?).bind id))
+    if extra' == extra then (po, extra, true) else settle tc pr b n extra'
+
+/-- The analysis of a body: its settled pass, its rejections and whether the
+summaries settled. -/
+structure Analysis (Ty : Type) where
+  pass : PassOut Ty
+  rejections : List Rejection
+  converged : Bool
+
+/-- The analysis of one body. -/
+def analyzeBody (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) : Analysis Ty :=
+  let (po, _, conv) := settle tc pr b (summaryFuel b) []
+  { pass := po, rejections := po.rejections ++ loopRejections tc pr b po, converged := conv }
+
+/-- The rejections of a program's bodies, each function's derivation given
+by `pr`. -/
+def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) :
+    List Rejection :=
+  (List.range prog.length).flatMap fun f =>
+    match prog[f]? with
+    | some b => (analyzeBody tc (pr f) b).rejections
+    | none => []
+
+-- spec OWN-8 84435b1d7435c227
+/-- A program is accepted by this chapter exactly when no judgment rejects
+it: every judgment that asks the state a question it cannot prove rejects,
+which is no defect for a sound but unprovable program, and each rejection
+names its rule. -/
+def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  (checkOwnership tc pr prog).isEmpty
+
+/-- Whether the static judgment holds reference variable `r` valid on entry
+to node `j` of a body. -/
+def staticValid (an : Analysis Ty) (j : Nat) (r : String) : Bool :=
+  match (an.pass.ins[j]?).bind id with
+  | some st =>
+    match st.holders.find? (·.name == r) with
+    | some h => h.invalid.isNone
+    | none => false
+  | none => false
+
+end Kernel

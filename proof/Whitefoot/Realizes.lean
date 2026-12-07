@@ -1,0 +1,338 @@
+import Whitefoot.Release
+
+/-!
+# Code that realizes a checked program
+
+The statements of this part speak of any code of the machine that realizes
+an accepted program: each step at a point of a function's node makes exactly
+the accesses the node's events make, at the machine's places its static
+locations select, in order, and ends with the control the node's events give:
+the releases `edgeReleases` derives on each edge that leaves scopes, with the
+walk of each released place's type, a call that starts its callee's entry,
+and a creation that carries its state type's walk. The code the construct
+table produces (part L2) is such code; this file defines the relation, not a
+translation into code.
+-/
+
+namespace Kernel
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- One access a node's step makes: its kind and the locations its place may
+be. -/
+structure SAccess (Ty : Type) where
+  kind : AccessKind
+  locs : List (Loc Ty)
+
+/-- The location of a binding's whole value. -/
+def bindingLoc (x : String) : Loc Ty := .path ⟨.binding x, []⟩
+
+/-- A read of the binding a captured symbol is taken from. -/
+def symRead (b : Body Ty) (i : Sym) : List (SAccess Ty) :=
+  match b.syms.find? (·.1 == i) with
+  | some (_, x) => [⟨.read, [bindingLoc x]⟩]
+  | none => []
+
+/-- Whether a location selects a range's elements rather than one place. -/
+def Loc.elems (l : Loc Ty) : Bool :=
+  let last :=
+    match l with
+    | .path p => p.steps.getLast?
+    | .cover a _ suf => (a.steps ++ suf).getLast?
+  match last with
+  | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+  | _ => false
+
+/-- A read of a descriptor word of the storage the locations select. -/
+def wordRead (ls : List (Loc Ty)) (w : Nat) : SAccess Ty := ⟨.read, ls.map (·.extend [.measure w])⟩
+
+/-- The written steps of a place below its reference variable, if any. -/
+def writtenSteps (c : Ctx Ty) (p : RPlace Ty) : Nat × List (StepR Ty) :=
+  match holderOf c p, p.steps with
+  | some _, _ :: rest => (1, rest)
+  | _, s => (0, s)
+
+/-- The reads resolving a written place makes, in order: the reference
+variable it reads through or the handle binding whose object's state it
+reaches, then, step by step, the binding each captured symbol is read from,
+and the descriptor words a subscript, range, page or part step reads from the
+storage before it. -/
+def resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  let head : List (SAccess Ty) :=
+    match holderOf c p, p.root with
+    | some r, _ => [⟨.read, [bindingLoc r]⟩]
+    | none, .state h => [⟨.read, [bindingLoc h]⟩]
+    | none, _ => []
+  let (d, written) := writtenSteps c p
+  head ++ (List.range written.length).flatMap fun n =>
+    let pre := resolve st (p.take (d + n))
+    let one := !pre.any Loc.elems
+    let reads := fun (t : Ty) =>
+      if one && (c.tc.subscript t).reads then [wordRead pre Layout.head, wordRead pre Layout.cap] else []
+    match written[n]? with
+    | some (.index t i) => symRead c.body i ++ reads t
+    | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
+    | some (.page t k) => symRead c.body k ++ [wordRead pre Layout.len] ++ reads t
+    | some (.part _ _) => [wordRead pre Layout.len, wordRead pre Layout.head, wordRead pre Layout.cap]
+    | _ => []
+
+/-- The accesses of an operand: its resolution, then a read of a bare place
+or a consumption. -/
+def leafAccesses (c : Ctx Ty) (st : AState Ty) : Leaf Ty → List (SAccess Ty)
+  | .lit _ => []
+  | .use p .bare => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
+  | .use p .move => resolveAccesses c st p ++ [⟨.consume, resolve st p⟩]
+
+/-- The temporary a node's step puts a value in that its control releases. -/
+def tempName (kind : String) (i : Nat) : String := s!"${kind}{i}"
+
+/-- The proper parts a consumption of an own-rooted place leaves, with their
+types, and the owner's remaining node last: the owner ceases to exist and
+each of its other owned parts takes its derived release [WIN-3], before the
+value that holds it [STOR-3]. -/
+def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
+  match ownRoot c p, p.root with
+  | some x, .binding _ =>
+    if p.steps.isEmpty then [] else
+    match c.body.decl? x with
+    | some (t, _) =>
+      let rec go : Ty → List (StepR Ty) → List (StepR Ty) → List (Loc Ty × Ty)
+        | _, _, [] => []
+        | u, pre, s :: rest =>
+          let sib : List (Loc Ty × Ty) :=
+            match s with
+            | .field i =>
+              (List.range (c.tc.fields u).length).filterMap fun k =>
+                if k == i then none else ((c.tc.fields u)[k]?).map fun w => (.path ⟨.binding x, pre ++ [.field k]⟩, w)
+            | .payload v i =>
+              let fs := ((c.tc.variants u)[v]?).getD []
+              (List.range fs.length).filterMap fun k =>
+                if k == i then none else (fs[k]?).map fun w => (.path ⟨.binding x, pre ++ [.payload v k]⟩, w)
+            | _ => []
+          match stepTy c.tc u s with
+          | some w => sib ++ go w (pre ++ [s]) rest
+          | none => sib
+      go t [] p.steps ++ [(bindingLoc x, t)]
+    | none => []
+  | _, _ => []
+
+/-- The releases a node's step owes besides an edge's: the displaced old
+value of an assignment [WIN-4], the fields a consuming arm's or
+destructuring's `..` covers [OWN-13], and the parts a consumption out of a
+field leaves; each with its type. -/
+def evTempReleases (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (Loc Ty × Ty)
+  | .init _ s => s.leaves.flatMap fun
+    | .use p .move => siblingReleases c p
+    | _ => []
+  | .assign p s =>
+    let st' := (useLeaves c st s.leaves).1
+    let parts := s.leaves.flatMap fun
+      | .use q .move => siblingReleases c q
+      | _ => []
+    match targetJudgment c st' p, c.body.placeTy c.tc p with
+    | .displaces, some t => parts ++ [(bindingLoc (tempName "old" 0), t)]
+    | _, _ => parts
+  | .select l v _ cov =>
+    if l.consumes then
+      let fs := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
+      cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
+    else []
+  | .destructure l _ cov =>
+    if l.consumes then
+      let fs := ((leafTy c l).map c.tc.fields).getD []
+      cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
+    else []
+  | _ => []
+
+/-- The accesses of one event, in the order its step makes them. An
+assignment over a live owned place reads the old value into a temporary and
+writes the new one over it, so the place never holds no value and a reference
+to it stays valid [REF-2]; the node's control releases the temporary. -/
+def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
+  | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x]⟩]
+  | .assign p s =>
+    let st' := (useLeaves c st s.leaves).1
+    let old : List (SAccess Ty) :=
+      match targetJudgment c st' p with
+      | .displaces => [⟨.read, resolve st' p⟩, ⟨.write, [bindingLoc (tempName "old" 0)]⟩]
+      | _ => []
+    s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
+  | .update _ => []
+  | .swap p q =>
+    resolveAccesses c st p ++ resolveAccesses c st q ++
+      [⟨.read, resolve st p⟩, ⟨.read, resolve st q⟩, ⟨.write, resolve st p⟩, ⟨.write, resolve st q⟩]
+  | .read p => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
+  | .formRef r p => resolveAccesses c st p ++ [⟨.write, [bindingLoc r]⟩]
+  | .formRange r b lo hi =>
+    match c.body.placeTy c.tc b with
+    | some t => resolveAccesses c st (b.extend [.range t lo hi]) ++ [⟨.write, [bindingLoc r]⟩]
+    | none => []
+  | .test p _ => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
+  | .branch p => resolveAccesses c st p ++ [⟨.read, resolve st p⟩]
+  | .selectRef p _ bs => resolveAccesses c st p ++ bs.map fun (x, _) => ⟨.write, [bindingLoc x]⟩
+  | .select l _ bs cov =>
+    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
+      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (tempName "cov" i)]⟩ else [])
+  | .destructure l bs cov =>
+    leafAccesses c st l ++ bs.map (fun (x, _) => ⟨.write, [bindingLoc x]⟩) ++
+      (if l.consumes then cov.map fun i => ⟨.write, [bindingLoc (tempName "cov" i)]⟩ else [])
+  | .call _ args _ _ tail =>
+    (args.flatMap fun
+      | .own l => leafAccesses c st l
+      | .ref p => resolveAccesses c st p) ++
+    (if tail then (List.range args.length).map fun i => ⟨.write, [bindingLoc (tempName "arg" i)]⟩ else [])
+  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafAccesses c st)
+  | .storeRef _ _ => []
+  | .pop b x =>
+    let ls := resolve st b
+    let t := c.body.placeTy c.tc b
+    resolveAccesses c st b ++
+      [wordRead ls Layout.len, wordRead ls Layout.head, wordRead ls Layout.cap,
+       ⟨.consume, match t with
+         | some t => ls.map (·.extend [.part t .last])
+         | none => []⟩,
+       ⟨.write, [bindingLoc x]⟩, ⟨.write, ls.map (·.extend [.measure Layout.len])⟩]
+  | .share _ s _ => s.leaves.flatMap (leafAccesses c st)
+  | .scopeExit _ => []
+  | .transfer _ n =>
+    (List.range n).flatMap fun i =>
+      [⟨.consume, [bindingLoc (tempName "arg" i)]⟩,
+       ⟨.write, match c.body.params[i]? with
+         | some (x, _, _) => [bindingLoc x]
+         | none => []⟩]
+
+/-- The accesses of a node's events, each judged in the state its
+predecessors leave. -/
+def nodeAccesses (c : Ctx Ty) (st : AState Ty) : List (Ev Ty) → List (SAccess Ty)
+  | [] => []
+  | e :: es => evAccesses c st e ++ nodeAccesses c (evStep c st e).1 es
+
+/-- The releases a node's step owes, in order: each event's own, then, when
+its last event leaves scopes, the edge's (`edgeReleases`), each with its
+type; and the bindings that leave scope there. -/
+def nodeReleases (c : Ctx Ty) : AState Ty → List (Ev Ty) → List (Loc Ty × Ty) × List String
+  | _, [] => ([], [])
+  | st, [.scopeExit scopes] =>
+    ((edgeReleases c.body st scopes).map fun (x, t) => (bindingLoc x, t), scopes.flatten)
+  | st, e :: es =>
+    let (rs, ends) := nodeReleases c (evStep c st e).1 es
+    (evTempReleases c st e ++ rs, ends)
+
+/-- Whether the machine's accesses of a step are, in order, the node's: of
+the same kind, at a place one of the node's locations selects. -/
+def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
+    List Access → List (SAccess Ty) → Bool
+  | [], [] => true
+  | a :: as, s :: ss =>
+    a.kind == s.kind && s.locs.any (fun l => concretizesB tc val st act l a.place) &&
+      accessesMatch tc val st act as ss
+  | _, _ => false
+
+/-- Whether the releases a scope exit carries are, in order, the node's: at
+a place the node's location selects, each with the walk of the location's
+type on the value it holds. -/
+def releasesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
+    List (Loc Ty × Ty) → List (Place × (Owned → List ObjId)) → Bool
+  | [], [] => true
+  | (l, t) :: ls, (q, w) :: rs =>
+    concretizesB tc val st act l q &&
+      (match st.get? q with
+       | some (.owned v) => w v == releaseWalk tc t v
+       | _ => true) &&
+      releasesMatch tc val st act ls rs
+  | _, _ => false
+
+/-- The control a node's events end with. -/
+def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+    (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
+    (ctl : Control P) : Bool :=
+  let next := fun (p : P) => match nodeOf p with
+    | some (f, k) => f == fn && (((c.body.nodes[c.node]?).map (·.succ.contains k)).getD false)
+    | none => false
+  let (rels, ends) := nodeReleases c st0 evs
+  match ctl with
+  | .scopeExit es rs n =>
+    es == ends.map (Root.binding act) && releasesMatch c.tc val store act rels rs && next n
+  | .call entry args _ resume =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.call f _ _ _ false) =>
+       nodeOf entry == some (f, 0) &&
+         args.map (·.1) == ((prog[f]?).map fun b => b.params.map (·.1)).getD [] && next resume
+     | _ => false)
+  | .ret _ =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.ret _ _) => true
+     | _ => false)
+  | .create .shared w v dest n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.share x _ t) => w v == releaseWalk c.tc t v && dest == Place.binding act x && next n
+     | _ => false)
+  | .goto n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.transfer f _) => nodeOf n == some (f, 0)
+     | _ => next n)
+  | _ => false
+
+/-- Whether one step of a frame at node `j` of function `fn` realizes the
+node: its row's accesses and its control are the node's. A step that is not
+defined makes no access; the statements say when that cannot happen. -/
+def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Program Ty)
+    (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
+    (act : ActId) (res : RowResult P) : Bool :=
+  match prog[fn]? with
+  | none => false
+  | some b =>
+    let an := analyzeBody tc (pr fn) b
+    match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+    | some st0, some node =>
+      let c : Ctx Ty := { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
+      match res with
+      | .ok store evs ctl =>
+        accessesMatch tc val st act (RowEvent.accesses evs) (nodeAccesses c st0 node.evs) &&
+          controlMatches c fn prog nodeOf val st0 node.evs store act ctl
+      | .stuck _ => true
+    | _, _ => false
+
+/-- A frame of a strand runs a row at a point of the program. -/
+def RunningFrame {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId)
+    (st : Strand P) (f : Frame P) : Prop :=
+  Reaches c env (Machine.start c) m ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧
+    ∃ rest, st.frames = f :: rest
+
+/-- Code `c` realizes the accepted program `prog`: its entry is the entry
+function's node 0, and every step of a running frame realizes the frame's
+node under the valuation `val` gives the run's captured symbols there. -/
+def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  accepted tc pr prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
+    ∃ fn j, nodeOf f.point = some (fn, j) ∧
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
+        (execRow st.holding (Code.rowAt c f.point f.act) m.store []) = true
+
+/-- The state's facts are true where they are proved: every question the
+derivation answers yes at a frame's node holds in the machine's store, under
+the run's valuation. Parts L8 and L9 discharge it. -/
+def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
+    RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
+    ∀ q, pr fn j q = true → q.holds tc (val m f) m.store f.act = true
+
+/-- The premises of every statement about runs of this part: the code
+realizes the accepted program, the state's facts hold where proved, the run
+keeps its trace, and it has no race [EXEC-4], which part L12 proves of an
+accepted program. -/
+def RunPremises {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
+  RealizesProgram c env tc pr prog nodeOf val ∧ ProvesHolds c env tc pr nodeOf val ∧
+    Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace
+
+end Kernel
