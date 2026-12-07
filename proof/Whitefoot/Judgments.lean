@@ -382,7 +382,7 @@ def firstFault (inv : Inventory) (env : ConstEnv) (items : List ConstItem) : Opt
     | .error f => some f
     | .ok _ => none
   let typed : ConstEnv := env ++ missing.map fun c => (c.name, c.ty, Owned.unit)
-  let faults := missing.filterMap (faultIn typed)
+  let faults := (missing.filter (·.value.idents.all fun x => env.any (·.1 == x))).filterMap (faultIn env)
   match faults.find? (fun | .noValue .. => true | .float => false), faults.head? with
   | some f, _ => some f
   | none, some f => some f
