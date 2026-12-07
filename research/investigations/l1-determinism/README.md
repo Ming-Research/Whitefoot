@@ -129,6 +129,15 @@ pins, against the library built at that commit.
    controls fail as they should: the final machines of section 1's script
    differ, and `racing` and `racingEnd` do not commute. Eight scripts are a
    test of the properties, not their proof.
+
+   Until 04fa4df05 the tests were weaker than the properties: `same` did not
+   compare the activations that exist, `endKeptAt` compared the status of the
+   end alone, and the environment with every order open kept the trusted
+   base's exhaustion. At 04fa4df05 `same` compares the activations,
+   `endKeptAt` also the external history and the ending strand's events, as
+   `kept` of `Ending` states, and that environment reports no exhaustion, as
+   `Env.unordered` does. Every guard holds and the table's counts are the
+   same (run 47813818431).
 5. **The checks detect a wrong outcome and a wrong proof.** At 801213402 two
    files held a guard on an outcome the machine does not give and a proof of a
    property that does not hold; both failed their checks, and af4e959b7
