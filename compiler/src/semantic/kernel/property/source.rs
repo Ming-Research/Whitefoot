@@ -588,14 +588,19 @@ fn host_changes(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, String
 }
 
 /// The capability modifiers of appendix A's opaque structs, each by name.
+/// Read line by line, so a checkout that ends its lines with CRLF reads the
+/// same.
 fn prelude_modifiers(appendix: &str, faults: &mut Vec<String>) -> Vec<(String, bool, bool)> {
-    let prelude = appendix
-        .split("\n## A. Prelude\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\n## B. ").next())
-        .unwrap_or("");
+    let mut in_prelude = false;
     let mut modifiers = Vec::new();
-    for line in prelude.lines() {
+    for line in appendix.lines() {
+        if line.starts_with("## ") {
+            in_prelude = line == "## A. Prelude";
+            continue;
+        }
+        if !in_prelude {
+            continue;
+        }
         let Some(rest) = line.strip_prefix("opaque ") else {
             continue;
         };
