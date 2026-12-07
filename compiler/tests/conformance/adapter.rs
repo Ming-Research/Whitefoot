@@ -44,15 +44,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use whitefoot::{
     BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
     DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, ModuleEntry,
-    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_entry,
-    check_module_program, check_module_program_with_cache, check_with_cache, compile,
-    compile_module_program, compile_with_overlap, discover_module_sources, entry_verdict,
+    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
+    check_with_cache, compile, compile_with_overlap, discover_module_sources, entry_verdict,
     form_module_program_graph, rejection_kinds,
 };
 
 use crate::support::{
-    PROGRAM_DEADLINE, ProgramChild, append_runtime_objects, clang_link, require_sanitized, sanitized,
-    sanitizer,
+    LoadFailure, PROGRAM_DEADLINE, ProgramChild, append_runtime_objects, clang_link,
+    load_module_program, require_sanitized, sanitized, sanitizer,
 };
 
 use super::corpus::{
@@ -122,42 +121,19 @@ fn reach_module_program(
     root: &Path,
     overlap: OverlapLowering,
 ) -> Result<Option<whitefoot::LlvmModule>, CompilationFailure> {
-    let graph =
-        match form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default()) {
-            Ok(graph) => graph,
-            Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
-            Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
-        };
-    let sources = discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
-    let inputs: Vec<_> = sources
-        .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
-        .collect();
+    let limits = CompilerLimits::default();
+    let program = match load_module_program(root, limits) {
+        Ok(program) => program,
+        Err(LoadFailure::Source(failure)) => return Err(failure),
+        Err(LoadFailure::Input(failure)) => panic!("{}: {failure}", case.id),
+    };
     match &case.expect {
         Expectation::Accept | Expectation::Reject(_) | Expectation::RejectDiagnostics(_) => {
-            check_module_program(&graph, &inputs, CompilerLimits::default())?;
-            for entry in graph.entries() {
-                check_module_entry(
-                    &graph,
-                    &inputs,
-                    ModuleEntry::Named(entry.name()),
-                    CompilerLimits::default(),
-                )?;
-            }
-            Ok(None)
+            program.check(limits).map(|()| None)
         }
-        Expectation::Run(_) | Expectation::Unsupported => compile_module_program(
-            &graph,
-            &inputs,
-            ModuleEntry::Named("main"),
-            CompilerLimits::default(),
-            overlap,
-        )
-        .map(Some),
+        Expectation::Run(_) | Expectation::Unsupported => {
+            program.compile("main", limits, overlap).map(Some)
+        }
     }
 }
 

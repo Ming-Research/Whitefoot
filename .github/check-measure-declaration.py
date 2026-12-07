@@ -11,7 +11,8 @@ the declaration and the files and fails for each of them:
   * `measure/<name>` is a file, and every file of `measure/` is declared;
   * the declaration's `workflow` is a file of `.github/workflows/` and declares, under `workflow_dispatch`, every
     input the declaration's `inputs` and `open` list;
-  * `runners` is a non-empty list, `resolution` names only declared `metrics`, and `reference` and `twin` are `sides`;
+  * `runners` is a non-empty list, `resolution` is a table (empty where no metric decides) naming only declared
+    `metrics`, and `reference` and `twin` are `sides`;
   * no workflow's `runs-on` or `runner` value names a machine a measurement declares (any `runners` entry other than
     `github`).
 
@@ -108,7 +109,11 @@ def check(root):
             for missing in sorted(wanted - taken):
                 problems.append(f"{where}: {workflow} takes no input `{missing}` under workflow_dispatch")
         metrics = set(table.get("metrics", {}))
-        for metric in sorted(set(table.get("resolution", {})) - metrics):
+        resolution = table.get("resolution")
+        if not isinstance(resolution, dict):
+            problems.append(f"{where}: `resolution` is not a table; an empty one says no metric decides")
+            resolution = {}
+        for metric in sorted(set(resolution) - metrics):
             problems.append(f"{where}: `resolution` names {metric}, which is no metric")
         sides = table.get("sides", [])
         for key in ("reference", "twin"):
@@ -242,6 +247,12 @@ class DeclarationTests(unittest.TestCase):
         problems = check(self.tree(declaration=GOOD_DECLARATION.replace("resolution = { wall", "resolution = { total")))
         self.assertEqual(len(problems), 1)
         self.assertIn("names total", problems[0])
+
+    def test_a_missing_resolution_is_refused_and_an_empty_one_is_clear(self):
+        problems = check(self.tree(declaration=GOOD_DECLARATION.replace("resolution = { wall = 0.02 }\n", "")))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("`resolution` is not a table", problems[0])
+        self.assertEqual(check(self.tree(declaration=GOOD_DECLARATION.replace("{ wall = 0.02 }", "{}"))), [])
 
     def test_no_runners_is_refused(self):
         problems = check(self.tree(declaration=GOOD_DECLARATION.replace('runners = ["nuc"]', "runners = []")))

@@ -1,0 +1,10 @@
+fn keep(x: i64) -> result: i64 pure contract {
+  requires x > -9223372036854775808_i64 * 9223372036854775807_i64 + -9223372036854775808_i64 * 9223372036854775807_i64 + -9223372036854775808_i64 + -9223372036854775808_i64;
+} {
+  doc "x > -2^127 holds for every i64, and the function returns x.";
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

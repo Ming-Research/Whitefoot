@@ -58,6 +58,8 @@ mod integer_conversion;
 mod integer_extended;
 mod integer_matches;
 mod integer_negation;
+mod kernel_derive;
+mod kernel_state;
 mod loop_invariants;
 mod loop_permission;
 mod match_sites;

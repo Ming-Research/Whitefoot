@@ -1,0 +1,19 @@
+fn g(v: u8) -> r: u8 pure contract {
+  ensures r == v;
+} {
+  return v;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "The value w exists only on the arm that takes the true edge, where y0 < 255 holds; at the join that fact keeps its condition, so y0 + 1 is not derived for the false edge.";
+  let a = array_filled::<u8, 1>(value: 255_u8);
+  let y = a[0_u64];
+  let y0 = y;
+  if y < 255_u8 {
+    set y = y + 1_u8;
+    let w = g(v: y);
+    set y = w;
+  }
+  let z = y0 + 1_u8;
+  return std::process::exit_status(code: z);
+}
