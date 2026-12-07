@@ -34,6 +34,25 @@ A function is *equal*, *equal under* the normalizations it needed, or
 *failed*. A failed function is reported at the first difference left after
 every admitted normalization.
 
+A compiler with debug assertions takes every program it lowers through the
+rewrites as well (`compiler/src/driver.rs`, `lower_selected`) and compares
+the two; the module it emits is always today's lowering's. A function whose
+rewrite stopped is *not rewritten*: today's lowering stands in for it, and
+for each helper its lowering synthesized, so that the other functions still
+see its calls and estimates as today's lowering gives them, and the report
+names the step that stopped. Under the criterion below a function not
+rewritten is a failure.
+
+`whitefootc --lowering-comparison [--par] (SOURCE... | --graph G --entry E)`
+builds the program as an ordinary build does, without a cache, links
+nothing, and prints one line for each function (`equal`, `equal under`,
+`failed` with the first difference, or `not rewritten` with why), a line
+for differing program tables, and a line of totals
+(`compiler/src/lowering/rewrite/report.rs`). The temporary workflow
+`tmp-lowering-comparison.yml` runs it over every corpus and mode of the
+coverage table and gives each one's totals, the reasons functions were not
+rewritten and the places they failed.
+
 ## Criterion, fixed before any corpus run
 
 The rewrites pass when every lowered function, in every corpus and mode of

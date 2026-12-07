@@ -56,7 +56,7 @@ enum Completion {
     Kept(Vec<IrInstruction>),
     /// A split refused for its frame: the chunk, which goes back into the
     /// function.
-    Refused(Refused),
+    Refused(Box<Refused>),
 }
 
 /// A refused split's chunk, represented, in today's block order and with
@@ -195,12 +195,12 @@ pub(crate) fn complete<'c>(
             ));
             completions.push((
                 split,
-                Completion::Refused(Refused {
+                Completion::Refused(Box::new(Refused {
                     chunk,
                     captures,
                     position,
                     counted_at,
-                }),
+                })),
             ));
             continue;
         }
@@ -318,7 +318,7 @@ pub(crate) fn complete<'c>(
                 }
                 instructions.splice(split.at..split.at, out);
             }
-            Completion::Refused(refused) => placed.push(splice(function, &split, refused)?),
+            Completion::Refused(refused) => placed.push(splice(function, &split, *refused)?),
         }
     }
     // From the last place first too, and of two at one place the later loop

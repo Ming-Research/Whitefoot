@@ -231,6 +231,12 @@ impl Synthesis {
         }
     }
 
+    /// How many helpers have been reserved: the next one's ordinal less the
+    /// source function count.
+    pub(in crate::lowering) const fn reserved(&self) -> usize {
+        self.functions.len()
+    }
+
     /// Forgets every helper reserved and every ledger line noted since
     /// `checkpoint`, so that a lowering that is thrown away leaves no
     /// ordinal, symbol or line behind.

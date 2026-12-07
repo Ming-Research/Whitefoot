@@ -11,6 +11,7 @@ mod cache;
 mod diagnostic;
 mod draft_rules;
 mod entry_records;
+mod lowering_comparison;
 mod module_syntax;
 mod packages;
 mod reads;
@@ -29,6 +30,9 @@ use cache::Fields;
 pub use cache::{BuildCache, content_digest, running_compiler_identity};
 use draft_rules::FrontEnd;
 pub use draft_rules::{check_module_entry_under, check_module_program_under, check_under};
+pub use lowering_comparison::{
+    build_module_entry_with_lowering_comparison, compile_with_lowering_comparison,
+};
 pub(crate) use diagnostic::Place;
 use diagnostic::{Anchor, Head, Record};
 pub use diagnostic::{
@@ -2867,6 +2871,27 @@ pub fn build_module_entry_for_emission(
     cache: Option<&BuildCache>,
     fragments: bool,
 ) -> Result<(LlvmModule, Vec<String>, bool), CompilationFailure> {
+    build_module_entry_reporting(graph, inputs, entry, limits, overlap, cache, fragments)
+        .map(|(reported, reused)| (reported.module, reported.ledger, reused))
+}
+
+/// [`build_module_entry_for_emission`] with everything the build reported;
+/// a reused module reports nothing.
+fn build_module_entry_reporting(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    entry: ModuleEntry<'_>,
+    limits: CompilerLimits,
+    overlap: crate::OverlapLowering,
+    cache: Option<&BuildCache>,
+    fragments: bool,
+) -> Result<(Reported, bool), CompilationFailure> {
+    let reused = |module| Reported {
+        module,
+        ledger: Vec::new(),
+        commented: false,
+        comparison: Vec::new(),
+    };
     let inputs = &with_library_records(graph, inputs);
     let mut selection = entry_selection(graph, entry)?;
     selection.fragments = fragments;
@@ -2889,7 +2914,7 @@ pub fn build_module_entry_for_emission(
         match recorded.table().compare(&current) {
             entry_records::Comparison::Same => {
                 if let Some(module) = recorded.module(&selected, graph.modules()) {
-                    return Ok((module, Vec::new(), true));
+                    return Ok((reused(module), true));
                 }
             }
             entry_records::Comparison::Changed(changed) => {
@@ -2916,7 +2941,7 @@ pub fn build_module_entry_for_emission(
                         &table,
                         recorded.module_bytes(),
                     );
-                    return Ok((module, Vec::new(), true));
+                    return Ok((reused(module), true));
                 }
             }
             entry_records::Comparison::Different => {}
@@ -2950,7 +2975,7 @@ pub fn build_module_entry_for_emission(
             &reported.module.encode(),
         );
     }
-    Ok((reported.module, reported.ledger, false))
+    Ok((reported, false))
 }
 
 /// Emitted modules depend on the runtime host's LLVM forms as well as the
@@ -3002,6 +3027,9 @@ struct Reported {
     /// with byte offsets and a line of source, so it holds for exactly the
     /// bytes it was built from.
     commented: bool,
+    /// How the rewrites compared with the lowering, in a compiler with debug
+    /// assertions ([`lowering_comparison`]).
+    comparison: Vec<String>,
 }
 
 /// The one compilation path, returning the module and the developer-channel
@@ -3640,13 +3668,17 @@ fn lower_selected(
     // reaches; the other entries' code is checked but is not this
     // executable's. A source bundle keeps every definition.
     let roots = modules.and(entry).map(|function| [function.id]);
-    let ir = crate::lower_checked_from(
-        checked,
-        overlap,
-        target,
-        roots.as_ref().map(|roots| roots.as_slice()),
-    )
-    .map_err(CompilationFailure::lowering)?;
+    let roots = roots.as_ref().map(|roots| roots.as_slice());
+    // A compiler with debug assertions also takes the program through the
+    // rewrites from the analysis phase and compares what they give with
+    // today's lowering, which stays the program emitted (#526).
+    let rewritten =
+        cfg!(debug_assertions).then(|| crate::rewrite_checked(&checked, overlap, target, roots));
+    let ir = crate::lower_checked_from(checked, overlap, target, roots)
+        .map_err(CompilationFailure::lowering)?;
+    let comparison = rewritten
+        .map(|rewritten| crate::LoweringComparison::of(rewritten, &ir))
+        .unwrap_or_default();
     // What this lowering did with each permission it was given, appended after
     // the judgment's own lines. The judgment reports the same verdicts with or
     // without `--par`; these lines report an actualization, which only a
@@ -3681,6 +3713,7 @@ fn lower_selected(
                 module,
                 ledger,
                 commented,
+                comparison: comparison.lines,
             })
         })
         .map_err(|failure: BackendFailure| match failure {

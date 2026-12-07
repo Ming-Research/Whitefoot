@@ -15,12 +15,14 @@ mod attach;
 mod complete;
 mod expand;
 mod order;
+mod report;
 mod represent;
 
 pub(crate) use attach::attach;
 pub(crate) use complete::complete;
 pub(crate) use expand::expand;
 pub(crate) use order::order;
+pub(crate) use report::LoweringComparison;
 pub(crate) use represent::represent;
 
 use super::builder::{ProgramSetup, lower_program_with};
@@ -36,6 +38,10 @@ pub(crate) struct Rewritten {
     pub(crate) program: IrProgram,
     /// Each physical function the rewrites stopped on, by name, and why.
     pub(crate) failures: Vec<(String, RewriteFailure)>,
+    /// The position in `program` of each function that is today's lowering
+    /// because a rewrite stopped, the function's and each helper's its
+    /// lowering synthesized, with the place of that stop in `failures`.
+    pub(crate) inherited: Vec<(usize, usize)>,
 }
 
 /// Takes every physical function of `checked` with a body from its analysis
@@ -49,9 +55,13 @@ pub(crate) fn rewrite_checked(
     roots: Option<&[FunctionId]>,
 ) -> Result<Rewritten, LoweringFailure> {
     let mut failures = Vec::new();
+    let mut inherited = Vec::new();
     let program = lower_program_with(checked, overlap, target, roots, |setup| {
         let analysis = ProgramAnalysis::of(setup.data);
         let mut functions = Vec::with_capacity(setup.variants.len());
+        // Helpers follow every source function, in the order of their
+        // reservation.
+        let helpers = setup.variants.len();
         for index in 0..setup.variants.len() {
             let function = setup.function(index)?;
             let statements = function.body.is_some()
@@ -71,14 +81,26 @@ pub(crate) fn rewrite_checked(
                 Ok(rewritten) => functions.push(rewritten),
                 Err(failure) => {
                     synthesis.borrow_mut().restore(checkpoint);
+                    let first = synthesis.borrow().reserved();
+                    let stop = failures.len();
                     failures.push((setup.symbols[index].clone(), failure));
                     functions.push(setup.lower_function(index)?);
+                    let last = synthesis.borrow().reserved();
+                    inherited.extend(
+                        std::iter::once(index)
+                            .chain((first..last).map(|helper| helpers + helper))
+                            .map(|position| (position, stop)),
+                    );
                 }
             }
         }
         Ok(functions)
     })?;
-    Ok(Rewritten { program, failures })
+    Ok(Rewritten {
+        program,
+        failures,
+        inherited,
+    })
 }
 
 /// The rewrites of physical function `index`, each step's output checked
@@ -161,6 +183,23 @@ pub(crate) enum RewriteFailure {
     Unsupported(&'static str),
     /// A lowering the rewrite shares with today's lowering refused.
     Lowering(crate::LoweringFailure),
+}
+
+impl std::fmt::Display for RewriteFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Phase { expected, found } => {
+                write!(formatter, "a step that reads {expected:?} was given {found:?}")
+            }
+            Self::Invalid { phase, violation } => {
+                write!(formatter, "the {phase:?} phase breaks {violation:?}")
+            }
+            Self::Build => formatter.write_str("the analysis phase was not built"),
+            Self::Malformed => formatter.write_str("a step met a shape its phase does not have"),
+            Self::Unsupported(construct) => write!(formatter, "unsupported: {construct}"),
+            Self::Lowering(failure) => write!(formatter, "a shared lowering refused: {failure:?}"),
+        }
+    }
 }
 
 /// Refuses a function that is not in the phase a step reads.

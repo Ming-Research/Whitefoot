@@ -564,6 +564,76 @@ fn ordinary_statements_and_loops_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(BASICS, OverlapLowering::Off, &["helper", "basics", "main"]);
 }
 
+/// The report gives a function today's lowering stands in for as not
+/// rewritten, whatever it compares as, a differing function as failed at its
+/// first difference, and a differing program table on a line of its own,
+/// and its totals count the lines.
+#[test]
+fn the_comparison_report_gives_each_function_a_line_and_counts_them() {
+    with_checked(BASICS, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let mut rewritten =
+            rewrite_checked(&checked, OverlapLowering::Off, target, None).expect("rewrites");
+        let lowered =
+            crate::lowering::lower_checked_with_layout(checked, OverlapLowering::Off, target)
+                .expect("lowers");
+        let position = |name: &str| {
+            lowered
+                .functions()
+                .iter()
+                .position(|function| function.name() == name)
+                .unwrap_or_else(|| panic!("{name} is lowered"))
+        };
+        rewritten.inherited.push((position("basics"), rewritten.failures.len()));
+        rewritten
+            .failures
+            .push(("basics".to_owned(), RewriteFailure::Unsupported("a test")));
+        rewritten.program.functions[position("main")].result = crate::IrType::Unit;
+        rewritten.program.actualization.push("a test".to_owned());
+        let lines = super::LoweringComparison::of(Ok(rewritten), &lowered).lines;
+
+        assert!(
+            lines[0].starts_with("program: failed: program actualization: "),
+            "{lines:?}"
+        );
+        assert!(lines.contains(&"basics: not rewritten: unsupported: a test".to_owned()));
+        assert!(
+            lines.iter().any(|line| line.starts_with("main: failed: result: ")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.iter().any(|line| line == "helper: equal"
+                || line.starts_with("helper: equal under ")),
+            "{lines:?}"
+        );
+        let functions = &lines[1..lines.len() - 1];
+        assert_eq!(functions.len(), lowered.functions().len());
+        let count = |kind: &str| {
+            functions
+                .iter()
+                .filter(|line| line.split_once(": ").is_some_and(|(_, rest)| rest.starts_with(kind)))
+                .count()
+        };
+        let (equal, under) = (count("equal"), count("equal under"));
+        assert!(
+            lines[lines.len() - 1].starts_with(&format!(
+                "totals: {} functions, {} equal, {under} equal under normalizations ",
+                functions.len(),
+                equal - under
+            )),
+            "{lines:?}"
+        );
+        assert!(
+            lines[lines.len() - 1].ends_with(&format!(
+                ", {} failed, {} not rewritten, program tables failed",
+                count("failed"),
+                count("not rewritten")
+            )),
+            "{lines:?}"
+        );
+    });
+}
+
 /// Bound spawns awaited at their binding's first use, at the end of a loop
 /// body and before a branch that names the binding, an unbound spawn, and
 /// two returns that join them.

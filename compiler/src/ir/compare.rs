@@ -16,10 +16,6 @@
 //! equal, equal under the normalizations it needed, or failed with the first
 //! difference left after every normalization.
 
-// The driver's comparison of each lowered program reads this module; until
-// the rewrites it compares are built, only its tests do.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::fmt::Debug;
 
 use super::{
@@ -84,6 +80,7 @@ pub(crate) struct IrProgramComparison {
 
 impl IrProgramComparison {
     /// The first failure: of the program tables, else of the first function.
+    #[cfg(test)]
     pub(crate) fn failure(&self) -> Option<(Option<&str>, &IrDifference)> {
         if let Some(difference) = &self.program {
             return Some((None, difference));
