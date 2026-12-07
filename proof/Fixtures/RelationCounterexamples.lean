@@ -1,14 +1,15 @@
 import Fixtures.Relations
 
 /-!
-# Instances that the statements of part L7 do not hold of, as written
+# Instances the statements of part L7 did not hold of as first written
 
 Each section builds a setting and frames in which every hypothesis of one
-statement of `Whitefoot/RelStatements.lean` holds and its conclusion does
-not. The `#guard`s check the decidable hypotheses and the failed conclusion;
-a comment gives each remaining hypothesis and why it holds. The proofs of
-part L7 (item #509) correct each statement, and these instances then fail
-the corrected statement's hypotheses or satisfy its conclusion.
+statement of `Whitefoot/RelStatements.lean`, as part L7 first wrote it, held
+and its conclusion did not. The `#guard`s check the decidable hypotheses;
+a comment gives each remaining hypothesis and why it holds. Each section
+then checks what the corrected model or statement gives on its instance: a
+hypothesis the corrected statement adds fails, or the conclusion holds.
+`research/investigations/spec-redesign/LEAN-L7.md` names each correction.
 -/
 
 namespace RelCounter
@@ -39,9 +40,9 @@ def bitsSetting : RelSetting where
   slot := tSlot
   hasMeasure ty m := m == "bits" || tHasMeasure ty m
   measure ty m w :=
-    match m, w with
-    | "bits", .int b _ _ => some (b : Int)
-    | _, _ => tMeasure ty m w
+    match w with
+    | .int b _ _ => some (b : Int)
+    | _ => tMeasure ty m w
   History := List Root
   refValid h r := h.contains r
   rowType := tRowType
@@ -80,10 +81,13 @@ def xIsByte : Rel := .cmp .eq (bitsOf "x") (.lit 64 false 8)
   | none => false
 #guard xIsByte.reads.all (·.hasEntry == false)
 #guard (List.lookup "x" yFrame.bound).isNone
--- The conclusion fails: bound to x, the relation holds; with the read in
--- place of the root, it does not.
+-- Bound to x, the relation holds; with the read in place of the root, it
+-- does not.
 #guard evalRel bitsSetting { yFrame with roots := xEntry :: yFrame.roots } xIsByte == some true
 #guard evalRel bitsSetting yFrame (xIsByte.substMany [("x", .name "y")]) == some false
+-- The statement now requires a setting in which no integer value has a
+-- measure, and this setting gives one.
+example : ¬ RelSetting.IntsHaveNoMeasure bitsSetting := fun h => nomatch h u64 "bits" 8 false 0
 
 /-! ## OwedInstancesHold: the same measure at a call
 
@@ -115,13 +119,16 @@ def calleeFrame : RelFrame bitsSetting :=
 #guard match typeOf bitsSetting yFrame.tyOf (.name "y") with
   | some t => isU64 t
   | none => false
--- The conclusion fails: the requirement does not hold in the callee's frame.
+-- The requirement does not hold in the callee's frame; the statement now
+-- requires a setting in which no integer value has a measure, as in the
+-- section above.
 #guard evalRel bitsSetting calleeFrame (.cmp .eq (bitsOf "x") (.lit 64 false 16)) == some false
 
 /-! ## FormalBindingRefines: `unchanged` of an integer read
 
 `KeepsUnwritten` fixes the integer a kept read gives at entry and at the
-point, while `unchanged` compares the machine values, width included. -/
+point, while `unchanged` compared the machine values, width included; it now
+compares integers by their mathematical values [REL-2]. -/
 
 def cell : Place := ⟨rootOf "cell", []⟩
 
@@ -146,15 +153,16 @@ def quiet : Contract := { params := ["q"], result := "out", requires := [], ensu
 #guard match evalVal setting widened kept, evalVal setting widened (.entry kept) with
   | some (.int 5), some (.int 5) => true
   | _, _ => false
--- The conclusion fails: the formal's postcondition does not hold.
-#guard evalRel setting widened (.unchanged kept) == some false
+-- The formal's postcondition holds.
+#guard evalRel setting widened (.unchanged kept) == some true
 
 /-! ## FormalBindingRefines: a kept read through a route's field binder
 
-`bindingOwed` judges a postcondition kept on its written body, while the
+`bindingOwed` judged a postcondition kept on its written body, while the
 goal reads each field binder as the result's payload. A frame with a root of
-the binder's name makes the written read a kept one, and the goal reads a
-referent of a payload, which is no reference. -/
+the binder's name made the written read a kept one, and the goal reads a
+referent of a payload, which is no reference. It now judges the goal, whose
+read is not kept, so the postcondition is owed. -/
 
 def routedKeepsFormal : Contract :=
   { params := ["p"], result := "res", requires := [],
@@ -171,12 +179,13 @@ def binderFrame : RelFrame setting :=
 
 def keptThroughBinder : Term := .deref (.name "cc")
 
-#guard (bindingOwed routedKeepsFormal quiet fun t => t.beq keptThroughBinder).isEmpty
+#guard !(bindingOwed routedKeepsFormal quiet fun t => t.beq keptThroughBinder).isEmpty
 #guard match evalVal setting binderFrame keptThroughBinder,
     evalVal setting binderFrame (.entry keptThroughBinder) with
   | some (.int 5), some (.int 5) => true
   | _, _ => false
--- The result holds `Branch`, and the goal there has no truth value.
+-- The result holds `Branch`, and the goal there has no truth value, so
+-- only a derivation can give it.
 #guard evalRel setting binderFrame (.isV (.name "res") false "Branch") == some true
 #guard match routedKeepsFormal.ensures with
   | [e] =>
@@ -188,8 +197,9 @@ def keptThroughBinder : Term := .deref (.name "cc")
 /-! ## FormalBindingRefines: an entry former inside an entry former
 
 `framed` sees through every former (`dropEntry`) and `normAt` collapses a
-nested one, while `evalVal` reads `entry(entry(P.len))` through its general
-arm, which forms no read of a measure. -/
+nested one, while `evalVal` read `entry(entry(P.len))` through its general
+arm, which forms no read of a measure. It now reads a nested former as one
+[MSR-3]. -/
 
 def keptLen : Term := .measure (.deref (.name "keep")) "len"
 
@@ -201,12 +211,14 @@ def nestedFormal : Contract :=
 #guard match evalVal setting fr keptLen, evalVal setting fr (.entry keptLen) with
   | some (.int 1), some (.int 1) => true
   | _, _ => false
-#guard evalRel setting fr (.cmp .eq keptLen (.entry (.entry keptLen))) == none
+#guard evalRel setting fr (.cmp .eq keptLen (.entry (.entry keptLen))) == some true
 
 /-! ## FormalBindingRefines: `unchanged` of a bare name
 
 A const with no place in the store at the point folds to its integer, so
-`KeepsUnwritten` holds of it, while `unchanged` reads its place. -/
+`KeepsUnwritten` holds of it, while `unchanged` reads its place. `bindingOwed`
+now keeps an `unchanged` only of a read of a referent, which is what REL-5
+condition 2 forms, so this postcondition is owed. -/
 
 def constOnlyAtEntry : RelFrame setting :=
   { entry := { roots := [(.constant "N", .owned (u 8))] }, now := {}, history := [], roots := [] }
@@ -215,7 +227,7 @@ def unchangedConstFormal : Contract :=
   { params := ["p"], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.unchanged (.name "N")) }] }
 
-#guard (bindingOwed unchangedConstFormal quiet fun t => t.beq (.name "N")).isEmpty
+#guard !(bindingOwed unchangedConstFormal quiet fun t => t.beq (.name "N")).isEmpty
 #guard match evalVal setting constOnlyAtEntry (.name "N"),
     evalVal setting constOnlyAtEntry (.entry (.name "N")) with
   | some (.int 8), some (.int 8) => true
@@ -224,8 +236,10 @@ def unchangedConstFormal : Contract :=
 
 /-! ## InstanceIsSubstitution: a step from a bound variable
 
-`readAt` of a name ignores the frame's bound variables, so a read that
-begins at a bound variable reads a root of the same name. -/
+`readAt` of a name ignored the frame's bound variables, so a read that
+began at a bound variable read a root of the same name. A bound variable is
+an integer and now starts no read [REL-3], so both sides have no truth
+value. -/
 
 /-- Whether two of the probes' types are one. -/
 def sameT (a b : T) : Bool := a == b
@@ -248,7 +262,7 @@ def loOfX : Rel := .cmp .eq (.field (.name "x") "lo") (.lit 64 false 0)
 #guard loOfX.reads.all (·.hasEntry == false)
 #guard (List.lookup "x" shadowFrame.bound).isNone
 #guard evalRel setting { shadowFrame with roots := signedX :: shadowFrame.roots } loOfX == none
-#guard evalRel setting shadowFrame (loOfX.substMany [("x", .name "y")]) == some true
+#guard evalRel setting shadowFrame (loOfX.substMany [("x", .name "y")]) == none
 
 /-! ## OwedInstancesHold: a bound variable named as a parameter
 
@@ -303,7 +317,8 @@ def shadowCallerFrame : RelFrame lenSetting :=
 #guard match owedAtCall shadowCallee [.name "a"] with
   | [.holds .requirement 0 s none] => decideStated lenSetting shadowCallerFrame s
   | _ => false
--- In the callee the conclusion reads the parameter's `len`, 1, and fails.
-#guard !decideStated lenSetting shadowCalleeFrame shadowingRequirement
+-- In the callee the bound variable now starts no read, so its `len` is not
+-- defined there either, and the requirement holds.
+#guard decideStated lenSetting shadowCalleeFrame shadowingRequirement
 
 end RelCounter
