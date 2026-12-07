@@ -793,8 +793,8 @@ named none; the cases that pin them, where any do, are item 484's to change.
 - Two header invariants of one loop with one name: TYPE-6 condition 4, the
   header being one scope. The map sent INV-1 #36 to REL-5, whose text states
   distinct names only for a type's invariants, so `10.tsv` now sends it to
-  TYPE-6. A failed lookup of a certificate's premise or multiplicity name is
-  TYPE-6's until chapter 11's text states it.
+  TYPE-6. A failed lookup of a certificate's multiplicity name is PRF-1's,
+  and of a named step's name PRF-2's, whose texts state them.
 - A qualified member call naming no member of its interface: FN-5 condition 1;
   the active text left it to typed checking (DIAG-1 #249).
 - A const argument naming a non-integer, a constant-capacity or a negative
