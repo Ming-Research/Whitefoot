@@ -370,18 +370,25 @@ step's derivation and its products' fold, in source order. It gives each
 step's relation, which the target's problem then holds. -/
 def checkCertificate (C : CertSetting σ D) (J : TargetJudge σ D.State) (sc : Scope σ)
     (st : D.State) (steps : List ProofUse) (target : J.Target) : Except PrfRejection (List Stated) :=
-  match formSteps C sc steps with
+  let early (i : Nat) : ProofUse → Except PrfRejection FormedStep
+    | .named name args =>
+      .ok { index := i, derived := .rel (.bare (.name name)), key := s!"named {name} {args.map Term.key}" }
+    | u => formStep C sc i u
+  match steps.zipIdx.mapM (fun (u, i) => early i u) with
   | .error e => .error e
-  | .ok formed =>
+  | .ok earlyFormed =>
     if !steps.isEmpty && J.basis st target then
       .error { rule := "PRF-1", node := .certificate, condition := .redundant,
                disposition := some .redundant, deletesSteps := true }
     else if steps.length > maxSteps then
       .error (.atStep maxSteps (.overCount steps.length))
     else
-      match repeatedStep formed with
+      match repeatedStep earlyFormed with
       | some (i, j) => .error (.atStep j (.repeated i))
-      | none => deriveSteps C st formed
+      | none =>
+        match formSteps C sc steps with
+        | .error e => .error e
+        | .ok formed => deriveSteps C st formed
 
 -- spec PRF-1 465c4b7ef7a18625
 /-- The one rejection of an obligation that carries a certificate: the first
