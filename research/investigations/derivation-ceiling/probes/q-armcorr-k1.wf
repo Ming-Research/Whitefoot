@@ -1,0 +1,30 @@
+fn at_least(value: u64, limit: u64) -> result: unit pure contract {
+  requires value >= limit;
+} {
+  return unit;
+}
+
+fn coin(seed: u64) -> result: Bool pure {
+  return True();
+}
+
+fn probe(y1: u64, z1: u64) -> result: unit pure contract {
+  requires y1 <= 1000_u64;
+  requires z1 <= 1000_u64;
+} {
+  doc "join-remedies (b): one arm knows y >= 5, the other z >= 5; y + z >= 5 for each of 1 joins.";
+  if coin(seed: 1_u64) {
+    if y1 < 5_u64 {
+      return unit;
+    }
+  } else if z1 < 5_u64 {
+    return unit;
+  }
+  let sum = y1 + z1;
+  at_least(value: sum, limit: 5_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

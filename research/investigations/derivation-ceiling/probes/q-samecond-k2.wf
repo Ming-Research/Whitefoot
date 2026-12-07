@@ -1,0 +1,29 @@
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn probe(c: Bool) -> result: unit pure {
+  doc "join-split: 2 pairs of joins on one condition c, one raising a and one raising b; a <= b needs the two joins of a pair told apart together.";
+  let a = 0_u64;
+  let b = 0_u64;
+  if c {
+    set a = a + 1_u64;
+  }
+  if c {
+    set b = b + 1_u64;
+  }
+  if c {
+    set a = a + 1_u64;
+  }
+  if c {
+    set b = b + 1_u64;
+  }
+  at_most(value: a, limit: b);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
