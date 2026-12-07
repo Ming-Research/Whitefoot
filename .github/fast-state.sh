@@ -4,7 +4,8 @@
 #
 #   fast-state.sh take WORK CHECKOUT
 #   fast-state.sh release
-#   fast-state.sh select NAMES CASES
+#   fast-state.sh names GIVEN WALKS OUTDIR
+#   fast-state.sh select NAMES CASES [LEDGER]
 #   fast-state.sh build [SELECTION...]
 #   fast-state.sh box COMMAND...
 #   fast-state.sh refresh CHECKOUT
@@ -48,7 +49,7 @@
 # moves `src` to the commit CHECKOUT holds, marks the directory used, and gives the job
 # FAST_STATE (the directory) and CARGO_TARGET_DIR (the target as the box shows
 # it). `select` names the test programs that hold the named tests (below).
-# `build` builds those programs in the box, and `box` runs a command there,
+# `names` reads what the agent named (below). `build` builds those programs in the box, and `box` runs a command there,
 # from the place in the work's directory the step stands in. `refresh` moves
 # .../main/ to main's commit under its lock and builds every test program
 # there, so that a work's first run finds main's build of every unit fresh but
@@ -183,6 +184,65 @@ take)
 release)
     touch "$RUNNER_TEMP/fast-state-release"
     ;;
+names)
+    # What the agent named, read from the sources in the current directory,
+    # the checkout at the commit to test, and sorted into the files of OUTDIR
+    # (each a name a line): `names`, the tests, each the form of a libtest name,
+    # words of letters, digits and `_` joined by `::`; `cases`, the ids of the
+    # conformance cases, each named `conformance/<id>`; `ledger`, the ids of the
+    # ledger's entries, each named `ledger/<id>`; `named`, every name taken,
+    # as given; and `refused`, a name with the reason it is not taken, apart by a
+    # tab. A name of the form of none of these is no test's name: it is said and
+    # taken for none. A test the file WALKS lists walks the whole corpus or the
+    # whole ledger or takes long, and is refused with the part to name instead
+    # (decision `fast-checks-never-run-a-whole-walk`); WALKS is main's copy,
+    # not the commit's, so that a commit older than the list is held to it too.
+    # A `ledger/<id>` is refused for a commit whose ledger test does not read
+    # the entries named, which would walk the whole ledger.
+    [ $# -eq 4 ] || { echo "usage: fast-state.sh names GIVEN WALKS OUTDIR" >&2; exit 2; }
+    given=$2 walks=$3 out=$4
+    mkdir -p "$out"
+    : > "$out/names"; : > "$out/cases"; : > "$out/ledger"; : > "$out/named"; : > "$out/refused"
+    ledger_reads=
+    if grep -qF WHITEFOOT_LEDGER_ENTRIES compiler/tests/conformance/adapter/ledger.rs 2> /dev/null; then
+        ledger_reads=1
+    fi
+    refuse() {
+        printf '%s\t%s\n' "$1" "$2" >> "$out/refused"
+        echo "Refused $1: $2"
+    }
+    while IFS= read -r n || [ -n "$n" ]; do
+        n=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$n")
+        [ -n "$n" ] || continue
+        walk=$(awk -F '\t' -v name="$n" '$0 !~ /^#/ && $1 == name { print; exit }' "$walks" 2> /dev/null || :)
+        if [ -n "$walk" ]; then
+            IFS=$'\t' read -r _ form what <<< "$walk"
+            if [ "$form" = "-" ] || [ -z "$form" ]; then
+                refuse "$n" "$n $what and has no part to name; the full check runs it"
+            else
+                refuse "$n" "$n $what; name $form for the part you changed; the full check runs the whole walk"
+            fi
+        elif [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*$ ]]; then
+            echo "Named: $n"
+            printf '%s\n' "$n" >> "$out/names"
+            printf '%s\n' "$n" >> "$out/named"
+        elif [[ $n =~ ^conformance/[a-z0-9][a-z0-9-]*$ ]]; then
+            echo "Named the case: $n"
+            printf '%s\n' "${n#conformance/}" >> "$out/cases"
+            printf '%s\n' "$n" >> "$out/named"
+        elif [[ $n =~ ^ledger/[a-z0-9][a-z0-9-]*$ ]]; then
+            if [ -n "$ledger_reads" ]; then
+                echo "Named the ledger entry: $n"
+                printf '%s\n' "${n#ledger/}" >> "$out/ledger"
+                printf '%s\n' "$n" >> "$out/named"
+            else
+                refuse "$n" "this commit predates ledger/<id> naming, so its ledger test would walk the whole ledger; merge main into the branch, or name conformance/<id> for a case"
+            fi
+        else
+            echo "No test is named $n: a test's name is words of letters, digits and _ joined by ::, or conformance/ and a case's id, or ledger/ and a ledger entry's id"
+        fi
+    done < "$given"
+    ;;
 select)
     # The test programs that hold the named tests, one cargo argument a line,
     # read from the sources in the current directory, the checkout at the
@@ -191,10 +251,12 @@ select)
     # compiler/tests/, and a test is in the program whose root declares, at
     # its top, the module its name begins with, or the test's function where
     # the test stands in the root itself (holds). A named conformance case is
-    # a case of the corpus test. A name that no root can hold is in no
-    # program: nothing is built for it, and the job says that no test has it.
-    [ $# -eq 3 ] || { echo "usage: fast-state.sh select NAMES CASES" >&2; exit 2; }
-    names=$2 cases=$3
+    # a case of the corpus test, and a named ledger entry an entry of the
+    # ledger test, which is in the same program. A name that no root can hold
+    # is in no program: nothing is built for it, and the job says that no test
+    # has it.
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: fast-state.sh select NAMES CASES [LEDGER]" >&2; exit 2; }
+    names=$2 cases=$3 ledger=${4:-/dev/null}
     want=()
     while IFS= read -r name; do
         [ -n "$name" ] || continue
@@ -214,7 +276,7 @@ select)
         done
         [ -n "$found" ] || echo "No test program's root declares the module or the function $name begins with, so none holds it" >&2
     done < "$names"
-    if [ -s "$cases" ]; then
+    if [ -s "$cases" ] || [ -s "$ledger" ]; then
         want+=(--test=corpus)
     fi
     [ ${#want[@]} -eq 0 ] || printf '%s\n' "${want[@]}" | sort -u
@@ -282,7 +344,7 @@ clean)
     df -h "$root"
     ;;
 *)
-    echo "usage: fast-state.sh take WORK CHECKOUT | release | select NAMES CASES | build [SELECTION...]" \
+    echo "usage: fast-state.sh take WORK CHECKOUT | release | names GIVEN WALKS OUTDIR | select NAMES CASES [LEDGER] | build [SELECTION...]" \
         "| box COMMAND... | refresh CHECKOUT | clear | clean" >&2
     exit 2
     ;;

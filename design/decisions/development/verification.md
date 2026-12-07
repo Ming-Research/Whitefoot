@@ -93,6 +93,10 @@ The fast workflow builds only the test programs that hold the named tests, with 
 A work's fast-check directory is made only by the file system's clone of main's directory, and a run on a file system that cannot clone stops and says so.
 - replaced: Cloning where the file system can and copying every file where it cannot (`cp --reflink=auto`) was on main; the owner changed it, because where it cannot clone the run silently wrote main's 1.8 GB, slower and on more disk (data: `research/investigations/test-economy/fast-check.md`).
 
+### decision fast-checks-never-run-a-whole-walk
+The fast workflow refuses a named whole-corpus or whole-ledger test before any build and runs the part named as `conformance/<id>` or `ledger/<id>`; the full check runs the whole walk.
+- rejected: an agent proposed only writing in the tests' naming text that the whole walks are not to be named; the owner rejected it, because the whole walks were still named in the engine's records of recent requests though that text said the corpus walk takes some minutes.
+
 ### decision one-make-inventory-drives-local-and-ci
 Local correctness checks and the hosted correctness jobs use one Makefile group inventory and its recipes; CI derives its matrix from it and keeps only host setup and scheduling.
 - replaced: A CI command list written apart from the local one was on main; the owner changed it, because separately written workflow commands can drop a local check or add an unreported extra even when both call Make targets (data: `research/investigations/test-economy/redesign.md`).

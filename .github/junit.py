@@ -9,7 +9,7 @@ JUnit; this script reads what libtest and cargo print and writes it.
 
   junit.py job --job NAME --out FILE [--log FILE]... [--stamped]
                [--tests-step NAME] [--step OUTCOME NAME]...
-               [--named FILE] [--listed FILE] [--cases-log FILE]
+               [--named FILE] [--refused FILE] [--listed FILE] [--cases-log FILE]
                [--budget-out SECONDS]
 
     The results of one job. Each Rust test a log reports is a testcase named
@@ -29,7 +29,10 @@ JUnit; this script reads what libtest and cargo print and writes it.
     as gate.yml writes its stage log.
 
     The fast workflow also gives the names it was asked for, one a line
-    (`--named`), what libtest listed of them in each binary before the run
+    (`--named`), the names it refused with the reason, a name and the reason
+    apart by a tab a line (`--refused`; each is a failed testcase of its name
+    that says the reason, so that the agent who named it is told the part to
+    name instead), what libtest listed of them in each binary before the run
     (`--listed`, a log of `cargo test -- --list`), and the log of its run of
     named conformance cases (`--cases-log`). That run is the corpus test
     walking only the cases named, and the ledger test judging only the
@@ -262,7 +265,7 @@ def suite(name, cases=(), error=None, times=None):
 
 
 def job_results(job, logs, stamped, steps, tests_step,
-                named=(), held=None, cases_log=None, budget_out=None):
+                named=(), held=None, cases_log=None, budget_out=None, refused=()):
     built, ran, first_error = parse(lines_of(logs, stamped))
     # A run of named cases alone runs no binary of the ordinary run.
     ordinary_ran = bool(ran) or not cases_log
@@ -346,6 +349,8 @@ def job_results(job, logs, stamped, steps, tests_step,
             suites.append(suite(name, error="the test binary was built but did not run: cargo stopped before it"))
     if added.get(None):
         suites.append(suite(job, added[None]))
+    if refused:
+        suites.append(suite(job, [(name, "failed", why) for name, why in refused]))
     explained = (any_failed or budget_out is not None) and not problems
     reasons = []
     for outcome, name in steps:
@@ -403,6 +408,7 @@ def main(argv):
     job.add_argument("--tests-step")
     job.add_argument("--step", nargs=2, action="append", default=[], metavar=("OUTCOME", "NAME"))
     job.add_argument("--named")
+    job.add_argument("--refused")
     job.add_argument("--listed", action="append", default=[])
     job.add_argument("--cases-log")
     job.add_argument("--budget-out", type=int)
@@ -411,8 +417,10 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.command == "job":
         named = [name for name in lines_of([args.named], False) if name] if args.named else []
+        refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
+                   if "\t" in line] if args.refused else []
         write(args.out, job_results(args.job, args.log, args.stamped, args.step, args.tests_step,
-                                    named, listed(args.listed), args.cases_log, args.budget_out))
+                                    named, listed(args.listed), args.cases_log, args.budget_out, refused))
     else:
         write(args.out, needs_results(json.loads(os.environ.get("NEEDS") or "{}")))
     return 0
@@ -669,6 +677,25 @@ programs::a: test
         self.assertIsNone(cases["ledger/one"].find("*"))
         self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["ledger/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_a_refused_name_is_a_failed_test_that_says_what_to_name(self):
+        why = "m::walk walks every case; name conformance/<id> for the part you changed"
+        refused = self.log("m::walk\t" + why + "\nnot-a-line\n")
+        written = os.path.join(tempfile.mkdtemp(), "tests.xml")
+        main(["job", "--job", "tests", "--out", written, "--refused", refused])
+        root = ET.parse(written).getroot()
+        cases = {case.get("name"): case for case in root.iter("testcase")}
+        self.assertEqual(set(cases), {"m::walk"})
+        self.assertEqual(cases["m::walk"].find("failure").text, why)
+        # Beside tests that ran, the refusal is one more failed test of the job.
+        log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "test a::b ... ok <0.1s>\ntest result: ok. 1 passed\n")
+        result = job_results("tests", [log], False, [("success", "Run the named tests")],
+                             "Run the named tests", [], {}, None, None, [("m::walk", why)])
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"a::b", "m::walk"})
+        self.assertIsNone(cases["a::b"].find("failure"))
+        self.assertIn("conformance/<id>", cases["m::walk"].find("failure").text)
 
     def test_a_binary_under_the_build_directory_layout_is_read(self):
         # Cargo's build-directory layout puts each test binary under

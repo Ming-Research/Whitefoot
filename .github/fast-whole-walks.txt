@@ -1,0 +1,14 @@
+# Decision fast-checks-never-run-a-whole-walk: the tests the fast check of this repository refuses
+# to run when an agent names them. Each walks the whole conformance corpus or the whole verdict
+# ledger, or checks every conformance case, and takes minutes; the full check before a merge runs
+# them whole. A line is the test's full name, the part to name instead (- where it has no part),
+# and what it walks, apart by tabs. A name here must be a test of the sources, which
+# .github/test-fast-state.sh checks.
+conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path	conformance/<id>	walks every conformance case
+conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules	ledger/<id>	walks every entry of the verdict ledger
+conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict	conformance/<id>	checks every conformance case twice
+driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
+driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings
