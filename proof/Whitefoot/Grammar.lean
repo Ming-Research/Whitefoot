@@ -219,7 +219,7 @@ def grammar : List Production := [
   -- spec GRAM-4 d15799abdf5b3d1d
   ⟨"apart_clause", "GRAM-4", .seq [k "apart", k "(", .term .ident, k ",", .term .ident, k ")", k "{", .star (r "proof_use"), k "}"]⟩,
   -- spec GRAM-5 96b72de9a289bc98
-  ⟨"expr", "GRAM-5", .alt [.seq [r "atom", r "infix_tail"], r "call", r "truth_apply"]⟩,
+  ⟨"expr", "GRAM-5", .alt [.seq [r "atom", .opt (r "infix_tail")], r "call", r "truth_apply"]⟩,
   -- spec GRAM-5 2d79c6dbb117a9d4
   ⟨"infix_tail", "GRAM-5", .seq [.alt [r "infix_op", r "compare_op"], r "atom"]⟩,
   -- spec GRAM-5 4b05d1e13ff58c77
@@ -232,7 +232,7 @@ def grammar : List Production := [
   ⟨"infix_op", "GRAM-5", .alt [k "+", k "+wrap", k "+defined", k "+checked", k "+sat", k "-", k "-wrap", k "-defined", k "-checked", k "-sat", k "*", k "*wrap", k "*defined", k "*checked", k "*sat", k "/", k "/defined", k "/checked", k "%", k "%defined", k "%checked"]⟩,
   -- spec GRAM-5 ef8657ec7b8bd511
   -- spec GRAM-6 342549758e94ef89
-  ⟨"compare_op", "GRAM-5", .alt [k "!=", k "==", k "<", k "<=", k ">", k ">="]⟩,
+  ⟨"compare_op", "GRAM-5", .alt [k "==", k "!=", k "<", k "<=", k ">", k ">="]⟩,
   -- spec GRAM-5 e79cfb23ed89bd34
   ⟨"atom", "GRAM-5", .alt [.term .literal, .seq [k "move", r "place"], r "place", r "borrow_expr"]⟩,
   -- spec GRAM-5 59341df70b21cda7
