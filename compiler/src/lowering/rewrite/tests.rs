@@ -627,8 +627,10 @@ fn dump_values() {
 }
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
-/// one kept in a slot because it is borrowed, and a move of one field of a
-/// struct whose other field the move leaves to be released.
+/// one kept in a slot because it is borrowed, a move of one field of a
+/// struct whose other field the move leaves to be released, and an element
+/// written and read at constant subscripts, each offset evaluated after the
+/// base it indexes [SET-1].
 const PLACES: &[u8] = br#"struct Pair {
   first: u64;
   second: u64;
@@ -678,6 +680,16 @@ fn taken(value: u64) -> result: Box<u64> pure {
   return move both.left;
 }
 
+struct Record {
+  values: Array<u8, 2>;
+}
+
+fn element(record: Record) -> result: u8 pure {
+  let copy = record;
+  set copy.values[0_u64] = 3_u8;
+  return copy.values[1_u64];
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -706,7 +718,11 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
     assert_eq!(below("written"), 2, "written writes two field paths");
     assert_eq!(below("stored"), 1, "stored writes a field of a borrowed root");
     assert_eq!(below("taken"), 1, "taken moves a field and leaves one to release");
-    assert_rewritten_equal(PLACES, OverlapLowering::Off, &["written", "peek", "stored", "two", "taken"]);
+    assert_rewritten_equal(
+        PLACES,
+        OverlapLowering::Off,
+        &["written", "peek", "stored", "two", "taken", "element"],
+    );
 }
 
 /// A match on an enum whose arms all return, and one that continues, whose
@@ -741,6 +757,26 @@ fn chosen(value: u64) -> result: u64 pure {
   }
 }
 
+fn twice(value: u64) -> result: u64 pure {
+  return value +wrap value;
+}
+
+fn ordered(value: u64) -> result: u64 pure {
+  let picked = some(value: value);
+  match picked {
+    Some(value: inner) => {
+      if inner == 1_u64 {
+      } else {
+        return twice(value: inner);
+      }
+    }
+    Nothing() => {
+      return twice(value: value);
+    }
+  }
+  return value;
+}
+
 fn counted(value: u64) -> result: u64 pure {
   let cell = box_new::<u64>(value: value);
   let slot = Slot::Full(count: value, cell: move cell);
@@ -771,7 +807,7 @@ fn enum_matches_compare_equal_with_todays_lowering() {
                 if !drops.is_empty())
         });
     assert!(covered, "counted's arm releases the payload its `..` covers");
-    assert_rewritten_equal(MATCHES, OverlapLowering::Off, &["chosen", "counted"]);
+    assert_rewritten_equal(MATCHES, OverlapLowering::Off, &["chosen", "ordered", "counted"]);
 }
 
 #[test]

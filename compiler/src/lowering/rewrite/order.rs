@@ -6,6 +6,11 @@
 //! and the backend emits blocks in it. The order the expanding step wrote
 //! down ([`Layout`]) is restored here, and each counted loop's range is read
 //! from it.
+//!
+//! The source calls are listed in the order of their sites in the source,
+//! which is the order today's lowering meets them in its walk of the
+//! statements; the representing step meets them in block order, which puts
+//! a later arm's call before a call nested in an earlier arm.
 
 use super::RewriteFailure;
 use super::expand::Layout;
@@ -73,6 +78,9 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
             blocks.get(block.index()).map(|block| &block.terminator)
         }));
     }
+    function
+        .source_calls
+        .sort_by(|first, second| first.origin.cmp(&second.origin));
     function.counted_ranges = layout
         .counted
         .iter()

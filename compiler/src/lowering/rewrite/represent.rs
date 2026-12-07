@@ -1826,8 +1826,37 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        // [SET-1, OP-4] the base of a subscript is evaluated before its
+        // offset atom. The analysis phase defines the offsets just before
+        // the access, so each of those definitions is put back at its
+        // subscript, after the base it indexes is projected.
+        let offsets: Vec<IrValueId> = place
+            .steps
+            .iter()
+            .filter_map(|step| match step {
+                IrStep::Index { offset, .. } => Some(*offset),
+                _ => None,
+            })
+            .collect();
+        let mut deferred = Vec::new();
+        while let Some(IrInstruction::Define { result, .. }) = out.last() {
+            if !offsets.contains(result) {
+                break;
+            }
+            let Some(definition) = out.pop() else {
+                break;
+            };
+            deferred.push(definition);
+        }
         let (mut address, mut referent, steps) = self.place_base(place, state)?;
         for step in steps {
+            if let IrStep::Index { offset, .. } = step
+                && let Some(position) = deferred.iter().position(
+                    |definition| matches!(definition, IrInstruction::Define { result, .. } if result == offset),
+                )
+            {
+                out.push(deferred.remove(position));
+            }
             let (projection, next) = self.projection(referent, *step)?;
             address = self.define(
                 out,
@@ -1838,6 +1867,9 @@ impl Representation<'_, '_> {
                 },
             )?;
             referent = next;
+        }
+        if !deferred.is_empty() {
+            return Err(RewriteFailure::Malformed);
         }
         Ok((address, referent))
     }

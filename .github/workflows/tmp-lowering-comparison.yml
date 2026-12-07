@@ -119,7 +119,7 @@ jobs:
               except Exception as error:
                   return job, mode, -2, "", f"{type(error).__name__}: {error}"
 
-          LINE = re.compile(r"^(.*?): (equal under|equal|failed|not rewritten)(?:: (.*))?$")
+          LINE = re.compile(r"^(.*?): (equal under|equal|failed|not rewritten)(?:(?::| ) (.*))?$")
           summary = collections.defaultdict(lambda: {
               "programs": 0, "refused": collections.Counter(), "refused_example": {},
               "kinds": collections.Counter(), "reasons": collections.Counter(),
