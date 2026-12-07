@@ -1,0 +1,19 @@
+fn cancels(value: i64, other: i64) -> result: unit pure contract {
+  requires value + other == 1_i64;
+} {
+  return unit;
+}
+
+fn probe(x: i64) -> result: unit pure contract {
+  requires -1000_i64 <= x;
+  requires x <= 1000_i64;
+} {
+  doc "The negation sums to zero, not to one, so the requirement is not derived.";
+  let negated = ineg(x);
+  cancels(value: x, other: negated);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
