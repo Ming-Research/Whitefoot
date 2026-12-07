@@ -198,6 +198,7 @@ def stepDeref (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) (r : ReadSoFa
     if σ.refValid f.history root then
       match derefStep h .whole, h with
       | some (.inl p), _ => some (.place s p, ty', e)
+      | _, .range _ => some (.through s h, ty', e)
       | _, _ => none
     else none
   | _, _ => none
