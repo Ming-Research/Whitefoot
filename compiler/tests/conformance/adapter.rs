@@ -1481,8 +1481,10 @@ fn e1_chain_flagchain_long() {
 
 /// E1 v2, the instrument's own check: the flag chain at k = 8 is proved by
 /// the chosen rule, and unproved when saturation makes one pass or when
-/// nearness does not grow with what a probe decides. A report whose first
-/// line names a problem shows the check failing.
+/// nearness does not grow with what a probe decides; the chain `x <= n + 8`
+/// is proved, and unproved when the obligation reads only what its goal
+/// reaches. A report whose first line names a problem shows the check
+/// failing.
 #[test]
 #[ignore = "E1 experiment: run by name"]
 fn e1_probe_switches() {
@@ -1516,6 +1518,40 @@ fn e1_probe_switches() {
     }
     whitefoot::e1::set_one_pass(false);
     whitefoot::e1::set_near_fixed(false);
+    // `join-reach`: the chain `x <= n + 8` is proved when the obligation
+    // reads everything, and unproved when it, too, reads only what its goal
+    // reaches; each join's counts show what the joins record.
+    let chainsym = std::fs::read_to_string(
+        root.join("research/investigations/derivation-ceiling/probes/q-chainsym-k8.wf"),
+    )
+    .expect("chain probe");
+    for (mode, want) in [("obligation reads all", "proved"), ("obligation reads near", "unproved")] {
+        whitefoot::e1::set_near_obligation(mode == "obligation reads near");
+        let rows = e1_scratch(&format!("switch-{}", mode.replace(' ', "-")));
+        e1_check_sources(&rows, &[("probe:q-chainsym-k8".to_owned(), chainsym.clone())]);
+        let chosen: Vec<_> = e1_rows(&rows)
+            .into_iter()
+            .filter(|row| row["config"] == "chosen" && row["function"] == "probe")
+            .collect();
+        let answer = chosen
+            .iter()
+            .filter(|row| row["kind"] == "call-requirement")
+            .map(|row| {
+                format!(
+                    "{}/probes={}+{}/theory_lits={}",
+                    row["shadow"], row["probes_root"], row["probes_below"], row["theory_lits"]
+                )
+            })
+            .collect::<Vec<_>>();
+        report.push_str(&format!("q-chainsym-k8, {mode}: {answer:?} (want {want})\n"));
+        for row in chosen.iter().filter(|row| row["kind"] == "join") {
+            report.push_str(&format!("  join {} {}\n", row["record"], row["site"]));
+        }
+        if answer.len() != 1 || !answer[0].starts_with(&format!("{want}/")) {
+            problems.push(format!("q-chainsym-k8, {mode} gave {answer:?}, not {want}"));
+        }
+    }
+    whitefoot::e1::set_near_obligation(false);
     whitefoot::e1::set_chosen_only(false);
     report.push_str("E1 SWITCHES END\n");
     e1_deliver(&report, &problems);
@@ -1523,7 +1559,8 @@ fn e1_probe_switches() {
 
 /// E1 v2 criterion (4): the one-core cold builds of `apps/firn` with this
 /// compiler and of Redis 7.0.15, by `e1_time.py`, whose summary and profile
-/// are the report. It holds the runner for about ten minutes.
+/// are the report. It takes about ten minutes on a runner other jobs share,
+/// as the owner chose (`hold-14900k`), and keeps each build's load average.
 #[test]
 #[ignore = "E1 experiment: run by name"]
 fn e1_time() {

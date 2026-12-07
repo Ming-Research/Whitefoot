@@ -135,8 +135,15 @@ VARIANTS = {
 }
 
 
-def record(stage, round_, variant, row):
-    row["loadavg"] = Path("/proc/loadavg").read_text().split()[:3]
+def loadavg():
+    return Path("/proc/loadavg").read_text().split()[:3]
+
+
+def record(stage, round_, variant, row, before):
+    # The runner is shared (the owner's answer to `hold-14900k`): each build
+    # keeps the load average before and after it.
+    row["loadavg_before"] = before
+    row["loadavg"] = loadavg()
     with open(OUT / "times.jsonl", "a") as handle:
         handle.write(json.dumps({"stage": stage, "round": round_, "variant": variant, **row}) + "\n")
     log(stage, round_, variant, json.dumps(row))
@@ -149,7 +156,8 @@ def rounds():
         # Rotate the order so no variant always runs first.
         order = names[index % len(names):] + names[:index % len(names)]
         for variant in order:
-            record(stage, index, variant, VARIANTS[variant](True))
+            before = loadavg()
+            record(stage, index, variant, VARIANTS[variant](True), before)
 
 
 def std_closure(graph_text):
@@ -366,7 +374,8 @@ def summary():
         lines.append("counts " + json.dumps({"firn": {k: v for k, v in counts["firn"].items()
                                                        if k != "runtime_units"},
                                               "redis": counts["redis"]}))
-    loads = [f"{r['variant']}:{r['round']}:{r['loadavg'][0]}" for r in rows]
+    loads = [f"{r['variant']}:{r['round']}:{r.get('loadavg_before', ['-'])[0]}>{r['loadavg'][0]}"
+             for r in rows]
     lines.append("load average per row " + " ".join(loads))
     text = "\n".join(lines)
     (OUT / "summary.txt").write_text(text + "\n")

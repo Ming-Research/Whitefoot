@@ -130,6 +130,20 @@ pub fn set_near_fixed(on: bool) {
     NEAR_FIXED.store(on, Ordering::Relaxed);
 }
 
+static NEAR_OBLIGATION: AtomicBool = AtomicBool::new(false);
+
+/// Instrument check only: an ordinary obligation's problem keeps only the
+/// literals its goal reaches, a join bound read but not reached through, as a
+/// join's own projection does; `join-reach`'s third option, to show that an
+/// obligation reading everything decides what the chosen rule proves.
+pub fn set_near_obligation(on: bool) {
+    NEAR_OBLIGATION.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn near_obligation() -> bool {
+    NEAR_OBLIGATION.load(Ordering::Relaxed)
+}
+
 static RULES_FIRST: AtomicBool = AtomicBool::new(false);
 
 /// Exploratory: saturation fires the rules before it probes, so a record a

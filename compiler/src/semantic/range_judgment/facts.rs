@@ -1467,6 +1467,20 @@ pub(super) fn connected(
         .collect()
 }
 
+/// E1, instrument check only: the units an obligation's goal reaches, seeded
+/// by its counterexamples' atoms and taken as [`connected`] takes them.
+pub(super) fn near_units(world: &World, units: &[Literal], goal: &[Vec<Literal>]) -> Vec<Literal> {
+    let mut seeds = BTreeSet::new();
+    for literal in goal.iter().flatten() {
+        collect_literal(literal, &mut seeds);
+    }
+    let target = Linear {
+        terms: seeds.into_iter().map(|atom| (atom, 1)).collect(),
+        constant: 0,
+    };
+    connected(units, &target, &world.e1_bounds)
+}
+
 /// E1: the value interval the theory step gives `target` over `units` and
 /// each typed atom's range, with no split.
 pub(super) fn interval(
