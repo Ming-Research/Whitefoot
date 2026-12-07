@@ -1,20 +1,11 @@
 alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
-struct Entry {
-  first: Bool;
-  second: Bool;
-}
-
-enum Mode {
-  Fast();
-  Slow();
-}
-
 struct Pair {
   x: u8;
   y: u8;
 }
+
 fn differ(a: Pair, b: Pair) -> result: unit pure contract {
   requires a != b;
 } {
@@ -22,8 +13,9 @@ fn differ(a: Pair, b: Pair) -> result: unit pure contract {
   return unit;
 }
 
-
 fn main() -> status: ExitStatus pure {
-  let done = differ(a: Pair(x: 1_u8, y: 2_u8), b: Pair(x: 1_u8, y: 3_u8));
+  let first = Pair(x: 1_u8, y: 2_u8);
+  let second = Pair(x: 1_u8, y: 3_u8);
+  let done = differ(a: first, b: second);
   return exit_status(code: 0_u8);
 }

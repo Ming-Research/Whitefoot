@@ -1,20 +1,6 @@
 alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
-struct Entry {
-  first: Bool;
-  second: Bool;
-}
-
-enum Mode {
-  Fast();
-  Slow();
-}
-
-struct Pair {
-  x: u8;
-  y: u8;
-}
 fn walk() -> result: unit pure {
   doc "A header invariant over two bindings that are not integers [REL-1, REL-3].";
   let a = True();
@@ -26,7 +12,6 @@ fn walk() -> result: unit pure {
   }
   return unit;
 }
-
 
 fn main() -> status: ExitStatus pure {
   let done = walk();

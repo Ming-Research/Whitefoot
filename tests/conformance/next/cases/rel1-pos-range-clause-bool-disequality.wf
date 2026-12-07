@@ -6,15 +6,6 @@ struct Entry {
   second: Bool;
 }
 
-enum Mode {
-  Fast();
-  Slow();
-}
-
-struct Pair {
-  x: u8;
-  y: u8;
-}
 fn inspect(rows: &[Entry]) -> result: unit pure contract {
   requires forall observed(k in 0_u64..rows^.len): rows^[k].first != rows^[k].second;
 } {

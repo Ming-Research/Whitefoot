@@ -6,22 +6,14 @@ struct Entry {
   second: Bool;
 }
 
-enum Mode {
-  Fast();
-  Slow();
-}
-
-struct Pair {
-  x: u8;
-  y: u8;
-}
 fn split() -> result: Entry pure contract {
   ensures result.first != result.second;
 } {
   doc "A postcondition over two Bool fields of the result [REL-3].";
-  return Entry(first: True(), second: False());
+  let yes = True();
+  let no = False();
+  return Entry(first: yes, second: no);
 }
-
 
 fn main() -> status: ExitStatus pure {
   let made = split();
