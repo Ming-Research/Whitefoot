@@ -764,7 +764,8 @@ no fact for a later one, and nothing reaches the callee before all are. The
 definedness of a requirement's reads is not owed here: REL-3's row proves it
 in the function's entry state (`owedAtEntry`). -/
 def owedAtCall (c : Contract) (args : List Term) : List Obligation :=
-  owedFrom .requirement 0 (c.requires.map (·.substMany (c.params.zip args)))
+  (c.requires.map (·.substMany (c.params.zip args))).zipIdx.map fun (s, i) =>
+    Obligation.holds .requirement i s none
 
 -- spec REL-4 cdc646b3fdb4267b
 /-- What a function's body entry owes [REL-3, REL-4], each obligation with
