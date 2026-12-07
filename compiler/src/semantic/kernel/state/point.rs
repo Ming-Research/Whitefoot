@@ -136,7 +136,7 @@ impl State<'_> {
         self.value_at(point, root, &path)
     }
 
-    pub(super) fn root_of(&self, key: IrRootKey) -> Option<IrRootId> {
+    pub(crate) fn root_of(&self, key: IrRootKey) -> Option<IrRootId> {
         self.form
             .analysis
             .roots
