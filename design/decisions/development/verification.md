@@ -106,6 +106,7 @@ The checks that compare a branch with main read the merge base of origin/main an
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
 - replaced: Experimental models, repeated measurements and shared research inputs wired into ordinary verification was on main; the owner changed it, because they had no permanent-test grounds of their own (data: `research/investigations/test-economy/redesign.md`).
 - rejected: an agent proposed relying only on manual review, or withholding research inputs from CI, to keep the boundary; the owner rejected it, because light reference checks catch accidental dependencies with normal complete checkouts.
+- rejected: an agent proposed exempting temporary measurement workflows from the research-input check, so a push-started run could read the research instruments it times; the owner rejected it, because the check stays strict for every workflow and such runs are started by hand.
 
 ### decision research-tool-self-tests-run-in-their-manual-workflow
 A research tool's self-tests run as a step of the manual workflow that uses the tool, after the step that extracts what they read, and no gate group runs them.
@@ -160,8 +161,8 @@ The gate's Linux jobs on GitHub's hosted x86-64 runners use one LLVM major from 
 - replaced: Ubuntu's default clang was on main; the owner changed it, because the owner wants a recent clang held at one version, and under Ubuntu 24.04's clang 18 no gate job reached the `preserve_none` dispatch path (data: `research/investigations/match-dispatch/DESIGN.md`).
 - rejected: an agent proposed a floating latest LLVM version; the owner rejected it, because a new LLVM release would change the probed forms and generated code under a revision that had passed.
 
-### decision sanitizer-job-installs-without-recommended-packages
-The sanitizer job installs clang, lld, llvm (with llvm-symbolizer) and the sanitizer runtimes of the pinned LLVM major from its own apt source, without recommended packages, so no lldb or clangd.
+### decision linux-llvm-installs-have-no-recommended-packages
+Linux jobs that install the pinned LLVM take it from apt.llvm.org without recommended packages, so no lldb or clangd is installed.
 - replaced: The apt.llvm.org installer's full package set, with lldb, clangd and their recommended packages, was on main; the owner changed it, because the owner reported one job of a full check failing to install libipt2, which liblldb-22 needs, while six jobs with the same step passed.
 - rejected: an agent proposed retrying the apt install on failure; the owner rejected it, because a retry can hide a real error, and the failure's cause is unconfirmed.
 - rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the version logic would then be written in two places, and the self-test would not cover the sanitizer install command.

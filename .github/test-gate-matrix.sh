@@ -223,7 +223,18 @@ grep -q 'jobs: ${{ steps.select.outputs.jobs }}' "$workflow" || fail 'the groups
 grep -q 'include: ${{ fromJSON(needs.groups.outputs.matrix) }}' "$workflow" || fail 'the gate job does not take its matrix from the groups job'
 grep -q 'GATE_JOBS: ${{ needs.groups.outputs.jobs }}' "$workflow" || fail 'the final job is not given the jobs the matrix script names'
 grep -q 'TOOLCHAIN_READY: sh .github/host-toolchain.sh wait' "$workflow" || fail 'the stage is not given the toolchain wait'
-grep -q 'sh .github/host-toolchain.sh start' "$workflow" || fail 'the toolchain install is not started'
+# A start line counts only as a command: a commented-out start installs nothing.
+start_line='^ *([A-Za-z_]+="[^"]*" )*sh [^#]*host-toolchain\.sh start( |$)'
+grep -Eq "$start_line" "$workflow" || fail 'the toolchain install is not started'
+# Every Linux LLVM install goes through the host toolchain script, which owns
+# the apt.llvm.org source and the major: no workflow runs the full installer,
+# and each workflow that installs LLVM starts the script.
+for workflow_file in "$here"/workflows/*.yml; do
+    grep -q 'apt\.llvm\.org/llvm\.sh' "$workflow_file" && fail "$(basename "$workflow_file") runs the full LLVM installer; the host toolchain script installs only the packages a job needs"
+done
+for name in io-hosts interpreter-compare compute-bench compiler-release; do
+    grep -Eq "$start_line" "$here/workflows/$name.yml" || fail "$name does not install its toolchain through the host toolchain script as a command"
+done
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
 # The two tests that the corpus parts name in full exist under those names in

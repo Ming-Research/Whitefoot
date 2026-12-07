@@ -330,10 +330,10 @@ jobs:
           ref: ${{ needs.resolve.outputs.commit }}
 
       # The source commit owns compiler/spec/interface bytes. The workflow
-      # revision owns the acquisition recipe, including when releasing a source
-      # commit from before that recipe existed.
+      # revision owns the acquisition recipe and the host toolchain script, for
+      # every release, including one of a source commit from before either
+      # existed; the script takes the source commit's major from LLVM below.
       - uses: actions/checkout@v4
-        if: needs.resolve.outputs.bundle == 'true'
         with:
           ref: ${{ github.workflow_sha }}
           path: .bundle-recipe
@@ -345,10 +345,8 @@ jobs:
           test "$(uname -m)" = "${{ matrix.machine }}"
           if [ "$RUNNER_OS" = Linux ]; then
             if [ -n "$LLVM" ]; then
-              curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-              sudo bash "$RUNNER_TEMP/llvm.sh" "$LLVM"
-              sudo ln -sf "/usr/bin/clang-$LLVM" /usr/bin/clang
-              sudo ln -sf "/usr/bin/ld.lld-$LLVM" /usr/bin/ld.lld
+              HOST_TOOLCHAIN_LLVM="$LLVM" sh .bundle-recipe/.github/host-toolchain.sh start
+              sh .bundle-recipe/.github/host-toolchain.sh wait
               test "$(/usr/bin/clang -dumpversion | cut -d. -f1)" = "$LLVM"
             else
               sudo apt-get update

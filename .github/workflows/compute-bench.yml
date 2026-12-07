@@ -351,9 +351,8 @@ jobs:
           fi
           version=$(tr -d '[:space:]' < .github/llvm-major)
           if [ "${{ inputs.placement_runner }}" = github ]; then
-            curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-            sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-            sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
+            sh .github/host-toolchain.sh start clang
+            sh .github/host-toolchain.sh wait clang
           fi
           missing=
           for tool in /usr/bin/clang cargo make taskset perl python3 git nm objdump; do
