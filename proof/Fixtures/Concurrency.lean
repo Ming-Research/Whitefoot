@@ -49,8 +49,8 @@ structure Seen where
 /-- What a machine shows. -/
 def seen (m : Machine Pt) : Seen :=
   { ended := m.ended.map renderHeld,
-    store := (m.store.roots.map fun (r, h) => s!"{reprStr r}={renderHeld h}").toArray.qsort
-      (fun a b => decide (a < b)) |>.toList,
+    store := ((m.store.roots.map fun (r, h) => s!"{reprStr r}={renderHeld h}").toArray.qsort
+      (fun a b => decide (a < b))).toList,
     history := (history m.trace).map fun e => reprStr e.proj }
 
 /-- The final machines of every interleaving from `m`: each strand's step the
@@ -76,12 +76,13 @@ def finals (c : Script) (env : Env) (fuel : Nat := 80) : List Seen :=
   | some ms => (ms.map seen).eraseDups
   | none => []
 
-/-- Whether the trace of every interleaving's final is free of races; `false`
-when the search ran out of fuel. -/
-def raceFree (c : Script) (env : Env) (fuel : Nat := 80) : Bool :=
-  match explore c env fuel (Machine.start c) with
-  | some ms => ms.all fun m => !races m.trace
-  | none => false
+/-- Whether the trace of the interpreter's run is free of races. One
+interleaving is enough for the instances below: their members make no shared
+effect and start no strand of each other, so no order of [EXEC-4] relates two
+members' accesses in any interleaving, and a conflict between them shows in
+every trace. -/
+def raceFree (c : Script) (env : Env) : Bool :=
+  !races (traceOf (run c env))
 
 /-- Every interleaving of both choices ends alike, with one final, and the
 choice that takes the sites has no race. -/
@@ -193,19 +194,26 @@ def reductionViews : List (Member Path') :=
 #guard sameUnderBoth reduction takeAll
 #guard (finals reduction takeAll).map (·.ended) == [some (renderHeld (status 134))]
 
-/-- Without the row's accumulation identity the members only write `C[0]`, a
-pair of writes of one place, and the judgment refuses them. -/
+-- Without the row's accumulation identity the members only write `C[0]`, a
+-- pair of writes of one place, and the judgment refuses them.
 #guard !(pathJudges (identities := [])).runPermits reductionViews
 
-/-- Two members each take an input value, keyed by the member's origin, and
-write it to their own part of `A`. -/
+/-- Take an input value into the place the reference `r` of the activation
+names. -/
+def inputThrough (a : ActId) (next : Pt) : Row Pt :=
+  .read (v a "r") fun r =>
+    match r with
+    | .ref p => .finish (.input p next)
+    | _ => .outside "not a reference"
+
+/-- Two members each take an input value, keyed by the member's origin, into
+their own part of `A`. -/
 def memberInput : Script := ⟨[
   [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
     fun a => .finish (.overlap
       [((1, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1))])] [] (0, 2)),
     exitTens ],
-  [ fun a => .finish (.input (v a "x") (1, 1)),
-    fun a => .read (v a "x") fun x => writeThrough a x (1, 2),
+  [ fun a => inputThrough a (1, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -249,7 +257,7 @@ def nested : Script := ⟨[
       (.finish (.goto (0, 1))),
     fun a => .finish (.overlap
       [((1, 0), [("r0", .ref (at' a "A" 0)), ("r1", .ref (at' a "A" 1))]),
-       ((2, 0), [("r", .ref (at' a "A" 2))])] [] (0, 2)),
+       ((3, 0), [("r", .ref (at' a "A" 2))])] [] (0, 2)),
     fun a => .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y => .read (at' a "A" 2) fun z =>
       match x, y, z with
       | .owned (.int _ _ p), .owned (.int _ _ q), .owned (.int _ _ r) =>
@@ -258,8 +266,9 @@ def nested : Script := ⟨[
   [ fun a => .read (v a "r0") fun r0 => .read (v a "r1") fun r1 =>
       .finish (.overlap [((2, 0), [("r", r0)]), ((2, 0), [("r", r1)])] [] (1, 1)),
     fun _ => .finish (.ret none) ],
-  [ fun a => .finish (.input (v a "x") (2, 1)),
-    fun a => .read (v a "x") fun x => writeThrough a x (2, 2),
+  [ fun a => inputThrough a (2, 1),
+    fun _ => .finish (.ret none) ],
+  [ fun a => inputThrough a (3, 1),
     fun _ => .finish (.ret none) ]
 ]⟩
 
@@ -443,7 +452,7 @@ def guardOnWord (claims : Bool) : Script := ⟨[
       .finish (.atomicBegin o
         { words := [⟨.word wo, []⟩],
           test := fun vs => .result (match vs with
-            | [.owned (.int _ _ 1)] => true
+            | [.owned (.int _ _ n)] => n == 1
             | _ => false) } (0, 5)))),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),

@@ -261,6 +261,14 @@ def waitingCallInBlock : Case :=
     views := [.atomic guardTypes { location := "atomic value = &cell", handle := .shared,
                                    waitingCalls := ["pause"] }] }
 
+/-- `return std::time::sleep_until(…);`, a waiting host call, in the block of
+`atomic current = &sequence^ {`, which names no `current` either: a case the
+redesign adds, in the verdict ledger alone. -/
+def waitingHostCallInBlock : Case :=
+  { id := "share2-neg-waiting-host-call-in-atomic", kind := .reject, rule := "SHARE-2",
+    views := [.atomic guardTypes { location := "atomic current = &sequence^", handle := .shared,
+                                   waitingCalls := ["std::time::sleep_until"], namesBinding := false }] }
+
 /-- `atomic inner = &second {` in the block of `atomic outer = &first {`. -/
 def nestedStatement : Case :=
   { id := "share-neg-nested", kind := .reject, rule := "SHARE-2",
@@ -347,7 +355,8 @@ def all : List Case :=
     spawnStatement, spawnLet, joinBeforeUse,
     frozenDecisionCell, frozenSharedPart, frozenGenericPart, frozenMoveInner, linearOwnHandle,
     symbolicOwnHandle, linearStateCloses, frozenRead,
-    targetNotShared, decisionCellTarget, waitingCallInBlock, nestedStatement, guardWrites,
+    targetNotShared, decisionCellTarget, waitingCallInBlock, waitingHostCallInBlock, nestedStatement,
+    guardWrites,
     guardReadsClock, readOnlyFieldWrite, readOnlyConsume, twoTargets, guardBesideClock,
     guardedConsumer,
     factDoesNotSeparate, unplacedCall, unaccessedArgument ]

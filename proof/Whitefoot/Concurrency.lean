@@ -196,16 +196,20 @@ def PermissionKeepsInOrder : Prop :=
         Final c env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace))
 
+/-- Origin `x` executes for a member of the site of member `k` that comes
+after it. -/
+def LaterMember {P : Type} (m : Machine P) (x : StrandId) (k : MemberKey) : Prop :=
+  ∃ k', MemberOf m x k' ∧ k'.origin = k.origin ∧ k'.site = k.site ∧ k.index < k'.index
+
 /-- Origin `x` executes for a member of a taken site an earlier member of
 which has not completed. -/
 def AfterIncomplete {P : Type} (m : Machine P) (x : StrandId) : Prop :=
   ∃ k, MemberOf m x k ∧ k.taken = true ∧
-    ∃ y k' (st : Strand P), (y, k') ∈ m.members ∧ k'.origin = k.origin ∧ k'.site = k.site ∧
+    ∃ (y : StrandId) (k' : MemberKey) (st : Strand P), (y, k') ∈ m.members ∧ k'.origin = k.origin ∧ k'.site = k.site ∧
       k'.index < k.index ∧ m.strand? y = some st ∧ st.completed = false
 
 -- spec HOST-1 3f317845584bc85e
 -- spec HOST-1 d37c71d1e88fc3e3
--- spec PAR-2 990e7d6da77b309f
 /-- [HOST-1], with the stop of one iteration [PAR-2]: every execution of the
 permitted choice, final or not, has the history of an execution that
 overlaps nothing, under an environment that reorders only members' places in
@@ -226,6 +230,33 @@ def HostEffectsFollowSharedState : Prop :=
     ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
       MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
       (∀ e ∈ late, AfterIncomplete m e.origin) ∧ Merge (history m'.trace) late merged ∧
+      HostOrderAdmits m merged (history m.trace)
+
+-- spec PAR-2 990e7d6da77b309f
+/-- [PAR-2]: when one member of a taken site does not reach its continuation,
+the overlapped execution has the observables the in-order execution has
+before that point and none after it. A final execution of the permitted
+choice in which member `y` of a taken site has not completed is matched, under
+an environment that reorders only members' places in the orders, by a final
+execution that overlaps nothing that ends alike and holds the same state in
+every shared object: the starter never passes the site's join, so no later
+statement observes what later members wrote. Its history is the in-order
+one's merged with host effects `late` of the site's later members, which the
+in-order execution never reaches, rearranged only as `HostOrderAdmits`
+allows: the model reads "observables" here as the state's, and host effects
+as [HOST-1] orders them, which lets an independent member's host effects
+come while an earlier member never completes. -/
+def NonCompletingIteration : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P),
+    SeparationSound J den → Covered c V den → PermittedChoice J V env → CellsLawful c →
+    NoExhaustion env → Reaches c env (Machine.start c) m → Final c env m →
+    (y, k) ∈ m.members → k.taken = true → m.strand? y = some st → st.completed = false →
+    ∃ (env' : Env) (m' : Machine P) (late merged : List Event),
+      MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
+      Final c env'.inOrder m' ∧ m'.ended = m.ended ∧
+      (∀ o, m'.store.root? (.state o) = m.store.root? (.state o)) ∧
+      (∀ e ∈ late, LaterMember m e.origin k) ∧ Merge (history m'.trace) late merged ∧
       HostOrderAdmits m merged (history m.trace)
 
 /-- (PAR-4) The in-order value of a cell that the members accumulate through a
@@ -372,6 +403,37 @@ def FrozenNeverChanges : Prop :=
     Reaches c env (Machine.start c) m → Reaches c env m m' → m.obj? o = some ob →
     m'.obj? o = some ob' → ob'.kind = .frozen → ob'.live = true →
     m'.store.root? (.frozen o) = m.store.root? (.frozen o)
+
+/-- Object `o`'s state holds a handle of object `h`: its value holds the
+handle, or holds a handle of an object whose state does, the owned parts of
+the state a handle names counting as owned parts of the handle [SHARE-1]. -/
+inductive HoldsHandle {P : Type} (m : Machine P) : ObjId → ObjId → Prop where
+  | direct (o h : ObjId) (v : Owned) :
+      m.store.root? (.state o) = some (.owned v) → h ∈ v.handles → HoldsHandle m o h
+  | through (o h h' : ObjId) : HoldsHandle m o h → HoldsHandle m h h' → HoldsHandle m o h'
+
+/-- A type table whose owned parts are closed through handles: the owned
+parts of the state a handle part names are owned parts of every type that
+owns the handle [OWN-15, SHARE-1]. Part L4 gives the table so. -/
+def TypeTable.Closed (T : TypeTable) : Prop :=
+  ∀ (t p u : Nat), p ∈ T.parts t → (T.facts p).handleTo = some u → ∀ q ∈ T.parts u, q ∈ T.parts t
+
+/-- A typing of the objects' states, which parts L3 and L4 give: `ty o` is
+the type of object `o`'s state, and each handle its value holds is an owned
+part of that type whose state type is the type of the named object's state. -/
+def StatesTyped {P : Type} (T : TypeTable) (ty : ObjId → Nat) (m : Machine P) : Prop :=
+  ∀ (o h : ObjId) (v : Owned), m.store.root? (.state o) = some (.owned v) → h ∈ v.handles →
+    ∃ p ∈ T.parts (ty o), (T.facts p).handleTo = some (ty h)
+
+-- spec SHARE-1 9b94a0e3a02b5344
+/-- [SHARE-1]: when every linear state type passes the judgment, no object
+whose state has a linear type holds a handle of itself, so nothing keeps the
+object's last close from being reached. -/
+def NoLinearSelfHandle : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (T : TypeTable) (ty : ObjId → Nat) (m : Machine P),
+    T.Closed → (∀ m', Reaches c env (Machine.start c) m' → StatesTyped T ty m') →
+    (∀ o loc, (T.facts (ty o)).linear = true → shareTypes T (.typeArg loc .state [ty o]) = none) →
+    Reaches c env (Machine.start c) m → ∀ o, (T.facts (ty o)).linear = true → ¬ HoldsHandle m o o
 
 /-- The piece of SAFE-3 that chapter 12 gives (part L14 composes it): under a
 permitted choice, a sound derivation, views that cover their members'

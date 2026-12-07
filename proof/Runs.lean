@@ -16,7 +16,8 @@ It then checks the transcribed cases of chapter 12
 (`Fixtures/ConcurrencyCases.lean`) against the verdict table of the
 redesigned language: the manifest with the verdict ledger of
 `tests/conformance/next/ledger/` laid over it (`spec/next/README.md`, "The
-overlay"). Each record's case must be in the table with the record's kind;
+overlay"), a case the redesign adds being the ledger's alone. Each record's
+case must be in the table with the record's kind;
 the model's verdict must be that kind, a reject's rejection naming the
 record's rule and a run's script reaching the case's exit; and a reject's
 rule must be the table's, mapped through `spec/next/rules/*.tsv` when the
@@ -100,7 +101,11 @@ def checkCases (manifest ledger : List Lean.Json) (rows : List (List String)) : 
     let over := ledger.find? (idOf · == some c.id)
     let problem : Option String :=
       match manifest.find? (idOf · == some c.id) with
-      | none => some "no case of the manifest has this id"
+      | none =>
+        -- A case the redesign adds is the ledger's alone.
+        match over.bind fun j => (j.getObjVal? "target").toOption with
+        | some t => caseProblem rows c t false
+        | none => some "no case of the manifest or of the verdict ledger has this id"
       | some entry =>
         if (over.bind fun j => (j.getObjValAs? Bool "removed").toOption) == some true then
           some "the verdict ledger removes this case"
