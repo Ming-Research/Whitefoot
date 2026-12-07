@@ -1053,6 +1053,67 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
     });
 }
 
+/// [STATE-2] a fact a source adds after the state formed the facts past its
+/// block reaches every later block: one added in an arm, or on an arm's
+/// edge, enters the join guarded by the other arm. One added in the join
+/// leaves the join's own entry as it was formed.
+#[test]
+fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
+    let items = "fn split(c: Bool, a: u64) -> result: u64 pure {\n  let s = 0_u64;\n  if c {\n    set s = 1_u64;\n  }\n  return s + a;\n}\n";
+    with_state_of(items, "split", |kept, state| {
+        let a = parameter_value(kept, state, "a");
+        let join = (0..kept.form.blocks.len())
+            .map(|block| IrBlockId(u32::try_from(block).expect("a block id")))
+            .find(|block| state.arm_sources(*block).len() == 2)
+            .expect("the if's join");
+        let entry = Point { block: join, index: 0 };
+        state.facts(entry).expect("facts");
+        let (in_arm, on_edge) = (
+            Fact::Selection {
+                value: a,
+                selected: Selected::Integer(3),
+            },
+            Fact::Selection {
+                value: a,
+                selected: Selected::Integer(4),
+            },
+        );
+        // The arm through the `if`'s body, whose block the other arm does
+        // not pass through.
+        let fork = state.fork(join);
+        let sources = state.arm_sources(join);
+        let body = sources
+            .iter()
+            .position(|source| Some(*source) != fork)
+            .expect("an arm through the body");
+        let other = 1 - body;
+        state.add(state.end(sources[body]), in_arm.clone());
+        let edge = state.arm_edges(join)[other];
+        state.add_on_edge(edge, on_edge.clone()).expect("an edge of the join");
+        let facts = state.facts(entry).expect("facts");
+        for (fact, lacking) in [(&in_arm, other), (&on_edge, body)] {
+            assert!(
+                facts.iter().any(|held| matches!(
+                    held,
+                    Fact::Guarded { join: at, excluded, fact: guarded } if *at == join && *excluded == [lacking] && **guarded == *fact
+                )),
+                "{fact:?} enters guarded by arm {lacking}: {facts:?}"
+            );
+        }
+        let builds = state.entry_builds();
+        let later = Point { block: join, index: 1 };
+        state.add(
+            later,
+            Fact::Selection {
+                value: a,
+                selected: Selected::Integer(5),
+            },
+        );
+        assert_eq!(state.facts(entry).expect("facts"), facts);
+        assert_eq!(state.entry_builds(), builds, "the join's entry is not formed again");
+    });
+}
+
 /// [WIN-2, STATE-1] a row that writes `last` stands for every slot its
 /// callee's successive `take_back` calls reach, so it renews every filled
 /// element (`range2-neg-call-last-covers-successive-removals`).
