@@ -526,7 +526,7 @@ of reads open in the branch, by its two reads. A combination, exclusion or
 disequality that is open is a literal of the branch. -/
 def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
   let openDefs := c.defs.filter (fun d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))))
-  let openPairs := match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
+  let openPairs : List (Read × Read) := match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
     | none => []
     | some sol => (readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))
   litAtoms b.lits ++ implAtoms c.insts ++ openDefs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
