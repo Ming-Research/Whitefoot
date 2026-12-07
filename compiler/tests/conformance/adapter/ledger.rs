@@ -10,7 +10,9 @@
 //! ([`whitefoot::RuleSet::Draft`]): its source verdict, reached through the
 //! same front end with no cache, compared by the walk's own matcher with each
 //! cited id mapped through the rule map, since the compiler cites the active
-//! specification's ids and a target cites the draft's. A `run` target is
+//! specification's ids and a target cites the draft's. A rule the draft
+//! defines and the active specification does not, which the compiler cites
+//! only under the draft's rules, is compared as itself. A `run` target is
 //! compared as acceptance, since lowering does not change before the switch.
 //! A stop as unsupported under the draft's rules is counted and listed and
 //! fails nothing until the switch, which needs the count to be zero.
@@ -82,7 +84,52 @@ fn rule_map_of(text: &str) -> Result<RuleMap, String> {
     Ok(map)
 }
 
-/// The rule map of `spec/next/rules/`.
+/// The ids the rules of `text` define: each line that opens with `[ID] `.
+fn defined_ids(text: &str) -> BTreeSet<String> {
+    let rule_id = |id: &str| {
+        id.split_once('-').is_some_and(|(family, number)| {
+            !family.is_empty()
+                && family.bytes().all(|byte| byte.is_ascii_uppercase())
+                && !number.is_empty()
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    };
+    text.lines()
+        .filter_map(|line| {
+            let (id, rest) = line.strip_prefix('[')?.split_once(']')?;
+            (rest.starts_with(' ') && rule_id(id)).then(|| id.to_owned())
+        })
+        .collect()
+}
+
+/// `map` with each rule `draft` defines and `active` does not, which no row
+/// maps as an old id, mapped to itself: the compiler cites such a rule only
+/// under the draft's rules, by the draft's own id.
+fn with_draft_only_rules(mut map: RuleMap, draft: &str, active: &str) -> RuleMap {
+    let active = defined_ids(active);
+    for id in defined_ids(draft) {
+        if !active.contains(&id) && !map.contains_key(&id) {
+            map.insert(id.clone(), BTreeSet::from([id]));
+        }
+    }
+    map
+}
+
+/// The text of a specification, its rules and its appendix.
+fn specification(directory: &Path) -> String {
+    ["kernel-spec.md", "kernel-appendix.md"]
+        .iter()
+        .map(|name| {
+            let path = directory.join(name);
+            std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The rule map of `spec/next/rules/`, with the draft-only rules mapped to
+/// themselves.
 fn rule_map() -> RuleMap {
     let directory = repository().join("spec").join("next").join("rules");
     let mut map = RuleMap::new();
@@ -94,7 +141,12 @@ fn rule_map() -> RuleMap {
             map.entry(old).or_default().extend(destinations);
         }
     }
-    map
+    let specifications = repository().join("spec");
+    with_draft_only_rules(
+        map,
+        &specification(&specifications.join("next")),
+        &specification(&specifications),
+    )
 }
 
 fn files_with_extension(directory: &Path, extension: &str) -> Vec<PathBuf> {
@@ -395,4 +447,26 @@ fn ledger_entries_are_held_to_their_targets_under_mapped_rules() {
     assert!(report.unsupported[0].contains("gap"), "{report:?}");
     assert!(entries_of(r#"{"id":"both","target":{"kind":"accept"},"removed":true,"class":"tightened","why":"w"}"#).is_err());
     assert!(entries_of(r#"{"id":"neither","class":"tightened","why":"w"}"#).is_err());
+}
+
+/// A rule only the draft defines is compared as itself, while an id of
+/// neither specification, a draft rule other than the target, and an active
+/// id that no row maps reach no target.
+#[test]
+fn a_draft_only_rule_is_compared_as_itself() {
+    let map = with_draft_only_rules(
+        rule_map_of(FIXTURE_MAP).expect("the fixture map reads"),
+        "[NEW-5] A draft rule.\n[NEW-6] Another.\n[KEEP-1] Kept.\n Rejection: [NEW-5] at the node.\n",
+        "[KEEP-1] Kept.\n[STAY-7] Active alone.\n",
+    );
+    let target = |rule: &str| Expectation::Reject(rule.to_owned());
+    assert!(matched(&target("NEW-5"), None, &reject("NEW-5"), &map));
+    assert!(!matched(&target("NEW-5"), None, &reject("NEW-6"), &map));
+    assert!(!matched(&target("LOST-9"), None, &reject("LOST-9"), &map));
+    assert!(!matched(&target("STAY-7"), None, &reject("STAY-7"), &map));
+    assert!(matched(&target("KEEP-1"), None, &reject("OLD-2"), &map));
+    assert_eq!(
+        defined_ids("[NEW-5] A rule.\n[not-a-rule] x\n[NEW-6]: no space\ntext [NEW-7] cited\n"),
+        BTreeSet::from(["NEW-5".to_owned()])
+    );
 }

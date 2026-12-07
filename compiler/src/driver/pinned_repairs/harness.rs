@@ -7,8 +7,9 @@ use super::super::{
     CompilationFailureKind, CompilerLimits, FrontEnd, check, compile, draft_rules,
     with_checked_program_using,
 };
+use super::super::diagnostic::{DRAFT_ONLY_KINDS, relation_refusal_labels};
 use super::RepairPair;
-use crate::{CompilationStage, RuleSet, SourceInput};
+use crate::{CompilationStage, RelationRefusal, RuleSet, SourceInput};
 
 /// Every function a source declares, by the name its `fn` introduces.
 pub(super) fn declared_functions(source: &[u8]) -> Vec<String> {
@@ -145,14 +146,20 @@ pub(super) fn check_rejection(
     Ok(())
 }
 
-/// Checks one pair [DIAG-1] under `rule_set` and returns the kind its
-/// rejection prints, or why the pair fails: the source is rejected under the
+/// What a pair's rejection printed: its kind and its whole rendering.
+pub(super) struct Printed {
+    pub(super) kind: String,
+    pub(super) text: String,
+}
+
+/// Checks one pair [DIAG-1] under `rule_set` and returns what its rejection
+/// prints, or why the pair fails: the source is rejected under the
 /// pinned rule, the rendering carries every pinned sentence and every repair
 /// line it prints is pinned whole, its words are sound, and each alternative
 /// is accepted with its construct running in a state that is not
 /// contradictory. Under the draft's rules each alternative also compiles, or
 /// stops in lowering at a shape only those rules form.
-fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<String, String> {
+fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<Printed, String> {
     let name = pair.name;
     let inputs = [SourceInput::new(pair.name, pair.rejected)];
     let compiled = match rule_set {
@@ -227,19 +234,24 @@ fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<String, String> {
             }
         }
     }
-    Ok(failure.kind_name().unwrap_or_default().to_owned())
+    Ok(Printed {
+        kind: failure.kind_name().unwrap_or_default().to_owned(),
+        text: format!("{failure}\n"),
+    })
 }
 
-/// What every pinned pair showed: the kinds their rejections print and the
-/// pairs that fail, with why.
+/// What every pinned pair showed: the kinds their rejections print, the
+/// renderings of the single-source pairs that pass, and the pairs that fail,
+/// with why.
 pub(super) struct Run {
     pub(super) reached: BTreeSet<String>,
+    pub(super) printed: Vec<String>,
     pub(super) failures: Vec<String>,
 }
 
 /// Runs one pair's check, reporting a panic in it as that pair's failure so
 /// that one broken pair does not hide the others.
-fn guarded(name: &str, check: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+fn guarded<T>(name: &str, check: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).unwrap_or_else(|payload| {
         let why = payload
             .downcast_ref::<String>()
@@ -250,10 +262,12 @@ fn guarded(name: &str, check: impl FnOnce() -> Result<String, String>) -> Result
     })
 }
 
-/// The kinds a run's checks reach and the failures they report.
+/// The kinds a run's checks reach and the failures they report; the
+/// renderings are added by the run that has them.
 fn collected(results: Vec<Result<String, String>>) -> Run {
     let mut run = Run {
         reached: BTreeSet::new(),
+        printed: Vec::new(),
         failures: Vec::new(),
     };
     for result in results {
@@ -267,16 +281,31 @@ fn collected(results: Vec<Result<String, String>>) -> Run {
     run
 }
 
+/// Checks `pairs` under `rule_set`, keeping the rendering of each that
+/// passes.
+fn checked<'pairs>(
+    pairs: impl Iterator<Item = &'pairs RepairPair>,
+    rule_set: RuleSet,
+    printed: &mut Vec<String>,
+) -> Vec<Result<String, String>> {
+    pairs
+        .map(|pair| {
+            guarded(pair.name, || check_pair(pair, rule_set)).map(|reached| {
+                printed.push(reached.text);
+                reached.kind
+            })
+        })
+        .collect()
+}
+
 /// Checks every pinned pair under the active rules once for the whole test
 /// binary: each pair compiles several programs, and two tests read its
 /// result.
 pub(super) fn run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
-        let mut results: Vec<Result<String, String>> = Vec::new();
-        results.extend(
-            all_pairs().map(|pair| guarded(pair.name, || check_pair(pair, RuleSet::Active))),
-        );
+        let mut printed = Vec::new();
+        let mut results = checked(all_pairs(), RuleSet::Active, &mut printed);
         results.extend(
             super::module_pairs::MODULE_PAIRS
                 .iter()
@@ -288,21 +317,32 @@ pub(super) fn run() -> &'static Run {
                 super::module_pairs::check_library_graph_pair(pair)
             })
         }));
-        collected(results)
+        Run {
+            printed,
+            ..collected(results)
+        }
     })
 }
 
-/// Checks the draft's pairs [`super::draft_shared_state`] under the draft's
-/// rules once for the whole test binary.
+/// Every pair the draft's rules judge: those of its shared-state rules and
+/// those of its relation formation.
+fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
+    super::draft_shared_state::DRAFT_SHARED_STATE
+        .iter()
+        .chain(super::draft_relations::DRAFT_RELATIONS)
+}
+
+/// Checks the draft's pairs [`draft_pairs`] under the draft's rules once for
+/// the whole test binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
-        collected(
-            super::draft_shared_state::DRAFT_SHARED_STATE
-                .iter()
-                .map(|pair| guarded(pair.name, || check_pair(pair, RuleSet::Draft)))
-                .collect(),
-        )
+        let mut printed = Vec::new();
+        let results = checked(draft_pairs(), RuleSet::Draft, &mut printed);
+        Run {
+            printed,
+            ..collected(results)
+        }
     })
 }
 
@@ -332,36 +372,128 @@ pub(super) fn assert_pairs_carry_out_their_repairs() {
     );
 }
 
-/// The kind coverage of the pinned pairs: the kinds either run reaches that
-/// `listed` does not name, and the kinds `listed` names that the active run
-/// does not reach. The active rules are the acceptance path, so a kind only a
-/// draft pair reaches is still missing.
+/// The kind coverage of the pinned pairs.
+pub(super) struct Coverage {
+    /// The kinds either run reaches that `listed` does not name, and the
+    /// kinds `draft_only` names that `listed` does not.
+    pub(super) unlisted: Vec<String>,
+    /// The kinds `listed` names that their run does not reach: a kind
+    /// `draft_only` names by the draft run, any other by the active run.
+    pub(super) missing: Vec<String>,
+    /// The kinds `draft_only` names that the active run reaches.
+    pub(super) active_draft_only: Vec<String>,
+}
+
+/// The kind coverage of the pinned pairs. The active rules are the
+/// acceptance path, so a kind they print is covered only by an active pair,
+/// and a kind only a draft pair reaches is still missing; a kind the draft's
+/// rules alone print (`draft_only`) is covered by a draft pair, and the
+/// active rules never print it.
 pub(super) fn kind_coverage(
     listed: &[&str],
+    draft_only: &[&str],
     active: &Run,
     draft: &Run,
-) -> (Vec<String>, Vec<String>) {
+) -> Coverage {
     let reached = active.reached.union(&draft.reached).cloned().collect();
-    (
-        unlisted_kinds(listed, &reached),
-        missing_kinds(listed, &active.reached),
-    )
+    let mut unlisted = unlisted_kinds(listed, &reached);
+    unlisted.extend(
+        draft_only
+            .iter()
+            .filter(|kind| !listed.contains(kind))
+            .map(|kind| (*kind).to_owned()),
+    );
+    let (only, shared): (Vec<&str>, Vec<&str>) =
+        listed.iter().copied().partition(|kind| draft_only.contains(kind));
+    let mut missing = missing_kinds(&shared, &active.reached);
+    missing.extend(missing_kinds(&only, &draft.reached));
+    Coverage {
+        unlisted,
+        missing,
+        active_draft_only: draft_only
+            .iter()
+            .filter(|kind| active.reached.contains(**kind))
+            .map(|kind| (*kind).to_owned())
+            .collect(),
+    }
 }
 
 /// Every rejection kind the compiler can print has a pinned pair that
-/// reaches it under the active rules, and no pair under either rule set
-/// reaches a kind the compiler does not list.
+/// reaches it under the rules that print it, no pair under either rule set
+/// reaches a kind the compiler does not list, and no active pair reaches a
+/// kind only the draft's rules print.
 pub(super) fn assert_every_kind_has_a_pair() {
     let listed = crate::rejection_kinds();
-    let (unlisted, missing) = kind_coverage(&listed, run(), draft_run());
+    let coverage = kind_coverage(&listed, DRAFT_ONLY_KINDS, run(), draft_run());
     assert!(
-        unlisted.is_empty(),
-        "pairs reach kinds the compiler does not list: {unlisted:?}"
+        coverage.unlisted.is_empty(),
+        "pairs reach kinds the compiler does not list: {:?}",
+        coverage.unlisted
     );
     assert!(
-        missing.is_empty(),
-        "{} rejection kinds have no repair pair: {missing:?}",
-        missing.len()
+        coverage.active_draft_only.is_empty(),
+        "the active rules print kinds only the draft's rules print: {:?}",
+        coverage.active_draft_only
+    );
+    assert!(
+        coverage.missing.is_empty(),
+        "{} rejection kinds have no repair pair: {:?}",
+        coverage.missing.len(),
+        coverage.missing
+    );
+}
+
+/// The label a relation's payload prints for `reason` [REL-5]. The match
+/// names every reason, so a reason added to the formation fails to compile
+/// until it is named here and so checked for a pair.
+const fn reason_label(reason: RelationRefusal) -> &'static str {
+    match reason {
+        RelationRefusal::Product => "Product",
+        RelationRefusal::NotAValue => "NotAValue",
+        RelationRefusal::NotAnInteger => "NotAnInteger",
+        RelationRefusal::NotARelation => "NotARelation",
+        RelationRefusal::Unselected => "Unselected",
+        RelationRefusal::NoSuchStep => "NoSuchStep",
+        RelationRefusal::UnboundRoot => "UnboundRoot",
+        RelationRefusal::NoTwoVersions => "NoTwoVersions",
+        RelationRefusal::NotAVariant => "NotAVariant",
+        RelationRefusal::NotAnEqualityType => "NotAnEqualityType",
+        RelationRefusal::BinderUnread => "BinderUnread",
+        RelationRefusal::ManyBinders => "ManyBinders",
+        RelationRefusal::ConflictingVariants => "ConflictingVariants",
+    }
+}
+
+/// The reasons a relation is not formed [REL-5] that no rendering in
+/// `printed` carries under REL-5 with the condition the reason fails.
+pub(super) fn unreached_reasons(printed: &[String]) -> Vec<&'static str> {
+    RelationRefusal::ALL
+        .iter()
+        .filter(|reason| {
+            let condition = format!("\n  condition: {}\n", reason.condition());
+            let label = format!("\n  reason: {}\n", reason_label(**reason));
+            !printed.iter().any(|text| {
+                text.contains("[REL-5]: RelationNotFormed\n")
+                    && text.contains(&condition)
+                    && text.contains(&label)
+            })
+        })
+        .map(|reason| reason_label(*reason))
+        .collect()
+}
+
+/// Every reason a relation is not formed [REL-5] is printed by a draft pair
+/// that carries out its repair, with the condition it fails; the reasons
+/// checked are every reason the payload can print.
+pub(super) fn assert_every_relation_reason_has_a_pair() {
+    let labels: Vec<&str> = RelationRefusal::ALL.iter().map(|reason| reason_label(*reason)).collect();
+    assert_eq!(labels, relation_refusal_labels(), "the reasons checked are the reasons printed");
+    let run = draft_run();
+    let unreached = unreached_reasons(&run.printed);
+    assert!(
+        unreached.is_empty(),
+        "no draft pair prints these reasons a relation is not formed: {unreached:?}; failing draft pairs:\n{}",
+        run.failures.join("\n\n")
     );
 }
 
@@ -502,7 +634,7 @@ fn a_complete_pair_passes_and_names_its_kind() {
         &[TYPE9_BOX_SWAP],
     );
     assert_eq!(
-        check_pair(&pair, RuleSet::Active),
+        check_pair(&pair, RuleSet::Active).map(|printed| printed.kind),
         Ok("InvalidRestrictedTypePlacement".to_owned())
     );
 }
@@ -512,25 +644,62 @@ fn a_complete_pair_passes_and_names_its_kind() {
 /// active run would show nothing carried out.
 #[test]
 fn a_draft_pair_judged_under_the_active_rules_fails() {
-    for pair in super::draft_shared_state::DRAFT_SHARED_STATE {
+    for pair in draft_pairs() {
         let why = check_pair(pair, RuleSet::Active).expect_err(pair.name);
         assert!(why.starts_with(pair.name), "{why}");
     }
 }
 
-/// A kind only a draft pair reaches is still missing from the coverage, and
-/// a kind a draft pair reaches that the compiler does not list is unlisted.
+/// A run whose pairs reach `kinds`.
+fn reaching(kinds: &[&str]) -> Run {
+    Run {
+        reached: kinds.iter().map(|kind| (*kind).to_owned()).collect(),
+        printed: Vec::new(),
+        failures: Vec::new(),
+    }
+}
+
+/// A kind the active rules print that only a draft pair reaches is still
+/// missing from the coverage, and a kind a draft pair reaches that the
+/// compiler does not list is unlisted.
 #[test]
 fn a_kind_only_the_draft_run_reaches_is_still_missing() {
-    let reaching = |kinds: &[&str]| Run {
-        reached: kinds.iter().map(|kind| (*kind).to_owned()).collect(),
-        failures: Vec::new(),
-    };
+    let listed = ["Listed", "Shared"];
+    let coverage = kind_coverage(&listed, &[], &reaching(&["Listed"]), &reaching(&["Shared"]));
+    assert!(coverage.unlisted.is_empty(), "{:?}", coverage.unlisted);
+    assert_eq!(coverage.missing, ["Shared"]);
+    let coverage = kind_coverage(&listed, &[], &reaching(&["Listed", "Shared"]), &reaching(&["Stray"]));
+    assert_eq!(coverage.unlisted, ["Stray"]);
+}
+
+/// A kind only the draft's rules print is covered by a draft pair alone: with
+/// no draft pair it is missing, whatever the active run reaches, and an
+/// active pair that reaches it is reported. A draft-only kind the compiler
+/// does not list is unlisted.
+#[test]
+fn a_draft_only_kind_is_covered_by_the_draft_run_alone() {
     let listed = ["Listed", "DraftOnly"];
-    let (unlisted, missing) =
-        kind_coverage(&listed, &reaching(&["Listed"]), &reaching(&["DraftOnly"]));
-    assert!(unlisted.is_empty(), "{unlisted:?}");
-    assert_eq!(missing, ["DraftOnly"]);
-    let (unlisted, _) = kind_coverage(&listed, &reaching(&["Listed"]), &reaching(&["Stray"]));
-    assert_eq!(unlisted, ["Stray"]);
+    let draft_only = ["DraftOnly"];
+    let coverage = kind_coverage(&listed, &draft_only, &reaching(&["Listed"]), &reaching(&["DraftOnly"]));
+    assert!(coverage.missing.is_empty(), "{:?}", coverage.missing);
+    assert!(coverage.active_draft_only.is_empty(), "{:?}", coverage.active_draft_only);
+    let coverage = kind_coverage(&listed, &draft_only, &reaching(&["Listed", "DraftOnly"]), &reaching(&[]));
+    assert_eq!(coverage.missing, ["DraftOnly"]);
+    assert_eq!(coverage.active_draft_only, ["DraftOnly"]);
+    let coverage = kind_coverage(&listed, &["Unlisted"], &reaching(&["Listed"]), &reaching(&["DraftOnly"]));
+    assert_eq!(coverage.unlisted, ["Unlisted"]);
+}
+
+/// A reason is reached only by a rendering that prints it under REL-5 with
+/// the condition it fails.
+#[test]
+fn a_reason_is_reached_only_with_its_rule_and_condition() {
+    let all = unreached_reasons(&[]);
+    assert_eq!(all.len(), RelationRefusal::ALL.len());
+    let printed = |rule: &str, condition: u32| {
+        format!("f.wf:1:1: error[{rule}]: RelationNotFormed\n  place: Requirement\n  condition: {condition}\n  reason: ManyBinders\n")
+    };
+    assert!(!unreached_reasons(&[printed("REL-5", 5)]).contains(&"ManyBinders"));
+    assert!(unreached_reasons(&[printed("REL-5", 1)]).contains(&"ManyBinders"));
+    assert!(unreached_reasons(&[printed("RANGE-1", 5)]).contains(&"ManyBinders"));
 }

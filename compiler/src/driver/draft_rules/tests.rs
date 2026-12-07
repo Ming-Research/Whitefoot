@@ -1,6 +1,7 @@
 #![allow(clippy::panic)]
-//! The draft's shared-state rules beside the active ones: each source is
-//! judged under both, and the draft's verdict is the one its rules give.
+//! The draft's shared-state and relation-formation rules beside the active
+//! ones: each source is judged under both, and the draft's verdict is the one
+//! its rules give.
 
 use super::{check_under, compile_under};
 use crate::{
@@ -240,31 +241,48 @@ fn update(state: Shared<Zeroes>) -> result: unit pure waits {
 }
 ";
 
-/// [TYPE-11, ENT-2] under the draft's rules a block that rebinds its binding
+/// [REL-6, ENT-2] under the draft's rules a block that rebinds its binding
 /// leaves the state's invariant unproved where it leaves the block: the
 /// affine witness, which the active rules accept, and the range witness are
-/// both refused at the statement, and the affine repair names the rebinding.
+/// both refused at the statement. The affine witness's instance is not
+/// derived [REL-6], whose payload names the place, the clause, the instance,
+/// its first atom not derived and its disposition, and its repair names the
+/// rebinding; the range witness is judged by the range path, which cites
+/// [TYPE-11] under both rule sets.
 #[test]
 fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
-    for witness in [REBOUND_AFFINE, REBOUND_RANGE] {
+    for (witness, rule) in [(REBOUND_AFFINE, "REL-6"), (REBOUND_RANGE, "TYPE-11")] {
         let source = format!("{witness}{MAIN}");
         let (failure, at) = rejected(&source, RuleSet::Draft);
-        assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
         assert!(at.starts_with("atomic a = &state {"), "{failure}");
     }
     let affine = format!("{REBOUND_AFFINE}{MAIN}");
     let (failure, _) = rejected(&affine, RuleSet::Draft);
+    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
     let text = failure.to_string();
+    for field in [
+        "\n  place: TypeInvariant\n",
+        "\n  instance: a^.low < a^.high\n",
+        "\n  atom: a^.low < a^.high\n",
+        "\n  disposition: Unproved\n",
+    ] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert!(text.contains("\n  clause: "), "{text}");
     assert!(
         text.contains("because the `set` on line 12 rebinds `a`"),
         "{text}"
     );
+    // The active rules accept the affine witness, and cite [TYPE-11] for the
+    // same block when it breaks the state through a copy (below).
+    assert_accepted(&affine, RuleSet::Active);
     // The control: the same block over a state with no type invariant.
     let control = REBOUND_AFFINE.replace("  invariant ordered(pair): pair.low < pair.high;\n", "");
     assert_accepted(&format!("{control}{MAIN}"), RuleSet::Draft);
 }
 
-/// [TYPE-11] under the draft's rules the state's invariant is owed where the
+/// [REL-6] under the draft's rules the state's invariant is owed where the
 /// block leaves it once the binding is rebound, and [REF-1] makes a reference
 /// variable's target at a join the union of what its incoming edges name, so
 /// a block that breaks the state and then rebinds on both arms of an `if`
@@ -298,7 +316,7 @@ fn update(state: Shared<Ordered>, flag: Bool) -> result: unit pure waits {
 "
     );
     let (failure, at) = rejected(&source, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     assert!(at.starts_with("atomic a = &state {"), "{failure}");
 }
 
@@ -357,7 +375,7 @@ fn a_draft_check_leaves_the_active_cache_alone() {
     crate::check_with_cache(&inputs, CompilerLimits::default(), &cache)
         .expect("the active rules accept the affine witness");
     let (failure, _) = rejected(&source, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     crate::check_with_cache(&inputs, CompilerLimits::default(), &cache)
         .expect("the active verdict is unchanged after the draft check");
 }
@@ -469,4 +487,88 @@ fn a_match_through_a_reference_reads_an_entry_in_place() {
     let (failure, at) = rejected(ENTRY_MATCHED_AS_AN_OWN_PLACE, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("OWN-1"), "{failure}");
     assert!(at.starts_with("table[a]"), "{failure}");
+}
+
+/// [REL-5] each relation below fails a condition the formation judges on the
+/// relation alone, and the active checker refuses it at the same relation.
+/// Under the draft's rules it is rejected at the refused node with the
+/// place, the condition, the reason and the form; under the active rules its
+/// rejection is unchanged.
+#[test]
+fn draft_rules_reject_a_relation_not_formed_with_its_condition() {
+    let cases: [(&str, &str, &str, u32, &str); 6] = [
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-three-binders.wf"),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ManyBinders",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-vacuous-guard-variant.wf"),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-vacuous-not-guard-variant.wf"
+            ),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/range1-neg-vacuous-two-variants.wf"),
+            "RANGE-1",
+            "Requirement",
+            5,
+            "ConflictingVariants",
+        ),
+        (
+            include_str!("../../../../tests/conformance/cases/type11-neg-no-binder-datum.wf"),
+            "TYPE-11",
+            "TypeInvariant",
+            4,
+            "BinderUnread",
+        ),
+        (
+            include_str!(
+                "../../../../tests/conformance/cases/range1-neg-unchanged-readonly-parameter.wf"
+            ),
+            "RANGE-1",
+            "Postcondition",
+            2,
+            "NoTwoVersions",
+        ),
+    ];
+    for (source, active, place, condition, reason) in cases {
+        let (failure, _) = rejected(source, RuleSet::Active);
+        assert_eq!(failure.rule_id(), Some(active), "{failure}");
+        let (failure, cited) = rejected(source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("RelationNotFormed"), "{failure}");
+        let text = format!("{failure}\n");
+        for field in [
+            format!("\n  place: {place}\n"),
+            format!("\n  condition: {condition}\n"),
+            format!("\n  reason: {reason}\n"),
+        ] {
+            assert!(text.contains(&field), "{field:?} in {text}");
+        }
+        assert!(!cited.is_empty(), "{text}");
+    }
+}
+
+/// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
+/// the complement of their equality, so the relation forms and the draft's
+/// rules give the active checker's rejection of it.
+#[test]
+fn draft_rules_form_a_range_disequality_of_two_bools() {
+    let source =
+        include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
+    let (failure, _) = rejected(source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
 }
