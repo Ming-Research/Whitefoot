@@ -49,13 +49,23 @@ jobs:
             exit 1
           fi
           # What the NUC holds for building a program, which this run cannot assume: the compiler runs /usr/bin/clang
-          # with ld.lld, and the requests below say what the compiler finds.
+          # with ld.lld. The first NUC run found neither on the path, and a directory /usr/lib/llvm-22.
           {
-            echo "clang: $(command -v clang || echo none), /usr/bin/clang: $([ -x /usr/bin/clang ] && /usr/bin/clang --version | head -1 || echo none)"
-            echo "ld.lld: $(command -v ld.lld || echo none), bwrap: $(command -v bwrap || echo none), taskset: $(command -v taskset || echo none)"
-            echo "llvm directories: $(ls -d /usr/lib/llvm* /usr/local/llvm* /opt/*llvm* "$HOME"/.local/*llvm* 2>/dev/null | tr '\n' ' ')"
-            echo "pinned LLVM major: $(tr -d '[:space:]' < .github/llvm-major)"
+            echo "clang: $(command -v clang || echo none); ld.lld: $(command -v ld.lld || echo none); bwrap: $(command -v bwrap || echo none); taskset: $(command -v taskset || echo none)"
+            echo "/usr/bin: $(ls -l /usr/bin/*clang* /usr/bin/*lld* 2>&1 | awk '{ print $(NF-2), $(NF-1), $NF }' | tr '\n' ';')"
+            echo "/usr/lib/llvm-22/bin: $(ls /usr/lib/llvm-22/bin 2>&1 | grep -E 'clang|lld|llc|opt$|error|No such' | tr '\n' ' ')"
+            echo "packages: $(dpkg-query -W -f '${Package} ${Version}; ' 2>/dev/null | tr ';' '\n' | grep -E '^(clang|lld|llvm|libclang|libllvm)' | tr '\n' ';' | cut -c1-600)"
+            echo "os: $(. /etc/os-release && echo "$PRETTY_NAME"); user: $(id -un); pinned LLVM major: $(tr -d '[:space:]' < .github/llvm-major)"
+            echo "measurements running now: $(pgrep -af 'ci/measure\.py (prepare|time) ' | cut -c1-160 | tr '\n' ';' || true)"
           } | awk '{ buf = buf (NR > 1 ? "%0A" : "") $0 } END { printf "::notice title=the NUC tools::%s\n", buf }'
+          # A link with lld: the one fact the requests below need, said before they start.
+          probe="$RUNNER_TEMP/probe-c"
+          mkdir -p "$probe"
+          printf 'int main(void) { return 0; }\n' > "$probe/main.c"
+          if ! { /usr/bin/clang -fuse-ld=lld -o "$probe/main" "$probe/main.c" 2> "$probe/log"; }; then
+            echo "::error::/usr/bin/clang does not build and link a C program with lld on this machine: $(tr '\n' ' ' < "$probe/log" | cut -c1-400)"
+            exit 1
+          fi
           printf 'candidate %s\nbase %s\nrunner %s, %s processors\n' "$GITHUB_SHA" "$BASE" "$(uname -srm)" "$(nproc)"
       - name: Test the tool
         run: |

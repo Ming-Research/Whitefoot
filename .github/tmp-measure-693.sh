@@ -37,18 +37,43 @@ candidate=${CANDIDATE_DIR:-.}
 harness=(python3 -I "$candidate/ci/measure.py")
 common=(--base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" --candidate "$candidate" --scratch "$SCRATCH" --arguments="$arguments")
 
-started=$(date +%s)
-"${harness[@]}" prepare "$measure" "${common[@]}" >"$out/$label.prepare.log" 2>&1
-status=$?
-prepared=$(( $(date +%s) - started ))
+# The engine's own measurements run on this machine too, and this job is not one of them, so the engine does not keep them
+# apart: before each harness call the job waits until no other `ci/measure.py` prepare or time is running (so as not to
+# disturb its timing nor the other's), and a prepare whose compiler build finds the host's lock owned by another command
+# is tried again. Both waits are bounded and counted in the annotation.
+others() { pgrep -f 'ci/measure\.py (prepare|time) ' || true; }
+waited=0
+wait_for_others() {
+    while [ -n "$(others)" ] && [ "$waited" -lt 5400 ]; do
+        sleep 30
+        waited=$(( waited + 30 ))
+    done
+}
+
+attempt=0
+while :; do
+    wait_for_others
+    started=$(date +%s)
+    "${harness[@]}" prepare "$measure" "${common[@]}" >"$out/$label.prepare.log" 2>&1
+    status=$?
+    prepared=$(( $(date +%s) - started ))
+    if [ "$status" != 0 ] && grep -q 'already owned by another command' "$out/$label.prepare.log" && [ "$attempt" -lt 80 ]; then
+        attempt=$(( attempt + 1 ))
+        sleep 30
+        waited=$(( waited + 30 ))
+        continue
+    fi
+    break
+done
 {
     echo "request: $label ($measure), arguments: $arguments"
-    echo "prepare exit $status after $prepared s"
+    echo "prepare exit $status after $prepared s (waited $waited s for other measurements and the host's lock, $attempt tries again)"
     grep -E 'measure-compiler|the compiler of the twin' "$out/$label.prepare.log" | cut -c1-200 || true
     if [ "$status" != 0 ]; then tail -n 40 "$out/$label.prepare.log"; fi
 } | annotation "prepare $label"
 if [ "$status" != 0 ]; then exit "$status"; fi
 
+wait_for_others
 started=$(date +%s)
 "${harness[@]}" time "$measure" "${common[@]}" --first 1 --rounds 6 --out "$out/$label.csv" >"$out/$label.log" 2>&1
 status=$?
