@@ -9,10 +9,10 @@ FN-1	51-60	renumber	FN-11	S6	no successor of the body exit, structural edges, re
 FN-7	all	keep	FN-7	S6	
 FN-10	all	keep	FN-10	S6	
 WAIT-1	all	keep	WAIT-1	S6	
-EFF-1	all	keep	EFF-1	S6	
+EFF-1	all	keep	EFF-1	S6	its covered-entry rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the covered entry
 EFF-2	1-4	keep	EFF-2	S6	one of the three redundancy rules that chapter 11 judges by the one derivation
 EFF-2	5-18	merge	GRAM-13	S2	the Declared effect cells, which carry each construct's contribution and do not cite EFF-2 back
-EFF-2	19-33	keep	EFF-2	S6	attribution, projection and the two directions
+EFF-2	19-33	keep	EFF-2	S6	attribution, projection and the two directions; its declared-but-unexhibited rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the entry, in the definition and in the declaration that corresponds to it (MOD-7)
 EFF-2	34-34	merge	SCOPE-3	S1	a definition the build supplies satisfies its declared boundary
 EFF-3	all	keep	EFF-3	S6	
 EFF-5	1-12	keep	EFF-5	S6	
@@ -24,3 +24,4 @@ PRE-2	9-10	merge	HOST-3	S6	a host function is an ordinary callable boundary, gen
 PRE-2	13-13	merge	HOST-2	S6	when a host call completes; the snapshot capture sentence leaves with SNAP-1
 -	-	new	HOST-2	S6	host execution events: a call starts, the host produces, a context resumes, a context ends the execution, the host terminates it; HOST-1's ordering fact stays in chapter 12
 -	-	new	HOST-3	S6	the host call model
+DIAG-1	308-308	merge	FN-11	S6	a structurally unreachable statement rejects before any invariant judgment; stage semantic, at the unreachable statement, as FN-11's Rejection line locates it; FN-11 states that it comes before any invariant judgment

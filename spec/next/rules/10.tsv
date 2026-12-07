@@ -76,5 +76,12 @@ MSR-3	73-74	keep	MSR-3	S7	what the rule judges
 -	-	new	REL-2	S7	values and reads
 -	-	new	REL-3	S7	the place table
 -	-	new	REL-4	S7	when a read is defined
--	-	new	REL-5	S7	formation, with chapter 10's one formation rejection
+-	-	new	REL-5	S7	formation, with chapter 10's one formation rejection; TYPE-6's tables select the invariant-name collision and lookup rejections (old INV-1, cited there): stages inventory and resolution, at the declaration or the use, payload spelling, origins and TYPE-6's classes
 -	-	new	REL-6	S7	instances owed, with chapter 10's one rejection for an instance not derived
+DIAG-1	131-133	merge	REL-5	S7	contract presence, an empty or definition-only contract block: REL-5 condition 6, which REL-5 judges in the contract presence stage at the smallest node whose condition fails, the contract block
+DIAG-1	136-136	merge	REL-5	S7	a route's admission (REL-5 condition 3) is judged in the resolution stage before the reads of its clause, as REL-5 states
+DIAG-1	285-290	merge	REL-6	S7	a call requirement not derived: stage semantic, at the call, payload the instance, the requirement, the goal and its disposition, an argument's pre-transfer value having no source spelling and so described (DIAG-1); REL-6 states the site, the stage and the disposition
+DIAG-1	291-299	merge	REL-5	S7	result-datum admission, a route and its fields and binders (REL-5 condition 3): stage resolution, before the clause's own reads, at the smallest node whose condition fails, as REL-5 states; an unresolved route type stays TYPE-6's
+DIAG-1	300-300	merge	REL-5	S7	an inadmissible clause form rejects at its smallest offending node (REL-5 conditions 1 and 2): stage semantic
+DIAG-1	301-306	merge	REL-6	S7	a postcondition not derived at a selected exit: stage semantic, at the exit REL-3's postcondition row names, the first by clause and then exit, payload the instance, the occurrence and route, the goal and its disposition, as REL-6 states; no exit selected is REL-5 condition 7
+DIAG-1	307-307	merge	REL-6	S7	invariant and certificate rejections are judged in the semantic stage, as REL-6 states for an invariant not derived

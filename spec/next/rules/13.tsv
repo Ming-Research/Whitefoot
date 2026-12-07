@@ -1,6 +1,28 @@
 old	part	disposition	new	item	note
-DIAG-1	all	keep	DIAG-1	S10	its per-rule lines return to the rules' own Rejection lines
-DIAG-2	all	keep	DIAG-2	S10	the checked program's bodies are the analysis phase of the one IR with its proof record
-STOR-6	all	keep	STOR-6	S10	
--	-	new	DIAG-3	S10	the toolchain command that deletes redundant tests, certificates and effect row entries
+DIAG-1	1-17	keep	DIAG-1	S10	the location encodings, now with the designators a Rejection line names, and the payload fields every rule shares
+DIAG-1	26-27	merge	DIAG-4	S10	segment judgment's three named steps, each scanning a segment whole and gated on the earlier steps for that segment, the segment's rejection coming from the first step that rejects; graph formation judges each graph record it reads by stages 2 to 4 alone before its own judgments, and the segments of one graph record are reported together
+DIAG-1	29-31	merge	DIAG-4	S10	segments judged independently and their rejections reported together, or a non-language failure alone
+DIAG-1	33-35	merge	DIAG-4	S10	the complete derivation, the canonical rendering and the later stages each admitted by the success of the earlier; the start production the complete derivation keeps is GRAM-2's (see its row for line 28)
+DIAG-1	37-37	merge	DIAG-4	S10	precedence at one node by first definition, now the new document's order: some rejections at one node cite another rule than today, which T8 records in the ledger and C12 compares
+DIAG-1	130-130	keep	DIAG-1	S10	the non-language failures
+DIAG-1	134-134	merge	DIAG-4	S10	the stages from contract presence to interface correspondence by name; each rule states the stage that judges it: PROG-4 in declaration placement, MOD-12, MOD-6 and MOD-7 in module forms, MOD-3 and MOD-4 in inventory, MOD-5 in resolution, MOD-14 in signature closure and MOD-15 in interface correspondence, with REL-5's contract presence
+DIAG-1	137-138	merge	DIAG-4	S10	no poison declaration or partial resolution; an earlier stage outranks a later one whatever the source positions
+DIAG-1	150-153	merge	DIAG-4	S10	the event key and how it compares
+DIAG-1	156-156	merge	DIAG-4	S10	what never takes part in selection
+DIAG-1	250-252	merge	DIAG-4	S10	the semantic stage after resolution and before the target stage; no guessed rejection of a parent
+DIAG-1	253-258	keep	DIAG-1	S10	a non-language failure establishes no source violation; the premise-node designator replaces the default location; only the early stages reject at the bytes
+DIAG-1	259-268	merge	DIAG-4	S10	precedence at one node (see the row for line 37), the stable order at distinct nodes, failure-atomic publication
+DIAG-1	316-316	keep	DIAG-1	S10	an unavailable judgment or inconsistent derivation is a non-language failure
+DIAG-1	317-322	merge	DIAG-5	S10	the properties of a repair, unchanged
+DIAG-1	323-324	keep	DIAG-1	S10	the determinism of every rejection
+DIAG-2	1-21	keep	DIAG-2	S10	the checked program is the analysis phase of the one IR with its proof record; the terminal-root identity; no runtime check; what may reach the backend
+DIAG-2	25-30	keep	DIAG-2	S10	one walk, no second route, no masked re-run
+DIAG-2	56-56	keep	DIAG-2	S10	each operation the checked program represents, a derived one included, is a checked operation with its facts, not a source desugaring or an optimizer reconstruction
+DIAG-2	59-64	keep	DIAG-2	S10	the checked program is private; no runtime proof-failure report
+STOR-6	1-13	keep	STOR-6	S10	the target-stage layout calculation and its stop, with no type named
+STOR-6	14-18	keep	STOR-6	S10	in words that read the Storage column (TYPE-12) and name no type: the target qualification of each allocation a construction or growth makes, the elements against their language ceilings (OP-9) and the padded descriptor against the runtime-allocation maximum, a descriptor with a runtime count of words counted by its fixed words; the lowered allocation size, computed with checked arithmetic and compared with that maximum before any allocator call, a size over it being heap exhaustion (STOR-8), which chapter 8's OP-13 leaves out as its allocation is total; the further checks and sizes of storage that keeps its elements in pages; and the successful-allocation invariant, per allocation
+STOR-6	19-28	keep	STOR-6	S10	allocator byte counts, the address-computation obligation and its discharge, frames
 -	-	new	BUILD-1	S2	the input envelope and what the build supplies and selects
+-	-	new	DIAG-3	S10	the toolchain request that deletes every form whose rejection has disposition redundant (DIAG-1): OP-5's decided tests, PRF-1's redundant certificates, EFF-1's covered and EFF-2's unexhibited effect row entries, whose rows say what each rule owes it
+-	-	new	DIAG-4	S10	the order across rules: named stages, each rule stating its own stage, selection within a stage, precedence at one node, atomic publication
+-	-	new	DIAG-5	S10	the properties every repair has
