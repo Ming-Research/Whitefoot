@@ -299,7 +299,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .atomicBegin target header next =>
     if !st.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
-      match beginStatement m s [target] with
+      match beginStatement m s target with
       | .ok m => .next (m.setStrand { st with mode := .atomic target header [] next }) eff
       | .error e => .stop (.stuck e)
   | .atomicEnd next =>

@@ -233,22 +233,19 @@ def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : P
   | _, _, _ => .error "a close of a place that holds no handle"
 
 -- spec SHARE-2 1e6eadba342a1a2b
-/-- An atomic statement begins, having read its handle: from this step it
-counts as one handle of each object its targets name, once however many
-targets name it, until it completes [EXEC-2]; it takes effect at a later
-step [SHARE-3]. -/
-def beginStatement (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
-  | [] => .ok m
-  | o :: os =>
-    match m.obj? o with
-    | some ob =>
-      if ob.live then
-        beginStatement ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o]) s os
-      else .error "an atomic statement on an object whose life has ended"
-    | none => .error "an atomic statement on no object"
+/-- An atomic statement begins, having read its one handle: from this step
+it counts as one handle of the object that handle names, until it completes
+[EXEC-2]; it takes effect at a later step [SHARE-3]. -/
+def beginStatement (m : Machine P) (s : StrandId) (o : ObjId) : Except String (Machine P) :=
+  match m.obj? o with
+  | some ob =>
+    if ob.live then .ok ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o])
+    else .error "an atomic statement on an object whose life has ended"
+  | none => .error "an atomic statement on no object"
 
-/-- An atomic statement completes, ending the handle it counted as for each
-object it holds; its completion is no shared effect. -/
+/-- An atomic statement completes, ending the handle it counted as for the
+object it holds, given as the list of that one object; its completion is no
+shared effect. -/
 def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
     Except String (Machine P × List Pending)
   | [] => .ok (m, [])
