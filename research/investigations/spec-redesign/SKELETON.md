@@ -846,4 +846,7 @@ it merges makes the change:
     reaches the carried parts; in `language/checks-and-proofs/range-facts.md`,
     `range-type-invariants` reaches them too, and
     `generic-range-clause-instances` covers the invariants of a type with
-    type parameters (the answer to `generic-type-invariants`).
+    type parameters (the answer to `generic-type-invariants`);
+  - `bounded-range-facts` in `language/checks-and-proofs.md` says range facts
+    are proved by the one derivation (DER-1), not by a separate range
+    judgment.
