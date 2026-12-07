@@ -685,9 +685,9 @@ struct Record {
 }
 
 fn element(record: Record) -> result: u8 pure {
-  let copy = record;
-  set copy.values[0_u64] = 3_u8;
-  return copy.values[1_u64];
+  let local = record;
+  set local.values[0_u64] = 3_u8;
+  return local.values[1_u64];
 }
 
 fn main() -> status: std::process::ExitStatus pure {
