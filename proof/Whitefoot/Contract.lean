@@ -121,7 +121,7 @@ def PlaceKind.row : PlaceKind → PlaceRow
     { roots := [.parameter, .constant, .definition], version := fun _ => .entry,
       domain := .entryAfterEarlier, substitutes := .argumentsBeforeCall, owedAt := .eachCall }
   | .postcondition =>
-    { roots := [.parameter, .constant, .definition, .result, .routeField],
+    { roots := [.parameter, .constant, .definition, .routeField],
       version := fun k =>
         match k with
         | .result => .exit
