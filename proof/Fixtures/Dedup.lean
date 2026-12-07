@@ -632,24 +632,19 @@ theorem resultsKept_of_run {T K : Type} (c : C) (r : Realization T Pt) (env : En
     ResultsKeptBetween c r env prog fn callee i j := by
   intro m s st fr hm hs hfr hsite
   obtain ⟨k, hk, rfl⟩ := reaches_nthRoot hrun hm 0 (Nat.zero_le n) rfl
+  have hs' : (nthRoot c env k).strands.find? (fun x => x.id == s) = some st := hs
+  have hmem : st ∈ (nthRoot c env k).strands := List.mem_of_find?_eq_some hs'
+  have hid0 := List.find?_some hs'
+  have hid : st.id = s := by simpa using hid0
+  subst hid
   have h1 := List.all_eq_true.mp hkept k (List.mem_range.mpr (Nat.lt_succ_of_le hk))
-  have hmem : st ∈ (nthRoot c env k).strands := List.mem_of_find?_eq_some hs
-  have hid : st.id = s := beq_iff_eq.mp (List.find?_some hs)
   have h2 := List.all_eq_true.mp h1 st hmem
-  try dsimp only at h2
-  rw [hfr] at h2
-  first
-    | (dsimp only [Option.all] at h2)
-    | (simp only [Option.all_some] at h2)
-    | (simp only [Option.all] at h2)
-  rw [if_pos hsite] at h2
-  obtain ⟨b, hb, h3⟩ := List.any_eq_true.mp h2
-  obtain ⟨a, ha, h4⟩ := List.any_eq_true.mp h3
-  have hbk : b ≤ k := Nat.le_of_lt_succ (List.mem_range.mp hb)
-  have hab : a ≤ b := Nat.le_of_lt_succ (List.mem_range.mp ha)
+  simp [hfr, hsite] at h2
+  obtain ⟨b, hb, a, ha, h4⟩ := h2
+  have hbk : b ≤ k := by omega
+  have hab : a ≤ b := by omega
   obtain ⟨st₀, st₁, fr₀, fr₁, store, accs, ctl, ce, h₀, hf₀, hs₀, ha₀, hx, hce, h₁, hf₁, hp₁, ha₁,
     hkeep⟩ := keptFrom_sound h4
-  rw [hid] at h₀ h₁
   exact ⟨nthRoot c env a, nthRoot c env b, st₀, st₁, fr₀, fr₁, store, accs, ctl, ce,
     nthRoot_le c env (Nat.zero_le a), nthRoot_le c env hab, nthRoot_le c env hbk, h₀, hf₀, hs₀,
     ha₀, hx, hce, h₁, hf₁, hp₁, ha₁, hkeep⟩

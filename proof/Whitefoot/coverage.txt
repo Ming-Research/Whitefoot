@@ -259,7 +259,7 @@ rule HOST-3
 # Lines of chapter 9 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
 outside FN-1 43dc618b6c9fe776 the instantiation of a generic function's boundary is FN-2's (part L3); L6 judges each concrete instance
-outside FN-1 af0ae0753328bde5 a function parameter's formation and an actual's refinement are FN-4's (part L3)
+outside FN-1 4e589a0bf2f241b6 a function parameter's formation is FN-3's and an actual's refinement FN-4's (part L3)
 outside FN-1 6364ccf9f49254e0 the visibility of a signature is TYPE-6's table (part L3)
 outside FN-1 7f0caa5ccc3add6e a reference used where its referent's value is required is TYPE-7's (part L3), a returned reference REF-3's (part L4)
 outside FN-7 53e87809fe712882 Rejection: none. states no behavior of the machine

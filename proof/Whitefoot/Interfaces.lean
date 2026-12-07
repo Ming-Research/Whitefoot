@@ -33,7 +33,7 @@ inductive WinPart where
   | free
   deriving DecidableEq, Repr
 
--- spec EFF-1 079008bdfe503aed
+-- spec EFF-1 a8ea70069f749dbb
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value

@@ -524,7 +524,7 @@ def returned (c : Case) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store :
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
   match execRow st.holding (Fixture.rowOfWith Prod.mk c.program f.point.1 f.act) store [] with
-  | .ok atExit _ (.ret (some h)) =>
+  | .ok atExit _ (.ret [h]) =>
     let result : List (RootEntry Fixture.oldSetting) :=
       match c.program.fn? fn with
       | some fd => [{ name := fd.result, root := .binding f.act "%exit", held := h, ty := fd.resultTy }]
