@@ -12,4 +12,4 @@ The new derivation's join bounds follow the draft's STATE-4 in leaving out an in
 
 ### decision join-arm-forms-skip-facts-every-input-holds
 The new derivation's join takes no arm form from a fact every input holds, which the state's join keeps with no condition, and takes one from every other comparison an input states over fork values.
-- rejected: an agent proposed arm forms from every comparison an input states, as STATE-4 reads, letting calls grow faster; the owner rejected it, because q-guarded's solver calls grew 5.1 times per doubling, past chain-cost's 5 (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
+- rejected: an agent proposed arm forms from every comparison an input states, as STATE-4 reads, with faster growth allowed; the owner rejected it, because q-guarded's solver calls grew 5.1 times per doubling, past the 5 allowed (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
