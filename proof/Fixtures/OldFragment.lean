@@ -100,7 +100,7 @@ def resumeAtWith (body : List Whitefoot.Stmt) :
     | some ss =>
       let header : List Passed :=
         if i == 0 && isLoopBody body b then [.header b.dropLast] else []
-      let passed := header
+      let passed := header ++ (leadingInvariants (ss.drop i) i).map fun j => Passed.invariant (b ++ [j])
       match firstRunnable (ss.drop i) i with
       | some j => some (b ++ [j], passed)
       | none =>
