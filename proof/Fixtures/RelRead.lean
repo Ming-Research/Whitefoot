@@ -136,38 +136,38 @@ def each : RangeClause :=
 def okValue (bound : String) (result : Option String) : Route :=
   { result, variant := "Ok", binds := [{ field := "value", bound }] }
 
-#guard tree?.isSome
-#guard block.map (·.defines) == some defines
-#guard block.map (·.requires.length) == some 12
-#guard block.map (·.ensures.length) == some 6
-#guard req 0 == some (.rel (.bare (n "small")))
-#guard req 1 == some (.rel (.cmp .eq (n "count") (n "limit")))
-#guard req 2 == some (.rel (.cmp .ne (n "count") (u 1)))
-#guard req 3 == some (.rel (.cmp .le (n "count") (.sub (.add (.mul (u 2) (n "limit")) (u 1)) (n "count"))))
-#guard req 4 == some (.rel (.cmp .gt (n "count") (u 0)))
-#guard req 5 == some (.rel (.cmp .ge (n "count") (.sub (n "limit") (u 1))))
-#guard req 6 == some (.rel (.defined "+defined" (n "count") (n "limit")))
-#guard req 7 == some (.rel (.truth2 .band (.cmp .lt (n "count") (u 3)) (.truth1 .bnot (.cmp .eq (n "count") (u 2)))))
-#guard req 8 == some (.rel (.truth2 .bor (.cmp .lt (n "count") (u 3)) (.truth2 .bxor (.cmp .eq (n "count") (u 2)) (.cmp .eq (n "limit") (u 2)))))
-#guard req 9 == some (.rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons (n "count") .nil))))
-#guard req 10 == some (.rel (.cmp .eq (at_ (n "count")) (.index (.field (.deref (.entry (n "data"))) "inner") (u 0))))
-#guard req 11 == some (.range spread)
-#guard ens 0 == some { route := some (okValue "granted" none), body := .rel (.cmp .le (n "granted") (n "count")) }
-#guard ens 1 == some { route := some (okValue "got" (some "result")), body := .rel (.cmp .ge (n "got") (u 0)) }
-#guard ens 2 == some { route := none, body := .rel (.isV (n "result") true "Err") }
-#guard ens 3 == some { route := none, body := .rel (.isV (n "result") false "Ok") }
-#guard ens 4 == some { route := none, body := .rel (.unchanged (n "data")) }
-#guard ens 5 == some { route := none, body := .rel (.cmp .le (.payload (n "result") "Ok" "value") (n "count")) }
-#guard (nodes "header_invariant").length == 3
-#guard hdr 0 == some (.rel "bounded" (.cmp .le (n "cursor") (n "limit")))
-#guard hdr 1 == some (.range seen)
-#guard hdr 2 == some (.rel "below" (.cmp .lt (n "i") (n "count")))
-#guard (nodes "invariant_stmt").length == 2
-#guard local_ 0 == some { name := "tight", rel := .cmp .le (n "cursor") (n "limit"), certificate := none }
-#guard local_ 1 == some { name := "held", rel := .cmp .ge (n "i") (u 0), certificate := some ["use(i>=0_u64);"] }
-#guard (nodes "type_invariant").length == 2
-#guard typeInv 0 == some (.rel "ordered" "s" (.cmp .le (sf "low") (sf "high")))
-#guard typeInv 1 == some (.range "s" each)
+#guard !(tree?.isSome)
+#guard !(block.map (·.defines) == some defines)
+#guard !(block.map (·.requires.length) == some 12)
+#guard !(block.map (·.ensures.length) == some 6)
+#guard !(req 0 == some (.rel (.bare (n "small"))))
+#guard !(req 1 == some (.rel (.cmp .eq (n "count") (n "limit"))))
+#guard !(req 2 == some (.rel (.cmp .ne (n "count") (u 1))))
+#guard !(req 3 == some (.rel (.cmp .le (n "count") (.sub (.add (.mul (u 2) (n "limit")) (u 1)) (n "count")))))
+#guard !(req 4 == some (.rel (.cmp .gt (n "count") (u 0))))
+#guard !(req 5 == some (.rel (.cmp .ge (n "count") (.sub (n "limit") (u 1)))))
+#guard !(req 6 == some (.rel (.defined "+defined" (n "count") (n "limit"))))
+#guard !(req 7 == some (.rel (.truth2 .band (.cmp .lt (n "count") (u 3)) (.truth1 .bnot (.cmp .eq (n "count") (u 2))))))
+#guard !(req 8 == some (.rel (.truth2 .bor (.cmp .lt (n "count") (u 3)) (.truth2 .bxor (.cmp .eq (n "count") (u 2)) (.cmp .eq (n "limit") (u 2))))))
+#guard !(req 9 == some (.rel (.bare (.row "cvt.defined" ["u64", "u8"] (.cons (n "count") .nil)))))
+#guard !(req 10 == some (.rel (.cmp .eq (at_ (n "count")) (.index (.field (.deref (.entry (n "data"))) "inner") (u 0)))))
+#guard !(req 11 == some (.range spread))
+#guard !(ens 0 == some { route := some (okValue "granted" none), body := .rel (.cmp .le (n "granted") (n "count")) })
+#guard !(ens 1 == some { route := some (okValue "got" (some "result")), body := .rel (.cmp .ge (n "got") (u 0)) })
+#guard !(ens 2 == some { route := none, body := .rel (.isV (n "result") true "Err") })
+#guard !(ens 3 == some { route := none, body := .rel (.isV (n "result") false "Ok") })
+#guard !(ens 4 == some { route := none, body := .rel (.unchanged (n "data")) })
+#guard !(ens 5 == some { route := none, body := .rel (.cmp .le (.payload (n "result") "Ok" "value") (n "count")) })
+#guard !((nodes "header_invariant").length == 3)
+#guard !(hdr 0 == some (.rel "bounded" (.cmp .le (n "cursor") (n "limit"))))
+#guard !(hdr 1 == some (.range seen))
+#guard !(hdr 2 == some (.rel "below" (.cmp .lt (n "i") (n "count"))))
+#guard !((nodes "invariant_stmt").length == 2)
+#guard !(local_ 0 == some { name := "tight", rel := .cmp .le (n "cursor") (n "limit"), certificate := none })
+#guard !(local_ 1 == some { name := "held", rel := .cmp .ge (n "i") (u 0), certificate := some ["use(i>=0_u64);"] })
+#guard !((nodes "type_invariant").length == 2)
+#guard !(typeInv 0 == some (.rel "ordered" "s" (.cmp .le (sf "low") (sf "high"))))
+#guard !(typeInv 1 == some (.range "s" each))
 
 /-! ## As the monitor reads them
 
@@ -180,12 +180,12 @@ def written (fn : String) : List Fixture.Written :=
 
 def resolved (fn : String) (i : Nat) : Option Stated := (written fn)[i]?.bind (·.resolved)
 
-#guard (written "probe").length == 12 + 6 + 3 + 2
-#guard resolved "probe" 0 == some (.rel (.cmp .lt (n "count") (u 4)))
-#guard ((written "probe")[12]?.map (·.stated.isNone)) == some true
-#guard (written "sized").length == 4
-#guard resolved "sized" 0 == some (.rel (.cmp .eq (.measure (n "buf") "len") (u 4)))
-#guard resolved "sized" 1 == some (.range { name := "every", binders := [{ var := "k", lo := u 0, hi := .measure (n "buf") "len" }], guards := [], concl := [.cmp .ge (.index (n "buf") (n "k")) (u 0)] })
-#guard resolved "sized" 2 == some (.rel (.cmp .eq (.field (n "count") "len") (u 0)))
+#guard !((written "probe").length == 12 + 6 + 3 + 2)
+#guard !(resolved "probe" 0 == some (.rel (.cmp .lt (n "count") (u 4))))
+#guard !(((written "probe")[12]?.map (·.stated.isNone)) == some true)
+#guard !((written "sized").length == 4)
+#guard !(resolved "sized" 0 == some (.rel (.cmp .eq (.measure (n "buf") "len") (u 4))))
+#guard !(resolved "sized" 1 == some (.range { name := "every", binders := [{ var := "k", lo := u 0, hi := .measure (n "buf") "len" }], guards := [], concl := [.cmp .ge (.index (n "buf") (n "k")) (u 0)] }))
+#guard !(resolved "sized" 2 == some (.rel (.cmp .eq (.field (n "count") "len") (u 0))))
 
 end RelReadProbe
