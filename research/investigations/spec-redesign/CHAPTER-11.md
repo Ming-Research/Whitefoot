@@ -42,7 +42,27 @@ blob too big". The rows below are therefore quoted from a fork of item 352's
 run 20, the round that wrote the conclusion, which was asked for them word
 for word and quoted the last version it handed in.
 
-QUOTES
+```text
+## 五、新规范怎么组织
+| 章 | 今天 | 新写法 |
+| 11 | `range2-neg-ordinary-disjunction`：每个元素不等于 2，所以 `x < 2` 或 `x > 2`，但“或”不是可移交的形状，被拒 | 一种关系语言、一种推导，没有“能不能移交” |
+| 11 | Halo 的 `exchange`：`swap` 两个栈以后 `ensures active^.inner.len >= 256` 证不出，事实记在 `saved^.inner.len` 这个名字上 | `swap` 之后 `active` 持有原来 `saved` 的那个值，`requires` 说的就是那个值的长度 |
+| 11 | 2026-10-23 的修订让 `return value + 1_u64;` 和先 `let` 再 `return` 证出同样的东西；返回一个调用至今仍是 `evaluates to no term`（L1547） | 返回的是那次求值的值，调用的结果也是值，不需要这条修订 |
+| 11 | ENT-2 的 11 类 term 里有 6 类说的都是“某次求值得到的、不再变的值”，各有名字和身份规则 | 只有一类：值 |
+| 11 | 由 `x != 2` 证不出 `2x != 4`：原子事实只有系数为一的形状（L3743）；函数里有没有 range 子句还会改变别处的判定（L4773） | 一种推导，在整数上解等式，用在每条义务上 |
+| 11 | `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`：`place_back` 放进去再 `take_back` 取出来的窗口“没有度量” | 取出来的就是放进去的那个值 |
+```
+
+How chapter 11 gives each row, in the rows' order:
+
+| Row | What the draft gives, and by which rules | Goes to |
+| --- | --- | --- |
+| `range2-neg-ordinary-disjunction` | The requirement `bor(below, above)` is a relation (REL-1) owed at the call (REL-6). `x` is one value with the read `xs^[0_u64]` (STATE-3), so DER-1 step 1 instantiates the range requirement at 0, which the branch fact `0_u64 < xs^.len` (STATE-2) puts in range; the instance `x != 2` and the goal's negation, `x >= 2` and `x <= 2`, are contradictory in every branch of the disequality's split. Rejected today at FN-8, accepted in the draft | T2 (#482) |
+| Halo's `exchange` | `swap` writes each place with the other's old value (STATE-3), and a measure is a read along the place's path (OP-15), so after it `active^.inner.len` is the value `saved^.inner.len` had, and the requirement about that value derives the postcondition at the exit (REL-6, DER-1); this is #309 | T1 (#481) |
+| returning a call | the result of a call is a value of its own (STATE-3), the callee's postconditions are facts about it at the call's continuation (CALL-6), and the exit reads the body's values there (REL-3's postcondition row), so `return f(x: x);` proves what `let y = f(x: x); return y;` proves, as `return value + 1_u64;` does by one operation row (STATE-3, OP-17) | T3 (#483) |
+| ENT-2's term classes | a place's value is the read of its root's version along its path, and STATE-3's first bullet is the one rule for when two values are one; the rule map sends ENT-2 to STATE-1 and ENT-3.S5 to STATE-3 | T1 (#481) |
+| `x != 2` and `2x != 4` | DER-1 step 3 solves the negation `2 * x - 4 == 0` over the integers to `x == 2`, at which the two sides of `x - 2 != 0` agree, so the problem is contradictory; one derivation proves every obligation (DER-1's first sentence), so no range clause elsewhere in a function changes a verdict | T1 (#481) |
+| `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot` | `place_back` writes the window with the row's content (OP-17, its window rows), so the new version's read at the old length is `first`'s value (STATE-3); `take_back`'s result is the read of that version at `len(w) - 1`, the same value; `box_slots_new`'s postconditions (CALL-6) give its `inner.len` 0 and `inner.cap` 8, so the second `place_back`'s domain is derived (DER-1). The test `seen == 3_u8` reads a written version that its basis does not open, so it is not redundant (DER-3). Rejected today at FN-8, run with exit 0 in the draft | T1 (#481) |
 
 ## The material collected into this chapter
 
