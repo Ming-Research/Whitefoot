@@ -96,6 +96,45 @@ jobs:
           done
           exit $status
 
+      - name: Profile the fixtures
+        if: always()
+        working-directory: proof
+        run: |
+          report() {
+            n=0
+            split -C 3800 "$3" "$RUNNER_TEMP/chunk-$2-"
+            for f in "$RUNNER_TEMP"/chunk-"$2"-*; do
+              n=$((n + 1))
+              if [ "$n" -gt "$4" ]; then break; fi
+              body=$(sed -e 's/%/%25/g' "$f" | awk 'BEGIN { ORS = "%0A" } { print }')
+              echo "::$1 title=$2 ($n)::$body"
+            done
+          }
+          # Each command of a fixture file that takes 300 ms or more.
+          for m in Syntax Rows; do
+            out="$RUNNER_TEMP/profile-$m.txt"
+            start=$(date +%s%N)
+            lake env lean -Dtrace.profiler=true -Dtrace.profiler.threshold=300 "Fixtures/$m.lean" > "$out.raw" 2>&1 || true
+            end=$(date +%s%N)
+            { echo "whole file: $(( (end - start) / 1000000 )) ms"; grep -E '\.lean:[0-9]+:[0-9]+' "$out.raw" | cut -c1-150; } > "$out"
+            report notice "profile-$m" "$out" 3
+          done
+          # The same fixtures built over a Whitefoot whose modules are precompiled.
+          cp -r . "$RUNNER_TEMP/pc"
+          cd "$RUNNER_TEMP/pc"
+          rm -rf .lake
+          python3 - <<'EOF'
+          p = 'lakefile.lean'
+          s = open(p).read()
+          s = s.replace('@[default_target]\nlean_lib Whitefoot\n', '@[default_target]\nlean_lib Whitefoot where\n  precompileModules := true\n', 1)
+          open(p, 'w').write(s)
+          EOF
+          { grep -n -A1 'lean_lib Whitefoot' lakefile.lean
+            /usr/bin/time -p lake build Whitefoot 2>&1 | tail -n 4
+            /usr/bin/time -p lake build MachineFixtures 2>&1 | grep -E 'Built Fixtures|error|^real|^user' | head -40
+          } > "$RUNNER_TEMP/pc.sum" 2>&1
+          report notice "precompiled" "$RUNNER_TEMP/pc.sum" 2
+
       - name: The fault commits
         if: always()
         working-directory: proof
