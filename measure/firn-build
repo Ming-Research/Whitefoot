@@ -1,9 +1,8 @@
 # The measurement `firn-build`: the seconds the compiler of each side's commit takes to build, check and rebuild a
 # Whitefoot program, and the seconds of each build's front end, split, clang compile and link
-# (research/investigations/compile-speed). The program is Firn's `firn-test` (the default), Halo's end-to-end program or the
-# candidate's `apps/firn`; the first two are fetched at the commits `.github/measure-programs.pin` names, so every side
-# builds the same source. The twin's commit is the base's, so its compiler is the base's and its ratio to the base is this
-# run's noise.
+# (research/investigations/compile-speed). The program is Firn's `firn-test` (the default) or Halo's end-to-end program,
+# fetched at the commits `.github/measure-programs.pin` names, so every side builds the same source. The twin's commit is
+# the base's, so its compiler is the base's and its ratio to the base is this run's noise.
 #
 # The pieces are scenarios: `cold-build`, `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`,
 # `edit-doc-body` and `edit-function-body`; a request that names none gets all but `cold-build`, which builds the whole
@@ -13,7 +12,7 @@
 # no parts). A rebuild starts from the cache a build from nothing left, which the machine keeps for the compiler, the
 # program and its commit, so only the first slice of a request builds it.
 #
-# What the request may say (`arguments`): `program=firn-test|halo-e2e|apps-firn`, `fragments=module|function`,
+# What the request may say (`arguments`): `program=firn-test|halo-e2e`, `fragments=module|function`,
 # `scenarios=a,b,...` and `cpus=1|4`; `.github/measure-firn.py` refuses any other word, saying the ones it takes. A side
 # whose compiler does not accept the program (a change of the language the pinned source predates) fails in the prepare
 # phase and says which side.

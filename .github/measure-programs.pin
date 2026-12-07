@@ -1,6 +1,5 @@
 # The downstream programs the measurements `firn-build` and `firn-bytes` build: the program, its repository and the
 # 40 hex digits of the commit whose source every side builds (`.github/measure-firn.py`).
-# `apps-firn` is the candidate's own `apps/firn` and is pinned by the candidate's commit.
 #
 # Raise a commit here when a compiler change makes the source of the commit no longer compile: the measurement then
 # stops with the compiler's refusal, naming the side, the program and the scenario.
