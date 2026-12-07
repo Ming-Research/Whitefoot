@@ -517,7 +517,7 @@ def statedFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (s : Sta
     if r.size > 4096 then some (fail k 1 "a relation of more than 4096 expression nodes")
     else relFailure σ ctx k [] r
   | .range c =>
-    if (c.guards ++ c.concl).any (·.size > 4096) then
+    if (c.guards ++ c.concl).foldl (fun acc r => acc + r.size) 0 > 4096 then
       some (fail k 1 "a guard or a conclusion of more than 4096 expression nodes")
     else rangeFailure σ ctx k [] c
 
