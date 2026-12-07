@@ -233,7 +233,7 @@ def tighten (e : Affine) : Affine :=
   if e.coeffs.isEmpty then e
   else
     let g : Int := (e.gcdCoeffs : Int)
-    ⟨- Int.ediv (- e.const) g, e.coeffs.map (fun t => (t.1, Int.ediv t.2 g))⟩
+    ⟨Int.ediv e.const g, e.coeffs.map (fun t => (t.1, Int.ediv t.2 g))⟩
 
 /-- The rows `e <= 0` with `x` eliminated: each pair of a row with a positive
 and a row with a negative coefficient of `x` combined by positive integer
