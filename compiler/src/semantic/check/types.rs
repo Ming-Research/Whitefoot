@@ -73,7 +73,7 @@ pub(super) enum SelectedPlaceType {
     UnresolvedWindowElement,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Placement {
     Value,
     Reference,
@@ -485,8 +485,7 @@ impl<'unit> Checker<'_, 'unit> {
         // set's memory is the runtime's, as a shared object's state is, and
         // keyed entries name a table's, so the declaration withdraws neither.
         if self.types.declarations.no_heap
-            && (shape == crate::ContainerShape::Box
-                || (arguments.len() == 1 && shape != crate::ContainerShape::Entries))
+            && names_heap_storage(shape, arguments.len())
             && !self.types.declarations.tree.is_prelude_node(node)?
         {
             return self.types.declarations.issue_node(
@@ -1632,7 +1631,7 @@ impl<'unit> TypeContext<'unit> {
     /// relation. Zero-length arrays still require eligible element types;
     /// a visited set closes recursive zero-extent nominal graphs. Parsing
     /// the finite cvalue separately checks every written element and field.
-    fn const_eligible_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
+    pub(super) fn const_eligible_type(&self, ty: CheckedType) -> Result<bool, CheckStop> {
         let mut pending = vec![ty];
         let mut visited = HashSet::new();
         while let Some(ty) = pending.pop() {
@@ -1775,7 +1774,9 @@ impl<'unit> TypeContext<'unit> {
                 _ => None,
             }
         }
-        let Some((found, refused_position)) = visit(self, ty, position, &mut HashSet::new()) else {
+        let refused = visit(self, ty, position, &mut HashSet::new());
+        self.record_placement(node, ty, position, refused);
+        let Some((found, refused_position)) = refused else {
             return Ok(());
         };
         // Compiler-owned generic records are checked at their concrete call below.
@@ -2987,4 +2988,14 @@ fn dereference_argument(
         argument = *value;
     }
     argument
+}
+
+/// [STOR-8] whether a container spelled with `shape` and `arguments` type and
+/// const arguments names storage of its own on the heap: a `Box`, or a
+/// runtime-capacity shape written with its one type argument. A key set's
+/// memory is the runtime's, as a shared object's state is, and keyed entries
+/// name a table's, so neither is heap storage of its own.
+pub(super) fn names_heap_storage(shape: crate::ContainerShape, arguments: usize) -> bool {
+    shape == crate::ContainerShape::Box
+        || (arguments == 1 && shape != crate::ContainerShape::Entries)
 }
