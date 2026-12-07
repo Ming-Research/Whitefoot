@@ -381,7 +381,7 @@ def judgeConst2 (inv : Inventory) (p : ConstProgram) : Verdict :=
       match firstOnCycle p.items with
       | some x => reject "const item" (.cycle x) .given
       | none =>
-        match firstFault inv (evalConsts inv [] p.items) p.items with
+        match firstFault inv (evalConsts inv p.visible p.items) p.items with
         | some .float => .outside "a value of a float type, which the machine does not hold until part L5"
         | some (.noValue cv t) => reject "cvalue" (.noValue cv t) (cvalueRepair inv cv t)
         | none =>
