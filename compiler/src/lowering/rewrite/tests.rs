@@ -2342,3 +2342,23 @@ const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/case
 fn entries_of_a_key_set_through_a_map_reference_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(CALLEE_ENTRIES, OverlapLowering::Off, &["fill", "main"]);
 }
+
+/// A split loop inside an atomic statement's block, and atomic statements
+/// after it: today's lowering builds the chunk with a builder of its own,
+/// whose records start again from the first [PAR-2, SHARE-2].
+const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf");
+
+#[test]
+fn a_split_loop_in_an_atomic_statement_compares_equal_with_todays_lowering() {
+    with_checked(SPLIT_IN_ATOMIC, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        assert!(
+            program
+                .functions()
+                .iter()
+                .any(|function| function.synthesis == Some(crate::IrSynthesis::Chunk)),
+            "the fixture's loop is split"
+        );
+    });
+    assert_rewritten_equal(SPLIT_IN_ATOMIC, OverlapLowering::On, &["main"]);
+}
