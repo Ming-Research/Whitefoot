@@ -567,8 +567,6 @@ def probeProblems (p : TypeProbe.Probe) (expect : Lean.Json) : Array String :=
     else #[]
 
 def main : IO UInt32 := do
-  let t0 ← IO.monoMsNow
-  let mut summary : Array String := #[]
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
   let listed := (← IO.FS.readFile "fragment-cases.txt").splitOn "\n"
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
@@ -635,9 +633,7 @@ def main : IO UInt32 := do
     | _ => problems := problems.push s!"{id} ({kind}): the syntactic stages reject it"
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
-  summary := summary.push s!"fault: runs: {ran} of {runCases} run, {accepted} of {acceptCases} accept, {(← IO.monoMsNow) - t0} ms to here"
   let slowest := (times.qsort fun a b => a.2 > b.2).toList.take 5
-  summary := summary.push ("fault: slowest: " ++ ", ".intercalate (slowest.map fun (c, ms) => s!"{c} {ms} ms"))
   IO.println ("runs: the slowest cases: " ++ ", ".intercalate (slowest.map fun (c, ms) => s!"{c} {ms} ms"))
   let mut never : Array String := #[]
   for (place, name) in places do
@@ -646,7 +642,6 @@ def main : IO UInt32 := do
     let count := (instances.filter (·.1 == place)).foldl (fun n (_, k) => n + k) 0
     IO.println (s!"relations: {name}: {here.size} written and formed, {seen.size} evaluated in a run, " ++
       s!"{count} instances evaluated")
-    summary := summary.push s!"fault: {name}: {here.size} written and formed, {seen.size} evaluated, {count} instances"
     if seen.size == 0 then
       problems := problems.push s!"no {name} was evaluated in any run"
     for (id, r) in here do
@@ -676,8 +671,8 @@ def main : IO UInt32 := do
   IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
     s!"{c.constructed} constructed probe outside the manifest")
   problems := problems ++ a.problems ++ c.problems
-  summary := summary.push s!"fault: never evaluated {never.size}; total {(← IO.monoMsNow) - t0} ms"
-  problems := problems ++ summary
+  if problems.isEmpty then
+    return 0
   -- Piped standard output is buffered and standard error is not: flushing
   -- first keeps the problems last, where .github/proof-summary.pl reads.
   (← IO.getStdout).flush
