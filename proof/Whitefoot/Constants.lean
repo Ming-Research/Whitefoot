@@ -87,7 +87,7 @@ in declared order. -/
 def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault Owned
   | _, .float _ => .error .float
   | .num n suffix, .int b s =>
-    if suffix == .int b s && inRange b s n then .ok (.int b s n) else .error (.noValue (.num n suffix) (.int b s))
+    if inRange b s n then .ok (.int b s n) else .error (.noValue (.num n suffix) (.int b s))
   | .unitLit, .unit => .ok .unit
   | .ident x, t =>
     match env.find? (·.1 == x) with
