@@ -73,10 +73,10 @@ form [GRAM-6]. -/
 def conditionalFailures (ctx : Context) (s : Node) : List String :=
   match s.prod with
   | "if_stmt" | "value_if" =>
-    let notBool := match s.kids.find? (·.prod == "expr") with
+    let notBool : List String := match s.kids.find? (·.prod == "expr") with
       | some c => if ctx.classOf c != .bool then ["the condition is no Bool"] else []
       | none => []
-    let elses := if s.prod == "if_stmt" then
+    let elses : List String := if s.prod == "if_stmt" then
         match (bracedBlocks s.kids)[1]? with
         | some [] => ["an else block is empty"]
         | some [one] =>
@@ -136,14 +136,14 @@ def namesFailures (ctx : Context) (n : Node) : List String :=
         | none => []
       | none => []
     else if p == "arm" || (p == "let_stmt" && (formOf n).map (·.2) == some "destructure") then
-      let head := if p == "arm" then (firstLeaf? kids).map (fun t => [t.text]) else
+      let head : Option (List String) := if p == "arm" then (firstLeaf? kids).map (fun t => [t.text]) else
         match kids with
         | _ :: .leaf t :: _ => some [t.text]
         | _ :: tp :: _ => some (calleePath (tp.tokens.length * 4 + 8) tp)
         | _ => none
       match head.bind ctx.declared with
       | some (.fields fs) =>
-        let written := match kids.find? (·.prod == "fieldbind_list") with
+        let written : List String := match kids.find? (·.prod == "fieldbind_list") with
           | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb => (firstLeaf? fb.kids).map (·.text)
           | none => []
         binderListFailures fs written (hasLeaf kids "..")

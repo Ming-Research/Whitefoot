@@ -51,10 +51,10 @@ def leafTexts (kids : List Node) : List String :=
 /-- The function a `fn_decl` node declares. -/
 def readFn (n : Node) : SourceFn :=
   let kids := n.kids
-  let name := match kids with
+  let name : String := match kids with
     | _ :: .leaf t :: _ => t.text
     | _ => ""
-  let params := match kids.find? (·.prod == "param_list") with
+  let params : List String := match kids.find? (·.prod == "param_list") with
     | some pl => (pl.kids.filter (·.prod == "param")).filterMap fun p => (firstLeaf? p.kids).map (·.text)
     | none => []
   let results := (kids.filter (·.prod == "result_binding")).filterMap fun r =>
@@ -354,7 +354,7 @@ def scopeAt (f : SourceFn) (pos : SPos) : List (String × String) :=
 /-- The bindings in scope at a point: at a counted loop's header or update,
 its binder and both captures too. -/
 def scopeOfPoint (f : SourceFn) (pos : SPos) (phase : Nat) : List String :=
-  let own := match stmtAt f.body pos with
+  let own : List String := match stmtAt f.body pos with
     | some s =>
       if s.stmt.prod == "for_stmt" && phase ≥ 2 then
         (bindsIn s 0).map (binderName · (pos ++ [0])) ++
@@ -726,7 +726,7 @@ def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row Sour
           match selectArm prm src arms v with
           | .error why => .outside why
           | .ok k =>
-            let binders := match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
+            let binders : List (Place × Held) := match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
               | some a, some t =>
                 match prm.callee src [t.text] with
                 | .construction _ fields =>
@@ -764,7 +764,7 @@ def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row Sour
                 else writeAll (names.zip (parts.map Held.owned)) (jump next)
               | .ref _ => .outside "a result list that is a reference"
         | some (_, "destructure"), _ =>
-          let ty := match s.kids with
+          let ty : List String := match s.kids with
             | _ :: .leaf t :: _ => [t.text]
             | _ :: n :: _ => calleePath fuel n
             | _ => []
@@ -776,13 +776,13 @@ def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row Sour
               take q fun h =>
                 match h, prm.callee src ty with
                 | .owned v, .construction _ fields =>
-                  let fbs := match s.kids.find? (·.prod == "fieldbind_list") with
+                  let fbs : List (String × String) := match s.kids.find? (·.prod == "fieldbind_list") with
                     | some fl => (fl.kids.filter (·.prod == "fieldbind")).filterMap fun fb =>
                         match fb.kids with
                         | [.leaf fld, _, .leaf b] => some (fld.text, b.text)
                         | _ => none
                     | none => []
-                  let writes := fbs.filterMap fun (fld, b) =>
+                  let writes : List (Place × Held) := fbs.filterMap fun (fld, b) =>
                     (fields.findIdx? (· == fld)).bind fun i =>
                       ((partsOf v)[i]?.bind id).map fun pv => (Place.binding act (binderName b pt.pos), Held.owned pv)
                   writeAll writes (jump next)
@@ -794,7 +794,7 @@ def rowOf (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Row Sour
             | none => .outside "a value form with no condition"
           else resumed (if v.prod == "value_if" then branch 2 else dispatch)
         | _, none =>
-          let x := match s.kids with
+          let x : String := match s.kids with
             | _ :: .leaf t :: _ => t.text
             | _ => ""
           let place := Place.binding act (binderName x pt.pos)

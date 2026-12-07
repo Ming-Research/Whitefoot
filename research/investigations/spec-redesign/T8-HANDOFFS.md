@@ -51,7 +51,7 @@ No case.
 
 ## #483 (FN, INV, PRF, HOLD)
 
-42 cases.
+38 cases.
 
 | Case | Expected today | Changed ids of T8 families, with the new ids | Note |
 | --- | --- | --- | --- |
@@ -80,10 +80,6 @@ No case.
 | `fn9-pos-result-recursive-forward` | accept | DIAG-2 -> STATE-2 |  |
 | `fn8-neg-grow-vector-free-after-push` | FN-8 | MOD-6 -> MOD-6 | the expected rule FN-8 splits: choose its destination |
 | `cancel-drop-neg-tail-borrow` | FN-10 | PRE-2 -> PRE-2 |  |
-| `snapshot-neg-outside-atomic` | HOLD-1 | (no changed id; the case sources use std::snapshot) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
-| `snapshot-neg-local-cut` | HOLD-1 | (no changed id; the case sources use std::snapshot) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
-| `snapshot-neg-shared-write` | HOLD-1 | (no changed id; the case sources use std::snapshot) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
-| `snapshot-neg-projected-write` | HOLD-1 | (no changed id; the case sources use std::snapshot) | removed, empty replaced_by, class capability-retired: its source uses std::snapshot and its first rule HOLD-1 retires whole |
 | `fn9-pos-recursive-written-clause` | accept | DIAG-2 -> STATE-2 |  |
 | `fn9-pos-recursive-halves` | run | DIAG-2 -> DIAG-2 |  |
 | `fn9-neg-recursive-halves-bound` | FN-9 | DIAG-2 -> DIAG-2 | the expected rule FN-9 splits: choose its destination |

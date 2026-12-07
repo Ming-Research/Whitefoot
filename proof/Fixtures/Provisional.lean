@@ -55,7 +55,7 @@ def ofValue : Whitefoot.Value → Owned
 
 /-- The older model's infix operation of a spelling. -/
 def infixOf (s : String) : Option Whitefoot.InfixOp :=
-  let mode := fun (m : List Char) =>
+  let mode : List Char → Option Whitefoot.Mode := fun m =>
     match charsText m with
     | "" => some Whitefoot.Mode.exact
     | "wrap" => some .wrap
@@ -126,9 +126,9 @@ of the source, after its aliases; the prelude's `Bool` variants; the host functi
 the prelude functions `array_filled` and `swap`; and any other name an
 operation of the older model spells. -/
 def callee (src : Source) (path : List String) : Callee :=
-  let variant := fun (vs : List (String × List String)) (v : String) =>
+  let variant : List (String × List String) → String → Option Callee := fun vs v =>
     ((List.range vs.length).zip vs).find? (·.2.1 == v) |>.map fun (i, _, fs) => Callee.construction i fs
-  let named := fun (n : String) =>
+  let named : String → Callee := fun n =>
     if (src.fn? n).isSome then Callee.function n
     else if n == "False" then .construction 0 []
     else if n == "True" then .construction 1 []
