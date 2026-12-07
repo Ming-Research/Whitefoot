@@ -51,11 +51,11 @@ def footprint [ContractReads K] (callee : Boundary T K) (args : List Arg) : List
       | none => []
       | some i =>
         match (args[i]? : Option Arg) with
-        | some (.ref paths) => paths.map fun p =>
+        | some (.ref paths) =>
+          let kept := keepOrWiden (r.steps.map (FootStep.rename (substName callee args)))
+          paths.map fun p =>
             ({ arg := i, declared := none,
-               access := { write := false,
-                           path := { p with steps := p.steps ++
-                             keepOrWiden (r.steps.map (FootStep.rename (substName callee args))) } } }
+               access := { write := false, path := { p with steps := p.steps ++ kept } } }
               : CallEffect)
         | _ => []
 
