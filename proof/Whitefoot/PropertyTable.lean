@@ -280,7 +280,6 @@ def paged : TypeRow :=
     subscript := [.offset, .injective, .page], measures := [.lenExact, .capExact, .pageCount],
     release := .partsThenPages, layout := .pair 32 8, origin := .run }
 
--- spec TYPE-12 0b03951d39c15723
 def box : TypeRow :=
   { form := "`Box<T>`", parts := .contentOwned, copy := .byParts, drop := .byParts, eq := .no,
     placement := .anyButConst, storage := [.cell], subscript := [.noSubscript],
