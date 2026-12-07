@@ -513,7 +513,8 @@ all. -/
 def Lit.selectsOnly (s : Atom) (n : Nat) : Lit → Bool
   | .eq e =>
     !(e.atoms.contains s) ||
-      e.coeffs == [(s, 1)] || e.coeffs == [(s, -1)]
+      (e.coeffs == [(s, 1)] && 0 ≤ -e.const && -e.const < n) ||
+      (e.coeffs == [(s, -1)] && 0 ≤ e.const && e.const < n)
   | l => !(l.atoms.contains s)
 
 /-- The problem's atoms are all below `next`, so the atoms the derivation
