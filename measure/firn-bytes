@@ -13,7 +13,8 @@
 #   none, edit-line, edit-doc-interface, edit-doc-body, edit-function-body: :fragment_text, :cache_written, :program_bytes
 #       of a rebuild, which starts from the cache the build from nothing left;
 #   ten-builds:cache_bytes, :thinlto_bytes   the size of the cache directory, and of what lies in its thinlto
-#       directories, after ten builds in a row, each with another value in one edited place.
+#       directories, after ten builds in a row, each with another value in one edited place; the compiler makes a thinlto
+#       directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without.
 # The builds run where the compiler's process id is the same every time, which the compiler writes into the program
 # (`bwrap --unshare-pid`); the machine must have bubblewrap, and the measurement says so where it does not.
 #
