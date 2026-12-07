@@ -499,11 +499,11 @@ impl PendingGuard {
     /// Synthesizes the guard function of `function`, whose symbol is
     /// `symbol`, as today's lowering does where it lowers the conditional
     /// statement, and has the guarded call call it.
-    pub(crate) fn file(
+    pub(crate) fn file<'c>(
         &self,
         function: &mut IrFunction,
-        context: &LoweringContext<'_>,
-        symbol: &str,
+        context: &LoweringContext<'c>,
+        symbol: &'c str,
         overlap: OverlapLowering,
     ) -> Result<(), RewriteFailure> {
         let ordinal = guard_function(*context, symbol, overlap, self.callee, &self.types, self.tag)
