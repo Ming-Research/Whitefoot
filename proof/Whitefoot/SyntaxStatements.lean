@@ -65,7 +65,7 @@ def GrammarStrongLL2 : Prop := strongLL2 = true
 it adds to its production's node, each production reference one node of that
 production whose children its right-hand side derives [GRAM-1]. -/
 inductive Shapes : Ebnf → List Node → Prop
-  | term {x : Term} {tok : Tok} : satisfies tok x = true → Shapes (.term x) [.leaf tok]
+  | term {x : Terminal} {tok : Tok} : satisfies tok x = true → Shapes (.term x) [.leaf tok]
   | ref {name : String} {p : Production} {kids : List Node} :
       production? name = some p → Shapes p.rhs kids → Shapes (.ref name) [.node name kids]
   | seqNil : Shapes (.seq []) []

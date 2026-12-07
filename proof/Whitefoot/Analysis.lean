@@ -21,7 +21,7 @@ namespace Kernel
 
 /-- A symbol of the lowered grammar. -/
 inductive Sym where
-  | t (term : Term)
+  | t (term : Terminal)
   | n (name : String)
   deriving DecidableEq, Repr, Inhabited
 
@@ -95,15 +95,15 @@ def bnf : List Rule := grammar.flatMap lowerProduction
 
 /-- Every terminal predicate the grammar writes, each once, in order of first
 occurrence. -/
-def grammarTerms : List Term :=
+def grammarTerms : List Terminal :=
   (bnf.flatMap fun r => r.rhs.filterMap fun
     | .t x => some x
     | .n _ => none).eraseDups
 
 /-- The position of a value in a list, or the list's length. -/
-def indexIn {α : Type} [BEq α] (x : α) : List α → Nat
+def listIndex {α : Type} [BEq α] (x : α) : List α → Nat
   | [] => 0
-  | y :: ys => if x == y then 0 else indexIn x ys + 1
+  | y :: ys => if x == y then 0 else listIndex x ys + 1
 
 /-- The number of lookahead symbols: every terminal predicate, then
 `SOURCE_END`. -/
@@ -113,7 +113,7 @@ def nLa : Nat := grammarTerms.length + 1
 def eofIndex : Nat := grammarTerms.length
 
 /-- The index of a terminal predicate. -/
-def termIndex (x : Term) : Nat := indexIn x grammarTerms
+def termIndex (x : Terminal) : Nat := listIndex x grammarTerms
 
 /-- Every nonterminal of the lowered grammar, each once. -/
 def ntNames : List String := (bnf.map (·.lhs)).eraseDups
@@ -125,7 +125,7 @@ inductive ISym where
   deriving DecidableEq, Repr, Inhabited
 
 /-- The index of a nonterminal. -/
-def ntIndex (name : String) : Nat := indexIn name ntNames
+def ntIndex (name : String) : Nat := listIndex name ntNames
 
 /-- A lowered rule by index. -/
 def indexRule (r : Rule) : Nat × List ISym :=
@@ -256,7 +256,7 @@ def arms : Array (List (List ISym × Array Nat)) :=
     (Array.replicate ntNames.length [])
 
 /-- The terminal predicates of the grammar by index, `SOURCE_END` excluded. -/
-def termsArray : Array Term := grammarTerms.toArray
+def termsArray : Array Terminal := grammarTerms.toArray
 
 -- spec GRAM-1 b6827a7eb1261cb3
 -- spec GRAM-1 d52277df76464631
@@ -268,7 +268,7 @@ def laOverlap (i j : Nat) : Bool :=
   if i == j then true
   else if i == eofIndex || j == eofIndex then false
   else
-    let fixedSat := fun (s : String) (e : Term) =>
+    let fixedSat := fun (s : String) (e : Terminal) =>
       match formSegment 0 (bytesOf s) with
       | .ok [tok] => satisfies tok e
       | _ => false

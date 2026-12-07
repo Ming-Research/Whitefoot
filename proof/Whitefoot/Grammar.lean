@@ -25,7 +25,7 @@ token satisfies when its bytes equal the atom; the sole pattern predicate
 or one of the external terminals, each a predicate over one formed token:
 the four name classes of [FORM-3], the `literal` union of [FORM-5] and the
 STRING form. -/
-inductive Term where
+inductive Terminal where
   | fixed (s : String)
   | digits
   | ident
@@ -40,7 +40,7 @@ inductive Term where
 sequence, a choice, and the three repetitions `?`, `*` and `+`. A
 parenthesized group is the node of its contents. -/
 inductive Ebnf where
-  | term (t : Term)
+  | term (t : Terminal)
   | ref (name : String)
   | seq (xs : List Ebnf)
   | alt (xs : List Ebnf)

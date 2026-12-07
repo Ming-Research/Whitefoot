@@ -23,6 +23,12 @@ import Whitefoot.Rows
 import Whitefoot.Forms
 import Whitefoot.Example
 import Whitefoot.SyntaxStatements
+import Whitefoot.RelSetting
+import Whitefoot.Relation
+import Whitefoot.RelMeaning
+import Whitefoot.Contract
+import Whitefoot.RelStatements
+import Whitefoot.RelRead
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -45,8 +51,11 @@ chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
 and 4; part L3 the types of chapter 6, the type property table, layout
-ceilings, value equality and const items; part L13, under `Modules/`,
-chapter 5's module graph, packages, module verdicts and composition.
+ceilings, value equality and const items; part L7 the relation language of
+chapter 10, read on L1's values and places, with what other chapters give
+it collected in `RelSetting` and `PlaceCtx`, and `RelRead` reading it off
+L2's derivation tree; part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

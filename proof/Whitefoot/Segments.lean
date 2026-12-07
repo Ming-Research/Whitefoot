@@ -36,7 +36,7 @@ def lowerWordAt : Bytes → Option String
 
 /-- The terminal predicates that begin a production's nonempty strings: its
 FIRST set. -/
-def firstTerms (name : String) : List Term :=
+def firstTerms (name : String) : List Terminal :=
   (maskIndices (first2.getD (ntIndex name) F2.empty).firsts).filterMap fun i => termsArray[i]?
 
 -- spec GRAM-2 2bd9a9920bc36a07

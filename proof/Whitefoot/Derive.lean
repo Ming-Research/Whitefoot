@@ -19,7 +19,7 @@ namespace Kernel
 /-- The token sequences an EBNF right-hand side derives, every production
 reference standing for its production's right-hand side [GRAM-1]. -/
 inductive Derives : Ebnf → List Tok → Prop
-  | term {x : Term} {tok : Tok} : satisfies tok x = true → Derives (.term x) [tok]
+  | term {x : Terminal} {tok : Tok} : satisfies tok x = true → Derives (.term x) [tok]
   | ref {name : String} {p : Production} {ts : List Tok} :
       production? name = some p → Derives p.rhs ts → Derives (.ref name) ts
   | seqNil : Derives (.seq []) []
@@ -76,8 +76,8 @@ def ntIsProduction : Array Bool := ntArray.map isProductionName
 
 /-- The fixed-atom index of each spelling and the indices of the external
 predicates. -/
-def externalIndices : List (Term × Nat) :=
-  [Term.digits, .ident, .typeid, .label, .opname, .literal, .string].filterMap fun x =>
+def externalIndices : List (Terminal × Nat) :=
+  [Terminal.digits, .ident, .typeid, .label, .opname, .literal, .string].filterMap fun x =>
     if grammarTerms.contains x then some (x, termIndex x) else none
 
 -- spec FORM-3 9e260310892805a0

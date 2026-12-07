@@ -45,7 +45,7 @@ alone; IDENT by a lower word that no fixed atom spells; TYPEID, LABEL and
 OPNAME by their shapes; `literal` by a literal shape, the fixed atom `unit`
 included; STRING by a STRING-form token whose interior is a sequence of text
 items [GRAM-1, FORM-3, FORM-5]. -/
-def satisfies (t : Tok) : Term → Bool
+def satisfies (t : Tok) : Terminal → Bool
   | .fixed s => t.text == s
   | .digits => t.shape == .num && !t.text.toList.isEmpty && t.text.toList.all Char.isDigit
   | .ident => t.shape == .lower && !reservedWords.contains t.text

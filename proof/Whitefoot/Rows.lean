@@ -153,6 +153,20 @@ structure SourcePt where
   phase : Nat := 0
   deriving DecidableEq, Repr, Inhabited
 
+/-- What a transfer passes on its way to the point it reaches, neither of
+which makes a step of its own: the header of an ordinary loop whose body it
+starts, or an invariant statement, which is erased [GRAM-13]. Chapter 10 owes
+the loop's header invariants and the statement's relation in the state where
+the transfer arrives [REL-3]. -/
+inductive Passed where
+  | header (loop : SPos)
+  | invariant (pos : SPos)
+  deriving DecidableEq, Repr
+
+/-- Where a transfer goes: a position and a phase, with what the walk to it
+passes, in order. -/
+abbrev Target := (SPos × Nat) × List Passed
+
 /-- The arm or branch blocks of a conditional or match node: a conditional's
 then-block and else-block, its else-position conditional standing as a block
 of its own; each arm's block. -/
@@ -205,21 +219,39 @@ def firstRunnable : List Node → Nat → Option Nat
   | [], _ => none
   | s :: rest, j => if s.stmt.prod == "invariant_stmt" then firstRunnable rest (j + 1) else some j
 
+/-- The indices of the invariant statements `firstRunnable` passes over,
+counting from `j`. -/
+def leadingInvariants : List Node → Nat → List Nat
+  | [], _ => []
+  | s :: rest, j => if s.stmt.prod == "invariant_stmt" then j :: leadingInvariants rest (j + 1) else []
+
+/-- Whether the block at `b` is an ordinary loop's body. -/
+def isLoopBody (body : List Node) (b : SPos) : Bool :=
+  match b.getLast?, stmtAt body b.dropLast with
+  | some 0, some s => s.stmt.prod == "loop_stmt"
+  | _, _ => false
+
 -- spec GRAM-13 4157197529794437
 /-- Where control goes from index `i` of the block at `b`: the first statement
 to run there; at the end of an ordinary loop's body, its body entry, or the
 loop itself when the body is empty; at the end of a counted loop's body, its
 update; at the end of a block of a conditional or match statement, what
 follows that statement; at the end of the body or of a value initializer's
-arm or branch, none [GRAM-13]. `fuel` bounds the levels climbed. -/
-def resumeAt (body : List Node) : Nat → SPos → Nat → Option (SPos × Nat)
+arm or branch, none [GRAM-13]. With it, in order, what the walk passes: the
+header of each ordinary loop whose body it starts, and each invariant
+statement it skips, the trailing ones of a block it leaves included. `fuel`
+bounds the levels climbed. -/
+def resumeAtWith (body : List Node) : Nat → SPos → Nat → Option Target
   | 0, _, _ => none
   | fuel + 1, b, i =>
     match blockAt body b with
     | none => none
     | some ss =>
+      let header : List Passed := if i == 0 && isLoopBody body b then [.header b.dropLast] else []
+      let passed := header ++ (leadingInvariants (ss.drop i) i).map fun j => Passed.invariant (b ++ [j])
+      let after := fun (r : Option Target) => r.map fun (t, more) => (t, passed ++ more)
       match firstRunnable (ss.drop i) i with
-      | some j => some (b ++ [j], 0)
+      | some j => some ((b ++ [j], 0), passed)
       | none =>
         match b.getLast? with
         | none => none
@@ -227,18 +259,33 @@ def resumeAt (body : List Node) : Nat → SPos → Nat → Option (SPos × Nat)
           let q := b.dropLast
           match (stmtAt body q).map (·.stmt.prod) with
           | some "loop_stmt" =>
-            if (firstRunnable ss 0).isSome then resumeAt body fuel b 0 else some (q, 0)
-          | some "for_stmt" => some (q, 3)
-          | some "if_stmt" | some "match_stmt" => resumeAt body fuel q.dropLast (q.getLast?.getD 0 + 1)
+            if (firstRunnable ss 0).isSome then after (resumeAtWith body fuel b 0) else some ((q, 0), passed)
+          | some "for_stmt" => some ((q, 3), passed)
+          | some "if_stmt" | some "match_stmt" => after (resumeAtWith body fuel q.dropLast (q.getLast?.getD 0 + 1))
           | _ => none
+
+/-- Where control goes from index `i` of the block at `b`, without what the
+walk passes. -/
+def resumeAt (body : List Node) (fuel : Nat) (b : SPos) (i : Nat) : Option (SPos × Nat) :=
+  (resumeAtWith body fuel b i).map (·.1)
+
+/-- The normal successor of the statement at a position, with what the walk
+to it passes. -/
+def followingWith (body : List Node) (pos : SPos) : Option Target :=
+  resumeAtWith body (pos.length * 2 + 8) pos.dropLast (pos.getLast?.getD 0 + 1)
+
+/-- Where control goes on entering block `k` of the statement at `q`, with
+what the walk to it passes. -/
+def enterWith (body : List Node) (q : SPos) (k : Nat) : Option Target :=
+  resumeAtWith body (q.length * 2 + 8) (q ++ [k]) 0
 
 /-- The normal successor of the statement at a position. -/
 def following (body : List Node) (pos : SPos) : Option (SPos × Nat) :=
-  resumeAt body (pos.length * 2 + 8) pos.dropLast (pos.getLast?.getD 0 + 1)
+  (followingWith body pos).map (·.1)
 
 /-- Where control goes on entering block `k` of the statement at `q`. -/
 def enter (body : List Node) (q : SPos) (k : Nat) : Option (SPos × Nat) :=
-  resumeAt body (q.length * 2 + 8) (q ++ [k]) 0
+  (enterWith body q k).map (·.1)
 
 /-- The statement positions that enclose a position, innermost first. -/
 def enclosing (pos : SPos) : List SPos :=
@@ -374,14 +421,14 @@ structure PosInfo where
   here : List String
   header : List String
   fuel : Nat
-  next : Option (SPos × Nat)
+  next : Option Target
 
 /-- The position data of a statement position, if a statement is there. -/
 def posInfo (f : SourceFn) (pos : SPos) : Option PosInfo :=
   (stmtAt f.body pos).map fun s0 =>
     let s := s0.stmt
     ({ stmt := s, scope := scopeAt f pos, here := scopeOfPoint f pos 0, header := scopeOfPoint f pos 2,
-       fuel := s.tokens.length * 4 + 8, next := following f.body pos } : PosInfo)
+       fuel := s.tokens.length * 4 + 8, next := followingWith f.body pos } : PosInfo)
 
 /-- Every statement position of a block at `b`, each before the positions in
 its own blocks. `fuel` bounds the nesting. -/
@@ -441,7 +488,7 @@ def literalValue (t : Tok) : Except String Owned :=
   | none => .error "a token that is no literal"
 
 /-- Go on from an operation's result, or end the step outside its domain. -/
-def fromResult (r : Except String Owned) (k : Held → Row SourcePt) : Row SourcePt :=
+def fromResult {Q : Type} (r : Except String Owned) (k : Held → Row Q) : Row Q :=
   match r with
   | .ok v => k (.owned v)
   | .error why => .outside why
@@ -476,7 +523,7 @@ def resolveCall (prm : Params) (src : Source) (call : Node) : Callee :=
   | none => .unresolved "a call with no callee"
 
 /-- Write values to places in order, then go on. -/
-def writeAll : List (Place × Held) → Row SourcePt → Row SourcePt
+def writeAll {Q : Type} : List (Place × Held) → Row Q → Row Q
   | [], next => next
   | (p, v) :: rest, next => .write p v (writeAll rest next)
 
@@ -508,7 +555,7 @@ mutual
 /-- Go on from the value of an atom: a literal's value; a `move`, which
 consumes its place; a place, which reads it; a borrow, a reference naming
 its place, which reads or writes nothing of the referent [GRAM-13]. -/
-def withAtom (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Node → (Held → Row SourcePt) → Row SourcePt
+def withAtom {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Node → (Held → Row Q) → Row Q
   | 0, _, _ => .outside "an atom nested deeper than its tokens"
   | fuel + 1, n, k =>
     match n.kids with
@@ -524,7 +571,7 @@ def withAtom (prm : Params) (src : Source) (act : ActId) (scope : List (String �
 -- spec TABLE.construct ebcf12c817770310
 /-- Go on from the place a `place` node names: its base binding, then each
 step, base before offset [GRAM-13]. -/
-def withPlace (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Node → (Place → Row SourcePt) → Row SourcePt
+def withPlace {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Node → (Place → Row Q) → Row Q
   | 0, _, _ => .outside "a place nested deeper than its tokens"
   | fuel + 1, n, k =>
     match n.kids with
@@ -544,7 +591,7 @@ def withPlace (prm : Params) (src : Source) (act : ActId) (scope : List (String 
 whose path step part L4 gives; a subscript, whose offset atom is evaluated
 after its base; a run of elements, which part L4 gives; and a referent step,
 which reads the reference its place holds [GRAM-13]. -/
-def withSteps (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Node → (Place → Row SourcePt) → Row SourcePt
+def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Node → (Place → Row Q) → Row Q
   | 0, _, _, _ => .outside "a place nested deeper than its tokens"
   | _ + 1, p, [], k => k p
   | fuel + 1, p, s :: rest, k =>
@@ -573,7 +620,7 @@ def withSteps (prm : Params) (src : Source) (act : ActId) (scope : List (String 
 end
 
 /-- Go on from the values of atoms, in order. -/
-def withAtoms (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) : List Node → (List Held → Row SourcePt) → Row SourcePt
+def withAtoms {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) : List Node → (List Held → Row Q) → Row Q
   | [], k => k []
   | a :: as, k => withAtom prm src act scope fuel a fun v => withAtoms prm src act scope fuel as fun vs => k (v :: vs)
 
@@ -597,8 +644,8 @@ application, its truth row over its atoms by position [GRAM-5]; a
 construction, its fields in declared order; or the exchange, which writes
 each of its two places [GRAM-13]. An infix or comparison operator names its
 operation table row by its spelling [GRAM-6]. -/
-def withExpr (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (e : Node) (k : Held → Row SourcePt) : Row SourcePt :=
-  let operate : String → List String → List Held → Row SourcePt := fun row targs hs =>
+def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (e : Node) (k : Held → Row Q) : Row Q :=
+  let operate : String → List String → List Held → Row Q := fun row targs hs =>
     match ownedAll hs with
     | some vs => fromResult (prm.operation row targs vs) k
     | none => .outside "an operation on a reference"
@@ -632,8 +679,8 @@ def withExpr (prm : Params) (src : Source) (act : ActId) (scope : List (String �
   | _ => .outside "an expression of no form"
 
 /-- Go on from the values of expressions that enter no function, in order. -/
-def withExprs (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) :
-    List Node → (List Held → Row SourcePt) → Row SourcePt
+def withExprs {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) :
+    List Node → (List Held → Row Q) → Row Q
   | [], k => k []
   | e :: rest, k => withExpr prm src act scope fuel e fun h => withExprs prm src act scope fuel rest fun hs => k (h :: hs)
 
@@ -653,26 +700,32 @@ def callOf (prm : Params) (src : Source) (e : Node) : Option (SourceFn × List (
   | _ => none
 
 /-- Go on from named argument values. -/
-def withArgs (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (as : List (String × Node)) (k : List (String × Held) → Row SourcePt) : Row SourcePt :=
+def withArgs {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (as : List (String × Node)) (k : List (String × Held) → Row Q) : Row Q :=
   withAtoms prm src act scope fuel (as.map (·.2)) fun hs => k ((as.map (·.1)).zip hs)
 
+/-- The first point of a function, with what the walk to it passes. -/
+def entryWith (g : SourceFn) : SourcePt × List Passed :=
+  match resumeAtWith g.body 8 [] 0 with
+  | some ((pos, _), passed) => ({ fn := g.name, pos }, passed)
+  | none => ({ fn := g.name, pos := [0] }, [])
+
 /-- The first point of a function. -/
-def entryOf (g : SourceFn) : SourcePt :=
-  { fn := g.name, pos := ((resumeAt g.body 8 [] 0).map (·.1)).getD [0] }
+def entryOf (g : SourceFn) : SourcePt := (entryWith g).1
 
 -- spec TABLE.construct 59bdb2da7d2d12d8
 -- spec TABLE.construct a858c8e65f60ee99
 /-- An edge of an activation from a position to a point: the releases of the
-bindings whose scope it leaves, which part L4 gives, then the point
+bindings whose scope it leaves, which part L4 gives, then the point, which
+`mk` makes from the point and what the walk to it passes
 [STOR-3, GRAM-13]. -/
-def edge (prm : Params) (memo : Memo) (f : SourceFn) (act : ActId) (fromPos : SPos) (fromPhase : Nat)
-    (target : Option (SPos × Nat)) : Row SourcePt :=
+def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (memo : Memo) (f : SourceFn) (act : ActId)
+    (fromPos : SPos) (fromPhase : Nat) (target : Option Target) : Row Q :=
   match target with
   | none => .outside "a function body falls through"
-  | some (q, ph) =>
+  | some ((q, ph), passed) =>
     let there := memo.pointScope f q ph
     let gone := (memo.pointScope f fromPos fromPhase).filter fun b => !there.contains b
-    let next : SourcePt := { fn := f.name, pos := q, phase := ph }
+    let next := mk { fn := f.name, pos := q, phase := ph } passed
     match prm.release act gone with
     | [] => .finish (.goto next)
     | ps => .finish (.release ps next)
@@ -743,7 +796,8 @@ conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]. An atomic
 statement waits for part L12, a marked call for the machine's tail transfer
 and its strand start. -/
-def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (memo : Memo)
+    (pt : SourcePt) (act : ActId) : Row Q :=
   match src.fn? pt.fn with
   | none => .outside s!"no function {pt.fn}"
   | some f =>
@@ -754,29 +808,31 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
       let scope := info.scope
       let fuel := info.fuel
       let tmp := Place.binding act "%result"
-      let point := fun (q : SPos × Nat) => ({ fn := pt.fn, pos := q.1, phase := q.2 } : SourcePt)
-      let jump := edge prm memo f act pt.pos pt.phase
+      let point := fun (q : Target) => mk { fn := pt.fn, pos := q.1.1, phase := q.1.2 } q.2
+      let jump := edge mk prm memo f act pt.pos pt.phase
       let next := info.next
-      let again : SourcePt := { pt with phase := 1 }
+      let again : Q := mk { pt with phase := 1 } []
       let expr? : Node → Option Node := fun n => n.kids.find? (·.prod == "expr")
-      let callTo : SourceFn → List (String × Node) → Option Place → Option SourcePt → Row SourcePt :=
+      let callTo : SourceFn → List (String × Node) → Option Place → Option Q → Row Q :=
         fun g as dest resume =>
         withArgs prm src act scope fuel as fun args =>
           match resume with
-          | some r => .finish (.call (entryOf g) args dest r)
+          | some r =>
+            let (e, passed) := entryWith g
+            .finish (.call (mk e passed) args dest r)
           | none => .outside "a function body falls through"
       -- Evaluate an expression, entering a function through phase 1.
-      let evalThen : Node → (Held → Row SourcePt) → Row SourcePt := fun e k =>
+      let evalThen : Node → (Held → Row Q) → Row Q := fun e k =>
         match callOf prm src e with
         | some (g, as) => callTo g as (some tmp) (some again)
         | none => withExpr prm src act scope fuel e k
-      let resumed : (Held → Row SourcePt) → Row SourcePt := fun k => .consume tmp k
-      let branch : Nat → Held → Row SourcePt := fun blocks h =>
+      let resumed : (Held → Row Q) → Row Q := fun k => .consume tmp k
+      let branch : Nat → Held → Row Q := fun blocks h =>
         match h with
-        | .owned (.agg false 1 .nil) => jump (enter f.body pt.pos 0)
-        | .owned (.agg false 0 .nil) => if blocks ≥ 2 then jump (enter f.body pt.pos 1) else jump next
+        | .owned (.agg false 1 .nil) => jump (enterWith f.body pt.pos 0)
+        | .owned (.agg false 0 .nil) => if blocks ≥ 2 then jump (enterWith f.body pt.pos 1) else jump next
         | _ => .outside "a condition that is no Bool"
-      let dispatch : Held → Row SourcePt := fun h =>
+      let dispatch : Held → Row Q := fun h =>
         match h with
         | .owned v =>
           let arms := armsOf s
@@ -793,12 +849,12 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
                         (Place.binding act (binderName b (pt.pos ++ [k])), Held.owned pv)
                 | _ => []
               | _, _ => []
-            writeAll binders (jump (enter f.body pt.pos k))
+            writeAll binders (jump (enterWith f.body pt.pos k))
         | .ref _ => .outside "a scrutinee that is a reference waits for part L4"
-      let returnWith : Held → Row SourcePt := fun h =>
+      let returnWith : Held → Row Q := fun h =>
         match prm.release act (memo.pointScope f pt.pos pt.phase) with
         | [] => .finish (.ret (some h))
-        | ps => .write (Place.binding act "%ret") h (.finish (.release ps { pt with phase := 4 }))
+        | ps => .write (Place.binding act "%ret") h (.finish (.release ps (mk { pt with phase := 4 } [])))
       match s.prod, pt.phase with
       | _, 4 => .consume (Place.binding act "%ret") fun h => .finish (.ret (some h))
       | "let_stmt", ph =>
@@ -825,7 +881,7 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
             | _ :: .leaf t :: _ => [t.text]
             | _ :: n :: _ => calleePath fuel n
             | _ => []
-          let take : Place → (Held → Row SourcePt) → Row SourcePt := if hasLeaf s.kids "move" then Row.consume else Row.read
+          let take : Place → (Held → Row Q) → Row Q := if hasLeaf s.kids "move" then Row.consume else Row.read
           match s.kids.find? (·.prod == "place") with
           | none => .outside "a destructuring of no place"
           | some p =>
@@ -864,7 +920,7 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
               | none => withExpr prm src act scope fuel e fun h => .write place h (jump next)
             | none => .outside "a binding with no expression"
           | none, some rhs =>
-            let settle : Held → Row SourcePt := fun h =>
+            let settle : Held → Row Q := fun h =>
               match h with
               | .owned v =>
                 match prm.outcome src v with
@@ -886,7 +942,7 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
         else resumed (branch 2)
       | "set_stmt", ph =>
         let target := s.kids.find? (·.prod == "place")
-        let store : Held → Row SourcePt := fun h =>
+        let store : Held → Row Q := fun h =>
           match target with
           | some p => withPlace prm src act scope fuel p fun q => .write q h (jump next)
           | none => .outside "an assignment with no target"
@@ -921,8 +977,8 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
         | some (q, x), some e =>
           let place := Place.binding act (binderName x q)
           match callOf prm src e with
-          | some (g, as) => callTo g as (some place) ((following f.body q).map point)
-          | none => withExpr prm src act scope fuel e fun h => .write place h (jump (following f.body q))
+          | some (g, as) => callTo g as (some place) ((followingWith f.body q).map point)
+          | none => withExpr prm src act scope fuel e fun h => .write place h (jump (followingWith f.body q))
         | none, _ => .outside "a delivery outside a value initializer"
         | _, none => .outside "a delivery with no expression"
       | "if_stmt", ph =>
@@ -938,12 +994,12 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
           | some c => evalThen c dispatch
           | none => .outside "a match with no scrutinee"
         else resumed dispatch
-      | "loop_stmt", _ => jump (enter f.body pt.pos 0)
+      | "loop_stmt", _ => jump (enterWith f.body pt.pos 0)
       | "for_stmt", ph =>
         let binder := Place.binding act (binderName ((bindsIn s 0).headD "") (pt.pos ++ [0]))
         let lower := Place.binding act (binderName "%lower" pt.pos)
         let upper := Place.binding act (binderName "%upper" pt.pos)
-        let header : SourcePt := { pt with phase := 2 }
+        let header : Q := mk { pt with phase := 2 } [.header pt.pos]
         if ph == 0 then
           match s.kids.find? (·.prod == "for_binding") with
           | some b =>
@@ -960,7 +1016,7 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
           .read binder fun i => .read upper fun u =>
             match i, u with
             | .owned (.int 64 false iv), .owned (.int 64 false uv) =>
-              if iv < uv then jump (enter f.body pt.pos 0) else jump next
+              if iv < uv then jump (enterWith f.body pt.pos 0) else jump next
             | _, _ => .outside "a counted loop binder that is no u64"
         else
           .read binder fun i =>
@@ -969,17 +1025,22 @@ def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act
             | _ => .outside "a counted loop binder that is no u64"
       | "break_stmt", _ =>
         match enclosingLoop f.body pt.pos (labelOf s.kids) with
-        | some q => jump (following f.body q)
+        | some q => jump (followingWith f.body q)
         | none => .outside "a break outside its loop"
       | "continue_stmt", _ =>
         match enclosingLoop f.body pt.pos (labelOf s.kids) with
         | some q =>
-          if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then jump (some (q, 3))
-          else jump (enter f.body q 0)
+          if (stmtAt f.body q).map (·.stmt.prod) == some "for_stmt" then jump (some ((q, 3), []))
+          else jump (enterWith f.body q 0)
         | none => .outside "a continue outside its loop"
       | "invariant_stmt", _ => jump next
       | "atomic_stmt", _ => .outside "an atomic statement waits for part L12"
       | _, _ => .outside "no row at this point"
+
+/-- The row at a point of a source's code, for an activation, with plain
+points. -/
+def sourceRowOf (prm : Params) (src : Source) (memo : Memo) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  sourceRowWith (fun q _ => q) prm src memo pt act
 
 /-- A source's code under the parameters the later parts give, with the
 position data its steps look up. -/
