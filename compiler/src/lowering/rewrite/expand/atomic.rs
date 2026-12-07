@@ -1008,7 +1008,6 @@ impl<'a> Expansion<'_, '_, 'a> {
 
     /// Appends `condition`'s atoms, values and postfix codes to `test`,
     /// evaluating each value at `at`, as today's lowering orders them.
-    #[allow(clippy::too_many_arguments)]
     fn wake_program(
         &mut self,
         condition: &Condition<'_>,
@@ -1075,7 +1074,6 @@ impl<'a> Expansion<'_, '_, 'a> {
     /// The value of `test` addressing the scalar `path` selects in the
     /// state the holder `root` names, `state` itself for the empty path: the
     /// field's address, borrowed at `at` as today's lowering projects it.
-    #[allow(clippy::too_many_arguments)]
     fn wake_field(
         &mut self,
         root: IrRootId,
