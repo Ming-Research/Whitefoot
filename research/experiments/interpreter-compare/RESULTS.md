@@ -90,8 +90,11 @@ machine's quiet state would give; its twin noise of 0.0328 is above the 0.02
 resolution, so that run could not itself give a verdict.
 The floors hold for this launcher, the byte-copy twin, CPU 2 and the
 iteration count of their row (README, "Limits"). They are the floors given to
-the deciding runs in `research/investigations/match-dispatch/DESIGN.md`,
-"Sequential successor bounds proved at load".
+the deciding runs of the earlier workflow in
+`research/investigations/match-dispatch/DESIGN.md`, "Sequential successor
+bounds proved at load". The measurement `interpreter-compare` that replaced
+that workflow judges `wall` against its own twin at the declared resolution and
+takes no floor or residual limit, so these values do not carry over to it.
 
 ## Before the fix
 
