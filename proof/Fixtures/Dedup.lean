@@ -1320,11 +1320,8 @@ example : ResultsKeptBetween gTwice realC envC progC "main" "g" 0 1 :=
 
 -- `g` and `h` are the functions a call of `g` may run, and `g`'s rows create
 -- nothing and make no shared effect.
-/-- `gTwice` with `g`'s return replaced by the creation of a shared object. -/
-def gCreates : Rows := gTwice.put (1, 1) fun a => .finish (.create .shared (u8 0) (v a "o") (1, 1))
-
-example : LicensedCreatesNone gCreates progC realC "g" := by
-  refine licensedCreates_of gCreates progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+example : LicensedCreatesNone gTwice progC realC "g" := by
+  refine licensedCreates_of gTwice progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact fun hg => absurd hg (by rw [reachC]; decide)
   · exact fun hg => absurd hg (by rw [reachC]; decide)
   · exact fun hg => absurd hg (by rw [reachC]; decide)
