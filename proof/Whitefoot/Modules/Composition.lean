@@ -444,7 +444,7 @@ library. -/
 def composes (pr : Params) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
-  match sel (u.modules.flatMap (tagged (chapter5Judgments pr ++ others) p)) with
+  match u.modules.findSome? (moduleVerdict pr sel others p) with
   | some r => some r
   | none => sel (entryConditions pr instanceCheck supplied p u e)
 
