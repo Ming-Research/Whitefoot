@@ -406,21 +406,24 @@ def failsWith (k : PlaceKind) (s : Stated) (condition : Nat) (stage : Stage) : B
   1 .semantic
 -- Condition 3: a route names a variant of one result, and fresh, declared,
 -- distinct fields.
-#guard (routeFailure setting reqCtx { result := none, variant := "Branch",
-  binds := [{ field := "c", bound := "cc" }] }).isNone
-#guard (routeFailure setting reqCtx { result := none, variant := "Nope", binds := [] }).map
+def route (variant : String) (binds : List FieldBind) : Route := { result := none, variant, binds }
+#guard (routeFailure setting reqCtx (route "Branch" [{ field := "c", bound := "cc" }])).isNone
+#guard (routeFailure setting reqCtx (route "Nope" [])).map
   (fun e => (e.condition, e.stage)) == some (3, .resolution)
-#guard (routeFailure setting reqCtx { result := none, variant := "Branch",
-  binds := [{ field := "c", bound := "i" }] }).map (·.condition) == some 3
-#guard (routeFailure setting reqCtx { result := none, variant := "Branch",
-  binds := [{ field := "zz", bound := "cc" }] }).map (·.condition) == some 3
+#guard (routeFailure setting reqCtx (route "Branch" [{ field := "c", bound := "i" }])).map
+  (·.condition) == some 3
+#guard (routeFailure setting reqCtx (route "Branch" [{ field := "zz", bound := "cc" }])).map
+  (·.condition) == some 3
+#guard (routeFailure setting reqCtx
+  (route "Branch" [{ field := "c", bound := "cc" }, { field := "c", bound := "dd" }])).map
+  (·.condition) == some 3
 -- A routed postcondition reads the route's field binders, not the routed
 -- result.
 #guard (statedFailure setting
-  (routedCtx setting reqCtx { result := none, variant := "Branch", binds := [{ field := "c", bound := "cc" }] })
+  (routedCtx setting reqCtx (route "Branch" [{ field := "c", bound := "cc" }]))
   .postcondition (.rel (.cmp .lt (n "cc") (lit 3)))).isNone
 #guard (statedFailure setting
-  (routedCtx setting reqCtx { result := none, variant := "Branch", binds := [{ field := "c", bound := "cc" }] })
+  (routedCtx setting reqCtx (route "Branch" [{ field := "c", bound := "cc" }]))
   .postcondition (.rel (.isV (n "res") false "Jump"))).isSome
 -- Condition 4: distinct names in the inventory stage, the binder read, and a
 -- declaring type that admits invariants.

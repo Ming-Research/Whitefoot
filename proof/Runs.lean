@@ -49,6 +49,77 @@ def describe : Outcome Fixture.Pt → String
   | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
   | .outOfFuel _ => s!"took {budget} steps without ending"
 
+/-- A relation a case writes, prepared once for the monitor: its place among
+the case's relations, where it is written, its name in reports, its
+translation, the reads it owes [REL-4], and the bindings it reads, each with
+its source name, binder name, type, and whether it is a parameter, which every
+place reads at its value at entry [MSR-3]. -/
+structure Owed where
+  index : Nat
+  written : Fixture.Written
+  key : String
+  rel : Option Rel
+  owed : List Term
+  reads : List (String × String × Whitefoot.Ty × Bool)
+
+/-- Prepare a written relation, the `index`th of its case. -/
+def prepare (p : Whitefoot.Program) (index : Nat) (w : Fixture.Written) : Owed :=
+  let rel := Fixture.ofOld w.rel
+  let names := (((rel.map Rel.reads).getD []).filterMap Term.root?).eraseDups
+  let tys := Fixture.scopeTysAt p w.fn w.pos
+  let scope := Fixture.scopeAt w.fn w.pos
+  let reads := names.filterMap fun x =>
+    match List.lookup x scope, List.lookup x tys with
+    | some b, some ty => some (x, b, ty, w.fn.params.any (·.name == b))
+    | _, _ => none
+  { index, written := w, key := w.key, rel, reads,
+    owed := (rel.map fun r => (Stated.rel r).owedReads).getD [] }
+
+/-- The positions of a block's statements, from index `i`, whose row may owe
+something: a call, a return, or a transfer whose walk may pass a loop header
+or an invariant statement. The monitor replays the rows at these positions
+only; every other row is a transfer that passes nothing. -/
+partial def mattersIn (p : Whitefoot.Program) (f : Whitefoot.FnDecl) (b : Whitefoot.Pos) :
+    Nat → List Whitefoot.Stmt → List Whitefoot.Pos
+  | _, [] => []
+  | i, s :: rest =>
+    let here := b ++ [i]
+    let passes := fun (r : Option (Whitefoot.Pos × List Fixture.Passed)) =>
+      match r with
+      | some (_, ps) => !ps.isEmpty
+      | none => false
+    let calls := fun (e : Whitefoot.Expr) => (Fixture.callOf p e).isSome
+    let this : Bool :=
+      match s with
+      | .ret _ | .loop _ _ _ | .brk _ | .cont _ => true
+      | .invariant _ _ => false
+      | .let_ _ e | .set _ e | .call e => calls e || passes (Fixture.followingWith f.body here)
+      | .if_ c _ _ _ =>
+        calls c || passes (Fixture.enterWith f.body here 0) || passes (Fixture.enterWith f.body here 1)
+    let inner :=
+      match s with
+      | .loop _ _ body => mattersIn p f (here ++ [0]) 0 body
+      | .if_ _ thn els _ => mattersIn p f (here ++ [0]) 0 thn ++ mattersIn p f (here ++ [1]) 0 els
+      | _ => []
+    (if this then [here] else []) ++ inner ++ mattersIn p f b (i + 1) rest
+
+/-- What the monitor knows of a case before it runs: each function's
+relations and the positions whose rows it replays. -/
+structure Case where
+  program : Whitefoot.Program
+  rels : List (String × List Owed)
+  matters : List (String × List Whitefoot.Pos)
+  count : Nat
+
+/-- Prepare a case's relations. -/
+def Case.of (p : Whitefoot.Program) : Case :=
+  let written := p.fns.flatMap Fixture.fnRelations
+  let owed := written.zipIdx.map fun (w, i) => prepare p i w
+  { program := p,
+    rels := p.fns.map fun f => (f.name, owed.filter (·.written.fn.name == f.name)),
+    matters := p.fns.map fun f => (f.name, mattersIn p f [] 0 f.body),
+    count := owed.length }
+
 /-- What the monitor of one run keeps. -/
 structure Watch where
   /-- The store at the entry of each activation that has not returned,
@@ -57,8 +128,8 @@ structure Watch where
   /-- What the walk to its caller's resume point passes, for each activation
   that has not returned, newest first. -/
   resumes : List (ActId × List Fixture.Passed) := []
-  /-- The relations evaluated at least once, by `Written.key`. -/
-  evaluated : Array String := #[]
+  /-- Whether each relation of the case was evaluated, by its index. -/
+  evaluated : Array Bool := #[]
   /-- Each instance that did not hold. -/
   failures : Array String := #[]
 
@@ -69,36 +140,29 @@ def showHeld : Held → String
   | .owned _ => "a value"
   | .ref _ => "a reference"
 
-/-- The frame a relation of the old fragment is read in. -/
-def frameOf (entry now : Store) (roots : List (RootEntry Fixture.oldSetting)) :
-    RelFrame Fixture.oldSetting :=
-  { entry, now, history := (), roots }
+/-- The roots a relation reads in an activation: a parameter at its value at
+the activation's entry, any other binding at its current value. -/
+def rootsOf (o : Owed) (act : ActId) (entry now : Store) : List (RootEntry Fixture.oldSetting) :=
+  o.reads.filterMap fun (x, b, ty, param) =>
+    ((if param then entry else now).get? (Place.binding act b)).map fun h =>
+      { name := x, root := .binding act b, held := h, ty }
 
-/-- The roots a relation of a function reads at a position of its body: each
-binding in scope there, a parameter at its value at the activation's entry
-[MSR-3] and any other binding at its current value. -/
-def rootsAt (p : Whitefoot.Program) (f : Whitefoot.FnDecl) (act : ActId) (pos : Whitefoot.Pos)
-    (entry now : Store) : List (RootEntry Fixture.oldSetting) :=
-  let tys := Fixture.scopeTysAt p f pos
-  (Fixture.scopeAt f pos).filterMap fun (x, b) =>
-    let s := if f.params.any (·.name == b) then entry else now
-    match s.get? (Place.binding act b), List.lookup x tys with
-    | some h, some ty => some { name := x, root := .binding act b, held := h, ty }
-    | _, _ => none
-
-/-- Evaluate one owed instance in a frame. -/
-def judge (w : Watch) (r : Fixture.Written) (fr : RelFrame Fixture.oldSetting) : Watch :=
-  let key := r.key
-  let w := if w.evaluated.contains key then w else { w with evaluated := w.evaluated.push key }
+/-- Evaluate one owed instance, with these roots besides the bindings it
+reads. -/
+def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
+    (extra : List (RootEntry Fixture.oldSetting)) : Watch :=
+  let w := { w with evaluated := w.evaluated.modify o.index fun _ => true }
+  let roots := extra ++ rootsOf o act entry now
+  let fr : RelFrame Fixture.oldSetting := { entry, now, history := (), roots }
   let failed := fun (why : String) =>
     if w.failures.size ≥ 20 then w
     else
-      let values := ", ".intercalate (fr.roots.map fun e => s!"{e.name} = {showHeld e.held}")
-      { w with failures := w.failures.push s!"{key}: {why}, with {values}" }
-  match Fixture.ofOld r.rel with
+      let values := ", ".intercalate (roots.map fun e => s!"{e.name} = {showHeld e.held}")
+      { w with failures := w.failures.push s!"{o.key}: {why}, with {values}" }
+  match o.rel with
   | none => failed "not a relation of part L7"
   | some rel =>
-    if !((Stated.rel rel).owedReads.all fun t => t.definedIn Fixture.oldSetting fr) then
+    if !(o.owed.all fun t => t.definedIn Fixture.oldSetting fr) then
       failed "a read it owes is not defined"
     else
       match evalRel Fixture.oldSetting fr rel with
@@ -107,58 +171,22 @@ def judge (w : Watch) (r : Fixture.Written) (fr : RelFrame Fixture.oldSetting) :
       | none => failed "it has no truth value"
 
 /-- Evaluate the relations of one place of a function written at `pos`. -/
-def judgeAll (w : Watch) (rels : List Fixture.Written) (place : PlaceKind) (pos : Whitefoot.Pos)
-    (fr : Unit → RelFrame Fixture.oldSetting) : Watch :=
-  match rels.filter fun r => r.place == place && r.pos == pos with
-  | [] => w
-  | owed =>
-    let fr := fr ()
-    owed.foldl (fun w r => judge w r fr) w
-
-/-- The relations each function of a program writes. -/
-abbrev Relations := List (String × List Fixture.Written)
-
-/-- The relations a function writes. -/
-def relationsOf (rels : Relations) (fn : String) : List Fixture.Written :=
-  (List.lookup fn rels).getD []
+def judgeAll (c : Case) (w : Watch) (fn : String) (place : PlaceKind) (pos : Whitefoot.Pos)
+    (act : ActId) (entry now : Store) (extra : List (RootEntry Fixture.oldSetting) := []) : Watch :=
+  ((List.lookup fn c.rels).getD []).foldl (fun w o =>
+    if o.written.place == place && o.written.pos == pos then judge w o act entry now extra else w) w
 
 /-- Evaluate what a transfer passed, in the state where it lands: each
 header's invariants and each invariant statement. -/
-def passes (p : Whitefoot.Program) (rels : Relations) (act : ActId) (fn : String)
-    (passed : List Fixture.Passed) (now : Store) (w : Watch) : Watch :=
+def passes (c : Case) (act : ActId) (fn : String) (passed : List Fixture.Passed) (now : Store)
+    (w : Watch) : Watch :=
   if passed.isEmpty then w
   else
-    match p.fn? fn with
-    | none => w
-    | some f =>
-      let entry := (List.lookup act w.entries).getD now
-      passed.foldl (fun w x =>
-        let (place, pos) := match x with
-          | .header q => (PlaceKind.headerInvariant, q)
-          | .invariant q => (PlaceKind.localInvariant, q)
-        judgeAll w (relationsOf rels fn) place pos fun _ =>
-          frameOf entry now (rootsAt p f act pos entry now)) w
-
-/-- Evaluate a function's requirements at its activation's first point. -/
-def requiresAt (p : Whitefoot.Program) (rels : Relations) (fn : String) (act : ActId) (now : Store)
-    (w : Watch) : Watch :=
-  match p.fn? fn with
-  | none => w
-  | some f =>
-    judgeAll w (relationsOf rels fn) .requirement [] fun _ => frameOf now now (rootsAt p f act [] now now)
-
-/-- Evaluate a function's postconditions at a return of the value `h`, in
-the store `now` at the exit. -/
-def ensuresAt (p : Whitefoot.Program) (rels : Relations) (fn : String) (act : ActId) (now : Store)
-    (h : Held) (w : Watch) : Watch :=
-  match p.fn? fn with
-  | none => w
-  | some f =>
     let entry := (List.lookup act w.entries).getD now
-    judgeAll w (relationsOf rels fn) .postcondition [] fun _ =>
-      let result : RootEntry Fixture.oldSetting :=
-        { name := f.result, root := .binding act "%exit", held := h, ty := f.resultTy }
-      frameOf entry now (result :: rootsAt p f act [] entry now)
+    passed.foldl (fun w x =>
+      match x with
+      | .header q => judgeAll c w fn .headerInvariant q act entry now
+      | .invariant q => judgeAll c w fn .localInvariant q act entry now) w
 
 /-- The running frame of the machine's one strand. -/
 def topFrame (m : Machine Fixture.Pt) : Option (Kernel.Frame Fixture.Pt) :=
@@ -166,65 +194,70 @@ def topFrame (m : Machine Fixture.Pt) : Option (Kernel.Frame Fixture.Pt) :=
   | [st] => st.frames.head?
   | _ => none
 
-/-- Observe one step from `m` to `m'`: replay the row the step executed with
-the points annotated by what their walks pass, and evaluate what the step
-owes. The fragment runs one strand, and its rows make only transfers, calls
-and returns. -/
-def observe (p : Whitefoot.Program) (rels : Relations) (m m' : Machine Fixture.Pt) (w : Watch) :
-    Watch :=
+/-- Observe one step from `m` to `m'`: where the row may owe something,
+replay it with the points annotated by what their walks pass, and evaluate
+what the step owes. The fragment runs one strand, and its rows make only
+transfers, calls and returns. -/
+def observe (c : Case) (m m' : Machine Fixture.Pt) (w : Watch) : Watch :=
   match m.strands with
   | [st] =>
     match st.pending, st.mode, st.frames with
     | [], .run, f :: callers =>
-      let row := Fixture.rowOfWith (fun q passed => (q, passed)) p f.point f.act
-      match execRow st.holding row m.store [] with
-      | .stuck _ => w
-      | .ok atExit _ ctl =>
-        match ctl with
-        | .goto (_, passed) => passes p rels f.act f.point.fn passed m'.store w
-        | .call (_, passedEntry) _ _ (_, passedResume) =>
-          match topFrame m' with
-          | some g =>
-            let w := { w with entries := (g.act, m'.store) :: w.entries,
-                              resumes := (g.act, passedResume) :: w.resumes }
-            let w := requiresAt p rels g.point.fn g.act m'.store w
-            passes p rels g.act g.point.fn passedEntry m'.store w
-          | none => w
-        | .ret (some h) =>
-          let w := ensuresAt p rels f.point.fn f.act atExit h w
-          let resume := (List.lookup f.act w.resumes).getD []
-          let w := { w with entries := w.entries.filter (·.1 != f.act),
-                            resumes := w.resumes.filter (·.1 != f.act) }
-          match callers, topFrame m' with
-          | _ :: _, some g => passes p rels g.act g.point.fn resume m'.store w
-          | _, _ => w
-        | _ => w
+      if !((List.lookup f.point.fn c.matters).getD []).contains f.point.pos then w
+      else
+        let row := Fixture.rowOfWith (fun q passed => (q, passed)) c.program f.point f.act
+        match execRow st.holding row m.store [] with
+        | .stuck _ => w
+        | .ok atExit _ ctl =>
+          match ctl with
+          | .goto (_, passed) => passes c f.act f.point.fn passed m'.store w
+          | .call (_, passedEntry) _ _ (_, passedResume) =>
+            match topFrame m' with
+            | some g =>
+              let w := { w with entries := (g.act, m'.store) :: w.entries,
+                                resumes := (g.act, passedResume) :: w.resumes }
+              let w := judgeAll c w g.point.fn .requirement [] g.act m'.store m'.store
+              passes c g.act g.point.fn passedEntry m'.store w
+            | none => w
+          | .ret (some h) =>
+            let entry := (List.lookup f.act w.entries).getD atExit
+            let result : List (RootEntry Fixture.oldSetting) :=
+              match c.program.fn? f.point.fn with
+              | some fd => [{ name := fd.result, root := .binding f.act "%exit", held := h, ty := fd.resultTy }]
+              | none => []
+            let w := judgeAll c w f.point.fn .postcondition [] f.act entry atExit result
+            let resume := (List.lookup f.act w.resumes).getD []
+            let w := { w with entries := w.entries.filter (·.1 != f.act),
+                              resumes := w.resumes.filter (·.1 != f.act) }
+            match callers, topFrame m' with
+            | _ :: _, some g => passes c g.act g.point.fn resume m'.store w
+            | _, _ => w
+          | _ => w
     | _, _, _ => w
   | _ => w
 
 /-- Run with the monitor for at most `fuel` steps, as `runFrom` runs. -/
-def watchFrom (p : Whitefoot.Program) (rels : Relations) :
-    Nat → Machine Fixture.Pt → Watch → Outcome Fixture.Pt × Watch
+def watchFrom (c : Case) : Nat → Machine Fixture.Pt → Watch → Outcome Fixture.Pt × Watch
   | 0, m, w => (.outOfFuel m, w)
   | n + 1, m, w =>
     match m.ended with
     | some v => (.ended v m, w)
     | none =>
-      match pick (Fixture.Prog.mk p) {} m with
-      | some m' => watchFrom p rels n m' (observe p rels m m' w)
-      | none => (.stopped (stopsOf (Fixture.Prog.mk p) {} m) m, w)
+      match pick (Fixture.Prog.mk c.program) {} m with
+      | some m' => watchFrom c n m' (observe c m m' w)
+      | none => (.stopped (stopsOf (Fixture.Prog.mk c.program) {} m) m, w)
 
-/-- Run a program with the monitor: the entry's requirements and what the
-walk to its first point passes are owed at the start. -/
-def watchRun (p : Whitefoot.Program) (rels : Relations) : Outcome Fixture.Pt × Watch :=
-  let m := Machine.start (Fixture.Prog.mk p) false
-  let w : Watch := { entries := [(([], 0), m.store)] }
-  let w := match p.fn? "main" with
+/-- Run a case with the monitor: the entry's requirements and what the walk
+to its first point passes are owed at the start. -/
+def watchRun (c : Case) : Outcome Fixture.Pt × Watch :=
+  let m := Machine.start (Fixture.Prog.mk c.program) false
+  let w : Watch := { entries := [(([], 0), m.store)], evaluated := Array.replicate c.count false }
+  let w := match c.program.fn? "main" with
     | some f =>
-      let w := requiresAt p rels "main" ([], 0) m.store w
-      passes p rels ([], 0) "main" (Fixture.entryWith f).2 m.store w
+      let w := judgeAll c w "main" .requirement [] ([], 0) m.store m.store
+      passes c ([], 0) "main" (Fixture.entryWith f).2 m.store w
     | none => w
-  watchFrom p rels budget m w
+  watchFrom c budget m w
 
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
@@ -258,18 +291,20 @@ def main : IO UInt32 := do
     match Whitefoot.parseProgram src with
     | .error _ => problems := problems.push s!"{id} ({kind}): the older model's parser does not read it"
     | .ok p =>
-      let rels : Relations := p.fns.map fun f => (f.name, Fixture.fnRelations f)
-      for (_, rs) in rels do
-        for r in rs do
-          written := written.push (id, r)
-          match r.formation p with
+      let c := Case.of p
+      for (_, os) in c.rels do
+        for o in os do
+          written := written.push (id, o.written)
+          match o.written.formation p with
           | .ok () => pure ()
-          | .error why => problems := problems.push s!"{id} ({kind}): {r.key} is not formed: {why}"
+          | .error why => problems := problems.push s!"{id} ({kind}): {o.key} is not formed: {why}"
       let (o, w) :=
-        if rels.all (·.2.isEmpty) then (Kernel.run (Fixture.Prog.mk p) {} budget false, ({} : Watch))
-        else watchRun p rels
-      for k in w.evaluated do
-        evaluated := evaluated.push s!"{id} {k}"
+        if c.count == 0 then (Kernel.run (Fixture.Prog.mk p) {} budget false, ({} : Watch))
+        else watchRun c
+      for (_, os) in c.rels do
+        for r in os do
+          if w.evaluated[r.index]?.getD false then
+            evaluated := evaluated.push s!"{id} {r.key}"
       for f in w.failures do
         problems := problems.push s!"{id} ({kind}): {f}"
       if kind == "run" then

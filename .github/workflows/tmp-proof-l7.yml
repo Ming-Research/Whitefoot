@@ -34,9 +34,24 @@ jobs:
         working-directory: proof
         run: |
           report() {
-            body=$(tail -c 12000 "$3")
-            body=$(printf '%s' "$body" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
-            echo "::$1 title=$2::$body"
+            # GitHub cuts an annotation at 4096 bytes and keeps ten of a
+            # kind per step: a failure is reported by its error lines, and a
+            # report takes at most $4 annotations of whole lines (one, the
+            # output's tail, by default).
+            parts=${4:-1}
+            if [ "$1" != notice ] && grep -qE '(^| )error' "$3"; then
+              { grep -E -A3 '(^| )error' "$3"; tail -n 4 "$3"; } > "$3.short" || true
+            elif [ "$parts" -gt 1 ]; then
+              cp "$3" "$3.short"
+            else
+              tail -c 3300 "$3" > "$3.short"
+            fi
+            rm -f "$3".part.*
+            split -C 3300 -a 1 "$3.short" "$3.part."
+            for part in $(ls "$3".part.* | head -n "$parts"); do
+              body=$(sed -e 's/%/%25/g' "$part" | awk 'BEGIN { ORS = "%0A" } { print }')
+              echo "::$1 title=$2::$body"
+            done
           }
           status=0
           for step in "proof-coverage lake exe coverage" "proof-build lake build" \
@@ -46,9 +61,10 @@ jobs:
             label=$1
             shift
             if perl ../.github/run-check.pl "$label" "$@" > "$RUNNER_TEMP/$label.txt" 2>&1; then
-              report notice "$label" "$RUNNER_TEMP/$label.txt"
+              if [ "$label" = proof-runs ]; then report notice "$label" "$RUNNER_TEMP/$label.txt" 3
+              else report notice "$label" "$RUNNER_TEMP/$label.txt"; fi
             else
-              report error "$label" "$RUNNER_TEMP/$label.txt"
+              report error "$label" "$RUNNER_TEMP/$label.txt" 3
               status=1
             fi
           done
@@ -59,8 +75,24 @@ jobs:
         working-directory: proof
         run: |
           report() {
-            body=$(tail -c 12000 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
-            echo "::$1 title=$2::$body"
+            # GitHub cuts an annotation at 4096 bytes and keeps ten of a
+            # kind per step: a failure is reported by its error lines, and a
+            # report takes at most $4 annotations of whole lines (one, the
+            # output's tail, by default).
+            parts=${4:-1}
+            if [ "$1" != notice ] && grep -qE '(^| )error' "$3"; then
+              { grep -E -A3 '(^| )error' "$3"; tail -n 4 "$3"; } > "$3.short" || true
+            elif [ "$parts" -gt 1 ]; then
+              cp "$3" "$3.short"
+            else
+              tail -c 3300 "$3" > "$3.short"
+            fi
+            rm -f "$3".part.*
+            split -C 3300 -a 1 "$3.short" "$3.part."
+            for part in $(ls "$3".part.* | head -n "$parts"); do
+              body=$(sed -e 's/%/%25/g' "$part" | awk 'BEGIN { ORS = "%0A" } { print }')
+              echo "::$1 title=$2::$body"
+            done
           }
           head=$(git rev-parse HEAD)
           status=0
@@ -80,7 +112,7 @@ jobs:
               *) cmd="false" ;;
             esac
             if perl ../.github/run-check.pl "fault-$n" sh -c "$cmd" > "$out" 2>&1; then
-              report error "Fault $n [$tool] was not detected" "$out"
+              report error "Fault $n [$tool] was not detected" "$out" 2
               status=1
             else
               report warning "Fault $n [$tool] detected" "$out"
