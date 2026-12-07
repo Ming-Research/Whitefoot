@@ -83,6 +83,7 @@ owned`, the construction of one of its variants writing every payload field
 in declared order. -/
 def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault Owned
   | _, .float _ => .error .float
+  | .floatLit _, _ => .error .float
   | .num n, .int b s => if inRange b s n then .ok (.int b s n) else .error (.noValue (.num n) (.int b s))
   | .unitLit, .unit => .ok .unit
   | .ident x, t =>
