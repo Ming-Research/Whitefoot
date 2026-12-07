@@ -519,6 +519,13 @@ fn outline_one(
     entry_block.instructions.extend(after.instructions);
     entry_block.origins.extend(after.origins);
     entry_block.terminator = after.terminator;
+    // The statements after the loop began in its exit, a later split loop's
+    // entry among them.
+    for described in &mut function.analysis.regions {
+        if described.entry == exit {
+            described.entry = entry;
+        }
+    }
     for block in &taken {
         removed.insert(*block);
     }

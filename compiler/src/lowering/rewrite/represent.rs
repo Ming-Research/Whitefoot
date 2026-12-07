@@ -2978,8 +2978,10 @@ impl Representation<'_, '_> {
             steps: place.steps[..position].to_vec(),
             possible_roots: place.possible_roots.clone(),
         };
-        let IrAddressed::Segments { element } = self.place_referent(&run, state)? else {
-            return Err(RewriteFailure::malformed());
+        let element = match (place.steps[position], self.place_referent(&run, state)?) {
+            (IrStep::Page(_), IrAddressed::Window { element, .. })
+            | (IrStep::Index { .. } | IrStep::All, IrAddressed::Segments { element }) => element,
+            _ => return Err(RewriteFailure::malformed()),
         };
         let ty = self
             .context
@@ -2994,8 +2996,8 @@ impl Representation<'_, '_> {
         Ok(Some(referent))
     }
 
-    /// Where `place` selects a segment of a `Segments` run before its last
-    /// step, past the range a holder holds.
+    /// Where `place` selects a segment of a `Segments` run or a page of a
+    /// paged run before its last step, past the range a holder holds.
     fn segment_position(place: &IrPlace) -> Option<usize> {
         let position = place.steps.iter().position(|step| {
             matches!(
@@ -3004,15 +3006,16 @@ impl Representation<'_, '_> {
                     target_domain: None,
                     ..
                 } | IrStep::All
+                    | IrStep::Page(_)
             )
         })?;
         (position + 1 < place.steps.len()).then_some(position)
     }
 
-    /// [REF-4, TYPE-9] the segment `place` selects before its last step, as
-    /// today's lowering forms it where the place is used: the run's address,
-    /// the segment's index, then the segment's descriptor; and the steps
-    /// below it.
+    /// [REF-4, TYPE-9] the segment or page `place` selects before its last
+    /// step, as today's lowering forms it where the place is used: the run's
+    /// address, the segment's or page's index, then its descriptor; and the
+    /// steps below it.
     fn formed_below<'p>(
         &mut self,
         out: &mut Vec<IrInstruction>,
@@ -3033,15 +3036,20 @@ impl Representation<'_, '_> {
         };
         let (address, referent, steps) = self.place_base(out, &run, state)?;
         let (segments, referent) = self.project_steps(out, address, referent, steps, deferred)?;
-        let IrAddressed::Segments { element } = referent else {
-            return Err(RewriteFailure::malformed());
-        };
-        let operation = match place.steps[position] {
-            IrStep::Index { offset, .. } => {
+        let operation = match (place.steps[position], referent) {
+            (IrStep::Index { offset, .. }, IrAddressed::Segments { .. }) => {
                 Self::put_offset(out, deferred, offset);
                 IrOperation::SegmentSlice { segments, index: offset }
             }
-            _ => IrOperation::SegmentsAll { segments },
+            (IrStep::Page(index), IrAddressed::Window { .. }) => {
+                Self::put_offset(out, deferred, index);
+                IrOperation::PagedPage { paged: segments, index }
+            }
+            (IrStep::All, IrAddressed::Segments { .. }) => IrOperation::SegmentsAll { segments },
+            _ => return Err(RewriteFailure::malformed()),
+        };
+        let (IrAddressed::Segments { element } | IrAddressed::Window { element, .. }) = referent else {
+            return Err(RewriteFailure::malformed());
         };
         let slice = self.define(out, IrType::Range { element }, operation)?;
         Ok(Some((slice, &place.steps[position + 1..])))
@@ -3227,6 +3235,24 @@ impl Representation<'_, '_> {
             (IrStep::Index { offset, .. }, IrAddressed::Entries { element: inner }) => {
                 (IrPlaceStep::EntriesElement { offset }, element(inner)?)
             }
+            // [MSR-1, MSR-2] a measure's cell: its descriptor word, or the
+            // immutable storage of a constant the type fixes.
+            (IrStep::Measure(measure), referent) => {
+                let measure = lower_measure(measure);
+                if measure.descriptor_field(referent.ty()).is_none() && measure.type_constant(referent.ty()).is_none() {
+                    return Err(RewriteFailure::malformed());
+                }
+                let cell = IrAddressed::of(IrType::Integer {
+                    width: 64,
+                    signed: false,
+                })
+                .ok_or(RewriteFailure::malformed())?;
+                (IrPlaceStep::Measure { measure }, cell)
+            }
+            (IrStep::Page(_), _) => return Err(RewriteFailure::Unsupported("a page place step")),
+            (IrStep::Range { .. }, _) => return Err(RewriteFailure::Unsupported("a range place step")),
+            (IrStep::All, _) => return Err(RewriteFailure::Unsupported("an all-segments place step")),
+            (IrStep::Index { .. }, _) => return Err(RewriteFailure::Unsupported("an index place step")),
             _ => return Err(RewriteFailure::Unsupported("a place step")),
         };
         Ok((projection, IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?))

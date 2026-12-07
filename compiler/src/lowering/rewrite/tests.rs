@@ -2305,3 +2305,58 @@ fn a_split_loop_that_writes_a_root_kept_in_a_slot_compares_equal_with_todays_low
     });
     assert_rewritten_equal(SLOT_WRITES, OverlapLowering::On, &["first", "main"]);
 }
+
+/// Two split loops one after the other: the second is entered where the
+/// first's placeholder stands [PAR-2].
+const CONSECUTIVE_SPLITS: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/ent3-pos-s11-counted-range-run.wf");
+
+#[test]
+fn consecutive_split_loops_compare_equal_with_todays_lowering() {
+    with_checked(CONSECUTIVE_SPLITS, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        let chunks = program
+            .functions()
+            .iter()
+            .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+            .count();
+        assert!(chunks >= 2, "two of the fixture's loops are split: {chunks}");
+    });
+    assert_rewritten_equal(CONSECUTIVE_SPLITS, OverlapLowering::On, &["main"]);
+}
+
+/// References to measure cells [MSR-1, MSR-2]: a runtime array's length, a
+/// window's capacity and the length of a run in a `Box`.
+const MEASURE_CELLS: [&[u8]; 2] = [
+    include_bytes!("../../../../tests/conformance/cases/ref1-pos-runtime-array-and-capacity-references.wf"),
+    include_bytes!("../../../../tests/conformance/cases/ref1-pos-boxed-measure-reference.wf"),
+];
+
+#[test]
+fn references_to_measure_cells_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(MEASURE_CELLS[0], OverlapLowering::Off, &["array_length", "slot_capacity", "main"]);
+    assert_rewritten_equal(MEASURE_CELLS[1], OverlapLowering::Off, &["length_of", "main"]);
+}
+
+/// Elements of one page of a paged run, read, written and borrowed, and
+/// places that go on below a page's element [TYPE-9, OP-4].
+const PAGES: [&[u8]; 2] = [
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place.wf"),
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places.wf"),
+];
+
+#[test]
+fn places_through_a_page_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(PAGES[0], OverlapLowering::Off, &["edit_page", "main"]);
+    assert_rewritten_equal(PAGES[1], OverlapLowering::Off, &["read_selected", "main"]);
+}
+
+/// The entries of a key set borrowed through a map reference outside any
+/// atomic statement, with the records today's lowering numbers for them
+/// [SHARE-2].
+const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set.wf");
+
+#[test]
+fn entries_of_a_key_set_through_a_map_reference_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(CALLEE_ENTRIES, OverlapLowering::Off, &["fill", "main"]);
+}
