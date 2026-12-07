@@ -127,6 +127,9 @@ fn rewrite_function(
     for chunk in &layout.chunks {
         validated(&chunk.function)?;
     }
+    for callback in &layout.callbacks {
+        validated(&callback.function)?;
+    }
     let chunks = std::mem::take(&mut layout.chunks);
     let symbol = &setup.symbols[index];
     let splits = represent(

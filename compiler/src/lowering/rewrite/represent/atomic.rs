@@ -3,10 +3,12 @@
 //! each placeholder the expansion left turned into the runtime operation
 //! today's lowering emits for it.
 
-use super::{Deferred, Representation, RewriteFailure, lowered};
+use super::{Capture, CaptureSource, ChunkSignature, Deferred, Representation, RewriteFailure, lowered, represent};
+use crate::lowering::rewrite::expand::Layout;
 use crate::{
     IrAddressed, IrAtomicStep, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
     IrNominalKind, IrOperation, IrRecord, IrRootId, IrShared, IrTableTake, IrType, IrValueId,
+    IrWakeTest,
 };
 
 const U64: IrType = IrType::Integer {
@@ -394,6 +396,7 @@ impl Representation<'_, '_> {
                     return Ok(());
                 }
                 let (object, _) = self.object(target)?;
+                let test = test.map(|test| self.wake_callback(test)).transpose()?;
                 let operation = match record {
                     None => IrOperation::SharedWatch { object, test, site },
                     Some(record) => IrOperation::WatchObject { record, object, test },
@@ -506,5 +509,66 @@ impl Representation<'_, '_> {
             }
         }
         Ok(())
+    }
+}
+
+impl Representation<'_, '_> {
+    /// `test`, with the callback it names, if any, represented and filed
+    /// among the function's helpers as today's lowering files it, and named
+    /// by its ordinal.
+    fn wake_callback(&mut self, mut test: IrWakeTest) -> Result<IrWakeTest, RewriteFailure> {
+        let Some(number) = test.callback else {
+            return Ok(test);
+        };
+        let callback = self
+            .callbacks
+            .get_mut(number as usize)
+            .and_then(Option::take)
+            .ok_or(RewriteFailure::Malformed)?;
+        let (state, locals) = test.values.split_first().ok_or(RewriteFailure::Malformed)?;
+        if locals.len() != callback.captures.len() {
+            return Err(RewriteFailure::Malformed);
+        }
+        let mut captures = vec![Capture {
+            root: callback.target,
+            source: CaptureSource::Direct(*state),
+            ty: self.value_type(*state)?,
+            readonly: false,
+        }];
+        for ((root, ty), value) in callback.captures.iter().zip(locals) {
+            captures.push(Capture {
+                root: *root,
+                source: CaptureSource::Direct(*value),
+                ty: *ty,
+                readonly: false,
+            });
+        }
+        let signature = ChunkSignature {
+            result: IrType::Bool,
+            captures,
+            by_value: true,
+        };
+        // Today's lowering builds a callback with no overlap of its own.
+        let mut function = callback.function;
+        let splits = represent(
+            &mut function,
+            &mut Layout::default(),
+            self.checked,
+            self.context,
+            crate::OverlapLowering::Off,
+            self.index,
+            self.symbol,
+            Some(&signature),
+        )?;
+        if !splits.is_empty() {
+            return Err(RewriteFailure::Malformed);
+        }
+        crate::lowering::rewrite::validated(&function)?;
+        let mut synthesis = self.context.synthesis.borrow_mut();
+        let (ordinal, name) = synthesis.reserve(self.symbol).map_err(RewriteFailure::Lowering)?;
+        function.name = format!("_wake_guard_{name}");
+        synthesis.file(ordinal, function).map_err(RewriteFailure::Lowering)?;
+        test.callback = Some(ordinal);
+        Ok(test)
     }
 }

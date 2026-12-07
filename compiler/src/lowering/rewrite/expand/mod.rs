@@ -6,17 +6,20 @@
 //! `break` leaves gets the exit block that ends in `Unreachable`; a spawn
 //! starts a context, awaited and joined where the checker's plan says
 //! ([`contexts`]); an atomic statement takes and gives up its targets as
-//! today's lowering orders them ([`atomic`]); a byte-walk loop's header
-//! gets its wide probe ([`probe`]). The step
+//! today's lowering orders them ([`atomic`]), and a guard that calls a
+//! helper gets the callback a writer's wake calls ([`callback`]); a
+//! byte-walk loop's header gets its wide probe ([`probe`]). The step
 //! also writes down, as a [`Layout`], the order in which today's lowering
 //! allocates the blocks, which the order step restores once the regions are
 //! gone.
 
 mod atomic;
+mod callback;
 mod chunks;
 mod contexts;
 mod probe;
 
+pub(crate) use callback::Callback;
 pub(crate) use chunks::{Outlined, retarget};
 
 use std::collections::HashMap;
@@ -91,6 +94,9 @@ pub(crate) struct Layout {
     pub(crate) ledgers: Vec<AtomicLedger>,
     /// Each counted loop outlined for a range split, in statement order.
     pub(crate) chunks: Vec<Outlined>,
+    /// Each helper guard's wake callback, which the wake test of its watch
+    /// names by its place here until the representing step files it.
+    pub(crate) callbacks: Vec<Callback>,
     /// The block a function that transfers to itself in tail position
     /// starts its body in, which each transfer jumps back to with its
     /// arguments, as today's lowering gives such a function.
@@ -202,7 +208,16 @@ pub(crate) fn expand(
     contexts::contexts(function, checked, &regions, &statements)?;
     let mut placement = Placement::default();
     let mut ledgers = Vec::new();
-    atomic::atomics(function, context, &regions, &statements, &mut placement, &mut ledgers)?;
+    let mut callbacks = Vec::new();
+    atomic::atomics(
+        function,
+        context,
+        &regions,
+        &statements,
+        &mut placement,
+        &mut ledgers,
+        &mut callbacks,
+    )?;
     probe::probes(function, checked, &statements, &mut placement)?;
     let mut walk = Walk {
         function,
@@ -215,6 +230,7 @@ pub(crate) fn expand(
             counted: Vec::new(),
             ledgers,
             chunks: Vec::new(),
+            callbacks,
             tail_entry,
         },
         updates: Vec::new(),

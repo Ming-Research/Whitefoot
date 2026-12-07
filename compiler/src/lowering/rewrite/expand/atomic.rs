@@ -10,10 +10,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::callback::{Callback, outline};
 use super::{Placement, Regions, RewriteFailure, intern, whole_place};
 use crate::lowering::builder::{
     AtomicLedger, Condition, LoweringContext, Operand, Root, WakeScope, block_bindings,
-    expression_bindings, guard_condition, statement_bindings,
+    callback_captures, expression_bindings, guard_condition, statement_bindings,
 };
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
@@ -29,7 +30,8 @@ use crate::{
 };
 
 /// Expands every atomic statement of `function`, recording the blocks it
-/// adds in `placement` and each statement's lock ledger in `ledgers`.
+/// adds in `placement`, each statement's lock ledger in `ledgers` and each
+/// helper guard's wake callback in `callbacks`.
 pub(super) fn atomics(
     function: &mut IrFunction,
     context: &LoweringContext<'_>,
@@ -37,6 +39,7 @@ pub(super) fn atomics(
     statements: &HashMap<&NodePath, &CheckedStatement>,
     placement: &mut Placement,
     ledgers: &mut Vec<AtomicLedger>,
+    callbacks: &mut Vec<Callback>,
 ) -> Result<(), RewriteFailure> {
     let atomics = function
         .analysis
@@ -56,6 +59,7 @@ pub(super) fn atomics(
             statements,
             placement: &mut *placement,
             records,
+            callbacks: &mut *callbacks,
         };
         let ledger = expansion.atomic(region)?;
         records = expansion.records;
@@ -131,6 +135,7 @@ struct Expansion<'f, 'c, 'a> {
     placement: &'f mut Placement,
     /// How many records the function has made so far.
     records: u32,
+    callbacks: &'f mut Vec<Callback>,
 }
 
 /// Where control is while a sequence is written: a block and the place in
@@ -601,6 +606,11 @@ impl<'a> Expansion<'_, '_, 'a> {
                     self.take_through(&mut statement, &mut at, last, &direct, true, &mut before)?;
                 }
                 self.entries(&statement, &mut at, &roots)?;
+                let evaluated = Guard {
+                    expression: guard,
+                    instructions: guard_instructions.clone(),
+                    value: holds_value,
+                };
                 for (instruction, origin) in guard_instructions {
                     self.insert(&mut at, instruction, origin);
                 }
@@ -627,7 +637,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     block: watch,
                     at: 0,
                 };
-                self.watch(&statement, &mut at, guard, &read, &mut before)?;
+                self.watch(&statement, &mut at, &evaluated, &read, &mut before)?;
                 self.terminate(
                     at.block,
                     IrTerminator::Jump {
@@ -1022,7 +1032,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         &mut self,
         statement: &Statement<'_>,
         at: &mut Cursor,
-        guard: &CheckedExpression,
+        guard: &Guard<'_>,
         read: &BTreeSet<usize>,
         blocks: &mut Vec<IrBlockId>,
     ) -> Result<(), RewriteFailure> {
@@ -1079,13 +1089,15 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     /// The wake test a write of `target`'s state checks for `guard`, its
-    /// values evaluated at `at`, as today's lowering derives it.
+    /// values evaluated at `at`, as today's lowering derives it: a test of
+    /// the state's scalars, or else, for a guard that calls a helper, the
+    /// guard itself, outlined into a callback.
     fn wake_test(
         &mut self,
         statement: &Statement<'_>,
         target: &Target<'_>,
         at: &mut Cursor,
-        guard: &CheckedExpression,
+        guard: &Guard<'_>,
     ) -> Result<Option<IrWakeTest>, RewriteFailure> {
         let targets = statement
             .targets
@@ -1096,13 +1108,14 @@ impl<'a> Expansion<'_, '_, 'a> {
             function: &*self.function,
             context: self.context,
         };
-        let condition = guard_condition(&scope, guard, target.checked.binding, &targets)
+        let condition = guard_condition(&scope, guard.expression, target.checked.binding, &targets)
             .map_err(RewriteFailure::Lowering)?;
         if matches!(condition, Condition::True) {
-            if contains_call(guard) {
-                return Err(RewriteFailure::Unsupported("a wake callback"));
-            }
-            return Ok(None);
+            let Some(captures) = callback_captures(&scope, guard.expression, target.checked.binding, &targets)
+            else {
+                return Ok(None);
+            };
+            return self.callback(statement, target, at, guard, captures).map(Some);
         }
         let mut test = IrWakeTest {
             values: vec![target.state],
@@ -1112,6 +1125,57 @@ impl<'a> Expansion<'_, '_, 'a> {
         };
         self.wake_program(&condition, target.root, target.state, &mut test, at, statement.origin)?;
         Ok(Some(test))
+    }
+
+    /// The test that calls `guard`'s callback, which takes the state, then
+    /// each of `captures`, a local and its type, read at `at`.
+    fn callback(
+        &mut self,
+        statement: &Statement<'_>,
+        target: &Target<'_>,
+        at: &mut Cursor,
+        guard: &Guard<'_>,
+        captures: Vec<(BindingId, IrType)>,
+    ) -> Result<IrWakeTest, RewriteFailure> {
+        let mut values = vec![target.state];
+        let mut locals = Vec::with_capacity(captures.len());
+        for (binding, ty) in captures {
+            let root = self
+                .function
+                .analysis
+                .roots
+                .iter()
+                .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+                .and_then(IrRootId::from_index)
+                .ok_or(RewriteFailure::Malformed)?;
+            let place = whole_place(self.function, root)?;
+            let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            let checked = self.function.analysis.roots[root.index()].ty;
+            self.function.values.push(IrType::Checked(checked));
+            self.insert(
+                at,
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place }),
+                statement.origin,
+            );
+            values.push(result);
+            locals.push((root, ty));
+        }
+        let callback = outline(
+            self.function,
+            &guard.instructions,
+            guard.value,
+            target.root,
+            locals,
+            statement.origin,
+        )?;
+        let number = u32::try_from(self.callbacks.len()).map_err(|_| RewriteFailure::Malformed)?;
+        self.callbacks.push(callback);
+        Ok(IrWakeTest {
+            values,
+            atoms: Vec::new(),
+            program: Vec::new(),
+            callback: Some(number),
+        })
     }
 
     /// Appends `condition`'s atoms, values and postfix codes to `test`,
@@ -1279,11 +1343,12 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 }
 
-fn contains_call(expression: &CheckedExpression) -> bool {
-    matches!(expression, CheckedExpression::UserCall { .. })
-        || crate::semantic::model::expression_children(expression)
-            .into_iter()
-            .any(contains_call)
+/// A statement's guard: its expression, the instructions that evaluate it
+/// and the value they give.
+struct Guard<'a> {
+    expression: &'a CheckedExpression,
+    instructions: Vec<(IrInstruction, IrOrigin)>,
+    value: IrValueId,
 }
 
 /// What the wake-test derivation reads of a function in the expanded phase.
@@ -1324,5 +1389,27 @@ impl<'c> WakeScope<'c> for Scope<'_, 'c> {
             .copied()
             .ok_or(crate::LoweringFailure::InvalidCheckedProgram)?;
         Ok(self.lowered(checked)? == ty)
+    }
+
+    fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, crate::LoweringFailure> {
+        let roots = &self.function.analysis.roots;
+        // A reference variable holds an address, which no wake reads.
+        if roots.iter().any(|root| root.key == IrRootKey::Holder(binding)) {
+            return Ok(None);
+        }
+        let Some(root) = roots
+            .iter()
+            .find(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
+        else {
+            return Ok(None);
+        };
+        let checked = self
+            .function
+            .analysis
+            .types
+            .get(root.ty.index())
+            .copied()
+            .ok_or(crate::LoweringFailure::InvalidCheckedProgram)?;
+        self.lowered(checked).map(Some)
     }
 }

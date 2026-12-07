@@ -23,7 +23,7 @@ use super::super::builder::{
 };
 use super::super::lower_type;
 use super::RewriteFailure;
-use super::expand::Layout;
+use super::expand::{Callback, Layout};
 use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
@@ -114,11 +114,15 @@ pub(crate) struct Capture {
     pub(crate) readonly: bool,
 }
 
-/// What a chunk takes: its seed's and result's type and its captures.
+/// What a chunk takes: its seed's and result's type and its captures; or,
+/// with no seed, what a wake callback takes.
 #[derive(Clone, Debug)]
 pub(crate) struct ChunkSignature {
     pub(crate) result: IrType,
     pub(crate) captures: Vec<Capture>,
+    /// Whether each capture comes in as the value it holds, wherever the
+    /// function it is outlined from keeps it: a wake callback's do.
+    pub(crate) by_value: bool,
 }
 
 /// A range split the representing step met: where its placeholder stood,
@@ -172,7 +176,7 @@ pub(crate) fn represent<'c>(
         .collect::<Vec<_>>();
     // A holder's own storage root stands for what its paths name, which the
     // function does not own.
-    let storage = function
+    let mut storage = function
         .analysis
         .roots
         .iter()
@@ -221,6 +225,10 @@ pub(crate) fn represent<'c>(
                 function.readonly_reference_parameters.push(value);
             }
             captured.insert(capture.root, (value, capture.source));
+            if chunk.by_value {
+                *storage.get_mut(capture.root.index()).ok_or(RewriteFailure::Malformed)? = Storage::Value;
+                addresses.remove(&capture.root);
+            }
         }
     }
     for parameter in checked.parameters.iter().filter(|_| chunk.is_none()) {
@@ -265,11 +273,13 @@ pub(crate) fn represent<'c>(
 
     let rejoined = rejoined(&function.blocks);
     let held = held_values(function);
+    let callbacks = std::mem::take(&mut layout.callbacks).into_iter().map(Some).collect();
     let mut representation = Representation {
         function,
         context,
         checked,
         overlap,
+        index,
         symbol,
         storage,
         entry_values,
@@ -293,6 +303,7 @@ pub(crate) fn represent<'c>(
         tail_parameters,
         tail_calls: HashMap::new(),
         tail_jumps: HashMap::new(),
+        callbacks,
     };
     representation.awaited_types()?;
     let mut entry_states = representation.entry_states()?;
@@ -400,6 +411,8 @@ struct Representation<'f, 'c> {
     context: &'f LoweringContext<'c>,
     checked: &'f CheckedFunction,
     overlap: OverlapLowering,
+    /// The physical function's index, and its symbol.
+    index: usize,
     symbol: &'c str,
     storage: Vec<Storage>,
     /// The value each entry content stands for: a parameter.
@@ -446,6 +459,8 @@ struct Representation<'f, 'c> {
     tail_calls: HashMap<IrValueId, Vec<IrValueId>>,
     /// The arguments of each jump back to the tail entry, by its block.
     tail_jumps: HashMap<usize, Vec<IrValueId>>,
+    /// Each helper guard's wake callback until its watch files it.
+    callbacks: Vec<Option<Callback>>,
 }
 
 /// The values `function` binds to holders: the content each holder root
@@ -2206,7 +2221,11 @@ impl Representation<'_, '_> {
                         lower,
                         upper,
                         seed,
-                        signature: ChunkSignature { result: ty, captures },
+                        signature: ChunkSignature {
+                            result: ty,
+                            captures,
+                            by_value: false,
+                        },
                         calls: self.source_calls.len(),
                     });
                 }

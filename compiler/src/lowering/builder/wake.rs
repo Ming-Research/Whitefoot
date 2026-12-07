@@ -19,6 +19,7 @@
 
 use super::{IrBuilder, lower_type};
 mod callback;
+pub(in crate::lowering) use self::callback::callback_captures;
 use crate::semantic::{
     BindingId, CheckedBodyDisposition, CheckedBooleanOperation, CheckedExpression,
     CheckedIntegerOperation, CheckedMode, CheckedPlaceStep, CheckedStatement, CheckedValue,
@@ -294,6 +295,9 @@ pub(in crate::lowering) trait WakeScope<'program> {
     /// Whether reading the local `binding` yields a scalar of type `ty`
     /// itself, not a reference holder's address.
     fn captured_scalar(&self, binding: BindingId, ty: IrType) -> Result<bool, LoweringFailure>;
+    /// The type reading the local `binding` yields, through its slot where
+    /// it is kept in one; `None` when it is not bound here.
+    fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, LoweringFailure>;
 }
 
 /// The scalar types an atom compares, which the runtime loads by width.
@@ -652,6 +656,20 @@ impl<'program> WakeScope<'program> for IrBuilder<'program> {
             matches!(held, IrType::Address(referent) if referent.ty() == ty)
         } else {
             held == ty
+        })
+    }
+
+    fn captured_type(&self, binding: BindingId) -> Result<Option<IrType>, LoweringFailure> {
+        let Some(stored) = self.bindings.get(&binding).copied() else {
+            return Ok(None);
+        };
+        let held = self.value_type(stored)?;
+        if !self.addressed_bindings.contains(&binding) {
+            return Ok(Some(held));
+        }
+        Ok(match held {
+            IrType::Address(referent) => Some(referent.ty()),
+            _ => None,
         })
     }
 }
