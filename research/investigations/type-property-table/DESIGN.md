@@ -595,3 +595,89 @@ possible. In the chapter's text:
   `Array`, `Slots`, `Ring`, `Segments`, `Paged` and both range referents
   have, instead of a list that names some of them (section 7, rows 4 and 5).
 
+
+## 15. The table beside the active checker (item 478)
+
+Item 478 (C11 of `research/investigations/spec-redesign/SKELETON.md`) builds
+the block `compiler/src/semantic/kernel/property.rs` from the draft's table:
+`compiler/build.rs` reads chapter 6's table, its table of values, appendix B's
+host row and each host module's Changes by itself table, through
+`kernel/property/source.rs`. The active checker stays the acceptance path.
+While a compiler test records, each property it decides by a type is also
+read from the table (`compiler/src/semantic/check/property_shadow.rs`), and
+`driver::tests::property_table` compares the two over every conformance case.
+This section lists the active checker's sites that branch on a type's kind,
+for C13, which deletes them with the active checker, and says which
+comparison covers each. Measured on 53c4d9326 and 700f41ab9, 2026-12-07.
+
+The comparison, on the conformance corpus at 53c4d9326 (records compared,
+and the records the table answered otherwise):
+
+| Question | Active answer | Records | Otherwise |
+| --- | --- | --- | --- |
+| Copy | `model.rs` `type_has_copy_capability` | 243784 | 164 |
+| Drop | `linearity.rs` `linearity_class` | 243784 | 0 |
+| Release does work | `linearity.rs` `has_nonempty_release` | 243784 | 0 |
+| `==` | `expressions/equality.rs` `first_non_equality_part` | 243784 | 0 |
+| Const item | `types.rs` `const_eligible_type` | 243784 | 90075 |
+| Own storage on the heap | `types.rs` `names_heap_storage` | 1396 | 0 |
+| Frozen content | `frozen.rs` `first_unfrozen_part` | 31 | 0 |
+| Guard | `frozen.rs` `first_self_changing_part` | 22 | 1 |
+| Own handle | `frozen.rs` `first_own_handle_part` | 17 | 0 |
+| One-word cell | `decision_cell.rs` `reaches_decision_cell` | 126695 | 0 |
+| TYPE-9 placement, per site | `types.rs` `reject_placement` | 1269760 | 5 |
+
+- The 90075 const-item records are the enum row's Placement, the owner's
+  decision of section 7 row 1, and the 5 placement records are a map's
+  places, section 7 row 3. Five cases' rejections follow from them; each has
+  an entry in `tests/conformance/next/ledger/t4.jsonl`.
+- The 164 copy records were every runtime-capacity `Array<T>`: OWN-1 gives
+  an `Array` of either capacity form its element's capabilities, as the draft's
+  row does, and the active copy walk answered false. Item 478 fixed the walk.
+- `std::snapshot::Reserve` and `Job`, which take the fieldless class row in
+  the draft and count as host handles in the active rules, meet no question
+  that tells the two rows apart in any case: no case freezes or guards one.
+- The map's Layout ceiling of section 4 is no difference in the compiler:
+  lowering gives a map `(8, 8)`, one pointer, as the draft does, while active
+  OP-9 names no map and so gives it `(32, 16)`.
+  `lowering::tests::property_layout` compares the ceilings.
+
+The sites, by column, from a survey of `compiler/src/semantic/check/` at
+700f41ab9 (functions that match a nominal or storage kind, test a prelude or
+host name, or walk a type's parts):
+
+| Column | Sites | Covered by |
+| --- | --- | --- |
+| Copy | `ownership.rs` `first_noncopy_part`; `nominals.rs` `is_copy_type` | per-type Copy |
+| Drop | `linearity.rs` `release_graph_nodes` | per-type Drop |
+| `==` | `equality.rs` `first_non_equality_part` | per-type `==` |
+| `==` | `range_clauses/aggregate.rs` `expand_range_equality` | not compared: it expands an equality into relations, C5's comparison |
+| Placement | `types.rs` `const_eligible_type`, `reject_ineligible_const_storage` | per-type const item |
+| Placement | `types.rs` `reject_placement`, reached from `generics.rs` `check_type_parameter_placement` | per-site TYPE-9 |
+| Placement | `expressions/places.rs` `reject_runtime_content_move`; `control/results.rs` `cell_taken_apart_repair` | not compared: a move out of a cell's content, decided at the move, and a repair's text |
+| Storage | `types.rs` `names_heap_storage` | per-type own storage on the heap |
+| Storage | `calls/user.rs` `reject_allocating_call_under_no_heap` | not compared: it reads which prelude operations allocate, no type's cell |
+| Release does work | `linearity.rs` `release_shape`; `cleanup.rs` `drop_paths`, `residual_drop_paths`; `places.rs` `owned_take_cleanup` | per-type release; the cleanup paths read the same classification (`compiler/src/release.rs`) |
+| Changes by itself | `frozen.rs` `first_self_changing_part` | the guard walk |
+| Shared access | `frozen.rs` `first_unfrozen_part`, `host_opaque_template`, `is_frozen_type`, `is_frozen_content_parameter`; `nominal_instances.rs` `validate_frozen_instances` | the frozen-content walk |
+| Shared access | `nominal_instances.rs` `validate_shared_instances` | the own-handle walk |
+| Shared access | `decision_cell.rs` `is_decision_cell`, `reaches_decision_cell`; `control/atomic.rs` `shared_handle_type` | the one-word-cell walk; `shared_handle_type` selects the atomic target's handle and is not compared |
+| Parts | `frozen.rs` `first_part`; `linearity.rs` `owned_components`; `inventory.rs` `activate_nominal_fields`, `activate_type`; `nominal_instances.rs` `reaches_only_complete_nominals`; `held.rs` `snapshot_graph`, `within_held_cover`; `ensures.rs` `aggregate_supplies_data` | the walks that read Parts; inventory activation and acceptance caching are no property, and SNAP-1 retires |
+| Layout ceiling | `nominals.rs` `nominal_dependencies`; `held.rs` `fixed_host_layout` | not compared: they decide which nominals embed which and whether a layout is fixed at a symbolic instance; the ceilings are lowering's, compared by the lowering test |
+| Subscript | `flat_storage.rs` `resolve_storage_path`, `table_entry_type`, `selected_place_shape`; `places.rs` `elaborate_place_member`, `resolved_place_type`, `table_entry_of`, `readonly_path_member`; `references.rs` `satisfies_referent_requirement`; `generics/operands.rs` `place_prefix_selected_kind`; `range_clauses.rs` `range_suffixes`, `range_element_suffixes`; `requires.rs` `clause_member_projections`, `clause_subscript_projection`; `types.rs` `effect_selected_position`, `effect_path` | not compared, see below |
+| Measures | `control/proofs.rs` `check_affine_atom`; `flat_storage.rs` `check_indexed_measure_use`; `places.rs` `elaborate_place_members`; `range_clauses.rs` `Selected::fixed_length`; `requires.rs` `clause_trailing_measure` | not compared, see below |
+| Reference origin | `references.rs` `check_place_borrow_through`, `resolve_borrow_storage`, `check_segment_borrow`, `check_range_formation` | not compared, see below |
+
+Subscript, Measures and Reference origin are decided while a place is
+formed, step by step, in each of the 24 sites above, with no predicate over a
+type that a record could compare: the plan's per-site OP-4, MSR-1 and REF-4
+records would need a key per place step. The new checker's place block reads
+these cells, and its own comparison is where they meet the active checker.
+48 further sites branch on a kind for no property: they form or resolve
+types and places, render names, select a lowering representation, or
+substitute regions.
+
+When the draft files move to `spec/` at the switch, C13 updates or removes
+decision `build-derives-the-draft-type-property-table` in
+`design/decisions/compiler/front-end/build-inputs.md` and the two rows of
+`.github/change-scope.sh` that name `spec/next/`.
