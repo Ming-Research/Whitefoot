@@ -1,9 +1,10 @@
 # Decision fast-checks-never-run-a-whole-walk: the tests the fast check of this repository refuses
 # to run when an agent names them. Each walks the whole conformance corpus or the whole verdict
-# ledger, or checks every conformance case, and takes minutes; the full check before a merge runs
-# them whole. A line is the test's full name, the part to name instead (- where it has no part),
-# and what it walks, apart by tabs. A name here must be a test of the sources, which
-# .github/test-fast-state.sh checks.
+# ledger, checks every conformance case, or takes more than 10 s on its own (the 25 s a light request
+# may take less the 15 s of its build), and the full check before a merge runs them whole. A line is
+# the test's full name, the part to name instead (- where it has no part), and what it walks or how
+# long it takes (on a hosted 4-core machine, 2026-12-07), apart by tabs. A name here must be a test
+# of the sources, which .github/test-fast-state.sh checks.
 conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path	conformance/<id>	walks every conformance case
 conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules	ledger/<id>	walks every entry of the verdict ledger
 conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict	conformance/<id>	checks every conformance case twice
@@ -12,3 +13,26 @@ driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_cor
 driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
 driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
 driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings
+driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs	-	takes about 147 s on its own
+driver::pinned_repairs::every_rejection_kind_has_a_repair_pair	-	takes about 87 s on its own
+driver::tests::receipts::a_one_line_edit_of_firn_reanalyzes_one_function	-	takes about 53 s on its own
+driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives	-	takes about 41 s on its own
+driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone	-	takes about 37 s on its own
+semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure	-	takes about 37 s on its own
+semantic::entailment::state::tests::seeded_closures_match_complete_closures_on_real_programs	-	takes about 35 s on its own
+semantic::tests::kernel_derive::probes::a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles	-	takes about 25 s on its own
+semantic::tests::kernel_derive::probes::a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles	-	takes about 19 s on its own
+semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles	-	takes about 15 s on its own
+backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions	-	takes about 22 s on its own
+backend::tests::enumeration_records::a_record_that_contradicts_its_family_layout_ends_the_walk	-	takes about 20 s on its own
+backend::tests::enumeration_records::a_batch_of_only_self_and_parent_entries_asks_the_host_again	-	takes about 14 s on its own
+backend::tests::deterministic_target::a_forced_short_write_reports_the_absolute_endpoint_after_the_host_prefix	-	takes about 14 s on its own
+backend::tests::deterministic_target::a_mid_stream_read_failure_stops_the_drain_after_the_bytes_it_delivered	-	takes about 13 s on its own
+backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch	-	takes about 10 s on its own
+backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles	-	takes about 10 s on its own
+receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths	-	takes about 40 s on its own
+programs::network::firn_answers_commands_naming_a_key_twice_as_redis_does	-	takes about 16 s on its own
+programs::network::firn_answers_config_and_echoes_client_bytes_as_redis_does	-	takes about 16 s on its own
+programs::network::firn_answers_connection_commands_as_redis_does	-	takes about 16 s on its own
+programs::network::firn_answers_string_commands_as_redis_does	-	takes about 15 s on its own
+programs::containers::indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_modes	-	takes about 12 s on its own

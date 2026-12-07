@@ -153,7 +153,7 @@ criterion is derived from.
 | Job `tests` of a request that names a family of cases (at most 50 `conformance/<id>` or `ledger/<id>`) | at most 30 s clock |
 | Job `static` | at most 25 s user+sys |
 | Queue of a job, 90th percentile | at most 5 s |
-| Any single test a request may name | at most 5 s on one core; a longer test is not named by a fast request |
+| Any single test a request may name | at most 5 s on one core; a longer test is not named by a fast request (amended below) |
 | Per request, queue and job together, 90th percentile, a day after the change | at most 30 s |
 
 Where the numbers come from: the request of "After the change" above (a later request: 17.34 s for `tests`, 22.90 s
@@ -210,6 +210,57 @@ Whitefoot works only, `timed.source = 'fast'`, jobs created since 2026-12-06:
   so a narrowing by case would change what they assert. They run in the full check.
 - **Not changed:** the requests' build floor (the library with its tests is one crate), `static`'s steps, and the
   engine's per-step seconds, which it has no row for in Whitefoot's fast or nightly runs (`timed_steps`).
+
+### The seconds of each test (measured 2026-12-07 on hosted ubuntu-24.04, the gate's parts)
+
+A temporary workflow ran the gate's own parts (`make check-group`, unit parts 1 to 4 of 4 and the corpus parts
+`walk-1/3`, `receipts` and `rest`) on the branch with the new test commands, and printed each part's tests by the
+seconds libtest reported (`<N.NNNs>`, in the part's own run on four threads, so wall seconds of a test beside others;
+the part's annotation holds the tests down to about 1 s and was read for those at or over 5 s). The corpus parts
+`walk-2/3` and `walk-3/3` were not read: they run the same walk and ledger tests over other shards. Every test of the
+parts carried a time (855, 855, 854, 854 results in the four unit parts, 2 in `walk-1`, 1 in `receipts`, 293 of 294 in
+`rest`: one result line there lacked it), and the step that runs the tests compiled nothing: in each part 9 `Compiling`
+lines were counted before the first test result and 0 after it, and the run step's cargo line was `Finished ... in
+0.01s`, so cargo's target runner did not change the build.
+
+Tests of 10 s or more, which the fast check refuses (`.github/fast-whole-walks.txt`), by seconds:
+
+| Seconds | Test |
+|---|---|
+| 168 | `conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict` |
+| 147 | `driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs` |
+| 129 | `driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed` |
+| 118 | `driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus` |
+| 106 | `driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms` |
+| 87 | `driver::pinned_repairs::every_rejection_kind_has_a_repair_pair` |
+| 72 | `driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new` |
+| 59 | `conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path` (one third of the cases) |
+| 54 | `driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus` |
+| 53 | `driver::tests::receipts::a_one_line_edit_of_firn_reanalyzes_one_function` |
+| 41 | `driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives` |
+| 40 | `receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths` |
+| 37 | `driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone` |
+| 37, 35 | `semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure`, `...::seeded_closures_match_complete_closures_on_real_programs` |
+| 26 | `conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules` (one third of the entries) |
+| 25, 19, 15 | the three `semantic::tests::kernel_derive::probes::a_{guarded,flag,symmetric}_chain_s_work_grows_at_most_five_fold_when_it_doubles` |
+| 22 | `backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions` |
+| 20 | `backend::tests::enumeration_records::a_record_that_contradicts_its_family_layout_ends_the_walk` |
+| 14, 14, 13 | `backend::tests::enumeration_records::a_batch_of_only_self_and_parent_entries_asks_the_host_again`, `backend::tests::deterministic_target::a_forced_short_write_reports_the_absolute_endpoint_after_the_host_prefix`, `...::a_mid_stream_read_failure_stops_the_drain_after_the_bytes_it_delivered` |
+| 16, 16, 16, 15 | the four `programs::network::firn_answers_*_as_redis_does` of commands naming a key twice, config and echoes, connection commands, string commands |
+| 12 | `programs::containers::indexed_memberships_match_the_model_and_release_every_owner_in_both_lowering_modes` |
+| 10, 10 | `backend::tests::cost_shape::the_output_batch_costs_one_host_write_per_full_batch`, `backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles` |
+
+Thirty-two more tests took 5 to 10 s: in the unit parts nine of `backend::tests::*`, `semantic::tests::float_conversion::*`
+and `semantic::kernel::derive::tests::*` at 5.0 to 9.8 s, two in part 2, six in part 3, four in part 4; in
+`rest` eleven (`doc_examples::documentation_examples` 9.2 s, `programs::cache_slots::*` and `cache_slot_corners::*` 5.3 to
+9.1 s, `programs::containers::*` 8.8 s, `programs::network::firn_closes_a_client_silent_past_its_idle_limit_on_both_routes`
+8.2 s). They are named in requests as they are, and each adds its seconds to the request.
+
+**Amendment of the criterion.** The row "any single test a request may name: at most 5 s" was a first guess made
+before this table. The request's own limit leaves what the build does not use: 25 s clock less 15 s of build is 10 s.
+So the line for a single test is 10 s, and the list holds the tests over it; the 32 tests of 5 to 10 s stay
+nameable, each making a request longer by its seconds, and the engine's judgment of a test by its time, now applied
+to Whitefoot's results, flags a new test over its own line at the check before a merge.
 
 ## The other projects' fast checks (queried 2026-12-07)
 

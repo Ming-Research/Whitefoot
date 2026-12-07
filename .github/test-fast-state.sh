@@ -408,7 +408,10 @@ list_names_exist() {
         case $line in '#'* | '') continue ;; esac
         name=${line%%$'\t'*}
         function=${name##*::}
+        # The module the function stands in, which an inline `tests` module is
+        # not a file of: the last segment of the path before it that is not `tests`.
         parent=${name%::*}
+        while [ "${parent##*::}" = tests ] && [ "$parent" != tests ]; do parent=${parent%::*}; done
         parent=${parent##*::}
         if [ "$name" = "$function" ] || [ "$(awk -F '\t' '{ print NF }' <<< "$line")" -ne 3 ]; then
             echo "the whole-walk list has a line that is not a full test name with its part and what it walks: $line" >&2
