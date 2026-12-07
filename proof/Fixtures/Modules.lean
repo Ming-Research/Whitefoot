@@ -1,0 +1,811 @@
+import Fixtures.Select
+import Fixtures.GraphReader
+
+/-!
+# Probes of chapter 5's judgments on conformance cases
+
+Each probe is a conformance case transcribed by hand into the view the
+module judgments read (`Whitefoot/Modules/View.lean`): its directory tree,
+its graph record and, of each record, what chapter 5 reads. What typing
+gives (a field selection's struct, a call's callee and arguments, the types
+of a body's values) is written as typing would give it. The standard
+library is a fixture of its graph and of the part of `std::process` the
+cases name. A `#guard` checks that `check` gives each probe's expected
+verdict; `lake exe runs` checks each probe's expectation against the
+conformance manifest and the draft's rule maps, and each directory probe's
+graph and record list against what the reader reads from the case.
+
+The sample follows the owner's choice for part L4 (#492): a reject and an
+accept for each record-content rule of chapter 5 that has a manifest case.
+The last probe is constructed, not a manifest case: a no-heap entry whose
+heap use comes only from a type argument, which no manifest case has.
+-/
+
+namespace Kernel.Modules.Fixtures
+
+open Kernel.Modules
+open Kernel.Modules.Reader (stdDir)
+
+/-! ## Parameters -/
+
+/-- `count` complete types of a prefix-ordered token list, and the tokens
+after them. -/
+def takeTypes : Nat → Nat → List TyTok → List TyTok × List TyTok
+  | 0, _, ts => ([], ts)
+  | _, 0, ts => ([], ts)
+  | _, _, [] => ([], [])
+  | fuel + 1, n + 1, t :: ts =>
+    match t with
+    | .param k =>
+      let r := takeTypes fuel n ts
+      (.param k :: r.1, r.2)
+    | .head h a =>
+      let r := takeTypes fuel (a + n) ts
+      (.head h a :: r.1, r.2)
+
+def splitTypes : Nat → Nat → List TyTok → List TyRef
+  | 0, _, _ => []
+  | _, 0, _ => []
+  | fuel + 1, n + 1, ts =>
+    let r := takeTypes (ts.length + 1) 1 ts
+    r.1 :: splitTypes fuel n r.2
+
+/-- A type's arguments: the parts a value of a generic type the probes write
+holds, the shape of TYPE-12's Parts cell for them. -/
+def typeArgs (t : TyRef) : List TyRef :=
+  match t with
+  | .head _ a :: rest => splitTypes (a + 1) a rest
+  | _ => []
+
+/-- The probes' parameters: the prelude names they use, `Box` and `BoxSlots`
+as the types whose own storage is on the heap, and a type's arguments as
+its parts. -/
+def fixtureParams : Params :=
+  { prel := [("Box", .typeName), ("Option", .typeName), ("BoxSlots", .typeName), ("Slots", .typeName),
+      ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable)],
+    ownStorageOnHeap := fun t =>
+      (match t.head? with
+       | some (.head n _) => n == "Box" || n == "BoxSlots"
+       | _ => false),
+    partStep := typeArgs,
+    fuel := 64 }
+
+#guard typeArgs [.head "Option" 1, .head "Box" 1, .head "u8" 0] == [[.head "Box" 1, .head "u8" 0]]
+#guard typeArgs [.head "Pair" 2, .head "u8" 0, .param 0] == [[.head "u8" 0], [.param 0]]
+
+/-! ## The standard library fixture -/
+
+/-- The standard library's rows, as `lib/std/modules.wfg` writes them. -/
+def stdRows : List (List String × List (List String)) :=
+  [(["time"], []), (["io"], [["time"]]), (["text"], []), (["fs"], [["io"], ["text"]]),
+    (["net"], [["io"], ["time"]]), (["process"], [["io"], ["text"], ["fs"], ["time"]]),
+    (["snapshot"], [["time"]]), (["collections", "vector"], []), (["collections", "deque"], []),
+    (["collections", "slab"], []), (["collections", "hash_map"], []),
+    (["collections", "priority_queue"], []), (["collections", "ordered_map"], [])]
+
+def stdGraph : GraphRecord :=
+  { rows := stdRows.map fun r =>
+      { path := ⟨.pkg, r.1⟩, deps := r.2.map (fun d => (Path.mk .pkg d, (default : Site))), site := default } }
+
+def stdHost : Host :=
+  { dirs := stdDir :: (stdDir ++ ["collections"]) :: stdRows.map (fun r => stdDir ++ r.1),
+    files := (stdDir, "modules.wfg") :: stdRows.map (fun r => (stdDir ++ r.1, "module.wfm")) }
+
+def processFile : FileId := (stdDir ++ ["process"], "module.wfm")
+
+/-- The part of `std::process`'s interface the cases name. -/
+def processInterface : RecordView :=
+  { items := [
+      .decl { kind := .struct, name := "ExitStatus", isPublic := true, site := ⟨processFile, 0, 0⟩ },
+      .decl { kind := .func, name := "exit_status", isPublic := true, doc := true, site := ⟨processFile, 0, 0⟩,
+              header := { params := [{ name := "code", ty := [.lit "u8"] }],
+                          results := [{ name := "result", ty := [.path ⟨.here, ["ExitStatus"]⟩] }],
+                          row := [.lit "pure"] } }] }
+
+/-- The build supplies the definitions of the standard library's host
+functions. -/
+def fixtureSupplied (r : DeclRef) : Bool :=
+  match r with
+  | .decl n _ => n.pkg == stdDir
+  | .prel _ => false
+
+/-! ## Running a probe -/
+
+def ordinalsOf (p : Program) : FileId → Nat :=
+  match boundUnit p with
+  | .ok u => u.ordinal
+  | _ => fun _ => 0
+
+def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
+
+def runProbe (p : Program) : Verdict :=
+  check fixtureParams (selectFor p) [] (fun _ _ => []) fixtureSupplied p
+
+inductive ProbeKind where
+  | accept
+  | reject
+  deriving Repr, BEq
+
+/-- A probe: a case's id and expected verdict in the draft's rules, its
+transcription, and the payload its rejection must carry when the probe
+names one. A graph-formation probe has no transcription: section A of
+`lake exe runs` judges it from its directory. -/
+structure Probe where
+  id : String
+  kind : ProbeKind
+  rule : Option String := none
+  payload : Option (List String) := none
+  program : Option Program := none
+  inManifest : Bool := true
+
+/-- Whether the model gives a probe's expected verdict. -/
+def Probe.agrees (pr : Probe) : Bool :=
+  match pr.program with
+  | none => true
+  | some p =>
+    match runProbe p with
+    | .accept => pr.kind == .accept
+    | .reject r => pr.kind == .reject && pr.rule == some r.rule && pr.payload.all (· == r.payload)
+    | .input _ => false
+
+/-! ## Building transcriptions -/
+
+def here (n : String) : Path := ⟨.here, [n]⟩
+def pkgP (cs : List String) : Path := ⟨.pkg, cs⟩
+def stdP (cs : List String) : Path := ⟨.std, cs⟩
+def prim (n : String) : TyRef := [.head n 0]
+def boxOf (t : TyRef) : TyRef := .head "Box" 1 :: t
+def optionOf (t : TyRef) : TyRef := .head "Option" 1 :: t
+
+def row (path : List String) (deps : List Path) : Row :=
+  { path := pkgP path, deps := deps.map (fun d => (d, (default : Site))), site := default }
+
+def entryOf (name : String) (fn : List String) (noHeap : Bool) : EntryDecl :=
+  { name, path := pkgP fn, noHeap, site := default }
+
+def exitAlias (f : FileId) (a b : Nat) : ItemView :=
+  .aliasItem { name := "ExitStatus", upper := true, path := stdP ["process", "ExitStatus"], site := ⟨f, a, b⟩ }
+
+def exitFnAlias (f : FileId) (a b : Nat) : ItemView :=
+  .aliasItem { name := "exit_status", upper := false, path := stdP ["process", "exit_status"], site := ⟨f, a, b⟩ }
+
+def pathAlias (name : String) (upper : Bool) (target : List String) (f : FileId) (a b : Nat) : ItemView :=
+  .aliasItem { name, upper, path := pkgP target, site := ⟨f, a, b⟩ }
+
+def useAt (f : FileId) (k : UseKind) (a b : Nat) : Use := { kind := k, site := ⟨f, a, b⟩ }
+
+def sigUse (f : FileId) (q : Path) (a b : Nat) : Use :=
+  { kind := .path .typeName q, role := .signature, site := ⟨f, a, b⟩ }
+
+def mainSig : Sig :=
+  { results := [{ name := "status", ty := [.path (here "ExitStatus")] }], row := [.lit "pure"] }
+
+def u8Sig : Sig := { results := [{ name := "result", ty := [.lit "u8"] }], row := [.lit "pure"] }
+
+/-- `alias ExitStatus = std::process::ExitStatus;` and
+`public fn main() -> status: ExitStatus pure doc "Runs the program.";`. -/
+def rootInterface (f : FileId) : RecordView :=
+  { items := [exitAlias f 0 44,
+      .decl { kind := .func, name := "main", isPublic := true, doc := true, header := mainSig, site := ⟨f, 46, 114⟩,
+              clientNames := [(sigUse f (here "ExitStatus") 74 84, none)] }] }
+
+def call (f : FileId) (callee : Callee) (a b : Nat) : CallView := { callee, site := ⟨f, a, b⟩ }
+
+def exitCall (f : FileId) (a b : Nat) : CallView := call f (.func (here "exit_status") [] []) a b
+
+def fnCall (name : String) (f : FileId) (a b : Nat) : CallView := call f (.func (here name) [] []) a b
+
+/-- A call of `box_new::<T>`, a construction record whose declared result
+type is `Box<T>`. -/
+def boxNew (f : FileId) (a b : Nat) : CallView := call f (.op .construction (boxOf [.param 0])) a b
+
+def fnDef (name : String) (f : FileId) (a b : Nat) (calls : List CallView) (types : List TyRef)
+    (header : Sig := u8Sig) : DeclView :=
+  { kind := .func, name, body := true, header, calls, types, site := ⟨f, a, b⟩ }
+
+def mainDef (f : FileId) (a b : Nat) (calls : List CallView) : DeclView :=
+  fnDef "main" f a b calls [prim "ExitStatus", prim "u8"] mainSig
+
+/-- A case's module program, the standard library fixture beside it. -/
+def moduleProgram (dirs : List DirId) (files : List FileId) (g : GraphRecord)
+    (records : List (FileId × RecordView)) : Program :=
+  { host := { dirs := dirs ++ stdHost.dirs, files := files ++ stdHost.files }, stdRoot := stdDir,
+    graphs := [([], g), (stdDir, stdGraph)], records := records ++ [(processFile, processInterface)],
+    main := .graph [] }
+
+/-- A case's source bundle, the standard library fixture beside it. -/
+def bundleProgram (file : FileId) (record : RecordView) : Program :=
+  { host := stdHost, stdRoot := stdDir, graphs := [(stdDir, stdGraph)],
+    records := [(file, record), (processFile, processInterface)], main := .bundle [file] }
+
+def rootMod : ModId := ⟨[], []⟩
+def dataMod : ModId := ⟨[], ["data"]⟩
+def rootMain : FileId := ([], "main.wf")
+def rootIface : FileId := ([], "module.wfm")
+def graphFile : FileId := ([], "modules.wfg")
+def dataIface : FileId := (["data"], "module.wfm")
+def dataSign : FileId := (["data"], "sign.wf")
+
+/-- `pkg::data: []; pkg: [deps]; entry main = pkg::main;` -/
+def dataGraph (deps : List Path) : GraphRecord :=
+  { rows := [row ["data"] [], row [] deps], entries := [entryOf "main" ["main"] false] }
+
+/-- `pkg: [std::process];` and one entry naming `pkg::main`. -/
+def mainGraph (entry : String) (noHeap : Bool) : GraphRecord :=
+  { rows := [row [] [stdP ["process"]]], entries := [entryOf entry ["main"] noHeap] }
+
+def signSig : Sig :=
+  { params := [{ name := "value", ty := [.lit "i32"] }], results := [{ name := "result", ty := [.path (here "Sign")] }],
+    row := [.lit "pure"] }
+
+/-- `public enum Sign { Neg(); Zero(); Pos(); }` and its classifier's
+declaration, as several cases' `data/module.wfm` write them. -/
+def signItems : List ItemView :=
+  [.decl { kind := .enum, name := "Sign", isPublic := true, variants := ["Neg", "Zero", "Pos"], site := ⟨dataIface, 0, 18⟩ },
+   .decl { kind := .func, name := "sign_of", isPublic := true, doc := true, header := signSig, site := ⟨dataIface, 50, 139⟩,
+           clientNames := [(sigUse dataIface (here "Sign") 84 88, none)] }]
+
+/-- `fn sign_of(value: i32) -> result: Sign pure { ... }` in `data/sign.wf`. -/
+def signOfDef : DeclView := fnDef "sign_of" dataSign 0 45 [] [prim "i32", prim "Sign"] signSig
+
+def signFiles : List DirId × List FileId := ([[], ["data"]], [rootMain, rootIface, graphFile, dataIface, dataSign])
+
+/-! ## Rejections -/
+
+-- tests/conformance/cases/mod3-neg-module-slot-collision
+def slotCollision : Program :=
+  moduleProgram [[], ["util"]] [rootMain, rootIface, graphFile, (["util"], "module.wfm")]
+    { rows := [row ["util"] [], row [] [pkgP ["util"], stdP ["process"]]], entries := [entryOf "main" ["main"] false] }
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "util" rootMain 93 125 [] [prim "unit"]
+          { results := [{ name := "result", ty := [.lit "unit"] }], row := [.lit "pure"] }),
+        .decl (mainDef rootMain 144 182 [exitCall rootMain 185 216])] }),
+     (rootIface, rootInterface rootIface), ((["util"], "module.wfm"), {})]
+
+def slotCollisionProbe : Probe :=
+  { id := "mod3-neg-module-slot-collision", kind := .reject, rule := some "MOD-3", program := some slotCollision }
+
+#guard slotCollisionProbe.agrees
+
+-- tests/conformance/cases/mod4-neg-alias-after-item
+def aliasAfterItem : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131 [exitCall rootMain 134 165]),
+        pathAlias "data" false ["data"] rootMain 169 192] }),
+     (rootIface, rootInterface rootIface)]
+
+def aliasAfterItemProbe : Probe :=
+  { id := "mod4-neg-alias-after-item", kind := .reject, rule := some "MOD-12", payload := some ["main"],
+    program := some aliasAfterItem }
+
+#guard aliasAfterItemProbe.agrees
+
+-- tests/conformance/cases/mod4-neg-alias-case-mismatch
+def caseMismatch : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        pathAlias "sign" false ["data", "Sign"] rootMain 92 121,
+        .decl (mainDef rootMain 123 161 [exitCall rootMain 164 195])] }),
+     (rootIface, rootInterface rootIface)]
+
+def caseMismatchProbe : Probe :=
+  { id := "mod4-neg-alias-case-mismatch", kind := .reject, rule := some "MOD-4", program := some caseMismatch }
+
+#guard caseMismatchProbe.agrees
+
+-- tests/conformance/cases/mod5-neg-missing-edge
+def missingEdge : Program :=
+  moduleProgram [[], ["data"], ["report"]] (signFiles.2 ++ [(["report"], "module.wfm")])
+    { rows := [row ["data"] [], row ["report"] [pkgP ["data"]], row [] [pkgP ["report"], stdP ["process"]]],
+      entries := [entryOf "main" ["main"] false] }
+    [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131
+          [call rootMain (.func (pkgP ["data", "sign_of"]) [] []) 145 178, exitCall rootMain 181 212])],
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "sign_of"])) 145 163] }),
+     (rootIface, rootInterface rootIface), ((["report"], "module.wfm"), {})]
+
+def missingEdgeProbe : Probe :=
+  { id := "mod5-neg-missing-edge", kind := .reject, rule := some "MOD-5", program := some missingEdge }
+
+#guard missingEdgeProbe.agrees
+
+/-- `public struct Pair { public left: u8; right: u8; }` and its two
+functions, as `data/module.wfm` of the pair cases declares them. -/
+def pairItems (makePublic : Bool) : List ItemView :=
+  let pairUse (a b : Nat) : Use := sigUse dataIface (here "Pair") a b
+  [.decl { kind := .struct, name := "Pair", isPublic := true, site := ⟨dataIface, 0, 20⟩,
+           fields := [{ name := "left", isPublic := true, site := ⟨dataIface, 23, 39⟩ },
+                      { name := "right", site := ⟨dataIface, 42, 52⟩ }] },
+   .decl { kind := .func, name := "make", isPublic := makePublic, doc := true, site := ⟨dataIface, 56, 178⟩,
+           header := { params := [{ name := "left", ty := [.lit "u8"] }, { name := "right", ty := [.lit "u8"] }],
+                       results := [{ name := "pair", ty := [.path (here "Pair")] }], row := [.lit "pure"] },
+           clientNames := [(pairUse 94 98, none)] },
+   .decl { kind := .func, name := "right_of", isPublic := true, doc := true, site := ⟨dataIface, 180, 265⟩,
+           header := { params := [{ name := "pair", ty := [.path (here "Pair")] }],
+                       results := [{ name := "right", ty := [.lit "u8"] }], row := [.lit "pure"] },
+           clientNames := [(pairUse 198 202, none)] }]
+
+def pairFile : FileId := (["data"], "pair.wf")
+
+/-- `data/pair.wf`: the two definitions, which read the private field in
+their own module. -/
+def pairImpl : RecordView :=
+  { items := [
+      .decl (fnDef "make" pairFile 0 49 [] [prim "u8", prim "Pair"]
+        { params := [{ name := "left", ty := [.lit "u8"] }, { name := "right", ty := [.lit "u8"] }],
+          results := [{ name := "pair", ty := [.path (here "Pair")] }], row := [.lit "pure"] }),
+      .decl (fnDef "right_of" pairFile 169 212 [] [prim "Pair", prim "u8"]
+        { params := [{ name := "pair", ty := [.path (here "Pair")] }],
+          results := [{ name := "right", ty := [.lit "u8"] }], row := [.lit "pure"] })],
+    uses := [useAt pairFile (.construct (.decl dataMod "Pair") ["left", "right"]) 134 165,
+             useAt pairFile (.field (.decl dataMod "Pair") "right") 222 232] }
+
+def pairFiles : List FileId := [rootMain, rootIface, graphFile, dataIface, pairFile]
+
+-- tests/conformance/cases/mod5-neg-private-field-selection
+def privateFieldSelection : Program :=
+  moduleProgram [[], ["data"]] pairFiles (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := pairItems true }), (pairFile, pairImpl),
+     (rootMain, { items := [exitAlias rootMain 0 44, pathAlias "data" false ["data"] rootMain 45 68,
+        exitFnAlias rootMain 69 115,
+        .decl (mainDef rootMain 117 155
+          [call rootMain (.func ⟨.ident "data", ["make"]⟩ [] []) 169 205, exitCall rootMain 234 266])],
+                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 169 179,
+                           useAt rootMain (.field (.decl dataMod "Pair") "right") 219 229] }),
+     (rootIface, rootInterface rootIface)]
+
+def privateFieldSelectionProbe : Probe :=
+  { id := "mod5-neg-private-field-selection", kind := .reject, rule := some "MOD-5",
+    program := some privateFieldSelection }
+
+#guard privateFieldSelectionProbe.agrees
+
+-- tests/conformance/cases/mod5-neg-qualified-const-in-let
+def qualifiedConst : Program :=
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface] (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [.decl { kind := .constDecl, name := "marker", isPublic := true, site := ⟨dataIface, 0, 33⟩ }] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131 [exitCall rootMain 189 220])],
+                  frontiers := [{ tokens := [.pkg, .colons, .ident "data", .colons, .ident "marker", .other], consumed := 5,
+                                  site := ⟨rootMain, 147, 164⟩ }] }),
+     (rootIface, rootInterface rootIface)]
+
+def qualifiedConstProbe : Probe :=
+  { id := "mod5-neg-qualified-const-in-let", kind := .reject, rule := some "MOD-13", program := some qualifiedConst }
+
+#guard qualifiedConstProbe.agrees
+
+-- tests/conformance/cases/mod6-neg-public-in-implementation
+def publicInImplementation : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl { fnDef "helper" rootMain 93 132 [] [prim "u8"] with isPublic := true },
+        .decl (mainDef rootMain 151 189 [fnCall "helper" rootMain 203 211, exitCall rootMain 215 246])] }),
+     (rootIface, rootInterface rootIface)]
+
+def publicInImplementationProbe : Probe :=
+  { id := "mod6-neg-public-in-implementation", kind := .reject, rule := some "MOD-6",
+    program := some publicInImplementation }
+
+#guard publicInImplementationProbe.agrees
+
+def leakSig : Sig :=
+  { params := [{ name := "value", ty := [.path (here "Secret")] }], results := [{ name := "result", ty := [.lit "i32"] }],
+    row := [.lit "pure"] }
+
+def leakFile : FileId := (["data"], "leak.wf")
+
+-- tests/conformance/cases/mod6-neg-private-type-in-public-signature
+def privateTypeInSignature : Program :=
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, leakFile]
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [
+        .decl { kind := .struct, name := "Secret", site := ⟨dataIface, 0, 15⟩,
+                fields := [{ name := "value", site := ⟨dataIface, 18, 29⟩ }] },
+        .decl { kind := .func, name := "leak", isPublic := true, doc := true, header := leakSig,
+                site := ⟨dataIface, 33, 115⟩, clientNames := [(sigUse dataIface (here "Secret") 54 60, none)] }] }),
+     (leakFile, { items := [.decl (fnDef "leak" leakFile 0 44 [] [prim "Secret", prim "i32"] leakSig)],
+                  uses := [useAt leakFile (.field (.decl dataMod "Secret") "value") 54 65] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131 [exitCall rootMain 134 165])] }),
+     (rootIface, rootInterface rootIface)]
+
+def privateTypeInSignatureProbe : Probe :=
+  { id := "mod6-neg-private-type-in-public-signature", kind := .reject, rule := some "MOD-14",
+    program := some privateTypeInSignature }
+
+#guard privateTypeInSignatureProbe.agrees
+
+-- tests/conformance/cases/mod7-neg-interface-body
+def interfaceBody : Program :=
+  moduleProgram [[]] [rootIface, graphFile] (mainGraph "main" false)
+    [(rootIface, { items := [exitAlias rootIface 0 44, exitFnAlias rootIface 45 91,
+        .decl { kind := .func, name := "main", isPublic := true, body := true, header := mainSig,
+                site := ⟨rootIface, 93, 138⟩, calls := [exitCall rootIface 148 172],
+                clientNames := [(sigUse rootIface (here "ExitStatus") 121 131, none)] }] })]
+
+def interfaceBodyProbe : Probe :=
+  { id := "mod7-neg-interface-body", kind := .reject, rule := some "MOD-7", program := some interfaceBody }
+
+#guard interfaceBodyProbe.agrees
+
+-- tests/conformance/cases/mod7-neg-definition-differs
+def definitionDiffers : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems }),
+     (dataSign, { items := [.decl (fnDef "sign_of" dataSign 0 54 [] [prim "i32", prim "Sign"]
+        { signSig with clauses := [.requires [.binder "value", .lit "!=", .lit "0_i32"]] })] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131 [exitCall rootMain 134 165])] }),
+     (rootIface, rootInterface rootIface)]
+
+def definitionDiffersProbe : Probe :=
+  { id := "mod7-neg-definition-differs", kind := .reject, rule := some "MOD-15",
+    payload := some ["the number of contract clauses"], program := some definitionDiffers }
+
+#guard definitionDiffersProbe.agrees
+
+def laterSig : Sig :=
+  { params := [{ name := "value", ty := [.lit "i32"] }], results := [{ name := "result", ty := [.lit "i32"] }],
+    row := [.lit "pure"] }
+
+/-- `Sign`, `sign_of` and the pending `later`, as both mod8 cases'
+`data/module.wfm` declare them. -/
+def pendingItems : List ItemView :=
+  signItems ++
+    [.decl { kind := .func, name := "later", isPublic := true, doc := true, header := laterSig,
+             site := ⟨dataIface, 141, 216⟩ }]
+
+-- tests/conformance/cases/mod8-neg-pending-declaration-blocks-composition
+def pendingBlocks : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := pendingItems }), (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "main" rootMain 93 131
+          [call rootMain (.func (pkgP ["data", "later"]) [] []) 146 177, exitCall rootMain 180 211]
+          [prim "ExitStatus", prim "i32", prim "u8"] mainSig)],
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 146 161] }),
+     (rootIface, rootInterface rootIface)]
+
+def pendingBlocksProbe : Probe :=
+  { id := "mod8-neg-pending-declaration-blocks-composition", kind := .reject, rule := some "MOD-8",
+    program := some pendingBlocks }
+
+#guard pendingBlocksProbe.agrees
+
+-- tests/conformance/cases/mod9-neg-private-entry
+def privateEntry : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131 [exitCall rootMain 134 165])] }),
+     (rootIface, {})]
+
+def privateEntryProbe : Probe :=
+  { id := "mod9-neg-private-entry", kind := .reject, rule := some "MOD-9", program := some privateEntry }
+
+#guard privateEntryProbe.agrees
+
+-- tests/conformance/cases/mod9-neg-heap-declaration-in-module
+def heapInModule : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := [.heap ⟨rootMain, 0, 16⟩, exitAlias rootMain 18 62, exitFnAlias rootMain 63 109,
+        .decl (mainDef rootMain 111 149 [exitCall rootMain 152 183])] }),
+     (rootIface, rootInterface rootIface)]
+
+def heapInModuleProbe : Probe :=
+  { id := "mod9-neg-heap-declaration-in-module", kind := .reject, rule := some "PROG-4", program := some heapInModule }
+
+#guard heapInModuleProbe.agrees
+
+def namesBoxFile : FileId := ([], "stor8-neg-no-heap-names-box.wf")
+
+-- tests/conformance/cases/stor8-neg-no-heap-names-box.wf
+def namesBox : Program :=
+  bundleProgram namesBoxFile
+    { items := [.heap ⟨namesBoxFile, 0, 16⟩, exitAlias namesBoxFile 18 62, exitFnAlias namesBoxFile 63 109,
+        .decl { kind := .struct, name := "Cell", site := ⟨namesBoxFile, 111, 124⟩,
+                fields := [{ name := "content", site := ⟨namesBoxFile, 127, 145⟩ }],
+                written := [(boxOf (prim "u64"), ⟨namesBoxFile, 136, 144⟩)] },
+        .decl (mainDef namesBoxFile 149 187 [exitCall namesBoxFile 384 408])] }
+
+def namesBoxProbe : Probe :=
+  { id := "stor8-neg-no-heap-names-box", kind := .reject, rule := some "PROG-5", program := some namesBox }
+
+#guard namesBoxProbe.agrees
+
+def callsRowFile : FileId := ([], "stor8-neg-no-heap-calls-allocating-row.wf")
+
+-- tests/conformance/cases/stor8-neg-no-heap-calls-allocating-row.wf
+def callsRow : Program :=
+  bundleProgram callsRowFile
+    { items := [.heap ⟨callsRowFile, 0, 16⟩, exitAlias callsRowFile 18 62, exitFnAlias callsRowFile 63 109,
+        .decl { mainDef callsRowFile 111 149
+                  [call callsRowFile (.op .construction [.head "BoxSlots" 1, .param 0]) 338 375,
+                   exitCall callsRowFile 440 464, exitCall callsRowFile 478 502] with
+                written := [(prim "u64", ⟨callsRowFile, 354, 357⟩)] }] }
+
+def callsRowProbe : Probe :=
+  { id := "stor8-neg-no-heap-calls-allocating-row", kind := .reject, rule := some "PROG-5", program := some callsRow }
+
+#guard callsRowProbe.agrees
+
+-- tests/conformance/cases/stor8-neg-entry-closure-allocates
+def closureAllocates : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "boxed" rootMain 93 124 [boxNew rootMain 138 165] [boxOf (prim "u8"), prim "u8"]),
+        .decl (mainDef rootMain 184 222 [fnCall "boxed" rootMain 236 243, exitCall rootMain 254 278])] }),
+     (rootIface, rootInterface rootIface)]
+
+def closureAllocatesProbe : Probe :=
+  { id := "stor8-neg-entry-closure-allocates", kind := .reject, rule := some "MOD-17",
+    payload := some ["main", "boxed"], program := some closureAllocates }
+
+#guard closureAllocatesProbe.agrees
+
+-- tests/conformance/cases/stor8-neg-entry-closure-holds-heap-layout
+def holdsHeapLayout : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "wipe" rootMain 93 123 [call rootMain (.op .construction (optionOf [.param 0])) 291 307]
+          [optionOf (boxOf (prim "u8")), prim "u8"]),
+        .decl (mainDef rootMain 326 364 [fnCall "wipe" rootMain 378 384, exitCall rootMain 395 419])] }),
+     (rootIface, rootInterface rootIface)]
+
+def holdsHeapLayoutProbe : Probe :=
+  { id := "stor8-neg-entry-closure-holds-heap-layout", kind := .reject, rule := some "MOD-17",
+    payload := some ["main", "wipe"], program := some holdsHeapLayout }
+
+#guard holdsHeapLayoutProbe.agrees
+
+def nSig : Sig :=
+  { params := [{ name := "n", ty := [.lit "u8"] }], results := [{ name := "result", ty := [.lit "u8"] }],
+    row := [.lit "pure"] }
+
+-- tests/conformance/cases/stor8-neg-recursive-allocating-component
+def recursiveComponent : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "ping" rootMain 93 128 [boxNew rootMain 323 347, fnCall "pong" rootMain 441 454]
+          [prim "u8", boxOf (prim "u8"), prim "bool"] nSig),
+        .decl (fnDef "pong" rootMain 474 509 [fnCall "ping" rootMain 523 533] [prim "u8"] nSig),
+        .decl (mainDef rootMain 553 591 [fnCall "ping" rootMain 605 618, exitCall rootMain 629 653])] }),
+     (rootIface, rootInterface rootIface)]
+
+def recursiveComponentProbe : Probe :=
+  { id := "stor8-neg-recursive-allocating-component", kind := .reject, rule := some "MOD-17",
+    payload := some ["main", "ping"], program := some recursiveComponent }
+
+#guard recursiveComponentProbe.agrees
+
+/-- `fn run<fn work() -> result: u8 pure>() -> result: u8 pure`, which calls
+its function-kind formal, or `keep`, which does not. -/
+def runDef (name : String) (calls : Bool) (a b : Nat) (callAt : Nat) : DeclView :=
+  { fnDef name rootMain a b (if calls then [call rootMain (.formal 0) callAt (callAt + 6)] else []) [prim "u8"] with
+    generic := true,
+    header := { u8Sig with generics := [{ name := "work", kind := "fn" }] } }
+
+-- tests/conformance/cases/stor8-neg-called-allocating-actual
+def calledActual : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "allocate" rootMain 93 127 [boxNew rootMain 141 168] [boxOf (prim "u8"), prim "u8"]),
+        .decl (runDef "run" true 187 246 415),
+        .decl (mainDef rootMain 441 479
+          [call rootMain (.func (here "run") [] [.path (here "allocate") []]) 493 514, exitCall rootMain 524 548])] }),
+     (rootIface, rootInterface rootIface)]
+
+def calledActualProbe : Probe :=
+  { id := "stor8-neg-called-allocating-actual", kind := .reject, rule := some "MOD-17",
+    payload := some ["main", "run", "allocate"], program := some calledActual }
+
+#guard calledActualProbe.agrees
+
+/-! ## Accepted and run cases -/
+
+-- tests/conformance/cases/stor8-pos-uncalled-supplied-actual
+def uncalledActual : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "allocate" rootMain 93 127 [boxNew rootMain 141 168] [boxOf (prim "u8"), prim "u8"]),
+        .decl (runDef "keep" false 187 247 0),
+        .decl (mainDef rootMain 409 447
+          [call rootMain (.func (here "keep") [] [.path (here "allocate") []]) 461 483, exitCall rootMain 493 517])] }),
+     (rootIface, rootInterface rootIface)]
+
+def uncalledActualProbe : Probe :=
+  { id := "stor8-pos-uncalled-supplied-actual", kind := .accept, program := some uncalledActual }
+
+#guard uncalledActualProbe.agrees
+
+-- tests/conformance/cases/stor8-pos-unused-allocating-helper
+def unusedHelper : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (fnDef "boxed" rootMain 93 124 [boxNew rootMain 138 165] [boxOf (prim "u8"), prim "u8"]),
+        .decl (mainDef rootMain 184 222 [exitCall rootMain 232 256])] }),
+     (rootIface, rootInterface rootIface)]
+
+def unusedHelperProbe : Probe :=
+  { id := "stor8-pos-unused-allocating-helper", kind := .accept, program := some unusedHelper }
+
+#guard unusedHelperProbe.agrees
+
+def aFile : FileId := ([], "a.wf")
+def bFile : FileId := ([], "b.wf")
+
+-- tests/conformance/cases/mod3-pos-forward-visibility-across-records
+def forwardVisibility : Program :=
+  moduleProgram [[]] [aFile, bFile, rootIface, graphFile] (mainGraph "main" false)
+    [(aFile, { items := [exitAlias aFile 0 44, exitFnAlias aFile 45 91,
+        .decl (mainDef aFile 93 131 [fnCall "narrow" aFile 249 255, exitCall aFile 278 302])],
+               uses := [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234,
+                        useAt aFile (.field (.decl rootMod "Point") "x") 263 266] }),
+     (bFile, { items := [
+        .decl { kind := .constDecl, name := "limit", site := ⟨bFile, 0, 24⟩ },
+        .decl { kind := .constDecl, name := "zero", site := ⟨bFile, 26, 50⟩ },
+        .decl { kind := .struct, name := "Point", site := ⟨bFile, 52, 66⟩, fields := [{ name := "x", site := ⟨bFile, 69, 76⟩ }] },
+        .decl (fnDef "narrow" bFile 80 122 [] [prim "u64", prim "u8"]
+          { params := [{ name := "value", ty := [.lit "u64"] }], results := [{ name := "result", ty := [.lit "u8"] }],
+            row := [.lit "pure"] })] }),
+     (rootIface, rootInterface rootIface)]
+
+def forwardVisibilityProbe : Probe :=
+  { id := "mod3-pos-forward-visibility-across-records", kind := .accept, program := some forwardVisibility }
+
+#guard forwardVisibilityProbe.agrees
+
+-- tests/conformance/cases/mod4-pos-aliases
+def aliases : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems ++ [
+        .decl { kind := .struct, name := "Point", isPublic := true, site := ⟨dataIface, 141, 162⟩,
+                fields := [{ name := "x", isPublic := true, site := ⟨dataIface, 165, 179⟩ }] },
+        .decl { kind := .constDecl, name := "origin", isPublic := true, site := ⟨dataIface, 183, 216⟩ }] }),
+     (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, pathAlias "Point" true ["data", "Point"] rootMain 45 76,
+        pathAlias "Pos" true ["data", "Sign", "Pos"] rootMain 77 110,
+        pathAlias "classify" false ["data", "sign_of"] rootMain 111 147,
+        pathAlias "data" false ["data"] rootMain 148 171, exitFnAlias rootMain 172 218,
+        pathAlias "origin" false ["data", "origin"] rootMain 219 252,
+        .decl (fnDef "main" rootMain 254 292
+          [fnCall "classify" rootMain 493 501, call rootMain (.func ⟨.ident "data", ["sign_of"]⟩ [] []) 528 540,
+           exitCall rootMain 723 750]
+          [prim "ExitStatus", prim "Point", prim "Sign", prim "u8"] mainSig)],
+                  uses := [useAt rootMain (.construct (.decl dataMod "Point") ["x"]) 441 457,
+                           useAt rootMain (.field (.decl dataMod "Point") "x") 510 513,
+                           useAt rootMain (.path .callable ⟨.ident "data", ["sign_of"]⟩) 528 540] }),
+     (rootIface, rootInterface rootIface)]
+
+def aliasesProbe : Probe := { id := "mod4-pos-aliases", kind := .accept, program := some aliases }
+
+#guard aliasesProbe.agrees
+
+def headerAfterHeapFile : FileId := ([], "mod4-pos-alias-header-after-heap-declaration.wf")
+
+-- tests/conformance/cases/mod4-pos-alias-header-after-heap-declaration.wf
+def headerAfterHeap : Program :=
+  bundleProgram headerAfterHeapFile
+    { items := [.heap ⟨headerAfterHeapFile, 0, 16⟩, exitAlias headerAfterHeapFile 18 62,
+        exitFnAlias headerAfterHeapFile 63 109,
+        .decl (mainDef headerAfterHeapFile 111 149 [exitCall headerAfterHeapFile 245 269])] }
+
+def headerAfterHeapProbe : Probe :=
+  { id := "mod4-pos-alias-header-after-heap-declaration", kind := .accept, program := some headerAfterHeap }
+
+#guard headerAfterHeapProbe.agrees
+
+/-- `mod5-pos-private-fields-stay-inside-their-module`, with `make` public
+or, for the second locality pair, private. -/
+def privateFieldsInsideWith (makePublic : Bool) : Program :=
+  moduleProgram [[], ["data"]] pairFiles (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := pairItems makePublic }), (pairFile, pairImpl),
+     (rootMain, { items := [exitAlias rootMain 0 44, pathAlias "data" false ["data"] rootMain 45 68,
+        exitFnAlias rootMain 69 115,
+        .decl (mainDef rootMain 117 155
+          [call rootMain (.func ⟨.ident "data", ["make"]⟩ [] []) 287 323,
+           call rootMain (.func ⟨.ident "data", ["right_of"]⟩ [] []) 362 389, exitCall rootMain 535 566])],
+                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 287 296,
+                           useAt rootMain (.field (.decl dataMod "Pair") "left") 337 346,
+                           useAt rootMain (.path .callable ⟨.ident "data", ["right_of"]⟩) 362 375] }),
+     (rootIface, rootInterface rootIface)]
+
+-- tests/conformance/cases/mod5-pos-private-fields-stay-inside-their-module
+def privateFieldsInside : Program := privateFieldsInsideWith true
+
+def privateFieldsInsideProbe : Probe :=
+  { id := "mod5-pos-private-fields-stay-inside-their-module", kind := .accept, program := some privateFieldsInside }
+
+#guard privateFieldsInsideProbe.agrees
+
+-- tests/conformance/cases/mod7-pos-spelling-and-define-sharing-may-differ
+def defineSharing : Program :=
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := signItems ++ [
+        .decl { kind := .func, name := "bounded", isPublic := true, doc := true, site := ⟨dataIface, 141, 213⟩,
+                header := { params := [{ name := "value", ty := [.lit "u64"] }],
+                            results := [{ name := "result", ty := [.path (pkgP ["data", "Sign"])] }],
+                            row := [.lit "pure"],
+                            clauses := [.define "limit" [.lit "10_u64"],
+                                        .requires [.binder "value", .lit "<", .binder "limit"]] },
+                clientNames := [(sigUse dataIface (pkgP ["data", "Sign"]) 175 190, none)] }],
+                   uses := [sigUse dataIface (pkgP ["data", "Sign"]) 175 190] }),
+     (dataSign, { items := [.decl signOfDef,
+        .decl (fnDef "bounded" dataSign 213 267 [] [prim "u64", prim "Sign"]
+          { params := [{ name := "value", ty := [.lit "u64"] }], results := [{ name := "result", ty := [.path (here "Sign")] }],
+            row := [.lit "pure"], clauses := [.requires [.binder "value", .lit "<", .lit "10_u64"]] })] }),
+     (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl (mainDef rootMain 93 131
+          [call rootMain (.func (pkgP ["data", "bounded"]) [] []) 145 178, exitCall rootMain 181 212])],
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "bounded"])) 145 163] }),
+     (rootIface, rootInterface rootIface)]
+
+def defineSharingProbe : Probe :=
+  { id := "mod7-pos-spelling-and-define-sharing-may-differ", kind := .accept, program := some defineSharing }
+
+#guard defineSharingProbe.agrees
+
+-- tests/conformance/cases/mod8-pos-pending-declaration-checks
+def pendingChecks : Program :=
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := pendingItems }), (dataSign, { items := [.decl signOfDef] }),
+     (rootMain, { items := [.decl (fnDef "caller" rootMain 0 33
+          [call rootMain (.func (pkgP ["data", "later"]) [] []) 48 79] [prim "i32"] laterSig)],
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 48 63] }),
+     (rootIface, {})]
+
+def pendingChecksProbe : Probe :=
+  { id := "mod8-pos-pending-declaration-checks", kind := .accept, program := some pendingChecks }
+
+#guard pendingChecksProbe.agrees
+
+def noHeapFile : FileId := ([], "stor8-pos-no-heap-program.wf")
+
+-- tests/conformance/cases/stor8-pos-no-heap-program.wf
+def noHeapProgram : Program :=
+  bundleProgram noHeapFile
+    { items := [.heap ⟨noHeapFile, 0, 16⟩, exitAlias noHeapFile 18 62, exitFnAlias noHeapFile 63 109,
+        .decl { mainDef noHeapFile 111 149
+                  [call noHeapFile (.op .construction [.head "Slots" 2, .param 0, .param 1]) 369 391,
+                   call noHeapFile (.op .other []) 394 431, exitCall noHeapFile 498 522,
+                   exitCall noHeapFile 536 560] with
+                written := [(prim "u64", ⟨noHeapFile, 380, 383⟩)] }] }
+
+def noHeapProgramProbe : Probe :=
+  { id := "stor8-pos-no-heap-program", kind := .accept, program := some noHeapProgram }
+
+#guard noHeapProgramProbe.agrees
+
+/-! ## A constructed probe: heap use through a type argument
+
+No manifest case has a no-heap entry whose heap use comes only from a type
+argument. Here `main` calls `hold::<Box<u8>>()`, whose body evaluates a
+value of `Option<T>`; no value of `main` holds a `Box`, and the concrete
+type `Option<Box<u8>>` of `hold`'s instance does. -/
+
+def typeArgument : Program :=
+  moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
+        .decl { fnDef "hold" rootMain 93 130 [call rootMain (.op .construction (optionOf [.param 0])) 140 160]
+                  [optionOf [.param 0], prim "u8"] with
+                generic := true, header := { u8Sig with generics := [{ name := "T" }] } },
+        .decl (mainDef rootMain 170 210
+          [call rootMain (.func (here "hold") [boxOf (prim "u8")] []) 220 250, exitCall rootMain 260 290])] }),
+     (rootIface, rootInterface rootIface)]
+
+def typeArgumentProbe : Probe :=
+  { id := "constructed: a no-heap entry's heap use through a type argument", kind := .reject,
+    rule := some "MOD-17", payload := some ["main", "hold"], program := some typeArgument, inManifest := false }
+
+#guard typeArgumentProbe.agrees
+
+-- The probes whose entries state the no-heap requirement: each closure walk
+-- ends within the fuel.
+#guard [closureAllocates, holdsHeapLayout, recursiveComponent, calledActual, uncalledActual, unusedHelper,
+    typeArgument].all fun p => closureEnds fixtureParams p (.decl rootMod "main")
+
+end Kernel.Modules.Fixtures
