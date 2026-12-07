@@ -95,6 +95,7 @@ jobs:
             tool=${tool#[}
             tool=${tool%]:}
             git checkout -q "$sha"
+            num=$n
             out="$RUNNER_TEMP/fault-$n.txt"
             case "$tool" in
               theorems) cmd="lake build Whitefoot && lake exe theorems" ;;
@@ -108,11 +109,11 @@ jobs:
             if perl ../.github/run-check.pl "fault-$n" sh -c "$cmd" > "$out" 2>&1; then
               echo "Fault $n [$tool] was not detected" >> "$out"
               report error "Fault $n [$tool] was not detected" "$out"
-              echo "fault $n [$tool]: NOT detected" >> "$RUNNER_TEMP/summary.txt"
+              echo "fault $num [$tool]: NOT detected" >> "$RUNNER_TEMP/summary.txt"
               status=1
             else
               report warning "Fault $n [$tool] detected" "$out"
-              echo "fault $n [$tool]: detected by $(grep -m1 -E 'error:|problems' "$out" | cut -c1-160)" >> "$RUNNER_TEMP/summary.txt"
+              echo "fault $num [$tool]: detected by $(grep -m1 -E 'error:|problems' "$out" | cut -c1-160)" >> "$RUNNER_TEMP/summary.txt"
             fi
             git checkout -q "$head"
           done < "$RUNNER_TEMP/faults.txt"
