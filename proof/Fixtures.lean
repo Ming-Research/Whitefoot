@@ -10,6 +10,8 @@ import Fixtures.Relations
 import Fixtures.RelationCorners
 import Fixtures.Types
 import Fixtures.TypesTesting
+import Fixtures.Derivation
+import Fixtures.DerivationTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
