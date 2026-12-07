@@ -158,6 +158,7 @@ the part, its own bound variables renamed apart from that read. -/
 def stated (c : Lifted Ty) (t : Term) : Stated :=
   c.inv.stated.substMany [(c.inv.binder, c.partTerm t)]
 
+-- spec INV-2 275ea6c6ca384f18
 /-- The carried invariant's instance over the carrying term `t` at one tuple
 of values of its path's subscripts, in order. At the empty path it is the
 declared invariant itself. On a longer path it holds wherever the read of
