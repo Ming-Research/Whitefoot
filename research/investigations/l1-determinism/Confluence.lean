@@ -15,7 +15,7 @@ inputs allow and that does not end the execution.
 
 namespace Trial
 
-variable {M L : Type} [DecidableEq L]
+variable {M L : Type}
 
 /-- A sequence of steps, one for each label of the list, in order. -/
 inductive Path (step : M → L → Option M) : M → List L → M → Prop where
@@ -33,6 +33,8 @@ structure Commuting (step : M → L → Option M) (eqv : M → M → Prop) (good
   diamond : ∀ m ma mb a b, good m → a ≠ b → step m a = some ma → step m b = some mb →
     ∃ mab mba, step ma b = some mab ∧ step mb a = some mba ∧ eqv mab mba
 
+variable [DecidableEq L]
+
 /-- How often a label occurs in a list. -/
 def occ (a : L) : List L → Nat
   | [] => 0
@@ -49,7 +51,10 @@ theorem occ_zero {a : L} {w : List L} (h : a ∉ w) : occ a w = 0 := by
   | cons b w ih =>
     have hb : b ≠ a := by intro e; exact h (by simp [e])
     have hw : a ∉ w := by intro hm; exact h (by simp [hm])
-    simp only [occ, if_neg hb, ih hw] <;> omega
+    have hI : (if b = a then 1 else 0 : Nat) = 0 := by simp [hb]
+    have hO := ih hw
+    simp only [occ]
+    omega
 
 /-- The first occurrence of a label in a list. -/
 theorem firstSplit {a : L} : ∀ (w : List L), a ∈ w → ∃ s t, w = s ++ a :: t ∧ a ∉ s
@@ -160,15 +165,19 @@ theorem residual (h : Commuting step eqv good) {m p : M} {u : List L} (hu : Path
         simp only [occ]
         by_cases hc : a = c
         · have hW : occ c w = 0 := by rw [← hc]; exact occ_zero hmem
-          rw [if_pos hc]; omega
-        · rw [if_neg hc]; omega
+          have hI : (if a = c then 1 else 0 : Nat) = 1 := by simp [hc]
+          omega
+        · have hI : (if a = c then 1 else 0 : Nat) = 0 := by simp [hc]
+          omega
       · intro c
         have h2 := cy c
         simp only [occ]
         by_cases hc : a = c
         · have hW : occ c w = 0 := by rw [← hc]; exact occ_zero hmem
-          rw [if_pos hc]; omega
-        · rw [if_neg hc]; omega
+          have hI : (if a = c then 1 else 0 : Nat) = 1 := by simp [hc]
+          omega
+        · have hI : (if a = c then 1 else 0 : Nat) = 0 := by simp [hc]
+          omega
 
 /-- Two paths from one good state that both end where no label has a step
 take each label equally often and end in equivalent states. -/

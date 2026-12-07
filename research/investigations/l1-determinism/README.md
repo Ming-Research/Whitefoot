@@ -16,7 +16,7 @@ Written before the first check of the Lean files beside this one.
    code say it is false: a step that is stuck in one interleaving leaves no
    event, and exhaustion is tested against every strand's step count.
    - Comparison: for each reading, one script and two schedules under one
-     `Env` (`Counterexamples.lean`, sections 1 and 2). Both end in machines
+     `Env` (`Scripts.lean`, sections 1 and 2). Both end in machines
      that are final, whose orders cover them and whose traces have no race.
    - The reading is confirmed when the two machines' observable behavior
      differs, and rejected when any `#guard` of its section fails: then the

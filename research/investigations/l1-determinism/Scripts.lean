@@ -1,4 +1,4 @@
-import Fixtures.Examples
+import Fixtures.Orders
 
 /-!
 # Scripts on `InputsDetermineContexts` as part L1 states it at eb2fa8316
@@ -201,5 +201,201 @@ def silentBind : Script := ⟨[
 -- No interleaving has a stuck strand or a race: the start binds `p` with no
 -- access, so nothing the trace holds conflicts with `[0]`'s read.
 #guard safe silentBind (free contextEnds) 10
+
+/-! ## 5. Over every interleaving of the fixture scripts
+
+For a script whose executions have no stuck strand and no race, take as
+inputs the orders of the execution the interpreter takes. Then, over every
+interleaving those inputs allow: the final machines agree (`agree`, the
+conclusion of the corrected statement), and wherever two strands both have a
+step that does not end the execution, the two steps can be taken in either
+order and give the same state (`commutesAt`), and a step that ends the
+execution is the same step after another strand's step (`endKeptAt`). These
+are the local properties the proof would rest on. -/
+
+mutual
+/-- A value as a list of numbers, one list for each value. -/
+def ownedKey : Owned → List Int
+  | .int bits signed value => [0, Int.ofNat bits, if signed then 1 else 0, value]
+  | .unit => [1]
+  | .handle o => [2, Int.ofNat o.2, Int.ofNat o.1.length] ++ o.1.map Int.ofNat
+  | .agg heap tag parts => [3, if heap then 1 else 0, Int.ofNat tag] ++ partsKey parts
+
+/-- Parts as a list of numbers. -/
+def partsKey : Parts → List Int
+  | .nil => [4]
+  | .vacant rest => 5 :: partsKey rest
+  | .full v rest => 6 :: (ownedKey v ++ partsKey rest)
+end
+
+def heldSame : Held → Held → Bool
+  | .owned v, .owned w => ownedKey v == ownedKey w
+  | .ref p, .ref q => p == q
+  | _, _ => false
+
+def listSame {α : Type} (p : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | a :: as, b :: bs => p a b && listSame p as bs
+  | _, _ => false
+
+def frameSame (f g : Frame Pt) : Bool :=
+  f.point == g.point && f.act == g.act && f.dest == g.dest && f.children == g.children
+
+def modeSame : Mode Pt → Mode Pt → Bool
+  | .run, .run => true
+  | .joining ids cells next, .joining ids' cells' next' =>
+    ids == ids' && cells.length == cells'.length && next == next'
+  | .host dest next, .host dest' next' => dest == dest' && next == next'
+  | .atomic targets next, .atomic targets' next' => targets == targets' && next == next'
+  | _, _ => false
+
+def pendingSame : Pending → Pending → Bool
+  | .release p, .release q => p == q
+  | .endOfLife o r, .endOfLife o' r' => o == o' && r == r'
+  | _, _ => false
+
+def strandSame (s t : Strand Pt) : Bool :=
+  s.id == t.id && listSame frameSame s.frames t.frames && modeSame s.mode t.mode &&
+    listSame pendingSame s.pending t.pending && s.holding == t.holding &&
+    s.completed == t.completed && s.member == t.member && s.acts == t.acts &&
+    s.creations == t.creations && s.steps == t.steps && s.started == t.started &&
+    s.hostCalls == t.hostCalls && s.inputs == t.inputs
+
+/-- Whether two machines hold the same state: the same value at each root, the
+same objects and strands whatever the order of their lists, the same counts
+and end, the same external history and the same events of each strand. -/
+def same (m n : Machine Pt) : Bool :=
+  let within (a b : Store) : Bool := a.roots.all fun (r, h) =>
+    match b.root? r with
+    | some h' => heldSame h h'
+    | none => false
+  within m.store n.store && within n.store m.store &&
+    m.objects.all (fun (o, ob) => n.obj? o == some ob) &&
+    n.objects.all (fun (o, ob) => m.obj? o == some ob) &&
+    m.strands.all (fun st =>
+      match n.strand? st.id with
+      | some st' => strandSame st st'
+      | none => false) &&
+    n.strands.all (fun st => (m.strand? st.id).isSome) &&
+    m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
+    m.ended.isSome == n.ended.isSome && endCode m == endCode n &&
+    history m.trace == history n.trace &&
+    m.strands.all (fun st => strandEvents m.trace st.id == strandEvents n.trace st.id)
+
+/-- The inputs whose orders are those a trace took: the strand of each shared
+effect, of each host effect, of each end of a handle of each object and of
+each end of the execution, in the trace's order. -/
+def ordersOf (t : Array Event) : Env :=
+  { inputs := {
+      sharedOrder := (t.toList.filter Event.shared).map (·.strand),
+      hostOrder := (t.toList.filter Event.host).map (·.strand),
+      handleEndOrder := fun o => t.toList.filterMap fun e =>
+        match e.kind with
+        | .handleEnd x => if x == o then some e.strand else none
+        | _ => none,
+      firstEnd := t.toList.filterMap fun e =>
+        match e.kind with
+        | .ended => some e.strand
+        | _ => none } }
+
+/-- The orders of the execution the interpreter takes with no order given. -/
+def itsOrders (c : Script) : Env := ordersOf (traceOf (run c))
+
+/-- The machines of a list, later copies of a state left out. -/
+def distinct (ms : List (Machine Pt)) : List (Machine Pt) :=
+  ms.foldl (fun acc m => if acc.any (same m) then acc else acc ++ [m]) []
+
+/-- The states an execution under `env` may be in after 0, 1, … `fuel` steps
+from the states of `level`, one of each. -/
+def levels (c : Script) (env : Env) : Nat → List (Machine Pt) → List (List (Machine Pt))
+  | 0, level => [level]
+  | n + 1, level =>
+    level :: levels c env n
+      (distinct (level.flatMap fun m => m.strands.filterMap fun st => stepBy c env m st.id))
+
+/-- A step of a strand that the inputs allow and that does not end the
+execution. -/
+def inner (c : Script) (env : Env) (m : Machine Pt) (s : StrandId) : Option (Machine Pt) :=
+  match stepBy c env m s with
+  | some m' => if m'.ended.isSome then none else some m'
+  | none => none
+
+/-- From `m`, each two strands that both have a step that does not end the
+execution, within the orders, can take the two in either order, to the same
+state. -/
+def commutesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  let ids := m.strands.map (·.id)
+  ids.all fun a => ids.all fun b =>
+    a == b ||
+      (match inner c env m a, inner c env m b with
+       | some ma, some mb =>
+         !(covers env ma && covers env mb) ||
+           (match inner c env ma b, inner c env mb a with
+            | some mab, some mba => same mab mba
+            | _, _ => false)
+       | _, _ => true)
+
+/-- From `m`, a step of one strand that ends the execution is, after a step
+of another strand that does not, still a step that ends it the same way. -/
+def endKeptAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  let ids := m.strands.map (·.id)
+  ids.all fun a => ids.all fun b =>
+    a == b ||
+      (match stepBy c env m a, inner c env m b with
+       | some ma, some mb =>
+         !(ma.ended.isSome && covers env ma && covers env mb) ||
+           (match stepBy c env mb a with
+            | some mba => mba.ended.isSome && endCode mba == endCode ma
+            | none => false)
+       | _, _ => true)
+
+/-- Every two final machines have the same observable behavior, and of each
+strand's events those of one are a prefix of those of the other. -/
+def agree (c : Script) (env : Env) (ms : List (Machine Pt)) : Bool :=
+  let fs := ms.filter fun m => isFinal c env m
+  !fs.isEmpty && fs.all fun m => fs.all fun n =>
+    history m.trace == history n.trace && endCode m == endCode n &&
+      m.ended.isSome == n.ended.isSome &&
+      (m.strands ++ n.strands).all fun st =>
+        (strandEvents m.trace st.id).isPrefixOf (strandEvents n.trace st.id) ||
+          (strandEvents n.trace st.id).isPrefixOf (strandEvents m.trace st.id)
+
+/-- The states of every interleaving under `env`, when `fuel` steps reach the
+end of each. -/
+def allStates (c : Script) (env : Env) (fuel : Nat) : Option (List (Machine Pt)) :=
+  let ls := levels c env fuel [Machine.start c]
+  if (ls.getLast?.map List.isEmpty).getD false then some (ls.foldl (· ++ ·) []) else none
+
+/-- Under the orders of the interpreter's execution: the final machines
+agree, and the two local properties hold at every state. -/
+def confluent (c : Script) (fuel : Nat) : Bool :=
+  (allStates c (itsOrders c) fuel).any fun ms =>
+    agree c (itsOrders c) ms &&
+      ms.all fun m => commutesAt c (itsOrders c) m && endKeptAt c (itsOrders c) m
+
+/-- The local properties alone, at every state. -/
+def locally (c : Script) (fuel : Nat) : Bool :=
+  (allStates c (itsOrders c) fuel).any fun ms =>
+    ms.all fun m => commutesAt c (itsOrders c) m && endKeptAt c (itsOrders c) m
+
+-- Scripts with no stuck strand and no race in any interleaving.
+#guard safe twoClaims (free {}) 16 && confluent twoClaims 24
+#guard safe reduction (free {}) 16 && confluent reduction 24
+#guard safe frozenLastHandle (free {}) 16 && confluent frozenLastHandle 24
+#guard safe closeDuringStatement (free {}) 20 && confluent closeDuringStatement 30
+#guard safe twoHandlesInOne (free {}) 20 && confluent twoHandlesInOne 30
+#guard safe endCutsShort (free {}) 10 && confluent endCutsShort 16
+#guard confluent Orders.twoStatements 48
+
+-- Controls. Section 4's script has no stuck strand and no race, and its final
+-- machines differ. The local properties fail too: `[0]`'s step that ends the
+-- execution is another step after the root's start of `[1]`.
+#guard (allStates silentBind (itsOrders silentBind) 12).any fun ms =>
+  !agree silentBind (itsOrders silentBind) ms
+#guard !locally silentBind 12
+-- The racing control of `Examples.lean`: two writes of one place in either
+-- order give two states.
+#guard !safe racing (free {}) 10
+#guard !locally racing 12
 
 end Probe.Determinism

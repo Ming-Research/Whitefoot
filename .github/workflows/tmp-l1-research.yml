@@ -2,8 +2,8 @@
 # the work's branch, and of a commit the engine pushes for one of the work's
 # test requests, it builds the Lean library of spec/next/ and its fixtures and
 # checks each Lean file of research/investigations/l1-determinism/ against
-# them, and reports each output as a check annotation, which the work reads
-# without the job's log.
+# them, and each file of its faults/, whose check must fail, and reports each
+# output as a check annotation, which the work reads without the job's log.
 name: tmp-l1-research
 
 on:
@@ -55,6 +55,18 @@ jobs:
             else
               report error "$name" "$RUNNER_TEMP/$name.txt"
               status=1
+            fi
+          done
+          # Each file under faults/ holds one wrong outcome or one proof that
+          # does not hold: its check must fail.
+          for file in ../research/investigations/l1-determinism/faults/*.lean; do
+            [ -e "$file" ] || continue
+            name=fault-$(basename "$file" .lean)
+            if perl ../.github/run-check.pl "tmp-l1-$name" lake env lean "$file" > "$RUNNER_TEMP/$name.txt" 2>&1; then
+              report error "$name was not detected" "$RUNNER_TEMP/$name.txt"
+              status=1
+            else
+              report warning "$name detected" "$RUNNER_TEMP/$name.txt"
             fi
           done
           exit $status
