@@ -803,8 +803,8 @@ def typeArgumentProbe : Probe :=
 
 #guard typeArgumentProbe.agrees
 
-/-- The probes whose entries state the no-heap requirement: each closure walk
-ends within the fuel. -/
+-- The probes whose entries state the no-heap requirement: each closure walk
+-- ends within the fuel.
 #guard [closureAllocates, holdsHeapLayout, recursiveComponent, calledActual, uncalledActual, unusedHelper,
     typeArgument].all fun p => closureEnds fixtureParams p (.decl rootMod "main")
 
