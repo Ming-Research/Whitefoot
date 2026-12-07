@@ -631,8 +631,19 @@ pub(super) fn remove_blocks(
     for counted in &mut layout.counted {
         counted.continuation = renumber(counted.continuation)?;
     }
-    if !layout.ledgers.is_empty() {
-        return Err(RewriteFailure::Unsupported("an atomic statement beside a split loop"));
+    // An atomic statement's ledger keeps its blocks, unless it was in what
+    // went.
+    let lost = std::cell::Cell::new(false);
+    for ledger in &mut layout.ledgers {
+        ledger.renumber(|block| {
+            renumber(block).unwrap_or_else(|_| {
+                lost.set(true);
+                block
+            })
+        });
+    }
+    if lost.get() {
+        return Err(RewriteFailure::Unsupported("an atomic statement in a split loop"));
     }
     for region in &mut function.analysis.regions {
         region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));

@@ -2267,11 +2267,12 @@ impl Representation<'_, '_> {
                         None => None,
                     };
                     // The accumulator's value after the loop is the split's;
-                    // a split loop carries no other value.
+                    // a split loop carries no other value, and what else it
+                    // writes is in storage it reaches through an address.
                     for write in &new_contents {
                         if Some(write.root) == accumulator {
                             self.substitute.insert(write.content, result);
-                        } else if self.storage(write.root)? != Storage::Memory {
+                        } else if self.storage(write.root)? == Storage::Value {
                             return Err(RewriteFailure::Unsupported("a split loop that carries a value"));
                         }
                     }

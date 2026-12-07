@@ -2285,3 +2285,23 @@ const HELD_ENTRIES: &[u8] =
 fn entries_of_a_key_set_in_a_held_map_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(HELD_ENTRIES, OverlapLowering::Off, &["main"]);
 }
+
+/// A split loop that writes the elements of an inline array kept in a slot,
+/// because a range of it is formed later [PAR-2, REF-4].
+const SLOT_WRITES: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/view2-pos-captured-relative-and-empty-ranges.wf");
+
+#[test]
+fn a_split_loop_that_writes_a_root_kept_in_a_slot_compares_equal_with_todays_lowering() {
+    with_checked(SLOT_WRITES, |checked| {
+        let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+        assert!(
+            program
+                .functions()
+                .iter()
+                .any(|function| function.synthesis == Some(crate::IrSynthesis::Chunk)),
+            "the fixture's loop is split"
+        );
+    });
+    assert_rewritten_equal(SLOT_WRITES, OverlapLowering::On, &["first", "main"]);
+}
