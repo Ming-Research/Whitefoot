@@ -14,6 +14,7 @@
 
 pub(crate) mod derive;
 pub(crate) mod property;
+pub(crate) mod redundancy;
 pub(crate) mod relation;
 pub(crate) mod state;
 

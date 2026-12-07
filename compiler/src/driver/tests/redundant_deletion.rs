@@ -1,0 +1,669 @@
+//! [DIAG-3] The request that deletes redundant source, driven by judges that
+//! stand in for the new checker until it reports redundant rejections, and
+//! the pins of the redundant repairs [DIAG-5] with the sources their words
+//! direct.
+//!
+//! The active judge reads the active checker's one rejection: a decided
+//! condition [OP-5], a redundant `use` block [PRF-1], or a covered or
+//! unexhibited effect-row entry [EFF-1, EFF-2] becomes the repair the new
+//! checker gives, its unreachable statements read from the kernel's
+//! structure of the function; any other rejection stops the request. Its
+//! limit: the active checker reports one rejection per check, so a round
+//! deletes one form, and a rejection that is not redundant and that the
+//! active checker ranks after a redundant one stops the request a round
+//! later. The new checker removes the limit when it supplies the judgment.
+//!
+//! Each expected output is written by hand from its rejected source.
+
+use std::path::PathBuf;
+
+use super::{CompilationFailureKind, CompilerLimits, check};
+use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
+use crate::driver::redundant_deletion::{Carried, Judgment, Outcome, Span, apply, delete_redundant};
+use crate::driver::{CompilationFailure, canonical_syntax};
+use crate::semantic::kernel::redundancy::{self, Deletion, Repair, entry_deletion};
+use crate::semantic::kernel::state::recording::Recording;
+use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
+use crate::syntax::NodeId;
+use crate::syntax::grammar::Production;
+use crate::syntax::views::SyntaxView;
+use crate::{CanonicalSyntaxUnit, NodePath, RuleSet, SourceBundle, SourceInput};
+
+type Check<'c> = &'c dyn Fn(&[SourceInput<'_>]) -> Result<(), CompilationFailure>;
+
+fn limits() -> CompilerLimits {
+    CompilerLimits::default()
+}
+
+fn program(inputs: &[SourceInput<'_>]) -> Result<(), CompilationFailure> {
+    check(inputs, limits())
+}
+
+/// The unit the active checker checks `inputs` as, whose node paths the
+/// kernel's records name.
+fn checker_unit(inputs: &[SourceInput<'_>]) -> CanonicalSyntaxUnit {
+    let bundle = SourceBundle::with_prelude_under(inputs, limits().source, RuleSet::Active).expect("a bundle");
+    canonical_syntax(&bundle, limits(), false).expect("canonical syntax")
+}
+
+fn span_of(view: &SyntaxView<'_>, path: &NodePath) -> Span {
+    let node = view.node_with_path(path).expect("a node at the path");
+    let coordinate = view.coordinate(node).expect("an extent");
+    Span {
+        source: coordinate.source().ordinal() as usize,
+        start: usize::try_from(coordinate.start().value()).expect("an offset"),
+        end: usize::try_from(coordinate.end().value()).expect("an offset"),
+    }
+}
+
+/// Every node of the source `source` of `inputs`: its production, extent
+/// and bytes, parents first.
+fn syntax_nodes(inputs: &[SourceInput<'_>], source: usize) -> Vec<(Production, Span, Vec<u8>)> {
+    let bundle = SourceBundle::with_limits(&inputs[source..=source], limits().source).expect("a bundle");
+    let unit = canonical_syntax(&bundle, limits(), false).expect("canonical syntax");
+    let view = SyntaxView::new(&unit).expect("a view");
+    let mut stack: Vec<NodeId> = vec![view.root()];
+    let mut found = Vec::new();
+    while let Some(node) = stack.pop() {
+        let coordinate = view.coordinate(node).expect("an extent");
+        let (start, end) = (coordinate.start().value() as usize, coordinate.end().value() as usize);
+        found.push((
+            view.production(node).expect("a production"),
+            Span { source, start, end },
+            inputs[source].bytes()[start..end].to_vec(),
+        ));
+        stack.extend(view.children(node).expect("children").iter().rev().copied());
+    }
+    found
+}
+
+/// The span of the innermost node of `production` in the source `source`
+/// of `inputs` that starts at the first occurrence of `text`.
+fn node_at(inputs: &[SourceInput<'_>], source: usize, text: &str, production: Production) -> Span {
+    let start = inputs[source]
+        .bytes()
+        .windows(text.len())
+        .position(|window| window == text.as_bytes())
+        .unwrap_or_else(|| panic!("{text} is in the source"));
+    syntax_nodes(inputs, source)
+        .into_iter()
+        .filter(|(found, span, _)| *found == production && span.start == start)
+        .map(|(_, span, _)| span)
+        .last()
+        .unwrap_or_else(|| panic!("a {production:?} starts at {text}"))
+}
+
+/// The repair that deletes the test whose condition or link is at `site`,
+/// keeping `keep`'s branch, with the statements the kernel's structure of
+/// its function says the deletion leaves unreachable.
+fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: bool) -> Repair<Span> {
+    let states = Recording::keeping_all();
+    let _ = check(inputs);
+    let (_, kept) = states.finish();
+    let unit = checker_unit(inputs);
+    let view = SyntaxView::new(&unit).expect("a view");
+    for form in &kept {
+        for condition in redundancy::conditions(&form.form, &form.function) {
+            let link = span_of(&view, &condition.link);
+            if span_of(&view, &condition.site) != site && link != site {
+                continue;
+            }
+            let deletion = if condition.value {
+                Deletion::ResolveValueIf { link, keep }
+            } else {
+                Deletion::RemoveTest { link, keep }
+            };
+            return Repair {
+                deletion,
+                then_unreachable: redundancy::then_unreachable(&form.form, &condition, keep)
+                    .iter()
+                    .map(|path| span_of(&view, path))
+                    .collect(),
+            };
+        }
+    }
+    panic!("a condition at {site:?}")
+}
+
+/// The nodes of `productions` whose extent holds `at` in the source
+/// `source`, innermost first.
+fn enclosing(inputs: &[SourceInput<'_>], source: usize, at: usize, productions: &[Production]) -> Vec<(Span, Vec<u8>)> {
+    let mut found = syntax_nodes(inputs, source)
+        .into_iter()
+        .filter(|(production, span, _)| productions.contains(production) && span.start <= at && at <= span.end)
+        .map(|(_, span, bytes)| (span, bytes))
+        .collect::<Vec<_>>();
+    found.reverse();
+    found
+}
+
+/// The quoted texts of the list field `label` of a rejection's payload.
+fn listed(failure: &CompilationFailure, label: &str) -> Vec<String> {
+    let detail = failure.detail();
+    let Some(line) = detail.lines().find_map(|line| line.trim().strip_prefix(&format!("{label}: "))) else {
+        return Vec::new();
+    };
+    line.split('"').skip(1).step_by(2).map(str::to_owned).collect()
+}
+
+/// The repairs the active checker's rejection of `inputs` stands for, or
+/// the rejection itself where it is not redundant.
+fn active(inputs: &[SourceInput<'_>], check: Check<'_>) -> Judgment {
+    let Err(failure) = check(inputs) else {
+        return Judgment {
+            redundant: Vec::new(),
+            other: None,
+        };
+    };
+    let redundant = redundant_repairs(inputs, check, &failure);
+    if redundant.is_empty() {
+        Judgment {
+            redundant,
+            other: Some(failure),
+        }
+    } else {
+        Judgment { redundant, other: None }
+    }
+}
+
+fn redundant_repairs(inputs: &[SourceInput<'_>], check: Check<'_>, failure: &CompilationFailure) -> Vec<Repair<Span>> {
+    let Some(coordinate) = failure.source_coordinate() else {
+        return Vec::new();
+    };
+    let site = Span {
+        source: coordinate.source().ordinal() as usize,
+        start: coordinate.start().value() as usize,
+        end: coordinate.end().value() as usize,
+    };
+    match (failure.rule_id(), failure.kind_name()) {
+        (Some("OP-5"), Some("RedundantCondition")) => {
+            vec![test_repair(inputs, check, site, failure.detail().contains("decided: True"))]
+        }
+        (Some("PRF-1"), Some("RedundantUseBlock")) => {
+            let found = enclosing(inputs, site.source, site.start, &[Production::InvariantStmt]);
+            vec![entry_like(Deletion::RemoveUseBlock { invariant: found[0].0 })]
+        }
+        (Some("EFF-1"), Some("SubsumedEffectEntry")) => {
+            let found = enclosing(inputs, site.source, site.start, &[Production::Effect]);
+            vec![entry_deletion(found[0].0, Some(String::new())).repair]
+        }
+        (Some("EFF-2"), Some("EffectMismatch")) if listed(failure, "missing").is_empty() => {
+            let extra = listed(failure, "extra");
+            let Some((signature, _)) = enclosing(inputs, site.source, site.start, &[Production::FnDecl])
+                .into_iter()
+                .last()
+            else {
+                return Vec::new();
+            };
+            syntax_nodes(inputs, site.source)
+                .into_iter()
+                .filter(|(production, span, bytes)| {
+                    *production == Production::Effect
+                        && signature.start <= span.start
+                        && span.end <= signature.end
+                        && extra.iter().any(|entry| entry.as_bytes() == bytes.as_slice())
+                })
+                .map(|(_, span, _)| entry_deletion(span, None).repair)
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
+    Repair {
+        deletion,
+        then_unreachable: Vec::new(),
+    }
+}
+
+/// Runs the request with the active judge.
+fn request(inputs: &[SourceInput<'_>], check: Check<'_>) -> Outcome {
+    delete_redundant(inputs, limits(), &mut |current| active(current, check)).expect("the request runs")
+}
+
+fn one(name: &str, bytes: &[u8]) -> Outcome {
+    request(&[SourceInput::new(name, bytes)], &program)
+}
+
+fn case(id: &str) -> Vec<u8> {
+    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf")))
+        .unwrap_or_else(|_| panic!("{id} reads"))
+}
+
+fn text(bytes: &[u8]) -> &str {
+    std::str::from_utf8(bytes).expect("UTF-8")
+}
+
+fn rule_of(outcome: &Outcome) -> Option<&str> {
+    outcome.rejection.as_ref().and_then(CompilationFailure::rule_id)
+}
+
+const ALIASES: &str = "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\n";
+const MAIN: &str = "\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n";
+
+fn with_main(items: &str) -> String {
+    format!("{ALIASES}{items}{MAIN}")
+}
+
+/// [DIAG-3, OP-5] a condition refuted with no `else` goes with its whole
+/// statement in one round, and the result is accepted.
+#[test]
+fn a_refuted_test_is_deleted_whole() {
+    let outcome = one("op5-neg-redundant-refuted.wf", &case("op5-neg-redundant-refuted"));
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires 8_u64 <= x;\n} {\n  doc \"The requirement refutes the condition.\";\n  return x;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
+    );
+    assert!(outcome.unreachable.is_empty());
+    assert_eq!(outcome.unread, Some(Vec::new()));
+}
+
+/// [DIAG-3, PRF-1] a redundant certificate's steps and braces go, and the
+/// invariant ends with `;`.
+#[test]
+fn a_redundant_certificate_is_deleted() {
+    let outcome = one("prf1-neg-redundant-use-block.wf", &case("prf1-neg-redundant-use-block"));
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn retain(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  invariant upper_bound: value <= limit;\n  return unit;\n}\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"
+    );
+}
+
+/// [DIAG-3, PRF-1] the deletion the five cases of the T1 ready lines name:
+/// each original with its certificate deleted is the ready line's source,
+/// whose `doc` line alone was rewritten.
+#[test]
+fn the_certificates_the_ready_lines_delete_are_deleted() {
+    for (original, deleted, invariant) in [
+        ("ent5-neg-header-frozen-flat", "ent5-pos-header-frozen-flat", "invariant third:"),
+        ("ent5-neg-header-frozen-nested", "ent5-pos-header-frozen-nested", "invariant third:"),
+        ("ent5-neg-header-frozen-nested-release", "ent5-pos-header-frozen-nested-release", "invariant third:"),
+        ("ent5-pos-header-real-boundary", "ent5-pos-header-real-boundary", "invariant third:"),
+        (
+            "msr4-pos-shift-quotient-digit-stored-as-byte",
+            "msr4-pos-shift-quotient-digit-stored-as-byte",
+            "invariant total_bound:",
+        ),
+    ] {
+        let bytes = case(original);
+        let inputs = [SourceInput::new("case.wf", &bytes)];
+        let invariant = node_at(&inputs, 0, invariant, Production::InvariantStmt);
+        let (written, unreachable) = apply(
+            &inputs,
+            &[entry_like(Deletion::RemoveUseBlock { invariant })],
+            Carried::Deletion,
+            limits(),
+        )
+        .expect("the deletion applies");
+        assert!(unreachable.is_empty());
+        let ready = std::fs::read(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../tests/conformance/next/cases/{deleted}-certificate-deleted.wf")),
+        )
+        .expect("the ready line's source reads");
+        let original_doc = text(&bytes).lines().find(|line| line.trim_start().starts_with("doc ")).expect("a doc");
+        let expected = text(&ready)
+            .lines()
+            .map(|line| if line.trim_start().starts_with("doc ") { original_doc } else { line })
+            .map(|line| format!("{line}\n"))
+            .collect::<String>();
+        assert_eq!(text(&written[0]), expected, "{original}");
+    }
+}
+
+/// [DIAG-3, OP-5, FN-11] each early-return pair: the round that keeps the
+/// `return` is written, the statement after it is listed and not deleted,
+/// and the next judgment stops the request with [FN-11].
+#[test]
+fn a_kept_return_leaves_its_continuation_listed() {
+    // Decided by the active checker.
+    let outcome = one("op5-neg-redundant-proved.wf", &case("op5-neg-redundant-proved"));
+    assert_eq!(outcome.rounds, 1);
+    assert_eq!(rule_of(&outcome), Some("FN-11"));
+    assert_eq!(outcome.unreachable, vec!["op5-neg-redundant-proved.wf: return 0_u64;".to_owned()]);
+    assert_eq!(
+        text(&outcome.sources[0]),
+        "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  doc \"The requirement proves the condition.\";\n  return x;\n  return 0_u64;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
+    );
+    // Accepted by the active checker; the deletion the ready lines name.
+    for (id, condition, kept) in [
+        ("op5-pos-redundant-explicit-use-needed", "if abc <= capabc {", "    return 1_u64;\n"),
+        ("op5-pos-redundant-comparison-transport", "if m <= n {", "    return 1_u64;\n"),
+    ] {
+        let bytes = case(id);
+        let inputs = [SourceInput::new("case.wf", &bytes)];
+        let link = node_at(&inputs, 0, condition, Production::IfStmt);
+        let named = test_repair(&inputs, &program, link, true);
+        let mut first = Some(named);
+        let outcome = delete_redundant(&inputs, limits(), &mut |current| match first.take() {
+            Some(repair) => Judgment {
+                redundant: vec![repair],
+                other: None,
+            },
+            None => active(current, &program),
+        })
+        .expect("the request runs");
+        assert_eq!(outcome.rounds, 1, "{id}");
+        assert_eq!(rule_of(&outcome), Some("FN-11"), "{id}");
+        assert_eq!(outcome.unreachable.len(), 1, "{id}: {:?}", outcome.unreachable);
+        let original = text(&bytes);
+        let test_start = original.find(&format!("  {condition}")).expect("the test");
+        let test_end = test_start + original[test_start..].find("\n  }\n").expect("its end") + "\n  }\n".len();
+        let expected = format!("{}{}{}", &original[..test_start], kept.replacen("    ", "  ", 1), &original[test_end..]);
+        assert_eq!(text(&outcome.sources[0]), expected, "{id}");
+    }
+}
+
+/// [DIAG-3, OP-5, GRAM-6] a later link of a chain decided true becomes the
+/// chain's final `else`, and one decided false leaves the chain.
+#[test]
+fn a_decided_later_link_is_deleted_from_its_chain() {
+    let held = with_main(
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    return 2_u64;\n  } else {\n    return 3_u64;\n  }\n}\n",
+    );
+    let outcome = one("held.wf", held.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    return 2_u64;\n  }\n}\n")
+    );
+    let refuted = with_main(
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x >= 9_u64 {\n    return 2_u64;\n  } else {\n    return 3_u64;\n  }\n}\n",
+    );
+    let outcome = one("refuted.wf", refuted.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    return 3_u64;\n  }\n}\n")
+    );
+}
+
+/// [DIAG-3, OP-5, GIVE-1] a decided value `if`: the kept branch's
+/// statements before its `give` go before the `let`, which binds the
+/// delivered value.
+#[test]
+fn a_decided_value_if_binds_its_delivery() {
+    let source = with_main(
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let selected = if x != 0_u64 {\n    let kept = x;\n    give kept;\n  } else {\n    give 1_u64;\n  }\n  return selected;\n}\n",
+    );
+    let outcome = one("value.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let kept = x;\n  let selected = kept;\n  return selected;\n}\n")
+    );
+}
+
+/// A module program written to a scratch directory, with its graph.
+fn module_program(name: &str, files: &[(&str, &str)]) -> (crate::ModuleGraph, Vec<crate::ModuleSourceFile>) {
+    let root = std::env::temp_dir().join(format!("wf-redundant-deletion-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for (path, bytes) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
+        std::fs::write(&path, bytes).expect("a file");
+    }
+    let graph = crate::form_module_program_graph(&root.join("modules.wfg"), limits()).expect("a graph");
+    let sources = crate::discover_module_sources(&root, &graph).expect("the sources");
+    let _ = std::fs::remove_dir_all(&root);
+    (graph, sources)
+}
+
+/// [DIAG-3, EFF-2, MOD-7] an entry no access exhibits goes from the
+/// definition's row and from the row of its interface declaration.
+#[test]
+fn an_unexhibited_entry_goes_from_both_rows() {
+    let (graph, sources) = module_program(
+        "unexhibited",
+        &[
+            ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
+            ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
+            ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
+            ("pairs/module.wfm", "public struct Pair {\n  public readonly first: u64;\n  public readonly second: u64;\n}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) doc \"The distance from first to second.\";\n"),
+            ("pairs/pairs.wf", "fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}\n"),
+        ],
+    );
+    let inputs = sources
+        .iter()
+        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+        .collect::<Vec<_>>();
+    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
+    let outcome = request(&inputs, &check);
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    for (index, source) in sources.iter().enumerate() {
+        let path = &source.logical_path;
+        let written = text(&outcome.sources[index]);
+        if path.ends_with("pairs/module.wfm") {
+            assert!(written.contains("-> result: u64 reads(p) doc"), "{written}");
+        } else if path.ends_with("pairs/pairs.wf") {
+            assert!(written.contains("-> result: u64 reads(p) {"), "{written}");
+        } else {
+            assert_eq!(written.as_bytes(), source.bytes.as_slice(), "{path}");
+        }
+    }
+}
+
+/// [DIAG-3] rounds repeat until nothing redundant is left: deleting the
+/// outer test leaves the inner one, which the next round deletes.
+#[test]
+fn rounds_repeat_until_nothing_redundant_is_left() {
+    let source = with_main(
+        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  if x < 9_u64 {\n    if x < 10_u64 {\n      set y = 1_u64;\n    }\n  }\n  return y;\n}\n",
+    );
+    let outcome = one("nested.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 2);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    let expected = with_main(
+        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  set y = 1_u64;\n  return y;\n}\n",
+    );
+    assert_eq!(text(&outcome.sources[0]), expected);
+    let again = one("nested.wf", expected.as_bytes());
+    assert_eq!(again.rounds, 0, "a second run changes nothing");
+    assert!(again.rejection.is_none());
+    assert_eq!(again.sources[0], expected.as_bytes());
+}
+
+/// [DIAG-3] a rejection that is not redundant before any deletion writes
+/// nothing and is reported.
+#[test]
+fn a_rejection_before_any_deletion_writes_nothing() {
+    let source = with_main(
+        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 9_u64 {\n    return missing;\n  }\n  return x;\n}\n",
+    );
+    let outcome = one("unresolved.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 0);
+    let rejection = outcome.rejection.expect("a rejection");
+    assert_eq!(rejection.kind(), CompilationFailureKind::Source);
+    assert_ne!(rejection.rule_id(), Some("OP-5"));
+    assert_eq!(outcome.sources[0], source.as_bytes());
+}
+
+/// [DIAG-3, TYPE-6] a kept branch whose `let` collides with a later one
+/// once spliced: the round is written and the collision reported.
+#[test]
+fn a_collision_after_a_round_is_reported_with_the_round_written() {
+    let source = with_main(
+        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 9_u64 {\n    let y = 1_u64;\n  }\n  let y = x;\n  return y;\n}\n",
+    );
+    let outcome = one("collision.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert_eq!(rule_of(&outcome), Some("TYPE-6"), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(
+        text(&outcome.sources[0]),
+        with_main("fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = 1_u64;\n  let y = x;\n  return y;\n}\n")
+    );
+}
+
+/// [DIAG-3] a `let` only the deleted test read is listed and kept.
+#[test]
+fn a_let_left_unread_is_listed() {
+    let source = with_main(
+        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let limit = 9_u64;\n  let y = x;\n  if x < limit {\n    set y = 1_u64;\n  }\n  return y;\n}\n",
+    );
+    let outcome = one("unread.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(outcome.unread, Some(vec!["unread.wf: limit".to_owned()]));
+    assert!(text(&outcome.sources[0]).contains("  let limit = 9_u64;\n"));
+}
+
+/// The spelling of `span` in `inputs`.
+fn spelled(inputs: &[SourceInput<'_>], span: Span) -> String {
+    text(&inputs[span.source].bytes()[span.start..span.end]).to_owned()
+}
+
+/// One pin of a repair kind [DIAG-5]: the new checker's one redundant
+/// rejection of `rejected`, whose words are `words`, carried out as they
+/// direct, gives a source the active checker accepts and in which the new
+/// checker finds nothing redundant, every local invariant derived, and no
+/// invariant derived only in a contradictory state.
+fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
+    let inputs = [SourceInput::new(name, rejected)];
+    let judged = judge_unit(|| {
+        let _ = program(&inputs);
+    })
+    .expect("the states form");
+    let [(_, found)] = judged.redundant.as_slice() else {
+        panic!("{name}: one redundant rejection: {judged:?}");
+    };
+    let unit = checker_unit(&inputs);
+    let view = SyntaxView::new(&unit).expect("a view");
+    let repair = found.repair.clone().map(|path| span_of(&view, &path));
+    let site = span_of(&view, &found.site);
+    let unreachable = repair
+        .then_unreachable
+        .iter()
+        .map(|span| spelled(&inputs, *span))
+        .collect::<Vec<_>>();
+    let condition = spelled(&inputs, site);
+    let later = |link: Span| text(&rejected[..link.start]).trim_end().ends_with("else");
+    let rendered = match &repair.deletion {
+        Deletion::RemoveTest { link, keep } => redundant_fix(
+            RedundantWords::Test {
+                condition: &condition,
+                keep: *keep,
+                later: later(*link),
+            },
+            &unreachable,
+        ),
+        Deletion::ResolveValueIf { keep, .. } => redundant_fix(
+            RedundantWords::ValueIf {
+                condition: &condition,
+                keep: *keep,
+            },
+            &unreachable,
+        ),
+        Deletion::RemoveUseBlock { .. } => {
+            let name = condition.split(':').next().unwrap_or_default().trim_start_matches("invariant ").to_owned();
+            redundant_fix(RedundantWords::UseBlock { invariant: &name }, &unreachable)
+        }
+        Deletion::RemoveRowEntry { .. } => panic!("the kernel judges no row entry"),
+    };
+    assert_eq!(rendered, words, "{name}");
+    applied(name, &inputs, &repair)
+}
+
+/// The source `repair` carried out as its words direct gives, judged by
+/// both checkers.
+fn applied(name: &str, inputs: &[SourceInput<'_>], repair: &Repair<Span>) -> Vec<u8> {
+    let (written, _) = apply(inputs, std::slice::from_ref(repair), Carried::Whole, limits()).expect("the repair applies");
+    let applied = [SourceInput::new(name, &written[0])];
+    if let Err(failure) = program(&applied) {
+        panic!("{name}: the active checker rejects the applied source: {failure}\n{}", text(&written[0]));
+    }
+    let judged = judge_unit(|| {
+        let _ = program(&applied);
+    })
+    .expect("the states form");
+    assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
+    assert!(judged.unproved.is_empty(), "{name}: {judged:?}");
+    assert!(judged.contradictory_successes.is_empty(), "{name}: {judged:?}");
+    written[0].clone()
+}
+
+/// [DIAG-5, OP-5] the repairs of a condition decided true and false, of a
+/// decided later link, and of a decided value `if`.
+#[test]
+fn the_redundant_condition_repairs_are_pinned() {
+    let proved = pin(
+        "op5-neg-redundant-proved.wf",
+        &case("op5-neg-redundant-proved"),
+        "`x < 9_u64` always holds here: delete the test and its else branch and keep the then branch's statements in place; then delete the statements this leaves unreachable: `return 0_u64;`",
+    );
+    assert!(text(&proved).contains("  return x;\n}\n"), "{}", text(&proved));
+    pin(
+        "op5-neg-redundant-refuted.wf",
+        &case("op5-neg-redundant-refuted"),
+        "`x < 8_u64` never holds here: delete the test and its then branch and keep the else branch's statements in place, or delete the whole statement when it has no else",
+    );
+    pin(
+        "later.wf",
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    return 2_u64;\n  } else {\n    return 3_u64;\n  }\n}\n").as_bytes(),
+        "`x < 9_u64` always holds here: delete the test and every later link of the chain, and keep this link's then branch as the chain's final `else` branch",
+    );
+    pin(
+        "value.wf",
+        with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let selected = if x != 0_u64 {\n    let kept = x;\n    give kept;\n  } else {\n    give 1_u64;\n  }\n  return selected;\n}\n").as_bytes(),
+        "`x != 0_u64` always holds here: delete the test and its else branch, move the then branch's statements before its `give` in front of the `let`, and bind the `let` to the value that `give` delivers",
+    );
+}
+
+/// [DIAG-5, PRF-1] the repair of a redundant certificate.
+#[test]
+fn the_redundant_certificate_repair_is_pinned() {
+    let applied = pin(
+        "prf1-neg-redundant-use-block.wf",
+        &case("prf1-neg-redundant-use-block"),
+        "the invariant `upper_bound` is derived without its certificate: delete its `use` steps and their braces and end the invariant with `;`",
+    );
+    assert!(text(&applied).contains("  invariant upper_bound: value <= limit;\n"));
+}
+
+/// [DIAG-5, EFF-1, EFF-2] the repairs of a covered and of an unexhibited
+/// row entry, from the structural checker's rejections.
+#[test]
+fn the_redundant_row_entry_repairs_are_pinned() {
+    for (id, entry, covering, words, row) in [
+        (
+            "eff1-neg-read-below-read-path",
+            "reads(stats.count)",
+            Some("reads(stats)"),
+            "`reads(stats)` covers `reads(stats.count)`: delete `reads(stats.count)` from the row",
+            "-> result: u64 reads(stats) {",
+        ),
+        (
+            "eff2-neg-declared-unexhibited",
+            "writes(cell)",
+            None,
+            "no access of the body exhibits `writes(cell)`: delete it from the row and from the row of the declaration that corresponds to the definition",
+            "-> result: i32 pure {",
+        ),
+    ] {
+        let bytes = case(id);
+        let inputs = [SourceInput::new("case.wf", &bytes)];
+        let judgment = active(&inputs, &program);
+        let [repair] = judgment.redundant.as_slice() else {
+            panic!("{id}: one redundant rejection");
+        };
+        let Deletion::RemoveRowEntry { entry: span } = repair.deletion else {
+            panic!("{id}: a row entry");
+        };
+        assert_eq!(spelled(&inputs, span), entry);
+        assert_eq!(
+            redundant_fix(RedundantWords::RowEntry { entry, covering }, &[]),
+            words,
+            "{id}"
+        );
+        let written = applied(id, &inputs, repair);
+        assert!(text(&written).contains(row), "{id}: {}", text(&written));
+    }
+}

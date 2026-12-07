@@ -11,38 +11,56 @@
 //! the derivation proves at its point, its relation. Nothing else is a fact.
 
 use crate::ir::{
-    IrAnalysisInstruction, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof, IrTerminator, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof, IrTerminator,
+    IrValueId,
 };
 use crate::semantic::kernel::derive::problem::integer_range;
 use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, add, judge};
+use crate::semantic::kernel::redundancy::EdgeRelations;
 use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{Exact, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
 
-use super::{block_id, formed, over_values};
+use super::block_id;
+use crate::NodePath;
+use crate::semantic::kernel::relation::{Formed, Linear, Read};
 
 /// What one walk found.
-pub(super) struct Walked {
+pub(crate) struct Walked {
     /// Each local invariant's outcome at its point, in program order.
-    pub(super) invariants: Vec<(String, Outcome)>,
+    pub(crate) invariants: Vec<(String, Outcome)>,
     /// The derivation's work over the walk, the joins' bounds included.
-    pub(super) work: Work,
+    pub(crate) work: Work,
     /// The joins' share of it.
-    pub(super) joins: Work,
+    pub(crate) joins: Work,
+    /// Requirements and local invariants the stand-in could not pose: the
+    /// new formation formed no plain relation, or the state names no value
+    /// for one of its reads.
+    pub(crate) unposed: usize,
 }
 
 /// Walks `form`, the analysis phase of `function`, adding the stand-in's
 /// facts in program order and judging each local invariant at its point.
-pub(super) fn walk(
+pub(crate) fn walk(
     form: &IrFunction,
     function: &CheckedFunction,
     records: &[FormationRecord],
     state: &mut State<'_>,
 ) -> Walked {
+    try_walk(form, function, records, state).expect("the stand-in walks")
+}
+
+/// [`walk`], or the state's failure.
+pub(crate) fn try_walk(
+    form: &IrFunction,
+    function: &CheckedFunction,
+    records: &[FormationRecord],
+    state: &mut State<'_>,
+) -> Result<Walked, StateFailure> {
     let mut blocks = (0..form.blocks.len())
         .map(block_id)
         .filter(|block| state.reachable(*block))
@@ -52,14 +70,17 @@ pub(super) fn walk(
         invariants: Vec::new(),
         work: Work::default(),
         joins: Work::default(),
+        unposed: 0,
     };
     let entry = Point {
         block: blocks[0],
         index: 0,
     };
     for requirement in function.requirements.iter().filter(|requirement| requirement.subject.is_none()) {
-        let relation = over_values(state, entry, formed(records, Site::Requires, &requirement.clause));
-        state.add(entry, Fact::Relation(relation));
+        match posed(state, entry, records, Site::Requires, &requirement.clause) {
+            Some(relation) => state.add(entry, Fact::Relation(relation)),
+            None => walked.unposed += 1,
+        }
     }
     for block in blocks {
         let body = &form.blocks[block.index()];
@@ -80,28 +101,31 @@ pub(super) fn walk(
                     let [left, right] = arguments.as_slice() else {
                         continue;
                     };
-                    let result = class(state, *result);
+                    let result = state.class(*result)?;
                     let Some(CheckedType::Integer(ty)) = state.type_of(result) else {
                         continue;
                     };
-                    let mut sum = Sum::term(class(state, *left));
+                    let mut sum = Sum::term(state.class(*left)?);
                     let sign = if *operation == IrIntegerOperation::AddExact { 1 } else { -1 };
-                    sum.add_term(class(state, *right), &Exact::from(sign));
+                    sum.add_term(state.class(*right)?, &Exact::from(sign));
                     let (low, high) = integer_range(ty);
                     let domain = Relation::And(vec![
-                        relation(&sum, Written::LessEqual, &Sum::constant(high.exact())),
-                        relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact())),
+                        relation(&sum, Written::LessEqual, &Sum::constant(high.exact()))?,
+                        relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact()))?,
                     ]);
-                    let judgment = judge(state, point, &domain).expect("judged");
+                    let judgment = judge(state, point, &domain)?;
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
-                        let fact = relation(&Sum::term(result), Written::Equal, &sum);
+                        let fact = relation(&Sum::term(result), Written::Equal, &sum)?;
                         state.add(after, Fact::Relation(fact));
                     }
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
-                    let goal = over_values(state, point, formed(records, Site::LocalInvariant, &proof.node_path));
-                    let judgment = judge(state, point, &goal).expect("judged");
+                    let Some(goal) = posed(state, point, records, Site::LocalInvariant, &proof.node_path) else {
+                        walked.unposed += 1;
+                        continue;
+                    };
+                    let judgment = judge(state, point, &goal)?;
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         state.add(after, Fact::Relation(goal));
@@ -111,16 +135,14 @@ pub(super) fn walk(
                 _ => {}
             }
         }
-        if let IrTerminator::Match { scrutinee, targets, .. } = &body.terminator
-            && let Some((written, left, right)) = comparison(form, *scrutinee)
-        {
-            let (left, right) = (Sum::term(class(state, left)), Sum::term(class(state, right)));
+        if let IrTerminator::Match { scrutinee, targets, .. } = &body.terminator {
             for target in targets {
                 if state.arm_sources(target.block).len() != 1 {
                     continue;
                 }
-                let selected = if target.tag == 1 { written } else { negation(written) };
-                let fact = relation(&left, selected, &right);
+                let Some(fact) = edge_relation(form, state, *scrutinee, target.tag)? else {
+                    continue;
+                };
                 state.add(
                     Point {
                         block: target.block,
@@ -133,15 +155,81 @@ pub(super) fn walk(
     }
     walked.joins = state.join_work();
     walked.work = add(walked.work, walked.joins);
-    walked
+    Ok(walked)
 }
 
-fn class(state: &mut State<'_>, value: IrValueId) -> ValueId {
-    state.class(value).expect("a class")
+/// The plain relation the new formation last formed at `site` at a node at
+/// or below `node`, over the values its reads name at `point`; `None` where
+/// it formed none or the state names no value for a read.
+pub(crate) fn posed(
+    state: &mut State<'_>,
+    point: Point,
+    records: &[FormationRecord],
+    site: Site,
+    node: &NodePath,
+) -> Option<Relation<ValueId>> {
+    let record = records.iter().rev().find(|record| {
+        record.site == site
+            && record
+                .node
+                .as_ref()
+                .is_some_and(|formed| formed.components.starts_with(&node.components))
+    })?;
+    let Ok(Formed::Plain(relation)) = &record.new else {
+        return None;
+    };
+    let mut missing = false;
+    let mapped = relation.map_keys(&mut |read: &Read| match state.value_of(point, read) {
+        Ok(Some(value)) => Linear {
+            terms: vec![(value, 1)],
+            constant: 0,
+        },
+        _ => {
+            missing = true;
+            Linear::constant(0)
+        }
+    });
+    match mapped {
+        Ok(relation) if !missing => Some(relation),
+        _ => None,
+    }
 }
 
-fn relation(left: &Sum<ValueId>, written: Written, right: &Sum<ValueId>) -> Relation<ValueId> {
-    compare(left, written, right).expect("within i128")
+/// The stand-in's edge relations: the comparison an integer comparison
+/// row's match selects on each edge [STATE-2], and none for any other
+/// condition.
+pub(crate) struct Edges<'f> {
+    pub(crate) form: &'f IrFunction,
+}
+
+impl EdgeRelations for Edges<'_> {
+    fn edge(&mut self, state: &mut State<'_>, block: IrBlockId, tag: u32) -> Result<Option<Relation<ValueId>>, StateFailure> {
+        let IrTerminator::Match { scrutinee, .. } = &self.form.blocks[block.index()].terminator else {
+            return Ok(None);
+        };
+        edge_relation(self.form, state, *scrutinee, tag)
+    }
+}
+
+/// The relation the edge that selects `tag` of a match on `scrutinee`
+/// publishes, where an integer comparison row defines the scrutinee: the
+/// comparison on the true edge and its negation on the false edge.
+fn edge_relation(
+    form: &IrFunction,
+    state: &mut State<'_>,
+    scrutinee: IrValueId,
+    tag: u32,
+) -> Result<Option<Relation<ValueId>>, StateFailure> {
+    let Some((written, left, right)) = comparison(form, scrutinee) else {
+        return Ok(None);
+    };
+    let (left, right) = (Sum::term(state.class(left)?), Sum::term(state.class(right)?));
+    let selected = if tag == 1 { written } else { negation(written) };
+    relation(&left, selected, &right).map(Some)
+}
+
+fn relation(left: &Sum<ValueId>, written: Written, right: &Sum<ValueId>) -> Result<Relation<ValueId>, StateFailure> {
+    compare(left, written, right).map_err(|_| StateFailure("a comparison leaves i128".to_owned()))
 }
 
 /// The comparison an integer comparison row defining `value` states, with

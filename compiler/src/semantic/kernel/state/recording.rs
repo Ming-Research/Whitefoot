@@ -62,6 +62,8 @@ impl KeptForm {
 struct Recorded {
     records: Vec<StateRecord>,
     keep: Vec<String>,
+    /// Whether every function's form is kept.
+    keep_all: bool,
     kept: Vec<KeptForm>,
 }
 
@@ -86,6 +88,16 @@ impl Recording {
     pub(crate) fn keeping(names: &[&str]) -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             keep: names.iter().map(|name| (*name).to_owned()).collect(),
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
+    /// A recording that also keeps the form of every function.
+    pub(crate) fn keeping_all() -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            keep_all: true,
             ..Recorded::default()
         })));
         join(Some(sink.clone()));
@@ -130,7 +142,7 @@ pub(crate) fn observe(
     let outcome = exercise(form, function.id, callees, types);
     let derivation = derivation_of(form, function, callees, types);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-    if recorded.keep.contains(&function.name) {
+    if recorded.keep_all || recorded.keep.contains(&function.name) {
         recorded.kept.push(KeptForm {
             function: function.clone(),
             form: form.clone(),

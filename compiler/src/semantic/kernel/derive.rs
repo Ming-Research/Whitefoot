@@ -235,8 +235,20 @@ pub(crate) fn interval(
 /// With no relation, whether the basis finds the state contradictory.
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
+    basis_with(state, point, &facts, relation)
+}
+
+/// Whether the basis over these facts at `point` decides `relation`, as
+/// [`basis`] asks over every fact there: the facts that decide a redundant
+/// judgment are a part of them [DIAG-1].
+pub(crate) fn basis_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    relation: Option<&Relation<ValueId>>,
+) -> Result<bool, StateFailure> {
     let mut former = Former::new(state, point);
-    for fact in &facts {
+    for fact in facts {
         former.fact(fact)?;
     }
     let negated = match relation {

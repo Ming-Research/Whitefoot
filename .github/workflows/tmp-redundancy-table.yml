@@ -1,0 +1,40 @@
+# Temporary, for work 475 only, removed before its full check: on each push of
+# the work's branch, or of the engine's try branches of it, it runs the corpus
+# test that judges every condition and certificate of the conformance corpus
+# for redundancy beside the active checker, with its record written, and keeps
+# that record as an artifact, from which the work writes its research record
+# of the comparison with the targets.
+name: tmp-redundancy-table
+
+on:
+  push:
+    branches: [work-475-26e0fade, 'wf-try/work-475-26e0fade/**']
+
+jobs:
+  table:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: rustup default stable
+
+      - name: Judge every condition and certificate of the corpus
+        shell: bash
+        run: |
+          WHITEFOOT_REDUNDANCY_RECORD="$RUNNER_TEMP/redundancy.tsv" \
+          perl .github/run-check.pl tmp/redundancy-table cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib \
+            driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus \
+            -- --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/redundancy.log"
+
+      - name: Keep the record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redundancy-table
+          path: |
+            ${{ runner.temp }}/redundancy.tsv
+            ${{ runner.temp }}/redundancy.log

@@ -1,0 +1,580 @@
+//! [DIAG-3] The request that deletes redundant source: over the sources of
+//! one unit, it carries out the deletion of each rejection whose
+//! disposition is redundant [DIAG-1], renders each changed source in its
+//! canonical form [FORM-2], judges the result again, and repeats until no
+//! redundant rejection remains. Each round deletes source and adds none, so
+//! the request ends.
+//!
+//! A rejection whose disposition is not redundant stops it: before any
+//! deletion nothing is written, and after a round the rounds done are
+//! written and the rejection reported. The request lists, and deletes
+//! none of, the statements its deletions leave unreachable [FN-11], which
+//! the next judgment rejects, and each `let` its deletions leave with no
+//! read.
+//!
+//! The judgment is the caller's: until the new checker reports redundant
+//! rejections, only the compiler's tests call the request, and it has no
+//! command-line option.
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the request is reached only by the compiler's tests until the new checker supplies its judgment"
+    )
+)]
+
+use super::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar};
+use super::{canonical_format, canonical_syntax};
+use crate::resolution::{DeclarationRole, ResolvedTarget};
+use crate::semantic::kernel::redundancy::{Deletion, Repair};
+use crate::syntax::NodeId;
+use crate::syntax::grammar::Production;
+use crate::syntax::views::{ConditionalAlternative, SyntaxView};
+use crate::{ResolutionOutcome, RuleSet, SourceBundle, SourceInput, resolve};
+
+/// The bytes `start..end` of the input whose ordinal is `source`.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Span {
+    pub(crate) source: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
+/// One judgment of the whole unit.
+pub(crate) struct Judgment {
+    /// The repair of each rejection whose disposition is redundant.
+    pub(crate) redundant: Vec<Repair<Span>>,
+    /// A rejection whose disposition is not redundant, which stops the
+    /// request.
+    pub(crate) other: Option<CompilationFailure>,
+}
+
+/// What one request did.
+pub(crate) struct Outcome {
+    /// Each input's bytes after the last round done: the canonical
+    /// rendering of a changed source, the input's own bytes otherwise.
+    pub(crate) sources: Vec<Vec<u8>>,
+    /// The rounds done; none writes nothing.
+    pub(crate) rounds: usize,
+    /// The rejection whose disposition is not redundant that stopped it.
+    pub(crate) rejection: Option<CompilationFailure>,
+    /// Each statement a deletion left unreachable, as `path: statement`.
+    pub(crate) unreachable: Vec<String>,
+    /// Each `let` the deletions left with no read, as `path: name`; `None`
+    /// where a round's sources do not resolve as one program, so no `let`
+    /// could be listed.
+    pub(crate) unread: Option<Vec<String>>,
+}
+
+/// Which deletions [`apply`] makes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Carried {
+    /// Each repair's deletion alone, as the request makes it.
+    Deletion,
+    /// Each repair's deletion and each statement it leaves unreachable, as
+    /// the repair's words direct.
+    Whole,
+}
+
+/// Runs the request over `inputs`, with `judge` judging the whole unit
+/// before each round [DIAG-3].
+///
+/// # Errors
+///
+/// A source that does not render after a round's deletions, or a round that
+/// deletes nothing, which would be a defect of the judgment or the deletion.
+pub(crate) fn delete_redundant(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    judge: &mut dyn FnMut(&[SourceInput<'_>]) -> Judgment,
+) -> Result<Outcome, CompilationFailure> {
+    let mut outcome = Outcome {
+        sources: inputs.iter().map(|input| input.bytes().to_vec()).collect(),
+        rounds: 0,
+        rejection: None,
+        unreachable: Vec::new(),
+        unread: Some(Vec::new()),
+    };
+    loop {
+        let current = with_bytes(inputs, &outcome.sources);
+        let judgment = judge(&current);
+        if let Some(other) = judgment.other {
+            outcome.rejection = Some(other);
+            return Ok(outcome);
+        }
+        if judgment.redundant.is_empty() {
+            return Ok(outcome);
+        }
+        let before = unread_lets(&current, limits);
+        let (next, unreachable) = apply(&current, &judgment.redundant, Carried::Deletion, limits)?;
+        if next == outcome.sources {
+            return Err(defect("a round of the redundant deletion request deleted nothing"));
+        }
+        let after = unread_lets(&with_bytes(inputs, &next), limits);
+        outcome.unread = match (outcome.unread, before, after) {
+            (Some(mut listed), Some(before), Some(after)) => {
+                let mut before = before;
+                for name in after {
+                    match before.iter().position(|known| *known == name) {
+                        Some(position) => {
+                            before.remove(position);
+                        }
+                        None => listed.push(name),
+                    }
+                }
+                Some(listed)
+            }
+            _ => None,
+        };
+        outcome.unreachable.extend(unreachable);
+        outcome.sources = next;
+        outcome.rounds += 1;
+    }
+}
+
+fn with_bytes<'b>(inputs: &[SourceInput<'_>], sources: &'b [Vec<u8>]) -> Vec<SourceInput<'b>> {
+    inputs
+        .iter()
+        .zip(sources)
+        .map(|(input, bytes)| input.with_bytes(bytes))
+        .collect()
+}
+
+fn defect(message: &str) -> CompilationFailure {
+    CompilationFailure::new(CompilationStage::CanonicalSource, CompilationFailureKind::Compiler, message)
+}
+
+/// One replacement of the bytes `start..end` of a source.
+struct Edit {
+    start: usize,
+    end: usize,
+    text: Vec<u8>,
+}
+
+/// Carries out `repairs` over `inputs`, each changed source rendered in its
+/// canonical form, with each statement a deletion leaves unreachable as
+/// `path: statement`. Of two deletions that overlap, the earlier is made and
+/// the later waits for the next round's judgment.
+///
+/// # Errors
+///
+/// A repair whose site names no construct of its kind, or a changed source
+/// that does not render.
+pub(crate) fn apply(
+    inputs: &[SourceInput<'_>],
+    repairs: &[Repair<Span>],
+    carried: Carried,
+    limits: CompilerLimits,
+) -> Result<(Vec<Vec<u8>>, Vec<String>), CompilationFailure> {
+    let mut edits: Vec<Vec<Edit>> = inputs.iter().map(|_| Vec::new()).collect();
+    let mut unreachable = Vec::new();
+    let units = inputs
+        .iter()
+        .map(|input| {
+            let bundle = SourceBundle::with_limits(std::slice::from_ref(input), limits.source)
+                .map_err(CompilationFailure::source_envelope)?;
+            canonical_syntax(&bundle, limits, false)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let views = units
+        .iter()
+        .map(|unit| SyntaxView::new(unit).map_err(|_| defect("a source's syntax has no view")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let sources = Sources { inputs, views: &views };
+    for repair in repairs {
+        for (source, edit) in sources.deletion(&repair.deletion)? {
+            edits[source].push(edit);
+        }
+        for statement in &repair.then_unreachable {
+            let bytes = &inputs[statement.source].bytes()[statement.start..statement.end];
+            unreachable.push(format!(
+                "{}: {}",
+                inputs[statement.source].display_path(),
+                String::from_utf8_lossy(bytes)
+            ));
+            if carried == Carried::Whole {
+                edits[statement.source].push(Edit {
+                    start: statement.start,
+                    end: statement.end,
+                    text: Vec::new(),
+                });
+            }
+        }
+    }
+    let mut rendered = Vec::new();
+    for (input, mut edits) in inputs.iter().zip(edits) {
+        if edits.is_empty() {
+            rendered.push(input.bytes().to_vec());
+            continue;
+        }
+        edits.sort_by_key(|edit| (edit.start, std::cmp::Reverse(edit.end)));
+        let mut kept: Vec<Edit> = Vec::new();
+        for edit in edits {
+            if kept.last().is_none_or(|last| last.end <= edit.start) {
+                kept.push(edit);
+            }
+        }
+        let mut bytes = input.bytes().to_vec();
+        for edit in kept.into_iter().rev() {
+            bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
+        }
+        let formatted = canonical_format(&[input.with_bytes(&bytes)], FormatGrammar::Program, limits)?;
+        let [source] = <[crate::RenderedSource; 1]>::try_from(formatted)
+            .map_err(|_| defect("one source renders as one source"))?;
+        rendered.push(source.bytes);
+    }
+    Ok((rendered, unreachable))
+}
+
+/// The sources of one unit with each one's syntax.
+struct Sources<'a, 'i, 'u> {
+    inputs: &'a [SourceInput<'i>],
+    views: &'a [SyntaxView<'u>],
+}
+
+impl Sources<'_, '_, '_> {
+    fn bytes(&self, source: usize, node: NodeId) -> Result<&[u8], CompilationFailure> {
+        let (start, end) = self.extent(source, node)?;
+        Ok(&self.inputs[source].bytes()[start..end])
+    }
+
+    fn extent(&self, source: usize, node: NodeId) -> Result<(usize, usize), CompilationFailure> {
+        let coordinate = self.views[source]
+            .coordinate(node)
+            .map_err(|_| defect("a node has no extent"))?;
+        let offset = |at: u64| usize::try_from(at).map_err(|_| defect("an offset outside memory"));
+        Ok((offset(coordinate.start().value())?, offset(coordinate.end().value())?))
+    }
+
+    fn production(&self, source: usize, node: NodeId) -> Result<Production, CompilationFailure> {
+        self.views[source]
+            .production(node)
+            .map_err(|_| defect("a node has no production"))
+    }
+
+    fn parent(&self, source: usize, node: NodeId) -> Result<Option<NodeId>, CompilationFailure> {
+        self.views[source].parent(node).map_err(|_| defect("a node has no parent"))
+    }
+
+    /// Every node of a source, parents first.
+    fn nodes(&self, source: usize) -> Result<Vec<NodeId>, CompilationFailure> {
+        let view = &self.views[source];
+        let mut found = Vec::new();
+        let mut stack = vec![view.root()];
+        while let Some(node) = stack.pop() {
+            found.push(node);
+            let children = view.children(node).map_err(|_| defect("a node has no children"))?;
+            stack.extend(children.iter().rev().copied());
+        }
+        Ok(found)
+    }
+
+    /// The innermost node of one of `productions` whose extent is `span`,
+    /// or else the first such node below the outermost node whose extent is
+    /// `span`: a statement's site may name the statement or what it holds.
+    fn at(&self, span: Span, productions: &[Production]) -> Result<NodeId, CompilationFailure> {
+        let mut found = None;
+        let mut outermost = None;
+        for node in self.nodes(span.source)? {
+            if self.extent(span.source, node)? != (span.start, span.end) {
+                continue;
+            }
+            outermost.get_or_insert(node);
+            if productions.contains(&self.production(span.source, node)?) {
+                found = Some(node);
+            }
+        }
+        if let Some(node) = found {
+            return Ok(node);
+        }
+        let outermost = outermost.ok_or_else(|| defect("a repair's site names no construct"))?;
+        for node in self.nodes_under(span.source, outermost)? {
+            if productions.contains(&self.production(span.source, node)?) {
+                return Ok(node);
+            }
+        }
+        Err(defect("a repair's site names no construct of its kind"))
+    }
+
+    /// The statements' bytes, one per line.
+    fn statements(&self, source: usize, statements: &[NodeId]) -> Result<Vec<u8>, CompilationFailure> {
+        let mut text = Vec::new();
+        for statement in statements {
+            text.extend_from_slice(self.bytes(source, *statement)?);
+            text.push(b'\n');
+        }
+        Ok(text)
+    }
+
+    fn braced(&self, source: usize, statements: &[NodeId]) -> Result<Vec<u8>, CompilationFailure> {
+        let mut text = b"{\n".to_vec();
+        text.extend(self.statements(source, statements)?);
+        text.push(b'}');
+        Ok(text)
+    }
+
+    /// The edits one deletion makes, by source.
+    fn deletion(&self, deletion: &Deletion<Span>) -> Result<Vec<(usize, Edit)>, CompilationFailure> {
+        match deletion {
+            Deletion::RemoveTest { link, keep } => {
+                let node = self.at(*link, &[Production::IfStmt])?;
+                self.test(*link, node, *keep, false).map(|edit| vec![(link.source, edit)])
+            }
+            Deletion::ResolveValueIf { link, keep } => {
+                let node = self.at(*link, &[Production::ValueIf])?;
+                self.test(*link, node, *keep, true).map(|edit| vec![(link.source, edit)])
+            }
+            Deletion::RemoveUseBlock { invariant } => {
+                let node = self.at(*invariant, &[Production::InvariantStmt])?;
+                let (start, end) = self.extent(invariant.source, node)?;
+                let bytes = self.bytes(invariant.source, node)?;
+                let open = bytes
+                    .iter()
+                    .position(|byte| *byte == b'{')
+                    .ok_or_else(|| defect("an invariant with no certificate"))?;
+                Ok(vec![(
+                    invariant.source,
+                    Edit {
+                        start: start + bytes[..open].trim_ascii_end().len(),
+                        end,
+                        text: b";".to_vec(),
+                    },
+                )])
+            }
+            Deletion::RemoveRowEntry { entry } => self.row_entry(*entry),
+        }
+    }
+
+    /// The edit that deletes the test of the link `node`, keeping the branch
+    /// `keep` selects.
+    fn test(&self, site: Span, node: NodeId, keep: bool, value: bool) -> Result<Edit, CompilationFailure> {
+        let source = site.source;
+        let (start, end) = self.extent(source, node)?;
+        let link = Span { source, start, end };
+        let blocks = self.views[source]
+            .conditional_blocks(node)
+            .map_err(|_| defect("a link has no blocks"))?;
+        let parent = self.parent(source, node)?.ok_or_else(|| defect("a link has no parent"))?;
+        let chained = matches!(self.production(source, parent)?, Production::IfStmt | Production::ValueIf);
+        if chained {
+            let text = match (keep, &blocks.alternative) {
+                (true, _) => self.braced(source, &blocks.then_statements)?,
+                (false, ConditionalAlternative::Block(statements)) => self.braced(source, statements)?,
+                (false, ConditionalAlternative::Chain(next)) => self.bytes(source, *next)?.to_vec(),
+                (false, ConditionalAlternative::Absent) => {
+                    // The link leaves its chain with its `else`.
+                    let before = &self.inputs[source].bytes()[..link.start];
+                    let start = before.trim_ascii_end().strip_suffix(b"else").map_or(link.start, |kept| {
+                        kept.trim_ascii_end().len()
+                    });
+                    return Ok(Edit {
+                        start,
+                        end: link.end,
+                        text: Vec::new(),
+                    });
+                }
+            };
+            return Ok(Edit {
+                start: link.start,
+                end: link.end,
+                text,
+            });
+        }
+        let kept = match (keep, &blocks.alternative) {
+            (true, _) => Some(blocks.then_statements.clone()),
+            (false, ConditionalAlternative::Block(statements)) => Some(statements.clone()),
+            (false, ConditionalAlternative::Chain(next)) => {
+                // The next link takes the first link's place.
+                let next = self.bytes(source, *next)?.to_vec();
+                return Ok(Edit {
+                    start: link.start,
+                    end: link.end,
+                    text: next,
+                });
+            }
+            (false, ConditionalAlternative::Absent) => None,
+        };
+        let kept = kept.unwrap_or_default();
+        if !value {
+            let statement = self.statement(source, node)?;
+            let (start, end) = self.extent(source, statement)?;
+            return Ok(Edit {
+                start,
+                end,
+                text: self.statements(source, &kept)?,
+            });
+        }
+        // A value `if` binds a `let`: the kept statements before the
+        // delivery go before the binding, which takes the delivered datum.
+        let statement = self.statement(source, node)?;
+        let (start, end) = self.extent(source, statement)?;
+        let binding = &self.inputs[source].bytes()[start..link.start];
+        let (delivery, before) = match kept.split_last() {
+            Some((last, before)) if self.delivers(source, *last)? => (Some(*last), before),
+            _ => (None, kept.as_slice()),
+        };
+        let mut text = self.statements(source, before)?;
+        if let Some(delivery) = delivery {
+            let give = self.bytes(source, delivery)?;
+            let datum = give
+                .strip_prefix(b"give")
+                .and_then(|rest| rest.trim_ascii().strip_suffix(b";"))
+                .ok_or_else(|| defect("a delivery is not a `give`"))?;
+            text.extend_from_slice(binding);
+            text.extend_from_slice(datum.trim_ascii());
+            text.push(b';');
+        }
+        Ok(Edit { start, end, text })
+    }
+
+    /// The statement node that holds `node`.
+    fn statement(&self, source: usize, node: NodeId) -> Result<NodeId, CompilationFailure> {
+        let mut current = node;
+        while self.production(source, current)? != Production::Stmt {
+            current = self
+                .parent(source, current)?
+                .ok_or_else(|| defect("a link stands in no statement"))?;
+        }
+        Ok(current)
+    }
+
+    /// Whether a statement is a `give`.
+    fn delivers(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
+        let children = self.views[source]
+            .children(statement)
+            .map_err(|_| defect("a statement has no children"))?;
+        Ok(children
+            .first()
+            .is_some_and(|child| self.production(source, *child).is_ok_and(|production| production == Production::GiveStmt)))
+    }
+
+    /// The edits that delete an effect-row entry from its row, and the same
+    /// entry from the row of each declaration of the same name in another
+    /// source of the unit [MOD-7].
+    fn row_entry(&self, entry: Span) -> Result<Vec<(usize, Edit)>, CompilationFailure> {
+        let node = self.at(entry, &[Production::Effect])?;
+        let spelling = self.bytes(entry.source, node)?.to_vec();
+        let mut edits = vec![(entry.source, self.entry_edit(entry.source, node)?)];
+        let name = self.function_name(entry.source, node)?;
+        for source in (0..self.inputs.len()).filter(|source| *source != entry.source) {
+            for signature in self.nodes(source)? {
+                if self.production(source, signature)? != Production::FnSig
+                    || self.signature_name(source, signature)? != name
+                {
+                    continue;
+                }
+                for candidate in self.nodes_under(source, signature)? {
+                    if self.production(source, candidate)? == Production::Effect
+                        && self.bytes(source, candidate)? == spelling.as_slice()
+                    {
+                        edits.push((source, self.entry_edit(source, candidate)?));
+                    }
+                }
+            }
+        }
+        Ok(edits)
+    }
+
+    fn nodes_under(&self, source: usize, node: NodeId) -> Result<Vec<NodeId>, CompilationFailure> {
+        let view = &self.views[source];
+        let mut found = Vec::new();
+        let mut stack = vec![node];
+        while let Some(node) = stack.pop() {
+            found.push(node);
+            let children = view.children(node).map_err(|_| defect("a node has no children"))?;
+            stack.extend(children.iter().rev().copied());
+        }
+        Ok(found)
+    }
+
+    /// The edit that deletes one entry with its separator, or writes `pure`
+    /// for the row's last entry.
+    fn entry_edit(&self, source: usize, entry: NodeId) -> Result<Edit, CompilationFailure> {
+        let row = self.parent(source, entry)?.ok_or_else(|| defect("an entry stands in no row"))?;
+        let entries = self.views[source]
+            .children(row)
+            .map_err(|_| defect("a row has no entries"))?
+            .iter()
+            .copied()
+            .filter(|child| self.production(source, *child).is_ok_and(|production| production == Production::Effect))
+            .collect::<Vec<_>>();
+        let position = entries
+            .iter()
+            .position(|candidate| *candidate == entry)
+            .ok_or_else(|| defect("an entry is not in its row"))?;
+        let (start, end) = self.extent(source, entry)?;
+        if entries.len() == 1 {
+            let (start, end) = self.extent(source, row)?;
+            return Ok(Edit {
+                start,
+                end,
+                text: b"pure".to_vec(),
+            });
+        }
+        Ok(match entries.get(position + 1) {
+            Some(next) => Edit {
+                start,
+                end: self.extent(source, *next)?.0,
+                text: Vec::new(),
+            },
+            None => Edit {
+                start: self.extent(source, entries[position - 1])?.1,
+                end,
+                text: Vec::new(),
+            },
+        })
+    }
+
+    /// The name of the function whose signature holds `node`.
+    fn function_name(&self, source: usize, node: NodeId) -> Result<Vec<u8>, CompilationFailure> {
+        let mut current = node;
+        while self.production(source, current)? != Production::FnSig {
+            current = self
+                .parent(source, current)?
+                .ok_or_else(|| defect("an entry stands in no signature"))?;
+        }
+        self.signature_name(source, current)
+    }
+
+    fn signature_name(&self, source: usize, signature: NodeId) -> Result<Vec<u8>, CompilationFailure> {
+        let view = &self.views[source];
+        let identifier = *view
+            .direct_identifiers(signature)
+            .map_err(|_| defect("a signature has no name"))?
+            .first()
+            .ok_or_else(|| defect("a signature has no name"))?;
+        view.token_bytes(identifier)
+            .map(<[u8]>::to_vec)
+            .map_err(|_| defect("a signature's name has no bytes"))
+    }
+}
+
+/// Each `let` of the unit no use reads, as `path: name`; `None` where the
+/// sources do not resolve as one program.
+fn unread_lets(inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Option<Vec<String>> {
+    let bundle = SourceBundle::with_prelude_under(inputs, limits.source, RuleSet::Active).ok()?;
+    let canonical = canonical_syntax(&bundle, limits, false).ok()?;
+    let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
+        return None;
+    };
+    let read = resolved
+        .lexical_uses()
+        .iter()
+        .filter_map(|record| match record.target() {
+            ResolvedTarget::Source { declaration, .. } => Some(declaration),
+            _ => None,
+        })
+        .collect::<std::collections::HashSet<_>>();
+    let mut unread = Vec::new();
+    for declaration in resolved.declarations() {
+        if declaration.role() != DeclarationRole::Let || read.contains(&declaration.id()) {
+            continue;
+        }
+        let source = usize::try_from(declaration.origin().coordinate().source().ordinal()).ok()?;
+        let Some(input) = inputs.get(source) else {
+            continue;
+        };
+        unread.push(format!("{}: {}", input.display_path(), declaration.spelling()));
+    }
+    Some(unread)
+}
