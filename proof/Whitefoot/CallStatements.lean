@@ -273,7 +273,7 @@ def OnlyCountedInputsDiffer (env env' : Env) : Prop :=
     env'.inputs.handleEndOrder = env.inputs.handleEndOrder ∧
     env'.inputs.firstEnd = env.inputs.firstEnd ∧
     env'.inputs.termination.map Prod.snd = env.inputs.termination.map Prod.snd ∧
-    env'.walk = env.walk
+    env'.walk = env.walk ∧ env'.exhaust = env.exhaust
 
 /-- The rows of a step that copies the values of `src` to `dst`, in order,
 and goes on at `next`. -/

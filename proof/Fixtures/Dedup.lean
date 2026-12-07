@@ -332,7 +332,7 @@ theorem siteA_1 {pt : Pt} (h : realA.site pt = some ("main", 1)) : pt = (0, 1) :
   [Event.mk [] (.hostCall "exit_now" [u8 7] 0), Event.mk [] .ended]
 #guard sameUpToDedup progA "h" (run twoH hGives7) (run twoHDeduped hGives7)
 
-example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example : RealizesCalls twoH progA realA := by
   refine realizesCalls_of twoH progA realA layoutA (fun _ => rfl) ⟨?_, ?_, ?_, trivial⟩
@@ -468,7 +468,7 @@ def gAtTwo : Env :=
     Event.mk [] (.hostResume 0), Event.mk [] (.hostCall "exit_now" [u8 5] 1), Event.mk [] .ended ]
 #guard sameUpToDedup progB "h" (run fTwice gAtFour) (run fTwiceDeduped gAtTwo)
 
-example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example : RealizesCalls fTwice progB realB := by
   refine realizesCalls_of fTwice progB realB layoutB (fun _ => rfl)
@@ -631,7 +631,7 @@ def envC' : Env :=
 #guard exitOf (run gTwiceDeduped envC) == some 7
 #guard !sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC)
 
-example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl⟩
+example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 example : RealizesCalls gTwice progC realC := by
   refine realizesCalls_of gTwice progC realC layoutC (fun _ => rfl)
