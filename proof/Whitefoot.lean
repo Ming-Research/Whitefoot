@@ -28,6 +28,8 @@ import Whitefoot.Modules.Resolution
 import Whitefoot.Modules.Correspondence
 import Whitefoot.Modules.Composition
 import Whitefoot.Modules.Statements
+import Whitefoot.Names
+import Whitefoot.Declarations
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

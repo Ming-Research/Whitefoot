@@ -146,7 +146,7 @@ def libraryDecl (name : String) : Option Kernel.Decl :=
     match d with
     | .prelude n => n == name
     | .host p => endsWithText p ("::" ++ name)
-    | .program _ => false).map (·.2)
+    | .program _ _ => false).map (·.2)
 
 /-- The text of a modifier as a declaration writes it. -/
 def modifierText : Kernel.Modifier → String
@@ -193,7 +193,7 @@ def declProblems (appendix : String) : Array String := Id.run do
     let name := match d with
       | .prelude n => n
       | .host p => (p.splitOn "::").getLastD p
-      | .program n => n
+      | .program _ n => n
     if !seen.contains name then
       problems := problems.push s!"the library declares {name}, which the appendices do not"
   return problems
@@ -221,7 +221,7 @@ def changesProblems (appendix : String) : Array String := Id.run do
   for (d, _) in Kernel.Host.decls do
     let name := match d with
       | .host p => (p.splitOn "::").getLastD p
-      | .prelude n | .program n => n
+      | .prelude n | .program _ n => n
     let rows := (named.filter (· == name)).size
     if rows != 1 then
       problems := problems.push
