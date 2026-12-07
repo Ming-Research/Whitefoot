@@ -149,6 +149,114 @@ pins, against the library built at that commit.
    after the end of the handle, and the stages of `proof.yml`'s job pass as
    in result 3.
 
-Question 6: to be filled from its check. The first check of
-`executionsAgree`, at f33222b66, failed on the names of two variables in its
-last proof; the lemmas before it checked.
+8. **The argument covers executions that an end cuts short.**
+   `Confluence.lean` (392 lines, no `sorry`) checked at 07e567275, at its
+   second check; the first, at f33222b66, failed on the names of two
+   variables in the last proof. `executionsAgree` takes the properties of
+   `Commuting` and `Ending` and nothing else of the machine. `Statement.lean`
+   checked at the same commit.
+
+## What follows
+
+### The statement
+
+`Statement.lean` states the sentence as `InputsDetermineContextsOfSafeCode`.
+Against `InputsDetermineContexts` it differs in three premises:
+
+- `SafeRuns c env` in place of race freedom of the two traces: no execution
+  has a stuck strand or a race, taken over every order of the inputs and with
+  a trusted base that reports no exhaustion (`Env.unordered`). Results 1 and 2
+  give the two grounds: a step that is stuck in one interleaving leaves no
+  event, and an order can keep the racing step from ever executing. This is
+  what SAFE-1 and SAFE-3 state of an accepted program.
+- Neither execution meets resource exhaustion (`MeetsExhaustion`). An
+  execution that meets none is an execution under a trusted base that reports
+  none, so the proof needs no exhaustion at all.
+- Race freedom of the two traces is no longer a premise: `SafeRuns` gives it.
+
+EXEC-7 line 3 of `spec/next/kernel-spec.md` states the sentence with no
+premise and needs the same three. EXEC-2 needs the sentence result 3 added to
+the machine: a binding exists from the step that begins its activation to the
+step that ends it.
+
+### The two changes of the machine
+
+Both are on this branch as prototypes, with the stages of `proof.yml`'s job
+passing on each (results 3 and 7).
+
+- A binding exists while its activation does. Without it a call, a start and
+  a return change bindings with no access, which no race and no stuck strand
+  shows.
+- A share and the begin of an atomic statement are defined only for an object
+  that has a handle that has not ended. Without it the proof of the local
+  property has to look two steps ahead (result 7); with it, an object whose
+  last handle has ended gets no further handle, so its end of life comes once.
+
+### How the proof divides
+
+`executionsAgree` is instantiated with a machine for a state and a strand for
+a label. A step (`step`) is a step of the strand that the inputs allow, that
+leaves the execution not ended and that the orders still cover; a step that
+ends the execution (`halt`) is one that the orders still cover; two machines
+are equivalent (`eqv`) when they hold the same value at each root, the same
+activations, objects and strands whatever the order of their lists, the same
+counts and end, the same external history and the same events of each strand
+(`same` of `Scripts.lean`); a machine is good when an execution with every
+order open reaches it and the code's executions are safe; `ev` is
+`strandEvents`, `out` is `observable` and `comp` is `CompletedIn`. Each field
+is then a lemma on the machine:
+
+| Field | Lemma on the machine | Rests on |
+|---|---|---|
+| `refl`, `symm`, `trans` | the equivalence is one | its definition |
+| `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity |
+| `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open |
+| `diamond` | two steps of different strands commute | below |
+| `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's |
+| `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects |
+| `exclusive` | a strand's next step ends the execution or does not | the step function |
+| `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it |
+| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function |
+
+`diamond` is the large one. Read from the code, not checked in Lean: a step
+of strand `a` reads what a step of another strand `b` changes only through
+these, and each is closed at a good machine by one step of look-ahead.
+
+- The store, through accesses. In the execution that takes `a`'s step and
+  then `b`'s, no event of one happens before an event of the other: the five
+  orders cross from one strand to another only at a start, a join, two shared
+  effects, the completion of a statement before the next takes effect, and
+  the end of a handle before the end of life, and each of these keeps one of
+  the two steps from being allowed. Two accesses that conflict would be a
+  race, so `b`'s row reads the values it read before `a`'s step and makes the
+  same accesses, and writes of places that do not overlap commute.
+- The store, without an access: the begin and the end of an activation. An
+  access of a binding of an activation that the other step begins is stuck
+  before that step, and of one it ends, after it.
+- The objects. Two ends of handles of one object take the same place of the
+  object's order. A share or the begin of a statement beside the end of the
+  last handle is stuck after it (result 7). An end of life is owed only when
+  no handle is left, so no other step on the object is defined beside it.
+- The strands. A join reads whether its strands completed, which no step
+  undoes; a statement takes effect only when no other strand holds its
+  objects, and a strand comes to hold one only by a shared effect, which the
+  order of shared effects places.
+- The counts of ordered effects. Two steps that take a place in the same
+  order are not both allowed while the order covers them.
+- New identities. A strand's identity extends its starter's, and an object's
+  and an activation's are their strand's and a count, so two steps make
+  different ones. This is the invariant `CreationFresh` needs as well.
+
+The other five statements of the part divide from this one. `Shape.lean`
+proves `StopsPartition` and `AllocationTotal`. `HappensBeforeStrict` needs
+the loop of `reachFrom` characterized as the closure of `direct`, which the
+first item above uses too. `CreationFresh` and `EndOfLifeOnce` are invariants
+of every reachable machine, of the kind `diamond` uses.
+
+### What is not shown
+
+The local properties are tested on nine scripts and argued from a reading of
+the code; their proof is the work this record divides. The statement may
+still be false in a way neither the scripts nor the reading found; the proof
+of `diamond` is what would find it. The record measures no size beyond the
+three files it checked.
