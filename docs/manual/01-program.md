@@ -4,7 +4,7 @@
 
 ## 排版只有一种：缩进和空行都由编译器定死
 
-每层大括号缩进两个空格，顶层项目之间恰好空一行，没有制表符，没有行尾空格。编译器只判断，不替你改；要改成这一种排版，运行 `whitefootc --format`。
+换行只用 LF，每层大括号缩进两个空格，不用制表符，行尾没有空格。顶层项目之间恰好空一行，只有连续的别名之间不空行。编译器只判断，不替你改；要改成这一种排版，运行 `whitefootc --format`。
 
 能过：
 
@@ -23,6 +23,18 @@ fn other(x: u8) -> result: u8 pure {
 ```whitefoot reject FORM-2
 fn keep(x: u8) -> result: u8 pure {
     return x;
+}
+
+fn other(x: u8) -> result: u8 pure {
+  return x;
+}
+```
+
+被拒：用制表符缩进。
+
+```whitefoot reject FORM-2
+fn keep(x: u8) -> result: u8 pure {
+	return x;
 }
 
 fn other(x: u8) -> result: u8 pure {
@@ -93,7 +105,7 @@ fn keep(x: u8) -> result: u8 {
 
 ## 参数写 `名字: 类型`，结果前不写 `own`
 
-结果一律是自己拥有的值，所以不写 `own`；写了就是多一种写法，被拒。
+结果一律是自己拥有的值，所以不写 `own`；写了就是多一种写法，被拒。引用参数写成 `名字: &类型`，见第 6 章。
 
 能过：
 
@@ -260,6 +272,14 @@ fn top() -> result: u8 pure {
 }
 ```
 
+被拒：有前导零。
+
+```whitefoot reject FORM-7
+fn top() -> result: u8 pure {
+  return 0255_u8;
+}
+```
+
 被拒：超出 `u8` 的范围。
 
 ```whitefoot reject FORM-7
@@ -290,13 +310,14 @@ fn size() -> result: f64 pure {
 
 ## 字符字面量是整数，`u8` 字符只能是 ASCII
 
-`'a'_u8` 就是 97。引号里只放可打印的 ASCII，其余字符写成 `\u{十六进制}`；非 ASCII 字符要用 `u32`。
+`'a'_u8` 就是 97。引号里，可打印的 ASCII 直接写（`\` 和定界的引号除外）；`\\`、转义的引号、`\n`、`\t`、`\r` 各用自己的转义；其余的值才写小写、不带前导零的 `\u{H}`。非 ASCII 字符要用 `u32`。
 
 能过：
 
 ```whitefoot
 fn letters() -> result: u32 pure {
   let ascii = 'a'_u8;
+  let newline = '\n'_u8;
   let wide = '\u{e9}'_u32;
   return wide;
 }
@@ -307,6 +328,7 @@ fn letters() -> result: u32 pure {
 ```whitefoot reject FORM-7
 fn letters() -> result: u32 pure {
   let ascii = 'a'_u8;
+  let newline = '\n'_u8;
   let wide = '\u{e9}'_u8;
   return wide;
 }
