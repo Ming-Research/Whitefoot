@@ -146,10 +146,11 @@ lookups, at as many values as the instance takes. -/
 def lookupNamed (C : CertSetting σ D) (sc : Scope σ) (name : String) (args : List Term) :
     Except NamedFailure Stated :=
   match lexicalLookup sc name, typeLookup C sc name args with
-  | some fact, _ | none, some fact =>
+  | some fact, none | none, some fact =>
     match fact.instanceAt? args with
     | some s => .ok s
     | none => .error { name, found := [fact.lookup], takes := some fact.arity }
+  | some _, some _ => .error { name, found := [.lexical, .type], takes := none }
   | none, none => .error { name, found := [], takes := none }
 
 end Kernel
