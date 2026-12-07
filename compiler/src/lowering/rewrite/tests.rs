@@ -691,46 +691,23 @@ fn main() -> status: std::process::ExitStatus pure {
 #[ignore = "prints the two forms for reading"]
 fn dump_values() {
     dump(
-        "holder",
-        include_bytes!("../../../../tests/conformance/cases/own13-pos-range-element-payload-match.wf"),
-        &["option_byte"],
-        OverlapLowering::Off,
-    );
-    dump(
-        "state",
-        include_bytes!("../../../../tests/conformance/cases/share-pos-map-as-the-state.wf"),
+        "keyset",
+        include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf"),
         &["main"],
         OverlapLowering::Off,
     );
     dump(
-        "selected",
-        include_bytes!("../../../../tests/conformance/cases/ref1-pos-body-payload-write.wf"),
-        &["write_selected"],
+        "reserve",
+        include_bytes!("../../../../tests/programs/map_release_reserve.wf"),
+        &["main"],
         OverlapLowering::Off,
     );
     dump(
-        "mark",
-        include_bytes!("../../../../tests/programs/unit_set.wf"),
-        &["mark"],
+        "wake",
+        include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf"),
+        &["counted_waiter"],
         OverlapLowering::Off,
     );
-    let (function, layout) = expanded_with(
-        include_bytes!("../../../../tests/conformance/cases/x-requires-output-capacity-run.wf"),
-        "copy_bytes",
-        OverlapLowering::On,
-    );
-    println!(
-        "@@@ phase copy_bytes expanded\n{:?}\n{}",
-        super::validated(&function),
-        render(&function)
-    );
-    for (number, chunk) in layout.chunks.iter().enumerate() {
-        println!(
-            "@@@ phase copy_bytes chunk {number}\n{:?}\n{}",
-            super::validated(&chunk.function),
-            render(&chunk.function)
-        );
-    }
 }
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
@@ -2076,6 +2053,11 @@ const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
 /// reference and written below a `Box`, each through the segment's range.
 const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row.wf");
 
+/// Measures and elements of segments below a `Box` and through a
+/// reference: one measure the element's type fixes, which forms no segment.
+const SEGMENT_MEASURES: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element.wf");
+
 /// Entries a key-set target names: one written, and one matched by
 /// reference through the entries' binding.
 const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row.wf");
@@ -2083,6 +2065,11 @@ const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-
 #[test]
 fn segment_and_entry_elements_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(SEGMENTS, OverlapLowering::Off, &["read_byte", "main"]);
+    assert_rewritten_equal(
+        SEGMENT_MEASURES,
+        OverlapLowering::Off,
+        &["segment_length", "edit_segment", "array_element_length", "main"],
+    );
     assert_rewritten_equal(ENTRIES, OverlapLowering::Off, &["replace_held", "main"]);
 }
 
