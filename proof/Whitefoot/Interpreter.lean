@@ -50,9 +50,9 @@ def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
   | .ref _ => false
 
-/-- The store with an activation's parameters bound. -/
+/-- The store with an activation begun and its parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
-  args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) store
+  args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) (store.beginActivation act)
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
@@ -370,7 +370,8 @@ def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Optio
 /-- The machine at the start of an execution: the entry, in the root
 context, in activation 0. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0) }] }], record }
+  { store := { acts := [([], 0)] },
+    strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0) }] }], record }
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand the inputs allow. -/
