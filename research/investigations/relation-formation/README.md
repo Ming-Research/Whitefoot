@@ -149,6 +149,24 @@ value beyond `i128` is judged waits for #463. The other two compare values of
 `Array<u32, 1000000000>` and of `Array<u8, 4097>`, which expand into more than
 4,096 parts; the second is accepted today because its range is empty.
 
+## Shapes added by item 483
+
+The lists above hold only relations a conformance case wrote, so a shape the active checker forms and no case wrote was
+missing from "Active checker formed, new formation refused or stopped" (#472's gap). Item 483 wrote a case for each
+such shape; the table is read from the site tests and notes 6 and 7, and the comparison test has not been run over
+these cases, so a line is a reading and not a measured line.
+
+| Case (in `tests/conformance/next/cases/`) | Site | Active checker | New formation | List |
+| --- | --- | --- | --- | --- |
+| `rel1-pos-requirement-bool-disequality`, `rel1-pos-requirement-enum-disequality`, `rel1-pos-requirement-struct-disequality`, `rel1-neg-requirement-bool-disequality-unproved` | Requires | formed (site test `a_non_integer_disequality_the_active_checker_forms_is_formed`) | formed | formed by both: in no list |
+| `rel1-pos-postcondition-bool-disequality`, and the `==` of `fn9-neg-aggregate-field-result-selector` and `fn9-neg-enum-field-without-data` | Ensures | refused at FN-9 (a Bool field is no datum) | formed (note 7) | refused now, formed: the list of 30 gains these three |
+| `rel1-pos-loop-invariant-bool-disequality` | HeaderInvariant | not known: INV-1 admits affine atoms only | formed | not run |
+| `rel1-pos-range-clause-bool-disequality` | Requires range clause | refused at RANGE-1 | `NoSiteAdmits` (note 6) | both refused, as `range1-neg-equality-bool-disequality`; REL-1 admits the shape, so the case is a ready line that waits for the formation |
+
+No row of "Active checker formed, new formation stopped at a compiler limit" is added: the four shapes the active
+checker forms and the new formation refuses are the three of that list and the range clause of note 6, which the
+active checker refuses too.
+
 ## What the comparison does not reach
 
 - The active checker stops at a case's first rejection, so a relation after

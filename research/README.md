@@ -214,6 +214,10 @@ the work-branch and merge boundary.
   to prove and why, the owner's join rule for the redesign measured on the
   corpus, `apps/firn` and chains of joins against the study's predictions,
   and the build time against Redis.
+- [The one derivation on values](investigations/one-derivation-on-values/README.md):
+  the draft's derivation as the new checker's block on values, run beside the
+  active checker over the corpus, the study's probes and chains of joins, and
+  the T2 record's derivation problems.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

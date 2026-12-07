@@ -1,0 +1,26 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn inner(p: u64, k: u64, j: u64, n: u64, replacement: u64) -> at: u64 pure contract {
+  requires n <= 1000_u64;
+  requires k <= 1000_u64;
+  requires p < k;
+  requires j < n;
+} {
+  doc "A scaled certificate that the basis does not decide, then a replacement of the product: the facts hold of the old value, and the later addition owes its domain for the new one.";
+  let span = n * k;
+  let base = n * p;
+  let at = base + j;
+  invariant fits: base + j < span {
+    use n times (p < k);
+    use (j < n);
+  }
+  set base = replacement;
+  let other = base + j;
+  return other;
+}
+
+fn main() -> status: ExitStatus pure {
+  let at = inner(p: 1_u64, k: 2_u64, j: 3_u64, n: 4_u64, replacement: 5_u64);
+  return exit_status(code: 0_u8);
+}
