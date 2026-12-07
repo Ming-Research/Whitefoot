@@ -10,7 +10,7 @@
 //! parameter whose incoming arguments other than itself are one definition,
 //! and kinds, types and tables that agree with the phase. An expanded
 //! function is checked for its phase, its origins and single dominating
-//! definitions. [`validate_rewritten`] checks a run-phase function the
+//! definitions; it may be a synthesized chunk, which alone has parameters. [`validate_rewritten`] checks a run-phase function the
 //! rewrites produced for its phase and single dominating definitions.
 
 use std::collections::{HashMap, HashSet};
@@ -147,7 +147,11 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
     if analysis {
         let tables = &function.analysis;
         let roots = tables.roots.len();
-        let run_tables_empty = function.parameters.is_empty()
+        // A chunk the expanding step outlines takes its seed and endpoints as
+        // parameters, typed by checked types like its values.
+        let chunk = function.phase == IrPhase::Expanded
+            && function.synthesis == Some(super::IrSynthesis::Chunk);
+        let run_tables_empty = (chunk || function.parameters.is_empty())
             && function.readonly_reference_parameters.is_empty()
             && function.whole_read_reference_parameters.is_empty()
             && function.whole_write_reference_parameters.is_empty()
@@ -157,7 +161,7 @@ fn phase(function: &IrFunction) -> Result<(), IrViolation> {
             && function.lock_ledger.is_empty()
             && function.counted_ranges.is_empty()
             && function.overlaps.is_empty()
-            && function.synthesis.is_none();
+            && (chunk || function.synthesis.is_none());
         let roots_typed = tables.roots.iter().all(|root| {
             root.ty.index() < types && root.node.is_none_or(|node| node.index() < tables.nodes.len())
         });

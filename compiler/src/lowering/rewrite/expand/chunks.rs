@@ -34,8 +34,6 @@ pub(crate) struct Outlined {
     /// in binding order: the chunk's captures before any is pruned.
     pub(crate) captures: Vec<IrRootId>,
     pub(crate) actualization: LoopActualization,
-    /// The loop statement.
-    pub(crate) statement: NodePath,
 }
 
 /// The bindings in scope at the statement `target` within `statements`, the
@@ -405,7 +403,7 @@ fn outline_one(
                 }
             };
         } else {
-            retarget(&mut copy.terminator, &renumber)?;
+            retarget(&mut copy.terminator, renumber)?;
         }
         for (value, _) in &copy.parameters {
             defined.insert(*value);
@@ -438,6 +436,9 @@ fn outline_one(
         }
     }
     outlined.blocks = blocks;
+    for region in &mut outlined.analysis.regions {
+        region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));
+    }
     let offset = range.start;
     let mut chunk_layout = Layout {
         order: (0..outlined.blocks.len())
@@ -541,7 +542,6 @@ fn outline_one(
         layout: chunk_layout,
         captures,
         actualization,
-        statement: path,
     })
 }
 
@@ -605,7 +605,7 @@ fn remove_blocks(
         if numbers[index].is_none() {
             continue;
         }
-        retarget(&mut block.terminator, &renumber)?;
+        retarget(&mut block.terminator, renumber)?;
         function.blocks.push(block);
     }
     for block in &mut layout.order {
@@ -618,7 +618,7 @@ fn remove_blocks(
         return Err(RewriteFailure::Unsupported("an atomic statement beside a split loop"));
     }
     for region in &mut function.analysis.regions {
-        region.entry = renumber(region.entry).unwrap_or(region.entry);
+        region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));
     }
     Ok(())
 }

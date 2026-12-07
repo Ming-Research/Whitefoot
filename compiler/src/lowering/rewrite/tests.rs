@@ -408,6 +408,11 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
         let [chunk] = layout.chunks.as_slice() else {
             panic!("{name}: one chunk");
         };
+        assert_eq!(chunk.captures.len(), captures, "{name}: every binding in scope is captured");
+        assert_eq!(
+            matches!(chunk.actualization, crate::semantic::LoopActualization::Reduction { .. }),
+            reduction
+        );
         let function = &chunk.function;
         assert_eq!(function.phase, IrPhase::Expanded);
         assert_eq!(function.synthesis, Some(IrSynthesis::Chunk));
