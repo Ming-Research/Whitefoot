@@ -180,3 +180,96 @@ Whitefoot works only, `timed.source = 'fast'`, jobs created since 2026-12-06:
 - Whitefoot's results carry no per-test time: `timed_tests` has 5,541 fast and 292,145 full results of Whitefoot
   with `millis` empty, while every other project's results are timed (wf-agents: 67,835 fast results, 89 of them
   flagged over the line by the engine).
+
+### What was changed
+
+- **Per-test seconds reach Whitefoot's results.** Whitefoot's results were the only ones of the engine's projects
+  with no per-test time (queried 2026-12-07 over `timed_tests`: Whitefoot fast 5,541 and full 292,145 results, none
+  with `millis`; wf-agents fast 67,835, 89 of them flagged over the engine's line; Firn, Halo, Snowghost and
+  Whitefoot-kit all timed), so the engine's judgment of a test that took too long never applied to it. The gate's
+  test commands (`compiler/Makefile`, `.github/shard-tests.pl`) and the fast workflow now ask libtest for each
+  test's seconds (`-Z unstable-options --report-time`), which stable libtest accepts where `RUSTC_BOOTSTRAP` is
+  set; the variable is given through cargo's target runner (`--config "target.'cfg(unix)'.runner=['env',
+  'RUSTC_BOOTSTRAP=1']"`), which runs a test binary alone, so rustc never sees it. `.github/junit.py` writes the
+  seconds of a result line (`test a::b ... ok <1.234s>`) as the testcase's `time` and still reads every line
+  without one. The gate's summary of "ten largest completion gaps" counted result lines ending in `ok`, which the
+  suffix would have emptied; it is now the ten slowest tests by their reported seconds.
+- **Whole walks are refused, a part is named.** `.github/fast-state.sh names` sorts what an agent named into
+  tests, `conformance/<id>` cases and `ledger/<id>` entries, and refuses a test listed in
+  `.github/fast-whole-walks.txt` before anything is built, with the part to name instead; the results say of the name
+  that it failed, with that text. `ledger/<id>` is new: `conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules`
+  judges only the entries named in `WHITEFOOT_LEDGER_ENTRIES`, each as a test of its name, and says an entry the
+  draft's rules cannot yet judge as passed with the words. The fast workflow takes `fast-state.sh`, `junit.py` and
+  the list from main's commit, so that a commit older than this change is read and held as main has it, and a
+  commit whose ledger test does not read the entries named is refused `ledger/<id>` instead of walking the whole
+  ledger.
+- **The list holds** the corpus walk, the ledger walk, the receipt walk (`a_shared_proof_receipt_cache_reaches_every_declared_source_verdict`)
+  and the five tests that check every conformance case with the new checker's recordings
+  (`driver::tests::kernel_corpus::*`, `relation_formation::every_relation_...`, `property_table::every_type_property_...`).
+  These five have no part to name yet: each asserts totals over the corpus (`kernel_corpus.rs`: `formed > 3000`),
+  so a narrowing by case would change what they assert. They run in the full check.
+- **Not changed:** the requests' build floor (the library with its tests is one crate), `static`'s steps, and the
+  engine's per-step seconds, which it has no row for in Whitefoot's fast or nightly runs (`timed_steps`).
+
+## The other projects' fast checks (queried 2026-12-07)
+
+Each project's results carry per-test time, so these are the engine's own numbers, not guesses. Jobs `tests` of
+fast requests created since 2026-12-06, in seconds:
+
+| Project | Requests | Median | 90th percentile | Longest | Queue (mean) |
+|---|---|---|---|---|---|
+| Firn | 72 on the 14900K | 154 | 553 | 1,061 | 43 |
+| Halo | 50 | 99 | 197 | 315 | 77 |
+| Snowghost | 57 | 20 | 43 | 139 | 4 |
+| Whitefoot-kit | 37 (14900K), 36 (macOS) | 17, 21 | 19, 29 | 21, 32 | 23, 7 |
+
+Per-test times, over all of each project's recorded results (fast and full, mean seconds, runs):
+
+- **Firn** (754 fast results of which 342 over 5 s; 140 full results of which 80 over 5 s): `redis-suite` 530 s (37),
+  `aof-sync-fault` 306 s (37), `test` 189 s (184), `path-probe` 136 s (3), `network::blocking_lists::blocking_lists_race_first_loss_2000`
+  109 s (4), `firn` 60 s (61), `network::blocking_lists::blocking_lists_pop_racing_the_command_that_creates_its_list_with_no_other_waiter`
+  60 s (9), `network::firn_rewrite_keeps_concurrent_non_idempotent_writes_exactly_once` 60 s (6), `hash-map-release` 59 s (6),
+  `network::zset_ranges::sorted_set_reads_across_many_nodes_answer_as_redis_does` 37 s (5), `list-ceiling` 34 s (12),
+  `safety-witnesses` 25 s (55), and a longer tail of `network::` tests at 5 to 36 s.
+- **Halo** (540 fast results, 231 over 5 s): `hosts-vm` 320 s (26), `oracle` 92 s (113), `roots-mutant-constants` 85 s (22),
+  `roots-mutant-frame-closure` 83 s (22), `roots-base` 63 s (24), `roots-mutant-open-upvalues` 61 s (32),
+  `double-text` 57 s (24), `hosts-lib` 33 s (37).
+- **Snowghost** (64 fast results, 55 over 5 s): `renderer` 17 s (58), `binary-size-check` 115 s (2).
+- **Whitefoot-kit** (122 fast results, 81 over 5 s): `ci-check` 8 s (61), `mk-check` 5 s (85), the rest below 4 s.
+
+What each project should change (inferred from these times and the names an agent named in slow requests; the
+projects' own repositories were not read and none of their tests was run for this record, so each cause stays
+inferred until the project's own request is timed):
+
+- **Firn:** the names `test`, `redis-suite`, `aof-sync-fault`, `firn`, `gate-sync`, `design-lint`, `design-ready`,
+  `hash-map-release`, `path-probe` and `list-ceiling` are suites and gate steps (the same names run in its full check at
+  100 to 700 s), named as tests in 24 of the slow requests (`test`), 8 (`gate-sync`) and fewer for the rest; they
+  belong in the full check and not in a fast request, so Firn's list of names it refuses should hold them and its
+  naming text should say what to name instead (the one test file or the `network::` module that holds the change). The
+  `network::` tests that wait in real time (`blocking_lists_race_first_loss_2000` at 109 s, the pop-racing pair at
+  60 s, `firn_rewrite_keeps_concurrent_non_idempotent_writes_exactly_once` at 60 s, and the `zset_ranges` and
+  `streams` cross-node reads at 20 to 37 s) are over any seconds-level line: each should be timed in Firn and either
+  given a bounded work size or listed as a full-check test.
+- **Halo:** `oracle` (92 s, in 113 results) and the `roots-*` and `double-text` checks (57 to 85 s) are scripts that
+  compare against the reference interpreter; the fast request should name the one case or family it changed (they
+  take their input from a directory of cases) and keep the whole comparison for the full check. `hosts-vm`
+  (320 s) and `compile-time-trial-1` (343 s) are measurements or host trials and are not tests for a fast request.
+- **Snowghost:** `renderer` at 17 s is the only test over the line; the median request is 20 s and the 90th
+  percentile 43 s, so a bound is enough: guard it with the same per-test line, and time `renderer` to see whether it
+  is a build or a run.
+- **Whitefoot-kit:** within the line (median 17 s on the 14900K); only hold it with the per-test line.
+
+The architect opens one item for each project from this list.
+
+## PR 650's overflow to GitHub's machines
+
+The fast check is declared on the 14900K first and on GitHub's machines second (`wf-agents.toml`, `ci.fast.runners`;
+decision `fast-checks-overflow-to-hosted-machines`), for a run the 14900K has no idle runner for. Among the fast runs
+of the engine's records that name a machine (`timed.picked_machine`), none was placed on `github`: 412 were
+`build_here`, 28 `first`, 1,137 `only`, 23 `from_title`, all on the 14900K, because the engine cannot count idle
+runners (the item's observation O2909). A GitHub machine builds the tests from a fresh checkout with no cache, which
+the "Where the time went before" table above puts at hundreds of seconds. Recommendation, to be given after the
+measurement below: remove `github` from `ci.fast.runners` when the queue's 90th percentile is within 5 s on the
+14900K, since the overflow never ran and would only trade a wait for a slower run; keep it only if the queue stays
+above that line after the walks are gone. The owner decides, and the decision `fast-checks-overflow-to-hosted-machines`
+is changed only then.
