@@ -138,7 +138,7 @@ enum Factor {
 
 /// Why a step did not form.
 enum Fault {
-    Rejected(Rejection),
+    Rejected(Box<Rejection>),
     Unsupported(String),
 }
 
@@ -157,7 +157,7 @@ pub(crate) fn judge(state: &mut State<'_>, point: Point, target: &Target, steps:
     for step in steps {
         match form_step(state, point, step) {
             Ok(step) => formed.push(step),
-            Err(Fault::Rejected(rejection)) => return Ok(Outcome::Rejected(rejection)),
+            Err(Fault::Rejected(rejection)) => return Ok(Outcome::Rejected(*rejection)),
             Err(Fault::Unsupported(why)) => return Ok(Outcome::Unsupported(why)),
         }
     }
@@ -312,7 +312,7 @@ fn form_step(state: &mut State<'_>, point: Point, step: &Step) -> Result<FormedS
 fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Result<&'r T, Fault> {
     match formed {
         Ok(formed) => Ok(formed),
-        Err(FormationFailure::Refused { node, .. }) => Err(Fault::Rejected(Rejection::Prf1(Prf1 {
+        Err(FormationFailure::Refused { node, .. }) => Err(Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
             node: node.clone(),
             step: Some(step.spelling.clone()),
             condition: Condition::Formation,
@@ -325,7 +325,7 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
                     step: step.spelling.clone(),
                 },
             ],
-        }))),
+        })))),
         Err(other) => Err(Fault::Unsupported(format!("the step {} does not form: {other:?}", step.spelling))),
     }
 }
@@ -348,7 +348,7 @@ fn factor(
     multiplicity: &Multiplicity,
 ) -> Result<Factor, Fault> {
     let refuse = |reason: &'static str| {
-        Fault::Rejected(Rejection::Prf1(Prf1 {
+        Fault::Rejected(Box::new(Rejection::Prf1(Prf1 {
             node: step.node.clone(),
             step: Some(step.spelling.clone()),
             condition: Condition::Multiplicity { reason },
@@ -356,7 +356,7 @@ fn factor(
             repair: vec![Alternative::BindUnsigned {
                 multiplicity: multiplicity.spelling().to_owned(),
             }],
-        }))
+        })))
     };
     let comparison = match relation {
         Relation::True | Relation::False => true,
@@ -532,13 +532,13 @@ fn instance(step: &Step, named: &Named) -> Result<Relation<Read>, Fault> {
         found_by.push(Lookup::Type);
     }
     let lookup = |takes: Option<usize>, found_by: Vec<Lookup>, repair: Alternative| {
-        Fault::Rejected(Rejection::Prf2(Prf2 {
+        Fault::Rejected(Box::new(Rejection::Prf2(Prf2 {
             node: step.node.clone(),
             name: named.name.clone(),
             found_by,
             takes,
             repair: vec![repair],
-        }))
+        })))
     };
     let (found, by_type) = match (&named.lexical, &named.by_type) {
         (Some(found), None) => (found, false),

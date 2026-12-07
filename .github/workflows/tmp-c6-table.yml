@@ -1,0 +1,36 @@
+# Temporary, for work 473 only, removed before its full check: on each push of
+# the work's branch, or of the engine's try branches of it, it runs the corpus
+# test that judges every certificate beside the active checker and its target,
+# with its output kept, and keeps the table that test prints as an artifact,
+# from which the work writes its research record of the comparison.
+name: tmp-c6-table
+
+on:
+  push:
+    branches: [work-473-26e0fade, 'wf-try/work-473-26e0fade/**']
+
+jobs:
+  table:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: rustup default stable
+
+      - name: Judge every certificate of the corpus
+        shell: bash
+        run: |
+          perl .github/run-check.pl tmp/c6-table cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --lib \
+            driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target \
+            -- --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/c6-table.log"
+
+      - name: Keep the table
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c6-table
+          path: ${{ runner.temp }}/c6-table.log

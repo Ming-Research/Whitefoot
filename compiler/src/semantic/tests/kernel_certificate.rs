@@ -327,7 +327,7 @@ fn a_multiplicity_is_unsigned_and_a_named_const_folds() {
     });
     assert!(matches!(prf1(&outcome).condition, Condition::Multiplicity { .. }), "{outcome:?}");
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-unsigned"));
-    let constant = "const four: u64 = 4_u64;\nfn inner(p: u64, k: u64) -> at: u64 pure contract {\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let span = four * k;\n  let base = four * p;\n  invariant fits: base < span {\n    use four times (p < k);\n  }\n  return base;\n}\n";
+    let constant = "const four: u64 = 4_u64;\n\nfn inner(p: u64, k: u64) -> at: u64 pure contract {\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let span = four * k;\n  let base = four * p;\n  invariant fits: base < span {\n    use four times (p < k);\n  }\n  return base;\n}\n";
     assert_eq!(verdict(constant), Outcome::Holds);
 }
 
@@ -389,7 +389,7 @@ fn a_step_s_comparison_forms_as_an_invariant() {
 /// them, and an operand unbounded on a side derives none.
 #[test]
 fn the_exact_multiplication_s_domain_is_its_four_corners() {
-    let items = "fn inner(a: i64, b: i64, c: i64, u: u64) -> r: i64 pure contract {\n  requires a >= -10_i64;\n  requires a <= 10_i64;\n  requires b >= -1000_i64;\n  requires b <= 1000_i64;\n  requires c >= -1000000000000000000_i64;\n  requires c <= 1000000000000000000_i64;\n  requires u <= 1000_u64;\n} {\n  let small = a * b;\n  let large = a * c;\n  let rb = r0(x: b);\n  let free = a * rb;\n  let scaled = 3_u64 * u;\n  return small;\n}\nfn r0(x: i64) -> r: i64 pure {\n  return x;\n}\n";
+    let items = "fn inner(a: i64, b: i64, c: i64, u: u64) -> r: i64 pure contract {\n  requires a >= -10_i64;\n  requires a <= 10_i64;\n  requires b >= -1000_i64;\n  requires b <= 1000_i64;\n  requires c >= -1000000000000000000_i64;\n  requires c <= 1000000000000000000_i64;\n  requires u <= 1000_u64;\n} {\n  let small = a * b;\n  let large = a * c;\n  let rb = r0(x: b);\n  let free = a * rb;\n  let scaled = 3_u64 * u;\n  return small;\n}\n\nfn r0(x: i64) -> r: i64 pure {\n  return x;\n}\n";
     let fixture = fixture(items, "inner");
     let mut state = fixture.kept.state().expect("the state forms");
     walk_with(&fixture.kept.form, &fixture.kept.function, fixture.sources(), &mut state, Mode::Strict);
