@@ -13,7 +13,7 @@ model refuses is rejected by the operation table's agreement [OP-7, part L5],
 not by a rule of this part, so an OP-16 probe compares no rule id; it
 compares the field its repair names with the one the case's doc names.
 
-The facts the rules that are not in the draft yet would give, a function's
+The facts the rules that are not modeled yet would give, a function's
 places [FN-2] and the declarations' modifiers [TYPE-2], are written here as
 the case states them. The `#guard`s below hold facts of the summaries and of
 the layout ceilings that a case's doc states.

@@ -439,8 +439,10 @@ pub(crate) use module_program::{LoadFailure, LoadedProgram, load as load_module_
 
 #[allow(dead_code)]
 mod process;
-#[allow(unused_imports)]
-pub(crate) use process::{PROGRAM_DEADLINE, ProgramChild, Seen, output_within, run_command};
 #[cfg(unix)]
 #[allow(unused_imports)]
 pub(crate) use process::write_executable;
+#[allow(unused_imports)]
+pub(crate) use process::{
+    PROGRAM_DEADLINE, ProgramChild, Seen, output_within, retry_interrupted, run_command,
+};
