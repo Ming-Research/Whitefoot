@@ -1871,15 +1871,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
   key_set_insert(keys: &keys, key: again);
   let view = shared_read::<ConcurrentHashMap<u8>>(shared: &store);
   let counted = 0_u64;
-  let held = 0_u64;
+  let sized = 0_u64;
   atomic whole = &store, selected = &view[keys] {
     set counted = map_count::<u8>(map: whole);
-    set held = present(slots: selected);
+    set sized = present(slots: selected);
   }
   if counted != 2_u64 {
     return std::process::exit_status(code: 1_u8);
   }
-  if held != 1_u64 {
+  if sized != 1_u64 {
     return std::process::exit_status(code: 2_u8);
   }
   return std::process::exit_status(code: byte);
