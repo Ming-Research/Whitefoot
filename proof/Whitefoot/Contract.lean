@@ -126,7 +126,7 @@ def PlaceKind.row : PlaceKind → PlaceRow
         match k with
         | .result => .exit
         | .routeField => .exit
-        | _ => .entry,
+        | _ => .exit,
       domain := .selectedExitOrEntry, substitutes := .bodyAtExitOrCallValues,
       owedAt := .eachSelectedExit }
   | .typeInvariant =>
