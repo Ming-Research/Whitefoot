@@ -4,14 +4,14 @@ Item 495 (L7) models chapter 10 of `spec/next/kernel-spec.md`, relations and
 contracts: REL-1 to REL-6 and MSR-3, 82 counted lines, in five files of the
 library `Whitefoot` (`proof/Whitefoot/RelSetting.lean`, `Relation.lean`,
 `RelMeaning.lean`, `Contract.lean` and `RelStatements.lean`). This note
-records how the part meets the parts not built yet, the readings it makes
+records how the part meets the other parts, the readings it makes
 where the text leaves a choice, what its checks on the conformance fragment
 cover, and how large it came out. It serves P7 (item 509), which proves the
 part's statements, and the parts that fill its interface. It is a design
 record and a measurement on the day it names; it is deleted with `spec/next/`
 at the switch (C13).
 
-## How the part meets the parts not built yet
+## How the part meets the other parts
 
 A relation reads values and places as part L1's machine holds them: a field
 or a payload is a part of an `Owned` aggregate, a variant is its tag, a
@@ -21,18 +21,20 @@ point. A read is defined exactly where those steps reach a value, so
 `DefinedReadIsMachineRead` states that a defined read is one the machine
 makes with no stuck step.
 
-Everything else chapter 10 reads is defined by chapters no part models yet.
-The owner chose, in this work, to collect it in one interface that each later
-part instantiates rather than wait for those parts (decision
-`lean-parts-read-unmodeled-chapters-through-an-interface`). The interface has
-two halves: `RelSetting`, what the types, ownership, the operation table, the
-constants and the invariants a type carries give every relation, and `PlaceCtx`, what chapter 9 gives the
-one place a relation is written at.
+Everything else chapter 10 reads is defined by other chapters, which no part
+modeled when this work began. The owner chose, in this work, to collect it in
+one interface that each later part instantiates rather than wait for those
+parts (decision `lean-parts-read-unmodeled-chapters-through-an-interface`).
+The interface has two halves: `RelSetting`, what the types, ownership, the
+operation table, the constants and the invariants a type carries give every
+relation, and `PlaceCtx`, what chapter 9 gives the one place a relation is
+written at. Parts L3 and L13 merged before this one; the hand-offs below say
+where their definitions meet the interface.
 
 | Field | What it is | Rule | Part that fills it |
 | --- | --- | --- | --- |
 | `RelSetting.Ty`, `sameTy`, `named`, `int`, `isInteger` | types, a written type name after substitution, the integer types | TYPE-1, FN-2 | L3, L6 |
-| `isEquality` | the equality types | OP-16 | L5 |
+| `isEquality` | the equality types | OP-16 | L3 |
 | `variants`, `field`, `payloadField` | declaration order of variants and fields, and their types | TYPE-12 | L3 |
 | `accessible` | whether a field is accessible where the relation is written | MOD-5 | L13 |
 | `referent`, `element`, `slot`, `hasMeasure`, `measure` | referent and element types, the slot map, the measures | TYPE-7, TYPE-12 | L3, L4 |
@@ -84,7 +86,35 @@ prefix, and keeps it across a write of the contents.
   module the relation is written in, with each type's owning declaration
   from L3: a setting is then one module's, or the field moves to
   `PlaceCtx`, which is per place. Either is a change of the interface layer
-  alone, made when L3 gives types their declarations.
+  alone. L3 has since merged: its `Ty.named d` names a declaration by a
+  `DeclId`, whose program form carries no module, while `mod5Field` takes
+  L13's `DeclRef`, which does, so that setting maps one to the other.
+- **Part L3.** L3 merged first, with chapter 6's types, property table,
+  value equality and const items over an `Inventory` of declarations.
+  - L7 takes two definitions now. A relation's `==` is L3's `eqValue`
+    (OP-16), so the library has one value equality. A formation failure's
+    stage is L13's `Modules.Stage`, DIAG-4's stages; L3 keeps a `Stage` of
+    its own with two of them.
+  - The setting built from L3 is built at an inventory, the bound context of
+    the instance's type parameters and the consts' values. It takes `Ty`,
+    with `Ty.beq` for `sameTy` and `Ty.int` for `int` and `isInteger`;
+    `decideEq` for `isEquality`; the declaration's variants in order for
+    `variants`; the index and substituted type of a field among its
+    declaration's or variant's fields for `field` and `payloadField`, the
+    order in which `HasType` gives a value's parts; `elementType` for
+    `element`; `measureNamed` for `hasMeasure`; and `evalConsts`'s type and
+    value for `constant`, the folded integer being an `Owned.int` value's.
+    `named` resolves a written name (TYPE-6, L13) before L3's `Ty.subst`.
+  - `slot` and `measure` read a measure's value in a value. L3 gives a
+    measure only as its row's cell, `slotOf` only from the `head` and `cap`
+    values, and an `Array<T, N>`'s length as its const argument
+    (`constCapacityOf`). The measures of a runtime-sized value are read from
+    its storage, which no part defines on `Owned` yet.
+  - L3's prelude declares `Bool`'s variants `True` then `False`, as
+    appendix A does, while L1's machine gives `true` the tag 1
+    (`Owned.bool`). L7 reads a `Bool` value through `Owned.bool`, and its
+    fixtures' settings list `False` first to match L1, so a setting built
+    from L3 agrees with the machine once L1 numbers `true` 0.
 
 ## Readings the model makes
 

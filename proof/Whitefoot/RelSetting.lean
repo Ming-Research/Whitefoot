@@ -5,10 +5,12 @@ import Whitefoot.Store
 
 The relation language of chapter 10 reads values and places as the machine of
 chapter 2 holds them: `Owned`, `Held`, `Place` and `Store`. Everything else it
-reads is stated by chapters the model does not cover yet, and `RelSetting`
-collects it. Each field names the rule that states it and the part of the
-model that will define it; until that part does, every statement of part L7
-quantifies over all settings, and a fixture gives a setting of its own.
+reads is stated by other chapters, and `RelSetting` collects it. Each field
+names the rule that states it and the part of the model that defines it.
+Until a setting is built from those parts' definitions, every statement of
+part L7 quantifies over all settings, and a fixture gives a setting of its
+own. Part L3 is built: `research/investigations/spec-redesign/LEAN-L7.md`
+names the definition of L3 that each field it fills takes.
 
 What chapter 9 gives a place (its parameters and their modes, the rows that
 write a referent, the instance after substitution and a formal's binding) is
@@ -38,7 +40,7 @@ def asInt : Val → Option Int
 
 end Val
 
-/-- What chapter 10 reads from the chapters the model does not cover yet. -/
+/-- What chapter 10 reads from other chapters. -/
 structure RelSetting where
   /-- A type (chapter 6, part L3). -/
   Ty : Type
@@ -52,7 +54,7 @@ structure RelSetting where
   int : Nat → Bool → Ty
   /-- Whether a type is an integer type (L3). -/
   isInteger : Ty → Bool
-  /-- Whether a type is an equality type [OP-16] (L5). -/
+  /-- Whether a type is an equality type [OP-16] (L3). -/
   isEquality : Ty → Bool
   /-- The variants of a type that has them, in declaration order; a value
   holding the `k`th is an aggregate with tag `k` [TYPE-12] (L3). -/

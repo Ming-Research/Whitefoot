@@ -1,4 +1,5 @@
 import Whitefoot.Relation
+import Whitefoot.Equality
 
 /-!
 # What a relation means (REL-1, REL-2, REL-4, MSR-3)
@@ -73,31 +74,20 @@ def Owned.tag? : Owned → Option Nat
   | .agg _ t _ => some t
   | _ => none
 
-/-- The truth value a value of the prelude's `Bool` is. -/
-def Owned.bool? : Owned → Option Bool
-  | .agg false 0 .nil => some false
-  | .agg false 1 .nil => some true
-  | _ => none
+/-- The truth value a value of the prelude's `Bool` is, as the machine
+represents it (`Owned.bool`). -/
+def Owned.bool? (v : Owned) : Option Bool :=
+  if eqValue v (Owned.bool true) then some true
+  else if eqValue v (Owned.bool false) then some false
+  else none
 
-mutual
 -- spec REL-1 034d5d52dedbc631
-/-- REL-1's value equality of two values of one equality type: their
-corresponding integer parts compared by mathematical value and their variant
-tags compared, each part of a payload compared where both values hold its
-variant, which equal tags make so. -/
-def Owned.valueEq : Owned → Owned → Bool
-  | .int _ _ x, .int _ _ y => x == y
-  | .unit, .unit => true
-  | .agg _ t ps, .agg _ t' ps' => t == t' && Parts.valueEq ps ps'
-  | _, _ => false
-
-/-- Value equality of parts, in order. -/
-def Parts.valueEq : Parts → Parts → Bool
-  | .nil, .nil => true
-  | .full v r, .full v' r' => Owned.valueEq v v' && Parts.valueEq r r'
-  | .vacant r, .vacant r' => Parts.valueEq r r'
-  | _, _ => false
-end
+/-- REL-1's `==` between two values of one equality type: OP-16's one value
+equality, `eqValue` of part L3, which compares the variant tags the two
+values hold and then their corresponding parts pairwise, integer parts by
+mathematical value, so each part of a payload is compared only where both
+values hold its variant. -/
+def Owned.valueEq (a b : Owned) : Bool := eqValue a b
 
 mutual
 /-- Whether two values are the same tree, of any type: the comparison
