@@ -2061,6 +2061,23 @@ fn map_targets_compare_equal_with_todays_lowering() {
 
 const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
 
+/// A guard that calls a helper over one object, which a writer's wake
+/// evaluates through a callback taking the state and a local; and one over
+/// two objects, which reads both and so gets no callback.
+const HELPER_GUARDS: &[u8] = include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf");
+const TWO_OBJECT_GUARD: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/share-pos-targets-guard-over-two-objects.wf");
+
+#[test]
+fn helper_guards_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        HELPER_GUARDS,
+        OverlapLowering::Off,
+        &["counted_waiter", "_wake_guard_counted_waiter.0"],
+    );
+    assert_rewritten_equal(TWO_OBJECT_GUARD, OverlapLowering::Off, &["main", "_ctx_start_main.0"]);
+}
+
 /// A field of an element of one segment of a `Segments` run, read through a
 /// reference and written below a `Box`, each through the segment's range.
 const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row.wf");
