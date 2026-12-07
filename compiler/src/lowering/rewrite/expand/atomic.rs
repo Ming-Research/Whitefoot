@@ -735,6 +735,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         }
         match self.statement(inner)? {
             CheckedStatement::Return { .. } => Ok(true),
+            // A loop exit leaves the statement when its loop encloses it.
             CheckedStatement::Break { target, .. } | CheckedStatement::Continue { target, .. } => {
                 let inside = self
                     .function
@@ -746,23 +747,29 @@ impl<'a> Expansion<'_, '_, 'a> {
                         matches!(candidate.kind, IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if id == *target)
                             && IrRegionId::from_index(index).is_some_and(|id| self.within(id, region))
                     });
-                if inside {
-                    Ok(false)
-                } else {
-                    Err(RewriteFailure::Unsupported("a loop exit that leaves an atomic statement"))
-                }
+                Ok(!inside)
             }
+            // A value initializer's `give` leaves the statement when the
+            // initializer it ends encloses it.
             CheckedStatement::Give { .. } => {
-                Err(RewriteFailure::Unsupported("a value initializer that leaves an atomic statement"))
+                let mut enclosing = self.function.analysis.regions[inner.index()].parent;
+                while let Some(candidate) = enclosing {
+                    if matches!(self.function.analysis.regions[candidate.index()].kind, IrRegionKind::Initializer(_)) {
+                        return Ok(!self.within(candidate, region));
+                    }
+                    enclosing = self.function.analysis.regions[candidate.index()].parent;
+                }
+                Err(RewriteFailure::Malformed)
             }
             _ => Ok(false),
         }
     }
 
-    /// Gives up every group before the return `inner` leaves the
-    /// activation: after its value, ahead of its releases and its join; or,
-    /// for a propagation, after the releases of its `Err` block, ahead of its
-    /// join, as today's lowering leaves there.
+    /// Gives up every group before the exit `inner` leaves the statement: a
+    /// return, a loop exit or a value initializer's `give`, after its value,
+    /// ahead of its releases and a return's join; or, for a propagation,
+    /// after the releases of its `Err` block, ahead of its join, as today's
+    /// lowering leaves there.
     fn leave_at_exit(
         &mut self,
         statement: &mut Statement<'_>,
@@ -783,7 +790,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             self.function.analysis.regions[inner.index()].entry
         };
         let body = &self.function.blocks[block.index()];
-        if !matches!(body.terminator, IrTerminator::Return { .. }) {
+        if !matches!(body.terminator, IrTerminator::Return { .. } | IrTerminator::Jump { .. }) {
             return Err(RewriteFailure::Malformed);
         }
         let at = body

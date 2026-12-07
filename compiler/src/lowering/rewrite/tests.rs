@@ -2022,3 +2022,12 @@ fn entries_of_a_held_map_compare_equal_with_todays_lowering() {
         assert_rewritten_equal(source, OverlapLowering::Off, &["main"]);
     }
 }
+
+/// Exits that leave an atomic statement: a return, a loop exit to a loop
+/// around it, a value initializer's `give` and a propagation.
+const EXITS: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-exits-release-the-object.wf");
+
+#[test]
+fn exits_that_leave_an_atomic_statement_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(EXITS, OverlapLowering::Off, &["early", "looped", "given", "tried", "main"]);
+}
