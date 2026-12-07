@@ -1,0 +1,20 @@
+# The statements of the model of spec/next/, one per line:
+#
+#   STATEMENT PART proved THEOREM
+#   STATEMENT PART open
+#
+# STATEMENT is a closed `def … : Prop` of namespace Kernel in the library
+# `Whitefoot`, PART the part of the model it belongs to, L1 to L14, and
+# THEOREM a theorem of namespace Kernel whose type is exactly that statement.
+# Every closed `Prop` definition of the library is listed once. `lake exe
+# theorems` checks this table against the built library (Theorems.lean), and
+# the build of `StandardAxioms` that every theorem uses only Lean's three
+# standard axioms, so an open statement has no `sorry` placeholder.
+
+StopsPartition L1 open
+HappensBeforeStrict L1 open
+InputsDetermineContexts L1 open
+CreationFresh L1 open
+EndOfLifeOnce L1 open
+EndedTakesNoStep L1 proved endedTakesNoStep
+AllocationTotal L1 open
