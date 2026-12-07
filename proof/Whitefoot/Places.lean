@@ -466,11 +466,6 @@ elements, as [REF-1] replaces it by the path the variable names; so a question
 about a written place, `cursor^.items` say, asks about the storage it selects
 and not about the reference variable's own root. -/
 def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR Ty → Option Sel
-  | .one q, .deref =>
-    match st.get? q with
-    | some (.ref p) => some (.one p)
-    | some (.range es) => some (.elems es)
-    | _ => some (.one q)
   | s, .deref => some s
   | .one q, .field i => some (.one (q.below [i]))
   | .one q, .payload _ i => some (.one (q.below [i]))
