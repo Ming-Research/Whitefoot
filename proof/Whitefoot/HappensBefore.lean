@@ -159,6 +159,10 @@ theorem reachFrom_iff (t : Array Event) (i j : Nat) :
     (reachFrom t i)[j]! = true ↔ Relation.TransGen (fun a b => direct t a b = true) i j := by
   have key : ReachUpTo t i (i + 1 + (t.size - (i + 1))) (reachFrom t i) := by
     unfold reachFrom
+    -- Inline the definition's `have` bindings, which keep the loop from
+    -- being a closed term `rw` can find, and drop the final `pure`.
+    simp only [bind_pure]
+    try rw [show ∀ x : Id (Array Bool), (x >>= fun s => pure s) = x from fun _ => rfl]
     rw [forIn_range]
     refine reachUpTo_loop t i _ ?_ (t.size - (i + 1)) (i + 1) _ (by omega) (reachUpTo_start t i)
     intro j r
