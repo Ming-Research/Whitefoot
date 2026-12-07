@@ -498,20 +498,35 @@ structure Report where
   machine : Machine Pt
   findings : List Finding
 
-/-- Run for at most `fuel` steps, checking each machine. -/
-def checkFrom (L : Lowered) : Nat → Machine Pt → Vals → List Finding → Report
+/-- Whether a frame of the machine is about to take a row step at a point
+`stop` names. -/
+def stepsAt (m : Machine Pt) (stop : Pt → Bool) : Bool :=
+  m.strands.any fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ => !st.completed && stop f.point
+    | _, _, _ => false
+
+/-- Run for at most `fuel` steps, checking each machine, and end once the
+checks of a step at a point `stop` names are made. -/
+def checkFrom (L : Lowered) (stop : Pt → Bool) : Nat → Machine Pt → Vals → List Finding → Report
   | 0, m, _, acc => ⟨m, acc⟩
   | n + 1, m, vals, acc =>
     if m.ended.isSome then ⟨m, acc⟩ else
     let vals := stepVals L m vals
     let acc := acc ++ machineChecks L vals m
+    if stepsAt m stop then ⟨m, acc⟩ else
     match pick L {} m with
-    | some m' => checkFrom L n m' vals acc
+    | some m' => checkFrom L stop n m' vals acc
     | none => ⟨m, acc⟩
 
 /-- Run lowered code from its start with its checks. -/
 def checkRun (L : Lowered) (fuel : Nat := 400) : Report :=
-  checkFrom L fuel (Machine.start L) [] []
+  checkFrom L (fun _ => false) fuel (Machine.start L) [] []
+
+/-- Run lowered code from its start with its checks, up to and including the
+checks of the first step at a point `stop` names. -/
+def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) : Report :=
+  checkFrom L stop fuel (Machine.start L) [] []
 
 /-- The code a run ended with, if it ended. -/
 def Report.exit (r : Report) : Option Nat :=

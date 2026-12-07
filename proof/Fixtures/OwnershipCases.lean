@@ -197,7 +197,7 @@ def slotMove : Case where
     locals := [("r", "Slots<Box<u64>>", .own), ("taken", "Box<u64>", .own)],
     nodes := [
       nd [.init "r" (.leaf (lit (storage 1 2 0 [some (boxed (u 4)), none])))] [1],
-      nd [.init "taken" (.leaf (mv (at_ "r" [.index "Slots<Box<u64>>" 0])))] [2],
+      nd [.init "taken" (.leaf (mv (at_ "r" [.index "Slots<Box<u64>>" 0]))), .scopeExit []] [2],
       nd [.scopeExit [["r", "taken"]]] [3],
       nd [retStatus 0] []] }] }
 
@@ -678,12 +678,21 @@ def unclean : List String :=
 
 #eval expectNone "accepted cases whose run is not clean" unclean
 
+/-- Whether the model rejects a case's program at a point. -/
+def rejectedAt (c : Case) (pt : Pt) : Bool :=
+  match c.low.prog[pt.1]? with
+  | some b => (analyzeBody cells (c.low.pr pt.1) b).rejections.any (·.node == pt.2)
+  | none => false
+
 /-- The rejected cases whose lowered code does not realize their nodes at a
-step it takes, wherever its run stops. -/
+step it takes up to the first step at a node the model rejects. Past that
+step the analysis state describes no execution: a rejected program has none,
+and the analysis goes on only to report further rejections, leaving a
+rejected formation's reference unbound, for one. -/
 def unrealized : List String :=
   labeled.filterMap fun (n, c) =>
     if c.kind == "accept" then none else
-    let bad := ((checkRun c.low).findings.filter (·.1 == "realizes")).map (·.2)
+    let bad := ((checkRunUntil c.low (rejectedAt c)).findings.filter (·.1 == "realizes")).map (·.2)
     if bad.isEmpty then none else some s!"{n}: {bad.take 3}"
 
 #eval expectNone "rejected cases whose lowering does not realize them" unrealized
