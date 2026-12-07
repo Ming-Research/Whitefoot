@@ -596,7 +596,7 @@ def gaps (e : Affine) (s : List Int) : List (List Lit) :=
     let sn := s.getLast?.getD s0
     [[Lit.le (e - Affine.ofConst s0 + 1)]] ++
       (s.zip (s.drop 1)).filterMap (fun ab =>
-        if ab.2 - ab.1 ≥ 2 then
+        if ab.2 - ab.1 < 0 then
           some [Lit.le (Affine.ofConst ab.1 - e + 1), Lit.le (e - Affine.ofConst ab.2 + 1)]
         else none) ++
       [[Lit.le (Affine.ofConst sn - e + 1)]]
