@@ -289,4 +289,33 @@ value that disagrees with these rules computed from the recorded readings.
 
 ### Readings and values
 
-None yet.
+**Probes** (all on commit 4b2d23030, which holds the timing code; `resolution` wall
+0.5 for each; step times from GitHub's public jobs API, read on 2026-12-07).
+
+- **Requests that gave no run.** The engine's first request of the probes,
+  `scenarios=cold-check cpus=4`, and its third, `scenarios=cold-check cpus=1`,
+  ended with "could not be run": the engine's call that lists the workflow's runs
+  failed with an unexpected EOF. The public run list of the workflow holds no run
+  of either, so nothing ran for them and they are asked again.
+- **Probe 1: `edit-function-body`, `cpus=4`** (run 47918748874, one slice, the
+  engine held the NUC 2077 s). It was the first request to reach the NUC on the
+  commit, so it built the candidate's compiler and the kept builds from nothing,
+  both cold.
+
+  | step | start | end | seconds |
+  | --- | --- | --- | --- |
+  | Prepare the measurement | 21:05:07 | 21:14:06 | 539 |
+  | Time the measurement | 21:14:06 | 21:39:10 | 1504 |
+
+  `t_4(edit-function-body)` is 1504 / 18 = 83.6 s; the compiler wall
+  medians over the six rounds were 82.93 s (base), 82.88 s (twin) and 82.95 s
+  (candidate), of which `front_end` 28.9 s and `clang` 53.7 s; the twin's wall
+  interval was -0.45 to +0.16 in a hundred. The comparison ended at its first look.
+- **`P_cold`.** Probe 1 came first on the commit and was a rebuild scenario, so
+  its `P` holds the cold compilers, the cold kept builds and one trial check:
+  `P_cold` = 539 s, read from this one step and not the sum of two `P` the rule
+  names for the order `cold-check` first (that sum counts the trial check twice).
+- **What this leaves.** `E({edit-function-body}, 4)` = 539 + 1504 = 2043 s, 34.1
+  minutes. The order puts `cold-check` before it, so the prefix `cold-check`,
+  `edit-function-body` stays within 40 minutes only if `t_4(cold-check)` is at most
+  (2400 - 2043) / 18 = 19.8 s. Probe 2 (`cold-check`, `cpus=4`) reads it.
