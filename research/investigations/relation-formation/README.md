@@ -211,7 +211,13 @@ refusal may follow from the type parameter alone. The prelude's
 `array_filled` states `result[k] == value` over `T: copy`, which is no
 equality type until an instance substitutes `T`; printing its refusal at
 the template stopped every program that fills an array
-(fast run 47923278304, ledger test).
+(fast run 47923278304, ledger test). A function's type parameters are read
+from its template, since a generic function may be judged with no
+substitution at all (`share2-pos-binding-named-only-in-inactive-*-one-object`,
+fast run 47925865369). An equality over an array whose length is a symbolic
+const stops at the limit `EqualityParts`: OP-16 makes such an array of an
+equality element an equality type, but no finite list gives its parts
+(`range1-pos-aggregate-symbolic-array`, `fill::<Row<n>>`).
 
 A disequality of two non-integer values in a range clause forms where the
 values have no payload part, as the complement of their equality, and stops

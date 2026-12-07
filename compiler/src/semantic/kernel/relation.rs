@@ -514,7 +514,8 @@ pub(crate) enum Limit {
     /// A final coefficient or constant lies outside `i128`.
     BeyondI128,
     /// A value equality expands into more parts than one relation holds,
-    /// or, over a type that holds itself through a `Box`, without end.
+    /// over a type that holds itself through a `Box` without end, or over an
+    /// array whose length is a symbolic const into no listed count.
     EqualityParts,
     /// `!=` between two values whose value equality has a payload part,
     /// written in a range clause. The clause states each conclusion where

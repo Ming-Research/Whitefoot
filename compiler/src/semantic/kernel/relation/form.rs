@@ -142,6 +142,9 @@ pub(crate) enum Parts {
     /// Each variant's number and payload fields.
     Enum(Vec<(u32, Vec<(u32, CheckedType)>)>),
     Array(u64, CheckedType),
+    /// A value of an equality type whose parts no finite list gives, such as
+    /// an array whose length is a symbolic const: a compiler limit.
+    Unlisted,
     /// A value with no value equality.
     Opaque,
 }
@@ -848,6 +851,7 @@ impl Former<'_> {
                     }
                 }
             }
+            Parts::Unlisted => return Err(Failure::unsupported(node, Limit::EqualityParts)),
             Parts::Opaque => return Err(Failure::refused(node, Refusal::NotAnEqualityType)),
         }
         if aggregate {

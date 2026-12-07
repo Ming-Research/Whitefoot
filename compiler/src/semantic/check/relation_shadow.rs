@@ -34,7 +34,7 @@ use super::super::model::{
     ConstOperation, FloatType, IntegerType, MeasureCell, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
-use super::generics::GenericArgument;
+use super::generics::GenericParameter;
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
@@ -220,13 +220,23 @@ impl Checker<'_, '_> {
     /// relation at the instances that substitute it.
     fn types_substituted(&self, site: &RelationSite<'_>) -> bool {
         site.function.is_none_or(|function| {
-            function
-                .substitution
-                .bindings()
+            let Some(template) = self
+                .types
+                .templates_by_declaration
+                .get(&function.declaration)
+                .and_then(|index| self.types.function_templates.get(*index))
+            else {
+                return true;
+            };
+            template
+                .generic_parameters
                 .iter()
-                .all(|(_, argument)| match argument {
-                    GenericArgument::Type(ty) => ty.is_concrete(&self.types.elements),
-                    GenericArgument::Const(_) | GenericArgument::Function(_) => true,
+                .all(|parameter| match parameter {
+                    GenericParameter::Type { declaration, .. } => function
+                        .substitution
+                        .type_argument(*declaration)
+                        .is_some_and(|ty| ty.is_concrete(&self.types.elements)),
+                    GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
                 })
         })
     }
@@ -1029,6 +1039,9 @@ impl Env for Environment<'_, '_> {
             CheckedType::Array { element, length } => {
                 match (self.types.element_type(element), length) {
                     (Ok(element), CheckedConst::Value(length)) => Parts::Array(length, element),
+                    (Ok(element), _) if !matches!(self.parts(element), Parts::Opaque) => {
+                        Parts::Unlisted
+                    }
                     _ => Parts::Opaque,
                 }
             }
