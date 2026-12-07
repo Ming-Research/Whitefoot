@@ -29,6 +29,9 @@ import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
 import Whitefoot.RelRead
+import Whitefoot.StepShape
+import Whitefoot.Confluence
+import Whitefoot.Determinism
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries

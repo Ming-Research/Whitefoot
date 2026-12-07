@@ -155,10 +155,17 @@ judges REL-5:
 
 ## What exercises each construct row
 
-`lake exe runs` runs the 47 run and 43 accept cases of the older fragment
+`lake exe runs` runs the 47 run and 44 accept cases of the older fragment
 through these rows; `Fixtures/Rows.lean` runs a program for each row the
 fragment's cases leave out, and its `#guard` checks the program's exit
 status, which depends on the row's step.
+
+The same run evaluates part L7's relations on these rows. `RelRead.lean`
+reads each requirement, postcondition, loop header invariant and invariant
+statement off the derivation tree as L7's tree, and the rows' walk carries
+the loop headers and invariant statements a transfer passes (`Passed`,
+`sourceRowWith`), so that L7's monitor knows at each step what is owed.
+LEAN-L7.md records what it evaluates.
 
 | Row | Exercised by, or the part it waits for |
 | --- | --- |

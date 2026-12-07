@@ -218,6 +218,15 @@ outer loop takes three steps and owes the outer header once (10,000,000 / 3
 is 3,333,333). On the same runner, `lake exe runs` took 16.5 s, and main's,
 which has no monitor, 11.6 s; the stage's budget is 25 s.
 
+Measured again on 2026-12-07 at commit cdf7c2834, a fault commit of item 490
+that prints these counts as the stage's problems (fast run 47945479194),
+after the monitor moved onto part L2's front end and rows: every count above
+is the same, place by place, and the same 51 relations are never evaluated.
+The run covered 47 run and 44 accept cases, the 44th
+`form7-pos-integer-type-bounds`, which writes no relation. `lake exe runs` took
+14.0 s of its 25 s budget, 12.9 s of it in
+`inv1-pos-break-free-inner-continue-outer`.
+
 Each of the other 51 is written in a function that the case's `main` does
 not reach, so no run makes an instance of it:
 
