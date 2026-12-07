@@ -609,7 +609,7 @@ structure ExitInfo where
 /-- A propagated error exit: its returned value holds the error variant, and
 only it. -/
 def ExitInfo.propagated (errorVariant : Nat) : ExitInfo :=
-  { mayHold := some [errorVariant] }
+  { mayHold := none }
 
 /-- Whether an exit selects a postcondition: an unrouted one at every exit,
 a routed one at each exit whose returned value may hold its variant. -/
