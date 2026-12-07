@@ -550,7 +550,7 @@ impl Representation<'_, '_> {
         };
         // Today's lowering builds a callback with no overlap of its own.
         let mut function = callback.function;
-        let splits = represent(
+        let (splits, _) = represent(
             &mut function,
             &mut Layout::default(),
             self.checked,
