@@ -113,18 +113,25 @@ loop headers and invariant statements a transfer passes, none of which takes
 a step, and the monitor runs the case on the same rows with each point
 carrying them, so that each step tells it what is owed.
 
-Measured on 2026-12-07 at commit f65026dc2, in this work's temporary proof
+Measured on 2026-12-07 at commit bdb0d6766, in this work's temporary proof
 workflow: the 40 accept and run cases of the fragment that write a relation
 write 120, and every one is formed. During the runs, the monitor evaluated
-69 of them at least once, and every instance it evaluated held with its owed
-reads defined.
+69 of them at least once, 3,333,431 instances in all, and every instance it
+evaluated held with its owed reads defined.
 
-| Place | Written and formed | Evaluated at least once |
-| --- | --- | --- |
-| requirement | 76 | 41 |
-| postcondition | 22 | 19 |
-| loop header invariant | 13 | 8 |
-| invariant statement | 9 | 1 |
+| Place | Written and formed | Evaluated at least once | Instances evaluated |
+| --- | --- | --- | --- |
+| requirement | 76 | 41 | 53 |
+| postcondition | 22 | 19 | 23 |
+| loop header invariant | 13 | 8 | 3,333,354 |
+| invariant statement | 9 | 1 | 1 |
+
+By its program, nearly all the header instances are one case's:
+`inv1-pos-break-free-inner-continue-outer` never ends, so the check runs it
+for the 10,000,000 steps it allows an accept case, and each round of its
+outer loop takes three steps and owes the outer header once (10,000,000 / 3
+is 3,333,333). On the same runner, `lake exe runs` took 16.5 s, and main's,
+which has no monitor, 11.6 s; the stage's budget is 25 s.
 
 Each of the other 51 is written in a function that the case's `main` does
 not reach, so no run makes an instance of it:
@@ -177,7 +184,7 @@ library at eb2fa8316, LEAN-L1.md's figure.
 | Lean lines per counted line of chapter 10 | 15.8 (16.8 per line that states behavior) |
 | Lean lines per rule of chapter 10 | 185 |
 | statements of part L7 | 9, none proved, 67 lines in `RelStatements.lean` |
-| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 811 |
+| fixture and tool lines added beside the library (`Fixtures/Relations.lean`, `Fixtures/OldRelations.lean`, and what `Runs.lean` and `Fixtures/OldFragment.lean` gained) | 806 |
 
 Chapter 10 is denser per rule than chapter 2 (89 Lean lines per rule)
 because its seven rules are long: REL-1 alone carries 21 grammar lines and
