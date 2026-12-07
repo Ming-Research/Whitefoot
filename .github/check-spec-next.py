@@ -5,7 +5,8 @@ spec/next/README.md defines every format this reads; the redesigned
 specification is drafted there and has no authority until the switch. The
 check reads spec/next/kernel-spec.md, spec/next/kernel-appendix.md,
 spec/next/rules/*.tsv, tests/conformance/next/ and, for the rules and cases of
-today, spec/kernel-spec.md and tests/conformance/manifest.jsonl. It runs no
+today, the active specification (spec/kernel-spec.md followed by
+spec/kernel-appendix.md) and tests/conformance/manifest.jsonl. It runs no
 compiler. Duplicate definitions, reference resolution and a case's verdict are
 judged by the conformance runner's own functions, and a rule's block is cut as
 the Lean coverage check cuts it (proof/Coverage.lean, parseSpec), so this
@@ -34,6 +35,7 @@ LEDGER = Path("tests/conformance/next/ledger")
 NEXT_CASES = Path("tests/conformance/next/cases")
 MANIFEST = Path("tests/conformance/manifest.jsonl")
 CASES = Path("tests/conformance/cases")
+LIBRARY = Path("lib/std")
 
 CORE_HEADINGS = [
     "# Kernel Specification",
@@ -75,6 +77,27 @@ KEY_FIELDS = {"module": str, "fn": str, "node": str, "role": str, "n": int}
 RULE = re.compile(r"[A-Z][A-Z0-9]*-[0-9][A-Za-z0-9.]*")
 PART = re.compile(r"([1-9][0-9]*)-([1-9][0-9]*)")
 REJECTION = re.compile(r"^Rejection: (?:none|\[([^\]]+)\] at .+, payload .+)\.$")
+# Appendix B's form (README, "Appendix B"): a host module's marker line, its
+# record's declarations, and the header of its table of opaque structs.
+MARKER = re.compile(r"^`std::([a-z_]+)`, the record `([a-z_]+)/module\.wfm`:$")
+DECLARATION = re.compile(r"^(?:public )?(?:(?:opaque|nocopy|nodrop) )*(?:struct|enum|fn) ([A-Za-z_][A-Za-z_0-9]*)")
+OPAQUE = re.compile(r"^(?:public )?opaque (?:(?:nocopy|nodrop) )*struct ([A-Za-z_][A-Za-z_0-9]*)")
+CHANGES_TABLE = "| Opaque struct | Changes by itself |"
+# The opening of a grammar fence, whose info string the grammar generator reads
+# (compiler/src/syntax/grammar/generator/ebnf.rs).
+GRAMMAR_FENCE = "```wf-ebnf"
+# The construct forms (README, "The construct table"): the alternatives of the
+# first choice group of each production of FORM_PRODUCTIONS, and the
+# productions of FORM_SINGLETONS.
+FORM_PRODUCTIONS = ("stmt", "let_stmt", "atom", "psuffix", "call")
+FORM_SINGLETONS = ("infix_tail", "proof_use")
+# Tables whose rows may name constructs and types: the construct table, the
+# access table, the type property table, the operation table, and every table
+# keyed by production or token.
+NAMING_TABLES = ("Construct", "Access", "Type form", "Operation")
+EBNF_TOKEN = re.compile(r'\s*(?:("[^"]*")|([A-Za-z_][A-Za-z0-9_]*)|([()|?*+]))')
+NONTERMINAL = re.compile(r"[a-z][a-z0-9_]*")
+SPAN = re.compile(r"`([^`]+)`")
 
 
 def headings(label, text, expected):
@@ -141,6 +164,232 @@ def form_errors(label, blocks):
             errors.append(f"{where}: malformed Rejection line '{rejections[0]}'")
         elif form[1] is not None and form[1] != rule:
             errors.append(f"{where}: its Rejection line names [{form[1]}], not its own rule")
+    return errors
+
+
+def grammar_of(text):
+    """Each production of the `wf-ebnf` fences: its name and right-hand side."""
+    productions, kind, current = {}, None, None
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            kind = (line[3:].split() or [""])[0] if kind is None else None
+            current = None
+        elif kind == "wf-ebnf":
+            definition = re.match(r"([a-z_][a-z0-9_]*)\s*:=(.*)", line)
+            if definition:
+                current = definition[1]
+                productions.setdefault(current, definition[2])
+            elif current and line.strip():
+                productions[current] += "\n" + line
+    return productions
+
+
+def parse_ebnf(rhs):
+    """A right-hand side as alternatives of sequences of symbols and groups.
+
+    Each sequence and item keeps its start and end in `rhs`, so the text of an
+    alternative is read back as written.
+    """
+    tokens = [(match.group(match.lastindex), match.start(match.lastindex), match.end(match.lastindex))
+              for match in EBNF_TOKEN.finditer(rhs)]
+    position = 0
+
+    def alternatives():
+        nonlocal position
+        result = [sequence()]
+        while position < len(tokens) and tokens[position][0] == "|":
+            position += 1
+            result.append(sequence())
+        return result
+
+    def sequence():
+        nonlocal position
+        items = []
+        while position < len(tokens) and tokens[position][0] not in ("|", ")"):
+            text, start, end = tokens[position]
+            position += 1
+            if text == "(":
+                inner = alternatives()
+                if position >= len(tokens) or tokens[position][0] != ")":
+                    raise ValueError("unbalanced parentheses")
+                item = {"group": inner, "start": start, "end": tokens[position][2]}
+                position += 1
+            elif text in ("?", "*", "+"):
+                raise ValueError(f"'{text}' follows nothing")
+            else:
+                item = {"symbol": text, "start": start, "end": end}
+            if position < len(tokens) and tokens[position][0] in ("?", "*", "+"):
+                item["suffix"] = tokens[position][0]
+                item["end"] = tokens[position][2]
+                position += 1
+            items.append(item)
+        return {"items": items, "start": items[0]["start"] if items else 0,
+                "end": items[-1]["end"] if items else 0}
+
+    result = alternatives()
+    if position != len(tokens):
+        raise ValueError("unbalanced parentheses")
+    return result
+
+
+def first_choice(alternatives, optional=False):
+    """The first `|` group in written order, at any depth, and whether it is optional."""
+    if len(alternatives) > 1:
+        return alternatives, optional
+    for item in alternatives[0]["items"]:
+        if "group" in item:
+            found = first_choice(item["group"], item.get("suffix") in ("?", "*"))
+            if found:
+                return found
+    return None
+
+
+def is_nonterminal(item):
+    return "symbol" in item and "suffix" not in item and NONTERMINAL.fullmatch(item["symbol"])
+
+
+def form_keys(grammar):
+    """The construct forms the grammar derives, as the keys of their rows, and errors.
+
+    For a production P of FORM_PRODUCTIONS, each alternative of its first
+    choice group gives: the nonterminal it is, or that nonterminal's own forms
+    when it is in FORM_PRODUCTIONS; else the nonterminals of a nested group that
+    is not optional and whose alternatives are each one nonterminal; else the key
+    `P: <the alternative's text>`. An optional first group gives P itself too.
+    """
+    errors = [f"{CORE}: the grammar has no production '{name}'"
+              for name in FORM_PRODUCTIONS + FORM_SINGLETONS if name not in grammar]
+    if errors:
+        return [], errors
+    parsed = {}
+    for name in FORM_PRODUCTIONS:
+        try:
+            parsed[name] = parse_ebnf(grammar[name])
+        except ValueError as error:
+            errors.append(f"{CORE}: production '{name}' cannot be read: {error}")
+    if errors:
+        return [], errors
+
+    def expand(name, seen):
+        return keys_of(name, seen) if name in FORM_PRODUCTIONS and name not in seen else [name]
+
+    def keys_of(name, seen):
+        seen = seen | {name}
+        choice = first_choice(parsed[name])
+        if choice is None:
+            return [name]
+        group, optional = choice
+        keys = [name] if optional else []
+        for alternative in group:
+            items = alternative["items"]
+            if len(items) == 1 and is_nonterminal(items[0]):
+                keys += expand(items[0]["symbol"], seen)
+                continue
+            nested = [item for item in items if "group" in item and "suffix" not in item
+                      and len(item["group"]) > 1
+                      and all(len(a["items"]) == 1 and is_nonterminal(a["items"][0]) for a in item["group"])]
+            if nested:
+                for inner in nested[0]["group"]:
+                    keys += expand(inner["items"][0]["symbol"], seen)
+                continue
+            text = grammar[name][alternative["start"]:alternative["end"]]
+            keys.append(f"{name}: " + " ".join(text.split()))
+        return keys
+
+    keys = []
+    for name in FORM_PRODUCTIONS:
+        keys += keys_of(name, frozenset())
+    return list(dict.fromkeys(keys + list(FORM_SINGLETONS))), []
+
+
+def table_cells(line):
+    """A table row's cells, split at the pipes a `\\|` does not escape."""
+    parts = re.split(r"(?<!\\)\|", line.strip())
+    return [part.strip().replace("\\|", "|") for part in parts[1:-1]]
+
+
+def tables_of(text):
+    """Each table outside a code fence: (header cells, [(line number, cells)])."""
+    tables, fence, current = [], False, None
+    for number, line in enumerate(text.split("\n"), 1):
+        if line.startswith("```"):
+            fence, current = not fence, None
+        elif not fence and line.startswith("|"):
+            if current is None:
+                current = (table_cells(line), [])
+                tables.append(current)
+            elif not re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", line.strip()):
+                current[1].append((number, table_cells(line)))
+        else:
+            current = None
+    return tables
+
+
+def construct_errors(text):
+    """The construct table against the grammar, and the names its rows give.
+
+    Gives the errors and the vocabulary of the name check: each span of a
+    construct row's first cell after its form key, as a construct, and each span
+    of the type property table's first column, as a type.
+    """
+    keys, errors = form_keys(grammar_of(text))
+    tables = tables_of(text)
+    constructs = [rows for header, rows in tables if header[:1] == ["Construct"]]
+    vocabulary = {}
+    for header, rows in tables:
+        if header[:1] == ["Type form"]:
+            for _, cells in rows:
+                for name in SPAN.findall(cells[0] if cells else ""):
+                    vocabulary.setdefault(name, "type")
+    if len(constructs) != 1:
+        return errors + [f"{CORE}: needs one construct table, found {len(constructs)}"], vocabulary
+    by_key = {}
+    for number, cells in constructs[0]:
+        spans = SPAN.findall(cells[0] if cells else "")
+        if not spans:
+            errors.append(f"{CORE}:{number}: construct row names no grammar form")
+            continue
+        by_key.setdefault(spans[0], []).append((number, cells[0]))
+        for name in spans[1:]:
+            vocabulary[name] = "construct"
+    for key in keys:
+        if key not in by_key:
+            errors.append(f"{CORE}: construct table has no row for '{key}'")
+    for key, rows in by_key.items():
+        if keys and key not in keys:
+            errors.append(f"{CORE}:{rows[0][0]}: construct row names no grammar form '{key}'")
+        if len(rows) > 1 and not all(re.search(r"\bwhere\b", SPAN.sub("", cell)) for _, cell in rows):
+            errors.append(f"{CORE}:{rows[0][0]}: rows of '{key}' do not say what selects each")
+    return errors, vocabulary
+
+
+def name_errors(text, vocabulary):
+    """A rule's text names no construct or type outside a fence and the naming tables."""
+    errors, fence, rule, table, exempt = [], False, None, False, False
+    for number, line in enumerate(text.split("\n"), 1):
+        if line.startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if re.match(r"^#{1,6} ", line):
+            rule = None
+        elif rule_of(line):
+            rule = rule_of(line)
+        if line.startswith("|"):
+            if not table:
+                first = (table_cells(line) or [""])[0]
+                exempt = first in NAMING_TABLES or first.startswith("Production")
+            table = True
+            if exempt:
+                continue
+        else:
+            table = False
+        if rule is None:
+            continue
+        for name in SPAN.findall(line):
+            if name in vocabulary:
+                errors.append(f"{CORE}:{number}: [{rule}] names {vocabulary[name]} '{name}'")
     return errors
 
 
@@ -442,6 +691,139 @@ def ledger_errors(root, known, routes):
     return len(entries), owed, ambiguous_owed, errors
 
 
+def fences_of(lines):
+    """Each code fence among `lines`: the index of its opening line and its text."""
+    result, opening = [], None
+    for index, line in enumerate(lines):
+        if not line.startswith("```"):
+            continue
+        if opening is None:
+            opening = index
+        else:
+            result.append((opening, "".join(inner + "\n" for inner in lines[opening + 1:index])))
+            opening = None
+    return result
+
+
+def host_errors(root, core, appendix):
+    """Appendix B against the library, and the core against appendix B (README).
+
+    Appendix B's first fence is the host modules' graph rows, each a row of
+    lib/std/modules.wfg. Each module of those rows, in their order, has its
+    marker line, then its record's fence, which equals its lib/std record byte
+    for byte, then a table with one row per opaque struct the record declares.
+    The core names none of the records' declarations outside the rows of the
+    naming tables name_errors exempts and grammar fences: in prose and in
+    another table's row inside backticks, in any other fence as an identifier.
+    Gives the errors and the number of records checked.
+    """
+    errors = []
+    lines = appendix.split("\n")
+    heading = APPENDIX_HEADINGS[2]
+    if heading not in lines:
+        return errors, 0
+    start = lines.index(heading) + 1
+    end, fence = len(lines), False
+    for index in range(start, len(lines)):
+        if lines[index].startswith("```"):
+            fence = not fence
+        elif not fence and lines[index].startswith("## "):
+            end = index
+            break
+    section = lines[start:end]
+
+    def where(index):
+        return f"{APPENDIX}:{start + index + 1}"
+
+    fences = fences_of(section)
+    if not fences:
+        return [f"{APPENDIX}: appendix B states no graph rows of the host modules"], 0
+    graph_file = root / LIBRARY / "modules.wfg"
+    library = set(graph_file.read_text().splitlines()) if graph_file.is_file() else set()
+    graph_at, graph = fences[0]
+    modules = []
+    for row in graph.splitlines():
+        if row not in library:
+            errors.append(f"{where(graph_at)}: graph row '{row}' is not a row of {LIBRARY / 'modules.wfg'}")
+        modules.append(re.match(r"(?:pkg::([a-z_]+): )?", row)[1])
+    markers = []
+    for index, line in enumerate(section):
+        marker = MARKER.match(line)
+        if marker and marker[1] != marker[2]:
+            errors.append(f"{where(index)}: the marker names std::{marker[1]} and the record of {marker[2]}")
+        elif marker:
+            markers.append((index, marker[1]))
+    marked = [module for _, module in markers]
+    if marked != modules:
+        errors.append(f"{APPENDIX}: appendix B's records are {marked}, not the graph rows' modules {modules} in order")
+
+    declared = {}
+    for position, (at, module) in enumerate(markers):
+        stop = markers[position + 1][0] if position + 1 < len(markers) else len(section)
+        record = next(((opening, text) for opening, text in fences if at < opening < stop), None)
+        if record is None or any(line.strip() for line in section[at + 1:record[0]]):
+            errors.append(f"{where(at)}: std::{module}'s marker is not followed by its record's fence")
+            continue
+        path = LIBRARY / module / "module.wfm"
+        if not (root / path).is_file():
+            errors.append(f"{where(at)}: std::{module} has no record {path}")
+        elif record[1] != (root / path).read_text():
+            errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
+        opaque = set()
+        for line in record[1].splitlines():
+            if DECLARATION.match(line):
+                declared.setdefault(DECLARATION.match(line)[1], module)
+            if OPAQUE.match(line):
+                opaque.add(OPAQUE.match(line)[1])
+        tables = [index for index in range(at, stop) if section[index] == CHANGES_TABLE]
+        if len(tables) != 1:
+            errors.append(f"{where(at)}: std::{module} has {len(tables)} tables '{CHANGES_TABLE}'; it needs one")
+            continue
+        rows, seen = section[tables[0] + 2:], set()
+        for offset, row in enumerate(rows):
+            if not row.startswith("|"):
+                break
+            cells = [cell.strip() for cell in row.strip("|").split("|")]
+            name = re.fullmatch(r"`([A-Za-z_][A-Za-z_0-9]*)`", cells[0])
+            label = where(tables[0] + 2 + offset)
+            if len(cells) != 2 or not name or cells[1] not in ("yes", "no"):
+                errors.append(f"{label}: malformed row '{row}'; write | `Name` | yes | or | `Name` | no |")
+            elif name[1] not in opaque:
+                errors.append(f"{label}: row `{name[1]}` names no opaque struct of std::{module}'s record")
+            elif name[1] in seen:
+                errors.append(f"{label}: opaque struct {name[1]} of std::{module} has a second row")
+            else:
+                seen.add(name[1])
+        for name in sorted(opaque - seen):
+            errors.append(f"{where(tables[0])}: opaque struct {name} of std::{module} has no row in its table")
+
+    # Outside a fence a name is code only inside backticks; inside a fence
+    # every identifier is code. A grammar fence and the rows of a naming
+    # table, the tables name_errors exempts, may name one.
+    opening, table, exempt = None, False, False
+    for number, line in enumerate(core.split("\n"), 1):
+        if line.startswith("```"):
+            opening = line if opening is None else None
+            continue
+        if opening is None and line.startswith("|"):
+            if not table:
+                first = (table_cells(line) or [""])[0]
+                exempt = first in NAMING_TABLES or first.startswith("Production")
+            table = True
+            if exempt:
+                continue
+        elif opening is None:
+            table = False
+        if (opening or "").startswith(GRAMMAR_FENCE):
+            continue
+        code = [line] if opening is not None else re.findall(r"`([^`]+)`", line)
+        for word in (word for span in code for word in re.findall(r"[A-Za-z_][A-Za-z_0-9]*", span)):
+            if word in declared:
+                errors.append(f"{CORE}:{number}: names the host declaration `{word}` of std::{declared[word]} "
+                              "outside the tables and the grammar; appendix B states it")
+    return errors, len(markers)
+
+
 def load_manifest(path):
     cases, annots = [], []
     for line in path.read_text().splitlines():
@@ -466,7 +848,7 @@ def check(root):
         return errors, None
 
     active = {rule: len(lines) for rule, _, _, lines in
-              blocks_of((root / runner.ACTIVE_SPEC).read_text())}
+              blocks_of(runner.active_spec_text(root))}
     rows, form = read_map(root)
     errors += form
     reserved, reservation = map_errors(rows, active)
@@ -496,13 +878,20 @@ def check(root):
             elif part is None or reserved[rule] != f"{part}.tsv":
                 errors.append(f"{path}: [{rule}] is defined in part {part} but reserved in {RULES / reserved[rule]}")
 
+    hosts, records = host_errors(root, core, appendix)
+    errors += hosts
+    table, vocabulary = construct_errors(core)
+    errors += table
+    errors += name_errors(core, vocabulary)
+
     known = defined | set(reserved)
     entries, owed, ambiguous, ledger = ledger_errors(root, known, destinations(rows))
     errors += ledger
     sub = sum(1 for rule in active if "." in rule)
     summary = (f"spec-next: {len(rows)} map rows cover {len(active)} rule blocks "
                f"({len(active) - sub} rules, {sub} sub-ids); {len(reserved)} reserved ids, "
-               f"{written} rules written, {entries} ledger entries; "
+               f"{written} rules written, {records} host module records equal to {LIBRARY}, "
+               f"{entries} ledger entries; "
                f"{owed} manifest cases still owe a ledger entry, "
                f"{ambiguous} of them citing a rule with several destinations")
     return errors, summary
@@ -534,19 +923,95 @@ A sub-id block.
 
 ## Later
 """
+# NEW-1 carries a grammar of 15 construct forms, a construct table with a row
+# for each and two `where` rows for `call`, a table keyed by production and a
+# type table that name constructs and a type where a rule may, and a fence
+# that names one.
+FIXTURE_GRAMMAR = """```wf-ebnf FIX
+stmt      := let_stmt | set_stmt | expr_stmt
+let_stmt  := "let" ( IDENT "=" ( ordinary_let_rhs | value_if )
+             | "(" IDENT ("," IDENT)+ ")" "=" call ";" )
+set_stmt  := "set" place "=" expr ";"
+expr_stmt := call ";"
+atom      := literal | "move" place | place
+psuffix   := "." IDENT | "^"
+call      := ("musttail" | "spawn")? callee "(" ( atom_list | fieldinit_list )? ")"
+infix_tail := "+" atom
+proof_use := "use" IDENT ";"
+```
+
+```text
+an example naming `swap`
+```
+
+| Construct | Owning rule |
+| --- | --- |
+| `ordinary_let_rhs`, written `let` | NEW-1 |
+| `value_if` | NEW-1 |
+| `let_stmt: "(" IDENT ("," IDENT)+ ")" "=" call ";"`, written `let` | NEW-1 |
+| `set_stmt`, written `set` | NEW-1 |
+| `expr_stmt` | NEW-1 |
+| `literal` | NEW-1 |
+| `atom: "move" place`, written `move` | NEW-1 |
+| `place` | NEW-1 |
+| `psuffix: "." IDENT` | NEW-1 |
+| `psuffix: "^"`, written `^` | NEW-1 |
+| `call` where the callee is a function | NEW-1 |
+| `call` where the callee is `swap` | NEW-1 |
+| `call: "musttail"`, written `musttail` | NEW-1 |
+| `call: "spawn"`, written `spawn` | NEW-1 |
+| `infix_tail` | NEW-1 |
+| `proof_use`, written `use` | NEW-1 |
+
+| Production or token | Spacing |
+| --- | --- |
+| `let` | one space after it, as after `swap` and `Bool` |
+
+| Type form | Copy |
+| --- | --- |
+| `Bool` | yes |
+
+A rule may name the production `call` and the form `place`.
+"""
 FIXTURE_CORE = "\n".join(
     [CORE_HEADINGS[0], ""]
     + [line for heading in CORE_HEADINGS[1:] for line in (heading, "", "Owns.", "")]
 ).replace(
     "## 2. Execution model\n\nOwns.\n",
     "## 2. Execution model\n\nOwns.\n\n"
-    "[NEW-1] A new rule, citing [OLD-1] and [NEW-2].\nIts body.\n"
+    "[NEW-1] A new rule, citing [OLD-1] and [NEW-2].\nIts body.\n" + FIXTURE_GRAMMAR +
     "Rejection: [NEW-1] at the statement, payload the place.\n\n"
     "[OLD-1] A kept rule.\nRejection: none.\n",
+).replace(
+    # A naming table's row and a grammar fence may name a host declaration;
+    # the host module below declares tick_now.
+    "## 8. Operations\n\nOwns.\n",
+    "## 8. Operations\n\nOwns.\n\n"
+    "| Operation | Owning rule |\n| --- | --- |\n| a call such as `tick_now(tick: t)` | GRAM-1 |\n\n"
+    "```wf-ebnf GRAM-1\nhost_call = \"tick_now\" \"(\" args \")\" ;\n```\n",
 )
+# One host module, `std::clock`, whose record declares two opaque structs, one
+# of them changing by itself; OLD-5 is the appendix B rule that states it.
+FIXTURE_RECORD = """public opaque nocopy struct Tick {
+}
+
+public opaque struct Stamp {
+  value: u64;
+}
+
+public fn tick_now(tick: &Tick) -> result: Stamp writes(tick);
+"""
+FIXTURE_GRAPH = "pkg::clock: [];\npkg::collections::list: [];\n"
 FIXTURE_APPENDIX = "\n".join(
     [APPENDIX_HEADINGS[0], ""]
     + [line for heading in APPENDIX_HEADINGS[1:] for line in (heading, "", "Owns.", "")]
+).replace(
+    "## B. Host module interfaces\n\nOwns.\n",
+    "## B. Host module interfaces\n\nOwns.\n\n"
+    "[OLD-5] Kept in the appendix, with its module's graph row:\n\n```\npkg::clock: [];\n```\n\n"
+    "`std::clock`, the record `clock/module.wfm`:\n\n```\n" + FIXTURE_RECORD + "```\n\n"
+    "A call of `tick_now` reads the clock.\n\n"
+    f"{CHANGES_TABLE}\n|---|---|\n| `Tick` | yes |\n| `Stamp` | no |\n\nRejection: none.\n",
 )
 FIXTURE_MAPS = {
     "02.tsv": [("OLD-1", "all", "keep", "OLD-1"), ("OLD-2", "all", "merge", "NEW-1"),
@@ -587,9 +1052,14 @@ def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None,
     (root / CASES).mkdir(parents=True)
     (root / NEXT_CASES).mkdir(parents=True)
     (root / LEDGER).mkdir(parents=True)
-    (root / runner.ACTIVE_SPEC).write_text(active)
+    core_path, appendix_path = runner.ACTIVE_SPEC
+    (root / core_path).write_text(active)
+    (root / appendix_path).write_text("")
     (root / CORE).write_text(core)
     (root / APPENDIX).write_text(appendix)
+    (root / LIBRARY / "clock").mkdir(parents=True)
+    (root / LIBRARY / "modules.wfg").write_text(FIXTURE_GRAPH)
+    (root / LIBRARY / "clock/module.wfm").write_text(FIXTURE_RECORD)
     maps = FIXTURE_MAPS if maps is None else maps
     for name in MAP_FILES:
         rows = ["\t".join(MAP_HEADER)] + ["\t".join(row + ("S1", "")) if len(row) == 4 else "\t".join(row)
@@ -636,6 +1106,11 @@ def with_entry(case_id, change=None, drop=()):
 def core_with(old, new):
     assert old in FIXTURE_CORE, old
     return FIXTURE_CORE.replace(old, new, 1)
+
+
+def appendix_with(old, new):
+    assert FIXTURE_APPENDIX.count(old) == 1, old
+    return FIXTURE_APPENDIX.replace(old, new)
 
 
 ENTRY = {"id": "kept", "target": {"kind": "accept"}, "class": "renumbered", "why": "w"}
@@ -707,6 +1182,49 @@ FAULTS = [
     ("a rule defined in another chapter than its map file's", {"core": core_with("[OLD-1] A kept rule.\nRejection: none.\n", "").replace(
         "## 9. Functions, calls and effects\n\nOwns.\n", "## 9. Functions, calls and effects\n\nOwns.\n\n[OLD-1] A kept rule.\nRejection: none.\n")},
      "[OLD-1] is defined in part 09 but reserved in spec/next/rules/02.tsv"),
+    # (g) appendix B and the host declarations
+    ("a host record that differs from the library's", {"appendix": appendix_with("-> result: Stamp writes", "-> result: Stamp reads")},
+     "the record of std::clock differs from lib/std/clock/module.wfm"),
+    ("a host record with no graph row", {"appendix": appendix_with("```\npkg::clock: [];\n```", "```\n```")},
+     "appendix B's records are ['clock'], not the graph rows' modules [] in order"),
+    ("a graph row the library does not have", {"appendix": appendix_with("pkg::clock: [];\n```", "pkg::clock: [pkg::time];\n```")},
+     "graph row 'pkg::clock: [pkg::time];' is not a row of lib/std/modules.wfg"),
+    ("a core rule naming a host declaration", {"core": core_with("Its body.", "Its body reads `tick_now(tick: t)`.")},
+     "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
+    ("a core example fence naming a host declaration", {"core": core_with("Its body.\n", "Its body.\n```wf\nlet s = tick_now(tick: &t);\n```\n")},
+     "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
+    ("a host declaration named in a table that is not a naming table", {"core": core_with("Its body.\n", "Its body.\n\n| Kind |\n| --- |\n| `tick_now` |\n\n")},
+     "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
+    ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no |\n", "")},
+     "opaque struct Stamp of std::clock has no row in its table"),
+    ("a table row naming no opaque struct", {"appendix": appendix_with("| `Stamp` | no |\n", "| `Stamp` | no |\n| `tick_now` | no |\n")},
+     "row `tick_now` names no opaque struct of std::clock's record"),
+    ("an opaque struct with two rows", {"appendix": appendix_with("| `Stamp` | no |\n", "| `Stamp` | no |\n| `Stamp` | yes |\n")},
+     "opaque struct Stamp of std::clock has a second row"),
+    ("a cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no |", "| `Stamp` | sometimes |")},
+     "malformed row '| `Stamp` | sometimes |'"),
+    ("a module without its table", {"appendix": appendix_with(f"{CHANGES_TABLE}\n", "")},
+     "std::clock has 0 tables"),
+    # (g) the construct table against the grammar, and the names a rule may not write
+    ("a statement form with no row", {"core": core_with("stmt      := let_stmt | set_stmt | expr_stmt\n",
+                                                        "stmt      := let_stmt | set_stmt | expr_stmt | return_stmt\n")},
+     "construct table has no row for 'return_stmt'"),
+    ("a new place step with no row", {"core": core_with('psuffix   := "." IDENT | "^"\n', 'psuffix   := "." IDENT | "^" | "[" atom "]"\n')},
+     "construct table has no row for 'psuffix: \"[\" atom \"]\"'"),
+    ("a production the form walk needs is missing", {"core": core_with('proof_use := "use" IDENT ";"\n', "")},
+     "the grammar has no production 'proof_use'"),
+    ("a row whose form the grammar does not derive", {"core": core_with("| `infix_tail` | NEW-1 |\n",
+                                                                         "| `infix_tail` | NEW-1 |\n| `while_stmt`, written `while` | NEW-1 |\n")},
+     "construct row names no grammar form 'while_stmt'"),
+    ("two rows of one form, one not saying what selects it", {"core": core_with("| `call` where the callee is `swap` |",
+                                                                                "| `call`, the exchange `swap` |")},
+     "rows of 'call' do not say what selects each"),
+    ("a rule naming a construct", {"core": core_with("Its body.\n", "Its body names `swap`.\n")},
+     "[NEW-1] names construct 'swap'"),
+    ("a rule naming a type", {"core": core_with("Its body.\n", "Its body names `Bool`.\n")},
+     "[NEW-1] names type 'Bool'"),
+    ("a construct named in a table that is not a naming table", {"core": core_with("Its body.\n", "Its body.\n\n| Kind |\n| --- |\n| `set` |\n\n")},
+     "[NEW-1] names construct 'set'"),
     # (f) the ledger
     ("a malformed ledger line", {"ledger": with_ledger("t3.jsonl", ["not json\n"])},
      "t3.jsonl:1: is not a JSON object"),

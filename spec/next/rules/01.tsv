@@ -8,7 +8,7 @@ CAP-1	2-2	merge	SAFE-3	S1	the race guarantee and its limit; the start's footprin
 CAP-1	3-3	keep	CAP-1	S1	
 ERR-4	1-4	keep	ERR-4	S1	line 3 restates SCOPE-3 and is dropped (#352 section 6)
 ERR-4	5-6	merge	PAR-1	S9	a permission is the implementation's over the accepted sequential program: its absence never rejects, and an overlapping lowering proves every premise before emission
-EFF-4	all	keep	EFF-4	S1	lines 2 and 3 restate SCOPE-2 and SCOPE-3 and are dropped (#352 section 6)
+EFF-4	all	keep	EFF-4	S1	lines 2 and 3 restate SCOPE-2 and SCOPE-3 and are dropped (#352 section 6); line 1's naming of `exit_now` as the other ending is stated in PRE-2 (appendix B)
 META-2	all	keep	META-2	S1	
 -	-	new	SAFE-1	S1	an accepted program reaches no state without meaning
 -	-	new	SAFE-2	S1	a fact the checker records at a point holds on every execution that reaches it

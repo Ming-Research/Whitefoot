@@ -18,7 +18,7 @@ judgment.
 | SET-1, FN-1 | the order in which an assignment or a call evaluates, the counted loop's hidden update | the construct table rows (S2); EXEC-5 says what a step of a row is |
 | STOR-1, STOR-3 | storage class, where releases run, the per-type release actions | the type property table (S3) and STOR-3 (S4); EXEC-6 says what a release step does |
 | STOR-5, STOR-7 | no value holds a reference; relocation by copying bytes | EXEC-1 (the rejection goes to TYPE-8) |
-| STOR-8 | one heap, total allocation, exhaustion | STOR-8 in chapter 2 (the no-heap judgments go to MOD-9) |
+| STOR-8 | one heap, total allocation, exhaustion | STOR-8 in chapter 2 (the no-heap judgments go to PROG-5 and MOD-17) |
 | WIN-1 | a slot outside the window holds nothing | WIN-1 (S4); EXEC-2's store lets a place hold no value |
 | OP-2, OP-6, OP-8 | the domain and value of each operation | the operation table rows (S5); EXEC-5 takes a step's value and its domain from the row |
 | WAIT-2 | contexts, waits, inputs, progress, the end of an execution | WAIT-2 (strands, waits, progress), EXEC-7 (inputs), EXEC-8 (stops and the end) |
@@ -126,7 +126,7 @@ second loop each mark `M[0]` with `true`.
 - [EXEC-4]: the members' accesses are to places of different roots, so they
   do not overlap; the join's write happens after every step of both members.
   No race.
-- Whether the combined value equals the sequential loop's is PAR-2's
+- Whether the combined value equals the sequential loop's is PAR-4's
   statement, not chapter 2's.
 
 ### Data that one arm computes, at the join (#226)
