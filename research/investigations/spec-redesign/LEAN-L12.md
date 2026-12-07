@@ -99,7 +99,9 @@ Item 503's determinism argument (`Determinism.lean`, `StepShape.lean`,
   origin. An in-order member's origin is no strand.
 - `stepStrand_open` covers a begun statement's step (`atomicStep_open`).
 - The scripts' state comparison and the orders they take from a trace use the
-  branch's frames, modes, strands and origins.
+  branch's frames, modes, strands and origins. `reduction` is checked under
+  both choices at its site; only the taken one has two strands, so its pairs
+  of commuting steps are counted there.
 
 The rule it brought, that a binding exists only while its activation does
 (EXEC-2), needed no change here: every activation, a member's included,
