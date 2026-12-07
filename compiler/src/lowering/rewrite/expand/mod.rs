@@ -237,12 +237,14 @@ pub(crate) fn expand(
     {
         return Err(RewriteFailure::Unsupported("an atomic statement beside a guarded call"));
     }
+    let candidates = chunks::candidates(function, overlap, permissions)?;
+    let split = candidates.iter().map(|(region, _)| *region).collect::<Vec<_>>();
     let mut placement = Placement::default();
     let atomic::Atomics {
         ledgers,
         callbacks,
         held_entries,
-    } = atomic::atomics(function, context, &regions, &statements, &mut placement)?;
+    } = atomic::atomics(function, context, &regions, &statements, &mut placement, &split)?;
     probe::probes(function, checked, &statements, &mut placement)?;
     let mut walk = Walk {
         function,
@@ -283,15 +285,7 @@ pub(crate) fn expand(
         return Err(RewriteFailure::malformed());
     }
     function.phase = IrPhase::Expanded;
-    let mut removed = chunks::outline(
-        function,
-        checked,
-        &regions,
-        &statements,
-        &mut layout,
-        overlap,
-        permissions,
-    )?;
+    let mut removed = chunks::outline(function, checked, &regions, &statements, &mut layout, candidates)?;
     removed.extend(guards.removed);
     chunks::remove_blocks(function, &mut layout, &removed)?;
     Ok(layout)

@@ -142,27 +142,21 @@ fn results(instruction: &IrInstruction) -> Vec<IrValueId> {
     }
 }
 
-/// Outlines every counted loop of `function` that today's lowering would
-/// split under `overlap`, as `permissions` permit, into a chunk in
-/// `layout`, leaving a placeholder where it stood. Gives the blocks the
-/// chunks took, which [`remove_blocks`] then removes.
-pub(super) fn outline(
-    function: &mut IrFunction,
-    checked: &CheckedFunction,
-    regions: &Regions,
-    statements: &HashMap<&NodePath, &CheckedStatement>,
-    layout: &mut Layout,
+/// Each counted loop of `function` that today's lowering would split under
+/// `overlap`, as `permissions` permit, with its actualization, in statement
+/// order.
+pub(super) fn candidates(
+    function: &IrFunction,
     overlap: OverlapLowering,
     permissions: Option<&FunctionPermissions>,
-) -> Result<HashSet<IrBlockId>, RewriteFailure> {
-    let mut removed = HashSet::new();
+) -> Result<Vec<(IrRegionId, LoopActualization)>, RewriteFailure> {
+    let mut candidates = Vec::new();
     if overlap != OverlapLowering::On {
-        return Ok(removed);
+        return Ok(candidates);
     }
     let Some(permissions) = permissions else {
-        return Ok(removed);
+        return Ok(candidates);
     };
-    let mut candidates = Vec::new();
     for (index, region) in function.analysis.regions.iter().enumerate() {
         let IrRegionKind::CountedLoop(_) = region.kind else {
             continue;
@@ -198,6 +192,21 @@ pub(super) fn outline(
             parent = function.analysis.regions[enclosing.index()].parent;
         }
     }
+    Ok(candidates)
+}
+
+/// Outlines each of `candidates` ([`candidates`]) into a chunk in `layout`,
+/// leaving a placeholder where it stood. Gives the blocks the chunks took,
+/// which [`remove_blocks`] then removes.
+pub(super) fn outline(
+    function: &mut IrFunction,
+    checked: &CheckedFunction,
+    regions: &Regions,
+    statements: &HashMap<&NodePath, &CheckedStatement>,
+    layout: &mut Layout,
+    candidates: Vec<(IrRegionId, LoopActualization)>,
+) -> Result<HashSet<IrBlockId>, RewriteFailure> {
+    let mut removed = HashSet::new();
     let mut outlined = Vec::with_capacity(candidates.len());
     for (chunk, (region, actualization)) in candidates.into_iter().enumerate() {
         let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::malformed())?;
@@ -454,6 +463,25 @@ fn outline_one(
             .collect::<Result<Vec<_>, _>>()?,
         ..Layout::default()
     };
+    // An atomic statement in the loop is lowered in the chunk, and its lock
+    // ledger with it.
+    let (inside, outside) = std::mem::take(&mut layout.ledgers)
+        .into_iter()
+        .partition::<Vec<_>, _>(|ledger| ledger.body_entry.is_some_and(|block| position.contains_key(&block)));
+    layout.ledgers = outside;
+    for mut ledger in inside {
+        let lost = std::cell::Cell::new(false);
+        ledger.renumber(|block| {
+            renumber(block).unwrap_or_else(|_| {
+                lost.set(true);
+                block
+            })
+        });
+        if lost.get() {
+            return Err(RewriteFailure::malformed());
+        }
+        chunk_layout.ledgers.push(ledger);
+    }
     for counted in &layout.counted {
         if counted.blocks.start >= range.start && counted.blocks.end <= range.end {
             let (lower, upper) = if counted.continuation == exit {

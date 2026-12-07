@@ -39,6 +39,7 @@ pub(super) fn atomics(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     placement: &mut Placement,
+    split: &[IrRegionId],
 ) -> Result<Atomics, RewriteFailure> {
     let mut gathered = Atomics::default();
     let atomics = function
@@ -50,11 +51,29 @@ pub(super) fn atomics(
         .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
     // The function's records, numbered across its statements, those of each
-    // borrow of a key set's entries outside them included.
-    let mut records = 0;
+    // borrow of a key set's entries outside them included. Today's lowering
+    // builds a split loop's chunk with a builder of its own, so what is in
+    // such a loop is numbered from the chunk's first record.
+    let scopes = (0..function.analysis.regions.len())
+        .map(|index| {
+            let region = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
+            Ok(split
+                .iter()
+                .copied()
+                .find(|loop_region| within(function, region, *loop_region)))
+        })
+        .collect::<Result<Vec<_>, RewriteFailure>>()?;
+    let scope = |region: IrRegionId| scopes.get(region.index()).copied().flatten();
+    let mut counters: HashMap<Option<IrRegionId>, u32> = HashMap::new();
     let mut outside = key_set_borrows(function, |origin, _, writable| {
         Ok((!in_atomic(function, origin.statement)).then_some(writable == Some(true)))
     })?
+    .into_iter()
+    .map(|borrow| {
+        let region = scope(borrow.4);
+        (borrow, region)
+    })
+    .collect::<Vec<_>>()
     .into_iter()
     .peekable();
     for region in atomics {
@@ -62,9 +81,11 @@ pub(super) fn atomics(
             .node
             .ok_or(RewriteFailure::malformed())?
             .index()];
-        while let Some(borrow) = outside.next_if(|borrow| borrow.0 < *path) {
-            hold_entries(&mut records, &mut gathered.held_entries, borrow)?;
+        while let Some((borrow, borrowed_in)) = outside.next_if(|(borrow, _)| borrow.0 < *path) {
+            hold_entries(counters.entry(borrowed_in).or_default(), &mut gathered.held_entries, borrow)?;
         }
+        let numbered_in = scope(region);
+        let records = counters.get(&numbered_in).copied().unwrap_or_default();
         let mut expansion = Expansion {
             function: &mut *function,
             context,
@@ -76,19 +97,19 @@ pub(super) fn atomics(
             held_entries: &mut gathered.held_entries,
         };
         let ledger = expansion.atomic(region)?;
-        records = expansion.records;
+        counters.insert(numbered_in, expansion.records);
         gathered.ledgers.push(ledger);
     }
-    for borrow in outside {
-        hold_entries(&mut records, &mut gathered.held_entries, borrow)?;
+    for (borrow, borrowed_in) in outside {
+        hold_entries(counters.entry(borrowed_in).or_default(), &mut gathered.held_entries, borrow)?;
     }
     Ok(gathered)
 }
 
 /// One borrow of the entries a key set names in a map [SHARE-2]: the
-/// statement that forms it, the key set, the entries' type and whether the
-/// borrow may write.
-type KeySetBorrow = (NodePath, IrValueId, IrType, bool);
+/// statement that forms it, the key set, the entries' type, whether the
+/// borrow may write and the region it is formed in.
+type KeySetBorrow = (NodePath, IrValueId, IrType, bool, IrRegionId);
 
 /// Every borrow of `function` whose last step selects a key set's entries
 /// and that `keep` keeps, by the statement that forms it, in source order;
@@ -138,7 +159,7 @@ fn key_set_borrows(
                 .ok_or(RewriteFailure::malformed())?
                 .clone();
             let ty = *function.values.get(result.index()).ok_or(RewriteFailure::malformed())?;
-            formed.push((path, *offset, ty, write));
+            formed.push((path, *offset, ty, write, origin.statement));
         }
     }
     formed.sort_by(|first, second| first.0.cmp(&second.0));
@@ -152,7 +173,7 @@ fn key_set_borrows(
 fn hold_entries(
     records: &mut u32,
     held_entries: &mut HashMap<IrValueId, HeldEntries>,
-    (_, offset, ty, write): KeySetBorrow,
+    (_, offset, ty, write, _): KeySetBorrow,
 ) -> Result<(), RewriteFailure> {
     let mut record = |kind| {
         let index = *records;
@@ -174,6 +195,19 @@ fn hold_entries(
         },
     );
     Ok(())
+}
+
+/// Whether `region` is `ancestor` or inside it.
+fn within(function: &IrFunction, region: IrRegionId, ancestor: IrRegionId) -> bool {
+    let regions = &function.analysis.regions;
+    let mut current = Some(region);
+    while let Some(described) = current {
+        if described == ancestor {
+            return true;
+        }
+        current = regions[described.index()].parent;
+    }
+    false
 }
 
 /// Whether `region` is an atomic statement or inside one.

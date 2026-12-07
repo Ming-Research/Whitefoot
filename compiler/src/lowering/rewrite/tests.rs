@@ -691,34 +691,16 @@ fn main() -> status: std::process::ExitStatus pure {
 #[ignore = "prints the two forms for reading"]
 fn dump_values() {
     dump(
-        "keyset",
-        include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf"),
+        "fold",
+        include_bytes!("../../../../tests/programs/parallel/map_read_fold.wf"),
         &["main"],
-        OverlapLowering::Off,
+        OverlapLowering::On,
     );
     dump(
-        "continue",
-        include_bytes!("../../../../tests/conformance/cases/continue-pos-atomic-exit.wf"),
-        &["main"],
-        OverlapLowering::Off,
-    );
-    dump(
-        "over",
-        include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf"),
-        &["main"],
-        OverlapLowering::Off,
-    );
-    dump(
-        "resets",
-        include_bytes!("../../../../tests/programs/map_resets.wf"),
-        &["trade"],
-        OverlapLowering::Off,
-    );
-    dump(
-        "wake",
-        include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf"),
-        &["counted_waiter"],
-        OverlapLowering::Off,
+        "indexed",
+        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-add-wrap.wf"),
+        &["reduce"],
+        OverlapLowering::On,
     );
 }
 
