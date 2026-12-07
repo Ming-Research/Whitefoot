@@ -27,6 +27,7 @@
 //   There is no successor rule; a pool or an arena is ordinary `Slots` usage
 //   under [OP-13] over the one heap [STOR-8].
 mod aggregate_postconditions;
+mod analysis_form;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
@@ -276,8 +277,9 @@ fn run_resolved_semantics(
     ) else {
         panic!("semantic test source must classify");
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("semantic test source must parse");
+    let parsed = parse(classified, PARSE_LIMITS);
+    let ParseOutcome::Complete(parsed) = parsed else {
+        panic!("semantic test source must parse: {parsed:?}");
     };
     let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
         panic!("semantic test derivation must finalize");
@@ -318,8 +320,9 @@ fn with_semantics_dark<ResultValue>(
     ) else {
         panic!("semantic test source must classify");
     };
-    let ParseOutcome::Complete(parsed) = parse(classified, PARSE_LIMITS) else {
-        panic!("semantic test source must parse");
+    let parsed = parse(classified, PARSE_LIMITS);
+    let ParseOutcome::Complete(parsed) = parsed else {
+        panic!("semantic test source must parse: {parsed:?}");
     };
     let FinalizeOutcome::Complete(finalized) = finalize(parsed, FINALIZE_LIMITS) else {
         panic!("semantic test derivation must finalize");

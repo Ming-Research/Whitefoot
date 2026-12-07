@@ -2038,8 +2038,10 @@ pub(crate) struct CheckedContainerRoot {
     /// [ENT-2] where `root` is a reference variable whose description is
     /// exact at this occurrence [REF-1], that description: the place's proof
     /// path is it followed by `path`, so the term is the one every other
-    /// spelling of that storage forms. `None` keeps the written root. Only
-    /// proof identity reads it; addressing and effects read `root`.
+    /// spelling of that storage forms. `None` keeps the written root. Proof
+    /// identity reads it, and so does the IR analysis phase, for the roots a
+    /// write through the reference reaches; addressing and effects read
+    /// `root`.
     pub(crate) proof_base: Option<super::places::ResolvedPlace>,
 }
 
