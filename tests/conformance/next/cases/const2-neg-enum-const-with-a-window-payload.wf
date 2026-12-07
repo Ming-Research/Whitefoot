@@ -1,0 +1,14 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+enum Held {
+  Run(items: Slots<u64, 2>);
+  Empty();
+}
+
+const bad: Held = 0_i32;
+
+fn main() -> status: ExitStatus pure {
+  doc "CONST-2 admits an enum const only when no owned part has a Placement cell that excludes a const item: a Slots<u64, 2> payload field has the cell any but const item, so the enum is refused at the const item although the enum row itself admits one. The original integer initializer remains.";
+  return exit_status(code: 0_u8);
+}
