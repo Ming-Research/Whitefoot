@@ -44,6 +44,29 @@ def nowVal : Valuation := fun s => if s == 7 then 0 else s
 #guard ((resolvePlace cells capturedBody nowVal capturedStore ([], 0) (via "r")).map Sel.places) ==
   some [slotOf 1]
 
+/-- A store in which `cur` holds a reference to the window `w` of one element,
+`e` an enum of variant 1 and `ce` a reference to it, and `run` a range of two
+slots of `a`. -/
+def throughStore : Store :=
+  { roots := [(.binding ([], 0) "w", .owned (storage 1 2 0 [some (u 5), none])),
+              (.binding ([], 0) "cur", .ref (Place.binding ([], 0) "w")),
+              (.binding ([], 0) "e", .owned (.agg false 1 (.full (u 4) .nil))),
+              (.binding ([], 0) "ce", .ref (Place.binding ([], 0) "e")),
+              (.binding ([], 0) "a", .owned (storage 3 3 0 [some (u 0), some (u 1), some (u 2)])),
+              (.binding ([], 0) "run", .range [slotOf 0, slotOf 1])] }
+
+/-- The identity valuation: symbol `n` is `n`. -/
+def idVal : Valuation := fun s => s
+
+-- A question about a written place through a reference variable asks about
+-- the storage the reference selects [REF-1], as the summarized formations ask.
+#guard Query.holds cells idVal throughStore ([], 0) (.leLen 1 (via "cur"))
+#guard !Query.holds cells idVal throughStore ([], 0) (.leLen 2 (via "cur"))
+#guard Query.holds cells idVal throughStore ([], 0) (.variant (via "ce") 1)
+#guard !Query.holds cells idVal throughStore ([], 0) (.variant (via "ce") 0)
+#guard Query.holds cells idVal throughStore ([], 0) (.leLen 2 (via "run"))
+#guard !Query.holds cells idVal throughStore ([], 0) (.leLen 3 (via "run"))
+
 /-- A body of three bindings, `c` in a scope inside that of `a` and `b`. -/
 def nestedBody : Body T :=
   { locals := [("a", "Box<u64>", .own), ("b", "u64", .own), ("c", "Box<u64>", .own)] }

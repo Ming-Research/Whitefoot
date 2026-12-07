@@ -460,8 +460,17 @@ elements from `lo` up to `hi`; a page the elements of its extent
 `[k * B, min((k + 1) * B, len))` from the `len` read at formation, a
 contiguous range of page k's initialized elements; `all` every element, in
 segment order; a segment the offsets its extent gives; and a window's named
-part the slots `partOffsets` gives. -/
+part the slots `partOffsets` gives. A referent step through a binding that
+holds a reference selects what the reference holds, its place or its
+elements, as [REF-1] replaces it by the path the variable names; so a question
+about a written place, `cursor^.items` say, asks about the storage it selects
+and not about the reference variable's own root. -/
 def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR Ty → Option Sel
+  | .one q, .deref =>
+    match st.get? q with
+    | some (.ref p) => some (.one p)
+    | some (.range es) => some (.elems es)
+    | _ => some (.one q)
   | s, .deref => some s
   | .one q, .field i => some (.one (q.below [i]))
   | .one q, .payload _ i => some (.one (q.below [i]))

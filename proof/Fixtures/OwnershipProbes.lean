@@ -9,7 +9,7 @@ table never produces, against `programFormed`); a probe that fails stops the
 build with the verdict the model gave. They pin judgments the transcribed
 cases do not reach: a payload selected before and carried around a loop, an
 end take beside a reference to the window itself, a call whose row may remove
-elements of a window, a counted binder written through a reference to it, a
+or insert elements of a window, a counted binder written through a reference to it, a
 write of an element through a range reference, a range formed through a
 summarized location, and a reference variable used as a value.
 -/
@@ -151,6 +151,29 @@ def probeRangeRowPop : Lowered := {
       nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
   facts := [(0, .le 0 2), (0, .leLen 2 (B "outer"))] }
 #eval expectVerdict "ref2-neg-element-reference-after-range-row-pop" probeRangeRowPop (some "REF-2")
+
+/-- `observed = &w[0]`, with `0 < w.len` proved before and after, then a call
+whose row is that of `take_back` (`w.last` and `w.len`) or of `remove_at`
+(`w.filled` and `w.len`): an end take or a removal at an index ends the
+reference whatever bound still holds, as `pop` does. -/
+def probeRowRemoves (atIndex : Bool) : Lowered := {
+  prog := [{
+      locals := [("w", "Slots<u64>", .own), ("observed", "u64", .ref), ("got", "u64", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 3 4 0 [some (u 1), some (u 2), some (u 3), none])))] [1],
+        nd [.formRef "observed" (at_ "w" [.index "Slots<u64>" 0])] [2],
+        nd [.call 1 [.ref (B "w")]
+            [at_ "w" [.part "Slots<u64>" (if atIndex then .filled else .last)], at_ "w" [.measure Layout.len]]
+            (some "got") false] [3],
+        nd [.init "seen" (.leaf (bare (via "observed")))] [4],
+        nd [.scopeExit [["w", "observed", "got", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("window", "Slots<u64>", .ref)], nodes := [nd [.ret (some (.leaf (lit (u 0)))) none] []] }],
+  facts := [(0, .ltLen 0 (B "w"))] }
+#eval expectVerdict "an end take through a row ends a reference whose bound still holds" (probeRowRemoves false)
+  (some "REF-2")
+#eval expectVerdict "a removal at an index through a row ends a reference whose bound still holds"
+  (probeRowRemoves true) (some "REF-2")
 
 /-- A callee of `insert_at`'s row. -/
 def insertFn : Body T := {

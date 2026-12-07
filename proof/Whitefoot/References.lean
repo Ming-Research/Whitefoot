@@ -369,24 +369,41 @@ def endWindowRefs (c : Ctx Ty) (st : AState Ty) (x : RPlace Ty) (w : Ty)
   (resolve st x).foldl (fun s xl =>
     s.invalidate c (.other fun t => intoWindow c w xl t && !keeps xl t) "a window operation ended its bound") st
 
-/-- The windows a call's substituted row may remove elements from, with their
-types: each window `x` whose `len` the row writes together with its part
-`last` or `filled`, which hold the slots an end take or a removal at an index
-takes [WIN-2]. A row that writes `len` with only `next` or `free` places
-elements and removes none. -/
-def removedWindows (c : Ctx Ty) (writes : List (RPlace Ty)) : List (RPlace Ty × Ty) :=
+/-- What a call's substituted row may do to the filled slots of a window
+whose `len` it writes [WIN-2]: remove elements, or insert them among the
+filled ones. -/
+inductive WindowChange where
+  | removes
+  | inserts
+  deriving DecidableEq, Repr
+
+/-- The windows whose filled slots a call's substituted row may change, with
+their types and how. A row that writes a window's `len` and its part `last`,
+which stands for every slot the callee's removals from the end reach, may
+take back elements; one that writes `len` and `filled` without `next` or
+`free` may remove an element at an index or every element, as the rows of
+`take_back`, `remove_at`, `clear` and the source of `append` and `split_off`
+do. A row that writes `len`, `filled` and `next` or `free` may insert among
+the filled slots, as `insert_at`'s does. A row that writes `len` with only
+`next` or `free` places elements at the end and changes no filled slot. -/
+def windowChanges (c : Ctx Ty) (writes : List (RPlace Ty)) : List (RPlace Ty × Ty × WindowChange) :=
   writes.filterMap fun v =>
     match v.steps.getLast? with
     | some (.measure m) =>
       let x : RPlace Ty := { v with steps := v.steps.dropLast }
-      let takes := writes.any fun u =>
+      let writesPart : WinPart → Bool := fun w => writes.any fun u =>
         u.root == x.root && u.steps.dropLast == x.steps &&
           (match u.steps.getLast? with
-           | some (.part _ .last) | some (.part _ .filled) => true
+           | some (.part _ w') => w' == w
            | _ => false)
-      match c.body.placeTy c.tc x with
-      | some t => if m == Layout.len && c.tc.window t && takes then some (x, t) else none
-      | none => none
+      let change : Option WindowChange :=
+        if writesPart .last then some .removes
+        else if writesPart .filled then
+          if writesPart .next || writesPart .free then some .inserts else some .removes
+        else none
+      match c.body.placeTy c.tc x, change with
+      | some t, some k => if m == Layout.len && c.tc.window t then some (x, t, k) else none
+      | _, _ => none
     | _ => none
 
 -- spec REF-1 19eaeb6f1ea9abc7
@@ -398,11 +415,14 @@ what the callee may write is its effect row's `writes`, with the actual paths
 substituted, each a write that invalidates the references it may be a proper
 prefix of, another argument's included. A counted binder the row writes,
 directly or through a reference to it, is [OWN-11]'s rejection. A reference
-into a window stays valid while the bound it was formed under holds [OP-10]:
-where the row may remove elements of the window (`removedWindows`), a
-reference into it stays valid only where the state the call leaves proves its
-bound, as an insertion's result facts prove it and a removal's do not; a row
-that only places elements keeps it. The result binds `dest`. -/
+into a window stays valid while the bound it was formed under holds, an end
+placement keeps it, and an end take or a removal at an index ends it [OP-10]:
+where the row may remove elements of the window (`windowChanges`), every
+reference into it ends, as at an end take (`popStep`); where it may insert
+among the filled slots, a reference into the window stays valid only where
+the state the call leaves proves its bound, as `insert_at`'s result facts do;
+a row that only places elements at the end keeps it. The result binds
+`dest`. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List Rejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
@@ -411,8 +431,11 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
     | .ref p => (s, rs ++ (formationRejection c s p).toList)) (st, [])
   let rs := rs ++ (countedRejection c c.counted ((writes.flatMap (resolve st)).map Loc.root)).toList
   let st := writes.foldl (writeEffect c) st
-  let st := (removedWindows c writes).foldl (fun s (x, w) =>
-    endWindowRefs c s x w fun xl t => ((windowBound xl t).map c.after).getD false) st
+  let st := (windowChanges c writes).foldl (fun s (x, w, k) =>
+    endWindowRefs c s x w fun xl t =>
+      match k with
+      | .removes => false
+      | .inserts => ((windowBound xl t).map c.after).getD false) st
   match dest with
   | some x => (st.bind x, rs)
   | none => (st, rs)
