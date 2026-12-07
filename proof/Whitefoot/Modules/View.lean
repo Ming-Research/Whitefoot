@@ -270,7 +270,7 @@ structure DeclView where
   each with the field it belongs to when it is a field's type. -/
   clientNames : List (Use × Option String) := []
   /-- The calls the body writes, as template data: typing (FN-2, FN-6, part
-  L6) gives each callee's type and function-kind arguments. -/
+  L3) gives each callee's type and function-kind arguments. -/
   calls : List CallView := []
   /-- The types of the function's parameters and results and of every value
   its body evaluates, binds or releases, as template data (part L3). -/
