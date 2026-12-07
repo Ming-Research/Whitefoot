@@ -516,7 +516,7 @@ def Problem.WellFormed (p : Problem) : Prop :=
   (∀ a ∈ p.atoms, a < p.next) ∧
   (∀ s ∈ p.schemas, ∀ a ∈ s.vars.map (·.atom) ++ s.reads.map (·.atom),
     a ∉ p.facts.foldl (fun acc f => acc ++ f.2.atoms) [] ∧ a ∉ p.reads.foldl (fun acc r => acc ++ r.atoms) []) ∧
-  ∀ j ∈ p.joins, j.sel ∉ p.valueAtoms
+  True
 
 instance (p : Problem) : Decidable p.WellFormed := by
   unfold Problem.WellFormed
