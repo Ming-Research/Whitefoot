@@ -310,7 +310,7 @@ the entry version too. -/
 def Term.formedReads : Term → List Term
   | .lit .. => []
   | .name x => [.name x]
-  | .entry t => .entry t :: Term.formedReads t
+  | .entry t => [.entry t]
   | .field t f => Term.formedReads t ++ [.field t f]
   | .payload t v f => Term.formedReads t ++ [.payload t v f]
   | .deref t => Term.formedReads t ++ [.deref t]
@@ -330,7 +330,7 @@ end
 /-- The reads a term forms [REL-4], each in the form formation gives it, so
 that a read under the entry former and its prefixes are all at the entry
 version [MSR-3]. -/
-def Term.reads (t : Term) : List Term := t.formedReads
+def Term.reads (t : Term) : List Term := t.norm.formedReads
 
 mutual
 /-- The payload selections a term in formation's form makes, each keyed by
