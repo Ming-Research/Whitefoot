@@ -32,3 +32,20 @@ HostHistoryWellFormed L6 open
 EndKeepsProducedEffects L6 open
 HostCallWithinRow L6 open
 PureLicenceSound L6 open
+Modules.ModuleVerdictReadsOnlyInterfaces L13 open
+Modules.Ch5JudgmentsReadNamedInterfaces L13 open
+Modules.StdVerdictIndependentOfProgram L13 open
+Modules.ProgramOrdinalsStable L13 open
+Modules.AcceptedGraphAcyclic L13 open
+Modules.PackageOrderNoRepeat L13 open
+Modules.LabelsDistinct L13 open
+Modules.OneDirectoryOnePackage L13 proved Modules.oneDirectoryOnePackage
+Modules.ResolutionAtMostOne L13 open
+Modules.PublicSignatureVisibleToClients L13 open
+Modules.CorrespondenceEquivalence L13 proved Modules.correspondenceEquivalence
+Modules.ComposedClosureDefined L13 open
+Modules.NoHeapClosureSound L13 open
+Modules.NoHeapReportUsesHeap L13 open
+Modules.EntriesIndependent L13 open
+Modules.ClosedWorld L13 open
+Modules.GraphMeaningOrderFree L13 open

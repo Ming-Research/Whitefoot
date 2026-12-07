@@ -1,6 +1,8 @@
 import Lean.Data.Json
+import SpecText
 import WhitefootProof.Parser
 import Fixtures.OldFragment
+import Fixtures.Probes
 import Fixtures.CallFragment
 
 /-!
@@ -12,110 +14,278 @@ expected exit status, and each `accept` case must reach no stuck stop within
 the step budget. The other cases are not run: a `reject` case has no
 execution.
 
-A second pass judges every case of the fragment by chapter 9's judgments
-(part L6), through `Fixtures/CallFragment.lean`, against its verdict in the
-redesigned language: the manifest's, with the verdict ledger
-(`tests/conformance/next/ledger/`) laid over it and a cited rule mapped
-through the rule map (`spec/next/rules/`), both read here and copied
-nowhere (spec/next/README.md, "The overlay"). A `run` or `accept` case must
-pass chapter 9; a `reject` case whose rule maps to a rule of chapter 9 must
-be rejected by one of the rules it maps to; and any other `reject` case must
-not be rejected by chapter 9, since another part's rule rejects it.
+It then checks the module model (part L13) in two sections.
+
+- Section A judges graph formation on every case root with a `modules.wfg`
+  and on the standard library, each graph read by the provisional reader
+  (`Fixtures/GraphReader.lean`). Each case of `graphProbes` must fail with
+  its rule; every other root must form, its bound unit's records being
+  exactly the case's `module.wfm` and `.wf` files. A case whose expectation
+  is a list of diagnostics, and a graph the reader cannot read whose
+  expected rule is lexical, grammatical or canonical, are outside.
+- Section C checks each probe of `Fixtures/Probes.lean` against the manifest
+  as the draft reads it: `check-spec-next.py --overlay` writes each case's
+  expectation through the ledger and the rule maps, and this program keeps
+  no map or ledger logic of its own. A probe's kind must be its case's, and
+  a rejecting probe's rule the rule its case's rule maps to, or one of that
+  rule's destinations while the case owes a ledger entry. Each transcribed
+  directory must have the graph records, files and records the reader reads
+  from the case, and each transcribed bundle the case's file. The fixture
+  choice's rule order must follow the draft's.
+
+A last pass judges every case of the fragment by chapter 9's judgments
+(part L6), through `Fixtures/CallFragment.lean`, against its verdict as the
+draft reads it, the overlay `check-spec-next.py --overlay` writes. A `run`
+or `accept` case must pass chapter 9; a `reject` case whose rule becomes a
+rule of chapter 9 must be rejected by one of the rules it may become; and any
+other `reject` case must not be rejected by chapter 9, since another part's
+rule rejects it. A case the ledger removes is not judged.
 -/
 
-open Kernel
+namespace Kernel.Modules.Runs
 
-/-- The steps a case may take, as the older model's comparison allows. -/
-def budget : Nat := 10000000
+def casesDir : System.FilePath := "../tests/conformance/cases"
 
-def ofChars (cs : List Char) : String :=
-  cs.foldl String.push ""
+def stdRootPath : System.FilePath := "../lib/std"
 
-def stopText : Stop → String
-  | .waits _ => "waits"
-  | .exhausted => "exhausted"
-  | .ended => "ended"
-  | .stuck why => s!"stuck: {why}"
+/-- The script that writes the overlay. -/
+def overlayScript : String := "../.github/check-spec-next.py"
 
-def describe : Outcome Fixture.Pt → String
-  | .ended _ _ => "ended with a value that reports no exit status"
-  | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
-  | .outOfFuel _ => s!"took {budget} steps without ending"
+def fileKey (f : FileId) : String := "/".intercalate (f.1 ++ [f.2])
+
+def dirKey (d : DirId) : String := "/".intercalate d
+
+def isRecordName (n : String) : Bool := n == "module.wfm" || n.endsWith ".wf"
+
+def underStd (d : DirId) : Bool := d.take Reader.stdDir.length == Reader.stdDir
+
+def sorted (l : List String) : List String := sortBy (fun a b => decide (a < b)) l
+
+/-- A bound unit's records, the standard library's left out or alone. -/
+def unitRecords (u : BoundUnit) (std : Bool) : List String :=
+  sorted (((u.records.flatMap (·.2)).filter fun f => underStd f.1 == std).map fileKey)
+
+/-- A tree's record files, the standard library's left out or alone. -/
+def treeRecords (h : Host) (std : Bool) : List String :=
+  sorted ((h.files.filter fun f => underStd f.1 == std && isRecordName f.2).map fileKey)
+
+/-- Each manifest case's id and expectation. -/
+def expectations (manifest : String) : List (String × Lean.Json) :=
+  (manifest.splitOn "\n").filterMap fun line =>
+    match Lean.Json.parse line with
+    | .ok j =>
+      match (j.getObjValAs? String "id").toOption, (j.getObjVal? "expect").toOption with
+      | some id, some e => some (id, e)
+      | _, _ => none
+    | .error _ => none
+
+structure SectionA where
+  roots : Nat := 0
+  rejected : Nat := 0
+  formed : Nat := 0
+  outside : Nat := 0
+  problems : Array String := #[]
+
+/-- Graph formation on every case root and on the standard library. -/
+def sectionA (manifest : String) : IO SectionA := do
+  let expects := expectations manifest
+  let mut a : SectionA := {}
+  let ids := sorted ((← casesDir.readDir).toList.map (·.fileName))
+  for id in ids do
+    unless (← (casesDir / id / "modules.wfg").pathExists) do continue
+    a := { a with roots := a.roots + 1 }
+    let expect := (expects.lookup id).getD .null
+    if (expect.getObjVal? "diagnostics").toOption.isSome then
+      a := { a with outside := a.outside + 1 }
+      continue
+    let rule := (expect.getObjValAs? String "rule").toOption.getD ""
+    let expected := Fixtures.graphProbes.find? (·.id == id)
+    match ← Reader.readModuleProgram (casesDir / id) stdRootPath with
+    | .error why =>
+      if rule.startsWith "GRAM-" || rule.startsWith "FORM-" || rule.startsWith "LEX-" then
+        a := { a with outside := a.outside + 1 }
+      else
+        a := { a with problems := a.problems.push s!"{id}: the reader does not read a graph record: {why}" }
+    | .ok p =>
+      match boundUnit p, expected with
+      | .reject r, some e =>
+        if e.rule == some r.rule then a := { a with rejected := a.rejected + 1 }
+        else
+          let why := s!"{id}: graph formation rejects with {r.rule} {r.payload}, expected {e.rule.getD ""}"
+          a := { a with problems := a.problems.push why }
+      | .reject r, none =>
+        a := { a with problems := a.problems.push s!"{id}: graph formation rejects with {r.rule} {r.payload}" }
+      | .input why, _ => a := { a with problems := a.problems.push s!"{id}: an input failure: {why}" }
+      | .ok _, some e =>
+        a := { a with problems := a.problems.push s!"{id}: graph formation passes, expected {e.rule.getD ""}" }
+      | .ok u, none =>
+        if unitRecords u false == treeRecords p.host false then a := { a with formed := a.formed + 1 }
+        else
+          let why := s!"{id}: the bound unit's records {unitRecords u false} are not the case's {treeRecords p.host false}"
+          a := { a with problems := a.problems.push why }
+  match ← Reader.readStdProgram stdRootPath with
+  | .error why => a := { a with problems := a.problems.push s!"lib/std: the reader does not read its graph: {why}" }
+  | .ok p =>
+    match boundUnit p with
+    | .ok u =>
+      unless unitRecords u true == treeRecords p.host true do
+        let why := s!"lib/std: the bound unit's records {unitRecords u true} are not the library's {treeRecords p.host true}"
+        a := { a with problems := a.problems.push why }
+    | .reject r => a := { a with problems := a.problems.push s!"lib/std: graph formation rejects with {r.rule} {r.payload}" }
+    | .input why => a := { a with problems := a.problems.push s!"lib/std: an input failure: {why}" }
+  return a
+
+/-- A case as the overlay gives it. -/
+structure Overlaid where
+  source : String
+  kind : String
+  owed : Bool
+  removed : Bool
+  rejectionRules : List String
+
+def overlaid (j : Lean.Json) : Option (String × Overlaid) := do
+  let id ← (j.getObjValAs? String "id").toOption
+  let source ← (j.getObjValAs? String "source").toOption
+  let kind := ((j.getObjVal? "expect").toOption.bind fun e => (e.getObjValAs? String "kind").toOption).getD ""
+  let owed ← (j.getObjValAs? Bool "owed").toOption
+  let removed ← (j.getObjValAs? Bool "removed").toOption
+  let rules ← (j.getObjValAs? (Array String) "rejection_rules").toOption
+  pure (id, { source, kind, owed, removed, rejectionRules := rules.toList })
+
+/-- The overlay `check-spec-next.py --overlay` writes, or why there is none. -/
+def readOverlay : IO (Except String (List (String × Overlaid))) := do
+  let (_, path) ← IO.FS.createTempFile
+  let out ← IO.Process.output { cmd := "python3", args := #["-B", overlayScript, "--overlay", path.toString] }
+  if out.exitCode != 0 then
+    IO.FS.removeFile path
+    return .error s!"{overlayScript} --overlay exited with {out.exitCode}: {out.stderr}"
+  let text ← IO.FS.readFile path
+  IO.FS.removeFile path
+  let mut cases : List (String × Overlaid) := []
+  for line in text.splitOn "\n" do
+    if line.isEmpty then continue
+    match Lean.Json.parse line with
+    | .error e => return .error s!"an overlay line is not JSON: {e}"
+    | .ok j =>
+      match overlaid j with
+      | some c => cases := c :: cases
+      | none => return .error s!"an overlay line lacks a field: {line}"
+  return .ok cases.reverse
+
+/-- Whether `xs` occurs in `ys` in order. -/
+def isSubsequence : List String → List String → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | x :: xs, y :: ys => if x == y then isSubsequence xs ys else isSubsequence (x :: xs) ys
+
+/-- The problems of a transcribed directory: its graph records, files,
+directories and records against what the reader reads from the case. -/
+def transcriptionProblems (id : String) (p : Program) : IO (List String) := do
+  match ← Reader.readModuleProgram (casesDir / id) stdRootPath with
+  | .error why => return [s!"{id}: the reader does not read the case: {why}"]
+  | .ok q =>
+    let caseFiles (h : Host) := sorted ((h.files.filter fun f => !underStd f.1).map fileKey)
+    let caseDirs (h : Host) := sorted ((h.dirs.filter fun d => !underStd d).map dirKey)
+    let records := sorted (((p.records.map (·.1)).filter fun f => !underStd f.1).map fileKey)
+    let mut ps : List String := []
+    unless Reader.graphShape (p.graphAt []) == Reader.graphShape (q.graphAt []) do
+      ps := ps ++ [s!"{id}: the transcribed graph record is not the case's"]
+    unless Reader.graphShape (p.graphAt Reader.stdDir) == Reader.graphShape (q.graphAt Reader.stdDir) do
+      ps := ps ++ [s!"{id}: the standard library fixture's graph record is not lib/std's"]
+    unless caseFiles p.host == caseFiles q.host do
+      ps := ps ++ [s!"{id}: the transcribed files {caseFiles p.host} are not the case's {caseFiles q.host}"]
+    unless caseDirs p.host == caseDirs q.host do
+      ps := ps ++ [s!"{id}: the transcribed directories {caseDirs p.host} are not the case's {caseDirs q.host}"]
+    unless records == treeRecords q.host false do
+      ps := ps ++ [s!"{id}: the transcribed records {records} are not the case's {treeRecords q.host false}"]
+    return ps
+
+/-- The problems of one probe against its case's overlay line. -/
+def probeProblems (cases : List (String × Overlaid)) (pr : Fixtures.Probe) : IO (List String) := do
+  match cases.lookup pr.id with
+  | none => return [s!"{pr.id}: the overlay has no such case"]
+  | some o =>
+    let mut ps : List String := []
+    if o.removed then ps := ps ++ [s!"{pr.id}: the ledger removes the case"]
+    let kindAgrees := match pr.kind with
+      | .accept => o.kind == "accept" || o.kind == "run"
+      | .reject => o.kind == "reject"
+    unless kindAgrees do ps := ps ++ [s!"{pr.id}: the probe's kind is not the case's {o.kind}"]
+    match pr.kind, pr.rule with
+    | .reject, some r =>
+      if o.owed then
+        unless o.rejectionRules.contains r do
+          ps := ps ++ [s!"{pr.id}: {r} is not among the destinations {o.rejectionRules} of the case's rule"]
+      else
+        unless o.rejectionRules == [r] do
+          ps := ps ++ [s!"{pr.id}: {r} is not the rule {o.rejectionRules} the case's rule maps to"]
+    | .reject, none => ps := ps ++ [s!"{pr.id}: a rejecting probe names no rule"]
+    | .accept, _ => pure ()
+    match pr.program with
+    | none => pure ()
+    | some p =>
+      match p.main with
+      | .bundle [f] =>
+        unless f.1 == [] && f.2 == s!"{pr.id}.wf" && o.source == s!"tests/conformance/cases/{f.2}" do
+          ps := ps ++ [s!"{pr.id}: the transcribed bundle {fileKey f} is not the case's {o.source}"]
+      | .bundle _ => ps := ps ++ [s!"{pr.id}: a transcribed bundle of several records"]
+      | .graph _ =>
+        if o.source == s!"tests/conformance/cases/{pr.id}" then
+          ps := ps ++ (← transcriptionProblems pr.id p)
+        else ps := ps ++ [s!"{pr.id}: the case {o.source} is not a directory"]
+    return ps
+
+structure SectionC where
+  checked : Nat := 0
+  constructed : Nat := 0
+  problems : Array String := #[]
+
+/-- The probes against the manifest, and the fixture choice's rule order
+against the draft's. -/
+def sectionC : IO SectionC := do
+  let mut c : SectionC := {}
+  let draft := (parseSpec (← IO.FS.readFile "../spec/next/kernel-spec.md")).toList.map (·.id)
+  unless isSubsequence Fixtures.ruleOrder draft do
+    c := { c with problems := c.problems.push "the fixture choice's rule order is not the draft's" }
+  match ← readOverlay with
+  | .error why => c := { c with problems := c.problems.push why }
+  | .ok cases =>
+    for pr in Fixtures.probes do
+      if !pr.inManifest then
+        c := { c with constructed := c.constructed + 1 }
+        continue
+      let ps ← probeProblems cases pr
+      if ps.isEmpty then c := { c with checked := c.checked + 1 }
+      else c := { c with problems := c.problems ++ ps.toArray }
+  if c.checked == 0 then
+    c := { c with problems := c.problems.push "no module probe was checked" }
+  return c
+
+end Kernel.Modules.Runs
+
+namespace Kernel.CallRuns
 
 /-- The rules of chapter 9, part L6's. -/
 def l6Rules : List String :=
   ["FN-1", "FN-11", "FN-7", "FN-10", "WAIT-1", "EFF-1", "EFF-2", "EFF-3", "EFF-5", "ERR-1", "ERR-2",
     "ERR-3", "HOST-2", "HOST-3"]
 
-/-- The rows of every file of the rule map, each split at its tabs. -/
-def ruleRows : IO (List (List String)) := do
-  let mut rows : List (List String) := []
-  for e in (← System.FilePath.readDir "../spec/next/rules") do
-    if e.path.extension == some "tsv" then
-      for line in (← IO.FS.readFile e.path).splitOn "\n" do
-        let cells := line.splitOn "\t"
-        if cells.length ≥ 4 && cells.head? != some "old" then
-          rows := rows ++ [cells]
-  return rows
-
-/-- An old rule id's destinations: the distinct `new` of its rows that do not
-retire; an id the map does not name is its own destination. -/
-def destinations (rows : List (List String)) (old : String) : List String :=
-  let ds := (rows.filterMap fun r =>
-    match r with
-    | o :: _ :: disp :: new :: _ => if o == old && disp != "retire" then some new else none
-    | _ => none).eraseDups
-  if ds.isEmpty then [old] else ds
-
-/-- The entries of the verdict ledger, by case id. -/
-def ledger : IO (List (String × Lean.Json)) := do
-  let mut entries : List (String × Lean.Json) := []
-  for e in (← System.FilePath.readDir "../tests/conformance/next/ledger") do
-    if e.path.extension == some "jsonl" then
-      for line in (← IO.FS.readFile e.path).splitOn "\n" do
-        if line.toList.all Char.isWhitespace then continue
-        match Lean.Json.parse line with
-        | .ok j =>
-          if let some id := (j.getObjValAs? String "id").toOption then
-            entries := entries ++ [(id, j)]
-        | .error err => throw (IO.userError s!"a ledger line is not JSON: {err}")
-  return entries
-
-/-- The rule a verdict names: its `rule`, or its first diagnostic's. -/
-def verdictRule (expect : Lean.Json) : Option String :=
-  match (expect.getObjValAs? String "rule").toOption with
-  | some r => some r
-  | none =>
-    match (expect.getObjValAs? (Array Lean.Json) "diagnostics").toOption with
-    | some ds => ds[0]?.bind fun d => (d.getObjValAs? String "rule").toOption
-    | none => none
-
-/-- Judge every case of the fragment by chapter 9 against its verdict under
-the overlay; the problems found, and a line of counts. -/
-def l6Pass (manifest : String) (listed : List String) : IO (Array String × String) := do
-  let rows ← ruleRows
-  let entries ← ledger
+/-- Judge every case of the fragment by chapter 9 against its verdict in the
+overlay; the problems found, and a line of counts. -/
+def l6Pass (listed : List String) : IO (Array String × String) := do
+  let cases ← match ← Kernel.Modules.Runs.readOverlay with
+    | .ok cs => pure cs
+    | .error why => return (#[why], "runs (chapter 9): no overlay")
   let mut problems : Array String := #[]
   let mut judged := 0
   let mut passed := 0
   let mut rejectedByL6 := 0
   let mut leftToOthers := 0
   let mut unread := 0
-  for line in manifest.splitOn "\n" do
-    if line.toList.all Char.isWhitespace || line.startsWith "#" then continue
-    let json ← match Lean.Json.parse line with
-      | .ok j => pure j
-      | .error e => throw (IO.userError s!"a manifest line is not JSON: {e}")
-    let some id := (json.getObjValAs? String "id").toOption | continue
+  for (id, o) in cases do
     unless listed.contains id do continue
-    let entry := List.lookup id entries
-    if let some en := entry then
-      if (en.getObjValAs? Bool "removed").toOption == some true then continue
-    let (expect?, fromLedger) := match entry.bind (fun en => (en.getObjVal? "target").toOption) with
-      | some t => (some t, true)
-      | none => ((json.getObjVal? "expect").toOption, false)
-    let some expect := expect? | continue
-    let some kind := (expect.getObjValAs? String "kind").toOption | continue
+    if o.removed then continue
+    let kind := o.kind
     let src ← IO.FS.readFile s!"../tests/conformance/cases/{id}.wf"
     match Whitefoot.parseProgram src with
     | .error _ => unread := unread + 1
@@ -127,22 +297,40 @@ def l6Pass (manifest : String) (listed : List String) : IO (Array String × Stri
         | none => passed := passed + 1
         | some (f, r) => problems := problems.push s!"{id} ({kind}): chapter 9 rejects {f} by {r}"
       else if kind == "reject" then
-        let rule := (verdictRule expect).getD ""
-        let dests := if fromLedger then [rule] else destinations rows rule
+        let dests := o.rejectionRules
         if dests.any l6Rules.contains then
           match v with
           | some (_, r) =>
             if dests.contains r then rejectedByL6 := rejectedByL6 + 1
-            else problems := problems.push s!"{id} (reject {rule}): chapter 9 rejects it by {r}, not by {dests}"
-          | none => problems := problems.push s!"{id} (reject {rule}): chapter 9 does not reject it"
+            else problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects it by {r}"
+          | none => problems := problems.push s!"{id} (reject {dests}): chapter 9 does not reject it"
         else
           match v with
           | none => leftToOthers := leftToOthers + 1
           | some (f, r) =>
-            problems := problems.push s!"{id} (reject {rule}): chapter 9 rejects {f} by {r}, but {rule} is no rule of it"
+            problems := problems.push s!"{id} (reject {dests}): chapter 9 rejects {f} by {r}, but no rule of it is among {dests}"
+      else problems := problems.push s!"{id}: the overlay gives the kind {kind}"
   return (problems, s!"runs (chapter 9): {judged} fragment cases judged by L6: {passed} run or accept cases " ++
     s!"pass, {rejectedByL6} reject cases rejected by their chapter 9 rule, {leftToOthers} reject cases of " ++
     s!"other rules not rejected; {unread} cases the older parser does not read")
+
+end Kernel.CallRuns
+
+open Kernel
+
+/-- The steps a case may take, as the older model's comparison allows. -/
+def budget : Nat := 10000000
+
+def stopText : Stop → String
+  | .waits _ => "waits"
+  | .exhausted => "exhausted"
+  | .ended => "ended"
+  | .stuck why => s!"stuck: {why}"
+
+def describe : Outcome Fixture.Pt → String
+  | .ended _ _ => "ended with a value that reports no exit status"
+  | .stopped ss _ => "stopped, " ++ ", ".intercalate (ss.map fun (s, x) => s!"strand {s} {stopText x}")
+  | .outOfFuel _ => s!"took {budget} steps without ending"
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
@@ -190,9 +378,16 @@ def main : IO UInt32 := do
         | _ => accepted := accepted + 1
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
-  let (l6Problems, l6Counts) ← l6Pass manifest listed
+  let a ← Kernel.Modules.Runs.sectionA manifest
+  IO.println (s!"runs, section A: {a.roots} case roots with a graph record: {a.rejected} rejected by graph " ++
+    s!"formation with their rules, {a.formed} formed with their records, {a.outside} outside; " ++
+    s!"lib/std judged")
+  let c ← Kernel.Modules.Runs.sectionC
+  IO.println (s!"runs, section C: {c.checked} module probes agree with the manifest as the draft reads it, " ++
+    s!"{c.constructed} constructed probe outside the manifest")
+  let (l6Problems, l6Counts) ← Kernel.CallRuns.l6Pass listed
   IO.println l6Counts
-  problems := problems ++ l6Problems
+  problems := problems ++ a.problems ++ c.problems ++ l6Problems
   if problems.isEmpty then
     return 0
   for p in problems do
