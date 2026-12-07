@@ -414,6 +414,13 @@ def obligationsRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (
       else some (.inr { site, obligation := o })
 
 -- spec PRF-1 37ae6876c79a9c58
+/-- The rejection a local invariant gives, judged in the state before it: the
+definedness of its reads, then its relation with its certificate. -/
+def invariantRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String)
+    (inv : LocalInvariant) : Option (PrfRejection ⊕ Rejection6) :=
+  obligationsRejection C sc st site (owedAtInvariant inv)
+
+-- spec PRF-1 37ae6876c79a9c58
 /-- The derivation that judges an obligation with a certificate: in the
 entering state, the state before the local invariant, the steps are checked
 and the target is derived with their relations, both by `D`, which is asked
@@ -428,13 +435,6 @@ def certified (C : CertSetting σ D) (sc : D.State → Scope σ) : Derivation σ
       | .error _ => false
     | o => D.derives st o
   models := D.models
-
--- spec PRF-1 37ae6876c79a9c58
-/-- The rejection a local invariant gives, judged in the state before it: the
-definedness of its reads, then its relation with its certificate. -/
-def invariantRejection (C : CertSetting σ D) (sc : Scope σ) (st : D.State) (site : String)
-    (inv : LocalInvariant) : Option (PrfRejection ⊕ Rejection6) :=
-  (rejectAt (certified C (fun _ => sc)) st site (owedAtInvariant inv)).map Sum.inr
 
 -- spec PRF-1 c0cbea1f1beeed4e
 /-- What a local invariant's certificate adds to the state [STATE-2]: the
