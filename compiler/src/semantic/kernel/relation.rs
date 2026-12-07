@@ -1,0 +1,527 @@
+//! C5, the relation language [REL-1]: one formation for the five places a
+//! relation is written, `requires`, `ensures`, a type invariant, a loop
+//! header or local `invariant`, and a range clause.
+//!
+//! A formed relation is a Boolean combination of atoms. An atom is a
+//! comparison of an affine integer expression with zero, built only by
+//! [`compare`], or a domain atom: one row of the operation table at the types
+//! its selection fixed, its operands in order, and a polarity. A range clause
+//! adds one bounded `forall` outside. The place a relation is written
+//! supplies only an environment, [`Env`]: which names resolve, whether an
+//! entry version exists, and whether a result is bound. No site selects the
+//! shapes it admits.
+//!
+//! The atoms are generic over their term key. Formation keys them by
+//! [`Read`]: a read of the state, or the result of one pure and total row
+//! applied to its operands, which [`Root::Apply`] names by the row and the
+//! types its selection fixed, so `inot(0_u8)` and `inot(0_u64)` are two
+//! terms. The state (C2) maps each key to a value with [`Relation::map_keys`],
+//! which forms every comparison again through [`compare`], so one relation is
+//! one atom wherever it is built.
+
+mod exact;
+mod form;
+pub(crate) mod recording;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+
+use crate::{DeclarationId, NodePath};
+
+use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
+
+pub(crate) use exact::Exact;
+pub(crate) use form::{CallForm, Connective, Env, Literal, Name, Parts, Selected, StepForm, form};
+
+/// A formed relation: one plain relation, or a range clause.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Formed<K> {
+    Plain(Relation<K>),
+    Forall(RangeClause<K>),
+}
+
+/// `forall` over bounded variables, each `lower <= v < upper`, of every
+/// conclusion where the guards hold. Each conclusion is its own claim, held
+/// where its own reads and those of the ranges and guards are defined.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RangeClause<K> {
+    pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
+    pub(crate) guards: Vec<Relation<K>>,
+    pub(crate) conclusions: Vec<Relation<K>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Relation<K> {
+    True,
+    False,
+    Atom(Atom<K>),
+    Not(Box<Relation<K>>),
+    And(Vec<Relation<K>>),
+    Or(Vec<Relation<K>>),
+}
+
+/// The two kinds of atom [REL-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Atom<K> {
+    Compare(CompareAtom<K>),
+    Domain(DomainAtom<K>),
+}
+
+/// The domain predicate of one operation-table row over its operands, kept
+/// in written order, with a polarity. An operand is an affine integer sum, or
+/// a non-integer value as the one term of its read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct DomainAtom<K> {
+    pub(crate) row: SelectedRow,
+    pub(crate) operands: Vec<Linear<K>>,
+    pub(crate) positive: bool,
+}
+
+/// One operation-table row at the types its selection fixed [OP-2]: the
+/// row's spelling, and the operand type of an integer or float row or the
+/// source and destination of a conversion. The row's two spellings, such as
+/// `iadd.sat` and `+sat`, are one row.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct SelectedRow {
+    pub(crate) family: &'static str,
+    pub(crate) types: Vec<CheckedType>,
+}
+
+/// One pure, total row applied to its operands, each an affine integer sum
+/// or a non-integer value as the one term of its read.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Application {
+    pub(crate) row: SelectedRow,
+    pub(crate) operands: Vec<Linear<Read>>,
+}
+
+/// The comparison `terms + constant op 0` in its one canonical form: terms
+/// merged, sorted by key and nonzero, their coefficients divided by their
+/// greatest common divisor, and an equality or disequality oriented so its
+/// first coefficient is positive. Its fields are private, so only
+/// [`compare`] builds one.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct CompareAtom<K> {
+    terms: Vec<(K, i128)>,
+    constant: i128,
+    op: CompareOp,
+}
+
+impl<K> CompareAtom<K> {
+    pub(crate) fn terms(&self) -> &[(K, i128)] {
+        &self.terms
+    }
+    pub(crate) const fn constant(&self) -> i128 {
+        self.constant
+    }
+    pub(crate) const fn op(&self) -> CompareOp {
+        self.op
+    }
+}
+
+/// `Le` is `<= 0`; the written orderings reach it by moving their sides.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum CompareOp {
+    Eq,
+    Ne,
+    Le,
+}
+
+/// One of the six written comparisons.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Written {
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+
+/// The value is too large for the formed relation: a final coefficient or
+/// constant lies outside `i128`. A compiler limit, never a source rejection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct OverI128;
+
+/// An affine sum with `i128` coefficients, merged, sorted and nonzero, but
+/// not divided: an index offset or a domain operand denotes this value.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Linear<K> {
+    pub(crate) terms: Vec<(K, i128)>,
+    pub(crate) constant: i128,
+}
+
+impl<K: Ord + Clone> Linear<K> {
+    pub(crate) fn constant(value: i128) -> Self {
+        Self {
+            terms: Vec::new(),
+            constant: value,
+        }
+    }
+
+    pub(crate) fn sum(&self) -> Sum<K> {
+        let mut sum = Sum::constant(Exact::from(self.constant));
+        for (key, coefficient) in &self.terms {
+            sum.add_term(key.clone(), &Exact::from(*coefficient));
+        }
+        sum
+    }
+
+    /// The sum over other keys, each key standing for an affine value over
+    /// them.
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Result<Linear<L>, OverI128> {
+        let mut sum = Sum::constant(Exact::from(self.constant));
+        for (key, coefficient) in &self.terms {
+            sum.add_scaled(&map(key).sum(), &Exact::from(*coefficient));
+        }
+        sum.linear()
+    }
+}
+
+/// An exact affine sum while a side is formed.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Sum<K: Ord> {
+    terms: BTreeMap<K, Exact>,
+    constant: Exact,
+}
+
+impl<K: Ord + Clone> Sum<K> {
+    pub(crate) fn constant(value: Exact) -> Self {
+        Self {
+            terms: BTreeMap::new(),
+            constant: value,
+        }
+    }
+
+    pub(crate) fn term(key: K) -> Self {
+        let mut sum = Self::constant(Exact::default());
+        sum.add_term(key, &Exact::one());
+        sum
+    }
+
+    pub(crate) fn add_term(&mut self, key: K, coefficient: &Exact) {
+        let merged = self
+            .terms
+            .get(&key)
+            .map_or_else(|| coefficient.clone(), |held| held.plus(coefficient));
+        if merged.is_zero() {
+            self.terms.remove(&key);
+        } else {
+            self.terms.insert(key, merged);
+        }
+    }
+
+    /// Adds `scale` times `other`.
+    pub(crate) fn add_scaled(&mut self, other: &Self, scale: &Exact) {
+        self.constant = self.constant.plus(&other.constant.times(scale));
+        for (key, coefficient) in &other.terms {
+            self.add_term(key.clone(), &coefficient.times(scale));
+        }
+    }
+
+    pub(crate) fn scaled(&self, scale: &Exact) -> Self {
+        let mut sum = Self::constant(Exact::default());
+        sum.add_scaled(self, scale);
+        sum
+    }
+
+    /// The value where the sum names no term.
+    pub(crate) fn as_constant(&self) -> Option<&Exact> {
+        self.terms.is_empty().then_some(&self.constant)
+    }
+
+    pub(crate) fn linear(&self) -> Result<Linear<K>, OverI128> {
+        Ok(Linear {
+            terms: self
+                .terms
+                .iter()
+                .map(|(key, coefficient)| Ok((key.clone(), coefficient.narrowed().ok_or(OverI128)?)))
+                .collect::<Result<_, OverI128>>()?,
+            constant: self.constant.narrowed().ok_or(OverI128)?,
+        })
+    }
+}
+
+/// The one constructor of a comparison atom: `left written right`, in its
+/// canonical form, or the constant relation it reduces to.
+///
+/// Over exact integers it moves both sides to `sum op 0` (`a < b` as
+/// `a - b + 1 <= 0`, `a >= b` as `b - a <= 0`, `>`/`<=` alike), merges terms,
+/// decides a sum with no term, divides by the coefficients' greatest common
+/// divisor g (`sum + c <= 0` keeps `ceil(c / g)`; an equality whose constant
+/// g does not divide is false and such a disequality true), orients an
+/// equality or disequality so its first coefficient is positive, and only
+/// then narrows to `i128`.
+pub(crate) fn compare<K: Ord + Clone>(
+    left: &Sum<K>,
+    written: Written,
+    right: &Sum<K>,
+) -> Result<Relation<K>, OverI128> {
+    let mut sum = Sum::constant(Exact::default());
+    let op = match written {
+        Written::Equal | Written::NotEqual | Written::LessEqual => {
+            sum.add_scaled(left, &Exact::one());
+            sum.add_scaled(right, &Exact::from(-1_i128));
+            match written {
+                Written::Equal => CompareOp::Eq,
+                Written::NotEqual => CompareOp::Ne,
+                _ => CompareOp::Le,
+            }
+        }
+        Written::Less => {
+            sum.add_scaled(left, &Exact::one());
+            sum.add_scaled(right, &Exact::from(-1_i128));
+            sum.constant = sum.constant.plus(&Exact::one());
+            CompareOp::Le
+        }
+        Written::GreaterEqual => {
+            sum.add_scaled(right, &Exact::one());
+            sum.add_scaled(left, &Exact::from(-1_i128));
+            CompareOp::Le
+        }
+        Written::Greater => {
+            sum.add_scaled(right, &Exact::one());
+            sum.add_scaled(left, &Exact::from(-1_i128));
+            sum.constant = sum.constant.plus(&Exact::one());
+            CompareOp::Le
+        }
+    };
+    canonical(sum, op)
+}
+
+fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, OverI128> {
+    let zero = Exact::default();
+    if sum.terms.is_empty() {
+        let holds = match op {
+            CompareOp::Eq => sum.constant.is_zero(),
+            CompareOp::Ne => !sum.constant.is_zero(),
+            CompareOp::Le => sum.constant <= zero,
+        };
+        return Ok(if holds { Relation::True } else { Relation::False });
+    }
+    let divisor = sum
+        .terms
+        .values()
+        .fold(Exact::default(), |divisor, coefficient| divisor.gcd(coefficient));
+    let mut constant = match op {
+        CompareOp::Le => sum.constant.div_ceil(&divisor).ok_or(OverI128)?,
+        CompareOp::Eq | CompareOp::Ne => match sum.constant.div_exact(&divisor) {
+            Some(constant) => constant,
+            None if op == CompareOp::Eq => return Ok(Relation::False),
+            None => return Ok(Relation::True),
+        },
+    };
+    let mut terms = sum
+        .terms
+        .iter()
+        .map(|(key, coefficient)| {
+            (
+                key.clone(),
+                coefficient
+                    .div_exact(&divisor)
+                    .expect("the divisor divides every coefficient"),
+            )
+        })
+        .collect::<Vec<_>>();
+    if op != CompareOp::Le && terms.first().is_some_and(|(_, first)| first.is_negative()) {
+        for (_, coefficient) in &mut terms {
+            *coefficient = coefficient.neg();
+        }
+        constant = constant.neg();
+    }
+    Ok(Relation::Atom(Atom::Compare(CompareAtom {
+        terms: terms
+            .into_iter()
+            .map(|(key, coefficient)| Ok((key, coefficient.narrowed().ok_or(OverI128)?)))
+            .collect::<Result<_, OverI128>>()?,
+        constant: constant.narrowed().ok_or(OverI128)?,
+        op,
+    })))
+}
+
+impl<K: Ord + Clone> Formed<K> {
+    /// The formed relation over other keys, as [`Relation::map_keys`] maps
+    /// each relation and [`Linear::map_keys`] each bound.
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Result<Formed<L>, OverI128> {
+        Ok(match self {
+            Self::Plain(relation) => Formed::Plain(relation.map_keys(map)?),
+            Self::Forall(clause) => Formed::Forall(RangeClause {
+                binders: clause
+                    .binders
+                    .iter()
+                    .map(|(start, end)| Ok((start.map_keys(map)?, end.map_keys(map)?)))
+                    .collect::<Result<_, OverI128>>()?,
+                guards: clause
+                    .guards
+                    .iter()
+                    .map(|guard| guard.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+                conclusions: clause
+                    .conclusions
+                    .iter()
+                    .map(|conclusion| conclusion.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+            }),
+        })
+    }
+}
+
+impl<K: Ord + Clone> Relation<K> {
+    /// The relation over other keys, each key standing for an affine value
+    /// over them: every comparison is formed again through [`compare`].
+    pub(crate) fn map_keys<L: Ord + Clone>(
+        &self,
+        map: &mut impl FnMut(&K) -> Linear<L>,
+    ) -> Result<Relation<L>, OverI128> {
+        Ok(match self {
+            Self::True => Relation::True,
+            Self::False => Relation::False,
+            Self::Not(inner) => Relation::Not(Box::new(inner.map_keys(map)?)),
+            Self::And(parts) => Relation::And(
+                parts
+                    .iter()
+                    .map(|part| part.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Self::Or(parts) => Relation::Or(
+                parts
+                    .iter()
+                    .map(|part| part.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Self::Atom(Atom::Compare(atom)) => {
+                let mut sum = Sum::constant(Exact::from(atom.constant));
+                for (key, coefficient) in &atom.terms {
+                    sum.add_scaled(&map(key).sum(), &Exact::from(*coefficient));
+                }
+                canonical(sum, atom.op)?
+            }
+            Self::Atom(Atom::Domain(atom)) => Relation::Atom(Atom::Domain(DomainAtom {
+                row: atom.row.clone(),
+                operands: atom
+                    .operands
+                    .iter()
+                    .map(|operand| operand.map_keys(map))
+                    .collect::<Result<_, _>>()?,
+                positive: atom.positive,
+            })),
+        })
+    }
+}
+
+/// What a read's root names.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Root {
+    /// A parameter of the function the relation belongs to, by ordinal; a
+    /// type invariant's binder is the one parameter of the requirement it is
+    /// judged as.
+    Parameter(u32),
+    /// A result of the function, by ordinal, as an `ensures` names it.
+    Result(u32),
+    /// A binding live where an invariant is written.
+    Local(BindingId),
+    /// A range clause's bound variable, by position.
+    Bound(u32),
+    /// A const generic whose value this instance does not fix.
+    ConstGeneric(DeclarationId),
+    /// A named const of a non-integer type, such as an array.
+    Const(DeclarationId),
+    /// The result of a pure, total row over its operands; read at the point
+    /// and defined wherever its operands are.
+    Apply(Box<Application>),
+    /// A float literal, by its bits.
+    Float { ty: FloatType, bits: u64 },
+}
+
+/// One step below a read's root.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Step {
+    /// A reference's referent, `^`.
+    Referent,
+    /// A struct field, or a `Box`'s `inner`, by ordinal.
+    Field(u32),
+    /// A payload field of the variant whose number is `variant`.
+    Payload { variant: u32, field: u32 },
+    /// One element, at an affine offset.
+    Index(Linear<Read>),
+    /// A paged window's pages, whose elements are its pages.
+    Pages,
+    Measure(CheckedMeasure),
+    /// The number of the variant an enum value holds.
+    Tag,
+    /// An integer read identifying the storage version of the whole
+    /// selection, the read `unchanged` compares.
+    WholeSelection,
+}
+
+/// Which version of the state a read reads.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Version {
+    /// A function's entry: a requirement's state, or `entry(p)`.
+    Entry,
+    /// A function's exit, as a postcondition reads its result and written
+    /// parameters.
+    Exit,
+    /// The program point where the relation is written.
+    AtPoint,
+}
+
+/// Who answers for a read being defined: established before the relation is
+/// used (a requirement by its caller, an invariant where it is proved), or
+/// only claimed where the read is defined (a range clause's reads).
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum DomainSide {
+    ProvedBefore,
+    HoldsWhereDefined,
+}
+
+/// One read a relation names.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Read {
+    pub(crate) root: Root,
+    pub(crate) steps: Vec<Step>,
+    pub(crate) version: Version,
+    pub(crate) domain: DomainSide,
+}
+
+/// Why a relation is not formed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum FormationFailure {
+    /// The written form states no relation: the node and the reason.
+    Refused { node: NodePath, reason: Refusal },
+    /// A compiler limit, never a source verdict.
+    Unsupported { node: NodePath, limit: Limit },
+    /// The canonical tree or the environment broke an invariant: a compiler
+    /// failure, never a source verdict.
+    Malformed { node: NodePath },
+}
+
+/// The compiler limit a relation stops at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Limit {
+    /// A final coefficient or constant lies outside `i128`.
+    BeyondI128,
+    /// A value equality expands into more parts than one relation holds,
+    /// or, over a type that holds itself through a `Box`, without end.
+    EqualityParts,
+}
+
+/// The reason a written form is refused. It carries no rule id: the draft's
+/// [REL-1] states no rejection yet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Refusal {
+    /// A product of two non-constant factors, or a value no affine
+    /// expression denotes.
+    NonAffine,
+    /// A name, an entry version or a result the environment does not bind.
+    Unbound,
+    /// A form no site admits today, the same in every environment.
+    NoSiteAdmits,
+}

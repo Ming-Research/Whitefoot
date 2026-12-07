@@ -72,6 +72,8 @@
 #                                   whitefootc-windows-x86_64-bundled.zip,
 #                                   built on windows-2025)
 #   whitefoot-language.tar.gz       the commit's spec/kernel-spec.md,
+#                                   spec/kernel-appendix.md where the
+#                                   commit has it,
 #                                   lib/std/modules.wfg and every
 #                                   lib/std/**/module.wfm at their
 #                                   repository paths, which the writers of
@@ -624,7 +626,7 @@ jobs:
       - name: Pack the specification and the standard library interfaces
         run: |
           set -euo pipefail
-          wanted=$(git ls-files spec/kernel-spec.md lib/std/modules.wfg 'lib/std/**/module.wfm' | LC_ALL=C sort)
+          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' | LC_ALL=C sort)
           tr '\n' '\0' <<< "$wanted" |
             tar --null --files-from=- --owner=0 --group=0 --numeric-owner --mtime='1970-01-01' \
               --mode='a+r,u+w,go-w' -cf - |

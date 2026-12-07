@@ -70,6 +70,8 @@ for workflow in $workflows; do
     # a directory and what is under it.
     decide "$workflow" spec/kernel-spec.md
     expect "$workflow, the specification" true 'touches spec/kernel-spec.md'
+    decide "$workflow" spec/kernel-appendix.md
+    expect "$workflow, the specification's appendix" true 'touches spec/kernel-appendix.md'
     decide "$workflow" spec/log.md spec/kernel-spec-v0.1.md docs/articles/a.md .github/test-run-check.sh
     expect "$workflow, beside what is read" false 'touches none'
     decide "$workflow" docs/guide/a.md

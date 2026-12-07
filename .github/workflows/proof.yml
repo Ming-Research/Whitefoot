@@ -28,12 +28,14 @@ on:
     branches: [main]
     paths:
       - spec/kernel-spec.md
+      - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
       - .github/workflows/proof.yml
   pull_request:
     paths:
       - spec/kernel-spec.md
+      - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
       - .github/workflows/proof.yml
@@ -82,7 +84,7 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md proof tests/conformance .github/workflows/proof.yml; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance .github/workflows/proof.yml; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
