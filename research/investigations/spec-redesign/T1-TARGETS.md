@@ -193,8 +193,9 @@ The new-case lines (13) that the draft compiler did not reach:
 The controls of the new accept cases are in `t1.jsonl` and are reached today: `state3-neg-*` (two),
 `state4-neg-an-arms-value-is-no-fact-at-the-join`, `call6-neg-a-returned-call-carries-only-the-callee-s-bound`,
 `rel2-neg-a-folded-bound-is-no-stronger-than-it-states`, and `state6-neg-*`. The accepting pairs
-`state4-pos-the-addition-inside-the-arm` and the four `rel2-pos-*` cases of the side that the old compiler also
-accepts are in the ledger as well.
+`state4-pos-the-addition-inside-the-arm` and the five `rel2-pos-*` cases that the draft compiler reaches (the
+branch's four accept cases and the coefficient case, `rel2-pos-a-coefficient-beyond-i128-is-exact`) are in the
+ledger as well; the other four `rel2-pos-*` cases are the ready lines above.
 
 ### The witnesses the item collected
 
