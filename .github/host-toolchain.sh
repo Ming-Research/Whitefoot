@@ -214,32 +214,58 @@ self_test() {
     [ -f "$work/background/status" ] || { echo 'self-test: wait returned before the install ended' >&2; return 1; }
     # The sanitizer mode's install is a valid command that names the packages
     # its job runs, and none of lldb, clangd or the libipt2 chain they bring.
+    # The assertions below name every failing part, so one run shows each part
+    # that is broken; a command that is not printed at all stops the self-test.
     sanitizer_install=$(sh "$me" install-command sanitizers) || { echo 'self-test: the sanitizer install command is not printed' >&2; return 1; }
-    sh -n -c "$sanitizer_install" || { echo 'self-test: the sanitizer install command is not valid shell' >&2; return 1; }
+    default_install=$(sh "$me" install-command) || { echo 'self-test: the gate install command is not printed' >&2; return 1; }
+    bad=0
+    sh -n -c "$sanitizer_install" || { echo 'self-test: the sanitizer install command is not valid shell' >&2; bad=1; }
     for word in lldb clangd liblldb libipt2; do
         case "$sanitizer_install" in
-        *"$word"*) echo "self-test: the sanitizer install names $word" >&2; return 1 ;;
+        *"$word"*) echo "self-test: the sanitizer install names $word" >&2; bad=1 ;;
         esac
     done
     case "$sanitizer_install" in
     *'--no-install-recommends clang-'*' lld-'*' llvm-'*' libclang-rt-'*'-dev'*) ;;
-    *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; return 1 ;;
+    *) echo 'self-test: the sanitizer install does not name clang, lld, llvm and the runtimes without recommends' >&2; bad=1 ;;
     esac
     # Each link the sanitizer mode makes is present: clang, ld.lld and llvm-symbolizer.
     for part in "' /usr/bin/clang" "' /usr/bin/ld.lld" "' /usr/bin/llvm-symbolizer"; do
         case "$sanitizer_install" in
         *"$part"*) ;;
-        *) echo "self-test: the sanitizer install lacks the link $part" >&2; return 1 ;;
+        *) echo "self-test: the sanitizer install lacks the link $part" >&2; bad=1 ;;
         esac
     done
     # The gate's install is still apt.llvm.org's installer, with clang and ld.lld linked.
-    default_install=$(sh "$me" install-command) || { echo 'self-test: the gate install command is not printed' >&2; return 1; }
     for part in 'apt.llvm.org/llvm.sh' "sudo ln -sf '/usr/bin/clang-" "' /usr/bin/clang" "sudo ln -sf '/usr/bin/ld.lld-" "' /usr/bin/ld.lld"; do
         case "$default_install" in
         *"$part"*) ;;
-        *) echo "self-test: the gate install command lacks $part" >&2; return 1 ;;
+        *) echo "self-test: the gate install command lacks $part" >&2; bad=1 ;;
         esac
     done
+    # The sanitizer check passes with its parts present and fails when one is
+    # missing. The check text names the host's clang, so these cases run it with
+    # /usr/bin/clang replaced by a stand-in in a directory of their own, with PATH
+    # holding only that directory. Each failing case removes one part.
+    stand=$work/stand
+    mkdir -p "$stand/bin" "$stand/res/lib/linux" || return 1
+    printf '#!/bin/sh\ncase "$1" in -print-resource-dir) echo %s ;; *) echo clang stand-in ;; esac\n' "$stand/res" > "$stand/bin/clang"
+    printf '#!/bin/sh\necho ld.lld stand-in\n' > "$stand/bin/ld.lld"
+    printf '#!/bin/sh\necho llvm-symbolizer stand-in\n' > "$stand/bin/llvm-symbolizer"
+    chmod +x "$stand/bin/clang" "$stand/bin/ld.lld" "$stand/bin/llvm-symbolizer" || return 1
+    for lib in asan ubsan_standalone tsan; do : > "$stand/res/lib/linux/libclang_rt.$lib-x86_64.a"; done
+    sanitizer_check=$(check_command sanitizers | sed "s#/usr/bin/clang#$stand/bin/clang#g")
+    check_stand() { PATH=$stand/bin /bin/sh -c "$sanitizer_check" > "$work/check-out" 2>&1; }
+    check_stand || { echo 'self-test: the sanitizer check fails with every part present' >&2; cat "$work/check-out" >&2; bad=1; }
+    mv "$stand/bin/llvm-symbolizer" "$work/held" || return 1
+    check_stand && { echo 'self-test: the sanitizer check passes without llvm-symbolizer' >&2; bad=1; }
+    mv "$work/held" "$stand/bin/llvm-symbolizer" || return 1
+    for lib in asan ubsan_standalone tsan; do
+        mv "$stand/res/lib/linux/libclang_rt.$lib-x86_64.a" "$work/held" || return 1
+        check_stand && { echo "self-test: the sanitizer check passes without the $lib runtime" >&2; bad=1; }
+        mv "$work/held" "$stand/res/lib/linux/libclang_rt.$lib-x86_64.a" || return 1
+    done
+    [ "$bad" = 0 ] || return 1
     echo "host-toolchain self-test: ok"
 }
 
