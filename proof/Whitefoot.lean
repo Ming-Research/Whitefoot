@@ -7,6 +7,7 @@ import Whitefoot.Heap
 import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
+import Whitefoot.HappensBefore
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
