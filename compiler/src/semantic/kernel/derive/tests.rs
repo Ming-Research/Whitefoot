@@ -841,7 +841,7 @@ fn a_bound_over_more_than_4096_atoms_is_computed() {
 fn item_213_s_bound_past_the_product_s_i128_is_decided_exactly() {
     let top = (1_i128 << 64) - 1;
     let bound = top.checked_mul((1_i128 << 63) - 1).expect("the folded bound fits i128");
-    let range = vec![Literal::at_most(&c(0), &x(0)), Literal::at_most(&x(0), &c(top))];
+    let range = [Literal::at_most(&c(0), &x(0)), Literal::at_most(&x(0), &c(top))];
     let with = |literal: Literal| Problem {
         atoms: plain(1),
         given: given(range.iter().cloned().chain([literal]).collect()),

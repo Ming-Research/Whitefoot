@@ -31,8 +31,8 @@ use crate::ir::IrIntegerOperation;
 use crate::ir::IrBlockId;
 use crate::semantic::model::{CheckedMeasure, CheckedType};
 
-/// Every measure a container may have; a place is formed only for one some
-/// input reads.
+/// Every measure; a place is formed for one the binding's type has and the
+/// function reads.
 const MEASURES: [CheckedMeasure; 5] = [
     CheckedMeasure::Length,
     CheckedMeasure::Capacity,
@@ -106,19 +106,7 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
             continue;
         };
         joined.push((value, x0));
-        if !matches!(
-            state.type_of(value),
-            Some(
-                CheckedType::Array { .. }
-                    | CheckedType::Buffer { .. }
-                    | CheckedType::Window { .. }
-                    | CheckedType::Segments { .. }
-                    | CheckedType::Nominal(_)
-            )
-        ) {
-            continue;
-        }
-        for measure in MEASURES {
+        for measure in state.root_measures(root, &MEASURES)? {
             let path = [Step::Measure(measure)];
             let x0 = match fork_end {
                 Some(end) => state.value_at(end, root, &path)?,

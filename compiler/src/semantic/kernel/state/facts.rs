@@ -8,10 +8,11 @@ use std::collections::HashMap;
 
 use super::super::derive::{self, search::Work};
 use super::super::relation::Relation;
-use super::values::ValueId;
+use super::values::{Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrBlockId, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::model::CheckedMeasure;
 
 /// What a match edge selects of its scrutinee.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -251,5 +252,22 @@ impl State<'_> {
             .filter(|(_, root)| matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_))))
             .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
             .collect()
+    }
+
+    /// Of `measures`, those the storage `root` names has [MSR-1]: a value's
+    /// by its type's row, a run's by a range's.
+    pub(crate) fn root_measures(
+        &self,
+        root: IrRootId,
+        measures: &[CheckedMeasure],
+    ) -> Result<Vec<CheckedMeasure>, StateFailure> {
+        let Some(named) = self.root_named(root)? else {
+            return Ok(Vec::new());
+        };
+        Ok(measures
+            .iter()
+            .copied()
+            .filter(|measure| self.types.step(named, &Step::Measure(*measure), |_| None).is_ok())
+            .collect())
     }
 }
