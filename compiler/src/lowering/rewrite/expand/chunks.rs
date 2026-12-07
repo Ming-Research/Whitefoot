@@ -59,11 +59,14 @@ pub(crate) struct OutlinedFamily {
 }
 
 /// One counted loop a range split outlines: its region, the permission
-/// that splits it, and how the split combines its leaves.
+/// that splits it, how the split combines its leaves, and the candidate it
+/// is nested in, whose chunk it is outlined from.
+#[derive(Clone, Copy)]
 pub(super) struct Candidate<'p> {
     pub(super) region: IrRegionId,
     permission: &'p LoopPermission,
     actualization: LoopActualization,
+    enclosing: Option<usize>,
 }
 
 /// The bindings in scope at the statement `target` within `statements`, the
@@ -268,16 +271,24 @@ pub(super) fn candidates<'p>(
             region: IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
             permission,
             actualization,
+            enclosing: None,
         });
     }
-    // A candidate inside another is outlined with it, into its chunk.
-    for Candidate { region, .. } in &candidates {
-        let mut parent = function.analysis.regions[region.index()].parent;
-        while let Some(enclosing) = parent {
-            if candidates.iter().any(|candidate| candidate.region == enclosing) {
-                return Err(RewriteFailure::Unsupported("a split inside a split"));
+    // A candidate inside another is outlined from its chunk: the nearest
+    // enclosing candidate's.
+    for index in 0..candidates.len() {
+        let mut parent = function.analysis.regions[candidates[index].region.index()].parent;
+        while let Some(region) = parent {
+            if let Some(enclosing) = candidates.iter().position(|candidate| candidate.region == region) {
+                candidates[index].enclosing = Some(enclosing);
+                break;
             }
-            parent = function.analysis.regions[enclosing.index()].parent;
+            parent = function.analysis.regions[region.index()].parent;
+        }
+        if let Some(enclosing) = candidates[index].enclosing
+            && !(candidates[index].permission.indexed.is_empty() && candidates[enclosing].permission.indexed.is_empty())
+        {
+            return Err(RewriteFailure::Unsupported("a split inside a split with indexed families"));
         }
     }
     Ok(candidates)
@@ -295,25 +306,84 @@ pub(super) fn outline(
     candidates: Vec<Candidate<'_>>,
 ) -> Result<HashSet<IrBlockId>, RewriteFailure> {
     let mut removed = HashSet::new();
-    let mut outlined = Vec::with_capacity(candidates.len());
-    for (chunk, candidate) in candidates.into_iter().enumerate() {
-        let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::malformed())?;
-        outlined.push(outline_one(
-            function,
-            checked,
-            regions,
-            statements,
-            layout,
-            candidate,
-            chunk,
-            &mut removed,
-        )?);
+    let outlining = Outlining {
+        checked,
+        regions,
+        statements,
+        candidates: &candidates,
+    };
+    let mut outlined = Vec::new();
+    for index in (0..candidates.len()).filter(|index| candidates[*index].enclosing.is_none()) {
+        let chunk = u32::try_from(outlined.len()).map_err(|_| RewriteFailure::malformed())?;
+        outlined.push(outline_tree(function, &outlining, layout, index, chunk, &mut removed)?);
     }
     layout.chunks = outlined;
     Ok(removed)
 }
 
+/// What outlining reads besides the function and its layout.
+struct Outlining<'o, 'p> {
+    checked: &'o CheckedFunction,
+    regions: &'o Regions,
+    statements: &'o HashMap<&'o NodePath, &'o CheckedStatement>,
+    candidates: &'o [Candidate<'p>],
+}
+
+/// Outlines candidate `index` into chunk number `chunk` of the function or
+/// chunk it is nested in, the candidates nested in it first, as today's
+/// lowering builds an inner loop's chunk while it builds the outer one's.
+fn outline_tree(
+    function: &mut IrFunction,
+    outlining: &Outlining<'_, '_>,
+    layout: &mut Layout,
+    index: usize,
+    chunk: u32,
+    removed: &mut HashSet<IrBlockId>,
+) -> Result<Outlined, RewriteFailure> {
+    let mut nested = Vec::new();
+    for inner in (0..outlining.candidates.len()).filter(|inner| outlining.candidates[*inner].enclosing == Some(index)) {
+        let number = u32::try_from(nested.len()).map_err(|_| RewriteFailure::malformed())?;
+        nested.push(outline_tree(function, outlining, layout, inner, number, removed)?);
+    }
+    outline_one(
+        function,
+        outlining.checked,
+        outlining.regions,
+        outlining.statements,
+        layout,
+        outlining.candidates[index],
+        chunk,
+        nested,
+        removed,
+    )
+}
+
+/// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
+/// `scope`, only where the loop `permission` splits writes it, as today's
+/// lowering builds a chunk; the chunks of the loops in it included, which it
+/// builds inside the chunk.
+fn narrow_borrows(outlined: &mut IrFunction, nested: &mut [Outlined], scope: &[BindingId], permission: &LoopPermission) {
+    for instruction in outlined.blocks.iter_mut().flat_map(|block| &mut block.instructions) {
+        if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
+            writable: writable @ Some(true),
+            write_places,
+            ..
+        }) = instruction
+            && write_places.iter().any(|place| {
+                matches!(place.root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding))
+                    && !permission.writes_overlap(place)
+            })
+        {
+            *writable = Some(false);
+        }
+    }
+    for inner in nested {
+        narrow_borrows(&mut inner.function, &mut inner.layout.chunks, scope, permission);
+    }
+}
+
 /// Outlines the counted loop region `region` into chunk number `chunk`,
+/// with the chunks of the loops nested in it, `nested`, outlined already,
 /// noting the blocks it takes from `function` in `removed`.
 #[allow(clippy::too_many_arguments)]
 fn outline_one(
@@ -326,8 +396,10 @@ fn outline_one(
         region,
         permission,
         actualization,
+        ..
     }: Candidate<'_>,
     chunk: u32,
+    mut nested: Vec<Outlined>,
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
     let node = function.analysis.regions[region.index()]
@@ -361,6 +433,18 @@ fn outline_one(
         ..
     } = layout.counted[counted_index].clone();
     let taken = layout.order[range.clone()].to_vec();
+    // A loop nested in this one stood among its blocks and counted loops,
+    // which the chunk's layout numbers from its entry.
+    for inner in &mut nested {
+        if inner.position < range.start || inner.position > range.end || inner.counted_at > layout.counted.len() {
+            return Err(RewriteFailure::malformed());
+        }
+        inner.position = inner.position - range.start + 1;
+        inner.counted_at = layout.counted[..inner.counted_at]
+            .iter()
+            .filter(|counted| counted.blocks.start >= range.start && counted.blocks.end <= range.end)
+            .count();
+    }
     let header = *taken.first().ok_or(RewriteFailure::malformed())?;
     let entry = function.analysis.regions[region.index()].entry;
 
@@ -534,23 +618,6 @@ fn outline_one(
         } else {
             retarget(&mut copy.terminator, renumber)?;
         }
-        // [PAR-2] the chunk writes through a borrow of a place in scope at
-        // the loop only where the loop writes it, as today's lowering builds
-        // a chunk.
-        for instruction in &mut copy.instructions {
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Borrow {
-                writable: writable @ Some(true),
-                write_places,
-                ..
-            }) = instruction
-                && write_places.iter().any(|place| {
-                    matches!(place.root, CheckedPlaceRoot::Binding(binding) if scope.contains(&binding))
-                        && !permission.writes_overlap(place)
-                })
-            {
-                *writable = Some(false);
-            }
-        }
         for (value, _) in &copy.parameters {
             defined.insert(*value);
         }
@@ -582,6 +649,7 @@ fn outline_one(
         }
     }
     outlined.blocks = blocks;
+    narrow_borrows(&mut outlined, &mut nested, &scope, permission);
     for region in &mut outlined.analysis.regions {
         region.entry = renumber(region.entry).unwrap_or(IrBlockId(0));
     }
@@ -597,6 +665,7 @@ fn outline_one(
         .iter()
         .filter_map(|block| renumber(*block).ok())
         .collect();
+    chunk_layout.chunks = nested;
     // What follows the loop goes on where the loop was entered, an atomic
     // statement's ledger that begins there included. An atomic statement in
     // the loop is lowered in the chunk, and its ledger with it: every block

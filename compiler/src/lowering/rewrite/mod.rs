@@ -123,9 +123,7 @@ fn rewrite_function(
     validated(&function)?;
     let mut layout = expand(&mut function, checked, &context, overlap, permissions)?;
     validated(&function)?;
-    for chunk in &layout.chunks {
-        validated(&chunk.function)?;
-    }
+    validated_chunks(&layout.chunks)?;
     for callback in &layout.callbacks {
         validated(&callback.function)?;
     }
@@ -159,6 +157,16 @@ fn rewrite_function(
     function.overlaps = groups.select(&function, &layout.guards, &context, symbol);
     validated(&function)?;
     Ok(function)
+}
+
+/// Checks each outlined chunk against its phase, and the chunks outlined
+/// from it.
+fn validated_chunks(chunks: &[expand::Outlined]) -> Result<(), RewriteFailure> {
+    for chunk in chunks {
+        validated(&chunk.function)?;
+        validated_chunks(&chunk.layout.chunks)?;
+    }
+    Ok(())
 }
 
 /// Why a rewrite stopped. Each is a compiler defect, never a source verdict.

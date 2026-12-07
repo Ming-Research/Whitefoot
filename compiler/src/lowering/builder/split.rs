@@ -210,6 +210,16 @@ impl Synthesis {
         self.ledger.push(line);
     }
 
+    /// How many actualization ledger lines are noted.
+    pub(in crate::lowering) const fn noted(&self) -> usize {
+        self.ledger.len()
+    }
+
+    /// Notes one actualization ledger line before the lines from `at` on.
+    pub(in crate::lowering) fn note_at(&mut self, at: usize, line: String) {
+        self.ledger.insert(at.min(self.ledger.len()), line);
+    }
+
     pub(crate) fn new(base: u32) -> Self {
         Self {
             base,

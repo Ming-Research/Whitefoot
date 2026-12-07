@@ -651,6 +651,67 @@ fn indexed_families_behind_references_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(REFERENCED_FAMILIES, OverlapLowering::On, &["mark"]);
 }
 
+/// A reduction whose loop sums an inner reduction's loop: both loops are
+/// split, the inner one in the outer one's chunk [PAR-2].
+const NESTED_SPLITS: &[u8] = br#"fn nested(count: u64) -> result: u64 pure {
+  let total = 0_u64;
+  for (i in 0_u64..count) {
+    let inner = 0_u64;
+    for (j in 0_u64..count) {
+      set inner = inner +wrap j;
+    }
+    set total = total +wrap inner;
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// The outer reduction of [`wide_reduction`] with an inner reduction in its
+/// body: the inner loop's chunk fits once its unused captures are pruned,
+/// and the outer one's does not, so the outer loop's chunk, the inner split
+/// in it, goes back into the function.
+fn nested_in_a_wide_reduction() -> Vec<u8> {
+    let source = String::from_utf8(wide_reduction()).expect("the fixture is text");
+    source
+        .replace(
+            "    set total = total +wrap bias31;\n",
+            "    let inner = 0_u64;\n    for (j in 0_u64..2_u64) {\n      set inner = inner +wrap j;\n    }\n    let both = bias31 +wrap inner;\n    set total = total +wrap both;\n",
+        )
+        .into_bytes()
+}
+
+#[test]
+fn splits_inside_splits_compare_equal_with_todays_lowering() {
+    let chunks = |source: &[u8]| {
+        with_checked(source, |checked| {
+            let program = crate::lowering::lower_checked(checked, OverlapLowering::On).expect("lowers");
+            program
+                .functions()
+                .iter()
+                .filter(|function| function.synthesis == Some(crate::IrSynthesis::Chunk))
+                .count()
+        })
+    };
+    assert_eq!(chunks(NESTED_SPLITS), 2, "both loops are split");
+    assert_rewritten_equal(NESTED_SPLITS, OverlapLowering::On, &["nested"]);
+    let wide = nested_in_a_wide_reduction();
+    assert_eq!(chunks(&wide), 1, "only the inner loop is split");
+    assert_rewritten_equal(&wide, OverlapLowering::On, &["folded"]);
+    with_checked(&wide, |checked| {
+        let target = TargetLayout::host().expect("the host has a layout");
+        let rewritten = rewrite_checked(&checked, OverlapLowering::On, target, None).expect("rewrites");
+        let lowered = crate::lowering::lower_checked_with_layout(checked, OverlapLowering::On, target).expect("lowers");
+        assert_eq!(
+            rewritten.program.actualization, lowered.actualization,
+            "the outer loop's refusal is noted before the inner loop's split"
+        );
+    });
+}
+
 #[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_pruned_reduction() {

@@ -551,7 +551,7 @@ impl Representation<'_, '_> {
         };
         // Today's lowering builds a callback with no overlap of its own.
         let mut function = callback.function;
-        let (splits, _) = represent(
+        let (splits, guards) = represent(
             &mut function,
             &mut Layout::default(),
             self.checked,
@@ -563,6 +563,9 @@ impl Representation<'_, '_> {
         )?;
         if !splits.is_empty() {
             return Err(RewriteFailure::malformed());
+        }
+        for guard in &guards {
+            guard.file(&mut function, self.context, self.symbol, crate::OverlapLowering::Off)?;
         }
         crate::lowering::rewrite::validated(&function)?;
         let mut synthesis = self.context.synthesis.borrow_mut();

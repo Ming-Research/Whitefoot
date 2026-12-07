@@ -158,7 +158,10 @@ pub(crate) fn complete<'c>(
                 synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?,
             ))
         };
-        let (nested, _) = represent(
+        // The ledger's lines from here on are the chunk's own splits', which
+        // a refusal of this split comes before.
+        let ledger_start = context.synthesis.borrow().noted();
+        let (nested, chunk_guards) = represent(
             &mut chunk,
             &mut chunk_layout,
             checked,
@@ -168,9 +171,22 @@ pub(crate) fn complete<'c>(
             symbol,
             Some(signature),
         )?;
-        if !nested.is_empty() {
-            return Err(RewriteFailure::Unsupported("a split inside a split"));
-        }
+        // The loops split in the chunk, as today's lowering splits them while
+        // it builds the chunk.
+        let inner = std::mem::take(&mut chunk_layout.chunks);
+        complete(
+            &mut chunk,
+            &mut chunk_layout,
+            inner,
+            nested,
+            chunk_guards,
+            checked,
+            context,
+            overlap,
+            groups,
+            index,
+            symbol,
+        )?;
         validated(&chunk)?;
         // Today's lowering builds the chunk under the name of the function
         // it is outlined from, which its lock ledger's lines carry.
@@ -231,11 +247,10 @@ pub(crate) fn complete<'c>(
             .map_err(|failure| RewriteFailure::Lowering(failure.into()))?
             .is_none()
         {
-            context.synthesis.borrow_mut().note(split_line(
-                symbol,
-                &statement,
-                &frame_decline_detail(bytes, captures.len()),
-            ));
+            context.synthesis.borrow_mut().note_at(
+                ledger_start,
+                split_line(symbol, &statement, &frame_decline_detail(bytes, captures.len())),
+            );
             completions.push((
                 split,
                 Completion::Refused(Box::new(Refused {

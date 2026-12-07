@@ -162,8 +162,7 @@ pub(crate) struct PendingSplit {
 /// symbol is `symbol`, as today's lowering lowers it under `overlap`; or,
 /// with `chunk`, a chunk outlined from it. Gives the range splits whose
 /// placeholders it met, and the guarded calls whose guard functions the
-/// completing step files among the splits' helpers in statement order; a
-/// chunk files its own, after the helpers of the split it is outlined for.
+/// completing step files among the splits' helpers in statement order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn represent<'c>(
     function: &mut IrFunction,
@@ -361,11 +360,6 @@ pub(crate) fn represent<'c>(
         representation.block(block, state)?;
     }
     representation.guards.sort_by(|first, second| first.site.cmp(&second.site));
-    if chunk.is_some() {
-        for guard in &representation.guards {
-            guard.file(&mut *representation.function, context, symbol, overlap)?;
-        }
-    }
     representation.remove_memory_parameters()?;
     representation.order_parameters()?;
     representation.tail_arguments(&parameters)?;
@@ -435,7 +429,7 @@ pub(crate) fn represent<'c>(
         function.name = String::new();
         function.waits = false;
         function.source_signature = None;
-        return Ok((splits, Vec::new()));
+        return Ok((splits, guards));
     }
     function.result = *context
         .function_results
