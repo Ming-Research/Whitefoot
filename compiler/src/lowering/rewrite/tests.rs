@@ -1785,6 +1785,10 @@ fn full(observed: &Option<u8>) -> result: Bool reads(observed) {
   }
 }
 
+fn present(slots: &Entries<u8>) -> result: u64 reads(slots.len) {
+  return slots^.len;
+}
+
 fn put(store: Shared<ConcurrentHashMap<u8>>, key: &[u8], byte: u8) -> result: unit reads(key) waits {
   atomic slot = &store[key] {
     set slot^ = Some<u8>(value: byte);
@@ -1848,12 +1852,18 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let byte = take(store: move five, meta: move six, key: first);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: again);
+  let view = shared_read::<ConcurrentHashMap<u8>>(shared: &store);
   let counted = 0_u64;
-  atomic whole = &store, selected = &store[keys] {
+  let held = 0_u64;
+  atomic whole = &store, selected = &view[keys] {
     set counted = map_count::<u8>(map: whole);
+    set held = present(slots: selected);
   }
   if counted != 2_u64 {
     return std::process::exit_status(code: 1_u8);
+  }
+  if held != 1_u64 {
+    return std::process::exit_status(code: 2_u8);
   }
   return std::process::exit_status(code: byte);
 }
