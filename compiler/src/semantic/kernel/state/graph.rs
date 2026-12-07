@@ -208,8 +208,10 @@ impl Graph {
         self.incoming[block].iter().any(|edge| edge.back)
     }
 
-    /// The edges into `block` that are not backedges, from reachable blocks:
-    /// the arms of a join, or a loop's entries.
+    /// The edges into `block` that are not backedges, from reachable blocks,
+    /// in the order of `block`'s incoming edges: the arms of a join, or a
+    /// loop's entries. An arm's number, in a selection and in a guarded
+    /// fact, is its position here.
     pub(super) fn arms(&self, block: usize) -> Vec<Edge> {
         self.incoming[block]
             .iter()

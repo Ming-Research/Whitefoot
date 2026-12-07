@@ -1,7 +1,8 @@
-//! The state's own checks: each selection has one arm per incoming edge, a
-//! value is read at one checked type (checked as each class is formed), each
-//! condition compares integers of one type, and a fact names only values
-//! defined where it holds.
+//! The state's own checks: each selection has one arm per arm of its join,
+//! a value has one checked type, the type of each place where the state
+//! knows it (checked as each value is formed), each condition compares
+//! integers of one known type, and a fact names only values defined where it
+//! holds.
 
 use super::facts::Fact;
 use super::graph::Def;
@@ -45,7 +46,11 @@ impl State<'_> {
                         let mut integer = None;
                         for operand in condition.operands() {
                             match (self.values.ty(operand), integer) {
-                                (None, _) => {}
+                                (None, _) => {
+                                    return Err(StateFailure(format!(
+                                        "a condition {condition:?} compares a value of no known type"
+                                    )));
+                                }
                                 (Some(CheckedType::Integer(ty)), None) => integer = Some(ty),
                                 (Some(CheckedType::Integer(ty)), Some(known)) if ty == known => {}
                                 (Some(other), _) => {

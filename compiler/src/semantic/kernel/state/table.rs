@@ -321,7 +321,28 @@ impl State<'_> {
             self.looking.remove(&key);
             self.leaves.insert(key, value);
         }
+        if let Some(ty) = self.known_type(Some(content), &path) {
+            self.values.note_type(value, ty)?;
+        }
         Ok(value)
+    }
+
+    /// The checked type of the value at `path` below `content`, where the
+    /// state knows it without the program's type declarations: a measure is
+    /// a u64 [MSR-1], and a storage root's whole value has the root's type.
+    fn known_type(&self, content: Option<IrValueId>, path: &[Step]) -> Option<CheckedType> {
+        match path.last() {
+            Some(Step::Measure(_)) => Some(CheckedType::Integer(IntegerType::U64)),
+            Some(_) => None,
+            None => {
+                let root = self.graph.content_roots.get(&content?)?;
+                let root = self.form.analysis.roots.get(root.index())?;
+                match root.key {
+                    IrRootKey::Storage(_) => self.form.analysis.types.get(root.ty.index()).copied(),
+                    IrRootKey::Holder(_) => None,
+                }
+            }
+        }
     }
 
     fn fresh(&mut self, content: IrValueId, path: &[Step]) -> ValueId {
@@ -1203,6 +1224,15 @@ impl State<'_> {
 
     /// The value at `path` below `value`.
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
+        let ty = self.known_type(None, &path);
+        let below = self.sub_of(value, path)?;
+        if let Some(ty) = ty {
+            self.values.note_type(below, ty)?;
+        }
+        Ok(below)
+    }
+
+    fn sub_of(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
         if path.is_empty() {
             return Ok(value);
         }

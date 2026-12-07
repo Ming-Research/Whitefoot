@@ -28,8 +28,7 @@ pub(crate) enum Fact {
     /// A relation over values [REL-1].
     Relation(Relation<ValueId>),
     /// `fact` holds unless the join was reached by one of the arms in
-    /// `excluded`, numbered as the join's incoming edges that are not
-    /// backedges.
+    /// `excluded`, numbered as `Graph::arms` orders the join's arms.
     Guarded {
         join: IrBlockId,
         excluded: Vec<usize>,

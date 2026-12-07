@@ -117,7 +117,8 @@ pub(crate) enum Node {
         then: ValueId,
         otherwise: ValueId,
     },
-    /// The value the arm a join was reached by gives, one per incoming edge.
+    /// The value the arm a join was reached by gives, one per arm, numbered
+    /// as `Graph::arms` orders the join's arms.
     Select { join: IrBlockId, arms: Vec<ValueId> },
     /// A value plus a small constant, as a storage row's Result value cell
     /// states: the last slot below a length, or an index a shift moves.

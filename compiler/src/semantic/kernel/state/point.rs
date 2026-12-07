@@ -36,9 +36,10 @@ impl State<'_> {
 
     /// The value a relation's read [REL-1] names at `point`: a parameter's or
     /// a local binding's path, at entry or at the point. Every other root
-    /// names no storage of the state, and a step the state does not key the
-    /// same way, such as a `Box`'s `inner`, which a read keys as a field and
-    /// the analysis phase as content, names no value here.
+    /// names no storage of the state, and a pages, tag or whole-selection
+    /// step names no value here. A read keys a `Box`'s `inner` as field 0,
+    /// which the table keys as `Box` content, so such a read names a value
+    /// no place of the table holds.
     pub(crate) fn value_of(&mut self, point: Point, read: &Read) -> Result<Option<ValueId>, StateFailure> {
         let binding = match &read.root {
             Root::Parameter(position) => self.parameter_binding(*position),
@@ -149,7 +150,7 @@ impl State<'_> {
     }
 
     /// The content a root holds where the body is entered.
-    fn entry_content(&self, root: IrRootId) -> Option<crate::ir::IrValueId> {
+    pub(super) fn entry_content(&self, root: IrRootId) -> Option<crate::ir::IrValueId> {
         self.form.blocks.first().and_then(|block| {
             block.instructions.iter().find_map(|instruction| match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { result, root: entered })
