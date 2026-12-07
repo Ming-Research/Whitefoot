@@ -626,6 +626,89 @@ fn dump_values() {
     dump("values", VALUES, &["fields", "discards"], OverlapLowering::Off);
 }
 
+/// Writes to field paths of a struct held as a value, nested and not, and of
+/// one kept in a slot because it is borrowed, and a move of one field of a
+/// struct whose other field the move leaves to be released.
+const PLACES: &[u8] = br#"struct Pair {
+  first: u64;
+  second: u64;
+}
+
+struct Outer {
+  inner: Pair;
+  count: u64;
+}
+
+struct Two {
+  left: Box<u64>;
+  right: Box<u64>;
+}
+
+fn pair(value: u64) -> result: Pair pure {
+  return Pair(first: value, second: 1_u64);
+}
+
+fn written(value: u64) -> result: u64 pure {
+  let made = pair(value: value);
+  set made.first = 3_u64;
+  let outer = Outer(inner: made, count: value);
+  set outer.inner.second = value;
+  return outer.inner.second +wrap made.first;
+}
+
+fn peek(pair: &Pair) -> result: u64 reads(pair) {
+  return pair^.first;
+}
+
+fn stored(value: u64) -> result: u64 pure {
+  let made = pair(value: value);
+  let seen = peek(pair: &made);
+  set made.second = seen;
+  return made.second;
+}
+
+fn two(value: u64) -> result: Two pure {
+  let left = box_new::<u64>(value: value);
+  let right = box_new::<u64>(value: value);
+  return Two(left: move left, right: move right);
+}
+
+fn taken(value: u64) -> result: Box<u64> pure {
+  let both = two(value: value);
+  return move both.left;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
+    let below = |name: &str| {
+        let function = analysis_of(PLACES, name);
+        let steps = |place: crate::IrPlaceId| !function.analysis.places[place.index()].steps.is_empty();
+        function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter(|instruction| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Write { place, .. }) => steps(*place),
+                IrInstruction::Analysis(IrAnalysisInstruction::Take {
+                    place,
+                    residual_drops,
+                    ..
+                }) => steps(*place) && !residual_drops.is_empty(),
+                _ => false,
+            })
+            .count()
+    };
+    assert_eq!(below("written"), 2, "written writes two field paths");
+    assert_eq!(below("stored"), 1, "stored writes a field of a borrowed root");
+    assert_eq!(below("taken"), 1, "taken moves a field and leaves one to release");
+    assert_rewritten_equal(PLACES, OverlapLowering::Off, &["written", "peek", "stored", "two", "taken"]);
+}
+
 /// A match on an enum whose arms all return, and one that continues, whose
 /// first arm binds a payload while its `..` covers a `Box` the match
 /// consumes [GRAM-10].

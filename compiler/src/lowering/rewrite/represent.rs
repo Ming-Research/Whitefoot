@@ -641,7 +641,7 @@ impl Representation<'_, '_> {
         }
         let mut value = root;
         for field in fields {
-            let (field_type, projection) = self.field_projection(value, *field)?;
+            let (field_type, projection) = self.field_projection(value, *field, false)?;
             value = self.define(out, field_type, projection)?;
         }
         let ty = lower_type(self.context.erasure, ty).map_err(RewriteFailure::Lowering)?;
@@ -655,11 +655,13 @@ impl Representation<'_, '_> {
     }
 
     /// The type of field `field` of `value`, a struct held as a value, and
-    /// the projection that reads it without consuming `value`.
+    /// the projection that reads it, consuming the root `value` came from
+    /// when `consume_root` says so.
     fn field_projection(
         &self,
         value: IrValueId,
         field: u32,
+        consume_root: bool,
     ) -> Result<(IrType, IrOperation), RewriteFailure> {
         let IrType::Nominal(nominal) = self.value_type(value)? else {
             return Err(RewriteFailure::Malformed);
@@ -680,9 +682,130 @@ impl Representation<'_, '_> {
                 aggregate: value,
                 nominal,
                 field,
-                consume_root: false,
+                consume_root,
             },
         ))
+    }
+
+    /// The struct fields `place`'s steps name, or why a path of other steps
+    /// below a root held as a value is not rewritten.
+    fn field_path(place: &IrPlace) -> Result<Vec<u32>, RewriteFailure> {
+        place
+            .steps
+            .iter()
+            .map(|step| match step {
+                IrStep::Field(field) => Ok(*field),
+                _ => Err(RewriteFailure::Unsupported("a path below a root held as a value")),
+            })
+            .collect()
+    }
+
+    /// Defines `result` as the field path `fields` of `root`, each field
+    /// projected in turn, as today's lowering projects a binding's struct
+    /// path, consuming the root when `consume_root` says so.
+    fn project_fields(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        result: IrValueId,
+        root: IrValueId,
+        fields: &[u32],
+        consume_root: bool,
+    ) -> Result<(), RewriteFailure> {
+        let Some((last, prefix)) = fields.split_last() else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let mut value = root;
+        for field in prefix {
+            let (ty, projection) = self.field_projection(value, *field, consume_root)?;
+            value = self.define(out, ty, projection)?;
+        }
+        let (ty, projection) = self.field_projection(value, *last, consume_root)?;
+        if self.value_type(result)? != ty {
+            return Err(RewriteFailure::Malformed);
+        }
+        self.define_as(out, result, ty, projection)
+    }
+
+    /// A move of the field path below `place`'s root: the root's content,
+    /// loaded from its slot when it is kept in one, the parts the move leaves
+    /// behind released, and the path projected consuming the root, as
+    /// today's lowering moves a binding's struct path.
+    fn take_fields(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        result: IrValueId,
+        place: &IrPlace,
+        residual_drops: &[crate::semantic::CheckedProjectedDrop],
+        state: &State,
+    ) -> Result<(), RewriteFailure> {
+        if place.steps.first() == Some(&IrStep::Referent) {
+            return Err(RewriteFailure::Unsupported("a move below a reference"));
+        }
+        let fields = Self::field_path(place)?;
+        let root = match self.storage(place.base)? {
+            Storage::Value => state
+                .get(place.base.index())
+                .copied()
+                .flatten()
+                .ok_or(RewriteFailure::Malformed)?,
+            Storage::Address => {
+                let (address, referent) = self.address(place.base)?;
+                self.define(out, referent.ty(), IrOperation::Load { address, referent })?
+            }
+            Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
+        };
+        let mut released = Vec::with_capacity(residual_drops.len());
+        for drop in residual_drops {
+            released.push(self.value_drop(out, root, &drop.fields, drop.ty)?);
+        }
+        self.project_fields(out, result, root, &fields, true)?;
+        if !released.is_empty() {
+            out.push(IrInstruction::Drops(released));
+        }
+        Ok(())
+    }
+
+    /// `aggregate` with the field path `fields` replaced by `replacement`,
+    /// rebuilt from the innermost field out as today's lowering rebuilds a
+    /// binding it holds as a value; the outermost value is `into` when given.
+    fn replace_fields(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        aggregate: IrValueId,
+        fields: &[u32],
+        replacement: IrValueId,
+        into: Option<IrValueId>,
+    ) -> Result<IrValueId, RewriteFailure> {
+        let Some((field, remaining)) = fields.split_first() else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let IrType::Nominal(nominal) = self.value_type(aggregate)? else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let (field_type, projection) = self.field_projection(aggregate, *field, false)?;
+        let value = if remaining.is_empty() {
+            if self.value_type(replacement)? != field_type {
+                return Err(RewriteFailure::Malformed);
+            }
+            replacement
+        } else {
+            let selected = self.define(out, field_type, projection)?;
+            self.replace_fields(out, selected, remaining, replacement, None)?
+        };
+        let operation = IrOperation::InsertStruct {
+            aggregate,
+            nominal,
+            field: *field,
+            value,
+        };
+        let ty = IrType::Nominal(nominal);
+        match into {
+            Some(result) => {
+                self.define_as(out, result, ty, operation)?;
+                Ok(result)
+            }
+            None => self.define(out, ty, operation),
+        }
     }
 
     /// The type of field `field` of variant `variant` of enum `nominal`, and
@@ -756,30 +879,13 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(), RewriteFailure> {
-        let mut fields = Vec::with_capacity(place.steps.len());
-        for step in &place.steps {
-            let IrStep::Field(field) = step else {
-                return Err(RewriteFailure::Unsupported("a path below a root held as a value"));
-            };
-            fields.push(*field);
-        }
-        let Some((last, prefix)) = fields.split_last() else {
-            return Err(RewriteFailure::Malformed);
-        };
-        let mut value = state
+        let fields = Self::field_path(place)?;
+        let root = state
             .get(place.base.index())
             .copied()
             .flatten()
             .ok_or(RewriteFailure::Malformed)?;
-        for field in prefix {
-            let (ty, projection) = self.field_projection(value, *field)?;
-            value = self.define(out, ty, projection)?;
-        }
-        let (ty, projection) = self.field_projection(value, *last)?;
-        if self.value_type(result)? != ty {
-            return Err(RewriteFailure::Malformed);
-        }
-        self.define_as(out, result, ty, projection)
+        self.project_fields(out, result, root, &fields, false)
     }
 
     /// Rewrites one block's instructions from the contents at its entry.
@@ -948,7 +1054,39 @@ impl Representation<'_, '_> {
                                 index: *offset,
                                 value,
                             }),
-                            _ => return Err(RewriteFailure::Unsupported("a write below a root")),
+                            Some(_) => return Err(RewriteFailure::Unsupported("a write below a range element")),
+                            // [SET-1] a field path of a root held as a value:
+                            // the root rebuilt around the written field.
+                            None if written.steps.first() != Some(&IrStep::Referent)
+                                && self.storage(written.base)? == Storage::Value =>
+                            {
+                                let [content] = new_contents.as_slice() else {
+                                    return Err(RewriteFailure::Malformed);
+                                };
+                                if content.root != written.base {
+                                    return Err(RewriteFailure::Malformed);
+                                }
+                                let fields = Self::field_path(&written)?;
+                                let root = state
+                                    .get(written.base.index())
+                                    .copied()
+                                    .flatten()
+                                    .ok_or(RewriteFailure::Malformed)?;
+                                self.replace_fields(&mut rewritten, root, &fields, value, Some(content.content))?;
+                            }
+                            // Storage in a slot: the value stored at the
+                            // address its steps project.
+                            None => {
+                                let (address, referent) = self.place_address(&mut rewritten, &written, &state)?;
+                                if self.value_type(value)? != referent.ty() {
+                                    return Err(RewriteFailure::Malformed);
+                                }
+                                rewritten.push(IrInstruction::Store {
+                                    address,
+                                    value,
+                                    referent,
+                                });
+                            }
                         },
                     }
                 }
@@ -994,28 +1132,34 @@ impl Representation<'_, '_> {
                     cleanup,
                 } => {
                     let taken = self.place(place)?.clone();
-                    if !taken.steps.is_empty() || !residual_drops.is_empty() || !cleanup.is_empty() {
-                        return Err(RewriteFailure::Unsupported("a move below a root"));
+                    if !cleanup.is_empty() {
+                        return Err(RewriteFailure::Unsupported("a move that leaves cleanup"));
                     }
-                    match self.storage(taken.base)? {
-                        Storage::Value => {
-                            let content = state
-                                .get(taken.base.index())
-                                .copied()
-                                .flatten()
-                                .ok_or(RewriteFailure::Malformed)?;
-                            self.substitute.insert(result, content);
+                    if !taken.steps.is_empty() {
+                        self.take_fields(&mut rewritten, result, &taken, &residual_drops, &state)?;
+                    } else if !residual_drops.is_empty() {
+                        return Err(RewriteFailure::Malformed);
+                    } else {
+                        match self.storage(taken.base)? {
+                            Storage::Value => {
+                                let content = state
+                                    .get(taken.base.index())
+                                    .copied()
+                                    .flatten()
+                                    .ok_or(RewriteFailure::Malformed)?;
+                                self.substitute.insert(result, content);
+                            }
+                            Storage::Address => {
+                                let (address, referent) = self.address(taken.base)?;
+                                self.define_as(
+                                    &mut rewritten,
+                                    result,
+                                    referent.ty(),
+                                    IrOperation::Load { address, referent },
+                                )?;
+                            }
+                            Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
                         }
-                        Storage::Address => {
-                            let (address, referent) = self.address(taken.base)?;
-                            self.define_as(
-                                &mut rewritten,
-                                result,
-                                referent.ty(),
-                                IrOperation::Load { address, referent },
-                            )?;
-                        }
-                        Storage::Memory => return Err(RewriteFailure::Unsupported("a move of storage")),
                     }
                 }
                 IrAnalysisInstruction::Borrow { result, place, .. } => {
@@ -1177,7 +1321,7 @@ impl Representation<'_, '_> {
                     };
                     match step {
                         IrStep::Field(field) => {
-                            let (ty, projection) = self.field_projection(value, field)?;
+                            let (ty, projection) = self.field_projection(value, field, false)?;
                             if self.value_type(result)? != ty {
                                 return Err(RewriteFailure::Malformed);
                             }
