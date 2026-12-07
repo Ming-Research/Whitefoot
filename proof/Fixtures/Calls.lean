@@ -357,12 +357,14 @@ def machineOf : Outcome Pt → Machine Pt
   | .stopped _ m => m
   | .outOfFuel m => m
 
--- SKELETON S3: the produced write stays, the status is the end's, and no event
--- follows the end: `[0]`'s outstanding call is never resumed.
+-- SKELETON S3: the produced write stays in the place the call names, the
+-- status is the end's, and no event follows the end: `[0]`'s outstanding
+-- call is never resumed. The produced outcome's event carries the value it
+-- writes.
 #guard exitOf (run s3 s3Env) == some 1
 #guard (machineOf (run s3 s3Env)).store.get? (v ([], 0) "out") == some (.owned (u8 5))
 #guard history (traceOf (run s3 s3Env)) ==
-  [ Event.mk [] (.hostCall "write" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 4)) [(v ([], 0) "out", .owned (u8 5))]),
+  [ Event.mk [] (.hostCall "write" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 4)) [.owned (u8 5)]),
     Event.mk [] (.hostResume 0), Event.mk [0] (.hostCall "read" [] 0),
     Event.mk [] (.hostCall "exit_now" [u8 1] 1), Event.mk [] .ended ]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run s3 s3Env)))
@@ -497,95 +499,5 @@ def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } 
 #guard exitOf (run waitsThenSteps terminatesAtOnce) == some 2
 #guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2))]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps terminatesAtOnce)))
-
-/-! EFF-3 for a host function, the sentence on deduplicating equal calls; no
-conformance case runs a deduplicated program. `h` is a host function with an
-empty row that does not wait, and `c'` is `c` with the second call of `h`
-replaced by a copy of the first call's result (`copyRow`). Each pair runs by
-the machine, and the probe checks `PureLicenceSound`'s conclusion on it. -/
-
-/-- The result of a `u8` place as a status of `exit_now`. -/
-def exitWith (p : Place) : Row Pt :=
-  .read p fun x =>
-    match x with
-    | .owned (.int _ _ k) => .finish (.endExecution "exit_now" [u8 k] (status k))
-    | _ => .outside "not a u8"
-
-/-- (a) `h(); h(); exit_now` with the second result's value. -/
-def twoH : Script := ⟨[[
-  fun a => .finish (.host "h" [] false (v a "x1") [] (0, 1)),
-  fun a => .finish (.host "h" [] false (v a "x2") [] (0, 2)),
-  fun a => exitWith (v a "x2") ]]⟩
-
-/-- (a) deduplicated: the second call copies the first call's result. -/
-def twoHDeduped : Script := ⟨[[
-  fun a => .finish (.host "h" [] false (v a "x1") [] (0, 1)),
-  fun a => copyRow [v a "x1"] [v a "x2"] (0, 2),
-  fun a => exitWith (v a "x2") ]]⟩
-
-/-- A host where `h` gives 7 at every count. -/
-def hGives7 : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 7) } }
-
-/-- The observable comparison of `PureLicenceSound` for the deduplicated
-host function `fn`. -/
-def sameUpToDedup (fn : String) (o o' : Outcome Pt) : Bool :=
-  normalizeHost (dropCalls [fn] [] (history (traceOf o'))) ==
-      normalizeHost (dropCalls [fn] [] (history (traceOf o))) &&
-    (machineOf o').ended == (machineOf o).ended
-
-example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
-
--- (a): both sides are `exit_now(7)` and the end once `h`'s events are left
--- out and the counts renumbered.
-#guard exitOf (run twoH hGives7) == some 7
-#guard exitOf (run twoHDeduped hGives7) == some 7
-#guard normalizeHost (dropCalls ["h"] [] (history (traceOf (run twoH hGives7)))) ==
-  [Event.mk [] (.hostCall "exit_now" [u8 7] 0), Event.mk [] .ended]
-#guard sameUpToDedup "h" (run twoH hGives7) (run twoHDeduped hGives7)
-
-/-- (b) `f` holds `h(); h()` and returns the second result; the entry runs
-`f(); f()`, then the host function `g`, whose outcome is keyed by its count,
-and `exit_now` with `g`'s result. -/
-def fTwice (second : ActId → Row Pt) : Script := ⟨[
-  [ fun a => .finish (.call (1, 0) [] [v a "r1"] (0, 1)),
-    fun a => .finish (.call (1, 0) [] [v a "r2"] (0, 2)),
-    fun a => .finish (.host "g" [] false (v a "y") [] (0, 3)),
-    fun a => exitWith (v a "y") ],
-  [ fun a => .finish (.host "h" [] false (v a "x1") [] (1, 1)),
-    second,
-    fun a => .consume (v a "x2") fun x => .finish (.ret [x]) ]
-]⟩
-
-/-- (b): the second call of `h` in `f`. -/
-def fTwiceCalls : Script := fTwice fun a => .finish (.host "h" [] false (v a "x2") [] (1, 2))
-
-/-- (b) deduplicated: in each activation of `f` the second call copies the
-first call's result, so node `j` runs twice and leaves out the counts 1 and 3
-of the context's host calls. -/
-def fTwiceDeduped : Script := fTwice fun a => copyRow [v a "x1"] [v a "x2"] (1, 2)
-
-/-- The host of `fTwiceCalls`: `h` gives 7, and `g`, the context's fifth host
-call (count 4), gives 5. -/
-def gAtFour : Env :=
-  { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 4 then 5 else 7)) } }
-
-/-- The inputs `fTwiceDeduped` runs under: the same host, with `g` now the
-context's third host call (count 2). -/
-def gAtTwo : Env :=
-  { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 2 then 5 else 7)) } }
-
-example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl⟩
-
--- (b): `g` produces 5 on both sides and the execution ends with 5; the
--- histories agree once `h`'s events are left out of both and each context's
--- remaining calls renumbered. A form that leaves out one run of counts,
--- shifting the later ones by its length, gives `g` the count 3 on one side
--- and 2 on the other, since the deduplicated runs are the counts 1 and 3.
-#guard exitOf (run fTwiceCalls gAtFour) == some 5
-#guard exitOf (run fTwiceDeduped gAtTwo) == some 5
-#guard normalizeHost (dropCalls ["h"] [] (history (traceOf (run fTwiceCalls gAtFour)))) ==
-  [ Event.mk [] (.hostCall "g" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 5)) []),
-    Event.mk [] (.hostResume 0), Event.mk [] (.hostCall "exit_now" [u8 5] 1), Event.mk [] .ended ]
-#guard sameUpToDedup "h" (run fTwiceCalls gAtFour) (run fTwiceDeduped gAtTwo)
 
 end Probe.Calls

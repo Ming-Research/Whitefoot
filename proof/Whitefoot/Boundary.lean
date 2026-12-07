@@ -94,6 +94,12 @@ abbrev Prog (T K : Type) := List (Fn T K)
 def Prog.fn? {T K : Type} (prog : Prog T K) (n : String) : Option (Fn T K) :=
   prog.find? (·.name == n)
 
+/-- Whether a name resolves to a function a host module declares. -/
+def Prog.isHost {T K : Type} (prog : Prog T K) (n : String) : Bool :=
+  match prog.fn? n with
+  | some f => f.host
+  | none => false
+
 -- spec FN-1 1fadc46144e1d4ad
 /-- The boundary a callee's name resolves to: all a caller reads of the
 callee, a recursive caller included. No judgment of a call reads the callee's

@@ -48,6 +48,15 @@ them from the parts that own them.
 The library defines no `EffectCover`: `RowCoverHyp` is its statement over
 L6's names, replaced by L4's when both have merged.
 
+`PureLicenceSound` (EFF-3) takes three further premises that no rule of the
+draft gives. Each is named once and its doc comment says so:
+
+| Premise | Where | What it says | The text that lacks it |
+| --- | --- | --- | --- |
+| `HostDeterministic` | `CallStatements.lean` | a host function with an empty row that does not wait gives equal outcomes for equal arguments within one permitted history | appendix B |
+| `SourceCallDeterministic` | `Realize.lean` | two calls of a function with a definition that receive equal arguments return equal results, whatever its body reads: host outcomes and writes, and input values [EXEC-7] | EFF-3's ground, which names the heap, creations and waiting calls |
+| `LicensedStartsNone` | `Realize.lean` | no row at a point of a function the callee reaches through call nodes starts a context or an overlapped run | EFF-3, which asks no new storage identity [EXEC-2] and says nothing of a started strand |
+
 ## Joining the parts built beside L6
 
 - **L7 (work 495).** The owner decided that whichever of L6 and L7 merges
@@ -74,9 +83,15 @@ L6's names, replaced by L4's when both have merged.
   the call's arguments, and terminates the execution where the inputs say
   (`Inputs.termination`), also where no call is outstanding.
 - One host event type: a call (with the function and its argument values),
-  a produced outcome (with the writes), a resume, a context end and a host
-  termination. The external history is the list of these, and appendix B's
-  histories are predicates over it.
+  a produced outcome (with the values it writes through the arguments, not
+  their places, which name activations by their count), a resume, a context
+  end and a host termination. The external history is the list of these,
+  and appendix B's histories are predicates over it.
+- The rows that call: `RealizesCalls` admits a call, a start, a host call or
+  an end of the execution by a host call only at a call node of the function
+  it names, a start only where the call site starts a strand, and an end
+  only where the host function waits, so a program's call nodes bound every
+  host call a call can make.
 - A strand at a waiting host call whose outcome is not produced is in the
   legal wait `Stop.waits .host`; a host call that does not wait completes in
   its own step.
@@ -95,24 +110,36 @@ L6's names, replaced by L4's when both have merged.
 - **`exit_now`.** HOST-2's context end by a waiting host call is a call event
   followed by the context end event in one step (`Control.endExecution`),
   as SKELETON's S3 lists them.
-- **EFF-3's licence for host functions.** Deduplicating a call removes the
+- **EFF-3's licence.** The licensed callee may be a host function or a
+  function with a definition. Deduplicating a call removes the steps and
   host calls it would make, and since the deduplicated node runs in every
   activation, in a loop or in each call of its function, it may remove
-  several runs of a context's host calls and shift every later count of that
-  context, by runs that need not be adjacent. `PureLicenceSound` therefore
-  uses a form with no indices: the deduplicated code runs under some inputs
-  that differ from the original's only where those shifted counts key them
-  (`OnlyCountedInputsDiffer`: the host's outcomes, writes and order, the
-  count at which the host terminates, input values and exhaustion), and the
-  two histories are compared with the deduplicated function's host events
-  left out of both (`dropCalls`) and each context's remaining host calls
-  numbered by their order of occurrence (`normalizeHost`), together with
-  the end status. Every other host call's outcome and writes are in the
-  compared lists, so they pin those inputs; the outcomes of the deduplicated
-  function's kept calls are in neither list and reach the execution only
-  through what it then does. That they equal what the original received is
-  the premise that such a host function is deterministic
-  (`HostDeterministic`), which appendix B does not state.
+  several runs of a context's host calls and steps and shift every later
+  count of that context, by runs that need not be adjacent.
+  `PureLicenceSound` therefore uses a form with no indices: the deduplicated
+  code runs under some inputs that differ from the original's only where
+  those shifted counts key them (`OnlyCountedInputsDiffer`: the host's
+  outcomes, writes and order, the count at which the host terminates, input
+  values and exhaustion), and the two histories are compared with the events
+  of the host functions the callee reaches through call nodes left out of
+  both (`hostReach`, the callee itself when it is a host function;
+  `dropCalls`) and each context's remaining host calls numbered by their
+  order of occurrence (`normalizeHost`), together with the end status.
+  Events name no activation, so calls of those host functions made outside
+  the deduplicated call are left out too; and a produced outcome carries the
+  values the host writes and not their places, so the activations a
+  deduplicated call of a function with a definition does not begin, which
+  renumber the later activations of its context, change no event. Every
+  other host call's outcome and writes are in the compared lists, so they
+  pin those inputs; the reached host calls the deduplicated code keeps, the
+  input values and exhaustion are in neither and reach the execution only
+  through what it then does. That the callee's results equal what the
+  original received is a premise: `HostDeterministic` for a host callee,
+  `SourceCallDeterministic` for a callee with a definition; and
+  `LicensedStartsNone` keeps a deduplicated call from leaving out a strand,
+  whose host effects are observable and whose leaving out renumbers the
+  strands its context starts later. `Fixtures/Dedup.lean` runs three
+  programs on both codes and proves each pair a case of the statement.
 - **EFF-1's canonical order.** The rule states the order, every read entry
   before every write entry, each in written argument order, and its
   rejection line names three other conditions and not the order. A row in

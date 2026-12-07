@@ -72,16 +72,49 @@ def armSelects (variant : Option String) (int : Option Int) (arms : List (List L
     (hasElse : Bool) : Bool :=
   arms.any (fun ls => ls.any fun l => l.selects variant int) || hasElse
 
+/-- The controls that call another function or the host: a call, a start, a
+host call and the end of the execution by a host call. `NodeRealized` admits
+each only at a call node of the function it names, so the call nodes of the
+bodies a call reaches bound every call, start and host call it makes. -/
+def notCalling : Control P → Prop
+  | .call .. => False
+  | .start .. => False
+  | .host .. => False
+  | .endExecution .. => False
+  | _ => True
+
+/-- How a call node of `callee`, a function a host module declares, ends: a
+host call of it, waiting as its boundary says, whose writes are the places
+of its substituted row's writes; or, only when its boundary waits, the end
+of the execution by a call of it, which its permitted histories decide
+[HOST-2]. -/
+def hostCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (act : ActId)
+    (ctl : Control P) : Prop :=
+  (∃ (args : List Owned) (dest : Place) (writes : List Place) (next : P),
+    ctl = .host callee.name args callee.boundary.waits dest writes next ∧
+    writes = hostWritePlaces (r.place act) ((substRow callee.boundary site.args).map (·.access))) ∨
+  (callee.boundary.waits = true ∧
+    ∃ (args : List Owned) (status : Held), ctl = .endExecution callee.name args status)
+
+/-- How a call node of `callee`, a function with a definition, ends: a call
+of its entry with one destination for each of its results, or, at a
+starting call, a start of a strand at its entry [WAIT-3]. -/
+def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ctl : Control P) :
+    Prop :=
+  ∃ (e : P) (args : List (String × Held)), r.entry site.callee = some e ∧
+    ((site.starts = false ∧ ∃ (dests : List Place) (resume : P),
+        ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
+     (site.starts = true ∧ ∃ next : P, ctl = .start e args next))
+
 /-- What the row at node `i` of function `f`'s body does, for an activation
-`act`: at a call of a function a host module declares, a host call of it,
-waiting as its boundary says, whose writes are the places of its substituted
-row's writes; at any other call, a call of the callee's entry with one
-destination for each of its results; at a return, a return of one value for
-each declared result; at a marked self-tail call, a transfer to the
-function's own entry; at the forwarding construct, `propagateRow`; at a
-match, a step to an arm, not defined only at a value no arm selects; and at
-the body's normal exit, no defined step. Every other row is not defined only
-for reasons other parts' judgments exclude. -/
+`act`: at a call, what `hostCallEnds` or `sourceCallEnds` says for its
+callee; at a return, a return of one value for each declared result; at a
+marked self-tail call, a transfer to the function's own entry; at the
+forwarding construct, `propagateRow`; at a match, a step to an arm, not
+defined only at a value no arm selects, that calls nothing; and at the
+body's normal exit, no defined step. Every other row calls nothing
+(`notCalling`) and is not defined only for reasons other parts' judgments
+exclude. -/
 def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f : Fn T K) (b : Body T)
     (pt : P) (act : ActId) (i : Nat) : Prop :=
   let row := Code.rowAt c pt act
@@ -92,15 +125,8 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
     | .call site _ =>
       (match prog.fn? site.callee with
        | some callee =>
-         if callee.host then
-           RowEnds (fun ctl => ∃ (args : List Owned) (dest : Place) (writes : List Place) (next : P),
-               ctl = .host callee.name args callee.boundary.waits dest writes next ∧
-               writes = hostWritePlaces (r.place act)
-                 ((substRow callee.boundary site.args).map (·.access))) notL6 row
-         else
-           RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (dests : List Place) (resume : P),
-               ctl = .call e args dests resume ∧ r.entry site.callee = some e ∧
-               dests.length = callee.boundary.results.length) notL6 row
+         if callee.host then RowEnds (hostCallEnds r callee site act) notL6 row
+         else RowEnds (sourceCallEnds r callee site) notL6 row
        | none => False)
     | .ret _ =>
       RowEnds (fun ctl => ∃ rs : List Held, ctl = .ret rs ∧ rs.length = f.boundary.results.length) notL6 row
@@ -110,9 +136,11 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
     | .propagate _ _ =>
       ∃ (operand dest : Place) (next : P), row = propagateRow r.okTag r.errTag operand dest next
     | .matchOn t arms hasElse =>
-      ∃ (p : Place) (k : Held → Row P), row = .read p k ∧
-        ∀ v : Owned, k (.owned v) = .outside whyNoArm → armSelects (r.variantOf t v) v.intValue arms hasElse = false
-    | .other => RowEnds (fun _ => True) notL6 row
+      (∃ (p : Place) (k : Held → Row P), row = .read p k ∧
+        ∀ v : Owned, k (.owned v) = .outside whyNoArm →
+          armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∧
+      RowEnds notCalling (fun _ => True) row
+    | .other => RowEnds notCalling notL6 row
 
 -- spec WAIT-1 0b523a8cf6344faa
 /-- Code `c` realizes program `prog`'s calls under layout `r`: every point
@@ -224,5 +252,67 @@ def RowCoverHyp [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (env 
     (∀ x, a.place.root ≠ .binding fr.act x) →
     ∃ e ∈ exhibited prog f.boundary b, ∃ p, r.place fr.act e.path = some p ∧ p.covers a.place ∧
       (a.writes → e.write)
+
+/-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
+frames: the steps of a call its strand made with `d` frames, up to the
+return of that call, a self-tail transfer keeping the depth. -/
+inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
+    Machine P → Machine P → Prop where
+  | refl (m : Machine P) : ReachesAbove c env s d m m
+  | step (m m' n : Machine P) (src : Source) :
+      stepAt c env m src = some m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
+      ReachesAbove c env s d m' n → ReachesAbove c env s d m n
+
+/-- A premise no rule of the draft gives [EFF-3]: in every execution of `c`
+under `env`, two calls of `callee`, a function with a definition, that
+receive equal argument values return equal results. A call is the step whose
+row ends in a call of the callee's entry, and its return the step, reached
+while the call's frames stay above its caller's, at which the frame directly
+above the caller's returns. It covers everything the callee's body reads: the
+outcomes and writes of the host calls it makes, those whose rows name the
+callee's own locals included, and the values the operation table or appendix
+A or B states to be inputs [EXEC-7]. EFF-3's ground names the heap,
+creations and waiting calls, not what a licensed body reads, so
+`PureLicenceSound` takes this as a hypothesis for a callee with a
+definition, as it takes `HostDeterministic` for a host callee. -/
+def SourceCallDeterministic [Code C P] (c : C) (r : Realization T P) (env : Env) (callee : String) :
+    Prop :=
+  ∀ (e : P) (m₁ m₂ m₁' m₂' n₁ n₂ : Machine P) (s₁ s₂ : StrandId) (a₁ a₂ b₁ b₂ : Strand P)
+    (f₁ f₂ g₁ g₂ : Frame P) (k₁ k₂ : P) (args₁ args₂ : List (String × Held)) (d₁ d₂ : List Place)
+    (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List Access) (rs₁ rs₂ : List Held),
+    r.entry callee = some e →
+    Reaches c env (Machine.start c) m₁ → m₁.strand? s₁ = some a₁ → a₁.frames.head? = some f₁ →
+    execRow a₁.holding (Code.rowAt c f₁.point f₁.act) m₁.store [] = .ok t₁ x₁ (.call e args₁ d₁ k₁) →
+    stepBy c env m₁ s₁ = some m₁' → ReachesAbove c env s₁ a₁.frames.length m₁' n₁ →
+    n₁.strand? s₁ = some b₁ → b₁.frames.length = a₁.frames.length + 1 → b₁.frames.head? = some g₁ →
+    execRow b₁.holding (Code.rowAt c g₁.point g₁.act) n₁.store [] = .ok u₁ y₁ (.ret rs₁) →
+    Reaches c env (Machine.start c) m₂ → m₂.strand? s₂ = some a₂ → a₂.frames.head? = some f₂ →
+    execRow a₂.holding (Code.rowAt c f₂.point f₂.act) m₂.store [] = .ok t₂ x₂ (.call e args₂ d₂ k₂) →
+    stepBy c env m₂ s₂ = some m₂' → ReachesAbove c env s₂ a₂.frames.length m₂' n₂ →
+    n₂.strand? s₂ = some b₂ → b₂.frames.length = a₂.frames.length + 1 → b₂.frames.head? = some g₂ →
+    execRow b₂.holding (Code.rowAt c g₂.point g₂.act) n₂.store [] = .ok u₂ y₂ (.ret rs₂) →
+    args₁.map (·.2) = args₂.map (·.2) → rs₁ = rs₂
+
+/-- The controls that start a strand: a start [WAIT-3] and an overlapped
+run, whose members are strands [WAIT-2]. -/
+def startsNone : Control P → Prop
+  | .start .. => False
+  | .overlap .. => False
+  | _ => True
+
+/-- A premise no rule of the draft gives [EFF-3, WAIT-3]: a call of `callee`
+starts no strand. No row at a point placed in a function the callee reaches
+through call nodes (`fnReach`) starts a context or an overlapped run.
+Leaving such a call out would leave out the strands it starts, whose host
+effects and end are observable, and renumber the strands its context starts
+later, whose events the external history names (`Strand.started`). EFF-3
+asks of a licensed call no new storage identity [EXEC-2], which a strand is
+not, and says nothing of a started context or of a run's members, so
+`PureLicenceSound` takes this as a hypothesis. -/
+def LicensedStartsNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
+    Prop :=
+  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat),
+    r.site pt = some (fn, i) → fn ∈ fnReach prog callee →
+    RowEnds startsNone (fun _ => True) (Code.rowAt c pt act)
 
 end Kernel

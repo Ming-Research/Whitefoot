@@ -279,6 +279,32 @@ state reads and writes and promises no termination. -/
 def licensed (callee : Boundary T K) (reachesWord creates : Bool) : Bool :=
   callee.row.isEmpty && !reachesWord && !callee.waits && !creates
 
+/-- The functions a body's call nodes name, starting calls included. -/
+def Body.callees (b : Body T) : List String :=
+  b.nodes.filterMap fun
+    | .call site _ => some site.callee
+    | _ => none
+
+/-- The functions reachable from those of `seen` through the call nodes of
+their bodies, in at most `fuel` rounds, each round adding the callees not yet
+seen; a round that adds none ends the walk. -/
+def fnReachFrom (prog : Prog T K) : Nat → List String → List String
+  | 0, seen => seen
+  | fuel + 1, seen =>
+    let next := seen.flatMap fun n =>
+      match prog.fn? n with
+      | some f => (f.body.map Body.callees).getD []
+      | none => []
+    let seen' := next.foldl (fun acc n => if acc.contains n then acc else acc ++ [n]) seen
+    if seen'.length == seen.length then seen else fnReachFrom prog fuel seen'
+
+/-- The functions a call of `callee` may run: `callee` and every function
+reachable from its body through call nodes. Each round but the last adds a
+function of the program, so as many rounds as the program has functions
+reach them all. -/
+def fnReach (prog : Prog T K) (callee : String) : List String :=
+  fnReachFrom prog prog.length [callee]
+
 -- spec EFF-3 66af17c089ef05ba
 -- spec EFF-3 935509aaa8627d40
 /-- What a licence permits: deduplicating a call with an equal one, or

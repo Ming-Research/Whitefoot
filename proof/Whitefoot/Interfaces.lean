@@ -147,12 +147,15 @@ inductive Arg where
   deriving DecidableEq, Repr
 
 /-- A call site: the callee its name resolves to, directly, through a named
-member or through a function parameter [FN-3, FN-5], and its arguments in
-order. A call through a function parameter or a member names the
-instantiated formal, whose boundary is the program's function of that name. -/
+member or through a function parameter [FN-3, FN-5], its arguments in
+order, and whether it is a starting call, one whose construct-table row
+starts a strand in its control column (L2 [GRAM-13, WAIT-3]). A call through
+a function parameter or a member names the instantiated formal, whose
+boundary is the program's function of that name. -/
 structure CallSite where
   callee : String
   args : List Arg
+  starts : Bool := false
   deriving DecidableEq, Repr
 
 /-- What the parts that own them give of a call marked as a guaranteed

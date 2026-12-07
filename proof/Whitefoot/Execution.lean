@@ -60,8 +60,12 @@ inductive EvKind where
   values `args`: the call becomes outstanding [HOST-2]. -/
   | hostCall (fn : HostFn) (args : List Owned) (call : Nat)
   /-- The host produces the outcome of the context's `call`-th host call and
-  writes `writes` through its arguments; its source is the host. -/
-  | hostProduce (call : Nat) (outcome : Held) (writes : List (Place × Held))
+  writes the values `writes` through its arguments, one for each of the
+  call's write places in order; its source is the host. The event names the
+  values and not the places, which the call names: a place names an
+  activation by its count, which is no part of what the host does
+  [HOST-3]. -/
+  | hostProduce (call : Nat) (outcome : Held) (writes : List Held)
   /-- The context takes the produced outcome of its `call`-th host call and
   goes on. -/
   | hostResume (call : Nat)

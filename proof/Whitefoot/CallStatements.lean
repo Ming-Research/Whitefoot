@@ -7,9 +7,9 @@ import Whitefoot.Statements
 The sentences of chapter 9 and of HOST-2 and HOST-3 that state a consequence
 rather than a definition, each written as a closed `Prop` and listed in
 `theorems.txt`. A statement about executions takes `RealizesCalls` and the
-premises other parts owe (`Realize.lean`), each by its name. The statements
-that read what the host produces take the histories the host permits
-(`HostPermits`) as a parameter; the others hold for every input.
+premises other parts owe (`Realize.lean`), each by its name. A statement
+whose truth depends on what the host produces takes the histories the host
+permits (`HostPermits`) as a parameter; the others hold for every input.
 -/
 
 namespace Kernel
@@ -198,25 +198,26 @@ def EndKeepsProducedEffects : Prop :=
 
 /-- HOST-3: the host writes through a waiting host call's arguments only the
 places its `Control.host` names, which a realization takes from the write
-entries of the host function's substituted row (`RealizesCalls`). A host
-call that does not wait writes the same places in its own step
-(`applyControl`). It holds for every input. -/
+entries of the host function's substituted row (`RealizesCalls`): every
+access of a host step is a write, by a context whose outstanding call names
+the place among its write places. A host call that does not wait writes the
+same places in its own step (`applyControl`). It holds for every input. -/
 def HostCallWithinRow : Prop :=
   ∀ (P : Type) (env : Env) (m m' : Machine P),
     hostStep env m = some m' →
-    ∀ e ∈ m'.trace.toList.drop m.trace.size, ∀ (k : Nat) (v : Held) (ws : List (Place × Held)),
-      e.kind = .hostProduce k v ws →
-      ∃ st ∈ m.strands, st.id = e.strand ∧
-        ∃ (dest : Place) (writes : List Place) (next : P),
-          st.mode = .host k dest writes next none ∧ ws.map Prod.fst <+: writes
+    ∀ e ∈ m'.trace.toList.drop m.trace.size, ∀ a : Access, e.kind = .access a →
+      a.kind = .write ∧ ∃ st ∈ m.strands, st.id = e.strand ∧
+        ∃ (k : Nat) (dest : Place) (writes : List Place) (next : P),
+          st.mode = .host k dest writes next none ∧ a.place ∈ writes
 
-/-- The premise appendix B does not state: a host function with an empty
-row that does not wait gives equal outcomes for equal arguments within one
-permitted history. Without it EFF-3's licence has no ground for host
-functions; `PureLicenceSound` takes it as a hypothesis. -/
+/-- A premise no rule of the draft gives [EFF-3]: a host function with an
+empty row that does not wait gives equal outcomes for equal arguments within
+one permitted history. Appendix B states it of no host function, and without
+it EFF-3's licence has no ground for host functions; `PureLicenceSound`
+takes it as a hypothesis for a host callee. -/
 def HostDeterministic {T K : Type} (prog : Prog T K) (permits : HostPermits) : Prop :=
   ∀ (h : List Event) (s s' : StrandId) (fn : String) (args : List Owned) (k k' : Nat)
-    (v v' : Held) (ws ws' : List (Place × Held)) (f : Fn T K),
+    (v v' : Held) (ws ws' : List Held) (f : Fn T K),
     permits h → prog.fn? fn = some f → f.host = true → f.boundary.row = [] →
     f.boundary.waits = false →
     Event.mk s (.hostCall fn args k) ∈ h → Event.mk s' (.hostCall fn args k') ∈ h →
@@ -280,74 +281,116 @@ def copyRow {P : Type} : List Place → List Place → P → Row P
   | s :: ss, d :: ds, next => .read s fun h => .write d h (copyRow ss ds next)
   | _, _, next => .finish (.goto next)
 
-/-- Code `c'` is code `c` with the call at node `j` of function `fn`
-deduplicated with the call at node `i` of the same activation: it copies the
-results that call's destinations `src` hold to its own destinations `dst`
-and goes on where the call would resume, and every other row is `c`'s. -/
-def DedupedAt {T C P : Type} [Code C P] (c c' : C) (r : Realization T P) (fn : String)
-    (i j : Nat) : Prop :=
+/-- What deduplication reads of a call node's control as `NodeRealized`
+gives it for a call that starts no strand: the argument values, the places
+that receive the results and the point the caller goes on at. -/
+structure CallEnd (P : Type) where
+  args : List Held
+  dests : List Place
+  next : P
+
+/-- A call node's control read as a call of `callee`: a host call of it when
+a host module declares it (`host`), whose outcome goes to its one
+destination, or a call, whose results go to its destinations; any other
+control is none. -/
+def callEnd {P : Type} (callee : String) (host : Bool) : Control P → Option (CallEnd P)
+  | .host fn args _ dest _ next =>
+    if host && fn == callee then some ⟨args.map Held.owned, [dest], next⟩ else none
+  | .call _ args dests resume => if host then none else some ⟨args.map (·.2), dests, resume⟩
+  | _ => none
+
+/-- The host functions a call of `callee` may call: `callee` itself when a
+host module declares it, and otherwise each host function a call node of a
+function it reaches names (`fnReach`). `NodeRealized` admits a host call
+only at a call node of the function it calls, so these bound the host calls
+a call of `callee` makes. -/
+def hostReach {T K : Type} (prog : Prog T K) (callee : String) : List String :=
+  (fnReach prog callee).filter prog.isHost
+
+/-- Code `c'` is code `c` with the call of `callee` at node `j` of function
+`fn` deduplicated with its call at node `i` of the same activation: it
+copies the results that call's destinations `src` hold to its own
+destinations `dst` and goes on where the call would resume, and every other
+row is `c`'s. The two calls are read as `NodeRealized` realizes them, a host
+call for a host callee and a call for a callee with a definition
+(`callEnd`). -/
+def DedupedAt {T K C P : Type} [Code C P] (c c' : C) (r : Realization T P) (prog : Prog T K)
+    (fn callee : String) (i j : Nat) : Prop :=
   (∀ pt act, r.site pt ≠ some (fn, j) → Code.rowAt c' pt act = Code.rowAt c pt act) ∧
   ∀ pt act, r.site pt = some (fn, j) →
     ∃ (src dst : List Place) (resume : P), src.length = dst.length ∧
       Code.rowAt c' pt act = copyRow src dst resume ∧
       (∀ pt' : P, r.site pt' = some (fn, i) →
-        RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)) (res : P), ctl = .call e args src res) (fun _ => True)
-          (Code.rowAt c pt' act)) ∧
-      RowEnds (fun ctl => ∃ (e : P) (args : List (String × Held)), ctl = .call e args dst resume) (fun _ => True) (Code.rowAt c pt act)
+        RowEnds (fun ctl => ∃ ce, callEnd callee (prog.isHost callee) ctl = some ce ∧ ce.dests = src)
+          (fun _ => True) (Code.rowAt c pt' act)) ∧
+      RowEnds (fun ctl => ∃ ce, callEnd callee (prog.isHost callee) ctl = some ce ∧ ce.dests = dst ∧
+          ce.next = resume)
+        (fun _ => True) (Code.rowAt c pt act)
 
-/-- The two calls at nodes `i` and `j` of function `fn` receive equal
-arguments in each activation: no write between them reaches what they
+/-- The calls of `callee` at nodes `i` and `j` of function `fn` receive equal
+argument values in each activation: no write between them reaches what they
 read. Parts L4 and L8 give it from the program. -/
-def ArgsUnchangedBetween {T C P : Type} [Code C P] (c : C) (r : Realization T P) (env : Env)
-    (fn : String) (i j : Nat) : Prop :=
+def ArgsUnchangedBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T P) (env : Env)
+    (prog : Prog T K) (fn callee : String) (i j : Nat) : Prop :=
   ∀ (m m' : Machine P) (s s' : StrandId) (st st' : Strand P) (fr fr' : Frame P) (store store' : Store)
-    (accs accs' : List Access) (e e' : P) (args args' : List (String × Held)) (d d' : List Place)
-    (res res' : P),
+    (accs accs' : List Access) (ctl ctl' : Control P) (ce ce' : CallEnd P),
     Reaches c env (Machine.start c) m → Reaches c env m m' →
     m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
     m'.strand? s' = some st' → st'.frames.head? = some fr' → r.site fr'.point = some (fn, j) →
     fr'.act = fr.act →
-    execRow st.holding (Code.rowAt c fr.point fr.act) m.store [] = .ok store accs (.call e args d res) →
-    execRow st'.holding (Code.rowAt c fr'.point fr'.act) m'.store [] =
-      .ok store' accs' (.call e' args' d' res') →
-    args = args'
+    execRow st.holding (Code.rowAt c fr.point fr.act) m.store [] = .ok store accs ctl →
+    execRow st'.holding (Code.rowAt c fr'.point fr'.act) m'.store [] = .ok store' accs' ctl' →
+    callEnd callee (prog.isHost callee) ctl = some ce → callEnd callee (prog.isHost callee) ctl' = some ce' →
+    ce.args = ce'.args
 
 /-- EFF-3: deduplicating a licensed call with an equal call with equal
-arguments changes no observable behavior, apart from the host events of the
-deduplicated function. A licensed callee has an empty row, reaches no
+arguments changes no observable behavior, apart from the host calls the
+deduplicated call can make. A licensed callee has an empty row, reaches no
 one-word cell and creates nothing (facts parts L3 and L4 give), and does not
-wait; the host's histories are permitted ones (`HostPermits`), and a host
-function with an empty row that does not wait is deterministic
-(`HostDeterministic`, the premise appendix B does not state).
+wait, so by WAIT-1 nothing it reaches ends the execution. The callee may be
+a host function or a function with a definition; the host's histories are
+permitted ones (`HostPermits`); a host callee is deterministic
+(`HostDeterministic`), and a callee with a definition returns equal results
+for equal arguments (`SourceCallDeterministic`), premises no rule of the
+draft gives; and the callee starts no strand (`LicensedStartsNone`), a third.
 
 `DedupedAt` replaces node `j` in every activation, so the node may run many
 times, in a loop or in each call of its function, and each run leaves out
-host calls and shifts the later counts of its context. So the deduplicated
-code runs under inputs that differ only where those counts key them
-(`OnlyCountedInputsDiffer`), and the two histories are compared with the
-events of the deduplicated function's host calls left out of both
-(`dropCalls`) and each context's remaining host calls numbered by their
-order of occurrence (`normalizeHost`). Every other host call's outcome and
-writes are in the compared lists, so they pin the inputs `c'` runs under;
-the outcomes of the deduplicated function's kept calls are in neither list
-and reach the execution only through what it then does, which the compared
-history and end status hold, and `HostDeterministic` is what lets them be
-taken equal to those `c` received. -/
+steps and host calls and shifts the later counts of its context. So the
+deduplicated code runs under inputs that differ only where those counts key
+them (`OnlyCountedInputsDiffer`), and the two histories are compared with the
+events of the host functions the callee reaches (`hostReach`) left out of
+both (`dropCalls`), and each context's remaining host calls numbered by
+their order of occurrence (`normalizeHost`). Events name no activation, so
+the calls of those host functions made outside the deduplicated call are
+left out too, and the activations a deduplicated call of a function with a
+definition does not begin, which renumber its context's later activations,
+change no event: a produced outcome names the values the host writes, not
+their places. Every other host call's outcome and writes are in the compared
+lists, so they pin the inputs `c'` runs under. The outcomes of the reached
+host calls `c'` keeps are in neither list; no event carries an input value
+or an exhaustion, so the input values, exhaustion and termination count of
+those inputs are bounded only by the later compared host events and the end
+status. What the callee's body reads reaches the rest of the execution only
+through its results, which the determinism premises make equal to those `c`
+received. -/
 def PureLicenceSound : Prop :=
   ∀ (T K S C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [PathOverlap S] [Code C P]
     (prog : Prog T K) (states : String → Nat → S) (c c' : C) (r : Realization T P) (env : Env)
     (permits : HostPermits) (fn : String) (i j : Nat) (site : CallSite) (d d' : Nat)
     (f : Fn T K) (b : Body T) (callee : Boundary T K),
     Accepted prog states → RealizesCalls c prog r → InputsPermitted permits c env →
-    HostDeterministic prog permits →
+    (prog.isHost site.callee = true → HostDeterministic prog permits) →
+    (prog.isHost site.callee = false → SourceCallDeterministic c r env site.callee) →
+    LicensedStartsNone c prog r site.callee →
     prog.fn? fn = some f → f.body = some b → b.node i = .call site d → b.node j = .call site d' →
     boundaryOf prog site.callee = some callee → licensed callee false false = true →
-    ArgsUnchangedBetween c r env fn i j → DedupedAt c c' r fn i j →
+    ArgsUnchangedBetween c r env prog fn site.callee i j → DedupedAt c c' r prog fn site.callee i j →
     ∀ m₁ : Machine P, Reaches c env (Machine.start c) m₁ → Final c env m₁ →
       ∃ (env' : Env) (m₂ : Machine P), OnlyCountedInputsDiffer env env' ∧
         Reaches c' env' (Machine.start c') m₂ ∧ Final c' env' m₂ ∧
-        normalizeHost (dropCalls [site.callee] [] (history m₂.trace)) =
-          normalizeHost (dropCalls [site.callee] [] (history m₁.trace)) ∧
+        normalizeHost (dropCalls (hostReach prog site.callee) [] (history m₂.trace)) =
+          normalizeHost (dropCalls (hostReach prog site.callee) [] (history m₁.trace)) ∧
         m₂.ended = m₁.ended
 
 end Kernel

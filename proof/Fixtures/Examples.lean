@@ -23,15 +23,18 @@ abbrev Pt := Nat × Nat
 structure Script where
   fns : List (List (ActId → Row Pt))
 
+/-- The row of a script at a point, for an activation. -/
+def Script.rowOf (c : Script) (pt : Pt) (act : ActId) : Row Pt :=
+  match c.fns[pt.1]? with
+  | some rows =>
+    match rows[pt.2]? with
+    | some r => r act
+    | none => .outside "no row at this point"
+  | none => .outside "no function at this point"
+
 instance : Code Script Pt where
   entry _ := (0, 0)
-  rowAt c pt act :=
-    match c.fns[pt.1]? with
-    | some rows =>
-      match rows[pt.2]? with
-      | some r => r act
-      | none => .outside "no row at this point"
-    | none => .outside "no function at this point"
+  rowAt := Script.rowOf
 
 /-- A binding of an activation. -/
 def v (act : ActId) (name : String) : Place := Place.binding act name

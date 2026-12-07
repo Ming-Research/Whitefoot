@@ -79,7 +79,7 @@ writes `writes` through its arguments [HOST-2, HOST-3]: the event that fixes
 them, then the writes. -/
 def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
     (writes : List (Place × Held)) : Except String (Machine P) :=
-  writeAll (m.emit s [.hostProduce call v writes]) s holding writes
+  writeAll (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
