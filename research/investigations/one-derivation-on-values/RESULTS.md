@@ -110,6 +110,14 @@ run, and at the
 measured growth that is about 340 million at 128 and 4 billion at 256 (an
 extrapolation, not a run). The test needs three lengths to see two doublings.
 
+q-guarded's test runs at 8, 16 and 32. Judged alone at 16, 32 and 64, its
+fast-workflow job took 249 s on the 14900K (run 47915916334, against 35 s for
+q-flagchain's in run 47914978473), and in the gate the unit shard holding it
+took 294.6 s against its 235 s budget (run 47912827588). At 8, 16 and 32 the
+job took 26 s (run 47916948143), with probes, theory-step calls and literals
+[184, 413, 29488] at 8, growing 4.09 and 4.04 times (probes) and 3.39 and 3.64
+times (calls) per doubling. Its counts at 64 are those of the table below.
+
 The owner was asked (`chain-cost`); the work went on by the question's
 recommendation, option 1: STATE-4 stays as drafted, the test bounds probes and
 theory-step calls at 5 times per doubling, and the literals are reported here.

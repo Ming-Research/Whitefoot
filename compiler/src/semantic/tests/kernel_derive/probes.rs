@@ -398,8 +398,13 @@ fn counts(work: &Work) -> [usize; 3] {
 /// A probe's source at a length, and how many goals it states.
 type Generator = fn(usize) -> (String, usize);
 
-/// The lengths each chain is judged at.
+/// The lengths a chain is judged at, three for two doublings.
 const LENGTHS: [usize; 3] = [16, 32, 64];
+
+/// q-guarded's lengths: its judgment at 64 alone takes minutes, which no
+/// shard of the gate's unit tests has room for
+/// (`research/investigations/one-derivation-on-values/RESULTS.md`).
+const GUARDED_LENGTHS: [usize; 3] = [8, 16, 32];
 
 /// [DER-1, STATE-4] with facts added in program order, the derivation's
 /// probes and theory-step calls on a chain of joins, its joins' bounds
@@ -408,11 +413,11 @@ const LENGTHS: [usize; 3] = [16, 32, 64];
 /// the theory step are reported, not bounded: under STATE-4 as drafted they
 /// grow faster on these chains
 /// (`research/investigations/one-derivation-on-values/RESULTS.md`).
-fn grows_at_most_five_fold(name: &str, chain: Generator) {
+fn grows_at_most_five_fold(name: &str, chain: Generator, lengths: [usize; 3]) {
     let mut report = Vec::new();
     let mut over = Vec::new();
     let mut previous: Option<[usize; 3]> = None;
-    for k in LENGTHS {
+    for k in lengths {
         let (source, goals) = chain(k);
         let walked = judged(&source);
         let proved = walked
@@ -440,15 +445,15 @@ fn grows_at_most_five_fold(name: &str, chain: Generator) {
 
 #[test]
 fn a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-chainsym", chainsym);
+    grows_at_most_five_fold("q-chainsym", chainsym, LENGTHS);
 }
 
 #[test]
 fn a_flag_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-flagchain", flagchain);
+    grows_at_most_five_fold("q-flagchain", flagchain, LENGTHS);
 }
 
 #[test]
 fn a_guarded_chain_s_work_grows_at_most_five_fold_when_it_doubles() {
-    grows_at_most_five_fold("q-guarded", guarded);
+    grows_at_most_five_fold("q-guarded", guarded, GUARDED_LENGTHS);
 }
