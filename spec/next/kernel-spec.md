@@ -863,8 +863,9 @@ A const is read via a subscript, a measure [OP-15], a field suffix, or a referen
 A const whose type has fields is additionally read via its field suffixes exactly as subscript reads: a copy-scalar selection copies out, and a composite selection keeps the whole-composite read rules.
 A const is laid out as one read-only static value in its type's ordinary representation.
 This rule adds no use of a const: an arm label [GRAM-12] and a relation [REL-1] each state which consts they admit.
-This rule is judged in the semantic stage [DIAG-4].
-Rejection: [CONST-2] at the const item for a type that is not admitted, at the `cvalue` that does not define a value of the type, a STRING of another byte length among them, at the first const in item order on a dependency cycle, or at the target or argument that writes a const item, payload the condition that fails, with a repair [DIAG-5] that states a STRING's byte length.
+An IDENT `cvalue` whose lexical lookup [TYPE-6] finds no visible const of its spelling fails this rule at the use, the IDENT, payload its spelling, its role, the const class, and either the origins of the consts of that spelling not visible there or, where there is none, the classes of the visible declarations of that spelling.
+The lookup of an IDENT `cvalue` is judged in the resolution stage, and every other condition of this rule in the semantic stage [DIAG-4].
+Rejection: [CONST-2] at the const item for a type that is not admitted, at the use for an IDENT `cvalue` that its lookup does not resolve, at the `cvalue` that does not define a value of the type, a STRING of another byte length among them, at the first const in item order on a dependency cycle, or at the target or argument that writes a const item, payload the condition that fails, with the lookup payload above for an unresolved IDENT, and with a repair [DIAG-5] that states a STRING's byte length.
 
 ## 7. Places, ownership and references
 
