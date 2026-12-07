@@ -2,6 +2,7 @@ alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 const yes: Bool = Bool::True();
+
 const found: Option<u8> = Option<u8>::Some(value: 9_u8);
 
 fn main() -> status: ExitStatus pure {

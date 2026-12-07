@@ -8,7 +8,10 @@ struct Registry {
 
 fn hold(meter: &MemoryMeter, before: u64) -> result: u8 writes(meter) {
   doc "STOR-3: the derived release walks the owned parts whose Release cell does work. A struct holds a key set (`storage`), a concurrent hash map (`parts, then storage`) and a paged window (`parts, then pages`), and releasing the struct runs each part's action, so the heap meter returns to its baseline.";
-  let registry = Registry(names: key_set_new(capacity: 4_u64), table: map_new::<u8>(capacity: 4_u64), pages: box_paged_new::<u64>(capacity: 0_u64));
+  let names = key_set_new(capacity: 4_u64);
+  let table = map_new::<u8>(capacity: 4_u64);
+  let pages = box_paged_new::<u64>(capacity: 0_u64);
+  let registry = Registry(names: move names, table: move table, pages: move pages);
   grow_paged(cell: &registry.pages, capacity: 1_u64);
   place_back(window: &registry.pages.inner, value: 73_u64);
   let held = std::process::heap_in_use(meter: meter);
