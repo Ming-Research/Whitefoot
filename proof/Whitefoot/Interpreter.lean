@@ -93,7 +93,7 @@ def startMembers (m : Machine P) (s origin : StrandId) (site : Nat) (cells : Lis
       | .mark _ => none
     let member : Strand P :=
       { id := child, frames := [{ point := entry, act, origin := child }], member := true,
-        starter := s, redirect := numbered.map fun (i, cl) => (cl.cell, copyPlace act i) }
+        starter := s, redirect := [] }
     let m' : Machine P :=
       { m with store := bindArgs m.store act (args ++ initial), strands := m.strands ++ [member],
                members := m.members ++ [(child, { origin, site, index := k, taken := true })] }
