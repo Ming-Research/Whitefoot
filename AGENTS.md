@@ -297,18 +297,8 @@ program execution.
   `hash-map-bench` and `interpreter-compare`: paired WF-to-WF timing, run by
   `measure.yml` on the engine-only NUC when an agent or the owner names one,
   never on a push or a pull request; each is the file `measure/<name>`, and a
-  compiler it builds is kept by `.github/measure-build-cache.sh`;
-  `firn-build` times the compiler's build, check and rebuilds of Firn's
-  `firn-test`, Halo's end-to-end program or `apps/firn`, with the seconds of
-  the front end, split, clang and link, and builds from nothing only where the
-  request names `cold-build`; `firn-bytes` times nothing and reports bytes: how
-  many places the LLVM text and the linked program of two builds differ, what a
-  build writes and how large the cache is after ten builds; the two downstream
-  programs are built at the commits `.github/measure-programs.pin` names, and
-  `.github/measure-firn.py` holds both measurements' programs, edits and
-  arguments, which are `program=`, `fragments=`, `scenarios=` and, for
-  `firn-build`, `cpus=1|4`; a request takes at most its `too_long`, 1 hour),
-  and `io-bench.yml`,
+  compiler it builds is kept by `.github/measure-build-cache.sh`), and
+  `io-bench.yml`,
   `compute-bench.yml` and `par-default-accept.yml` on request, which are
   experiments and never a gate. The runs of the last three on the 14900K
   (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
