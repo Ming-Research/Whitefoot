@@ -1,9 +1,12 @@
 import Fixtures.Lowering
+import Fixtures.Relations
 
 /-!
 # What part L4 gives its neighbours, put to the machine
 
-`derefStep` reads through a range reference; `resolvePlace` keeps the index a
+`derefStep` reads through a range reference, and so does the relation
+language, whose setting takes this part's history and validity
+(`RelSetting.withOwnership`); `resolvePlace` keeps the index a
 reference captured at its formation after the binding that gave it is
 written; and `edgeReleasesFor` orders the releases of an edge that leaves two
 scopes, innermost first and in reverse declaration order within each.
@@ -82,5 +85,88 @@ def nestedBody : Body T :=
 #guard (edgeReleasesFor cells nestedBody { scope := ["a", "b", "c"], live := ["a", "b", "c"] }
     [["c"], ["a", "b"]] ([], 0)).1 ==
   [Root.binding ([], 0) "c", Root.binding ([], 0) "a", Root.binding ([], 0) "b"]
+
+/-! ## Through the relation language (part L7)
+
+Part L7's probe setting with this part's `History` and `refValid`. A frame
+whose root `r` holds a range reference to the elements 0 and 1 of `a`, and
+`p` a reference to element 2, bound so by the trace; `after` is what the trace
+records after the bindings. -/
+
+def relSetting : RelSetting := RelProbe.setting.withOwnership
+
+def relRoot (x : String) : Root := .binding ([], 0) x
+
+def elemOf (k : Nat) : Place := ⟨relRoot "a", [k]⟩
+
+def relStore : Store := { roots := [(relRoot "a", .owned (RelProbe.arrV [10, 20, 30]))] }
+
+def relFrame (after : List EvKind) : RelFrame relSetting :=
+  { entry := relStore, now := relStore,
+    history := ((([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1],
+      .refBind (relRoot "p") [elemOf 2]] ++ after).map fun k => ({ strand := [], kind := k } : Event)).toArray,
+    roots := [
+      { name := "r", root := relRoot "r", held := .range [elemOf 0, elemOf 1],
+        ty := (RelProbe.T.ref (.arr RelProbe.u64) : RelProbe.T) },
+      { name := "p", root := relRoot "p", held := .ref (elemOf 2), ty := (RelProbe.T.ref RelProbe.u64 : RelProbe.T) }] }
+
+def rAt (k : Int) : Term := .index (.deref (.name "r")) (.lit 64 false k)
+
+-- A subscript through a range reference reads its element in logical order,
+-- and its `len` is the number of its elements [REF-4]; a plain reference
+-- reads its one place.
+#guard evalInt relSetting (relFrame []) (rAt 1) == some 20
+#guard evalInt relSetting (relFrame []) (rAt 0) == some 10
+#guard evalInt relSetting (relFrame []) (rAt 2) == none
+#guard evalInt relSetting (relFrame []) (.measure (.deref (.name "r")) "len") == some 2
+#guard evalInt relSetting (relFrame []) (.deref (.name "p")) == some 30
+#guard (evalVal relSetting (relFrame []) (.deref (.name "r"))).isNone
+
+-- A write of an element keeps both references valid; a write of the whole of
+-- `a`, a proper prefix of every selected place, ends them [REF-2].
+#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 1, false⟩]) (rAt 1) == some 20
+#guard evalInt relSetting (relFrame [.access ⟨.write, elemOf 2, false⟩]) (.deref (.name "p")) == some 30
+#guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.access ⟨.write, ⟨relRoot "a", []⟩, false⟩]) (.deref (.name "p")) == none
+
+-- The holder's leaving scope ends its reference and no other.
+#guard evalInt relSetting (relFrame [.scopeEnd [relRoot "r"]]) (rAt 1) == none
+#guard evalInt relSetting (relFrame [.scopeEnd [relRoot "r"]]) (.deref (.name "p")) == some 30
+
+/-- A body with an own-mode parameter `n`, a reference parameter `w`, and a
+counted loop over `i` whose head is node 3, entered after `gone` was moved
+into `kept` and a reference `r` to `acc` was formed. -/
+def liveBody : Body T :=
+  { params := [("n", "u64", .own), ("w", "Slots<u64>", .ref)],
+    locals := [("acc", "u64", .own), ("gone", "Box<u64>", .own), ("kept", "Box<u64>", .own),
+      ("r", "u64", .ref), ("i", "u64", .own)],
+    nodes := [
+      nd [.init "acc" (.leaf (lit (u 0))), .init "gone" (.leaf (lit (boxed (u 1))))] [1],
+      nd [.init "kept" (.leaf (mv (B "gone"))), .formRef "r" (B "acc")] [2],
+      nd [.init "i" (.leaf (lit (u 0)))] [3],
+      nd [] [4, 5] none (some "i"),
+      nd [.read (via "r")] [] (some 3),
+      nd [.scopeExit [["acc", "gone", "kept", "r", "i"], ["n"]]] [6],
+      nd [retStatus 0] []] }
+
+/-- The fixture's types in the relation language's probe setting. -/
+def tyInRel : T → RelProbe.T
+  | "u64" => RelProbe.u64
+  | "Slots<u64>" => .arr RelProbe.u64
+  | _ => .pair
+
+def liveAtHead : PlaceCtx relSetting :=
+  ({} : PlaceCtx relSetting).atNode tyInRel liveBody (analyzeBody cells (fun _ _ => false) liveBody) 3
+
+-- At the head, the live parameters, the other live bindings, the moved `gone`
+-- left out, and the counted binder apart from them.
+#guard liveAtHead.params.map (·.1) == ["n", "w"]
+#guard liveAtHead.live.map (·.1) == ["acc", "kept", "r"]
+#guard liveAtHead.counted.map (·.1) == some "i"
+#guard (liveAtHead.counted.map fun (_, t) => (t : RelProbe.T)) == some RelProbe.u64
+
+-- At the loop's body node no loop head is written, so no counted binder.
+#guard (({} : PlaceCtx relSetting).atNode tyInRel liveBody
+  (analyzeBody cells (fun _ _ => false) liveBody) 4).counted.isNone
 
 end OwnFixture

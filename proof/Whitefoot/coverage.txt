@@ -276,13 +276,20 @@ pending HOST-2 L6
 pending HOST-3 L6
 
 # Chapter 10, relations: part L7.
-pending REL-1 L7
-pending REL-2 L7
-pending REL-3 L7
-pending MSR-3 L7
-pending REL-4 L7
-pending REL-5 L7
-pending REL-6 L7
+rule REL-1
+rule REL-2
+rule REL-3
+rule MSR-3
+rule REL-4
+rule REL-5
+rule REL-6
+
+# Lines of chapter 10 that state nothing of the machine's behavior.
+outside REL-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REL-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REL-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside MSR-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REL-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 11, proof: the state, its sources, joins, loop headers and calls,
 # part L8; the one derivation, its ceilings and the redundancy basis, part L9;

@@ -1,20 +1,29 @@
 import Whitefoot.References
+import Whitefoot.Contract
+import Whitefoot.Interface.Deref
 
 /-!
 # What this part gives the relation language (part L7)
 
-The relation language reads two things of this part: the execution so far,
-`History`, and whether the reference a root holds is valid there,
-`refValid`, which REF-2 defines and which this file reads from the trace with
-the same event predicate as the static judgment (`invalidates`). It also reads
-through a reference by `derefStep`, which resolves a plain reference and a
-range reference alike.
+The relation language's setting (`RelSetting`) asks this part for two
+things: the execution so far, `History`, and whether the reference a root
+holds is valid there, `refValid`, which REF-2 defines and which this file
+reads from the trace with the same event predicate as the static judgment
+(`invalidates`). `RelSetting.withOwnership` puts both into a setting. A
+place's context (`PlaceCtx`) asks this part, with part L6, for the bindings
+live where a loop header invariant or a local invariant is written and for a
+counted loop's binder, which `PlaceCtx.atNode` reads from the analysis. The
+relation language reads through a reference by `derefStep`
+(`Interface/Deref.lean`), which resolves a plain reference and a range
+reference alike.
 
 The questions the overlap judgment asks of the state (`Query` in
-`Places.lean`) are relations of the relation language, and `pr`, the answer,
-is its one derivation (parts L8 and L9). Until that part merges, `Query` is
-the interface layer's own set of questions; it then maps each to its relation.
-Whichever of the two parts merges second fits them here and only here.
+`Places.lean`) are answered by `pr`, which the one derivation of parts L8
+and L9 gives. A relation of chapter 10 names its reads by source terms and
+has no captured value, which a question compares, and no range, page or
+window-part step, which a question's base may hold; so a question becomes a
+relation only through the state's names for captured values, which those
+parts define.
 -/
 
 namespace Kernel
@@ -83,23 +92,36 @@ holds, with the window-selection invalidations of [OP-10] that part L5 gives;
 until it does, none. -/
 def refValid (h : History) (r : Root) : Bool := refValidWith (fun _ => none) h r
 
-/-- What a read through a reference selects next: the whole referent, an
-element of a range by its offset, or the one measure `len` of a range. -/
-inductive DerefSel where
-  | whole
-  | index (i : Nat)
-  | len
-  deriving DecidableEq, Repr
+/-- A relation setting whose execution so far is this part's recorded trace,
+and whose reference validity is REF-2's read from it, with the
+window-selection invalidations `opInv` that part L5 gives [OP-10]; every
+other field is `σ`'s. -/
+def RelSetting.withOwnership (σ : RelSetting) (opInv : Event → Option (Place → Bool) := fun _ => none) :
+    RelSetting :=
+  { σ with History := Kernel.History, refValid := refValidWith opInv }
 
-/-- One step through what a reference variable holds [REF-1]: a plain
-reference's referent is its one place; a range reference's referent is
-reached only as the base of a subscript, which selects the element at that
-offset in logical order, or of its `len`, the number of its elements
-[REF-4]. -/
-def derefStep : Held → DerefSel → Option (Place ⊕ Nat)
-  | .ref p, .whole => some (.inl p)
-  | .range es, .index i => (es[i]?).map Sum.inl
-  | .range es, .len => some (.inr es.length)
-  | _, _ => none
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- The roots a header invariant or a local invariant written at node `j` of
+a body reads as live [REL-3], from the bindings in scope on arrival there:
+`params` the live parameters, an own-mode one while it is live [OWN-17] and a
+reference parameter always; `live` the other bindings, an own-mode local
+while it is live and every reference variable in scope; and `counted` the
+binder of the counted loop whose head `j` is [OWN-11], which `live` then
+leaves out. Each takes its type in the setting by `tyIn`; every other field
+is `c`'s. -/
+def PlaceCtx.atNode {σ : RelSetting} (c : PlaceCtx σ) (tyIn : Ty → σ.Ty) (b : Body Ty)
+    (a : Analysis Ty) (j : Nat) : PlaceCtx σ :=
+  let st := ((a.pass.ins[j]?).bind id).getD {}
+  let binder := (b.nodes[j]?).bind (·.counted)
+  let typed := fun (x : String) => (b.decl? x).map fun (t, _) => (x, tyIn t)
+  let isParam := fun (x : String) => b.params.any (·.1 == x)
+  let held := st.holders.map (·.name)
+  { c with
+    params := b.params.filterMap fun (x, _, m) =>
+      if (m == .own && st.live.contains x) || (m == .ref && held.contains x) then typed x else none
+    live := ((st.live.filter fun x => !isParam x && binder != some x) ++
+      held.filter fun x => !isParam x).filterMap typed
+    counted := binder.bind typed }
 
 end Kernel
