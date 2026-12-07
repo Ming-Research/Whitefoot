@@ -34,6 +34,10 @@ import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
+import Whitefoot.Problem
+import Whitefoot.Theory
+import Whitefoot.Derivation
+import Whitefoot.DerivationStatements
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -51,8 +55,10 @@ equality and const items; part L4 the places, ownership, releases and
 references of chapter 7, with what it gives the construct table and the
 relation language under `Interface/`; part L7 the relation language of
 chapter 10, read on L1's values and places, with what other chapters give it
-collected in `RelSetting` and `PlaceCtx`; part L13, under `Modules/`,
-chapter 5's module graph, packages, module verdicts and composition.
+collected in `RelSetting` and `PlaceCtx`; part L9 the one derivation of
+chapter 11, its ceilings and the redundancy basis (`Problem.lean`,
+`Theory.lean`, `Derivation.lean`); part L13, under `Modules/`, chapter 5's
+module graph, packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
