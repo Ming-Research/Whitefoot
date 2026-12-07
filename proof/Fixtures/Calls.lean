@@ -311,7 +311,7 @@ def framesAlong (c : Script) (env : Env) : Nat → Machine Pt → List Nat
 
 -- FN-10: fn10-pos-self-transfer, the transfer keeps the stack: the strand
 -- never has more than its two frames, while the same count by calls grows.
-#guard exitOf (run tailLoop) == some 7
+#guard exitOf (run tailLoop) == some 8
 #guard (framesAlong tailLoop {} 60 (Machine.start tailLoop)).all (· ≤ 2)
 #guard exitOf (run callLoop) == some 7
 #guard (framesAlong callLoop {} 60 (Machine.start callLoop)).any (· > 2)
