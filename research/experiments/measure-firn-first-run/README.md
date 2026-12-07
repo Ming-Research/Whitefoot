@@ -216,9 +216,10 @@ measurement` plus `Time the measurement`, from GitHub's public step times
 (V1), in a run where the candidate's compiler was built cold, that is, the
 first request on its commit.
 
-- `too_long` of each measurement is `min(60 min, ceil5(1.5 x S))`, with `ceil5`
-  rounding up to 5 minutes. The record says whether the engine ran a second slice
-  and how many comparisons ended unresolved at the first look.
+- `too_long` of each measurement is set by the rule of the section "Amendment after
+  the final runs", which replaced `min(60 min, ceil5(1.5 x S))` after the final
+  runs. The record says whether the engine ran a second slice and how many
+  comparisons ended unresolved at the first look.
 - `resolution` of `firn-build` is the rule above (the largest twin `d` over the
   pieces, rounded up to the next 0.005, at least 0.005, with the cut kinds A, B
   and C), from the run with `resolution` wall 0.005.
@@ -441,9 +442,84 @@ on commit 36f7ce3c5. One slice, 6 rounds, 378 rows; run 47939693964.
   compiler being the base's tree plus the measurement's own files. No value is set
   from `d`; `firn-bytes` keeps `resolution = {}`.
 
-**`too_long` by the rule as written** (`min(60 min, ceil5(1.5 x S))`): `firn-build`
-1.5 x 17.8 = 26.8 minutes, so 30 minutes; `firn-bytes` 1.5 x 19.3 = 29.0, so 30
-minutes. That `firn-build` value would cancel a request that names
-`edit-function-body`, whose first slice takes up to 34 minutes (probe 1), which the
-owner's answer lets a request name; the plan's rule sizes `too_long` from the
-default alone. The values wait for the plan's writer on this.
+### Amendment after the final runs
+
+Written after the final runs and before the request of `ten-builds` below; no
+reading is retaken or dropped for it.
+
+**Why.** The rule above sized `too_long` from the default alone, which gives
+`min(60 min, ceil5(1.5 x 1070 s))` = 30 minutes for `firn-build` and 30 minutes for
+`firn-bytes`. The owner's answer to `raise-the-hour` (option 1) has an agent name every
+other scenario one to a request, and the first slice of such a request is longer than
+the default's: probe 1, `edit-function-body`, was a job of 2057 s, 34.3 minutes. The
+engine's `too_long` is the total of all slices of a request, and a slice's seconds are
+its job's seconds from start to end (V10), so 30 minutes would cancel that request
+and leave no reading. The rule is amended to size `too_long` from the longest request
+the declaration's text tells an agent to make.
+
+**The amended rule.** `S_max` is the longest recorded slice-0 job, in the seconds
+from the job's start to its end, among the requests the declaration's text tells an
+agent to make: the default and each scenario named alone, each the first request on
+its commit. `too_long` is `min(60 min, ceil5(1.5 x S_max))`. The 40-minute line of a
+default is on job seconds as well: 1083 s and 1172 s are within it.
+
+**Job seconds of the recorded slices.**
+
+| run | what | job s | compilers built cold |
+| --- | --- | --- | --- |
+| 47918748874 | probe 1, `firn-build` `edit-function-body`, `cpus=4` | 2057 | both (the first request on its commit and on its base) |
+| 47929086666 | probe 2, `cold-check`, `cpus=4` | 911 | none |
+| 47933047872 | probe 3, `firn-bytes` `cold-build,edit-function-body` | 791 | none |
+| 47936541530 | final `firn-build` default, slice 0 | 1083 | both |
+| 47943277841 | final `firn-build` default, slice 1 | 900 | none |
+| 47939693964 | final `firn-bytes` default | 1172 | the candidate's only |
+
+The base of probe 1, 274a69fb2, was committed at 21:01:35 UTC and the request began
+at 21:04:55; the base of the final `firn-build` run, 2e83503dc, was committed at
+22:32:59 UTC and its run began at 22:40:27. A compiler is kept under a key that holds
+its commit (`measure_tree_key` in `.github/measure-build-cache.sh`), so a base this
+new has not been built before the request that first names it unless another
+request on the NUC built it in between; the prepare seconds agree: 309 s for the
+final `firn-build` run against 128 s with everything kept (probe 2) leave 181 s for
+two compiler builds, about 90 s each (inferred). The final `firn-bytes` run's base
+2e83503dc was the one the final `firn-build` run had built, so it built the
+candidate's compiler only. A request after main moves builds the base's compiler
+too, about 90 s more (inferred), so the default of `firn-bytes` would then take
+about 1262 s, 21 minutes, and the 30 minutes would still be 1.4 times that.
+
+**`firn-build`.** `S_max` is probe 1's 2057 s, with both compilers new, which is the
+worst case after main moves. 1.5 x 2057 s = 3086 s = 51.4 minutes, so `ceil5` gives
+**55 minutes**. The owner was asked whether to take 60 minutes (question
+`firn-build-time-limit`) and chose 55. What the two values do to the default
+(`cold-check`), from V3 and the job seconds above: a later slice costs its fixed part,
+about 140 s (slice 1's 900 s less 6 rounds of 127 s), plus the rounds, and the engine
+starts it only when that fits the time left. A third slice, 12 rounds, costs about
+1664 s.
+
+| compilers | used after slice 1 | left at 60 min | left at 55 min |
+| --- | --- | --- | --- |
+| both new | 1983 s | 1617 s | 1317 s |
+| only the candidate new | about 1900 s | about 1700 s | about 1400 s |
+| all kept | about 1811 s | 1789 s | 1489 s |
+
+With 55 minutes no case gets a third slice, so the default ends after 12 rounds, and
+the comparisons still open end unresolved with their intervals reported. With 60
+minutes an all-kept request gets one, and one with only the candidate new by about
+35 s, which noise can flip. At `resolution` 0.01 the candidate's interval at 12
+rounds in the final run, -1.03 to +0.59 in a hundred, was just outside. The
+candidate-new row takes slice 0 as 911 s plus 90 s (inferred) and the all-kept row
+takes slice 1 as the final run's 900 s.
+
+**`firn-bytes` and `ten-builds`.** The default, 1172 s, gives 1.5 x 1172 s = 29.3
+minutes, so 30 minutes. A request of `scenarios=ten-builds` is the one other request
+the text tells an agent to make. Per side it makes one build from nothing and nine
+rebuilds, each after an edit of one constant, in one cache (`prepare_bytes` and
+`growth_edit` in `.github/measure-firn.py`); the default instead makes one build from
+nothing, one `--emit-llvm` and five rebuilds, of which `none` and both doc edits do
+no clang work (their `fragment_text` is 0 in run 47939693964). Its first slice is
+about 20 to 45 minutes (guess), which straddles 30 minutes, so it is timed once: one
+request `scenarios=ten-builds`, the first request on its commit. `S_ten` is its
+slice-0 job seconds, and `too_long` of `firn-bytes` is
+`min(60 min, ceil5(1.5 x max(1172 s, S_ten)))`. If that request is cancelled at the
+hour, `too_long` stays 30 minutes, the texts say `ten-builds` does not end within the
+hour, and an observation records it.
