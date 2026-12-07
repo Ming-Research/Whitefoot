@@ -61,6 +61,9 @@ def yFrame : RelFrame bitsSetting :=
 def xEntry : RootEntry bitsSetting :=
   { name := "x", root := rootOf "x", held := .owned (.int 8 false 0), ty := u64 }
 
+/-- Whether a type of the setting is `u64`. -/
+def isU64 (t : T) : Bool := t == u64
+
 def bitsOf (x : String) : Term := .measure (.name x) "bits"
 
 def xIsByte : Rel := .cmp .eq (bitsOf "x") (.lit 64 false 8)
@@ -73,7 +76,7 @@ def xIsByte : Rel := .cmp .eq (bitsOf "x") (.lit 64 false 8)
   | some (.int a), .int b => a == b
   | _, _ => false
 #guard match typeOf bitsSetting yFrame.tyOf (.name "y") with
-  | some t => decide ((t : T) = u64)
+  | some t => isU64 t
   | none => false
 #guard xIsByte.reads.all (·.hasEntry == false)
 #guard (List.lookup "x" yFrame.bound).isNone
@@ -110,7 +113,7 @@ def calleeFrame : RelFrame bitsSetting :=
   | [.holds .requirement 0 (.rel r) none] => evalRel bitsSetting yFrame r == some true
   | _ => false
 #guard match typeOf bitsSetting yFrame.tyOf (.name "y") with
-  | some t => decide ((t : T) = u64)
+  | some t => isU64 t
   | none => false
 -- The conclusion fails: the requirement does not hold in the callee's frame.
 #guard evalRel bitsSetting calleeFrame (.cmp .eq (bitsOf "x") (.lit 64 false 16)) == some false
