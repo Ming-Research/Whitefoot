@@ -187,12 +187,12 @@ naming a const for part L3, and an entry place for part L4.
 
 ## Density
 
-Measured on 2026-12-07 at the work's head, counted as `LEAN-L1.md` counts.
+Measured on 2026-12-07 at commit 0127465fd, counted as `LEAN-L1.md` counts.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L2 in the library (15 files) | 2,501 |
-| counted lines of chapters 3 and 4 (22 rules) | 358, of which 3 are `Rejection: none.` |
+| Lean lines of part L2 in the library (15 files) | 2,500 |
+| counted lines of chapters 3 and 4 (22 rules) | 357, of which 3 are `Rejection: none.` |
 | construct table rows | 36 |
 | counted lines of EX-1 | 48 |
 | Lean lines per counted line | 5.7 |
