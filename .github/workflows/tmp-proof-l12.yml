@@ -86,23 +86,37 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
-      - name: Write each failing stage's errors to the run's summary
+      - name: Show each failing stage's errors as annotations
         if: always()
+        shell: python3 {0}
         run: |
-          for status_file in "$RUNNER_TEMP"/stage-*.status; do
-            [ -f "$status_file" ] || continue
-            stage=$(basename "$status_file" .status)
-            log="$RUNNER_TEMP/$stage.log"
-            if [ "$(cat "$status_file")" = 0 ]; then
-              echo "- $stage: passed" >> "$GITHUB_STEP_SUMMARY"
-              continue
-            fi
-            {
-              echo "## $stage: exit $(cat "$status_file")"
-              echo '~~~~'
-              grep -nE -A14 'error' "$log" | head -n 600
-              echo '--- last lines ---'
-              tail -n 40 "$log"
-              echo '~~~~'
-            } >> "$GITHUB_STEP_SUMMARY"
-          done
+          import glob, os
+          temp = os.environ["RUNNER_TEMP"]
+          kinds = ["error"] * 10 + ["warning"] * 10 + ["notice"] * 10
+          heads = ("error", "warning:", "info:", "trace:", "\u2716", "\u26a0", "\u2714", "\u2139")
+          blocks = []
+          for status_file in sorted(glob.glob(os.path.join(temp, "stage-*.status"))):
+              stage = os.path.basename(status_file)[: -len(".status")]
+              if open(status_file).read().strip() == "0":
+                  continue
+              lines = open(os.path.join(temp, stage + ".log"), errors="replace").read().splitlines()
+              found = False
+              i = 0
+              while i < len(lines):
+                  if "error" in lines[i]:
+                      found = True
+                      block = [lines[i]]
+                      j = i + 1
+                      while j < len(lines) and len(block) < 40 and not lines[j].lstrip().startswith(heads):
+                          block.append(lines[j])
+                          j += 1
+                      blocks.append((stage, "\n".join(block)))
+                      i = j
+                  else:
+                      i += 1
+              if not found:
+                  blocks.append((stage, "\n".join(lines[-40:])))
+          def escape(text):
+              return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          for n, (stage, text) in enumerate(blocks[: len(kinds)]):
+              print("::%s title=%s %d of %d::%s" % (kinds[n], stage, n + 1, len(blocks), escape(text[:3000])))
