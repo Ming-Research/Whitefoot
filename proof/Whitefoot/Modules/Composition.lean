@@ -326,7 +326,6 @@ def reachesWithin (next : Inst → List Inst) (insts : List Inst) (i : Inst) : L
 def componentOf (next : Inst → List Inst) (insts : List Inst) (i : Inst) : List Inst :=
   (reachesWithin next insts i).filter fun j => (reachesWithin next insts j).contains i
 
--- spec MOD-17 276a9679bc4bd074
 /-- A component introduces the requirement of the heap when its functions
 require it and no function of another component that they call does. -/
 def introduces (next : Inst → List Inst) (req : List Inst) (c : List Inst) : Bool :=
