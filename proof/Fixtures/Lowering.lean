@@ -360,9 +360,10 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       .finish (.call (f, 0) (params.zip hs) (dest.map (Place.binding act)) next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
-      .consume q fun h => argsRow b act args fun hs =>
+      let rest := fun (h : Held) => argsRow b act args fun hs =>
         let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
         .finish (.call (f, 0) (params.zip (h :: hs)) (some q) next)
+      if targetConsumed c p then .consume q rest else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
       .finish (.ret (s.map fun s => srcValue s hs))

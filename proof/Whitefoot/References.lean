@@ -360,10 +360,11 @@ def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState 
 it writes both places and leaves both roots live. A struct destructuring
 binds its named fields to fresh binders of the enclosing block, each owned, as
 an own-place arm binds a payload. An atomic update's target must be live and
-valid; its old value entering the callee is a write of the target, which ends
-every reference below it, before the other arguments are judged as a call's;
-the target must still be live after them, since its owner receives the
-result. -/
+valid; its other arguments are judged as a call's, the target must still be
+live after them, since its owner receives the result, and the commit is a
+write of the target, which ends every reference below it [OP-12]. Whether an
+argument reaches a place another argument consumes, the update's target
+included, is [EFF-5]'s comparison of the call's accesses, part L6's. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
   | .assign p s =>
@@ -380,10 +381,10 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
     match accessRejection c st p with
     | some r => (st, [r])
     | none =>
-      let (st, rs) := callStep c (writeEffect c st p) args writes none
+      let (st, rs) := callStep c st args writes none
       match accessRejection c st p with
       | some r => (st, rs ++ [r])
-      | none => (st, rs)
+      | none => (writeEffect c st p, rs)
   | .swap p q =>
     match accessRejection c st p, accessRejection c st q with
     | some r, _ => (st, [r])

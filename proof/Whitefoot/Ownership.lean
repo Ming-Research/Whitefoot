@@ -59,9 +59,11 @@ inductive Arg (Ty : Type) where
   …)` [OP-12], a call of function `f` whose first argument is `p`'s value and
   whose result is committed to `p`; `args` are its other arguments and
   `writes` its effect row's written paths with the actual paths substituted,
-  as a call's. Whether the update is admitted, `f` returning `p`'s type with
-  no failure exit and writing, moving out of and freeing no prefix of `p`, is
-  [OP-12]'s judgment, part L5.
+  as a call's. The first argument carries the spelling `p`'s class gives
+  [OWN-16]: it reads `p` when its type has copy and consumes it otherwise.
+  Whether the update is admitted, `f` returning `p`'s type with no failure
+  exit and writing, moving out of and freeing no prefix of `p`, is [OP-12]'s
+  judgment, part L5.
 - `swap p q`: the exchange of two places [OP-11].
 - `read p`: a read that takes no owned value, as of a measure or a tested
   Bool.

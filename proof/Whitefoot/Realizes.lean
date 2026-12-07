@@ -153,12 +153,18 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (Loc Ty × Ty)
     | .ref _ => []
   | _ => []
 
+/-- Whether an atomic update's first argument consumes its target: it does
+unless the target's type has copy, when the spelling reads it [OP-12,
+OWN-16]. -/
+def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
+  !((c.body.placeTy c.tc p).map c.tc.copy).getD false
+
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
 writes the new one over it, so the place never holds no value and a reference
 to it stays valid [REF-2]; the node's control releases the temporary. An
-atomic update consumes its target, its old value being the callee's first
-argument, then evaluates the other arguments; the callee's return writes its
+atomic update's first argument consumes or reads its target, as its spelling
+does, then the other arguments are evaluated; the callee's return writes its
 result to the target [OP-12]. -/
 def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
   | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x]⟩]
@@ -170,7 +176,7 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
       | _ => []
     s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
   | .update p _ args _ =>
-    resolveAccesses c st p ++ [⟨.consume, resolve st p⟩] ++
+    resolveAccesses c st p ++ [⟨if targetConsumed c p then .consume else .read, resolve st p⟩] ++
       args.flatMap fun
         | .own l => leafAccesses c st l
         | .ref q => resolveAccesses c st q
@@ -281,6 +287,57 @@ def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (
           nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
         | _, _ => true
 
+/-- The places a call's or an update's arguments supply, each with whether
+its argument consumes it: an owned argument's place, consumed when written
+`move`; a reference argument's target; and an update's target, its first
+argument, consumed unless its type has copy (`targetConsumed`). -/
+def Ev.argPlaces (c : Ctx Ty) (e : Ev Ty) : List (Bool × RPlace Ty) :=
+  let ofArgs := fun (args : List (Arg Ty)) => args.filterMap fun
+    | .own (.use q sp) => some (sp == .move, q)
+    | .ref q => some (false, q)
+    | .own (.lit _) => none
+  match e with
+  | .call _ args _ _ _ => ofArgs args
+  | .update p _ args _ => (targetConsumed c p, p) :: ofArgs args
+  | _ => []
+
+/-- Whether every argument of an event that consumes its place is apart, by
+the one overlap judgment [OWN-7], from every other argument's place or
+target, each resolved in the state before the event. -/
+def argumentsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
+  let sel : List (Bool × List (Loc Ty)) := (e.argPlaces c).map fun (k, q) => (k, resolve st q)
+  let pairApart := fun (i j : Nat) =>
+    match sel[i]?, sel[j]? with
+    | some (true, ls), some (_, ms) => ls.all fun l => ms.all fun m => !overlapsLoc c.tc c.proves l m
+    | _, _ => true
+  (List.range sel.length).all fun i => (List.range sel.length).all fun j => i == j || pairApart i j
+
+/-- Whether the arguments of every call and update of a node's events are
+apart (`argumentsApart`). -/
+def nodeArgsApart (c : Ctx Ty) : AState Ty → List (Ev Ty) → Bool
+  | _, [] => true
+  | st, e :: es => argumentsApart c st e && nodeArgsApart c (evStep c st e).1 es
+
+/-- Whether every call and update of every reached node of a program keeps
+each argument that consumes its place apart from the places and targets of
+its other arguments. It is the part of [EFF-5]'s comparison of a call's
+accesses in pairs, a consumption counting as a write [EXEC-3], that a run
+needs: an argument consuming a place another argument reads or names leaves
+that argument, or the callee through it, a place that holds no value, an
+update's target included, whose old value its first argument takes [OP-12].
+Part L6 judges EFF-5; here it is a premise of `RealizesProgram`. -/
+def programArgsApart (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  (List.range prog.length).all fun fn =>
+    match prog[fn]? with
+    | none => true
+    | some b =>
+      let an := analyzeBody tc (pr fn) b
+      (List.range b.nodes.length).all fun j =>
+        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+        | some st, some node =>
+          nodeArgsApart { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
+        | _, _ => true
+
 /-- The state before a node's last event. -/
 def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
   evs.dropLast.foldl (fun s e => (evStep c s e).1) st
@@ -378,13 +435,15 @@ def RunningFrame {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s 
     ∃ rest, st.frames = f :: rest
 
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed
-(`programFormed`): its entry is the entry function's node 0, and every step
-of a running frame realizes the frame's node under the valuation `val` gives
-the run's captured symbols there. -/
+(`programFormed`) and whose calls keep a consumed argument apart from the
+others (`programArgsApart`, part L6's): its entry is the entry function's
+node 0, and every step of a running frame realizes the frame's node under the
+valuation `val` gives the run's captured symbols there. -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
-  accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
+  accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ programArgsApart tc pr prog = true ∧
+  nodeOf (Code.entry c) = some (0, 0) ∧
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act

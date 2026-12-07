@@ -700,6 +700,23 @@ def updateConsumesArg : Case where
         nd [retStatus 0] []] },
     keepFirst] }
 
+/-- `set n = add(n, n)` on a copy target: its first argument reads the
+target, as its spelling does [OP-12], so its other argument may read it too. -/
+def updateCopy : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("n", "u64", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "n" (.leaf (lit (u 3)))] [1],
+        nd [.update (B "n") 1 [.own (bare (B "n"))] []] [2],
+        nd [.init "seen" (.leaf (bare (B "n")))] [3],
+        nd [.scopeExit [["n", "seen"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("a", "u64", .own), ("b", "u64", .own)],
+      nodes := [nd [.ret (some (.leaf (bare (B "a")))) none] []] }] }
+
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
@@ -707,7 +724,7 @@ def cases : List Case :=
    releaseBox, affineCall, revives, loopRestores, setReleasesOld, fieldMove, contentWrite, arrayView,
    twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer,
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
-   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg]
+   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy]
 
 /-! ## The form of the cases' nodes -/
 
@@ -740,6 +757,49 @@ def earlyExitProg : Program T := [{
 #guard !programFormed cells (fun _ _ _ => false) fieldArgProg
 #guard !programFormed cells (fun _ _ _ => false) earlyExitProg
 
+/-! ## Calls whose arguments are apart
+
+`RealizesProgram` requires every call and update to keep an argument that
+consumes its place apart from its other arguments (`programArgsApart`, the
+part of EFF-5's comparison a run needs). Chapter 7 alone accepts the two
+programs below, and EFF-5 refuses them; their runs read a place an argument
+consumed. -/
+
+/-- The accepted cases whose calls do not keep a consumed argument apart. -/
+def unapart : List String :=
+  (cases.filter fun c => c.kind == "accept" && !programArgsApart cells c.low.pr c.low.prog).map
+    fun c => c.id.getD "probe"
+
+/-- `set cell = keep_first(move cell, cell.inner)`: the second argument reads
+the target whose old value the first argument consumes [OP-12, EFF-5]. -/
+def updateReadsTarget : Lowered := { prog := [{
+    locals := [("cell", "Box<u64>", .own), ("seen", "u64", .own)],
+    nodes := [
+      nd [.init "cell" (.leaf (lit (boxed (u 1))))] [1],
+      nd [.update (B "cell") 1 [.own (bare (at_ "cell" [.field 0]))] []] [2],
+      nd [.init "seen" (.leaf (bare (at_ "cell" [.field 0])))] [3],
+      nd [.scopeExit [["cell", "seen"]]] [4],
+      nd [retStatus 0] []] },
+  { params := [("old", "Box<u64>", .own), ("more", "u64", .own)],
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- `peek(r: &x.inner, owner: move x)`: a reference argument names a place
+the next argument consumes [EFF-5]. -/
+def refThenMove : Lowered := { prog := [{
+    locals := [("x", "Box<u64>", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+      nd [.call 1 [.ref (at_ "x" [.field 0]), .own (mv (B "x"))] [] none false] [2],
+      nd [retStatus 0] []] },
+  { params := [("r", "u64", .ref), ("owner", "Box<u64>", .own)],
+    nodes := [nd [.scopeExit [["owner"]]] [1], nd [retUnit] []] }] }
+
+#guard accepted cells updateReadsTarget.pr updateReadsTarget.prog &&
+  !programArgsApart cells updateReadsTarget.pr updateReadsTarget.prog &&
+  (checkRun updateReadsTarget).stuck updateReadsTarget
+#guard accepted cells refThenMove.pr refThenMove.prog &&
+  !programArgsApart cells refThenMove.pr refThenMove.prog
+
 /-! ## The model's verdicts -/
 
 /-- Each case with its place in `cases` and its manifest case, for a check's
@@ -759,6 +819,8 @@ def disagreeing : List String :=
 #eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
 
 #eval expectNone "cases whose nodes are not formed" unformed
+
+#eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
 
 /-! ## Runs of the accepted cases
 
@@ -782,7 +844,8 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("twoReads", twoReads, some 14), ("indexResult", indexResult, some 0), ("liveSlot", liveSlot, some 0),
    ("ringRelease false", ringRelease false, some 0), ("ringRelease true", ringRelease true, some 0),
    ("selfTransfer", selfTransfer, some 0), ("disjointFields", disjointFields, none),
-   ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0)]
+   ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0),
+   ("updateCopy", updateCopy, some 0)]
 
 /-- The accepted cases whose run is not clean, with what the run gave. -/
 def unclean : List String :=
