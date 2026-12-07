@@ -1,0 +1,4 @@
+fn reclaim_reserve(store: &Shared<ConcurrentHashMap<u8>>, meter: &std::process::MemoryMeter) -> freed: u64 reads(store), writes(meter) {
+  doc "The call is judged by the declared boundary: the type argument u16 gives a map parameter of another type than the argument has.";
+  return std::process::release_map_reserve::<u16>(map: store, meter: meter);
+}
