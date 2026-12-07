@@ -45,9 +45,9 @@ The 227 cases divide into four disjoint sets, and the sets total 227:
 | pending line in section 6, no target yet | 1 | this record |
 | not owed, unchanged | 24 | neither |
 
-`t2.jsonl` also holds 7 new cases whose verdict the draft compiler
-reaches, and section 5 holds 7 new cases whose verdict it does not:
-135 entries in the file and 81 ready lines in all. A
+`t2.jsonl` also holds 8 new cases whose verdict the draft compiler
+reaches, and section 5 holds 8 new cases whose verdict it does not:
+136 entries in the file and 82 ready lines in all. A
 one-off script over the manifest, `t2.jsonl` and this record (not kept) checked
 the partition: an id is in at most one of the three places, and the 227 family
 ids are all in exactly one set.
@@ -221,11 +221,29 @@ the atoms of a query plus its exclusions' expression slots and members against
 is the oracle for where the ceilings fall, and a boundary pair differs from it
 only in the rule the reject cites (RANGE-3, where the draft cites [REL-6]).
 
-(atoms pending)
+**The atoms pair.** `rel6-pos-atoms-at-the-ceiling` and
+`rel6-neg-atoms-past-the-ceiling` are one program at array lengths 1363 and
+1364: a function whose array `targets[0]` is filled with `value` calls a
+function that requires `targets^[k][N-1] == expected`; the owed read of the last
+element selects the fill fact, whose one instance has a conclusion for each
+element. The lengths were found by calibration against the active compiler,
+with the ledger test run over grids of lengths of this one source (fast runs
+47828550288, 47828962686 and 47830945419; the grids are not kept): 1000 and
+every length of the last run up to 1363 are accepted, and every length from
+1364 up is rejected at RANGE-3. So 1363 is the largest length inside the
+ceiling. The boundary is consistent with three atoms for each element and a
+constant of 5 to 7 (an inference from the boundary, not read from the
+compiler), which would put the accept's problem at 4094 to 4096 atoms and the
+reject's at 4097 to 4099; the compiler's verdict does not tell which, and no
+case claims the total. A pair exactly one atom apart is not written here.
+
 
 | Pair | Accept | Reject | Where |
 | --- | --- | --- | --- |
-
+| 4096 atoms of one problem | `rel6-pos-atoms-at-the-ceiling` (an array of 1363 elements) | `rel6-neg-atoms-past-the-ceiling` (1364) | accept in the ledger, reject in group D |
+| 4096 atoms, an aggregate equality over a range of 10^9 elements | `range3-pos-vacuous-aggregate-expansion` (the empty range, one more element than the ceiling, forms none; not owed) | `range3-neg-aggregate-atom-ceiling` | group D |
+| 256 instances of one fact | `rel6-pos-instances-at-the-ceiling` (255 guarded reads and the owed read) | `rel6-neg-instances-past-the-ceiling` (256 guarded reads) | accept in the ledger, reject in group D |
+| 256 instances over two rounds | `rel6-pos-instances-of-two-rounds-at-the-ceiling` (127 guarded reads) | `rel6-neg-instances-of-two-rounds-past-the-ceiling` (128) | accept in the ledger, reject in group D |
 
 ## 5. Ledger lines the draft compiler does not reach
 
@@ -240,7 +258,7 @@ changed. Ground of every line: the line's `why`.
 | A, reject at [REL-6] | 58 | C5 (the place table's owed instances), on C3's derivation | cites [REL-6] for an owed instance that the derivation does not derive, in place of RANGE-3 |
 | B, reject at [REL-5] | 6 | C5 (formation: condition 2's entry former and condition 7's selected exit) | cites [REL-5] in place of MSR-3 or RANGE-3 |
 | C, verdict changes | 9 | C5 for the shapes (signature, consumed parameter, Bool `!=`, payload referent), C3 for the derivation, C2 for the facts that a write no longer removes | admits what the old rules refused |
-| D, over a ceiling | 3 | C3 (the ceilings of [DER-2]) with C12 (the disposition over a ceiling) | rejects at [REL-6] naming the ceiling |
+| D, over a ceiling | 4 | C3 (the ceilings of [DER-2]) with C12 (the disposition over a ceiling) | rejects at [REL-6] naming the ceiling |
 | E, new cases | 5 | C5 for #213's exact folding of constant expressions and #148's guard read, C3 for #218's constant factor | |
 
 ### Group A: reject at [REL-6] (58)
@@ -331,10 +349,11 @@ changed. Ground of every line: the line's `why`.
 {"id": "range2-neg-ordinary-variable-product", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-3", "DER-1"], "class": "derivation-stronger", "why": "The fact xs^[k] == 2 is instanced at the read xs^[0] (DER-1 step 1), so x == 2 and y == 2, and the `*` row's domain is derived when the four products of the operands' intervals [OP-18] lie in the type's range [OP-17], with no 'range term' shape to meet. Conclusion section 6: a reject-to-accept change, the one derivation proves what the old steps did not."}
 ```
 
-### Group D: over a ceiling (3)
+### Group D: over a ceiling (4)
 
 ```jsonl
 {"id": "range3-neg-aggregate-atom-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["REL-1", "REL-3", "DER-1", "REL-6"], "class": "over-ceiling", "why": "The owed obligation is the callee requirement's instance at the call [REL-3, REL-6], an aggregate equality of 10^9 elements whose projections form more than 4096 atoms, so its problem is over the atoms' ceiling [DER-2]. An outcome over a ceiling is not proved: a required obligation over a ceiling rejects under its own rule, REL-6, with the disposition over a ceiling [DER-2, DIAG-1]. Conclusion section 6, kind 2 (over the ceiling): there is no N; the ceilings are DER-2's 4096 atoms and 256 instances of one fact (research/investigations/derivation-ceiling/DESIGN.md, 'What the owner chose')."}
+{"id": "rel6-neg-atoms-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-atoms-at-the-ceiling: the array is one element longer, 1364, and the problem of the owed read holds more than 4096 atoms, so the outcome is over a ceiling, which is not proved, and the required requirement at the call rejects under its own rule, REL-6, with the disposition over a ceiling [DER-2, DIAG-1]. The active compiler rejects it at RANGE-3, which the draft maps to DER-1 and not to REL-6."}
 {"id": "rel6-neg-instances-of-two-rounds-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-instances-of-two-rounds-at-the-ceiling: 128 guarded reads give 258 tuples across the two rounds, past the ceiling, so the obligation is over a ceiling and REL-6 rejects."}
 {"id": "rel6-neg-instances-past-the-ceiling", "target": {"kind": "reject", "rule": "REL-6"}, "rules": ["DER-2", "REL-6"], "class": "new-case", "why": "The control of rel6-pos-instances-at-the-ceiling: 256 guarded reads and the owed read select 257 values, one past the ceiling, so the obligation is over a ceiling, which is not proved, and REL-6 rejects with the disposition over a ceiling [DER-2, DIAG-1]."}
 ```
