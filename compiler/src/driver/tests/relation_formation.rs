@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::conformance_walk::{check_case, conformance_cases, over_cases};
 use super::{CompilerLimits, check};
 use crate::SourceInput;
 use crate::semantic::kernel::relation::recording::{FormationRecord, OldOutcome, Recording, Site};
@@ -616,19 +617,7 @@ fn a_derived_const_argument_forms_its_value() {
 /// The conformance cases, each a single file or a module program's
 /// directory, with any relation written in them.
 fn relation_cases() -> Vec<PathBuf> {
-    let cases = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/cases");
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(&cases).expect("the cases directory reads") {
-        let path = entry.expect("a case entry reads").path();
-        if writes_a_relation(&path) {
-            found.push(path);
-        }
-    }
-    found.sort();
-    found
+    conformance_cases(writes_a_relation)
 }
 
 /// A case none of whose records says `requires`, `ensures` or `invariant`
@@ -652,37 +641,8 @@ fn writes_a_relation(path: &Path) -> bool {
 
 /// Every relation the active checker reaches in one case.
 fn case_records(path: &Path) -> Vec<FormationRecord> {
-    let limits = CompilerLimits::default();
     let recording = Recording::start();
-    if path.is_dir() {
-        if let Ok(graph) = crate::form_module_program_graph(&path.join("modules.wfg"), limits)
-            && let Ok(sources) = crate::discover_module_sources(path, &graph)
-        {
-            let inputs = sources
-                .iter()
-                .map(|source| {
-                    SourceInput::new(&source.logical_path, &source.bytes)
-                        .in_module(source.module, source.role)
-                })
-                .collect::<Vec<_>>();
-            let _ = crate::check_module_program(&graph, &inputs, limits);
-            for entry in graph.entries() {
-                let _ = crate::check_module_entry(
-                    &graph,
-                    &inputs,
-                    crate::ModuleEntry::Named(entry.name()),
-                    limits,
-                );
-            }
-        }
-    } else {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("case.wf");
-        let bytes = std::fs::read(path).expect("a case reads");
-        let _ = check(&[SourceInput::new(name, &bytes)], limits);
-    }
+    let _ = check_case(path);
     recording.finish()
 }
 
@@ -745,29 +705,7 @@ const EXPECTED_LIMITS: [(&str, &str, Limit); 3] = [
 fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let cases = relation_cases();
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    let chunk = cases.len().div_ceil(threads);
-    let results = std::thread::scope(|scope| {
-        cases
-            .chunks(chunk)
-            .map(|chunk| {
-                // As deep as the compiler driver's own stack: each thread
-                // runs the same recursive checks.
-                std::thread::Builder::new()
-                    .stack_size(crate::WORKER_STACK_BYTES)
-                    .spawn_scoped(scope, move || {
-                        chunk
-                            .iter()
-                            .map(|case| (case.clone(), case_records(case)))
-                            .collect::<Vec<_>>()
-                    })
-                    .expect("the host starts a checking thread")
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .flat_map(|handle| handle.join().expect("a case's check does not panic"))
-            .collect::<Vec<_>>()
-    });
+    let results = over_cases(&cases, case_records);
     let mut lost = Vec::new();
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
@@ -1041,5 +979,120 @@ fn a_range_disequality_of_payload_values_is_not_formed() {
         matches!(plain.new, Ok(Formed::Plain(Relation::Not(_)))),
         "the complement of the equality: {:?}",
         plain.new
+    );
+}
+
+/// The modules below `std` whose interface appendix B states, by its
+/// markers "`std::<module>`, the record `<module>/module.wfm`:".
+fn appendix_b_modules() -> Vec<String> {
+    let appendix = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/next/kernel-appendix.md"),
+    )
+    .expect("the draft appendix reads");
+    appendix
+        .lines()
+        .filter_map(|line| {
+            let module = line.strip_prefix("`std::")?.split('`').next()?;
+            line.ends_with(&format!("the record `{module}/module.wfm`:"))
+                .then(|| module.to_owned())
+        })
+        .collect()
+}
+
+/// The functions of a `std` module's interface record that write a
+/// `requires` or an `ensures` clause.
+fn contract_bearing_functions(module: &str) -> Vec<String> {
+    let record = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../lib/std/{module}/module.wfm")),
+    )
+    .expect("a std module record reads");
+    let mut found = Vec::new();
+    let mut current = None;
+    for line in record.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed
+            .strip_prefix("public fn ")
+            .or_else(|| trimmed.strip_prefix("fn "))
+        {
+            current = rest
+                .split(['(', '<'])
+                .next()
+                .map(|name| name.trim().to_owned());
+        }
+        if (trimmed.starts_with("requires ") || trimmed.starts_with("ensures "))
+            && let Some(name) = &current
+            && !found.contains(name)
+        {
+            found.push(name.clone());
+        }
+    }
+    found
+}
+
+/// [PRE-2, REL-1] the host declaration shape: every contract of a function
+/// that appendix B's modules declare forms under the new relation language,
+/// with no refusal and no compiler limit. A program naming one function of
+/// each module has the active checker check that module's interface record,
+/// and each contract-bearing function there must have formed relations.
+/// That a host signature writes its effects, uses ordinary types and is
+/// named by no core rule is held elsewhere: by the grammar and the ordinary
+/// module rules, by TYPE-12 giving every type a row through its class, and
+/// by `.github/check-spec-next.py`.
+#[test]
+fn every_host_contract_forms_under_the_new_relation_language() {
+    let modules = appendix_b_modules();
+    assert_eq!(modules.len(), 6, "appendix B states six modules: {modules:?}");
+    let mut missing = Vec::new();
+    let mut refused = Vec::new();
+    let mut functions = 0_usize;
+    for module in &modules {
+        let bearing = contract_bearing_functions(module);
+        let Some(first) = bearing.first() else {
+            continue;
+        };
+        functions += bearing.len();
+        // The alias joins the program's alias group, which FORM-2 writes
+        // with no blank line inside it.
+        let source = format!(
+            "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\nalias anchor = std::{module}::{first};\n\nfn main() -> status: ExitStatus pure {{\n  return exit_status(code: 0_u8);\n}}\n"
+        );
+        let recording = Recording::start();
+        let checked = check(
+            &[SourceInput::new("host.wf", source.as_bytes())],
+            CompilerLimits::default(),
+        );
+        let records = recording.finish();
+        assert!(
+            checked.is_ok(),
+            "the program naming std::{module} checks: {}",
+            checked.err().map(|failure| failure.to_string()).unwrap_or_default()
+        );
+        for function in &bearing {
+            let own = records
+                .iter()
+                .filter(|record| {
+                    record.home.as_ref().is_some_and(|(home, name)| home == module && name == function)
+                })
+                .collect::<Vec<_>>();
+            if own.is_empty() {
+                missing.push(format!("std::{module}::{function}"));
+            }
+            for record in own {
+                if record.new.is_err() {
+                    refused.push(format!(
+                        "std::{module}::{function}\t{:?}\t{}\t{}",
+                        record.site,
+                        outcome(&record.new),
+                        record.spelling.replace('\n', " ")
+                    ));
+                }
+            }
+        }
+    }
+    assert!(functions > 10, "the host modules write contracts: {functions}");
+    assert!(
+        missing.is_empty() && refused.is_empty(),
+        "contract-bearing host functions with no formed relation: {missing:?}\nhost relations the new formation does not form:\n{}",
+        refused.join("\n")
     );
 }
