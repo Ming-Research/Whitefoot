@@ -101,8 +101,9 @@ Whitefoot's extra merge preconditions:
    pull request states what changed and its selection ground, answered
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
-6. When the merge changes the active specification, `proof/` or the
-   conformance cases, `proof.yml` passes on the exact revision being merged.
+6. When the merge changes the active specification, `spec/next/`, `proof/` or
+   the conformance cases, `proof.yml` passes on the exact revision being
+   merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -287,10 +288,11 @@ program execution.
   `map-sanitizers.yml` on every push to a PR that changes the concurrent
   map's runtime or its test (that test under AddressSanitizer and
   ThreadSanitizer, on the PR's head),
-  `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases or that workflow, drafts included, and on such a push
-  to `main` (the Lean model's sentence coverage, its proofs and its run over
-  the conformance cases in its fragment, on the PR's head),
+  `proof.yml` on every push to a PR that changes the specification, its draft
+  in `spec/next/`, `proof/`, the conformance cases or that workflow, drafts
+  included, and on such a push to `main` (both Lean models' sentence
+  coverage, their proofs, the draft model's theorem table, and each model's
+  run over the conformance cases in its fragment, on the PR's head),
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `firn-build`, `firn-bytes`, `firn-check-time`,
