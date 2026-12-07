@@ -8,6 +8,7 @@
 //! acceptance path; a recording keeps the function's analysis-phase form and
 //! the relations the new formation formed, and the test asks the state.
 
+mod adversarial;
 mod probes;
 mod stand_in;
 
