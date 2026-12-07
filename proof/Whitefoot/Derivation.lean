@@ -159,7 +159,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
     else
       -- the case at or below the written place: every subscript agrees
       let (valLits, st) := atValue st r place w
-      let atCase := diffs.map Lit.eq ++ valLits
+      let atCase := valLits
       -- the cases apart from it: some subscript differs, and the read is the old version's
       if diffs.isEmpty then { st with defs := st.defs ++ [⟨r.atom, [atCase]⟩] }
       else
