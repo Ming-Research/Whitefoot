@@ -284,6 +284,69 @@ def innerOnly : Env := { overlap := fun o _ => !o.isEmpty, inputs := { inputValu
 #guard sameUnderBoth nested innerOnly { inputs := { inputValue := byOrigin } }
 #guard (finals nested innerOnly).map (·.ended) == [some (renderHeld (status 562))]
 
+/-- Accumulate the value `x` into the cell the reference `c` names, through
+`tens`. -/
+def accumulateX (a : ActId) (next : Pt) : Row Pt :=
+  .read (v a "x") fun x => .read (v a "c") fun r =>
+    match x, r with
+    | .owned d, .ref p => .read p fun old =>
+      match old with
+      | .owned w => .write p (.owned (tens w d)) (.finish (.goto next))
+      | _ => .outside "not a cell"
+    | _, _ => .outside "not a reference"
+
+/-- An outer site of two members accumulating into `C` through `tens`: the
+first reaches an inner site of two members accumulating 1 and 2 into the same
+cell, the second accumulates 3. In order `C` is 123. With both sites taken,
+the inner members reach copies of their own, and the inner join, which the
+outer member's strand executes, combines them into that member's copy of `C`,
+not into `C` itself. -/
+def nestedAccumulation : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))])]
+      [{ cell := v a "C", family := .op (u8 0) tens }] (0, 2)),
+    fun a => .read (v a "C") fun x => .finish (.ret (some (match x with
+      | .owned (.int _ _ c) => status c
+      | _ => status 0))) ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p => .finish (.overlap [((2, 0), [("c", c), ("x", .owned (u8 1))]),
+                                     ((2, 0), [("c", c), ("x", .owned (u8 2))])]
+          [{ cell := p, family := .op (u8 0) tens }] (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ],
+  [ fun a => accumulateX a (2, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard sameUnderBoth nestedAccumulation takeAll
+#guard (finals nestedAccumulation takeAll).map (·.ended) == [some (renderHeld (status 123))]
+
+/-- A site of two members in the block of an atomic statement, each writing
+its own element of the object's state through a reference; the members reach
+the state through the statement their starter executes [SHARE-3]. -/
+def siteInStatement : Script := ⟨[
+  [ fun a => .finish (.create .shared (pair 0 0) (v a "s") (0, 1)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 2))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.overlap
+      [((1, 0), [("r", .ref ⟨.state o, [0]⟩), ("x", .owned (u8 1))]),
+       ((1, 0), [("r", .ref ⟨.state o, [1]⟩), ("x", .owned (u8 2))])] [] (0, 3))),
+    fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0]⟩ fun x => .read ⟨.state o, [1]⟩ fun y =>
+      match x, y with
+      | .owned (.int _ _ p), .owned (.int _ _ q) =>
+        .write (v a "seen") (.owned (u8 (p * 10 + q))) (.finish (.atomicEnd (0, 4)))
+      | _, _ => .outside "not a code"),
+    fun a => .read (v a "seen") fun x => .finish (.ret (some (match x with
+      | .owned (.int _ _ c) => status c
+      | _ => status 0))) ],
+  [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard sameUnderBoth siteInStatement takeAll
+#guard (finals siteInStatement takeAll).map (·.ended) == [some (renderHeld (status 12))]
+
 /-! ## Host effects of independent members -/
 
 /-- Two members each make a host call that does not wait and write its
