@@ -1,0 +1,471 @@
+//! The active checker's view of its types for the type property table of
+//! `kernel::property` [TYPE-12], and the recording a compiler test reads.
+//!
+//! While a test records, the active checker answers each type property it
+//! decides as it always does, and the property block answers the same
+//! question from the table; both are recorded. Nothing here runs otherwise,
+//! and nothing here changes a verdict. It is deleted with the active checker
+//! when the new checker becomes active.
+
+use std::collections::BTreeSet;
+
+use super::super::kernel::property::recording::{self, Change, Deviation, Question, Record};
+use super::super::kernel::property::{
+    Capacity, Declared, Kind, Modifiers, Place, PreludeStruct, Resolver, Table, Types,
+};
+use super::super::model::{
+    CheckedNominalKind, CheckedReleaseClass, CheckedShared, CheckedType, FloatType, NominalId,
+    WindowShape,
+};
+use super::linearity::LinearityClass;
+use super::types::Placement;
+use super::{CheckContext, TypeContext};
+
+/// The active checker's types, read as the property block reads a type.
+pub(super) struct PropertyView<'a, 'unit>(pub(super) &'a TypeContext<'unit>);
+
+impl Types for PropertyView<'_, '_> {
+    type Ty = CheckedType;
+
+    fn kind(&self, ty: CheckedType) -> Option<Kind<CheckedType>> {
+        let types = self.0;
+        let element = |element: super::super::model::CheckedElement| types.element_type(element).ok();
+        let prelude = |form, arguments, capacity, entry| Kind::Prelude {
+            form,
+            arguments,
+            capacity,
+            entry,
+        };
+        Some(match ty {
+            CheckedType::Unit => Kind::Unit,
+            CheckedType::Bool => Kind::Enum {
+                declared: Declared::default(),
+                variants: 2,
+                payloads: Vec::new(),
+            },
+            CheckedType::Integer(integer) => Kind::Integer {
+                bits: integer.width(),
+                signed: integer.signed(),
+            },
+            CheckedType::Float(float) => Kind::Float {
+                bits: match float {
+                    FloatType::F32 => 32,
+                    FloatType::F64 => 64,
+                },
+            },
+            CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_) => {
+                return None;
+            }
+            CheckedType::Array { element: e, length } => prelude(
+                PreludeStruct::Array,
+                vec![element(e)?],
+                Capacity::Constant(Some(length.value()?)),
+                None,
+            ),
+            CheckedType::Buffer { element: e } => prelude(
+                PreludeStruct::Array,
+                vec![element(e)?],
+                Capacity::Runtime,
+                None,
+            ),
+            CheckedType::Window {
+                shape,
+                element: e,
+                capacity,
+            } => prelude(
+                match shape {
+                    WindowShape::Slots => PreludeStruct::Slots,
+                    WindowShape::Ring => PreludeStruct::Ring,
+                    WindowShape::Paged => PreludeStruct::Paged,
+                },
+                vec![element(e)?],
+                match capacity {
+                    Some(capacity) => Capacity::Constant(Some(capacity.value()?)),
+                    None => Capacity::Runtime,
+                },
+                None,
+            ),
+            CheckedType::Segments { element: e } => prelude(
+                PreludeStruct::Segments,
+                vec![element(e)?],
+                Capacity::Runtime,
+                None,
+            ),
+            CheckedType::KeySet => prelude(PreludeStruct::KeySet, Vec::new(), Capacity::Runtime, None),
+            CheckedType::Entries { element: e } => prelude(
+                PreludeStruct::Entries,
+                Vec::new(),
+                Capacity::Runtime,
+                Some(element(e)?),
+            ),
+            CheckedType::Nominal(id) => return self.nominal_kind(id),
+        })
+    }
+}
+
+impl PropertyView<'_, '_> {
+    /// A complete nominal instance's kind; `None` for one not yet complete.
+    fn nominal_kind(&self, id: NominalId) -> Option<Kind<CheckedType>> {
+        let types = self.0;
+        if types.nominal_states.get(id.0 as usize) != Some(&2) {
+            return None;
+        }
+        let nominal = types.nominal(id).ok()?;
+        let template = types
+            .source_nominal_instances
+            .get(id.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|(template, _)| types.nominal_templates.get(*template));
+        let declared = || {
+            let mut declared = Declared {
+                opaque: false,
+                modifiers: Modifiers {
+                    nocopy: nominal.nocopy,
+                    nodrop: nominal.linear,
+                },
+                host: None,
+            };
+            if let Some(template) = template {
+                declared.opaque = types
+                    .is_opaque_struct_declaration(template.declaration)
+                    .unwrap_or(false);
+                if let Some((crate::PackageKey::Standard, module)) =
+                    types.declarations.declaration_home(template.declaration)
+                    && crate::library::is_host_module(module)
+                {
+                    declared.host = Some((module.join("::"), template.name.clone()));
+                }
+            }
+            declared
+        };
+        let name = template.map(|template| template.name.as_str());
+        Some(match &nominal.kind {
+            CheckedNominalKind::Struct { fields } => Kind::Struct {
+                declared: declared(),
+                fields: fields.iter().map(|field| field.ty).collect(),
+            },
+            CheckedNominalKind::Opaque => Kind::Struct {
+                declared: Declared {
+                    opaque: true,
+                    ..declared()
+                },
+                fields: Vec::new(),
+            },
+            CheckedNominalKind::Enum { variants } => Kind::Enum {
+                declared: declared(),
+                variants: variants.len(),
+                payloads: variants
+                    .iter()
+                    .flat_map(|variant| variant.fields.iter().map(|field| field.ty))
+                    .collect(),
+            },
+            CheckedNominalKind::Box {
+                referent, release, ..
+            } => Kind::Prelude {
+                form: if *release == CheckedReleaseClass::Frozen {
+                    PreludeStruct::Frozen
+                } else {
+                    PreludeStruct::Box
+                },
+                arguments: vec![*referent],
+                capacity: Capacity::Runtime,
+                entry: None,
+            },
+            CheckedNominalKind::Shared { state, shape } => match shape {
+                CheckedShared::Map { entry } => Kind::Prelude {
+                    form: PreludeStruct::ConcurrentHashMap,
+                    arguments: vec![*state],
+                    capacity: Capacity::Runtime,
+                    entry: Some(*entry),
+                },
+                CheckedShared::Object => {
+                    let form = if types.is_decision_cell(id).ok()? {
+                        PreludeStruct::DecisionCell
+                    } else if name == Some("SharedRead") {
+                        PreludeStruct::SharedRead
+                    } else {
+                        PreludeStruct::Shared
+                    };
+                    Kind::Prelude {
+                        arguments: if form == PreludeStruct::DecisionCell {
+                            Vec::new()
+                        } else {
+                            vec![*state]
+                        },
+                        form,
+                        capacity: Capacity::Runtime,
+                        entry: None,
+                    }
+                }
+            },
+        })
+    }
+}
+
+impl TypeContext<'_> {
+    /// Whether every part `ty` reaches is a type the view describes: no type
+    /// parameter, no symbolic constant and no incomplete nominal.
+    fn property_concrete(&self, ty: CheckedType) -> bool {
+        let view = PropertyView(self);
+        let table: &Table = &super::super::kernel::property::TABLE;
+        let resolver = Resolver {
+            table,
+            types: &view,
+        };
+        resolver.all_reached(ty).is_some()
+    }
+
+    /// Records one property the active checker decided, `old`, beside what
+    /// `new` reads from the table and from each table of
+    /// [`recording::EXPECTED`].
+    pub(super) fn record_property(
+        &self,
+        question: Question,
+        ty: CheckedType,
+        site: Option<String>,
+        old: bool,
+        new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
+    ) {
+        self.record_property_at(question, ty, site, None, old, new);
+    }
+
+    /// [`Self::record_property`] for a property decided at a site, with the
+    /// part the active checker refused there.
+    fn record_property_at(
+        &self,
+        question: Question,
+        ty: CheckedType,
+        site: Option<String>,
+        refused: Option<(String, Place)>,
+        old: bool,
+        new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
+    ) {
+        if !recording::active() || !self.property_concrete(ty) {
+            return;
+        }
+        let view = PropertyView(self);
+        let answer = |table: &Table| new(&Resolver { table, types: &view });
+        let under = recording::EXPECTED
+            .iter()
+            .zip(recording::expected_tables())
+            .map(|(expected, table)| match expected.change {
+                Change::Active(deviation) => {
+                    self.deviation_answer(deviation, question, ty, answer(table), table)
+                }
+                Change::Table(_) | Change::Site { .. } => answer(table),
+            })
+            .collect();
+        recording::record(Record {
+            question,
+            ty: self
+                .checked_type_name(ty)
+                .unwrap_or_else(|_| format!("{ty:?}")),
+            site,
+            refused,
+            old,
+            new: answer(&super::super::kernel::property::TABLE),
+            under,
+        });
+    }
+
+    /// The answer the active checker gives under `deviation`, from the
+    /// table's answer `answer` to `question` about `ty`.
+    fn deviation_answer(
+        &self,
+        deviation: Deviation,
+        question: Question,
+        ty: CheckedType,
+        answer: Option<bool>,
+        table: &Table,
+    ) -> Option<bool> {
+        match deviation {
+            // No copy, where the table gives the runtime-capacity Array its
+            // element's Copy answer [OWN-1].
+            Deviation::RuntimeArrayCopy => {
+                let CheckedType::Buffer { element } = ty else {
+                    return answer;
+                };
+                let element = self.element_type(element).ok()?;
+                let view = PropertyView(self);
+                let resolver = Resolver {
+                    table,
+                    types: &view,
+                };
+                if question == Question::Copy
+                    && answer.is_some()
+                    && answer == resolver.copy(element)
+                {
+                    Some(false)
+                } else {
+                    answer
+                }
+            }
+        }
+    }
+
+    /// The types this check formed: every complete nominal instance, every
+    /// element type, the types their fields, payloads, contents and states
+    /// name, and the type of each parameter and result of each signature,
+    /// a reference's referent included.
+    fn formed_types(&self) -> BTreeSet<CheckedType> {
+        let mut formed = BTreeSet::new();
+        for (index, nominal) in self.nominals.iter().enumerate() {
+            if self.nominal_states.get(index) != Some(&2) {
+                continue;
+            }
+            formed.insert(CheckedType::Nominal(nominal.id));
+            match &nominal.kind {
+                CheckedNominalKind::Struct { fields } => {
+                    formed.extend(fields.iter().map(|field| field.ty));
+                }
+                CheckedNominalKind::Enum { variants } => formed.extend(
+                    variants
+                        .iter()
+                        .flat_map(|variant| variant.fields.iter().map(|field| field.ty)),
+                ),
+                CheckedNominalKind::Box { referent, .. } => {
+                    formed.insert(*referent);
+                }
+                CheckedNominalKind::Shared { state, shape } => {
+                    formed.insert(*state);
+                    if let CheckedShared::Map { entry } = shape {
+                        formed.insert(*entry);
+                    }
+                }
+                CheckedNominalKind::Opaque => {}
+            }
+        }
+        formed.extend(self.elements.iter().copied());
+        for signature in &self.signatures {
+            formed.extend(signature.parameters.iter().map(|parameter| parameter.ty));
+            formed.insert(signature.result);
+        }
+        formed
+    }
+
+    /// Records, for every concrete type this check formed, the properties
+    /// the active checker answers of a whole type: copy, drop, release,
+    /// value equality, const items and own heap storage. Runs where a check
+    /// attempt ends, on a stop as on success.
+    pub(super) fn record_property_types(&self) {
+        if !recording::active() {
+            return;
+        }
+        let context = CheckContext::default();
+        for ty in self.formed_types() {
+            if !self.property_concrete(ty) {
+                continue;
+            }
+            if let Some(old) = super::super::model::type_has_copy_capability(
+                ty,
+                &self.nominals,
+                &self.elements,
+                &|_| None,
+            ) {
+                self.record_property(Question::Copy, ty, None, old, |r| r.copy(ty));
+            }
+            if let Ok(class) = self.linearity_class(&context, ty) {
+                self.record_property(
+                    Question::Drop,
+                    ty,
+                    None,
+                    class != LinearityClass::Linear,
+                    |r| r.droppable(ty),
+                );
+            }
+            if let Ok(old) = self.has_nonempty_release(&context, ty) {
+                self.record_property(Question::ReleaseDoesWork, ty, None, old, |r| {
+                    r.release_does_work(ty)
+                });
+            }
+            if let Ok(part) = self.first_non_equality_part(&context, ty) {
+                self.record_property(Question::Equality, ty, None, part.is_none(), |r| {
+                    r.equality(ty)
+                });
+            }
+            if let Ok(old) = self.const_eligible_type(ty) {
+                self.record_property(Question::ConstItem, ty, None, old, |r| r.const_item(ty));
+            }
+            if let Some(shape) = self.container_shape(ty) {
+                self.record_property(
+                    Question::HeapStorage,
+                    ty,
+                    None,
+                    super::types::names_heap_storage(shape.0, shape.1),
+                    |r| r.heap_storage(ty),
+                );
+            }
+        }
+    }
+
+    /// The written container shape of a type and its number of type and
+    /// const arguments, as the type was spelled [STOR-8]; `None` for a type
+    /// no container spelling forms.
+    fn container_shape(&self, ty: CheckedType) -> Option<(crate::ContainerShape, usize)> {
+        use crate::ContainerShape;
+        Some(match ty {
+            CheckedType::Array { .. } => (ContainerShape::Array, 2),
+            CheckedType::Buffer { .. } => (ContainerShape::Array, 1),
+            CheckedType::Window {
+                shape, capacity, ..
+            } => (
+                match shape {
+                    WindowShape::Slots => ContainerShape::Slots,
+                    WindowShape::Ring => ContainerShape::Ring,
+                    WindowShape::Paged => ContainerShape::Paged,
+                },
+                if capacity.is_some() { 2 } else { 1 },
+            ),
+            CheckedType::Segments { .. } => (ContainerShape::Segments, 1),
+            CheckedType::KeySet => (ContainerShape::KeySet, 0),
+            CheckedType::Entries { .. } => (ContainerShape::Entries, 1),
+            CheckedType::Nominal(id) => match self.nominal(id).ok()?.kind {
+                CheckedNominalKind::Box {
+                    release: CheckedReleaseClass::General,
+                    ..
+                } => (ContainerShape::Box, 1),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    /// Records a TYPE-9 placement judgment at `node`: `refused` is the part
+    /// the active checker refused and the place it refused it at.
+    pub(super) fn record_placement(
+        &self,
+        node: crate::syntax::NodeId,
+        ty: CheckedType,
+        position: Placement,
+        refused: Option<(CheckedType, Placement)>,
+    ) {
+        if !recording::active() {
+            return;
+        }
+        let place = |position: Placement| match position {
+            Placement::Value => Place::Value,
+            Placement::Reference => Place::Reference,
+            Placement::BoxContent => Place::CellContent,
+            Placement::SharedState => Place::SharedState,
+            Placement::Exchange => Place::Exchange,
+        };
+        let site = self
+            .declarations
+            .tree
+            .path(node)
+            .map(|path| format!("{path:?} {position:?}"))
+            .ok();
+        let refused = refused.map(|(part, position)| {
+            (
+                self.checked_type_name(part)
+                    .unwrap_or_else(|_| format!("{part:?}")),
+                place(position),
+            )
+        });
+        let at = place(position);
+        let admitted = refused.is_none();
+        self.record_property_at(Question::Placement, ty, site, refused, admitted, |r| {
+            r.refused_placement(ty, at).map(|refused| refused.is_none())
+        });
+    }
+}
