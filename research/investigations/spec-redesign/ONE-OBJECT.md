@@ -155,35 +155,57 @@ On main the reader of a place through `^` with no subscript reads a non-copy
 value in place where its position inspects the referent
 (`compiler/src/semantic/check/expressions/places.rs`), and the two readers of
 a subscripted place refused it citing OWN-1. With e8209da89's reading, both
-readers do what the first does. The compiler test
+readers do what the first does. The kinds are the indexable bases the active
+[OP-4] lists, an element subscript's base being an `Array<T, N>`, an
+`Array<T>`, a `Slots<T, N>`, a `Slots<T>`, a `Ring<T, N>`, a `Ring<T>`, a
+`Paged<T>`, an `Entries<V>`, a `ConcurrentHashMap<V>`, or a run of T elements
+that a `&[T]` or a `&Run<T>` names or a segment or page subscript selects. The
+compiler test
 `semantic::tests::inspected_elements::a_match_through_a_reference_reads_every_kind_of_subscripted_element_in_place`
-judges one source per kind of storage the two readers reach, each matching an
-enum whose payload is a `Box<u64>` and writing through the payload binder,
-under both rule sets. The scratch commit 951178060 (parent 88183bf6d, not
-merged) leaves the reading out: the fast workflow's run 47714088621 gave the
-verdicts without it, and run 47714091446 on 88183bf6d those with it. Each
-verdict was the same under both rule sets.
+judges one source per kind under both rule sets, each matching an enum whose
+payload is a `Box<u64>` (an `Option<Box<u64>>` for the map and the entries)
+through `^` and writing through the payload binder. On the scratch commit
+f33ebcb7f (parent 3c548bfe7, not merged), which leaves the reading out, the
+fast workflow's run 47774451567 refused every source under both rule sets
+citing OWN-1 at the subscripted place; run 47774461784 on 3c548bfe7 accepted
+every one under both. The first six bases were first judged the same way on
+the scratch commit 951178060 (run 47714088621) and on 88183bf6d (run
+47714091446).
 
-| Kind | Reader | Without the reading (run 47714088621) | With it (run 47714091446) | Run by |
-| --- | --- | --- | --- | --- |
-| a map entry in a statement's block, `t^[key]` | the container read | OWN-1 at `t^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `bump` |
-| a map entry in a callee, `map^[key]` | the container read | OWN-1 at `map^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `peek` |
-| a window element, `window^[at]` | the container read | OWN-1 at `window^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `window_element`, the counted loop whose body is the match, `window_total`, and the loop whose header is the match, `window_dispatch` |
-| a runtime window's element, `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `runtime_window_element` |
-| a runtime array's element, `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | compiled with `own13-pos-affine-element-matched-through-reference` (`runtime_array_element`) and not run: `box_array_filled` takes `T: copy`, and nothing else makes a runtime-capacity array, so no program holds one of a non-copy element |
-| an array element behind a reference, `values^[at]` | the container read | OWN-1 at `values^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `array_element` |
-| a range element, `run^[at]` | the range element's own judgment | OWN-1 at `run^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `range_element` |
-| a field below a window element, `cells^[at].spare` | the container read | OWN-1 at `cells^[at].spare` | accepted | `own13-pos-affine-element-matched-through-reference`, `element_field` |
-| a field below a window element spelled as a measure member, `cells^[at].len` | the container read, from the measure's reader | OWN-1 at `cells^[at].len` | accepted | `own13-pos-affine-element-matched-through-reference`, `measure_named_field` |
+| [OP-4] base | Spelled through `^` | Reader | Without the reading (run 47774451567) | With it (run 47774461784) | Covered by |
+| --- | --- | --- | --- | --- | --- |
+| `Array<T, N>` | `values^[at]` | the container read | OWN-1 at `values^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `array_element` |
+| `Array<T>` | `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `runtime_array_element`, carried uncalled by `own13-pos-affine-element-matched-through-reference`: [OP-13] builds a runtime-capacity `Array` only by `box_array_filled`, over a copy element, so no program holds one of `Slot` values; `conformance::adapter::uncalled_readers::each_reader_a_run_case_carries_uncalled_is_emitted` finds its definition in the case's emitted module |
+| `Slots<T, N>` | `window^[at]` | the container read | OWN-1 at `window^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `window_element`, the counted loop whose body is the match, `window_total`, and the loop whose header is the match, `window_dispatch` |
+| `Slots<T>` | `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `runtime_window_element` |
+| `Ring<T, N>` | `ring^[at]` | the container read | OWN-1 at `ring^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `ring_element`, over a ring whose head a `take_front` moved to slot 1 |
+| `Ring<T>` | `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `runtime_ring_element`, over a ring whose head a `take_front` moved to slot 1 |
+| `Paged<T>` | `cell^.inner[at]` | the container read | OWN-1 at `cell^.inner[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `paged_element` |
+| `Entries<V>` | `entries^[at]` | the container read | OWN-1 at `entries^[at]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, a key-set target's block that writes through the binder and a second key-set statement that only reads |
+| `ConcurrentHashMap<V>`, in a statement's block | `t^[key]` | the container read | OWN-1 at `t^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `bump` |
+| `ConcurrentHashMap<V>`, in a callee | `map^[key]` | the container read | OWN-1 at `map^[key]` | accepted | `own13-pos-shared-map-entry-matched-through-reference`, `peek` |
+| the run a `&[T]` names | `run^[at]` | the run element's judgment | OWN-1 at `run^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `range_element`, also over a run from offset one |
+| the run a `&Run<T>` names | `run^[at]` | the run element's judgment | OWN-1 at `run^[at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `paged_run_element`, over `&paged.inner[1_u64..2_u64]` |
+| the run a segment subscript selects | `cell^.inner[segment][at]` | the run element's judgment | OWN-1 at `cell^.inner[segment][at]` | accepted | `segment_element`, carried uncalled by `own13-pos-affine-element-matched-through-reference`: [OP-13] builds a `Segments` only by `box_segments_filled`, over a copy element; the same emission test finds its definition |
+| the run a page subscript selects | `cell^.inner.pages[k][at]` | the run element's judgment | OWN-1 at `cell^.inner.pages[k][at]` | accepted | `own13-pos-affine-element-matched-through-reference`, `page_element` |
+| a field below a `Slots<T, N>` element | `cells^[at].spare` | the container read | OWN-1 at `cells^[at].spare` | accepted | `own13-pos-affine-element-matched-through-reference`, `element_field` |
+| a field below a `Slots<T, N>` element spelled as a measure member | `cells^[at].len` | the container read, from the measure's reader | OWN-1 at `cells^[at].len` | accepted | `own13-pos-affine-element-matched-through-reference`, `measure_named_field` |
 
 A place rooted in a named constant is not spelled through `^`, so the reading
-admits nothing there. Each `run` case was refused on a commit without the
-reading: the map case citing OWN-1 at `map^[key]` on 951178060 (run
-47714088621), the other citing OWN-1 at `window^[at]`, its first match, on
-the scratch commit 4fcd04cbb (parent ea654c6df, not merged; run 47714348836).
-On ea654c6df both reach exit 42, with the walk, in run 47714346140, through
-main's lowering unchanged; the sanitizer workflow runs both before the
-merge.
+admits nothing there. A ring's part reads a ring whose head is not zero, since
+with head zero a ring's slot is the slot a `Slots` forms and a read at the
+wrong address would pass; the paged run starts at offset one for the same
+reason. The paged parts chain their writes: the run, the page and the window
+each write the same element and read the previous part's write back.
+
+Each `run` case was refused on a commit without the reading: on the scratch
+commit 4efccb7b4 (parent e79a39d77, not merged; run 47775151839) the map case
+cites OWN-1 at `map^[key]` and the other OWN-1 at `window^[at]`, each its first
+match. On e79a39d77 both reach exit 42, with the walk, in run 47775133398,
+through main's lowering unchanged; the sanitizer workflow runs both before the
+merge. The emission test passed in that run and failed on the scratch commit
+50487037d (parent e79a39d77, not merged; run 47775142876), whose case lacks
+`runtime_array_element`, naming that reader.
 
 A loop whose header ends in a match is lowered by the dispatch split, one
 function per arm, a path of its own beside the match in straight-line code
@@ -195,12 +217,24 @@ matched `Slot`'s address between the parts, while `wf_window_total`, whose
 header is the counter's test, is emitted whole. On b15da4c98 the case reaches
 exit 42, with the walk, in run 47717024222.
 
+A statement whose guard and block write nothing through an entry or key-set
+target holds its entries beside other readers, so a write through a payload
+binder of the newly accepted match must count as a write of the entry. The
+tests `semantic::tests::atomic_reads::a_statement_that_writes_through_its_binder_holds_its_entry_alone`
+and `a_statement_that_writes_only_other_places_reads_its_entry` gain a
+key-set target and a whole target whose block matches a `Box` element through
+`^` and writes it through the binder, directly and through a callee, classed
+as writers, and the same blocks reading it, classed as readers; both passed
+in run 47774461784. Without the reading the checker refuses those sources
+(run 47774451567), so the readers' test is their failing side.
+
 An `if` condition, an atomic guard and a counted loop's endpoint also inspect
 a referent. There a non-copy element is still refused, now by the position's
 own rule, the rule the position cites for a place through `^` with no
 subscript; [DIAG-1] ranks GRAM-6 and TYPE-5 before OWN-1. The test
 `semantic::tests::inspected_elements::a_subscripted_referent_outside_a_match_meets_its_positions_own_rule`
-pins each, in the same two runs:
+pins each, in runs 47714088621 (without the reading) and 47714091446 (with
+it):
 
 | Position | A subscripted place through `^`, without the reading | With it | A place through `^` with no subscript, both |
 | --- | --- | --- | --- |
@@ -254,17 +288,19 @@ draft, read at the cited place of the case's source:
 No manifest case reached the refusal of an entry or key-set target: each case
 that writes one calls `shared_map_new` first.
 
-The two cases this work adds (below, "A match through a reference on a
+The two cases this work adds (above, "A match through a reference on a
 subscripted element") were judged the same way on the scratch commit
 9a5a4908f (parent 478834656, not merged), in the fast workflow's run
 47714877009. `own13-pos-shared-map-entry-matched-through-reference`
 (manifest: run, exit 42) is refused OP-1 (`UnresolvedUse`) at its
 `shared_map_new` call, a case of the first group, so 155 cases differ.
 `own13-pos-affine-element-matched-through-reference` (manifest: run, exit 42)
-is accepted and does not differ; that run judged it before b15da4c98 added
-`window_dispatch`, which names no shared object and no map, the only places
-the two rule sets differ. No other manifest case was added or changed between
-run a and this work's head.
+is accepted and does not differ. That run judged both cases before
+b15da4c98 and 3c548bfe7 added their later parts, and they were not judged
+again: the map case's `shared_map_new` call still comes before every added
+statement, and the affine case's added parts name no shared object and no
+map, the only places the two rule sets differ. No other manifest case was
+added or changed between run a and this work's head.
 
 This is item 487's worklist; the manifest verdicts of the first two groups
 follow.

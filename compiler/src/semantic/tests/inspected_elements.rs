@@ -2,9 +2,12 @@
 //! not copy: "Matching through a reference leaves the scrutinee live and binds
 //! each payload as a reference", whatever storage the subscript selects.
 //!
-//! Two readers judge a subscripted place: the container read (a map entry, a
-//! window element, an array element and a field below one of these) and the
-//! range element's own judgment. Each kind below is one source, judged under
+//! The kinds are the indexable bases of [OP-4]: an `Array`, a `Slots` and a
+//! `Ring` of either capacity, a `Paged`, an `Entries`, a map, and the run a
+//! `&[T]` or a `&Run<T>` names or a segment or page subscript selects. Two
+//! readers judge a subscripted place: the container read (a map entry, a
+//! window, array or entries element, and a field below one of these) and the
+//! run element's own judgment. Each kind below is one source, judged under
 //! both rule sets, since the rule reads no rule set. The same referent read
 //! outside a match is judged by its position's own rule, as a place through
 //! `^` with no subscript is.
