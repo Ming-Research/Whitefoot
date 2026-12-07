@@ -30,7 +30,7 @@ rules); the other 127 map without ambiguity and keep their verdict, so
 | Class | Entries | What |
 | --- | --- | --- |
 | `renumbered` | 205 | the owed cases whose verdict is unchanged: the `rules` the case exercises, and for the 33 rejects the target at [OP-17] |
-| `new-case` | 21 | the new cases of section 2 whose verdict the draft compiler reaches, and the pairs of section 4's cases |
+| `new-case` | 24 | the new cases of section 2 whose verdict the draft compiler reaches (the accept cases the compiler reaches, the reject controls, and the accept programs of section 4's repaired and undecided cases) |
 
 Every entry's target is reached by the draft compiler: the test
 `the_ledger_reaches_its_target_under_the_draft_rules` runs each entry's source
@@ -67,16 +67,16 @@ relations.
 | Row | Old S7 | New [OP-17] | New cases |
 | --- | --- | --- | --- |
 | `+`, `-` | hull and offset pair | exact `r == a + b`, `r == a - b` | none: [ENT-6]'s current-value image already states the equality for an exact `+` or `-` binding (4425), so no verdict moves |
-| `*` | hull; none | hull; with a constant operand c, `r == c * x`; the domain is the corner products over [OP-18] intervals | `op17-pos-constant-product-is-exact` and `op17-neg-constant-product-wrong-multiple`; `op17-pos-interval-product` (item 2); `op18-pos-interval-from-a-sum-premise` and `op18-neg-interval-too-wide-for-the-product` |
+| `*` | hull; none | hull; with a constant operand c, `r == c * x`; the domain is the corner products over [OP-18] intervals | `op17-pos-constant-product-is-exact` and `op17-neg-constant-product-wrong-multiple`; `op17-pos-interval-product` (item 2) and its control `op17-neg-interval-product-one-below`; `op18-pos-interval-from-a-sum-premise` and `op18-neg-interval-too-wide-for-the-product` |
 | `*sat` | hull clamped; none | adds `a <= r` for `b >= 1`, `b <= r` for `a >= 1` | `op17-pos-saturating-product-not-below-operand` (item 195) and `op17-neg-saturating-product-multiplier-may-be-zero` |
-| `/` | hull; `r <= a` when a0, b0 >= 0 | adds the unsigned family (the values of `*` at (r, b) and (b, r) at most a; for each j, `r <= j` when `a - (j + 1) * b <= -1`; `k * r <= a <= k * r + k - 1` for a constant k); the `r <= a` clause is "when a >= 0 and b >= 0" | `op17-pos-quotient-bound-by-divisor` and `op17-pos-quotient-bound-from-a-later-guard` with their controls (item 4) |
+| `/` | hull; `r <= a` when a0, b0 >= 0 | adds the unsigned family (the values of `*` at (r, b) and (b, r) at most a; for each j, `r <= j` when `a - (j + 1) * b <= -1`; `k * r <= a <= k * r + k - 1` for a constant k); the `r <= a` clause is "when a >= 0 and b >= 0" | `op17-pos-quotient-bound-by-divisor` and its control `op17-neg-quotient-bound-by-divisor-one-too-tight` (item 4); `op17-pos-quotient-bound-from-a-later-guard` and its control `op17-neg-quotient-bound-guard-too-weak` |
 | `%` | bounds; `r <= a`, `r < b` | adds `r == a - k * q` for an unsigned type and a constant divisor | `op17-pos-remainder-by-constant-rebuilds-its-operand` and `op17-neg-remainder-by-constant-wrong-multiple` |
 | `ineg` | hull; none | `r == -a` | `op17-pos-negation-mirrors-its-operand` and `op17-neg-negation-sums-to-one` |
 | `inot` | hull; none | `r == M + m - a` | `op17-pos-bitwise-not-mirrors-its-operand` and `op17-neg-bitwise-not-off-by-one` |
-| `ishl`, `ishr` | hull; `r <= a` when a0 >= 0 | `ishr` unsigned is `/` at (a, P), P the `ishl` at (1, b) | `op17-pos-power-of-two-shift` (item 3) |
-| `ior`, `iand` | bounds from the operand intervals at the binding; `r <= x` for each operand with x0 >= 0 | the same bounds; the operand relations are "when a >= 0" clauses | `op17-pos-or-operand-intervals` (item 1) |
+| `ishl`, `ishr` | hull; `r <= a` when a0 >= 0 | `ishr` unsigned is `/` at (a, P), P the `ishl` at (1, b) | `op17-pos-power-of-two-shift` (item 3) and its control `op17-neg-power-of-two-shift-other-amount` |
+| `ior`, `iand` | bounds from the operand intervals at the binding; `r <= x` for each operand with x0 >= 0 | the same bounds; the operand relations are "when a >= 0" clauses | `op17-pos-or-operand-intervals` (item 1) and its control `op17-neg-or-operand-intervals-one-below` |
 | `reinterpret` | interval; offset `[0, 0]` in range | adds `r == a + 2^K` (negative operand, unsigned destination) and `r == a - 2^K` | `op17-pos-reinterpret-wraps-by-a-constant` and `op17-neg-reinterpret-wrong-offset` |
-| `cvt` (integer and float) | float constants decode in [MSR-4] | the domain over a constant operand is the predicate's value (item 6) | `op17-pos-float-constant-decoding` |
+| `cvt` (integer and float) | float constants decode in [MSR-4] | the domain over a constant operand is the predicate's value (item 6) | `op17-pos-float-constant-decoding` (item 6) and its control `op17-neg-float-constant-not-integral` |
 | `swap` ([OP-11]) | a name-keyed fact stays on the name | the values exchange; facts follow values | `op11-pos-swap-carries-the-length-bound` (Halo `exchange`) and `op11-neg-swap-leaves-no-bound-on-the-other` |
 | [OP-5] | decided only through origins and closed L0 | decided when the derivation derives the relation the edge publishes (1251) | `op5-pos-redundant-explicit-use-needed-test-deleted`, `op5-pos-redundant-same-value-test-deleted` and `op5-pos-different-masks-test-undecided` |
 
@@ -154,10 +154,12 @@ in `tests/conformance/next/cases/`. The ledger test is not changed.
 ### Ready lines
 
 The draft compiler (the active rules plus the shared-state part) reaches
-`Reject(FN-8)` on the new accept cases below, which is the old table's verdict
-at their call requirement: the ledger test's output of fast run 47798420000
-shows `want Accept reached Reject([... FN-8 ...])` for each of the six, and
-the run of the commit that removed them (47799559720) passes. The line of
+`Reject(FN-8)` on the new accept cases below, except the last, which is the old
+table's verdict at their call requirement: the ledger test's output of fast
+run 47798420000 shows `want Accept reached Reject([... FN-8 ...])` for six of
+them, and fast run 47803829279 for `op17-pos-quotient-bound-from-a-later-guard`
+and `op17-pos-reinterpret-wraps-by-a-constant`; the run of the commit that
+removed the six (47799559720) passes. The line of
 `op5-pos-redundant-explicit-use-needed` is a target the draft compiler cannot
 reach because it accepts the case, as the manifest does (run 47798420000
 printed `entry op5-pos-redundant-explicit-use-needed ok` for the target accept
@@ -175,21 +177,23 @@ draft compiler reach the line.
 {"id": "op17-pos-negation-mirrors-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's ineg row publishes r == -a; S7 publishes only the corner hull of -a."}
 {"id": "op17-pos-remainder-by-constant-rebuilds-its-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's % row: for an unsigned type and a constant divisor k, r == a - k * q with q the division row's value; S7 publishes only r <= a and r < b."}
 {"id": "op17-pos-saturating-product-not-below-operand", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "Item #195: `cap *sat 2_u64` is not below `cap`; today the *sat row publishes only the corner hull, so it is not proved while `cap +sat cap` is. Ground: OP-17's *sat row, result facts a <= r when a >= 0 and b >= 1."}
+{"id": "op17-pos-quotient-bound-from-a-later-guard", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's / row publishes r <= a under the clause when a >= 0 and b >= 0, which the derivation judges where the clause is read, so a guard written after the division supplies a >= 0. S7 reads a0 >= 0 at the binding, where the dividend's interval is the type's. Ground: the row's clause form (when G), no derivation rule beyond it."}
+{"id": "op17-pos-reinterpret-wraps-by-a-constant", "target": {"kind": "accept"}, "rules": ["OP-17", "REL-6"], "class": "new-case", "why": "OP-17's reinterpret row publishes the exact relation r == a + 2^K for a negative operand and an unsigned destination; S7 publishes only the interval [a0 + 2^K, a1 + 2^K]."}
 {"id": "op5-pos-redundant-explicit-use-needed", "target": {"kind": "reject", "rule": "OP-5"}, "rules": ["OP-5", "PRF-1", "OP-17"], "class": "now-redundant", "why": "The condition abc <= capabc needs three weighted premises, which AUTO's two-premise family did not reach and the one derivation does: the bounds alone decide it true (prototype run 47801360433, condition decided-true, reference decided-true), so OP-5 rejects it as decided, and deleting the test removes no fact a later obligation could use (OP-5 line 1252). Ground: the owner's 2026-12-06 rule (conditions by the bounds alone). Pair: op5-pos-redundant-explicit-use-needed-test-deleted."}
 ```
 
 | Line | Block that moves it | Section 6 kind |
 | --- | --- | --- |
 | `op11-pos-swap-carries-the-length-bound` | C4 (facts follow values at the exchange) | reject to accept: facts follow values |
-| the four `op17-pos-*` lines of the table's new relations (`inot`, `ineg`, `%`, `*sat`) | C4 (the table's result facts) | reject to accept: table row |
+| the five `op17-pos-*` lines of the table's new relations (`inot`, `ineg`, `%`, `*sat`, `reinterpret`) | C4 (the table's result facts) | reject to accept: table row |
+| `op17-pos-quotient-bound-from-a-later-guard` | C4 (the `/` row's `when G` clause), with C3 judging G where the clause is read | reject to accept: table row, clause over operand values |
 | `op17-pos-disequality-scales-through-a-product` | C3 (equations over the integers) | reject to accept: stronger derivation |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
 
-The two lines of the pairs `op17-pos-quotient-bound-from-a-later-guard` and
-`op17-pos-reinterpret-wraps-by-a-constant` belong here as well when the
-ledger test shows the draft compiler rejects them; their controls
-(`op17-neg-*`) are in the ledger, rejecting at [REL-6] as today's compiler
-does.
+The controls of the pairs of `op17-pos-quotient-bound-from-a-later-guard` and
+`op17-pos-reinterpret-wraps-by-a-constant` (`op17-neg-quotient-bound-guard-too-weak`
+and `op17-neg-reinterpret-wrong-offset`) are in the ledger, rejecting at
+[REL-6] as today's compiler does.
 
 Cases whose pair program keeps an accept after the repair: for
 `op5-pos-redundant-explicit-use-needed` the pair is
