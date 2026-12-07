@@ -61,6 +61,12 @@ fn function<'r>(functions: &'r [FunctionRecord], name: &str) -> (&'r FunctionRec
     (record, permissions)
 }
 
+/// The report of `name`, its nodes spelled as written.
+fn report(functions: &[FunctionRecord], name: &str) -> String {
+    let (record, permissions) = function(functions, name);
+    lines(permissions, |node| record.spell(node)).join("\n")
+}
+
 /// The one counted loop of `name`.
 fn only_loop<'r>(functions: &'r [FunctionRecord], name: &str) -> &'r LoopPermission {
     let (_, permissions) = function(functions, name);
@@ -88,10 +94,11 @@ fn kind(verdict: &Verdict) -> String {
 #[test]
 fn two_iterations_name_each_loop_value_once() {
     let functions = concrete(
-        "fn own_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn next_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = cells.inner[i + 1_u64];\n  }\n  return cells.inner[0_u64];\n}\n\nfn one_slot(at: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if at < 4_u64 {\n    for (i in 0_u64..4_u64) {\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn joined_slot(flags: &Box<Array<bool>>) -> result: u64 reads(flags) {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  if flags^.inner.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let at = if flags^.inner[i] {\n        give i;\n      } else {\n        give i + 1_u64;\n      };\n      set cells.inner[at] = 1_u64;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn per_arm() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 8_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let at = if i < 2_u64 {\n      give i;\n    } else {\n      give i + 4_u64;\n    };\n    set cells.inner[at] = 1_u64;\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn own_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn next_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let next = i + 1_u64;\n    set cells.inner[i] = cells.inner[next];\n  }\n  return cells.inner[0_u64];\n}\n\nfn one_slot(at: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if at < 4_u64 {\n    for (i in 0_u64..4_u64) {\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn joined_slot(flags: &Box<Array<bool>>) -> result: u64 reads(flags) {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  if flags^.inner.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let at = if flags^.inner[i] {\n        give i;\n      } else {\n        give i + 1_u64;\n      };\n      set cells.inner[at] = 1_u64;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn per_arm() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 8_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let at = if i < 2_u64 {\n      give i;\n    } else {\n      give i + 4_u64;\n    };\n    set cells.inner[at] = 1_u64;\n  }\n  return cells.inner[0_u64];\n}\n",
     );
-    let verdicts = ["own_slot", "next_slot", "one_slot", "joined_slot", "per_arm"]
-        .map(|name| (name, kind(&only_loop(&functions, name).verdict)));
+    let names = ["own_slot", "next_slot", "one_slot", "joined_slot", "per_arm"];
+    let verdicts = names.map(|name| (name, kind(&only_loop(&functions, name).verdict)));
+    let reports = names.map(|name| report(&functions, name)).join("\n");
     assert_eq!(
         verdicts,
         [
@@ -101,7 +108,7 @@ fn two_iterations_name_each_loop_value_once() {
             ("joined_slot", "Open".to_owned()),
             ("per_arm", "granted".to_owned()),
         ],
-        "a[i] and a[j] are apart; a[i] and a[j + 1] are not proved apart; a[at] is one place; a joined subscript is chosen per iteration"
+        "a[i] and a[j] are apart; a[i] and a[j + 1] are not proved apart; a[at] is one place; a joined subscript is chosen per iteration:\n{reports}"
     );
 }
 
@@ -112,9 +119,14 @@ fn two_iterations_name_each_loop_value_once() {
 #[test]
 fn a_written_root_reads_as_its_entry_content() {
     let functions = concrete(
-        "fn reverse() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[cells.inner.len - 1_u64 - i] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn reverse() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let last = cells.inner.len - 1_u64;\n    let at = last - i;\n    set cells.inner[at] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
     );
-    assert_eq!(kind(&only_loop(&functions, "reverse").verdict), "granted");
+    assert_eq!(
+        kind(&only_loop(&functions, "reverse").verdict),
+        "granted",
+        "{}",
+        report(&functions, "reverse")
+    );
 }
 
 /// [PAR-1] a member that may wait, one whose call's declared boundary
@@ -124,23 +136,20 @@ fn a_written_root_reads_as_its_entry_content() {
 #[test]
 fn a_waiting_a_one_word_and_a_leaving_member_are_excluded() {
     let functions = concrete(
-        "fn waiting() -> result: u8 pure waits {\n  let target = shared_new::<u8>(value: 9_u8);\n  let seen = 0_u8;\n  atomic byte = &target {\n    set seen = byte^;\n  }\n  return seen;\n}\n\nfn peek(cell: &DecisionCell) -> result: DecisionState reads(cell) {\n  return decision_cell_read(cell: cell);\n}\n\nfn twice() -> result: u8 pure {\n  let cell = decision_cell_new();\n  let first = peek(cell: &cell);\n  let second = peek(cell: &cell);\n  if first == second {\n    return 1_u8;\n  }\n  return 0_u8;\n}\n\nfn early(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      return i;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn skip(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      continue;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn pause() -> result: u8 pure waits {\n  let target = shared_new::<u8>(value: 9_u8);\n  let seen = 0_u8;\n  atomic byte = &target {\n    set seen = byte^;\n  }\n  return seen;\n}\n\nfn waiting() -> result: u8 pure waits {\n  let first = pause();\n  let second = 1_u8;\n  return first;\n}\n\nfn peek(cell: &DecisionCell) -> result: DecisionState reads(cell) {\n  return decision_cell_read(cell: cell);\n}\n\nfn twice() -> result: u8 pure {\n  let cell = decision_cell_new();\n  let first = peek(cell: &cell);\n  let second = peek(cell: &cell);\n  if first == second {\n    return 1_u8;\n  }\n  return 0_u8;\n}\n\nfn early(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      return i;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn skip(limit: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    if i == limit {\n      continue;\n    }\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
     );
-    let pairs = |name: &str| {
-        function(&functions, name)
-            .1
-            .pairs
-            .iter()
-            .map(|pair| kind(&pair.verdict))
-            .collect::<Vec<_>>()
+    let first_pair = |name: &str| {
+        let (_, permissions) = function(&functions, name);
+        let first = permissions.pairs.first().map(|pair| kind(&pair.verdict));
+        (first, report(&functions, name))
     };
-    let waiting = pairs("waiting");
-    assert_eq!(waiting.first().map(String::as_str), Some("granted"), "{waiting:?}");
-    assert!(waiting.iter().any(|verdict| verdict == "MayWait"), "{waiting:?}");
-    let twice = pairs("twice");
-    assert_eq!(twice.first().map(String::as_str), Some("OneWordCell"), "{twice:?}");
-    assert_eq!(kind(&only_loop(&functions, "early").verdict), "Leaves");
-    assert_eq!(kind(&only_loop(&functions, "skip").verdict), "granted");
+    let (waiting, waiting_report) = first_pair("waiting");
+    assert_eq!(waiting.as_deref(), Some("MayWait"), "{waiting_report}");
+    let (twice, twice_report) = first_pair("twice");
+    assert_eq!(twice.as_deref(), Some("OneWordCell"), "{twice_report}");
+    for (name, expected) in [("early", "Leaves"), ("skip", "granted")] {
+        assert_eq!(kind(&only_loop(&functions, name).verdict), expected, "{}", report(&functions, name));
+    }
 }
 
 /// The permission report of one function: each adjacent pair and counted
@@ -159,13 +168,11 @@ fn the_report_names_each_pair_and_loop_with_its_reason() {
         "{accumulating:?}"
     );
     assert_eq!(kind(&permissions.loops[1].verdict), "Refuted");
-    let report = lines(permissions, |node| record.spell(node));
-    eprintln!("{}", report.join("\n"));
     assert_eq!(
-        report,
+        lines(permissions, |node| record.spell(node)),
         [
             "PAR-1 `let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);` (line 2) then `let total = 0_u64;` (line 3): granted",
-            "PAR-1 `let total = 0_u64;` (line 3) then `for (i in 0_u64..4_u64) { set total = total +wrap i; }` (line 4): not granted: the write `let total = 0_u64;` (line 3) and the read `set total = total +wrap i;` (line 5) meet",
+            "PAR-1 `let total = 0_u64;` (line 3) then `for (i in 0_u64..4_u64) { set total = total +wrap i; }` (line 4): not granted: the write `let total = 0_u64;` (line 3) and the read `total` (line 5) meet",
             "PAR-1 `for (i in 0_u64..4_u64) { set total = total +wrap i; }` (line 4) then `for (k in 0_u64..4_u64) { set cells.inner[0_u64] = k; }` (line 7): granted",
             "PAR-1 `for (k in 0_u64..4_u64) { set cells.inner[0_u64] = k; }` (line 7) then `return total +wrap cells.inner[0_u64];` (line 10): not granted: a member has an edge that leaves it",
             "PAR-2 `for (i in 0_u64..4_u64) { set total = total +wrap i; }` (line 4): granted; accumulates `set total = total +wrap i;` (line 5) by `+wrap`",
@@ -174,7 +181,7 @@ fn the_report_names_each_pair_and_loop_with_its_reason() {
     );
 }
 
-const MARK_HELPER: &str = "fn mark(flags: &Box<Array<u8>>, bits: u8) -> result: unit writes(flags) {\n  if 0_u64 < flags^.inner.len {\n    let old = flags^.inner[0_u64];\n    set flags^.inner[0_u64] = ior(old, bits);\n  }\n  return unit;\n}\n";
+const MARK_HELPER: &str = "fn mark(flags: &Box<Array<u8>>, bits: u8) -> result: unit writes(flags) {\n  if 0_u64 < flags^.inner.len {\n    let old = flags^.inner[0_u64];\n    let next = ior(old, bits);\n    set flags^.inner[0_u64] = next;\n  }\n  return unit;\n}\n";
 
 const OVERWRITE_HELPER: &str = "fn mark(flags: &Box<Array<u8>>, bits: u8) -> result: unit writes(flags) {\n  if 0_u64 < flags^.inner.len {\n    set flags^.inner[0_u64] = bits;\n  }\n  return unit;\n}\n";
 
@@ -189,8 +196,11 @@ fn each_inventory_reads_its_own_callee_bodies() {
     let recording = Recording::start();
     for helper in [MARK_HELPER, OVERWRITE_HELPER] {
         let source = format!("{helper}{ROWS}{MAIN}");
-        let outcome = with_semantics(source.as_bytes(), |outcome| matches!(outcome, SemanticOutcome::Complete(_)));
-        assert!(outcome, "the fixture is accepted");
+        let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
+            SemanticOutcome::Complete(_) => "accepted".to_owned(),
+            other => format!("{other:?}"),
+        });
+        assert_eq!(outcome, "accepted", "the fixture is accepted");
     }
     let groups = recording.finish();
     let concrete = groups.iter().filter(|group| group.old.is_some()).collect::<Vec<_>>();
@@ -235,9 +245,9 @@ fn each_inventory_reads_its_own_callee_bodies() {
     );
 }
 
-const REFUTED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (k in 0_u64..4_u64, apart(i, j) { }) {\n      set cells^.inner[0_u64] = k;\n    }\n  }\n  return unit;\n}\n";
+const REFUTED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[0_u64] = k;\n    }\n  }\n  return unit;\n}\n";
 
-const APPLIED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (k in 0_u64..4_u64, apart(i, j) { }) {\n      set cells^.inner[k] = k;\n    }\n  }\n  return unit;\n}\n";
+const APPLIED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[k] = k;\n    }\n  }\n  return unit;\n}\n";
 
 /// [PAR-3] a certificate whose two iterations are derived to write one place
 /// rejects at the certificate, with the first pair of accesses left
@@ -258,17 +268,17 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     assert_eq!(rejected.rule, "PAR-3");
     assert_eq!(
         record.spell(&rejected.at),
-        "`apart(i, j) { }` (line 3)",
+        "`apart(i, j) { }` (line 5)",
         "the rejection is at the certificate"
     );
     assert_eq!(
         rejected.payload,
-        "the write `set cells^.inner[0_u64] = k;` (line 4) and the write `set cells^.inner[0_u64] = k;` (line 4) of another iteration"
+        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration"
     );
     assert_eq!(
         rejected.repair.as_deref(),
         Some(
-            "two iterations reach the same place at `set cells^.inner[0_u64] = k;` (line 4) and `set cells^.inner[0_u64] = k;` (line 4): change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
+            "two iterations reach the same place at `set cells^.inner[0_u64] = k;` (line 8) and `set cells^.inner[0_u64] = k;` (line 8): change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
         )
     );
 

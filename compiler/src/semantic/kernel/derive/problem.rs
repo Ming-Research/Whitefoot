@@ -268,13 +268,21 @@ impl<'s, 'f> Former<'s, 'f> {
                 holed.push(*step);
             }
         }
-        let version_varies = match version {
-            Version::Content(_, content) => self.defined_in_loop(content),
-            Version::Entry(_) => false,
-            Version::Below(value) => self.varies(value),
-        };
+        // The subscripts are atoms of their own, so only the other steps'
+        // values decide whether the base differs between iterations.
+        let unsubscripted = path
+            .iter()
+            .filter(|step| !matches!(step, Step::Index(_)))
+            .copied()
+            .collect::<Vec<_>>();
+        let varies = copy != 0
+            && (match version {
+                Version::Content(_, content) => self.defined_in_loop(content),
+                Version::Entry(_) => false,
+                Version::Below(value) => self.varies(value),
+            } || self.path_varies(&unsubscripted));
         let base = Base {
-            copy: if copy != 0 && (version_varies || self.path_varies(&holed)) {
+            copy: if varies {
                 copy
             } else {
                 0
