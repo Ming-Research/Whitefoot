@@ -1,0 +1,145 @@
+name: tmp-llvm-install
+
+# Temporary measurement for work 771: the time and package count of each LLVM
+# install (the full installer as main has it, the default chain and the clang
+# chain of host-toolchain.sh, three fresh runs each), smoke checks of the
+# default and clang chains, the placement job's steps on the clang chain, and a
+# copy of compiler-release's pinned Linux install step. Each job prints its
+# results as TIMING, SMOKE or STEP lines in its log. Started by hand with
+# `gh workflow run tmp-llvm-install.yml --ref <branch>`. Delete this file before
+# the full check: the gate fails while a tmp- workflow exists.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  install:
+    name: install ${{ matrix.mode }} run ${{ matrix.run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [full, default, clang]
+        run: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Time the install
+        env:
+          MODE: ${{ matrix.mode }}
+          RUN: ${{ matrix.run }}
+        run: |
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          packages_before=$(dpkg -l | grep -c '^ii')
+          start=$(date +%s.%N)
+          case "$MODE" in
+          full)
+            curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+            sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
+            sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
+            sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
+            ;;
+          default)
+            sh .github/host-toolchain.sh start
+            sh .github/host-toolchain.sh wait
+            ;;
+          clang)
+            sh .github/host-toolchain.sh start clang
+            sh .github/host-toolchain.sh wait clang
+            ;;
+          esac
+          end=$(date +%s.%N)
+          packages_after=$(dpkg -l | grep -c '^ii')
+          archives_kib=$(du -sk /var/cache/apt/archives | cut -f1)
+          seconds=$(awk -v s="$start" -v e="$end" 'BEGIN { printf "%.1f", e - s }')
+          echo "TIMING mode=$MODE run=$RUN seconds=$seconds packages_added=$((packages_after - packages_before)) archives_kib=$archives_kib"
+          /usr/bin/clang --version | head -1
+          echo "STEP installed-major=$version"
+
+  smoke-default:
+    name: smoke default chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and link a C file with clang and ld.lld
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/smoke.c"
+          /usr/bin/clang -O2 -o "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/smoke.c"
+          "$RUNNER_TEMP/smoke"
+          /usr/bin/clang -O2 --ld-path=/usr/bin/ld.lld -o "$RUNNER_TEMP/smoke-lld" "$RUNNER_TEMP/smoke.c"
+          "$RUNNER_TEMP/smoke-lld"
+          echo "SMOKE default clang: $(/usr/bin/clang --version | head -1)"
+          echo "SMOKE default lld: $(ld.lld --version | head -1)"
+      - name: interpreter-compare's tools mode on the default chain
+        run: OUT="$RUNNER_TEMP/out" bash research/experiments/interpreter-compare/run.sh tools
+
+  smoke-clang:
+    name: smoke clang chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the clang chain and link as placement.sh does
+        run: |
+          sh .github/host-toolchain.sh start clang
+          sh .github/host-toolchain.sh wait clang
+          printf 'int main(void) { return 0; }\n' > "$RUNNER_TEMP/smoke.c"
+          /usr/bin/clang -O2 -c "$RUNNER_TEMP/smoke.c" -o "$RUNNER_TEMP/smoke.o"
+          /usr/bin/clang -O2 "$RUNNER_TEMP/smoke.o" -o "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke"
+          nm -n "$RUNNER_TEMP/smoke" | head -n 1
+          objdump --version | head -n 1
+          echo "SMOKE clang chain: $(/usr/bin/clang --version | head -1)"
+
+  placement:
+    name: placement steps on the clang chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the clang chain and check the placement job's tools
+        run: |
+          sh .github/host-toolchain.sh start clang
+          sh .github/host-toolchain.sh wait clang
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          missing=
+          for tool in /usr/bin/clang cargo make taskset perl python3 git nm objdump; do
+            command -v "$tool" >/dev/null || missing="$missing $tool"
+          done
+          test -z "$missing" || { echo "missing:$missing"; exit 1; }
+          /usr/bin/clang --version | head -1 | grep -q "clang version $version\." || exit 1
+          echo "STEP placement tools present; clang major $version"
+      - name: Build the compiler and test the layout tools
+        run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          make -C compiler build
+          python3 -I research/investigations/code-placement/layout.py self-test
+      - name: Build every image and check its layout
+        env:
+          CPUS: "0-3"
+          WHITEFOOT_CHECK_TIMEOUT: "3000"
+        run: |
+          rm -rf "$RUNNER_TEMP/placement"
+          perl .github/run-check.pl code-placement/build \
+            bash research/investigations/code-placement/placement.sh \
+            "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" \
+            "$RUNNER_TEMP/placement" 0 "$CPUS"
+          echo "STEP placement build and layout check passed"
+
+  pinned-release-copy:
+    name: copy of compiler-release's pinned Linux install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the major this commit pins, as the pinned Linux path does
+        run: |
+          LLVM=$(tr -d '[:space:]' < .github/llvm-major)
+          HOST_TOOLCHAIN_LLVM="$LLVM" sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          test "$(/usr/bin/clang -dumpversion | cut -d. -f1)" = "$LLVM"
+          ld.lld --version | head -n 1
+          echo "STEP pinned copy installed major $LLVM"
