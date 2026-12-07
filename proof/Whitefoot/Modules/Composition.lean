@@ -164,10 +164,7 @@ and the other chapters', the one DIAG-4 selects reported. It reads no other
 module's implementation record. -/
 def moduleVerdict (pr : Params) (sel : Select) (others : List ModuleJudgment) (p : Program) (m : ModId) :
     Option Rejection :=
-  sel (tagged (chapter5Judgments pr ++ others) p m ++
-    (((p.deps m).filter (·.pkg != p.stdRoot)).flatMap fun n => ((p.view n.interfaceFile).decls.filter (·.kind == .func)).filterMap fun d =>
-      if (p.implRecords n).any (fun f => (p.view f).decls.any (·.name == d.name)) then none
-      else some (Stage.semantic, rej "MOD-8" d.site [n.text])))
+  sel (tagged (chapter5Judgments pr ++ others) p m)
 
 /-! ## What a verdict reads -/
 
