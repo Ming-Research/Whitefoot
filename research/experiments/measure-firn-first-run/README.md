@@ -429,8 +429,9 @@ on commit 36f7ce3c5. One slice, 6 rounds, 378 rows; run 47939693964.
 | slice 1, rounds 1 to 6 | 47939693964 | 1117 s | 41 s | 1172 s |
 
 - `S` = 1117 + 41 = 1158 s, 19.3 minutes, against the estimate of 36.5 minutes
-  (`E_bytes(5)`): the rebuilds of `firn-bytes` take about 32 s each, from
-  (1158 - 778) / (3 sides x 4 more rebuilds), against the 83.6 s the estimate took
+  (`E_bytes(5)`): the rebuilds of `firn-bytes` take at most about 32 s each, from
+  (1158 - 778) / (3 sides x 4 more rebuilds), the final run having built the
+  candidate's compiler as well, which the probe did not; the estimate took 83.6 s
   from `firn-build`.
 - Every twin value equals the base's in every piece with a nonzero base value, so
   `d` = 0 for each; the pieces whose base value is 0 are `cold-build:llvm_differs`,
