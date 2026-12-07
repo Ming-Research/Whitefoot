@@ -12,13 +12,12 @@ and otherwise by strand order.
 
 namespace Kernel
 
-/-- What a run is given besides the code: the inputs of the execution, the
-trusted base's exhaustion, and the order in which a release walks the parts
-of a value, which [PROV-6] fixes. -/
+/-- What a run is given besides the code: the inputs of the execution and
+the trusted base's exhaustion. The order in which a release walks the parts
+of a value is carried by the step that owes the release [STOR-3]. -/
 structure Env where
   inputs : Inputs := {}
   exhaust : Exhaust := Exhaust.never
-  walk : Owned → List ObjId := Owned.handles
 
 /-- What a step is, as far as the inputs order it: a step that is neither a
 host effect nor a shared effect nor the end of a handle nor an end of the
@@ -49,10 +48,23 @@ variable {C P : Type}
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
   | .ref _ => false
+  | .range _ => false
 
 /-- The store with an activation's parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
   args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) store
+
+/-- The events of binding an activation's parameters: for each reference
+argument, the places its parameter selects [REF-1]. -/
+def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
+  args.filterMap fun (n, v) => v.targets.map (EvKind.refBind (.binding act n))
+
+/-- The event of an activation's bindings leaving scope at its return or its
+join [REF-2]; none when no binding holds a value. -/
+def activationEnd (store : Store) (act : ActId) : List EvKind :=
+  match store.activationRoots act with
+  | [] => []
+  | roots => [.scopeEnd roots]
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
@@ -78,7 +90,7 @@ def startMembers (m : Machine P) (st : Strand P) (cells : List Cell) :
     let member : Strand P := { id := child, frames := [{ point := entry, act }], member := true }
     let m' : Machine P :=
       { m with store := bindArgs m.store act (args ++ copies), strands := m.strands ++ [member] }
-    let (m'', st'', ids) := startMembers (m'.emit st.id [.start child])
+    let (m'', st'', ids) := startMembers (m'.emit st.id (.start child :: bindEvents act args))
       { st with started := st.started + 1 } cells rest
     (m'', st'', child :: ids)
 
@@ -145,7 +157,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .goto next => .next (m.setStrand { st with frames := here next }) eff
   | .call entry args dest resume =>
     let act : ActId := (s, st.acts)
-    .next (({ m with store := bindArgs m.store act args } : Machine P).setStrand
+    .next ((({ m with store := bindArgs m.store act args } : Machine P).emit s
+      (bindEvents act args)).setStrand
       { st with frames := { point := entry, act, dest } :: here resume, acts := st.acts + 1 }) eff
   | .ret result =>
     let received := !callers.isEmpty && f.dest.isSome
@@ -161,6 +174,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else
       match callers with
       | g :: rest =>
+        let m : Machine P := m.emit s (activationEnd m.store f.act)
         let m : Machine P := { m with store := m.store.dropActivation f.act }
         match f.dest, result with
         | some d, some v =>
@@ -175,7 +189,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     let started : Strand P := { id := child, frames := [{ point := entry, act }] }
     let m' : Machine P :=
       { m with store := bindArgs m.store act args, strands := m.strands ++ [started] }
-    .next ((m'.emit s [.start child]).setStrand
+    .next ((m'.emit s (.start child :: bindEvents act args)).setStrand
       { st with started := st.started + 1,
                 frames := { f with point := next, children := f.children ++ [child] } :: callers }) eff
   | .join next =>
@@ -184,8 +198,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .overlap members cells next =>
     let (m', st', ids) := startMembers m st cells members
     .next (m'.setStrand { st' with mode := .joining ids cells next }) eff
-  | .create kind value dest next =>
-    match create m s st.holding (s, st.creations) kind value dest with
+  | .create kind walk value dest next =>
+    match create m s st.holding (s, st.creations) kind walk value dest with
     | .ok m => .next (m.setStrand { st with frames := here next, creations := st.creations + 1 }) eff
     | .error e => .stop (.stuck e)
   | .share o dest next =>
@@ -200,9 +214,10 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     | .ok (m, pend) =>
       .next (m.setStrand { st with frames := here next, pending := pend ++ st.pending }) (eff ++ o)
     | .error e => .stop (.stuck e)
-  | .release places next =>
+  | .scopeExit ends rel next =>
+    let m := if ends.isEmpty then m else m.emit s [.scopeEnd ends]
     .next (m.setStrand { st with frames := here next,
-                                 pending := st.pending ++ places.map Pending.release }) eff
+                                 pending := st.pending ++ rel.map fun (p, w) => Pending.release p w }) eff
   | .atomicBegin targets next =>
     if !st.holding.isEmpty then .stop (.stuck "an atomic statement inside another")
     else
@@ -236,17 +251,18 @@ def rowStep [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) : Str
   | f :: callers =>
     match execRow st.holding (Code.rowAt c f.point f.act) m.store [] with
     | .stuck why => .stop (.stuck why)
-    | .ok store accs ctl =>
-      let m1 := ({ m with store } : Machine P).emit st.id (accs.map EvKind.access)
-      applyControl env m1 st f callers ctl ((accs.filter Access.shared).map fun _ => Effect.shared)
+    | .ok store evs ctl =>
+      let m1 := ({ m with store } : Machine P).emit st.id (evs.map RowEvent.toEvKind)
+      applyControl env m1 st f callers ctl
+        (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
 
 /-- A step the strand owes: a release, or an end of life. -/
-def pendingStep (env : Env) (m : Machine P) (st : Strand P) : Pending → StrandStep P
-  | .release p =>
+def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
+  | .release p walk =>
     let ends := match m.store.get? p with
-      | some (.owned v) => (env.walk v).map Effect.handleEnd
+      | some (.owned v) => (walk v).map Effect.handleEnd
       | _ => []
-    match release env.walk m st.id p with
+    match release walk m st.id p with
     | .ok (m, pend) => .next (m.setStrand { st with pending := pend ++ st.pending }) ends
     | .error e => .stop (.stuck e)
   | .endOfLife o r =>
@@ -280,7 +296,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
       else
         let st := { st with steps := st.steps + 1 }
         match st.pending with
-        | p :: rest => pendingStep env m { st with pending := rest } p
+        | p :: rest => pendingStep m { st with pending := rest } p
         | [] =>
           match st.mode with
           | .run => rowStep c env m st
@@ -295,6 +311,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
               let acts : List ActId := ids.map fun i => (i, 0)
               match reduceCells (m.emit s (ids.map EvKind.join)) s st.holding acts cells with
               | .ok m' =>
+                let m' := m'.emit s (acts.flatMap (activationEnd m'.store))
                 let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
                 .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
               | .error e => .stop (.stuck e)

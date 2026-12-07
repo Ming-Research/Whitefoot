@@ -67,10 +67,22 @@ end Place
 
 -- spec EXEC-2 5c21334b05565431
 /-- What a root or an argument holds: an owned value, or, for a reference
-variable, the place of its one target, a path [REF-1]. -/
+variable, the place of its one target, a path [REF-1]; or, for a reference
+whose path ends in a range, run or page step [REF-4], the element places that
+step selects, in logical order, captured when the reference is formed. Its
+element `i` is the place a subscript `r^[i]` selects and its length the
+reference's one measure `len`. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place)
+  | range (elems : List Place)
+
+/-- The places a reference selects: its one target, or its elements; `none`
+for an owned value. -/
+def Held.targets : Held → Option (List Place)
+  | .owned _ => none
+  | .ref p => some [p]
+  | .range es => some es
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write
@@ -188,6 +200,13 @@ def dropActivation (s : Store) (act : ActId) : Store :=
       match r with
       | .binding a _ => a != act
       | _ => true }
+
+/-- The roots of an activation's bindings that hold a value. -/
+def activationRoots (s : Store) (act : ActId) : List Root :=
+  s.roots.filterMap fun (r, _) =>
+    match r with
+    | .binding a _ => if a == act then some r else none
+    | _ => none
 
 /-- The values of an activation's bindings. -/
 def activation (s : Store) (act : ActId) : List Held :=
