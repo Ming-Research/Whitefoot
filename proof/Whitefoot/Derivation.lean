@@ -301,7 +301,7 @@ def familyValues (a : Atom) (ls : List Lit) : List Affine :=
   ls.flatMap (fun l =>
     let compared : List Affine := (match l with
       | .le e | .eq e | .ne e => [e]
-      | .excl _ _ | .inSet _ _ => []
+      | .excl e s | .inSet e s => s.map (fun m => e - Affine.ofConst m)
       | _ => [])
     compared.filterMap (fun e =>
       let c := e.coeff a
