@@ -96,11 +96,8 @@ jobs:
       - name: Install the host toolchain (GitHub)
         if: inputs.runner == 'github'
         run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
           rustup default stable
 
       # A hosted runner has no perf for its kernel and keeps profiling closed.
