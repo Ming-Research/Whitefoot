@@ -147,6 +147,43 @@ fn open() -> TypeRanges {
     }
 }
 
+/// A derivation that reads the state's facts at each point it is asked
+/// about, as the one derivation's judgment, interval and contradiction
+/// do, so the entries the walk makes the state form are the ones it would
+/// form under that derivation; it judges every goal proved.
+struct Reading;
+
+impl Derivation for Reading {
+    fn interval(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        value: ValueId,
+    ) -> Result<Option<(i128, i128)>, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(type_interval(state, value))
+    }
+
+    fn judge(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        _: &Goal,
+    ) -> Result<Outcome, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(Outcome::Proved)
+    }
+
+    fn contradictory(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(false)
+    }
+}
+
 fn block_id(block: usize) -> IrBlockId {
     IrBlockId(u32::try_from(block).expect("a block id"))
 }
@@ -1427,7 +1464,7 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
         let forms = forms_of(&body, &["chain"]);
         let form = kept(&forms, "chain");
         let mut state = form.state().expect("the state forms");
-        form.sources(&mut state, &mut proved()).expect("the sources form");
+        form.sources(&mut state, &mut Reading).expect("the sources form");
         state.entry_builds()
     };
     let (half, whole) = (builds(64), builds(128));
