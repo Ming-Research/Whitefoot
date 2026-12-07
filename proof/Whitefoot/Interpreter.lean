@@ -461,7 +461,7 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
             | .error e => .stop (.stuck e)
           | .atomic o h seen next => atomicStep m st o h seen next
 
-/-- Whether an order's place gives strand/-- Whether an order's place gives strand `s` its turn: it names `s`, or the
+/-- Whether an order's place gives strand `s` its turn: it names `s`, or the
 order's list is used up. -/
 def namesNext (s : StrandId) : Option StrandId → Bool
   | some x => x == s
