@@ -707,6 +707,23 @@ fn dump_values() {
         &["mark"],
         OverlapLowering::Off,
     );
+    let (function, layout) = expanded_with(
+        include_bytes!("../../../../tests/conformance/cases/x-requires-output-capacity-run.wf"),
+        "copy_bytes",
+        OverlapLowering::On,
+    );
+    println!(
+        "@@@ phase copy_bytes expanded\n{:?}\n{}",
+        super::validated(&function),
+        render(&function)
+    );
+    for (number, chunk) in layout.chunks.iter().enumerate() {
+        println!(
+            "@@@ phase copy_bytes chunk {number}\n{:?}\n{}",
+            super::validated(&chunk.function),
+            render(&chunk.function)
+        );
+    }
 }
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
