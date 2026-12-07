@@ -165,17 +165,15 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # The LLVM major the gate pins, as /usr/bin/clang and ld.lld, with its
-      # sanitizer runtimes, which the apt.llvm.org installer leaves out.
+      # The LLVM major the gate pins, as /usr/bin/clang, ld.lld and
+      # llvm-symbolizer, with the sanitizer runtimes: the host toolchain
+      # script's sanitizers mode installs clang, lld, llvm and the runtimes
+      # without recommended packages, so no lldb or clangd
+      # (.github/host-toolchain.sh holds the command and its check).
       - name: Install the host toolchain
         run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-          version=$(tr -d '[:space:]' < .github/llvm-major)
-          sudo bash "$RUNNER_TEMP/llvm.sh" "$version"
-          sudo apt-get install -y --no-install-recommends "libclang-rt-$version-dev"
-          sudo ln -sf "/usr/bin/clang-$version" /usr/bin/clang
-          sudo ln -sf "/usr/bin/ld.lld-$version" /usr/bin/ld.lld
-          /usr/bin/clang --version
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers
           rustup default stable
           cargo --version
           nproc
