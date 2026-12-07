@@ -496,7 +496,8 @@ pub enum IrAnalysisInstruction {
     /// A range split of a counted loop [PAR-2] in place of the loop, whose
     /// blocks are the synthesized chunk `chunk` of the expanded function: the
     /// chunk runs from `lower` to `upper` over the contents of `captures` and,
-    /// for a reduction, the content of `accumulator`. `result` is the
+    /// for a reduction, the content of `accumulator`, and keeps the cells of
+    /// the run each of `indexed` names private to each leaf. `result` is the
     /// reduction's value or the map's token; each root the loop carries gets
     /// a new content. Only the expanded phase holds it.
     LoopSplit {
@@ -507,6 +508,7 @@ pub enum IrAnalysisInstruction {
         captures: Vec<IrRootId>,
         accumulator: Option<IrRootId>,
         new_contents: Vec<IrNewContent>,
+        indexed: Vec<IrPlaceId>,
     },
     /// A call that a conditional statement makes only where `condition` has
     /// the tag `tag`, handed beside its group's other calls as a call of a

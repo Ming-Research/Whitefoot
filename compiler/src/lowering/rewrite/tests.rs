@@ -578,6 +578,25 @@ fn a_refused_range_split_compares_equal_with_todays_lowering() {
     });
 }
 
+/// Split loops whose leaves keep indexed families private [PAR-2]: a
+/// `+wrap` into one cell of a boxed run, marks of bytes, words and Bools,
+/// and two field families of records, an addition and an `or`. Each family
+/// passes the chunk its run's range and a flag that the range is not a
+/// private one, and the splitter the run's length, once for each run.
+#[test]
+fn indexed_families_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-add-wrap.wf"),
+        OverlapLowering::On,
+        &["reduce"],
+    );
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/programs/parallel/indexed_marks_fields.wf"),
+        OverlapLowering::On,
+        &["marks_one", "marks_zero", "marks_bool", "field_values"],
+    );
+}
+
 #[test]
 #[ignore = "prints the two forms for reading"]
 fn dump_pruned_reduction() {

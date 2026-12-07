@@ -547,6 +547,7 @@ impl Representation<'_, '_> {
             result: IrType::Bool,
             captures,
             by_value: true,
+            families: Vec::new(),
         };
         // Today's lowering builds a callback with no overlap of its own.
         let mut function = callback.function;

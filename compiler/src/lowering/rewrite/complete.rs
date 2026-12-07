@@ -9,17 +9,21 @@
 use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, retarget};
-use super::represent::{Capture, CaptureSource, PendingGuard, PendingSplit, represent};
+use super::represent::{
+    Capture, CaptureSource, ChunkFamily, FamilyCaptures, PendingGuard, PendingSplit, represent,
+};
 use super::{Groups, RewriteFailure, order, validated};
+use crate::ir::{IrIndexedFamilyKind, IrIndexedProjection, IrIndexedReduction};
 use crate::lowering::builder::{
     LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
-    prune_capture_parameters, split_detail, split_line, splitter,
+    lower_scalar_constant, operation, prune_capture_parameters, split_detail, split_line, splitter,
 };
-use crate::semantic::{CheckedFunction, LoopActualization};
+use crate::lowering::lower_type;
+use crate::semantic::{CheckedFunction, IndexedFamilyKind, IndexedReduction, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
-    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrTerminator, IrType,
-    IrValueId, NodePath, OverlapLowering,
+    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrPlaceId, IrTerminator,
+    IrType, IrValueId, NodePath, OverlapLowering,
 };
 
 const U64: IrType = IrType::Integer {
@@ -115,7 +119,7 @@ pub(crate) fn complete<'c>(
         while let Some(guard) = guards.next_if(|guard| guard.site < outlined.statement) {
             guard.file(function, context, symbol, overlap)?;
         }
-        let split = splits
+        let mut split = splits
             .iter_mut()
             .find(|split| split.as_ref().is_some_and(|split| split.chunk as usize == number))
             .and_then(Option::take)
@@ -127,8 +131,11 @@ pub(crate) fn complete<'c>(
             statement,
             position,
             counted_at,
+            indexed,
             ..
         } = outlined;
+        let (families, mut reductions) = families(context, &indexed, &split.families)?;
+        split.signature.families = families;
         let signature = &split.signature;
         let result_type = signature.result;
         if let LoopActualization::Reduction { combine, .. } = actualization
@@ -180,10 +187,27 @@ pub(crate) fn complete<'c>(
             .map(|capture| reconstruction_count(capture.source))
             .sum();
         let needed = if wide {
-            prune_capture_parameters(&mut chunk, reconstructions, &[]).map_err(RewriteFailure::Lowering)?
+            // The splitter reads what the indexed families give, whether or
+            // not the chunk does.
+            let retained = chunk
+                .parameters
+                .get(3..)
+                .ok_or(RewriteFailure::malformed())?
+                .iter()
+                .zip(&signature.captures)
+                .filter_map(|((value, _), capture)| {
+                    matches!(capture.source, CaptureSource::Built(_)).then_some(*value)
+                })
+                .collect::<Vec<_>>();
+            prune_capture_parameters(&mut chunk, reconstructions, &retained).map_err(RewriteFailure::Lowering)?
         } else {
             vec![true; signature.captures.len()]
         };
+        for reduction in &mut reductions {
+            for at in [&mut reduction.capture, &mut reduction.private, &mut reduction.count] {
+                *at = needed.get(..*at).ok_or(RewriteFailure::malformed())?.iter().filter(|needed| **needed).count();
+            }
+        }
         let captures = signature
             .captures
             .iter()
@@ -267,6 +291,11 @@ pub(crate) fn complete<'c>(
                         IrOperation::RuntimeBoxPayload { nominal, owner },
                     )?
                 }
+                CaptureSource::Built(at) => {
+                    let (instructions, value) = split.built.get(at).ok_or(RewriteFailure::malformed())?;
+                    out.extend(instructions.iter().cloned());
+                    *value
+                }
             });
         }
         let seed = match split.seed {
@@ -294,7 +323,7 @@ pub(crate) fn complete<'c>(
                 captures: values,
                 weight: 0,
                 work: None,
-                indexed: Vec::new(),
+                indexed: reductions.clone(),
             },
         });
         let splitter_function = splitter(
@@ -306,6 +335,7 @@ pub(crate) fn complete<'c>(
             actualization,
             result_type,
             &capture_types,
+            &reductions,
         )
         .map_err(RewriteFailure::Lowering)?;
         let mut synthesis = context.synthesis.borrow_mut();
@@ -360,7 +390,74 @@ const fn reconstruction_count(source: CaptureSource) -> usize {
         CaptureSource::Direct(_) => 0,
         CaptureSource::BoxSlot { .. } => 1,
         CaptureSource::Payload { .. } => 2,
+        CaptureSource::Built(_) => 0,
     }
+}
+
+/// The indexed families of a split, each with the place of its run in
+/// `indexed` and its captures in `captures`: as its chunk reaches them, and
+/// as the split hands them to its leaves, before the chunk's unused captures
+/// are pruned [PAR-2].
+fn families(
+    context: &LoweringContext<'_>,
+    indexed: &[(IrPlaceId, IndexedReduction)],
+    captures: &[FamilyCaptures],
+) -> Result<(Vec<ChunkFamily>, Vec<IrIndexedReduction>), RewriteFailure> {
+    if indexed.len() != captures.len() {
+        return Err(RewriteFailure::malformed());
+    }
+    let mut families = Vec::with_capacity(indexed.len());
+    let mut reductions = Vec::with_capacity(indexed.len());
+    for ((run, family), at) in indexed.iter().zip(captures) {
+        let element = match lower_type(context.erasure, family.root.ty).map_err(RewriteFailure::Lowering)? {
+            IrType::Array { element, .. } | IrType::Buffer { element } | IrType::Window { element, .. } => {
+                element
+            }
+            _ => return Err(RewriteFailure::malformed()),
+        };
+        let value_type = lower_type(context.erasure, family.value_type).map_err(RewriteFailure::Lowering)?;
+        let projection = IrIndexedProjection {
+            root_element: context
+                .elements
+                .get(element.index())
+                .copied()
+                .ok_or(RewriteFailure::malformed())?,
+            fields: family.fields.clone(),
+            value_type,
+        };
+        let (kind, private_type, mark) = match &family.kind {
+            IndexedFamilyKind::Reduce { op } => (
+                IrIndexedFamilyKind::Reduce {
+                    op: operation(*op),
+                    identity: identity(*op, value_type).ok_or(RewriteFailure::malformed())?,
+                },
+                value_type,
+                None,
+            ),
+            IndexedFamilyKind::Mark { constant } => {
+                let constant = lower_scalar_constant(constant).map_err(RewriteFailure::Lowering)?;
+                (IrIndexedFamilyKind::Mark { constant }, IrType::Bool, Some(constant))
+            }
+        };
+        families.push(ChunkFamily {
+            run: *run,
+            fields: family.fields.clone(),
+            range: at.range,
+            private: at.private,
+            projection: projection.clone(),
+            private_type,
+            mark,
+        });
+        reductions.push(IrIndexedReduction {
+            capture: at.range,
+            private: at.private,
+            count: at.count,
+            projection,
+            kind,
+            root: None,
+        });
+    }
+    Ok((families, reductions))
 }
 
 /// Puts a refused split's chunk into `function` where its placeholder
@@ -416,6 +513,14 @@ fn splice(
         let address = match capture.source {
             CaptureSource::Direct(value) => {
                 values[parameter.index()] = value;
+                continue;
+            }
+            // Defined after the seed, in the order of the captures, as
+            // today's lowering defines them for a refused candidate.
+            CaptureSource::Built(at) => {
+                let (instructions, value) = split.built.get(at).ok_or(RewriteFailure::malformed())?;
+                out.extend(instructions.iter().cloned());
+                values[parameter.index()] = *value;
                 continue;
             }
             CaptureSource::BoxSlot { address, .. } | CaptureSource::Payload { address, .. } => address,

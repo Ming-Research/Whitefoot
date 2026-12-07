@@ -12,13 +12,13 @@ use std::collections::{HashMap, HashSet};
 use super::{CountedLoop, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
-    BindingId, CheckedFunction, CheckedPlaceRoot, CheckedStatement, CheckedType,
-    FunctionPermissions, LoopActualization, LoopPermission,
+    BindingId, CheckedFunction, CheckedPlaceRoot, CheckedPlaceStep, CheckedStatement, CheckedType,
+    FunctionPermissions, IndexedReduction, LoopActualization, LoopPermission,
 };
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrNewContent, IrOrigin,
-    IrParameterOf, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrSynthesis, IrTerminator,
-    IrType, IrValueId, NodePath, OverlapLowering,
+    IrParameterOf, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
+    IrSynthesis, IrTerminator, IrType, IrValueId, NodePath, OverlapLowering,
 };
 
 /// One counted loop outlined into its chunk.
@@ -42,7 +42,15 @@ pub(crate) struct Outlined {
     /// Where the loop's counted ranges stood among the function's, which a
     /// refused split puts them back at.
     pub(crate) counted_at: usize,
+    /// The indexed families whose cells each leaf keeps private, in the
+    /// order the loop's permission lists them, each with the place of its
+    /// run in the function and in the chunk.
+    pub(crate) indexed: Vec<(IrPlaceId, IndexedReduction)>,
 }
+
+/// One counted loop a range split outlines: its region, how the split
+/// combines its leaves, and the indexed families each leaf keeps private.
+pub(super) type Candidate = (IrRegionId, LoopActualization, Vec<IndexedReduction>);
 
 /// The bindings in scope at the statement `target` within `statements`, the
 /// enclosing scopes' included, or `None` where `target` is not there.
@@ -104,6 +112,32 @@ fn capture_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, R
     IrRootId::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
+/// The place of the run an indexed family's cells are in: its binding's
+/// storage, then the fields and `Box` contents to the run [PAR-2].
+fn family_run(function: &mut IrFunction, family: &IndexedReduction) -> Result<IrPlaceId, RewriteFailure> {
+    let CheckedPlaceRoot::Binding(binding) = family.root.root else {
+        return Err(RewriteFailure::malformed());
+    };
+    let base = storage_root(function, binding)?;
+    let steps = family
+        .root
+        .path
+        .iter()
+        .map(|step| match step {
+            CheckedPlaceStep::Field(field) => Ok(IrStep::Field(*field)),
+            CheckedPlaceStep::BoxReferent(_) => Ok(IrStep::Deref),
+            _ => Err(RewriteFailure::Unsupported("an indexed family's run below an element or a payload")),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let place = IrPlaceId::from_index(function.analysis.places.len()).ok_or(RewriteFailure::malformed())?;
+    function.analysis.places.push(IrPlace {
+        base,
+        steps,
+        possible_roots: vec![base],
+    });
+    Ok(place)
+}
+
 fn storage_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, RewriteFailure> {
     function
         .analysis
@@ -149,7 +183,7 @@ pub(super) fn candidates(
     function: &IrFunction,
     overlap: OverlapLowering,
     permissions: Option<&FunctionPermissions>,
-) -> Result<Vec<(IrRegionId, LoopActualization)>, RewriteFailure> {
+) -> Result<Vec<Candidate>, RewriteFailure> {
     let mut candidates = Vec::new();
     if overlap != OverlapLowering::On {
         return Ok(candidates);
@@ -177,16 +211,28 @@ pub(super) fn candidates(
         let Some(actualization) = permission.actualization else {
             continue;
         };
-        if !permission.indexed.is_empty() {
-            return Err(RewriteFailure::Unsupported("a split with indexed families"));
+        // A family that calls update reaches its cells through the blocks
+        // its calls are given; one below an enum payload today's lowering
+        // declines to split.
+        for family in &permission.indexed {
+            if !family.calls.is_empty() {
+                return Err(RewriteFailure::Unsupported("a split whose indexed families calls update"));
+            }
+            if family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })) {
+                return Err(RewriteFailure::Unsupported("a split with an indexed family below a payload"));
+            }
         }
-        candidates.push((IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?, actualization));
+        candidates.push((
+            IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?,
+            actualization,
+            permission.indexed.clone(),
+        ));
     }
     // A candidate inside another is outlined with it, into its chunk.
-    for (region, _) in &candidates {
+    for (region, ..) in &candidates {
         let mut parent = function.analysis.regions[region.index()].parent;
         while let Some(enclosing) = parent {
-            if candidates.iter().any(|(candidate, _)| *candidate == enclosing) {
+            if candidates.iter().any(|(candidate, ..)| *candidate == enclosing) {
                 return Err(RewriteFailure::Unsupported("a split inside a split"));
             }
             parent = function.analysis.regions[enclosing.index()].parent;
@@ -204,11 +250,11 @@ pub(super) fn outline(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     layout: &mut Layout,
-    candidates: Vec<(IrRegionId, LoopActualization)>,
+    candidates: Vec<Candidate>,
 ) -> Result<HashSet<IrBlockId>, RewriteFailure> {
     let mut removed = HashSet::new();
     let mut outlined = Vec::with_capacity(candidates.len());
-    for (chunk, (region, actualization)) in candidates.into_iter().enumerate() {
+    for (chunk, (region, actualization, indexed)) in candidates.into_iter().enumerate() {
         let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::malformed())?;
         outlined.push(outline_one(
             function,
@@ -216,8 +262,7 @@ pub(super) fn outline(
             regions,
             statements,
             layout,
-            region,
-            actualization,
+            (region, actualization, indexed),
             chunk,
             &mut removed,
         )?);
@@ -235,8 +280,7 @@ fn outline_one(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     layout: &mut Layout,
-    region: IrRegionId,
-    actualization: LoopActualization,
+    (region, actualization, indexed): Candidate,
     chunk: u32,
     removed: &mut HashSet<IrBlockId>,
 ) -> Result<Outlined, RewriteFailure> {
@@ -312,6 +356,13 @@ fn outline_one(
     if !function.blocks[exit.index()].parameters.is_empty() {
         return Err(RewriteFailure::Unsupported("a split loop whose exit joins"));
     }
+
+    // Each indexed family's run, by a place the function and the chunk
+    // share.
+    let indexed = indexed
+        .into_iter()
+        .map(|family| Ok((family_run(function, &family)?, family)))
+        .collect::<Result<Vec<_>, RewriteFailure>>()?;
 
     // The chunk: a copy of the function's tables and values, with the
     // loop's blocks after an entry that takes the captures' contents.
@@ -536,6 +587,7 @@ fn outline_one(
         captures: captures.clone(),
         accumulator,
         new_contents,
+        indexed: indexed.iter().map(|(run, _)| *run).collect(),
     });
     let after = std::mem::replace(
         &mut function.blocks[exit.index()],
@@ -603,6 +655,7 @@ fn outline_one(
         actualization,
         statement: path,
         position: range.start,
+        indexed,
     })
 }
 

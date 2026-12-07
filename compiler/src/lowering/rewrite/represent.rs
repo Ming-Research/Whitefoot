@@ -102,6 +102,11 @@ pub(crate) enum CaptureSource {
         nominal: crate::IrNominalId,
         referent: IrAddressed,
     },
+    /// What an indexed family gives each leaf [PAR-2]: its run's range, the
+    /// flag that says the range is a private one, or the run's length. The
+    /// value is the one the split's built instructions at `built` define
+    /// where the split stands; it has no root of the chunk's.
+    Built(usize),
 }
 
 /// One capture of a split: its root, how it is passed, the type passed, and
@@ -123,6 +128,35 @@ pub(crate) struct ChunkSignature {
     /// Whether each capture comes in as the value it holds, wherever the
     /// function it is outlined from keeps it: a wake callback's do.
     pub(crate) by_value: bool,
+    /// The indexed families whose cells the chunk reaches through the
+    /// private range and flag its captures give.
+    pub(crate) families: Vec<ChunkFamily>,
+}
+
+/// One indexed family as a chunk reaches it [PAR-2]: an element of its run,
+/// then its fields, is a cell of the range the capture at `range` gives,
+/// which the flag at `private` says is private, as today's lowering
+/// addresses it.
+#[derive(Clone, Debug)]
+pub(crate) struct ChunkFamily {
+    pub(crate) run: crate::IrPlaceId,
+    pub(crate) fields: Vec<u32>,
+    pub(crate) range: usize,
+    pub(crate) private: usize,
+    pub(crate) projection: crate::ir::IrIndexedProjection,
+    pub(crate) private_type: IrType,
+    /// The constant a mark family writes.
+    pub(crate) mark: Option<IrConstant>,
+}
+
+/// Where the captures of one indexed family stand in a split's captures:
+/// its range, its private flag, and its run's length, which families of one
+/// run share.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FamilyCaptures {
+    pub(crate) range: usize,
+    pub(crate) private: usize,
+    pub(crate) count: usize,
 }
 
 /// A range split the representing step met: where its placeholder stood,
@@ -140,6 +174,11 @@ pub(crate) struct PendingSplit {
     pub(crate) signature: ChunkSignature,
     /// How many source calls the function made before the loop.
     pub(crate) calls: usize,
+    /// The instructions that define each built capture's value where the
+    /// split stands, and the value.
+    pub(crate) built: Vec<(Vec<IrInstruction>, IrValueId)>,
+    /// The captures of each indexed family, in the placeholder's order.
+    pub(crate) families: Vec<FamilyCaptures>,
 }
 
 /// Represents `function`, the physical function `index` of `checked`, whose
@@ -214,11 +253,13 @@ pub(crate) fn represent<'c>(
     let mut parameters = Vec::with_capacity(checked.parameters.len());
     let mut entry_values = HashMap::new();
     let mut captured = HashMap::new();
+    let mut families = Vec::new();
     if let Some(chunk) = chunk {
         let given = std::mem::take(&mut function.parameters);
         for ((value, _), ty) in given.iter().zip([chunk.result, U64, U64]) {
             parameters.push((*value, ty));
         }
+        let first = parameters.len();
         for capture in &chunk.captures {
             let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
             function.values.push(capture.ty);
@@ -226,11 +267,37 @@ pub(crate) fn represent<'c>(
             if capture.readonly {
                 function.readonly_reference_parameters.push(value);
             }
+            // What an indexed family gives stands for no root.
+            if matches!(capture.source, CaptureSource::Built(_)) {
+                continue;
+            }
             captured.insert(capture.root, (value, capture.source));
             if chunk.by_value {
                 *storage.get_mut(capture.root.index()).ok_or(RewriteFailure::malformed())? = Storage::Value;
                 addresses.remove(&capture.root);
             }
+        }
+        let parameter = |at: usize| {
+            parameters
+                .get(first + at)
+                .map(|(value, _)| *value)
+                .ok_or(RewriteFailure::malformed())
+        };
+        for family in &chunk.families {
+            families.push(Family {
+                run: function
+                    .analysis
+                    .places
+                    .get(family.run.index())
+                    .cloned()
+                    .ok_or(RewriteFailure::malformed())?,
+                fields: family.fields.clone(),
+                slice: parameter(family.range)?,
+                private: parameter(family.private)?,
+                projection: family.projection.clone(),
+                private_type: family.private_type,
+                mark: family.mark,
+            });
         }
     }
     for parameter in checked.parameters.iter().filter(|_| chunk.is_none()) {
@@ -308,6 +375,7 @@ pub(crate) fn represent<'c>(
         callbacks,
         guards: Vec::new(),
         held_entries: std::mem::take(&mut layout.held_entries),
+        families,
     };
     representation.awaited_types()?;
     let mut entry_states = representation.entry_states()?;
@@ -350,6 +418,12 @@ pub(crate) fn represent<'c>(
         split.lower = resolve(split.lower);
         split.upper = resolve(split.upper);
         split.seed = split.seed.map(resolve);
+        for (instructions, value) in &mut split.built {
+            for instruction in instructions {
+                instruction.remap_operands(resolve);
+            }
+            *value = resolve(*value);
+        }
     }
     for counted in &mut layout.counted {
         counted.lower = resolve(counted.lower);
@@ -482,6 +556,21 @@ struct Representation<'f, 'c> {
     /// The records of each borrow of the entries a key set names in a held
     /// map, by the key set's value.
     held_entries: HashMap<IrValueId, HeldEntries>,
+    /// The indexed families a chunk reaches through its captures.
+    families: Vec<Family>,
+}
+
+/// One indexed family a chunk reaches [PAR-2]: its run, the fields from an
+/// element to a cell, and the parameters that give the leaf's range of the
+/// run and say whether the range is a private one.
+struct Family {
+    run: IrPlace,
+    fields: Vec<u32>,
+    slice: IrValueId,
+    private: IrValueId,
+    projection: crate::ir::IrIndexedProjection,
+    private_type: IrType,
+    mark: Option<IrConstant>,
 }
 
 /// A guarded call whose guard function is not synthesized yet: its call
@@ -1663,14 +1752,25 @@ impl Representation<'_, '_> {
                                 if self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::malformed());
                                 }
-                                if releases {
-                                    displaced = self.displaced_at(&mut rewritten, address, referent)?;
+                                // [PAR-2] a mark family's cell is marked
+                                // where the leaf's storage keeps it.
+                                if let Some((private, constant)) = self.family_mark(&written) {
+                                    rewritten.push(IrInstruction::IndexedMark {
+                                        address,
+                                        private,
+                                        constant,
+                                        value_type: referent.ty(),
+                                    });
+                                } else {
+                                    if releases {
+                                        displaced = self.displaced_at(&mut rewritten, address, referent)?;
+                                    }
+                                    rewritten.push(IrInstruction::Store {
+                                        address,
+                                        value,
+                                        referent,
+                                    });
                                 }
-                                rewritten.push(IrInstruction::Store {
-                                    address,
-                                    value,
-                                    referent,
-                                });
                             }
                         },
                     }
@@ -2291,11 +2391,13 @@ impl Representation<'_, '_> {
                     captures,
                     accumulator,
                     new_contents,
+                    indexed,
                 } => {
-                    let captures = captures
+                    let mut captures = captures
                         .iter()
                         .map(|root| self.capture(*root, &state, block))
                         .collect::<Result<Vec<_>, _>>()?;
+                    let (built, families) = self.indexed_captures(&indexed, &state, &mut captures)?;
                     let seed = match accumulator {
                         Some(root) => Some(
                             state
@@ -2329,8 +2431,11 @@ impl Representation<'_, '_> {
                             result: ty,
                             captures,
                             by_value: false,
+                            families: Vec::new(),
                         },
                         calls: self.source_calls.len(),
+                        built,
+                        families,
                     });
                 }
                 IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::malformed()),
@@ -2648,17 +2753,23 @@ impl Representation<'_, '_> {
                 };
                 self.define_as(out, result, ty, operation)?;
             }
-            // The address of the storage the place names.
+            // The address of the storage the place names: an indexed
+            // family's cell in a chunk, or what the steps project.
             _ => {
-                let range = match self.formed_below(out, place, state, &mut deferred)? {
-                    Some((slice, steps)) => Some((slice, steps)),
-                    None => self.range_base(place, state)?,
-                };
-                let (address, _) = match range {
-                    Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
+                let address = match self.indexed_access(out, place, &mut deferred)? {
+                    Some((address, _)) => address,
                     None => {
-                        let (address, referent, steps) = self.place_base(out, place, state)?;
-                        self.project_access(out, address, referent, steps, &mut deferred, write)?
+                        let range = match self.formed_below(out, place, state, &mut deferred)? {
+                            Some((slice, steps)) => Some((slice, steps)),
+                            None => self.range_base(place, state)?,
+                        };
+                        match range {
+                            Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?.0,
+                            None => {
+                                let (address, referent, steps) = self.place_base(out, place, state)?;
+                                self.project_access(out, address, referent, steps, &mut deferred, write)?.0
+                            }
+                        }
                     }
                 };
                 self.substitute.insert(result, address);
@@ -3525,12 +3636,80 @@ impl Representation<'_, '_> {
         write: bool,
     ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
         let mut deferred = self.take_offsets(out, place);
-        let (address, referent, steps) = self.place_base(out, place, state)?;
-        let projected = self.project_access(out, address, referent, steps, &mut deferred, write)?;
+        let projected = match self.indexed_access(out, place, &mut deferred)? {
+            Some(cell) => cell,
+            None => {
+                let (address, referent, steps) = self.place_base(out, place, state)?;
+                self.project_access(out, address, referent, steps, &mut deferred, write)?
+            }
+        };
         if !Self::all_put(&deferred) {
             return Err(RewriteFailure::malformed());
         }
         Ok(projected)
+    }
+
+    /// The indexed family a cell of which `place` names in a chunk, and the
+    /// cell's element offset and the target domain the element owes: an
+    /// element of the family's run, then the family's fields [PAR-2].
+    fn family_cell(&self, place: &IrPlace) -> Option<(usize, IrValueId, crate::semantic::CheckedTargetDomainObligation)> {
+        self.families.iter().enumerate().rev().find_map(|(index, family)| {
+            if place.base != family.run.base {
+                return None;
+            }
+            let rest = place.steps.strip_prefix(family.run.steps.as_slice())?;
+            let [
+                IrStep::Index {
+                    offset,
+                    target_domain: Some(domain),
+                },
+                fields @ ..,
+            ] = rest
+            else {
+                return None;
+            };
+            (fields.len() == family.fields.len()
+                && fields
+                    .iter()
+                    .zip(&family.fields)
+                    .all(|(step, field)| *step == IrStep::Field(*field)))
+            .then_some((index, *offset, *domain))
+        })
+    }
+
+    /// The address of the indexed family's cell `place` names in a chunk,
+    /// in the leaf's range and its private storage, as today's lowering
+    /// addresses it, its offset put back first; or none for another place.
+    fn indexed_access(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: &IrPlace,
+        deferred: &mut Deferred,
+    ) -> Result<Option<(IrValueId, IrAddressed)>, RewriteFailure> {
+        let Some((index, offset, domain)) = self.family_cell(place) else {
+            return Ok(None);
+        };
+        let family = &self.families[index];
+        let referent = IrAddressed::of(family.projection.value_type).ok_or(RewriteFailure::malformed())?;
+        let operation = IrOperation::IndexedAddress {
+            slice: family.slice,
+            offset,
+            private: family.private,
+            projection: family.projection.clone(),
+            private_type: family.private_type,
+            target_domain: domain.into(),
+        };
+        Self::put_offset(out, deferred, offset);
+        let address = self.define(out, IrType::Address(referent), operation)?;
+        Ok(Some((address, referent)))
+    }
+
+    /// The private flag and the constant of the mark family a cell of which
+    /// `place` names in a chunk.
+    fn family_mark(&self, place: &IrPlace) -> Option<(IrValueId, IrConstant)> {
+        let (index, ..) = self.family_cell(place)?;
+        let family = &self.families[index];
+        Some((family.private, family.mark?))
     }
 
     /// The address of one element of the run `slice` describes and of the
@@ -3579,6 +3758,81 @@ impl Representation<'_, '_> {
             .copied()
             .ok_or(RewriteFailure::malformed())?;
         IrAddressed::of(ty).ok_or(RewriteFailure::malformed())
+    }
+
+    /// The captures each indexed family of a split adds after the bindings'
+    /// [PAR-2]: its run's range, a flag that the range is not a private one,
+    /// and, once for each run, the run's length; each defined where the split
+    /// stands, the run's address projected anew for each, as today's lowering
+    /// defines them.
+    fn indexed_captures(
+        &mut self,
+        runs: &[crate::IrPlaceId],
+        state: &State,
+        captures: &mut Vec<Capture>,
+    ) -> Result<(Vec<(Vec<IrInstruction>, IrValueId)>, Vec<FamilyCaptures>), RewriteFailure> {
+        let mut built = Vec::new();
+        let mut families = Vec::new();
+        let mut counts: Vec<(IrPlace, usize)> = Vec::new();
+        for run in runs {
+            let place = self.place(*run)?.clone();
+            let push = |captures: &mut Vec<Capture>,
+                        built: &mut Vec<(Vec<IrInstruction>, IrValueId)>,
+                        defined: (Vec<IrInstruction>, IrValueId),
+                        ty: IrType| {
+                built.push(defined);
+                captures.push(Capture {
+                    root: place.base,
+                    source: CaptureSource::Built(built.len() - 1),
+                    ty,
+                    readonly: false,
+                });
+                captures.len() - 1
+            };
+            let mut out = Vec::new();
+            let (range, ty) = self.run_range(&mut out, &place, state)?;
+            let range_at = push(captures, &mut built, (out, range), ty);
+            let mut out = Vec::new();
+            let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+            let private_at = push(captures, &mut built, (out, flag), IrType::Bool);
+            let count_at = match counts.iter().find(|(seen, _)| seen.base == place.base && seen.steps == place.steps) {
+                Some((_, at)) => *at,
+                None => {
+                    let mut out = Vec::new();
+                    let (slice, _) = self.run_range(&mut out, &place, state)?;
+                    let count = self.define(&mut out, U64, IrOperation::SliceMeasure { slice })?;
+                    let at = push(captures, &mut built, (out, count), U64);
+                    counts.push((place.clone(), at));
+                    at
+                }
+            };
+            families.push(FamilyCaptures {
+                range: range_at,
+                private: private_at,
+                count: count_at,
+            });
+        }
+        Ok((built, families))
+    }
+
+    /// The range of the whole run at `place`, from its address, and its
+    /// type.
+    fn run_range(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: &IrPlace,
+        state: &State,
+    ) -> Result<(IrValueId, IrType), RewriteFailure> {
+        let (address, referent) = self.place_access(out, place, state, true)?;
+        let (element, operation) = match referent {
+            IrAddressed::Buffer { element } => (element, IrOperation::SliceFromBuffer { buffer: address }),
+            IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
+                (element, IrOperation::SliceFromRun { run: address })
+            }
+            _ => return Err(RewriteFailure::Unsupported("an indexed family's run")),
+        };
+        let ty = IrType::Range { element };
+        Ok((self.define(out, ty, operation)?, ty))
     }
 
     /// How root `root`, whose content at a split is in `state`, is captured,

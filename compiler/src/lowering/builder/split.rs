@@ -1576,6 +1576,7 @@ pub(in crate::lowering) fn splitter<'program>(
     actualization: LoopActualization,
     result_type: IrType,
     capture_types: &[IrType],
+    indexed: &[crate::ir::IrIndexedReduction],
 ) -> Result<IrFunction, LoweringFailure> {
     IrBuilder::build_splitter(
         context,
@@ -1586,7 +1587,7 @@ pub(in crate::lowering) fn splitter<'program>(
         actualization,
         result_type,
         capture_types,
-        &[],
+        indexed,
     )
 }
 
@@ -1616,7 +1617,7 @@ pub(in crate::lowering) fn prune_capture_parameters(
 
 /// The emitted operation of one admitted combine, as either half of the IR's
 /// operation space.
-const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBooleanOperation> {
+pub(in crate::lowering) const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBooleanOperation> {
     match combine {
         LoopCombine::AddWrap => Ok(IrIntegerOperation::AddWrap),
         LoopCombine::AddSaturating => Ok(IrIntegerOperation::AddSaturating),

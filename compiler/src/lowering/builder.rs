@@ -38,8 +38,8 @@ use super::*;
 use loops::LoopTarget;
 use split::{Synthesis, SynthesisCell};
 pub(super) use split::{
-    chunk_symbol, frame_decline_detail, frame_estimate, identity, prune_capture_parameters,
-    split_detail, split_line, splitter,
+    chunk_symbol, frame_decline_detail, frame_estimate, identity, operation,
+    prune_capture_parameters, split_detail, split_line, splitter,
 };
 pub(super) use atomic::{Root, block_bindings, expression_bindings, statement_bindings};
 pub(super) use contexts::{await_site, context_wrapper, join_description, permission_site};
