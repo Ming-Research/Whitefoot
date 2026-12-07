@@ -264,6 +264,87 @@ fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
     assert_accepted(&format!("{control}{MAIN}"), RuleSet::Draft);
 }
 
+/// [TYPE-11] under the draft's rules the state's invariant is owed where the
+/// block leaves it once the binding is rebound, and [REF-1] makes a reference
+/// variable's target at a join the union of what its incoming edges name, so
+/// a block that breaks the state and then rebinds on both arms of an `if`
+/// leaves the state as unproved as the straight-line witness does.
+#[test]
+fn draft_rules_owe_the_state_its_invariant_after_a_rebinding_on_every_arm() {
+    let source = format!(
+        "{}{MAIN}",
+        "struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, flag: Bool) -> result: unit pure waits {
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  let other = Ordered(low: 0_u64, high: 1_u64);
+  atomic a = &state {
+    let top = a^.high;
+    set a^.low = top;
+    if flag {
+      set a = &fresh;
+    } else {
+      set a = &other;
+    }
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+  }
+  return unit;
+}
+"
+    );
+    let (failure, at) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("TYPE-11"), "{failure}");
+    assert!(at.starts_with("atomic a = &state {"), "{failure}");
+}
+
+/// [TYPE-11] each edge leaving the block owes the invariant of the binding's
+/// referent, the state, and [ENT-5] kills every fact about a place a write may
+/// overlap. A write through a copy of the binding breaks the state as a write
+/// through the binding does, whether or not the copy is rebound afterwards,
+/// so both rule sets refuse it: the binding itself is never rebound here.
+#[test]
+fn a_write_through_a_rebound_copy_of_the_binding_breaks_the_state_under_both_rule_sets() {
+    let source = format!(
+        "{}{MAIN}",
+        "struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>) -> result: unit pure waits {
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  atomic a = &state {
+    let b = a;
+    let top = b^.high;
+    set b^.low = top;
+    set b = &fresh;
+    set b^.low = 0_u64;
+    set b^.high = 1_u64;
+  }
+  return unit;
+}
+"
+    );
+    for rule_set in [RuleSet::Active, RuleSet::Draft] {
+        let (failure, at) = rejected(&source, rule_set);
+        assert_eq!(
+            failure.rule_id(),
+            Some("TYPE-11"),
+            "{rule_set:?}: {failure}"
+        );
+        assert!(
+            at.starts_with("atomic a = &state {"),
+            "{rule_set:?}: {failure}"
+        );
+    }
+}
+
 /// [MOD-8] a check under the draft's rules reads and writes no cache: the
 /// active verdict a cache holds stands before and after the draft's
 /// rejection of the same source.

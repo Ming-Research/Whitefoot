@@ -436,6 +436,106 @@ fn calls_a_reader_on_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u6
     );
 }
 
+/// [OWN-13] a payload bound by a match through `^` on a held element names
+/// the entry's path extended by the payload step, and [REF-1, EFF-5] carry it
+/// through a copied reference, a nested match, a loop and an exchange, so
+/// each of these writes the entry and holds it alone, as `writes_a_payload`
+/// does for a payload with no subscript.
+#[test]
+fn a_statement_that_writes_a_matched_element_by_another_route_holds_its_entry_alone() {
+    let source = format!(
+        "{PRELUDE}{}",
+        r#"
+enum Parcel {
+  Full(owner: Box<u64>);
+  Vacant();
+}
+
+fn writes_through_a_copy_of_a_matched_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        let same = kept;
+        set same^.inner = 2_u64;
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn writes_a_payload_of_a_matched_entry(store: &Shared<ConcurrentHashMap<Parcel>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: parcel) => {
+        match parcel^ {
+          Full(owner: kept) => {
+            set kept^.inner = 2_u64;
+          }
+          Vacant() => {
+          }
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+
+fn writes_matched_set_elements_in_a_loop(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &key[0_u64..2_u64]);
+  atomic entries = &store^[keys] {
+    for (at in 0_u64..entries^.len) {
+      match entries^[at] {
+        Some(value: kept) => {
+          set kept^.inner = 2_u64;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn exchanges_a_matched_map_entry(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: unit reads(store) waits {
+  let observed = &key[0_u64..2_u64];
+  let fresh = box_new::<u64>(value: 9_u64);
+  atomic t = &store^ {
+    match t^[observed] {
+      Some(value: kept) => {
+        swap(first: kept, second: &fresh);
+      }
+      None() => {
+      }
+    }
+  }
+  return unit;
+}
+"#
+    );
+    let names = [
+        "writes_through_a_copy_of_a_matched_entry",
+        "writes_a_payload_of_a_matched_entry",
+        "writes_matched_set_elements_in_a_loop",
+        "exchanges_a_matched_map_entry",
+    ];
+    let readers: Vec<_> = names
+        .iter()
+        .zip(reads_of(&source, &names))
+        .filter_map(|(name, reads)| reads.then_some(*name))
+        .collect();
+    assert!(
+        readers.is_empty(),
+        "these write their entry, so each must hold it alone: {readers:?}"
+    );
+}
+
 /// The implementation's type order compares const arguments by numeric value.
 #[test]
 fn atomic_type_order_uses_const_values() {

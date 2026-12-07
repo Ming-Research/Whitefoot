@@ -495,3 +495,589 @@ fn a_subscripted_referent_outside_a_match_meets_its_positions_own_rule() {
         listed.join("\n")
     );
 }
+
+/// A copy-payload enum for the controls below: a match through `^` on a copy
+/// element was admitted before [OWN-13]'s reading reached non-copy elements,
+/// so its verdict is the same before and after the change.
+const TALLY: &str = "enum Tally {
+  Counted(n: u64);
+  Uncounted();
+}
+
+fn bump_box(value: &Box<u64>) -> result: unit writes(value) {
+  set value^.inner = value^.inner +wrap 1_u64;
+  return unit;
+}
+
+const names: Array<u8, 1> =[97_u8];
+";
+
+/// One misused match through `^`: what it does, the function, the rule the
+/// specification says it breaks, and the leading bytes the rejection must
+/// cite (the place or argument the rule names).
+type Misuse = (&'static str, &'static str, &'static str, &'static str);
+
+/// Judges each misuse under `rule_set` and returns the lines of every one
+/// whose rejection does not cite `rule` at bytes starting with `cited`.
+fn misjudged(misuses: &[Misuse], rule_set: RuleSet) -> (usize, String) {
+    let mut wrong = 0;
+    let mut listed = Vec::new();
+    for (what, function, rule, cited) in misuses {
+        let source = format!("{DECLARATIONS}{TALLY}\n{function}{MAIN}");
+        let verdict = verdict(&source, rule_set);
+        let expected = format!("{rule} at `{cited}");
+        if !verdict.starts_with(&expected) {
+            wrong += 1;
+        }
+        listed.push(format!(
+            "{what} under {rule_set:?} (expected {rule} at `{cited}..`): {verdict}"
+        ));
+    }
+    (wrong, listed.join("\n"))
+}
+
+/// Judges each misuse under both rule sets; a key-set target is judged under
+/// the active rules alone, since the draft's [SHARE-2] refuses the target
+/// itself before its block is read.
+fn assert_each_misuse_cites_its_rule(misuses: &[Misuse]) {
+    let mut wrong = 0;
+    let mut listed = Vec::new();
+    for rule_set in [RuleSet::Active, RuleSet::Draft] {
+        let judged = misuses
+            .iter()
+            .filter(|(_, function, _, _)| {
+                rule_set == RuleSet::Active || !function.contains("^[keys]")
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        let (count, lines) = misjudged(&judged, rule_set);
+        wrong += count;
+        listed.push(lines);
+    }
+    assert_eq!(
+        wrong,
+        0,
+        "each misuse cites its rule:\n{}",
+        listed.join("\n")
+    );
+}
+
+/// [EFF-2] a function exhibits every body access, and [OWN-13] binds each
+/// payload as a reference naming the scrutinee path extended by the payload
+/// step, so a write through the payload binder writes the subscripted storage
+/// and a row that declares only `reads` of it is refused. Each kind of the
+/// per-kind test whose row writes is judged again with `reads` in place of
+/// `writes`; the last two rows are a map callee that writes, and the control
+/// with no subscript, which cites EFF-2 before and after the change.
+#[test]
+fn a_write_through_a_matched_payload_is_a_write_its_row_must_declare() {
+    let mut wrong = 0;
+    let mut listed = Vec::new();
+    let map_writer = "fn poke(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(map), reads(key) {
+  match map^[key] {
+    Some(value: kept) => {
+      set kept^.inner = 7_u64;
+      return kept^.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+";
+    let control = "fn referent(slot: &Slot) -> result: u64 reads(slot) {
+  match slot^ {
+    Held(owner: kept) => {
+      set kept^.inner = 7_u64;
+      return kept^.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+";
+    let mut sources = KINDS
+        .iter()
+        .filter(|(_, function)| function.contains("writes("))
+        .map(|(kind, function)| ((*kind).to_owned(), function.replace("writes(", "reads(")))
+        .collect::<Vec<_>>();
+    sources.push((
+        "a map entry in a callee that writes".to_owned(),
+        map_writer.to_owned(),
+    ));
+    sources.push((
+        "the control: a referent with no subscript".to_owned(),
+        control.to_owned(),
+    ));
+    for (kind, function) in &sources {
+        let source = format!("{DECLARATIONS}\n{function}{MAIN}");
+        for rule_set in [RuleSet::Active, RuleSet::Draft] {
+            let verdict = verdict(&source, rule_set);
+            if !verdict.starts_with("EFF-2 at") {
+                wrong += 1;
+            }
+            listed.push(format!("{kind} under {rule_set:?}: {verdict}"));
+        }
+    }
+    assert_eq!(
+        wrong,
+        0,
+        "each undeclared write through a payload binder cites EFF-2:\n{}",
+        listed.join("\n")
+    );
+}
+
+/// [REF-2] a payload reference names the scrutinee path extended by the
+/// payload step [OWN-13], so a write of a proper prefix of that path, a
+/// release of it or a window-selection change [OP-10] invalidates it, and a
+/// later use cites REF-2 at that use. The last two rows are controls that
+/// cite REF-2 before and after the change: a copy element, and a referent
+/// with no subscript.
+#[test]
+fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
+    let misuses: [Misuse; 12] = [
+        (
+            "a window element replaced by `set`",
+            "fn replaced(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        set window^[at] = Slot::Empty();
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a window cleared",
+            "fn cleared(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        clear(window: window);
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a window element exchanged by `swap`",
+            "fn exchanged(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        let spare = Slot::Empty();
+        swap(first: &window^[at], second: &spare);
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a runtime window grown",
+            "fn grown(cell: &Box<Slots<Slot>>, at: u64) -> result: u64 writes(cell) {
+  if at < cell^.inner.len {
+    match cell^.inner[at] {
+      Held(owner: kept) => {
+        grow(cell: cell, capacity: cell^.inner.cap);
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a ring cleared",
+            "fn ring_cleared(ring: &Ring<Slot, 4>, at: u64) -> result: u64 writes(ring) {
+  if at < ring^.len {
+    match ring^[at] {
+      Held(owner: kept) => {
+        clear(window: ring);
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a paged window grown under a page element",
+            "fn page_grown(cell: &Box<Paged<Slot>>, k: u64, at: u64) -> result: u64 writes(cell) {
+  if k < cell^.inner.pages.len {
+    if at < cell^.inner.pages[k].len {
+      match cell^.inner.pages[k][at] {
+        Held(owner: kept) => {
+          grow_paged(cell: cell, capacity: cell^.inner.cap);
+          return kept^.inner;
+        }
+        Empty() => {
+          return 0_u64;
+        }
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "an element of a key set's entries replaced",
+            "fn entry_replaced(entries: &Entries<Box<u64>>, at: u64) -> result: u64 writes(entries) {
+  if at < entries^.len {
+    match entries^[at] {
+      Some(value: kept) => {
+        set entries^[at] = None<Box<u64>>();
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a map cleared under its entry",
+            "fn map_cleared(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 writes(map), reads(key) {
+  match map^[key] {
+    Some(value: kept) => {
+      map_clear(map: map);
+      return kept^.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "an element of a `&Run<T>` replaced",
+            "fn run_replaced(run: &Run<Slot>, at: u64) -> result: u64 writes(run) {
+  if at < run^.len {
+    match run^[at] {
+      Held(owner: kept) => {
+        set run^[at] = Slot::Empty();
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+        (
+            "a payload reference given out of a value match, then its element replaced",
+            "fn given_out(window: &Slots<Slot, 2>, other: &Box<u64>, at: u64) -> result: u64 writes(window), reads(other) {
+  if at < window^.len {
+    let r = match window^[at] {
+      Held(owner: kept) => {
+        give kept;
+      }
+      Empty() => {
+        give other;
+      }
+    }
+    set window^[at] = Slot::Empty();
+    return r^.inner;
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "r^",
+        ),
+        (
+            "the control: a copy element replaced",
+            "fn copy_replaced(window: &Slots<Tally, 2>, at: u64) -> result: u64 writes(window) {
+  if at < window^.len {
+    match window^[at] {
+      Counted(n: seen) => {
+        set window^[at] = Tally::Uncounted();
+        return seen^;
+      }
+      Uncounted() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "REF-2",
+            "seen^",
+        ),
+        (
+            "the control: a referent with no subscript replaced",
+            "fn referent_replaced(slot: &Slot) -> result: u64 writes(slot) {
+  match slot^ {
+    Held(owner: kept) => {
+      set slot^ = Slot::Empty();
+      return kept^.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+",
+            "REF-2",
+            "kept^",
+        ),
+    ];
+    assert_each_misuse_cites_its_rule(&misuses);
+}
+
+/// [OWN-1] a consuming use of a place reached through a reference is refused
+/// at that place, and [OWN-13] makes the payload binder a reference, so the
+/// stored value is never taken out through it, moved or bare. The last row is
+/// the control with no subscript, which cites OWN-1 at `kept^` before and
+/// after the change.
+#[test]
+fn a_payload_matched_through_a_reference_is_never_taken_out() {
+    let misuses: [Misuse; 4] = [
+        (
+            "a window element's payload moved out",
+            "fn moved_out(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        let taken = move kept^;
+        return taken.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "OWN-1",
+            "kept^",
+        ),
+        (
+            "a window element's payload read bare",
+            "fn read_bare(window: &Slots<Slot, 2>, at: u64) -> result: u64 writes(window) {
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        let taken = kept^;
+        return taken.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+",
+            "OWN-1",
+            "kept^",
+        ),
+        (
+            "an entry's value moved out in a callee",
+            "fn entry_moved_out(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 writes(map), reads(key) {
+  match map^[key] {
+    Some(value: kept) => {
+      let taken = move kept^;
+      return taken.inner;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+",
+            "OWN-1",
+            "kept^",
+        ),
+        (
+            "the control: a referent with no subscript",
+            "fn referent_moved_out(slot: &Slot) -> result: u64 writes(slot) {
+  match slot^ {
+    Held(owner: kept) => {
+      let taken = move kept^;
+      return taken.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+",
+            "OWN-1",
+            "kept^",
+        ),
+    ];
+    assert_each_misuse_cites_its_rule(&misuses);
+}
+
+/// [SHARE-2] every path formed through a `SharedRead` target binding is read
+/// only, through reference aliases, projections and call substitution, and a
+/// write is refused at the written place or at the argument whose row writes
+/// it. A payload bound by a match through `^` on an element the binding
+/// selects is such a path [OWN-13]. The last row is the control with no
+/// subscript, which cites SHARE-2 before and after the change.
+#[test]
+fn a_payload_matched_through_a_read_only_binding_is_read_only() {
+    let misuses: [Misuse; 5] = [
+        (
+            "a whole target's map entry written",
+            "fn entry_written(store: &SharedRead<ConcurrentHashMap<Box<u64>>>, key: &[u8]) -> result: u64 reads(store), reads(key) waits {
+  let seen = 0_u64;
+  atomic t = &store^ {
+    match t^[key] {
+      Some(value: kept) => {
+        set kept^.inner = 5_u64;
+        set seen = kept^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+",
+            "SHARE-2",
+            "kept^",
+        ),
+        (
+            "a whole target's map entry handed to a writer",
+            "fn entry_handed_to_a_writer(store: &SharedRead<ConcurrentHashMap<Box<u64>>>, key: &[u8]) -> result: u64 reads(store), reads(key) waits {
+  let seen = 0_u64;
+  atomic t = &store^ {
+    match t^[key] {
+      Some(value: kept) => {
+        bump_box(value: kept);
+        set seen = kept^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+",
+            "SHARE-2",
+            "kept",
+        ),
+        (
+            "an element of a key-set target's entries written",
+            "fn entries_written(store: &SharedRead<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store) waits {
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
+  let seen = 0_u64;
+  atomic entries = &store^[keys] {
+    if 0_u64 < entries^.len {
+      match entries^[0_u64] {
+        Some(value: kept) => {
+          set kept^.inner = 5_u64;
+          set seen = kept^.inner;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return seen;
+}
+",
+            "SHARE-2",
+            "kept^",
+        ),
+        (
+            "an array element of a state written",
+            "fn items_written(store: &SharedRead<Store>) -> result: u64 reads(store) waits {
+  let seen = 0_u64;
+  atomic s = &store^ {
+    match s^.items[0_u64] {
+      Held(owner: kept) => {
+        set kept^.inner = 5_u64;
+        set seen = kept^.inner;
+      }
+      Empty() => {
+      }
+    }
+  }
+  return seen;
+}
+",
+            "SHARE-2",
+            "kept^",
+        ),
+        (
+            "the control: a state field with no subscript written",
+            "fn slot_written(store: &SharedRead<Store>) -> result: u64 reads(store) waits {
+  let seen = 0_u64;
+  atomic s = &store^ {
+    match s^.slot {
+      Held(owner: kept) => {
+        set kept^.inner = 5_u64;
+        set seen = kept^.inner;
+      }
+      Empty() => {
+      }
+    }
+  }
+  return seen;
+}
+",
+            "SHARE-2",
+            "kept^",
+        ),
+    ];
+    assert_each_misuse_cites_its_rule(&misuses);
+}
