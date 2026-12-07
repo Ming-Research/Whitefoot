@@ -105,17 +105,13 @@ fn stamp() -> result: std::time::Instant pure {
 
 钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。要在 `atomic` 里等一个期限，就让另一个上下文到点触发取消源，守卫读取消状态的 `fired`。
 
-能过：
+能过：守卫读取消状态。
 
 ```whitefoot
-struct Progress {
-  n: u64;
-}
-
-fn wait_stop(state: Shared<Progress>, watch: std::time::CancelWatch) -> result: unit pure waits {
+fn wait_stop(watch: std::time::CancelWatch) -> result: unit pure waits {
   let stop = std::time::cancel_state(watch: &watch);
-  atomic g = &state, s = &stop when s^.fired {
-    set g^.n = 1_u64;
+  atomic s = &stop when s^.fired {
+    let seen = s^.fired;
   }
   return unit;
 }
@@ -124,10 +120,6 @@ fn wait_stop(state: Shared<Progress>, watch: std::time::CancelWatch) -> result: 
 被拒：守卫读内存表。
 
 ```whitefoot reject SHARE-2
-struct Progress {
-  n: u64;
-}
-
 fn over(meter: &std::process::MemoryMeter, limit: u64) -> result: Bool reads(meter) {
   let own = std::process::meter_share(meter: meter);
   let kept = std::process::heap_in_use(meter: &own);
@@ -135,9 +127,9 @@ fn over(meter: &std::process::MemoryMeter, limit: u64) -> result: Bool reads(met
   return exceeded;
 }
 
-fn wait_heap(state: Shared<Progress>, meter: std::process::MemoryMeter) -> result: unit pure waits {
+fn wait_heap(state: Shared<u64>, meter: std::process::MemoryMeter) -> result: unit pure waits {
   atomic g = &state when over(meter: &meter, limit: 1048576_u64) {
-    set g^.n = 1_u64;
+    set g^ = 1_u64;
   }
   return unit;
 }
