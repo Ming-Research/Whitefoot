@@ -413,6 +413,8 @@ def nearSelector : Problem :=
     goal := .rel (ofCmp .le (v 9) 0), next := 10 }
 
 #guard !decide nearSelector.WellFormed
+#guard outcome nearSelector == some .proved
+#guard strategies.all (fun s => contradictoryState s nearSelector)
 
 /-! ## Families -/
 
