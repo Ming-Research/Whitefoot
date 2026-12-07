@@ -956,7 +956,7 @@ def overlay(root):
             continue
         rules = entry.get("rules", [])
         owed = bool(runner.expectation_errors(case_id, entry["target"], rules, known, next_sources, next_cases))
-        source = NEXT_CASES / case_id if f"{case_id}/" in next_sources else CASES / f"{case_id}.wf"
+        source = NEXT_CASES / case_id if f"{case_id}/" in next_sources else NEXT_CASES / f"{case_id}.wf"
         table.append({"id": case_id, "source": str(source), "expect": entry["target"], "rules": rules,
                       "owed": owed, "rejections": rejections(entry["target"], {})})
     return table
