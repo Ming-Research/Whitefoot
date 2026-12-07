@@ -685,6 +685,67 @@ impl Representation<'_, '_> {
         ))
     }
 
+    /// The type of field `field` of variant `variant` of enum `nominal`, and
+    /// the projection that reads it from `value`, as today's lowering binds
+    /// a match arm's payload.
+    fn variant_projection(
+        &self,
+        value: IrValueId,
+        nominal: crate::IrNominalId,
+        variant: u32,
+        field: u32,
+    ) -> Result<(IrType, IrOperation), RewriteFailure> {
+        let IrNominalKind::Enum { variants } = &self
+            .context
+            .nominals
+            .get(nominal.index())
+            .ok_or(RewriteFailure::Malformed)?
+            .kind
+        else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let ty = variants
+            .get(variant as usize)
+            .and_then(|declared| declared.fields.get(field as usize))
+            .ok_or(RewriteFailure::Malformed)?
+            .ty;
+        Ok((
+            ty,
+            IrOperation::ProjectVariant {
+                aggregate: value,
+                nominal,
+                variant,
+                field,
+            },
+        ))
+    }
+
+    /// The enum and variant of the arm whose first block is `block`: the
+    /// target of the match that enters it.
+    fn arm_variant(&self, block: IrBlockId) -> Result<(crate::IrNominalId, u32), RewriteFailure> {
+        for candidate in &self.function.blocks {
+            let IrTerminator::Match {
+                enum_type, targets, ..
+            } = &candidate.terminator
+            else {
+                continue;
+            };
+            let Some(target) = targets.iter().find(|target| target.block == block) else {
+                continue;
+            };
+            let nominal = match *enum_type {
+                crate::IrEnumType::Source(nominal) => {
+                    super::super::erased_nominal(self.context.erasure, nominal)
+                        .map_err(RewriteFailure::Lowering)?
+                }
+                crate::IrEnumType::Nominal(nominal) => nominal,
+                crate::IrEnumType::Bool => return Err(RewriteFailure::Malformed),
+            };
+            return Ok((nominal, target.tag));
+        }
+        Err(RewriteFailure::Malformed)
+    }
+
     /// A read of the field path below `place`'s root, which is held as a
     /// value: each field projected from the root's content in turn, as
     /// today's lowering projects a binding's struct path.
@@ -1090,6 +1151,23 @@ impl Representation<'_, '_> {
                     };
                     self.define_as(&mut rewritten, result, IrType::Nominal(nominal), operation)?;
                 }
+                // A match arm's payload binder: the field projected from the
+                // scrutinee, typed as the binder, as today's lowering binds it.
+                IrAnalysisInstruction::Destructure {
+                    value,
+                    nominal,
+                    variant: Some(variant),
+                    fields,
+                    covered,
+                } if covered.is_empty() => {
+                    let nominal = super::super::erased_nominal(self.context.erasure, nominal)
+                        .map_err(RewriteFailure::Lowering)?;
+                    for (field, result) in fields {
+                        let (_, projection) = self.variant_projection(value, nominal, variant, field)?;
+                        let ty = self.value_type(result)?;
+                        self.define_as(&mut rewritten, result, ty, projection)?;
+                    }
+                }
                 IrAnalysisInstruction::Destructure { .. } => {
                     return Err(RewriteFailure::Unsupported("destructure"));
                 }
@@ -1131,15 +1209,39 @@ impl Representation<'_, '_> {
                         .get(position)
                         .map(|origin| origin.statement)
                         .ok_or(RewriteFailure::Malformed)?;
-                    if !matches!(
-                        self.function.analysis.regions[region.index()].kind,
-                        IrRegionKind::Statement
-                    ) {
-                        return Err(RewriteFailure::Unsupported("the fields a match arm's `..` covers"));
-                    }
+                    let (kind, entry) = self
+                        .function
+                        .analysis
+                        .regions
+                        .get(region.index())
+                        .map(|region| (region.kind, region.entry))
+                        .ok_or(RewriteFailure::Malformed)?;
                     let mut released = Vec::with_capacity(drops.len());
-                    for drop in &drops {
-                        released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
+                    match kind {
+                        IrRegionKind::Statement => {
+                            for drop in &drops {
+                                released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
+                            }
+                        }
+                        // [GRAM-10, WIN-3] the payloads an arm's `..` covers,
+                        // each projected from the scrutinee and released as a
+                        // value where the arm begins.
+                        IrRegionKind::Arm => {
+                            let (nominal, variant) = self.arm_variant(entry)?;
+                            for drop in &drops {
+                                let [field] = drop.fields.as_slice() else {
+                                    return Err(RewriteFailure::Malformed);
+                                };
+                                let (_, projection) = self.variant_projection(value, nominal, variant, *field)?;
+                                let ty = lower_type(self.context.erasure, drop.ty).map_err(RewriteFailure::Lowering)?;
+                                let payload = self.define(&mut rewritten, ty, projection)?;
+                                released.push(IrDrop {
+                                    subject: IrDropSubject::Value(payload),
+                                    ty,
+                                });
+                            }
+                        }
+                        _ => return Err(RewriteFailure::Malformed),
                     }
                     if !released.is_empty() {
                         rewritten.push(IrInstruction::Drops(released));
@@ -1325,13 +1427,20 @@ impl Representation<'_, '_> {
                 _ => return Err(RewriteFailure::Malformed),
             }
         }
-        match &self.function.blocks[block].terminator {
-            IrTerminator::Match {
-                enum_type: crate::IrEnumType::Source(_),
-                ..
-            } => Err(RewriteFailure::Unsupported("a match on an enum")),
-            _ => Ok(()),
+        if let IrTerminator::Match {
+            enum_type: enum_type @ crate::IrEnumType::Source(_),
+            ..
+        } = &mut self.function.blocks[block].terminator
+        {
+            let crate::IrEnumType::Source(nominal) = *enum_type else {
+                return Err(RewriteFailure::Malformed);
+            };
+            *enum_type = crate::IrEnumType::Nominal(
+                super::super::erased_nominal(self.context.erasure, nominal)
+                    .map_err(RewriteFailure::Lowering)?,
+            );
         }
+        Ok(())
     }
 
     /// A read of what `place`, which has steps below its root, names: the

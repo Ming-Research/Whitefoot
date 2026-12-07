@@ -626,6 +626,71 @@ fn dump_values() {
     dump("values", VALUES, &["fields", "discards"], OverlapLowering::Off);
 }
 
+/// A match on an enum whose arms all return, and one that continues, whose
+/// first arm binds a payload while its `..` covers a `Box` the match
+/// consumes [GRAM-10].
+const MATCHES: &[u8] = br#"enum Choice {
+  Some(value: u64);
+  Nothing();
+}
+
+enum Slot {
+  Full(count: u64, cell: Box<u64>);
+  Empty();
+}
+
+fn some(value: u64) -> result: Choice pure {
+  if value == 0_u64 {
+    return Choice::Nothing();
+  }
+  return Choice::Some(value: value);
+}
+
+fn chosen(value: u64) -> result: u64 pure {
+  let picked = some(value: value);
+  match picked {
+    Some(value: inner) => {
+      return inner;
+    }
+    Nothing() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn counted(value: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: value);
+  let slot = Slot::Full(count: value, cell: move cell);
+  let total = 1_u64;
+  match move slot {
+    Full(count: seen, ..) => {
+      set total = seen;
+    }
+    Empty(..) => {
+    }
+  }
+  return total;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn enum_matches_compare_equal_with_todays_lowering() {
+    let covered = analysis_of(MATCHES, "counted")
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .any(|instruction| {
+            matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Discard { drops, .. })
+                if !drops.is_empty())
+        });
+    assert!(covered, "counted's arm releases the payload its `..` covers");
+    assert_rewritten_equal(MATCHES, OverlapLowering::Off, &["chosen", "counted"]);
+}
+
 #[test]
 fn constructions_projections_and_discards_compare_equal_with_todays_lowering() {
     // The fixture reaches the analysis kinds the comparison is meant for: a
