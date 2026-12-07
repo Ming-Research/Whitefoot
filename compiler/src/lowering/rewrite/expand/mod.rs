@@ -91,6 +91,10 @@ pub(crate) struct Layout {
     pub(crate) ledgers: Vec<AtomicLedger>,
     /// Each counted loop outlined for a range split, in statement order.
     pub(crate) chunks: Vec<Outlined>,
+    /// The block a function that transfers to itself in tail position
+    /// starts its body in, which each transfer jumps back to with its
+    /// arguments, as today's lowering gives such a function.
+    pub(crate) tail_entry: Option<IrBlockId>,
 }
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
@@ -184,6 +188,15 @@ pub(crate) fn expand(
     permissions: Option<&FunctionPermissions>,
 ) -> Result<Layout, RewriteFailure> {
     expect_phase(function, IrPhase::Attached)?;
+    let tail_entry = if checked
+        .body
+        .as_deref()
+        .is_some_and(crate::lowering::builder::contains_tail_transfer)
+    {
+        Some(tail_entry(function)?)
+    } else {
+        None
+    };
     let regions = Regions::of(function)?;
     let statements = statements(checked);
     contexts::contexts(function, checked, &regions, &statements)?;
@@ -197,10 +210,12 @@ pub(crate) fn expand(
         statements: &statements,
         placement: &placement,
         layout: Layout {
-            order: vec![IrBlockId(0)],
+            // Today's lowering allocates a tail entry right after the entry.
+            order: std::iter::once(IrBlockId(0)).chain(tail_entry).collect(),
             counted: Vec::new(),
             ledgers,
             chunks: Vec::new(),
+            tail_entry,
         },
         updates: Vec::new(),
     };
@@ -230,6 +245,39 @@ pub(crate) fn expand(
         permissions,
     )?;
     Ok(layout)
+}
+
+/// Moves what the entry block of `function` holds into a new block, the
+/// tail entry a self transfer in tail position jumps back to, and leaves the
+/// entry a jump to it. The representing step gives the tail entry one
+/// parameter for each of the function's, which the entry passes.
+fn tail_entry(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
+    let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+    let entry = function.blocks.first_mut().ok_or(RewriteFailure::Malformed)?;
+    let moved = IrBlock {
+        parameters: std::mem::take(&mut entry.parameters),
+        instructions: std::mem::take(&mut entry.instructions),
+        terminator: std::mem::replace(
+            &mut entry.terminator,
+            IrTerminator::Jump {
+                target: block,
+                arguments: Vec::new(),
+                drops: Vec::new(),
+            },
+        ),
+        origins: std::mem::take(&mut entry.origins),
+        parameter_roles: std::mem::take(&mut entry.parameter_roles),
+    };
+    if !moved.parameters.is_empty() {
+        return Err(RewriteFailure::Malformed);
+    }
+    function.blocks.push(moved);
+    for region in &mut function.analysis.regions {
+        if region.entry == IrBlockId(0) {
+            region.entry = block;
+        }
+    }
+    Ok(block)
 }
 
 /// The walk of the region tree in the order today's lowering builds it.

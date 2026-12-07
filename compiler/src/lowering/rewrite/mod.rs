@@ -111,9 +111,6 @@ fn rewrite_function(
     index: usize,
 ) -> Result<IrFunction, RewriteFailure> {
     let checked = setup.function(index).map_err(RewriteFailure::Lowering)?;
-    if super::builder::contains_tail_transfer(checked.body.as_deref().unwrap_or_default()) {
-        return Err(RewriteFailure::Unsupported("tail transfer"));
-    }
     let mut function = analysis.build(checked).map_err(|_| RewriteFailure::Build)?;
     validated(&function)?;
     attach(&mut function)?;

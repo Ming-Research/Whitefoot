@@ -239,6 +239,21 @@ pub(crate) fn represent<'c>(
         };
         entry_values.insert(key, value);
     }
+    // In a function that transfers to itself, the body starts at the tail
+    // entry, whose parameters stand for the function's.
+    let mut tail_parameters = Vec::new();
+    if layout.tail_entry.is_some() {
+        let mut renamed = HashMap::new();
+        for (value, ty) in &parameters {
+            let parameter = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            function.values.push(*ty);
+            tail_parameters.push((parameter, *ty));
+            renamed.insert(*value, parameter);
+        }
+        for value in entry_values.values_mut() {
+            *value = *renamed.get(value).ok_or(RewriteFailure::Malformed)?;
+        }
+    }
 
     let rejoined = rejoined(&function.blocks);
     let mut representation = Representation {
@@ -259,6 +274,10 @@ pub(crate) fn represent<'c>(
         rejoined,
         statement_start: 0,
         scrutinees: HashMap::new(),
+        tail_entry: layout.tail_entry,
+        tail_parameters,
+        tail_calls: HashMap::new(),
+        tail_jumps: HashMap::new(),
     };
     representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
@@ -267,6 +286,7 @@ pub(crate) fn represent<'c>(
     }
     representation.remove_memory_parameters()?;
     representation.order_parameters()?;
+    representation.tail_arguments(&parameters)?;
     let Representation {
         function,
         substitute,
@@ -383,6 +403,14 @@ struct Representation<'f, 'c> {
     /// Each match whose scrutinee was read from the address of a place
     /// below its root, by the match's region: the place and that address.
     scrutinees: HashMap<IrRegionId, (IrPlace, IrValueId)>,
+    /// The tail entry of a function that transfers to itself, and its
+    /// parameters, which stand for the function's in its body.
+    tail_entry: Option<IrBlockId>,
+    tail_parameters: Vec<(IrValueId, IrType)>,
+    /// The arguments of each self transfer, by the result its call gave.
+    tail_calls: HashMap<IrValueId, Vec<IrValueId>>,
+    /// The arguments of each jump back to the tail entry, by its block.
+    tail_jumps: HashMap<usize, Vec<IrValueId>>,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -1543,10 +1571,14 @@ impl Representation<'_, '_> {
                     self.objects.insert(root, (object, nominal));
                 }
                 IrAnalysisInstruction::Atomic(step) => self.atomic_step(&mut rewritten, step)?,
+                // A self transfer in tail position passes its arguments back
+                // to the tail entry in place of a call; the return it ends
+                // in becomes that jump.
+                IrAnalysisInstruction::Call { result, call } if call.tail_transfer => {
+                    let arguments = call.arguments.iter().map(|argument| argument.value).collect();
+                    self.tail_calls.insert(result, arguments);
+                }
                 IrAnalysisInstruction::Call { result, call } => {
-                    if call.tail_transfer {
-                        return Err(RewriteFailure::Unsupported("tail transfer"));
-                    }
                     // A call writes through the addresses its reference
                     // arguments pass, so a root kept in a slot, or storage
                     // the function reaches through a reference, takes its
@@ -1926,7 +1958,47 @@ impl Representation<'_, '_> {
                     .map_err(RewriteFailure::Lowering)?,
             );
         }
+        let terminator = &mut self.function.blocks[block].terminator;
+        if let IrTerminator::Return { value, drops } = terminator
+            && let Some(arguments) = self.tail_calls.remove(&*value)
+        {
+            let target = self.tail_entry.ok_or(RewriteFailure::Malformed)?;
+            *terminator = IrTerminator::Jump {
+                target,
+                arguments: Vec::new(),
+                drops: std::mem::take(drops),
+            };
+            self.tail_jumps.insert(block, arguments);
+        }
         Ok(())
+    }
+
+    /// Gives the tail entry its parameters, one for each of the function's,
+    /// and each jump to it its arguments: the function's parameters from the
+    /// entry, and a self transfer's arguments from where it returns.
+    fn tail_arguments(&mut self, parameters: &[(IrValueId, IrType)]) -> Result<(), RewriteFailure> {
+        let Some(tail) = self.tail_entry else {
+            return Ok(());
+        };
+        self.function.blocks[tail.index()].parameters = std::mem::take(&mut self.tail_parameters);
+        for (index, block) in self.function.blocks.iter_mut().enumerate() {
+            if let IrTerminator::Jump {
+                target, arguments, ..
+            } = &mut block.terminator
+                && *target == tail
+            {
+                *arguments = if index == 0 {
+                    parameters.iter().map(|(value, _)| *value).collect()
+                } else {
+                    self.tail_jumps.remove(&index).ok_or(RewriteFailure::Malformed)?
+                };
+            }
+        }
+        if self.tail_jumps.is_empty() && self.tail_calls.is_empty() {
+            Ok(())
+        } else {
+            Err(RewriteFailure::Malformed)
+        }
     }
 
     /// A read of what `place`, which has steps below its root, names: the

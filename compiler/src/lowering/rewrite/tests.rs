@@ -1152,6 +1152,52 @@ fn enum_matches_compare_equal_with_todays_lowering() {
     );
 }
 
+/// Self transfers in tail position: one of scalars, and one whose first
+/// parameter is borrowed, so its body keeps it in a slot.
+const TAILS: &[u8] = br#"fn read_one(value: &u64) -> result: u64 reads(value) {
+  return value^;
+}
+
+fn summed(value: u64, total: u64) -> result: u64 pure {
+  if value == 0_u64 {
+    return total;
+  }
+  let next = value -wrap 1_u64;
+  let sum = total +wrap value;
+  return summed(value: next, total: sum);
+}
+
+fn counted(value: u64, total: u64) -> result: u64 pure {
+  if value == 0_u64 {
+    return total;
+  }
+  let seen = read_one(value: &value);
+  let next = value -wrap 1_u64;
+  let sum = total +wrap seen;
+  return counted(value: next, total: sum);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn self_transfers_compare_equal_with_todays_lowering() {
+    for name in ["summed", "counted"] {
+        let transfers = analysis_of(TAILS, name)
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .any(|instruction| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. })
+                    if call.tail_transfer)
+            });
+        assert!(transfers, "{name} transfers to itself in tail position");
+    }
+    assert_rewritten_equal(TAILS, OverlapLowering::Off, &["summed", "counted"]);
+}
+
 /// A destructuring `let` of a struct whose `..` covers a `Box` [GRAM-4], and
 /// propagations [OP-14], one whose `Err` path releases a `Box` live at the
 /// `propagate`.
