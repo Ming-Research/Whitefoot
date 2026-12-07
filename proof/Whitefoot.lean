@@ -7,6 +7,7 @@ import Whitefoot.Heap
 import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
+import Whitefoot.HappensBefore
 import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
