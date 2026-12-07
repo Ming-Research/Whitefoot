@@ -16,7 +16,7 @@ The guards below check that a verdict takes its rejection from the choice
 and not from where a judgment or a module stands in a list: the citation at
 one node of the rule defined first, the source order of sites within one
 stage, and, in a composition, the precedence of stages over every module of
-the unit.
+the unit and then the bound unit's module order in the semantic stage.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -150,20 +150,18 @@ def mod7StandIn : ModuleJudgment :=
 #guard moduleVerdict selectParams (fixtureSelect fun _ => 0) [mod7StandIn, mod6StandIn false] formsProgram
   bundleModule == some (rej "MOD-6" ⟨formsFile, 10, 12⟩ [])
 
-/-! ## The unit guard: a composition's stages run over every module -/
+/-! ## The unit guards: stages over every module, then the module order -/
 
 def firstModule : ModId := ⟨["first"], []⟩
 def secondModule : ModId := ⟨["second"], []⟩
 
-/-- A unit of two modules, the first in the unit's module order rejected
-only in the semantic stage and the second only in the module forms
-stage. -/
+/-- A unit of two modules in this module order. -/
 def twoModules : BoundUnit :=
   { walk := {}, modules := [firstModule, secondModule], own := [], records := [] }
 
 def semanticInFirst : ModuleJudgment :=
   { stage := .semantic, judge := fun _ m =>
-      if m == firstModule then [rej "MOD-17" ⟨(["first"], "a.wf"), 0, 2⟩ []] else [] }
+      if m == firstModule then [rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ []] else [] }
 
 def formsInSecond : ModuleJudgment :=
   { stage := .moduleForms, judge := fun _ m =>
@@ -171,10 +169,24 @@ def formsInSecond : ModuleJudgment :=
 
 def someEntry : EntryDecl := { name := "main", path := ⟨.pkg, ["main"]⟩, site := default }
 
--- Each stage is complete over the unit before the next begins [DIAG-4], so
--- the second module's module forms rejection is reported, not the first
--- module's semantic one.
+-- The first module is rejected only in the semantic stage and the second
+-- only in the module forms stage. Each stage is complete over the unit before
+-- the next begins [DIAG-4], so the second module's module forms rejection is
+-- reported.
 #guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, formsInSecond] (fun _ _ => [])
   (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-6" ⟨(["second"], "b.wf"), 0, 2⟩ [])
+
+def semanticInSecond : ModuleJudgment :=
+  { stage := .semantic, judge := fun _ m =>
+      if m == secondModule then [rej "MOD-8" ⟨(["second"], "b.wf"), 0, 2⟩ []] else [] }
+
+-- Both modules are rejected only in the semantic stage, the second at a site
+-- the choice would take first. After the frontend stages, composition judges
+-- the verdicts in the bound unit's module order [MOD-8], so the first
+-- module's rejection is reported, in either order of the judgments.
+#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInFirst, semanticInSecond] (fun _ _ => [])
+  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
+#guard composes selectParams (fixtureSelect fun _ => 0) [semanticInSecond, semanticInFirst] (fun _ _ => [])
+  (fun _ => true) formsProgram twoModules someEntry == some (rej "MOD-17" ⟨(["first"], "a.wf"), 50, 52⟩ [])
 
 end Kernel.Modules.Fixtures

@@ -7,11 +7,11 @@ import Whitefoot.Modules.Graph
 `modules.wfg` and on the standard library (`Runs.lean`). This reader gives it
 each graph record as `graph_file` derives it [GRAM-2] and the directory tree
 the host gives. It is provisional: part L2's derivation of `graph_file`
-(#490) replaces it, and that work deletes this file. It reads a graph
-record's tokens and its three item forms in their order; a record it cannot
-read is reported as unreadable, which a case whose expected rejection is a
-lexical, grammar or canonical one is. The conformance cases hold no symbolic
-link, so the tree it reads has none.
+(#490) replaces it. It reads a graph record's tokens and its three item
+forms in their order; a record it cannot read is reported as unreadable,
+which a case whose expected rejection is a lexical, grammar or canonical one
+is. The conformance cases hold no symbolic link, so the tree it reads has
+none.
 -/
 
 namespace Kernel.Modules.Reader

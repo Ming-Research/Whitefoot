@@ -430,21 +430,34 @@ def entryConditions (pr : Params) (instanceCheck : Program → Inst → List Rej
   (u.modules.flatMap (pendingDecls p supplied) ++ insts.flatMap (instanceCheck p) ++
     (if e.noHeap then (noHeapReport pr p fn).toList else [])).map fun r => (Stage.semantic, r)
 
+/-- The verdicts of modules listed in the bound unit's module order, as
+MOD-8 orders them within DIAG-4's stages: every rejection of every module in
+the frontend stages, those before the semantic stage, goes with `front` to
+DIAG-4's choice, since each stage is complete over the unit before the next
+begins; after the frontend stages, the modules' semantic-stage verdicts are
+judged in the module order, and the first module that rejects reports the
+rejection the choice takes among its own. -/
+def unitVerdicts (pr : Params) (sel : Select) (others : List ModuleJudgment) (p : Program)
+    (ms : List ModId) (front : List (Stage × Rejection)) : Option Rejection :=
+  let judged (m : ModId) := tagged (chapter5Judgments pr ++ others) p m
+  match sel (front ++ (ms.flatMap judged).filter (·.1 != .semantic)) with
+  | some r => some r
+  | none => ms.findSome? fun m => sel ((judged m).filter (·.1 == .semantic))
+
 -- spec MOD-8 59fa0e4e137f95da
 -- spec MOD-8 21ab60044be41602
 -- spec MOD-17 21ab60044be41602
 -- spec MOD-9 0845ba02273d2bbb
 -- spec MOD-10 382c86c3775ac21e
-/-- An entry's composition: the verdicts of the unit's modules, every
-rejection of every module given to DIAG-4's choice, since each stage is
-complete over the unit before the next begins; then the entry's own
-conditions (`entryConditions`), whose no-heap requirement imposes nothing
-on another entry. A standard library module's verdict reads only the
-library. -/
+/-- An entry's composition: the selected modules' verdicts, the frontend
+stages over every module and then the semantic stage in the bound unit's
+module order (`unitVerdicts`), before the entry's own conditions
+(`entryConditions`), whose no-heap requirement imposes nothing on another
+entry. A standard library module's verdict reads only the library. -/
 def composes (pr : Params) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool)
     (p : Program) (u : BoundUnit) (e : EntryDecl) : Option Rejection :=
-  match sel (u.modules.flatMap (tagged (chapter5Judgments pr ++ others) p)) with
+  match unitVerdicts pr sel others p u.modules [] with
   | some r => some r
   | none => sel (entryConditions pr instanceCheck supplied p u e)
 
@@ -458,28 +471,32 @@ inductive Verdict where
 
 -- spec MOD-8 d7594ec68c130e72
 /-- A program's check: graph formation; then the verdict of every module of
-its own package and of every package it binds, with each named entry's
-function judged in the resolution stage; then the verdicts of the unit's
-modules, a standard library module's judged with the library; then every
-named entry's own conditions. At each step the rejection DIAG-4 selects is
-reported. -/
+its own package and of every package it binds, in the bound unit's module
+order (`unitVerdicts`), each named entry's function judged with them in the
+resolution stage; then each named entry's composition. The selected
+modules' verdicts are the same in every entry's composition, so they are
+judged once, a standard library module's with the library; the choice among
+the entries' own conditions, rejections of the semantic stage at distinct
+nodes, is DIAG-4's. -/
 def check (pr : Params) (sel : Select) (others : List ModuleJudgment)
     (instanceCheck : Program → Inst → List Rejection) (supplied : DeclRef → Bool) (p : Program) : Verdict :=
   match boundUnit p with
   | .input why => .input why
   | .reject r => .reject r
   | .ok u =>
-    let source := (u.own.flatMap (tagged (chapter5Judgments pr ++ others) p)) ++
-      ((namedEntries p).filterMap (entryFunctionFailure p)).map (fun r => (Stage.resolution, r))
-    match sel source with
+    let front := ((namedEntries p).filterMap (entryFunctionFailure p)).map (fun r => (Stage.resolution, r))
+    match unitVerdicts pr sel others p u.own front with
     | some r => .reject r
     | none =>
-      match sel (u.modules.flatMap (tagged (chapter5Judgments pr ++ others) p)) with
-      | some r => .reject r
-      | none =>
-        match sel ((namedEntries p).flatMap (entryConditions pr instanceCheck supplied p u)) with
+      match namedEntries p with
+      | [] => .accept
+      | es =>
+        match unitVerdicts pr sel others p u.modules [] with
         | some r => .reject r
-        | none => .accept
+        | none =>
+          match sel (es.flatMap (entryConditions pr instanceCheck supplied p u)) with
+          | some r => .reject r
+          | none => .accept
 
 -- spec PROG-3 646d7783975bd649
 -- spec PROG-3 a5e0cfd39fa5f289

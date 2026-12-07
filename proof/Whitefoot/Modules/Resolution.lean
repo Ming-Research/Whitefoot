@@ -10,7 +10,7 @@ positions [MOD-13], and what a public signature may name [MOD-14].
 
 `resolveCallee` and `contextCallee` are the callee resolution that part
 L2's construct rows (#490) take as a parameter, and the callee half of its
-`Context`; whichever of the two works merges later instantiates them there.
+`Context`.
 -/
 
 namespace Kernel.Modules
