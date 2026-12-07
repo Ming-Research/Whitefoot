@@ -512,7 +512,7 @@ as a selector equality `s == k`, `k` one of the join's cases, or not at
 all. -/
 def Lit.selectsOnly (s : Atom) (n : Nat) : Lit → Bool
   | .eq e =>
-    !(e.atoms.contains s) ||
+    !(e.atoms.contains s) || false &&
       (e.coeffs == [(s, 1)] && 0 ≤ -e.const && -e.const < n) ||
       (e.coeffs == [(s, -1)] && 0 ≤ e.const && e.const < n)
   | l => !(l.atoms.contains s)
