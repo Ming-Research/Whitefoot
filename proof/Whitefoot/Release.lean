@@ -39,7 +39,7 @@ frozen object belong to no binding: their release is the one their end of
 life owes, by the walk their creation gave (`Control.create`). -/
 def edgeReleases (b : Body Ty) (st : AState Ty) (scopes : List (List String)) : List (String × Ty) :=
   scopes.flatMap fun sc =>
-    sc.reverse.filterMap fun x =>
+    (sc.reverse.drop 1).filterMap fun x =>
       match b.decl? x with
       | some (t, .own) => if st.live.contains x then some (x, t) else none
       | _ => none
