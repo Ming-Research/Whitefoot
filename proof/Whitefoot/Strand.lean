@@ -103,8 +103,16 @@ structure Strand (P : Type) where
   /-- For a member, the strand that started it. -/
   starter : StrandId := []
   /-- For a member, each cell it accumulates with the copy that stands for
-  it [WAIT-2]. -/
+  it [WAIT-2], then its starter's: a cell of an enclosing site that this
+  site does not accumulate reaches the starter's copy. -/
   redirect : List (Place × Place) := []
+  /-- For a member, the object its starter's atomic statement holds, through
+  which the member reaches that object's state as the statement's block does
+  [SHARE-3]; the member does not hold it, so no other statement is kept
+  waiting by it, and the starter holds it until after the join. -/
+  within : List ObjId := []
+  /-- Whether that statement's handle is read-only. -/
+  withinReadOnly : Bool := false
   /-- For a context a binding statement started, the binding of its starter
   that receives its result at the join [WAIT-3]. -/
   resultTo : Option Place := none
@@ -120,8 +128,22 @@ def Strand.origin {P : Type} (st : Strand P) : StrandId :=
   | f :: _ => f.origin
   | [] => st.id
 
-/-- What the strand's next row reaches. -/
+/-- What the strand's next step reaches: the object its own atomic statement
+holds, or, for a member, the one its starter's statement holds, and the
+copies of the cells it accumulates. A member executed in order reaches the
+same, as frames of its starter's strand. -/
 def Strand.reach {P : Type} (st : Strand P) : Reach :=
-  { holding := st.holding, readOnly := st.readOnly, redirect := st.redirect }
+  if st.holding.isEmpty then { holding := st.within, readOnly := st.withinReadOnly, redirect := st.redirect }
+  else { holding := st.holding, readOnly := st.readOnly, redirect := st.redirect }
+
+/-- The place a strand's step reaches for a place its code names
+(`Place.redirectBy`). -/
+def Strand.reached {P : Type} (st : Strand P) (p : Place) : Place :=
+  p.redirectBy st.reach.redirect
+
+/-- The objects a write, consumption or claim of the strand's step is
+admitted under (`Reach.writeHolding`). -/
+def Strand.writes {P : Type} (st : Strand P) : List ObjId :=
+  st.reach.writeHolding
 
 end Kernel

@@ -27,6 +27,21 @@ a join; part L1's machine did each of these in a narrower form.
   member's activation that starts at the row's identity, or holding nothing
   for a mark, as WAIT-2 line 4 says; the join combines the copies
   (`reduceCell`).
+- **A member reaches what its starter reaches.** Executed in order, a
+  member's frames run on the starter's strand and reach what it reaches; a
+  taken member starts with the same reach (`startMembers`): its own site's
+  copies first, then its starter's, so a cell of an enclosing site that this
+  site does not accumulate reaches the starter's copy; and the object the
+  starter's atomic statement holds, which the member reaches without holding
+  it (`Strand.within`), being part of that statement's block. The join
+  combines a site's copies into the cell as the joining strand reaches it,
+  so a nested site's join, executed by a taken outer member, combines into
+  that member's copy (`reduceCell`). Every place a control names and every
+  write it makes go through the same reach (`Strand.reached`,
+  `Strand.writes`), so a read-only statement's block writes its state through
+  no step, a lifecycle write included. The fixtures `nestedAccumulation` and
+  `siteInStatement` give one final under both choices; each failed before
+  this (review of item 500, point 1).
 - **Origins.** Each frame carries an origin: a context's is its strand id, a
   member's is its own id whether or not its site is taken. Activation and
   object identities, input values, host outcomes, the strands an origin

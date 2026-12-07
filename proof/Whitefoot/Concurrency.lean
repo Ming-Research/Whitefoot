@@ -342,13 +342,17 @@ def StartedStrandIsolated : Prop :=
 -- spec SHARE-3 479219d99562fc1d
 -- spec SHARE-3 c8584a74286c051b
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
-and block execute with exclusive access to its object's state. The machine
-holds the whole state; an implementation that holds less gives these
-outcomes. -/
+and block execute with exclusive access to its object's state; and two
+strands that have not completed reach that state only within one statement:
+the strand that holds the object and the members of sites in its block that
+it started, whose ids it prefixes (`Strand.within`). The machine holds the
+whole state; an implementation that holds less gives these outcomes. -/
 def AtomicExclusive : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (x y : Strand P),
-    Reaches c env (Machine.start c) m → x ∈ m.strands → y ∈ m.strands → x.id ≠ y.id →
-    o ∈ x.holding → o ∉ y.holding
+    Reaches c env (Machine.start c) m → x ∈ m.strands → y ∈ m.strands →
+    (x.id ≠ y.id → o ∈ x.holding → o ∉ y.holding) ∧
+    (x.completed = false → y.completed = false → o ∈ x.reach.holding → o ∈ y.reach.holding →
+      ∃ z ∈ m.strands, o ∈ z.holding ∧ z.id <+: x.id ∧ z.id <+: y.id)
 
 /-- The events a step added to the trace. -/
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
@@ -385,14 +389,14 @@ def GuardChangesOnlyByWrites : Prop :=
 
 -- spec SHARE-1 00eb04b496506146
 -- spec SHARE-2 0949f363800acf0b
-/-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle
-makes no step that writes, replaces, exchanges or consumes its object's
-state. -/
+/-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle,
+or a member of a site in such a statement's block, makes no step that writes,
+replaces, exchanges or consumes its object's state. -/
 def ReadOnlyNeverWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (st : Strand P)
     (o : ObjId),
-    Reaches c env (Machine.start c) m → m.strand? s = some st → st.readOnly = true →
-    st.holding = [o] → stepBy c env m s = some m' →
+    Reaches c env (Machine.start c) m → m.strand? s = some st → st.reach.readOnly = true →
+    st.reach.holding = [o] → stepBy c env m s = some m' →
     ∀ e ∈ stepEvents m m', ∀ a, e.kind = .access a → a.writes = true → a.place.root ≠ .state o
 
 -- spec SHARE-1 6cfda82d76fa0f5f
