@@ -20,7 +20,7 @@ open Kernel.Der
 /-- `1 + x - x`, with the atom `x = 0` written twice. -/
 def repeatedAtomRow : Affine := ⟨1, [(0, 1), (0, -1)]⟩
 
-/-- `fm` finds the row satisfiable. -/
+-- `fm` finds the row satisfiable.
 #guard fm TheoryChoice.first [repeatedAtomRow] == false
 
 /-- At every rational point the scaled row is the denominator, so `<= 0`
