@@ -560,6 +560,38 @@ pub enum IrAtomicStep {
     },
     /// The release of each target object the statement counted a handle of.
     Drops { targets: Vec<IrRootId> },
+    /// A map target's table, read from the state its hold gave `root`, and
+    /// how the statement takes it.
+    Table { root: IrRootId, take: IrTableTake },
+    /// The address of the entry the map target `root` names, its binding's
+    /// content from here on: given before each statement of the block, and
+    /// the guard, that reaches the binding.
+    Entry { root: IrRootId, result: IrValueId },
+}
+
+/// How an atomic statement takes a map target [SHARE-2].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum IrTableTake {
+    /// The one entry of `key`, locked directly: a statement's map entry
+    /// target alone in its group. `read` when the statement only reads it,
+    /// `inserts` when it may add the key, and `stable_absence` when an
+    /// absent key must stay absent while the statement takes other targets.
+    Entry {
+        record: crate::IrRecord,
+        key: IrValueId,
+        read: bool,
+        inserts: bool,
+        stable_absence: bool,
+    },
+    /// A hold of the table: `whole`, the entry of `key`, or the entries of
+    /// the key set `set`, filled into the entries record beside it.
+    Hold {
+        record: crate::IrRecord,
+        whole: bool,
+        key: Option<IrValueId>,
+        set: Option<(IrValueId, crate::IrRecord)>,
+        read: bool,
+    },
 }
 
 /// The targets of one lock group, in order, each with whether the
@@ -574,8 +606,11 @@ pub struct IrAtomicGroup {
 impl IrAtomicStep {
     fn results(&self) -> Vec<IrValueId> {
         match self {
-            Self::Flag { result } | Self::Untaken { result, .. } => vec![*result],
+            Self::Flag { result } | Self::Untaken { result, .. } | Self::Entry { result, .. } => {
+                vec![*result]
+            }
             Self::Begin
+            | Self::Table { .. }
             | Self::End
             | Self::Mark { .. }
             | Self::Take { .. }
@@ -591,9 +626,18 @@ impl IrAtomicStep {
         match self {
             Self::Untaken { flag, .. } | Self::Mark { flag, .. } => vec![flag],
             Self::Watch { test, .. } => test.iter().flat_map(|test| &test.values).collect(),
+            Self::Table {
+                take: IrTableTake::Entry { key, .. },
+                ..
+            } => vec![key],
+            Self::Table {
+                take: IrTableTake::Hold { key, set, .. },
+                ..
+            } => key.iter().chain(set.iter().map(|(set, _)| set)).collect(),
             Self::Begin
             | Self::End
             | Self::Flag { .. }
+            | Self::Entry { .. }
             | Self::Take { .. }
             | Self::Release { .. }
             | Self::WatchBegin { .. }
@@ -606,9 +650,18 @@ impl IrAtomicStep {
         match self {
             Self::Untaken { flag, .. } | Self::Mark { flag, .. } => vec![flag],
             Self::Watch { test, .. } => test.iter_mut().flat_map(|test| &mut test.values).collect(),
+            Self::Table {
+                take: IrTableTake::Entry { key, .. },
+                ..
+            } => vec![key],
+            Self::Table {
+                take: IrTableTake::Hold { key, set, .. },
+                ..
+            } => key.iter_mut().chain(set.iter_mut().map(|(set, _)| set)).collect(),
             Self::Begin
             | Self::End
             | Self::Flag { .. }
+            | Self::Entry { .. }
             | Self::Take { .. }
             | Self::Release { .. }
             | Self::WatchBegin { .. }
@@ -673,7 +726,11 @@ impl IrAnalysisInstruction {
             }
             | Self::Hold {
                 root, new_content, ..
-            } => vec![IrNewContent {
+            }
+            | Self::Atomic(IrAtomicStep::Entry {
+                root,
+                result: new_content,
+            }) => vec![IrNewContent {
                 root: *root,
                 content: *new_content,
             }],

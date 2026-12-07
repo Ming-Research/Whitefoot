@@ -14,6 +14,9 @@
 
 use std::collections::HashMap;
 
+mod atomic;
+
+use self::atomic::{MapState, Table};
 use super::super::builder::{
     LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
     join_description, lower_measure, lower_parameter_type, lower_source_mode,
@@ -23,7 +26,7 @@ use super::RewriteFailure;
 use super::expand::Layout;
 use crate::semantic::{CheckedFunction, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
-    IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrAtomicStep, IrBlockId, IrConstant,
+    IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
     IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
@@ -269,6 +272,8 @@ pub(crate) fn represent<'c>(
         awaited: HashMap::new(),
         addresses,
         objects: HashMap::new(),
+        map_states: HashMap::new(),
+        tables: HashMap::new(),
         captured,
         splits: Vec::new(),
         rejoined,
@@ -399,6 +404,10 @@ struct Representation<'f, 'c> {
     addresses: HashMap<IrRootId, IrValueId>,
     /// The object and nominal each atomic target's hold loaded.
     objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
+    /// Each map target's state address, from its hold to its table step.
+    map_states: HashMap<IrRootId, MapState>,
+    /// Each map target's table and how its statement takes it.
+    tables: HashMap<IrRootId, Table>,
     /// In a chunk, the parameter each captured root comes in by, and how.
     captured: HashMap<IrRootId, (IrValueId, CaptureSource)>,
     splits: Vec<PendingSplit>,
@@ -1582,39 +1591,7 @@ impl Representation<'_, '_> {
                     new_content,
                     kept_by_place,
                     ..
-                } => {
-                    if key.is_some() {
-                        return Err(RewriteFailure::Unsupported("a map target"));
-                    }
-                    let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
-                        return Err(RewriteFailure::Unsupported("a target handle that is not an address"));
-                    };
-                    let mut object = self.define(
-                        &mut rewritten,
-                        IrType::Nominal(nominal),
-                        IrOperation::Load {
-                            address: handle,
-                            referent: IrAddressed::Nominal(nominal),
-                        },
-                    )?;
-                    if !kept_by_place {
-                        object = self.define(
-                            &mut rewritten,
-                            IrType::Nominal(nominal),
-                            IrOperation::SharedRetain { nominal, object },
-                        )?;
-                    }
-                    let checked = self.function.analysis.roots[root.index()].ty;
-                    let state_type = lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?;
-                    let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
-                    self.define_as(
-                        &mut rewritten,
-                        new_content,
-                        IrType::Address(referent),
-                        IrOperation::SharedState { nominal, object },
-                    )?;
-                    self.objects.insert(root, (object, nominal));
-                }
+                } => self.hold(&mut rewritten, root, handle, key, new_content, kept_by_place)?,
                 IrAnalysisInstruction::Atomic(step) => self.atomic_step(&mut rewritten, step)?,
                 // A self transfer in tail position passes its arguments back
                 // to the tail entry in place of a call; the return it ends
@@ -2954,180 +2931,6 @@ impl Representation<'_, '_> {
             ty,
             readonly,
         })
-    }
-
-    /// One step of an atomic statement, in the run phase.
-    fn atomic_step(&mut self, out: &mut Vec<IrInstruction>, step: IrAtomicStep) -> Result<(), RewriteFailure> {
-        const WORD: IrAddressed = IrAddressed::Integer {
-            width: 64,
-            signed: false,
-        };
-        let word = WORD.ty();
-        match step {
-            IrAtomicStep::Begin => {
-                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicBegin)?;
-            }
-            IrAtomicStep::End => {
-                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicEnd)?;
-            }
-            IrAtomicStep::Flag { result } => {
-                let zero = self.define(
-                    out,
-                    word,
-                    IrOperation::Constant(IrConstant::Integer { ty: word, bits: 0 }),
-                )?;
-                self.define_as(
-                    out,
-                    result,
-                    IrType::Address(WORD),
-                    IrOperation::AddressOf {
-                        value: zero,
-                        referent: WORD,
-                    },
-                )?;
-            }
-            IrAtomicStep::Untaken { result, flag } => {
-                let taken = self.define(
-                    out,
-                    word,
-                    IrOperation::Load {
-                        address: flag,
-                        referent: WORD,
-                    },
-                )?;
-                let zero = self.define(
-                    out,
-                    word,
-                    IrOperation::Constant(IrConstant::Integer { ty: word, bits: 0 }),
-                )?;
-                self.define_as(
-                    out,
-                    result,
-                    IrType::Bool,
-                    IrOperation::Integer {
-                        operation: crate::IrIntegerOperation::Equal,
-                        operand_type: word,
-                        arguments: vec![taken, zero],
-                    },
-                )?;
-            }
-            IrAtomicStep::Mark { flag, taken } => {
-                let value = self.define(
-                    out,
-                    word,
-                    IrOperation::Constant(IrConstant::Integer {
-                        ty: word,
-                        bits: u64::from(taken),
-                    }),
-                )?;
-                out.push(IrInstruction::Store {
-                    address: flag,
-                    value,
-                    referent: WORD,
-                });
-            }
-            // [SHARE-2] a group of several objects is taken through its
-            // record: each target entered, then the whole group taken.
-            IrAtomicStep::Take {
-                group:
-                    crate::IrAtomicGroup {
-                        targets,
-                        record: Some(record),
-                    },
-                first,
-            } => {
-                for (index, (root, wrote)) in targets.iter().enumerate() {
-                    let (object, _) = self.object(*root)?;
-                    self.define(
-                        out,
-                        IrType::Unit,
-                        IrOperation::AtomicGroupTarget {
-                            record,
-                            index: u32::try_from(index).map_err(|_| RewriteFailure::Malformed)?,
-                            object,
-                            hold: None,
-                            wrote: *wrote,
-                        },
-                    )?;
-                }
-                let operation = if first {
-                    IrOperation::AtomicGroupAcquire { record }
-                } else {
-                    IrOperation::AtomicGroupTake { record }
-                };
-                self.define(out, IrType::Unit, operation)?;
-            }
-            IrAtomicStep::Take { group, first } => {
-                let [(root, _)] = group.targets.as_slice() else {
-                    return Err(RewriteFailure::Malformed);
-                };
-                let (object, _) = self.object(*root)?;
-                let operation = if first {
-                    IrOperation::SharedAcquire { object }
-                } else {
-                    IrOperation::SharedTake { object }
-                };
-                self.define(out, IrType::Unit, operation)?;
-            }
-            IrAtomicStep::Release {
-                group: crate::IrAtomicGroup {
-                    record: Some(record), ..
-                },
-                ..
-            } => {
-                self.define(
-                    out,
-                    IrType::Unit,
-                    IrOperation::AtomicGroupRelease { record, nominal: None },
-                )?;
-            }
-            IrAtomicStep::Release { group, watched } => {
-                let [(root, wrote)] = group.targets.as_slice() else {
-                    return Err(RewriteFailure::Malformed);
-                };
-                let (object, _) = self.object(*root)?;
-                self.define(
-                    out,
-                    IrType::Unit,
-                    IrOperation::SharedUnlock {
-                        object,
-                        wrote: *wrote && !watched,
-                    },
-                )?;
-            }
-            IrAtomicStep::Watch {
-                target,
-                test,
-                site,
-                record,
-            } => {
-                let (object, _) = self.object(target)?;
-                let operation = match record {
-                    None => IrOperation::SharedWatch { object, test, site },
-                    Some(record) => IrOperation::WatchObject { record, object, test },
-                };
-                self.define(out, IrType::Unit, operation)?;
-            }
-            IrAtomicStep::WatchBegin { record } => {
-                self.define(out, IrType::Unit, IrOperation::WatchBegin { record })?;
-            }
-            IrAtomicStep::WatchPark { record, site } => {
-                self.define(out, IrType::Unit, IrOperation::WatchPark { record, site })?;
-            }
-            IrAtomicStep::Drops { targets } => {
-                let drops = targets
-                    .iter()
-                    .map(|root| {
-                        self.object(*root).map(|(object, nominal)| IrDrop {
-                            subject: IrDropSubject::Value(object),
-                            ty: IrType::Nominal(nominal),
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                out.push(IrInstruction::Drops(drops));
-            }
-        }
-        Ok(())
     }
 
     /// Removes the content parameters of roots held in storage, with their

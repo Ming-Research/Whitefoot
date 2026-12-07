@@ -1767,3 +1767,131 @@ fn groups_of_objects_and_their_watches_compare_equal_with_todays_lowering() {
     }
     assert_rewritten_equal(GROUPS, OverlapLowering::Off, &["exchange", "level", "either", "main"]);
 }
+
+const MAPS: &[u8] = br#"struct Meta {
+  count: u64;
+}
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn full(observed: &Option<u8>) -> result: Bool reads(observed) {
+  match observed^ {
+    Some(value: unused) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn put(store: Shared<ConcurrentHashMap<u8>>, key: &[u8], byte: u8) -> result: unit reads(key) waits {
+  atomic slot = &store[key] {
+    set slot^ = Some<u8>(value: byte);
+  }
+  return unit;
+}
+
+fn count(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -> result: unit reads(key) waits {
+  atomic slot = &store[key], m = &meta {
+    match slot^ {
+      Some(value: seen) => {
+        set m^.count = m^.count +wrap 1_u64;
+      }
+      None() => {
+      }
+    }
+    set slot^ = None<u8>();
+  }
+  return unit;
+}
+
+fn take(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -> result: u8 reads(key) waits {
+  let byte = 0_u8;
+  atomic slot = &store[key], m = &meta when full(observed: slot) {
+    match slot^ {
+      Some(value: seen) => {
+        set byte = seen^;
+      }
+      None() => {
+      }
+    }
+    set m^.count = m^.count +wrap 1_u64;
+  }
+  return byte;
+}
+
+fn both(store: Shared<ConcurrentHashMap<u8>>, first: &[u8], again: &[u8]) -> result: unit reads(first), reads(again) waits {
+  atomic one = &store[first], other = &store[again] {
+    set one^ = Some<u8>(value: 3_u8);
+    set other^ = Some<u8>(value: 9_u8);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let zero = 0_u64;
+  let initial = Meta(count: zero);
+  let meta = shared_new::<Meta>(value: initial);
+  let first = &names[0_u64..1_u64];
+  let again = &names[1_u64..2_u64];
+  let one = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
+  put(store: move one, key: first, byte: 5_u8);
+  let two = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
+  let three = shared_share::<Meta>(shared: &meta);
+  count(store: move two, meta: move three, key: first);
+  let four = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
+  both(store: move four, first: first, again: again);
+  let five = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
+  let six = shared_share::<Meta>(shared: &meta);
+  let byte = take(store: move five, meta: move six, key: first);
+  let keys = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &keys, key: again);
+  let counted = 0_u64;
+  atomic whole = &store, selected = &store[keys] {
+    set counted = map_count::<u8>(map: whole);
+  }
+  if counted != 2_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: byte);
+}
+"#;
+
+#[test]
+fn map_targets_compare_equal_with_todays_lowering() {
+    use crate::{IrAtomicStep, IrTableTake};
+    let forms = |name: &str| {
+        let steps = atomic_steps(&expanded_of(MAPS, name));
+        let steps = steps.into_iter().flatten().collect::<Vec<_>>();
+        let mut tables = steps
+            .iter()
+            .filter_map(|step| match step {
+                IrAtomicStep::Table { take, .. } => Some(match take {
+                    IrTableTake::Entry { .. } => "entry",
+                    IrTableTake::Hold { whole: true, .. } => "whole",
+                    IrTableTake::Hold { key: Some(_), .. } => "key",
+                    IrTableTake::Hold { set: Some(_), .. } => "set",
+                    IrTableTake::Hold { .. } => "hold",
+                }),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        tables.sort_unstable();
+        let entries = steps
+            .iter()
+            .filter(|step| matches!(step, IrAtomicStep::Entry { .. }))
+            .count();
+        (tables, entries)
+    };
+    // An entry alone is locked directly; two entries of one map are held
+    // as one group; each statement that reaches an entry's binding is given
+    // its address first.
+    assert_eq!(forms("put"), (vec!["entry"], 1));
+    assert_eq!(forms("count"), (vec!["entry"], 2));
+    assert_eq!(forms("take"), (vec!["entry"], 2));
+    assert_eq!(forms("both"), (vec!["key", "key"], 2));
+    assert_eq!(forms("main"), (vec!["set", "whole"], 0));
+    assert_rewritten_equal(MAPS, OverlapLowering::Off, &["put", "count", "take", "both", "main"]);
+}

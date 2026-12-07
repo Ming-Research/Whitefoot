@@ -22,7 +22,7 @@ pub(crate) use analysis::{
     IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
     IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
     IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
-    IrRootKey, IrStep,
+    IrRootKey, IrStep, IrTableTake,
 };
 pub(crate) use validate::IrViolation;
 

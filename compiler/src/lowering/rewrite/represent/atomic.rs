@@ -1,0 +1,489 @@
+//! Atomic statements in the run phase [SHARE-2, SHARE-3]: each target's
+//! hold made the object and its state, a map target's table and entries, and
+//! each placeholder the expansion left turned into the runtime operation
+//! today's lowering emits for it.
+
+use super::{Representation, RewriteFailure, lowered};
+use crate::{
+    IrAddressed, IrAtomicStep, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
+    IrNominalKind, IrOperation, IrRecord, IrRootId, IrShared, IrTableTake, IrType, IrValueId,
+};
+
+const U64: IrType = IrType::Integer {
+    width: 64,
+    signed: false,
+};
+
+/// A map target's table as its statement takes it.
+#[derive(Clone)]
+pub(super) struct Table {
+    /// The map's nominal.
+    map: IrNominalId,
+    /// The table, read from the target's state.
+    table: IrValueId,
+    take: IrTableTake,
+    /// The entries record a key-set target's binding names.
+    entries: Option<IrValueId>,
+}
+
+/// A map target's state address, kept from its hold for its table step,
+/// with the content its hold gave the binding.
+#[derive(Clone, Copy)]
+pub(super) struct MapState {
+    state: IrValueId,
+    content: IrValueId,
+}
+
+impl Representation<'_, '_> {
+    /// [SHARE-2] the hold of one target: the object its handle names,
+    /// retained when the statement counts a handle, and the address of its
+    /// state, which is the binding's content for an object or a whole map.
+    /// A map entry's binding takes its content from each entry step, and a
+    /// key set's from its table step.
+    pub(super) fn hold(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        root: IrRootId,
+        handle: IrValueId,
+        key: Option<IrValueId>,
+        new_content: IrValueId,
+        kept_by_place: bool,
+    ) -> Result<(), RewriteFailure> {
+        let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
+            return Err(RewriteFailure::Unsupported("a target handle that is not an address"));
+        };
+        let mut object = self.define(
+            out,
+            IrType::Nominal(nominal),
+            IrOperation::Load {
+                address: handle,
+                referent: IrAddressed::Nominal(nominal),
+            },
+        )?;
+        if !kept_by_place {
+            object = self.define(out, IrType::Nominal(nominal), IrOperation::SharedRetain { nominal, object })?;
+        }
+        self.objects.insert(root, (object, nominal));
+        let map_state = match self.context.nominals.get(nominal.index()).map(|handle| &handle.kind) {
+            Some(IrNominalKind::Shared {
+                state: state @ IrType::Nominal(map),
+                ..
+            }) if self.map_entry(*map).is_some() => Some(*state),
+            _ => None,
+        };
+        let Some(state_type) = map_state else {
+            let checked = self.function.analysis.roots[root.index()].ty;
+            let state_type = lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?;
+            let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
+            return self.define_as(
+                out,
+                new_content,
+                IrType::Address(referent),
+                IrOperation::SharedState { nominal, object },
+            );
+        };
+        let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
+        let state = if key.is_none() {
+            self.define_as(
+                out,
+                new_content,
+                IrType::Address(referent),
+                IrOperation::SharedState { nominal, object },
+            )?;
+            new_content
+        } else {
+            self.define(out, IrType::Address(referent), IrOperation::SharedState { nominal, object })?
+        };
+        self.map_states.insert(
+            root,
+            MapState {
+                state,
+                content: new_content,
+            },
+        );
+        Ok(())
+    }
+
+    /// The entry type of the map `nominal`.
+    fn map_entry(&self, nominal: IrNominalId) -> Option<IrType> {
+        match self.context.nominals.get(nominal.index()).map(|map| &map.kind) {
+            Some(IrNominalKind::Shared {
+                shape: IrShared::Map { entry },
+                ..
+            }) => Some(*entry),
+            _ => None,
+        }
+    }
+
+    fn table(&self, root: IrRootId) -> Option<&Table> {
+        self.tables.get(&root)
+    }
+
+    /// [SHARE-2] the hold of a map's entries a statement prepares before it
+    /// takes the map: the table, the key or key set, and whether it takes
+    /// the whole map or only reads.
+    fn prepare_hold(&mut self, out: &mut Vec<IrInstruction>, table: &Table) -> Result<(), RewriteFailure> {
+        let IrTableTake::Hold {
+            record,
+            whole,
+            key,
+            set,
+            read,
+        } = &table.take
+        else {
+            return Ok(());
+        };
+        let record = *record;
+        self.define(
+            out,
+            IrType::Unit,
+            IrOperation::TableHoldBegin {
+                record,
+                table: table.table,
+            },
+        )?;
+        if let Some(key) = key {
+            let key = self.resolve(*key);
+            self.define(out, U64, IrOperation::TableHoldKey { record, key })?;
+        }
+        if let Some((set, _)) = set {
+            let set = self.resolve(*set);
+            let entries = table.entries.ok_or(RewriteFailure::Malformed)?;
+            let position = self.define(out, U64, IrOperation::TableHoldKeys { record, set })?;
+            self.define(
+                out,
+                IrType::Unit,
+                IrOperation::EntriesFill {
+                    entries,
+                    hold: record,
+                    position,
+                    set,
+                },
+            )?;
+        }
+        if *whole {
+            self.define(out, IrType::Unit, IrOperation::TableHoldWhole { record })?;
+        }
+        if *read {
+            self.define(out, IrType::Unit, IrOperation::TableHoldRead { record })?;
+        }
+        Ok(())
+    }
+
+    /// The record a map target's take keeps.
+    fn take_record(take: &IrTableTake) -> IrRecord {
+        match take {
+            IrTableTake::Entry { record, .. } | IrTableTake::Hold { record, .. } => *record,
+        }
+    }
+
+    /// One step of an atomic statement, in the run phase.
+    pub(super) fn atomic_step(&mut self, out: &mut Vec<IrInstruction>, step: IrAtomicStep) -> Result<(), RewriteFailure> {
+        const WORD: IrAddressed = IrAddressed::Integer {
+            width: 64,
+            signed: false,
+        };
+        let word = WORD.ty();
+        match step {
+            IrAtomicStep::Begin => {
+                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicBegin)?;
+            }
+            IrAtomicStep::End => {
+                self.define(out, IrType::Unit, IrOperation::SnapshotAtomicEnd)?;
+            }
+            IrAtomicStep::Flag { result } => {
+                let zero = self.define(
+                    out,
+                    word,
+                    IrOperation::Constant(IrConstant::Integer { ty: word, bits: 0 }),
+                )?;
+                self.define_as(
+                    out,
+                    result,
+                    IrType::Address(WORD),
+                    IrOperation::AddressOf {
+                        value: zero,
+                        referent: WORD,
+                    },
+                )?;
+            }
+            IrAtomicStep::Untaken { result, flag } => {
+                let taken = self.define(
+                    out,
+                    word,
+                    IrOperation::Load {
+                        address: flag,
+                        referent: WORD,
+                    },
+                )?;
+                let zero = self.define(
+                    out,
+                    word,
+                    IrOperation::Constant(IrConstant::Integer { ty: word, bits: 0 }),
+                )?;
+                self.define_as(
+                    out,
+                    result,
+                    IrType::Bool,
+                    IrOperation::Integer {
+                        operation: crate::IrIntegerOperation::Equal,
+                        operand_type: word,
+                        arguments: vec![taken, zero],
+                    },
+                )?;
+            }
+            IrAtomicStep::Mark { flag, taken } => {
+                let value = self.define(
+                    out,
+                    word,
+                    IrOperation::Constant(IrConstant::Integer {
+                        ty: word,
+                        bits: u64::from(taken),
+                    }),
+                )?;
+                out.push(IrInstruction::Store {
+                    address: flag,
+                    value,
+                    referent: WORD,
+                });
+            }
+            // [SHARE-2] a group of several objects is taken through its
+            // record: each target entered, then the whole group taken.
+            IrAtomicStep::Take {
+                group:
+                    crate::IrAtomicGroup {
+                        targets,
+                        record: Some(record),
+                    },
+                first,
+            } => {
+                for (index, (root, wrote)) in targets.iter().enumerate() {
+                    let (object, _) = self.object(*root)?;
+                    // A map member enters the group through its hold.
+                    let hold = match self.table(*root).cloned() {
+                        Some(table) => {
+                            self.prepare_hold(out, &table)?;
+                            match table.take {
+                                IrTableTake::Hold { record, .. } => Some(record),
+                                IrTableTake::Entry { .. } => return Err(RewriteFailure::Malformed),
+                            }
+                        }
+                        None => None,
+                    };
+                    self.define(
+                        out,
+                        IrType::Unit,
+                        IrOperation::AtomicGroupTarget {
+                            record,
+                            index: u32::try_from(index).map_err(|_| RewriteFailure::Malformed)?,
+                            object,
+                            hold,
+                            wrote: *wrote,
+                        },
+                    )?;
+                }
+                let operation = if first {
+                    IrOperation::AtomicGroupAcquire { record }
+                } else {
+                    IrOperation::AtomicGroupTake { record }
+                };
+                self.define(out, IrType::Unit, operation)?;
+            }
+            IrAtomicStep::Take { group, first } => {
+                let [(root, _)] = group.targets.as_slice() else {
+                    return Err(RewriteFailure::Malformed);
+                };
+                if let Some(table) = self.table(*root).cloned() {
+                    match table.take {
+                        IrTableTake::Entry {
+                            record,
+                            key,
+                            read,
+                            inserts,
+                            stable_absence,
+                        } => {
+                            let key = self.resolve(key);
+                            self.define(
+                                out,
+                                IrType::Unit,
+                                IrOperation::TableLockEntry {
+                                    record,
+                                    table: table.table,
+                                    key,
+                                    read,
+                                    inserts,
+                                    stable_absence,
+                                },
+                            )?;
+                        }
+                        IrTableTake::Hold { record, .. } => {
+                            self.prepare_hold(out, &table)?;
+                            self.define(out, IrType::Unit, IrOperation::TableHoldTake { record })?;
+                        }
+                    }
+                    return Ok(());
+                }
+                let (object, _) = self.object(*root)?;
+                let operation = if first {
+                    IrOperation::SharedAcquire { object }
+                } else {
+                    IrOperation::SharedTake { object }
+                };
+                self.define(out, IrType::Unit, operation)?;
+            }
+            IrAtomicStep::Release {
+                group: crate::IrAtomicGroup {
+                    record: Some(record),
+                    targets,
+                },
+                ..
+            } => {
+                // A group of maps gives up its holds through the first's
+                // nominal.
+                let nominal = targets
+                    .first()
+                    .and_then(|(root, _)| self.table(*root))
+                    .map(|table| table.map);
+                self.define(out, IrType::Unit, IrOperation::AtomicGroupRelease { record, nominal })?;
+            }
+            IrAtomicStep::Release { group, watched } => {
+                let [(root, wrote)] = group.targets.as_slice() else {
+                    return Err(RewriteFailure::Malformed);
+                };
+                if let Some(table) = self.table(*root) {
+                    let nominal = table.map;
+                    let operation = match table.take {
+                        IrTableTake::Entry { record, read, .. } => IrOperation::TableUnlockEntry { nominal, record, read },
+                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease { nominal, record },
+                    };
+                    self.define(out, IrType::Unit, operation)?;
+                    return Ok(());
+                }
+                let (object, _) = self.object(*root)?;
+                self.define(
+                    out,
+                    IrType::Unit,
+                    IrOperation::SharedUnlock {
+                        object,
+                        wrote: *wrote && !watched,
+                    },
+                )?;
+            }
+            IrAtomicStep::Watch {
+                target,
+                test,
+                site,
+                record,
+            } => {
+                // A map is watched whole, with no test of its own.
+                if let Some(table) = self.table(target) {
+                    let table = table.table;
+                    let record = record.ok_or(RewriteFailure::Malformed)?;
+                    self.define(out, IrType::Unit, IrOperation::WatchTable { record, table })?;
+                    return Ok(());
+                }
+                let (object, _) = self.object(target)?;
+                let operation = match record {
+                    None => IrOperation::SharedWatch { object, test, site },
+                    Some(record) => IrOperation::WatchObject { record, object, test },
+                };
+                self.define(out, IrType::Unit, operation)?;
+            }
+            IrAtomicStep::WatchBegin { record } => {
+                self.define(out, IrType::Unit, IrOperation::WatchBegin { record })?;
+            }
+            IrAtomicStep::WatchPark { record, site } => {
+                self.define(out, IrType::Unit, IrOperation::WatchPark { record, site })?;
+            }
+            IrAtomicStep::Drops { targets } => {
+                let drops = targets
+                    .iter()
+                    .map(|root| {
+                        self.object(*root).map(|(object, nominal)| IrDrop {
+                            subject: IrDropSubject::Value(object),
+                            ty: IrType::Nominal(nominal),
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                out.push(IrInstruction::Drops(drops));
+            }
+            // A map target's table, read from its state, and a key set's
+            // entries record, its binding's content.
+            IrAtomicStep::Table { root, take } => {
+                let map_state = *self.map_states.get(&root).ok_or(RewriteFailure::Malformed)?;
+                let IrType::Address(referent @ IrAddressed::Nominal(map)) = self.value_type(map_state.state)? else {
+                    return Err(RewriteFailure::Malformed);
+                };
+                let table = self.define(
+                    out,
+                    IrType::Nominal(map),
+                    IrOperation::Load {
+                        address: map_state.state,
+                        referent,
+                    },
+                )?;
+                let entries = match &take {
+                    IrTableTake::Hold {
+                        set: Some((_, record)),
+                        ..
+                    } => {
+                        let checked = self.function.analysis.roots[root.index()].ty;
+                        let IrType::Entries { element } =
+                            lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?
+                        else {
+                            return Err(RewriteFailure::Malformed);
+                        };
+                        self.define_as(
+                            out,
+                            map_state.content,
+                            IrType::Address(IrAddressed::Entries { element }),
+                            IrOperation::EntriesRecord {
+                                record: *record,
+                                element,
+                            },
+                        )?;
+                        Some(map_state.content)
+                    }
+                    _ => None,
+                };
+                self.tables.insert(
+                    root,
+                    Table {
+                        map,
+                        table,
+                        take,
+                        entries,
+                    },
+                );
+            }
+            // [SHARE-2] the entry a map entry target names, as the
+            // statement reaches it: through its lock, or through its hold's
+            // only key.
+            IrAtomicStep::Entry { root, result } => {
+                let table = self.table(root).cloned().ok_or(RewriteFailure::Malformed)?;
+                let entry = self.map_entry(table.map).ok_or(RewriteFailure::Malformed)?;
+                let referent = IrAddressed::of(entry).ok_or(RewriteFailure::Malformed)?;
+                let nominal = table.map;
+                let record = Self::take_record(&table.take);
+                let operation = match table.take {
+                    IrTableTake::Entry { .. } => IrOperation::TableEntrySlot { nominal, record },
+                    IrTableTake::Hold { key: Some(_), .. } => {
+                        let position = self.define(
+                            out,
+                            U64,
+                            IrOperation::Constant(IrConstant::Integer { ty: U64, bits: 0 }),
+                        )?;
+                        IrOperation::TableHoldSlot {
+                            nominal,
+                            record,
+                            position,
+                        }
+                    }
+                    IrTableTake::Hold { .. } => return Err(RewriteFailure::Malformed),
+                };
+                self.define_as(out, result, IrType::Address(referent), operation)?;
+            }
+        }
+        Ok(())
+    }
+}

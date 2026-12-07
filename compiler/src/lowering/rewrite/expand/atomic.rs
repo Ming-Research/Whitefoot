@@ -24,7 +24,7 @@ use crate::{
     IrAnalysisInstruction, IrAtomicGroup, IrAtomicStep, IrBlock, IrBlockId, IrConstant,
     IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrOperation, IrOrigin, IrPlace,
     IrPlaceId, IrRecord, IrRecordKind, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
-    IrTerminator, IrType, IrValueId,
+    IrTableTake, IrTerminator, IrType, IrValueId,
     IrWakeAtom, IrWakeCode, IrWakeOperand, IrWakeTest, NodePath, SourceDescription,
 };
 
@@ -70,6 +70,16 @@ struct Target<'a> {
     root: IrRootId,
     /// The holder's content after the hold: the address of the state.
     state: IrValueId,
+    /// How the statement takes a map target.
+    table: Option<IrTableTake>,
+}
+
+impl Target<'_> {
+    /// Whether the target names one entry of a map, which its binding
+    /// reaches through an entry step before each use.
+    fn entry(&self) -> bool {
+        matches!(self.checked.kind, CheckedTargetKind::MapEntry(_))
+    }
 }
 
 struct Group {
@@ -336,16 +346,13 @@ impl<'a> Expansion<'_, '_, 'a> {
                 ..
             }) = &self.function.blocks[entry.index()].instructions[*position]
             {
-                if key.is_some() {
-                    return Err(RewriteFailure::Unsupported("a map target"));
-                }
-                holds.push((*position, *root, *new_content));
+                holds.push((*position, *root, *new_content, *key));
             }
         }
         if holds.len() != targets.len() {
             return Err(RewriteFailure::Malformed);
         }
-        let setup_end = holds.last().map_or(first, |(position, _, _)| position + 1);
+        let setup_end = holds.last().map_or(first, |(position, ..)| position + 1);
         let wait = match guard {
             Some(_) => own.iter().find_map(|position| {
                 match &self.function.blocks[entry.index()].instructions[*position] {
@@ -364,14 +371,12 @@ impl<'a> Expansion<'_, '_, 'a> {
             bindings: HashMap::new(),
             ledger: AtomicLedger::new(ledger_site.clone()),
         };
-        for (target, (_, root, state)) in targets.iter().zip(&holds) {
-            if !matches!(target.kind, CheckedTargetKind::Object) {
-                return Err(RewriteFailure::Unsupported("a map target"));
-            }
+        for (target, (_, root, state, _)) in targets.iter().zip(&holds) {
             statement.targets.push(Target {
                 checked: target,
                 root: *root,
                 state: *state,
+                table: None,
             });
         }
 
@@ -407,7 +412,13 @@ impl<'a> Expansion<'_, '_, 'a> {
         for (group, indexes) in grouped.values().enumerate() {
             let source = indexes.iter().find_map(|index| {
                 let target = &targets[*index];
-                if guard_roots.iter().any(|root| root.binding == target.binding) {
+                // A map entry or key set is taken before the guard.
+                if matches!(
+                    target.kind,
+                    CheckedTargetKind::MapEntry(_) | CheckedTargetKind::MapSet(_)
+                ) {
+                    Some(target_site(target))
+                } else if guard_roots.iter().any(|root| root.binding == target.binding) {
                     Some(guard_site.clone())
                 } else if !body_roots.iter().any(|root| root.binding == target.binding) {
                     Some(target_site(target))
@@ -425,7 +436,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         // word when it is taken lazily.
         let mut runs = Vec::with_capacity(holds.len());
         let mut start = first;
-        for (position, _, _) in &holds {
+        for (position, ..) in &holds {
             runs.push(start..position + 1);
             start = position + 1;
         }
@@ -451,9 +462,58 @@ impl<'a> Expansion<'_, '_, 'a> {
             statement
                 .ledger
                 .push_group(names, targets[indexes[0]].ledger_state.clone());
+            let grouped = indexes.len() > 1;
             for index in &indexes {
                 setup.extend(runs[*index].iter().cloned());
                 statement.bindings.insert(targets[*index].binding, group);
+                // A map target reads its table from the state and numbers
+                // its records, as today's lowering does beside the hold.
+                let target = &targets[*index];
+                let key = holds[*index].3;
+                let in_guard = guard_roots.iter().any(|root| root.binding == target.binding);
+                let read = target.reads && !in_guard;
+                let take = match &target.kind {
+                    CheckedTargetKind::Object => None,
+                    CheckedTargetKind::MapEntry(_) if !grouped => Some(IrTableTake::Entry {
+                        record: self.record(IrRecordKind::TableEntry)?,
+                        key: key.ok_or(RewriteFailure::Malformed)?,
+                        read,
+                        // A guard keeps the entry's reservation until its
+                        // watch is entered.
+                        inserts: target.inserts || in_guard,
+                        stable_absence: targets.len() > 1,
+                    }),
+                    kind => {
+                        let record = self.record(IrRecordKind::TableHold)?;
+                        let (whole, key, set) = match kind {
+                            CheckedTargetKind::MapWhole => (true, None, None),
+                            CheckedTargetKind::MapEntry(_) => (false, Some(key.ok_or(RewriteFailure::Malformed)?), None),
+                            CheckedTargetKind::MapSet(_) => {
+                                let entries = self.record(IrRecordKind::Entries)?;
+                                (false, None, Some((key.ok_or(RewriteFailure::Malformed)?, entries)))
+                            }
+                            CheckedTargetKind::Object => return Err(RewriteFailure::Malformed),
+                        };
+                        Some(IrTableTake::Hold {
+                            record,
+                            whole,
+                            key,
+                            set,
+                            read,
+                        })
+                    }
+                };
+                if let Some(take) = take {
+                    let root = statement.targets[*index].root;
+                    setup.push((
+                        IrInstruction::Analysis(IrAnalysisInstruction::Atomic(IrAtomicStep::Table {
+                            root,
+                            take: take.clone(),
+                        })),
+                        origin,
+                    ));
+                    statement.targets[*index].table = Some(take);
+                }
             }
             let flag = if eager.is_some_and(|last| group <= last) {
                 None
@@ -540,6 +600,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 if let Some(last) = read.last().copied().max(eager) {
                     self.take_through(&mut statement, &mut at, last, &direct, true, &mut before)?;
                 }
+                self.entries(&statement, &mut at, &roots)?;
                 for (instruction, origin) in guard_instructions {
                     self.insert(&mut at, instruction, origin);
                 }
@@ -616,6 +677,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     reached.into_iter().map(|group| (group, source.clone())).collect();
                 let mut at = Cursor { block: entry, at };
                 self.take_lazily_through(&mut statement, &mut at, last, &direct, inner, &mut blocks)?;
+                self.entries(&statement, &mut at, &roots)?;
             }
             if self.leaves(inner, region)? {
                 self.leave_at_exit(&mut statement, inner, &mut blocks)?;
@@ -911,6 +973,33 @@ impl<'a> Expansion<'_, '_, 'a> {
         Ok(())
     }
 
+    /// [SHARE-2] the entry step that gives a map entry target's binding the
+    /// address of its entry, at `at`, for each time `roots`, the places a
+    /// statement or guard reaches, name it.
+    fn entries(&mut self, statement: &Statement<'_>, at: &mut Cursor, roots: &[Root]) -> Result<(), RewriteFailure> {
+        for root in roots {
+            let Some(target) = statement
+                .targets
+                .iter()
+                .find(|target| target.checked.binding == root.binding && target.entry())
+            else {
+                continue;
+            };
+            let ty = self.function.analysis.roots[target.root.index()].ty;
+            let result = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            self.function.values.push(IrType::Checked(ty));
+            self.step(
+                at,
+                IrAtomicStep::Entry {
+                    root: target.root,
+                    result,
+                },
+                statement.origin,
+            );
+        }
+        Ok(())
+    }
+
     /// The watch a false guard registers before it parks: a statement's one
     /// object watched at once; or the objects of each group in `read`
     /// entered in a watch record, every group given up, and then the park.
@@ -932,7 +1021,7 @@ impl<'a> Expansion<'_, '_, 'a> {
             .unwrap_or_else(|| {
                 SourceDescription::literal("waits for the guard of an atomic statement (source unavailable)")
             });
-        if let [target] = statement.targets.as_slice() {
+        if let [target @ Target { table: None, .. }] = statement.targets.as_slice() {
             let test = self.wake_test(statement, target, at, guard)?;
             self.step(
                 at,
@@ -951,7 +1040,11 @@ impl<'a> Expansion<'_, '_, 'a> {
         for index in read {
             for member in &statement.groups[*index].targets {
                 let target = &statement.targets[*member];
-                let test = self.wake_test(statement, target, at, guard)?;
+                // A map's watch tests nothing of its own.
+                let test = match target.table {
+                    Some(_) => None,
+                    None => self.wake_test(statement, target, at, guard)?,
+                };
                 self.step(
                     at,
                     IrAtomicStep::Watch {
