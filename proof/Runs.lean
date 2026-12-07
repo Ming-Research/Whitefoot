@@ -40,7 +40,7 @@ def casesDir : System.FilePath := "../tests/conformance/cases"
 def stdRootPath : System.FilePath := "../lib/std"
 
 /-- The script that writes the overlay. -/
-def overlayScript : String := "../.github/check-spec-next-missing.py"
+def overlayScript : String := "../.github/check-spec-next.py"
 
 def fileKey (f : FileId) : String := "/".intercalate (f.1 ++ [f.2])
 
