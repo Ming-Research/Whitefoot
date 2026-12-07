@@ -1,0 +1,529 @@
+import Whitefoot
+
+/-!
+# Problems of the one derivation, written out
+
+Each problem is written by hand as the state at its obligation's point
+would give it (parts L7 and L8 will form such problems from a program), and
+each `#guard` fails the build when the derivation of part L9 gives another
+outcome than the one stated. They are DER-1 step 3's arithmetic, the
+exclusion gaps, the rows of chapter 11 in
+`research/investigations/spec-redesign/CHAPTER-11.md`, conformance cases
+whose verdict an obligation's outcome decides, the ceilings of DER-2 and
+the order of splits. `research/investigations/spec-redesign/LEAN-L9.md` says
+which case each problem stands in for.
+-/
+
+namespace DerProbe
+
+open Kernel.Der
+
+def v (a : Atom) : Affine := Affine.var a
+
+def k (c : Int) : Affine := Affine.ofConst c
+
+def sc (c : Int) (e : Affine) : Affine := Affine.scale c e
+
+/-- The range of `u64`. -/
+def u64 : Int := 18446744073709551615
+
+/-- Three strategies: the first of each choice, the last, and the middle,
+for the equality or read pair solved next, the atom solved for, the atom
+eliminated, the item split and the join choice probed. -/
+def sFirst : Strategy := Strategy.canon
+
+def sLast : Strategy := ⟨TheoryChoice.last, fun l => l.length - 1, fun l => l.length - 1⟩
+
+def sMid : Strategy :=
+  ⟨⟨fun l => l.length / 2, fun l => l.length / 2, fun l => l.length / 2⟩, fun l => l.length / 2,
+    fun l => l.length / 2⟩
+
+def strategies : List Strategy := [sFirst, sLast, sMid]
+
+/-- The outcome under every strategy, when they agree. -/
+def outcome (p : Problem) : Option Outcome :=
+  match strategies.map (fun s => derive s p) with
+  | o :: rest => if rest.all (· == o) then some o else none
+  | [] => none
+
+/-! ## DER-1 step 3 -/
+
+-- `x != 2` proves `2x != 4`: the negation `2x - 4 == 0` is solved to
+-- `x == 2`, where the two sides of `x - 2 != 0` agree.
+def twoX : Problem :=
+  { facts := [([], .ne (v 0 - 2))], goal := .rel (.ne (sc 2 (v 0) - 4)), next := 1 }
+
+#guard outcome twoX == some .proved
+#guard basis TheoryChoice.first twoX
+
+-- `x == 3z, x == -2y, x == 3` (x = 0, y = 1, z = 2) has no integer
+-- solution, solved in either order.
+def chainEqs : List Lit :=
+  [.eq (v 0 - sc 3 (v 2)), .eq (v 0 + sc 2 (v 1)), .eq (v 0 - 3)]
+
+#guard theory TheoryChoice.first [] chainEqs
+#guard theory TheoryChoice.last [] chainEqs
+
+-- `i == 2k, j == 2m + 1, i == j` (i = 0, k = 1, j = 2, m = 3): no integer
+-- solution, though a rational one.
+def parity : List Lit :=
+  [.eq (v 0 - sc 2 (v 1)), .eq (v 2 - sc 2 (v 3) - 1), .eq (v 0 - v 2)]
+
+#guard theory TheoryChoice.first [] parity
+#guard theory TheoryChoice.last [] parity
+
+-- `2y + 1 <= x <= 2y + 1, 2z <= x <= 2z` (x = 0, y = 1, z = 2) as
+-- inequalities: eliminating `x` derives `2(y - z) + 1 <= 0` and its mirror,
+-- which are not tightened again, so the set has a rational solution and is
+-- not contradictory.
+def oddEven : List Lit :=
+  [.le (sc 2 (v 1) + 1 - v 0), .le (v 0 - sc 2 (v 1) - 1), .le (sc 2 (v 2) - v 0), .le (v 0 - sc 2 (v 2))]
+
+#guard !theory TheoryChoice.first [] oddEven
+#guard !theory TheoryChoice.last [] oddEven
+
+-- `2x <= 1, 2x >= 1`: tightened, `x <= 0` and `x >= 1`.
+def half : List Lit := [.le (sc 2 (v 0) - 1), .le (1 - sc 2 (v 0))]
+
+#guard theory TheoryChoice.first [] half
+
+-- A domain atom in both polarities, with components that are one value.
+#guard theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 1] false]
+#guard !theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 2] false]
+#guard theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 2] false, .eq (v 1 - v 2)]
+
+-- A range fact whose conclusion is a truth row over a domain atom of its
+-- bound variable, `forall (k in 0..n): P(k) xor k == 0`, read at `a[0]` and
+-- `a[1]`. Its instances say that `P(0)` is false and `P(1)` true, which is no
+-- contradiction, as the components are the values 0 and 1. Atoms: 0 `n`, 1
+-- `a[0]`, 2 `a[1]`, 3 `x`; placeholders 10 `k` and 11 `a[k]`. The goal
+-- `x == 1` is about a value nothing constrains, so it is open.
+def domXor : Problem :=
+  { facts := [([], .eq (v 0 - 2))],
+    schemas := [{ vars := [⟨10, 0, some (v 0)⟩],
+                  concls := [(.bxor (.dom 5 [v 10] true) (.eq (v 10)), [])],
+                  reads := [⟨11, 0, [.sub (v 10)]⟩] }],
+    reads := [⟨1, 0, [.sub 0]⟩, ⟨2, 0, [.sub 1]⟩],
+    goal := .rel (.eq (v 3 - 1)), next := 12 }
+
+#guard outcome domXor == some (.undecided [])
+
+-- An unchanged atom [MSR-3]: after a call whose postcondition is `buf
+-- unchanged`, version 2 of `buf` equals version 1 as a whole, so its element
+-- at `i` is the one read before. Atoms: 0 `i`, 1 `buf[i]` of version 1, 2
+-- `buf[i]` of version 2.
+def sameRead : Problem :=
+  { facts := [([], .same 2 [] 1 [] true)],
+    reads := [⟨1, 1, [.sub (v 0)]⟩, ⟨2, 2, [.sub (v 0)]⟩],
+    goal := .rel (.eq (v 2 - v 1)), next := 3 }
+
+#guard outcome sameRead == some .proved
+
+-- The obligation `buf unchanged` where a fact states it the other way round,
+-- which the basis decides, and over one version, which holds of itself.
+def sameGoal : Problem :=
+  { facts := [([], .same 2 [] 1 [] true)], goal := .rel (.same 1 [] 2 [] true), next := 0 }
+
+#guard outcome sameGoal == some .proved
+#guard basis TheoryChoice.first sameGoal
+#guard outcome { facts := [], goal := .rel (.same 1 [.sel 0] 1 [.sel 0] true), next := 0 } == some .proved
+#guard outcome { facts := [], goal := .rel (.same 1 [] 2 [] true), next := 0 } == some (.undecided [])
+
+/-! ## Exclusions -/
+
+-- The gaps of `{1, 2, 4}`: below 1, between 2 and 4, above 4; the gap
+-- between 1 and 2 holds no integer and is absent.
+#guard (gaps (v 0) [1, 2, 4]).length == 3
+#guard gaps (v 0) [1, 3] == [[.le (v 0 - 1 + 1)], [.le (k 1 - v 0 + 1), .le (v 0 - 3 + 1)], [.le (k 3 - v 0 + 1)]]
+-- An empty excluded set has the one unrestricted gap.
+#guard gaps (v 0) [] == [[]]
+
+-- `x` excluded from `{1, 2, 4}` within `1..=4` is 3.
+def gapThree : Problem :=
+  { facts := [([], .excl (v 0) [1, 2, 4]), ([], .le (1 - v 0)), ([], .le (v 0 - 4))],
+    goal := .rel (.eq (v 0 - 3)), next := 1 }
+
+#guard outcome gapThree == some .proved
+
+-- An exclusion counts its expression atom and one atom for each distinct
+-- member of its set [DER-2]: `x` and the exclusion's four.
+def exclCount : Problem :=
+  { facts := [([], .excl (v 0) [1, 2, 4])], goal := .rel Lit.top, next := 1 }
+
+#guard (elaborate exclCount .absent).atomCount == 5
+
+/-! ## The rows of chapter 11 -/
+
+-- `range2-neg-ordinary-disjunction`, the call `need(x: x)` in `probe`.
+-- Atoms: 0 `xs^.len`, 1 `x`, the read `xs^[0]`; the range requirement
+-- `forall different(k in 0..xs^.len): xs^[k] != 2` with its placeholders
+-- 10 `k` and 11 `xs^[k]`. The branch gives `0 < xs^.len`; the obligation is
+-- `bor(x < 2, x > 2)`. Step 1 instantiates the requirement at 0, which the
+-- read of `x` selects, and splitting `x != 2` proves the obligation. Rejected
+-- today at FN-8, accepted in the draft.
+def range2 : Problem :=
+  { facts := [([], ofCmp .lt 0 (v 0))],
+    ranges := [(0, 0, u64), (1, 0, u64)],
+    schemas := [{ vars := [⟨10, 0, some (v 0)⟩],
+                  concls := [(.ne (v 11 - 2), [ofCmp .le 0 (v 10), ofCmp .lt (v 10) (v 0)])],
+                  reads := [⟨11, 0, [.sub (v 10)]⟩] }],
+    reads := [⟨0, 0, [.sel 0]⟩, ⟨1, 0, [.sub 0]⟩],
+    goal := .rel (.bor (ofCmp .lt (v 1) 2) (ofCmp .gt (v 1) 2)),
+    next := 12 }
+
+#guard outcome range2 == some .proved
+
+-- #216: `rows^[a][k] = 0` is written, and a fact about `rows^[b][j]` before
+-- the write, with `j == l` and `k < l`, still holds of `rows^[b][l]` after
+-- it. Atoms: 0 `a`, 1 `k`, 2 `b`, 3 `l`, 4 `j`, 5 `rows^[b][j]` of version
+-- 0, 6 `rows^[b][l]` of version 1, 7 the written value. Opening the read of
+-- version 1 gives the written value where `b == a` and `l == k`, which
+-- `k < l` contradicts, and otherwise the read of version 0 at `[b][l]`, one
+-- value with `rows^[b][j]` since `j == l`.
+def rows216 : Problem :=
+  { facts := [([], ofCmp .lt (v 1) (v 3)), ([], .eq (v 4 - v 3)), ([], ofCmp .ge (v 5) 5), ([], .eq (v 7))],
+    reads := [⟨5, 0, [.sub (v 2), .sub (v 4)]⟩, ⟨6, 1, [.sub (v 2), .sub (v 3)]⟩],
+    vers := [(1, .write 0 [.sub (v 0), .sub (v 1)] (.atom 7))],
+    goal := .rel (ofCmp .ge (v 6) 5),
+    next := 8 }
+
+#guard outcome rows216 == some .proved
+
+-- `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` and its
+-- control `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact`,
+-- not yet in the verdict ledger: in `probe`, `set rows^[a][k] = 255_u8`,
+-- then `after + 100_u8`, owed in the branch where `before < 100`. Atoms: 0
+-- `a`, 1 `b`, 2 `k`, 3 `l`, 4 `before`, the read of version 0 at `[b][l]`,
+-- 5 `after`, the read of version 1 at `[b][l]`, 6 the stored 255. With
+-- `k < l` the read after the write is the old version's, which is `before`,
+-- so the addition's domain `after + 100 <= 255` is proved; with `k <= l` the
+-- two places can be one, `after` can be 255, and it is open.
+def writeUnder (kl : Lit) : Problem :=
+  { facts := [([], ofCmp .lt (v 0) 4), ([], ofCmp .lt (v 1) 4), ([], kl), ([], ofCmp .lt (v 3) 4),
+              ([], ofCmp .lt (v 4) 100), ([], .eq (v 6 - 255))],
+    ranges := [(0, 0, u64), (1, 0, u64), (2, 0, u64), (3, 0, u64), (4, 0, 255), (5, 0, 255)],
+    reads := [⟨4, 0, [.sub (v 1), .sub (v 3)]⟩, ⟨5, 1, [.sub (v 1), .sub (v 3)]⟩],
+    vers := [(1, .write 0 [.sub (v 0), .sub (v 2)] (.atom 6))],
+    goal := .rel (ofCmp .le (v 5 + 100) 255),
+    next := 7 }
+
+#guard outcome (writeUnder (ofCmp .lt (v 2) (v 3))) == some .proved
+#guard outcome (writeUnder (ofCmp .le (v 2) (v 3))) == some (.undecided [])
+
+-- `msr3-neg-a-boundary-row-carries-no-measure-through-the-slot`: `take_back`
+-- reads the value `place_back` put in. Version 1 writes the element at the
+-- old length, version 2 the length. Atoms: 0 the old length (the read of
+-- version 0 along the measure, label 0), 1 the placed value, 2 the new
+-- length, equal to the old plus one, 3 the read of version 2's length, 4 the
+-- value taken back, the read of version 2 at that length minus one. Proved
+-- by opening the definitions; the basis, which opens none, does not decide
+-- it, so a test of it is not redundant [DER-3].
+def msr3 : Problem :=
+  { facts := [([], .eq (v 2 - v 0 - 1))],
+    reads := [⟨0, 0, [.sel 0]⟩, ⟨3, 2, [.sel 0]⟩, ⟨4, 2, [.sub (v 3 - 1)]⟩],
+    vers := [(1, .write 0 [.sub (v 0)] (.atom 1)), (2, .write 1 [.sel 0] (.atom 2))],
+    goal := .rel (.eq (v 4 - v 1)),
+    next := 5 }
+
+#guard outcome msr3 == some .proved
+#guard !redundant TheoryChoice.first msr3
+
+/-! ## Conformance cases decided by an obligation -/
+
+-- `op5-neg-redundant-literal` (ledger target: reject OP-5): `if True()`. The
+-- construction states that its tag, atom 0, is 1, the number of `True`; the
+-- true edge publishes the variant atom `tag == 1`, which the basis decides,
+-- so the condition is redundant.
+def op5 : Problem :=
+  { facts := [([], variantLit 0 1 true)], ranges := [(0, 0, 1)],
+    goal := .rel (variantLit 0 1 true), next := 1 }
+
+#guard redundant TheoryChoice.first op5
+
+-- `fn8-pos-offset-range-lengths-are-equal` (ledger target: run, exit 0): the
+-- requirement `first^.len == second^.len` at the call. Atoms: 0 `low`, 1
+-- `high`, 2 `first^.len`, 3 `second^.len`; each formation's length is
+-- `high - low` [REF-4].
+def fn8 : Problem :=
+  { facts := [([], ofCmp .le (v 0) (v 1)), ([], ofCmp .le (v 1) 16),
+              ([], .eq (v 2 - (v 1 - v 0))), ([], .eq (v 3 - (v 1 - v 0)))],
+    reads := [⟨2, 10, [.sel 0]⟩, ⟨3, 11, [.sel 0]⟩],
+    ranges := [(0, 0, u64), (1, 0, u64), (2, 0, u64), (3, 0, u64)],
+    goal := .rel (.eq (v 2 - v 3)), next := 4 }
+
+#guard outcome fn8 == some .proved
+
+-- The postcondition of `fill` in the pair `share1-pos-frozen-range-read` and
+-- `share1-neg-frozen-range-wrong-value`, owed at its exit:
+-- `forall filled(k in 0..out^.len): out^[k] == value^.inner[k]`. Version 0
+-- is `out`'s referent at entry, version 1 after `set out^[0] = ...`, version
+-- 5 `value`'s frozen referent; label 0 is the measure `len` and label 1 the
+-- field `inner`. Atoms: 0 `out^.len` at entry, 1 the stored value, 2
+-- `value^.inner.len`; placeholders 10 `k`, 11 `out^.len`, 12 `out^[k]`, 13
+-- `value^.inner[k]`, 14 `value^.inner.len`. Each conclusion carries the
+-- definedness of its reads: `k` selects a slot of `out^` and of
+-- `value^.inner`.
+def fillClause : Schema :=
+  { vars := [⟨10, 0, some (v 11)⟩],
+    concls := [(.eq (v 12 - v 13), [ofCmp .le 0 (v 10), ofCmp .lt (v 10) (v 11), ofCmp .lt (v 10) (v 14)])],
+    reads := [⟨11, 1, [.sel 0]⟩, ⟨12, 1, [.sub (v 10)]⟩, ⟨13, 5, [.sel 1, .sub (v 10)]⟩, ⟨14, 5, [.sel 1, .sel 0]⟩] }
+
+-- `share1-pos-frozen-range-read` (ledger target: run, exit 7): the body
+-- stores `value^.inner[0]`, atom 1. Proved.
+def sharePos : Problem :=
+  { facts := [([], .eq (v 0 - 1)), ([], .eq (v 2 - 1))],
+    ranges := [(1, 0, 255)],
+    reads := [⟨0, 0, [.sel 0]⟩, ⟨1, 5, [.sel 1, .sub 0]⟩, ⟨2, 5, [.sel 1, .sel 0]⟩],
+    vers := [(1, .write 0 [.sub 0] (.atom 1))],
+    goal := .clause fillClause, next := 20 }
+
+#guard outcome sharePos == some .proved
+
+-- `share1-neg-frozen-range-wrong-value` (ledger target: reject DER-1): the
+-- body stores `seen +wrap 1`, atom 1, where `seen` is `value^.inner[0]`,
+-- atom 3; the wrapping addition's result is `seen + 1` or `seen - 255`. Not
+-- proved, and refuted: with the clause as a range fact, its instance at the
+-- subscript 0 that `value^.inner[0]` selects makes `out^[0]`, the stored
+-- value, equal `seen`, which both results of the addition contradict.
+def shareNeg : Problem :=
+  { facts := [([], .eq (v 0 - 1)), ([], .eq (v 2 - 1)),
+              ([], .bor (.eq (v 1 - v 3 - 1)) (.eq (v 1 - v 3 + 255)))],
+    ranges := [(1, 0, 255), (3, 0, 255)],
+    reads := [⟨0, 0, [.sel 0]⟩, ⟨3, 5, [.sel 1, .sub 0]⟩, ⟨2, 5, [.sel 1, .sel 0]⟩],
+    vers := [(1, .write 0 [.sub 0] (.atom 1))],
+    goal := .clause fillClause, next := 20 }
+
+#guard outcome shareNeg == some .refuted
+
+-- A clause whose range is strictly inside its read's definedness: from
+-- `n <= m`, `m <= a.len` and the range fact `forall (k in 0..m): a[k] == 0`,
+-- the goal `forall (k in 0..n): a[k] == 0`. Atoms: 0 `n`, 1 `m`, 2 `a.len`;
+-- the fact's placeholders 10 `k` and 11 `a[k]`, the goal's 20 and 21. The
+-- fresh `k` of the negation lies below `n`, so below `m`, and the fact's
+-- instance at it gives `a[k] == 0`. Without the range in the negation, `k`
+-- is bounded only by `k < a.len`, and the instance's premise `k < m` is not
+-- entailed.
+def innerRange : Problem :=
+  { facts := [([], ofCmp .le (v 0) (v 1)), ([], ofCmp .le (v 1) (v 2))],
+    schemas := [{ vars := [⟨10, 0, some (v 1)⟩],
+                  concls := [(.eq (v 11), [ofCmp .le 0 (v 10), ofCmp .lt (v 10) (v 2)])],
+                  reads := [⟨11, 0, [.sub (v 10)]⟩] }],
+    reads := [⟨2, 0, [.sel 0]⟩],
+    goal := .clause { vars := [⟨20, 0, some (v 0)⟩],
+                      concls := [(.eq (v 21), [ofCmp .le 0 (v 20), ofCmp .lt (v 20) (v 2)])],
+                      reads := [⟨21, 0, [.sub (v 20)]⟩] },
+    next := 30 }
+
+#guard outcome innerRange == some .proved
+
+/-! ## Ceilings [DER-2] -/
+
+-- 4097 atoms.
+def manyAtoms : Problem :=
+  { facts := (List.range 4097).map (fun i => ([], Lit.le (v i))), goal := .rel Lit.top, next := 4097 }
+
+#guard deriveCanon manyAtoms == .over .atoms
+
+-- 257 instances of one fact: `forall (j in 0..): a[j] >= 0`, read at 0 to
+-- 256.
+def manyReads : List Read := (List.range 257).map (fun i => ⟨i, 0, [.sub (k i)]⟩)
+
+def nonneg : Schema :=
+  { vars := [⟨300, 0, none⟩], concls := [(ofCmp .ge (v 301) 0, [])], reads := [⟨301, 0, [.sub (v 300)]⟩] }
+
+def manyInstances : Problem :=
+  { facts := [], schemas := [nonneg], reads := manyReads, goal := .rel (ofCmp .ge (v 0) 0), next := 302 }
+
+#guard deriveCanon manyInstances == .over .instances
+
+-- Both: the atoms' ceiling is named.
+def bothCeilings : Problem :=
+  { facts := (List.range 4097).map (fun i => ([], Lit.le (v (i + 400)))), schemas := [nonneg],
+    reads := manyReads, goal := .rel (ofCmp .ge (v 0) 0), next := 4497 }
+
+#guard deriveCanon bothCeilings == .over .atoms
+
+/-! ## Joins -/
+
+-- A joined value `w` (atom 1) is `a` (atom 2) on one input and `b` (atom 3)
+-- on the other, its join's selector atom 0. Nothing bounds `a` or `b`, so
+-- probing drops neither case of the join's choice and the outcome is open,
+-- naming join 7.
+def joined (facts : List (List Lit × Lit)) : Problem :=
+  { facts := facts,
+    joins := [{ id := 7, sel := 0, cases := [[], []], values := [(1, [some (v 2), some (v 3)])] }],
+    goal := .rel (ofCmp .ge (v 1) 0), next := 4 }
+
+#guard outcome (joined []) == some (.undecided [7])
+
+-- With `a >= 0` and `b >= 0`, probing drops both cases against the negation
+-- `w < 0`, and the obligation is proved with no split.
+#guard outcome (joined [([], ofCmp .ge (v 2) 0), ([], ofCmp .ge (v 3) 0)]) == some .proved
+
+-- A joined value named only by a case of a definition still open at the
+-- root is near, so the root's probing decides its join [DER-1 step 4].
+-- Version 1 writes the joined value `w`, atom 5, at `buf[0]`; the read
+-- `buf[i]` of version 1, atom 4, `i` atom 6, is open at the root, and one of
+-- its cases names `w`. The join 7, selector atom 8, has a case whose
+-- condition `1 <= 0` is false, so probing drops it and adds the other,
+-- `w == b`. The obligation `buf[i] >= 0` stays open, and no join is
+-- undecided.
+def nearByDef : Problem :=
+  { facts := [],
+    reads := [⟨4, 1, [.sub (v 6)]⟩],
+    vers := [(1, .write 0 [.sub 0] (.atom 5))],
+    joins := [{ id := 7, sel := 8, cases := [[Lit.bot], []], values := [(5, [some (v 2), some (v 3)])] }],
+    goal := .rel (ofCmp .ge (v 4) 0), next := 9 }
+
+#guard outcome nearByDef == some (.undecided [])
+
+-- A join's input condition names `c`, the read of version 9 at `m`, which
+-- the theory step makes one value with `e`, the read at `n`, as `m == n`;
+-- `e` is 3 or 4, and the two inputs' conditions `c <= 0` and `c >= 10` both
+-- fail, so the state has no valuation. The choice is the old version's read
+-- `o` that the read `r` of the written version 2 opens to where `i != p`.
+-- Split first, the definition of `r` no longer names `o` where `i == p`; the
+-- choice stays near there because `c` is one value with `e`, which a literal
+-- names, and every order proves the obligation. Atoms: 0 the join's
+-- selector, 1 `c`, 2 `e`, 3 `m`, 4 `n`, 5 `r`, 6 `i`, 7 `p`, 8 the written
+-- `w`, 9 an unconstrained `g`.
+def nearOrder : Problem :=
+  { facts := [([], .eq (v 3 - v 4)), ([], .bor (.eq (v 2 - 3)) (.eq (v 2 - 4))), ([], ofCmp .le (v 5) 1000)],
+    reads := [⟨1, 9, [.sub (v 3)]⟩, ⟨2, 9, [.sub (v 4)]⟩, ⟨5, 2, [.sub (v 6)]⟩],
+    vers := [(2, .write 3 [.sub (v 7)] (.atom 8)), (3, .joined 7 [some 4, some 5])],
+    joins := [{ id := 7, sel := 0, cases := [[.le (v 1)], [.le (10 - v 1)]] }],
+    goal := .rel (ofCmp .le (v 9) 0), next := 10 }
+
+#guard outcome nearOrder == some .proved
+#guard strategies.all (fun s => contradictoryState s nearOrder)
+
+-- The problem of `nearOrder` with a fact `s == g` about the join's selector
+-- `s`, atom 0, in place of the reads `c` and `e`. A selector is no value but
+-- the form of a condition over the branches taken (reading (b)), and no
+-- state's fact names it, so the problem is not well formed: the statements
+-- speak of no such problem. Probing reaches the choice only through the
+-- selector, which names no value, so the outcome would depend on the order
+-- of splits. Atoms: 1 `g`, 5 `r`, 6 `i`, 7 `p`, 8 `w`, 9 an unconstrained
+-- `h`.
+def nearSelector : Problem :=
+  { facts := [([], .eq (v 0 - v 1)), ([], .bor (.eq (v 1 - 5)) (.eq (v 1 - 6))), ([], ofCmp .le (v 5) 1000)],
+    reads := [⟨5, 2, [.sub (v 6)]⟩],
+    vers := [(2, .write 3 [.sub (v 7)] (.atom 8)), (3, .joined 7 [some 4, some 5])],
+    joins := [{ id := 7, sel := 0, cases := [[], []] }],
+    goal := .rel (ofCmp .le (v 9) 0), next := 10 }
+
+#guard !decide nearSelector.WellFormed
+
+-- The problem of `nearSelector` with the facts about join 7's selector `s`
+-- moved into the cases of a second join 8, selector `t`, atom 1, whose value
+-- `wB`, atom 2, is 1 or 2. Each case of join 8 holds a condition `c0` or `c1`
+-- over `s`. Under `s >= 2` and `s <= -1` each case of join 8 excludes both
+-- cases of join 7 at once, which no selector equality can: a condition over
+-- the branches taken selects one case of each join it names (reading (b)).
+-- With such conditions probing reaches join 7 only through its own selector,
+-- and the outcome would depend on the order of splits. That problem is not
+-- well formed, nor is the one whose conditions are `s == 2`, a case join 7
+-- does not have; the one whose conditions select join 7's two cases is
+-- (`problems` below). Atoms: 5 `r`, 6 `i`, 7 `p`, 8 `w`, 9 `h`.
+def twoJoins (c0 c1 : Lit) : Problem :=
+  { facts := [([], .bor (.eq (v 2 - 1)) (.eq (v 2 - 2))), ([], ofCmp .le (v 5) 1000)],
+    reads := [⟨5, 2, [.sub (v 6)]⟩],
+    vers := [(2, .write 3 [.sub (v 7)] (.atom 8)), (3, .joined 7 [some 4, some 5])],
+    joins := [{ id := 7, sel := 0, cases := [[], []] },
+              { id := 8, sel := 1, cases := [[c0], [c1]], values := [(2, [some (k 1), some (k 2)])] }],
+    goal := .rel (ofCmp .le (v 9) 0), next := 10 }
+
+def nearTwoJoins : Problem := twoJoins (.le (2 - v 0)) (.le (v 0 + 1))
+
+#guard !decide nearTwoJoins.WellFormed
+#guard !decide (twoJoins (.eq (v 0 - 2)) (.eq (v 0 - 2))).WellFormed
+
+/-! ## Families -/
+
+-- A family is instantiated at a value that only a fact with a condition
+-- compares its value with [DER-1 step 1]: `a`, atom 0, is 5 where `x == 1`,
+-- and `x`, atom 1, is 1; the family `for each integer j >= 0: a != j`, its
+-- bound variable 20, instantiated at 5 makes the state contradictory.
+def famCond : Problem :=
+  { facts := [([], .eq (v 1 - 1)), ([.eq (v 1 - 1)], .le (5 - v 0)), ([.eq (v 1 - 1)], .le (v 0 - 5))],
+    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.ne (v 0 - v 20), [])], family := some 0 }],
+    goal := .rel Lit.top, next := 21 }
+
+#guard strategies.all (fun s => contradictoryState s famCond)
+
+-- An exclusion compares its expression with each member: `a`, atom 0, is
+-- not 5, and the family `for each integer j >= 0: 2a + j != 9` instantiated
+-- at 5 says `a != 2`. The negation `a == 2` alone instantiates it at 2 only,
+-- where it says `2a != 7`, which compares no value with `a` alone.
+def famExcl : Problem :=
+  { facts := [([], .excl (v 0) [5])],
+    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.ne (sc 2 (v 0) + v 20 - 9), [])], family := some 0 }],
+    goal := .rel (.ne (v 0 - 2)), next := 21 }
+
+#guard outcome famExcl == some .proved
+
+/-! ## Reads in a range fact's subscripts -/
+
+-- `forall (k in 0..2): a[b[k]] == k`, read at `b[0]` and `b[1]`: its two
+-- instances are about the two reads `a[b[0]]` and `a[b[1]]`, which `b = [0,
+-- 1]`, `a = [0, 1]` make true while `b[0] == 5` fails, so the goal is open
+-- and the state is not contradictory. Atoms: 0 `b[0]`, 1 `b[1]`;
+-- placeholders 10 `k`, 11 `b[k]`, 12 `a[b[k]]`.
+def nestedRead : Problem :=
+  { facts := [],
+    schemas := [{ vars := [⟨10, 0, some (k 2)⟩], concls := [(.eq (v 12 - v 10), [])],
+                  reads := [⟨11, 1, [.sub (v 10)]⟩, ⟨12, 0, [.sub (v 11)]⟩] }],
+    reads := [⟨0, 1, [.sub 0]⟩, ⟨1, 1, [.sub 1]⟩],
+    goal := .rel (.eq (v 0 - 5)), next := 13 }
+
+#guard outcome nestedRead == some (.undecided [])
+#guard strategies.all (fun s => !contradictoryState s nestedRead)
+
+/-! ## The order of splits -/
+
+-- Three open items, a combination, a disequality and an exclusion: `x` is 1
+-- or 2, `y != 0` within `0..=1`, `z` excluded from `{5}` within `4..=6`
+-- (x = 0, y = 1, z = 2). Every order of splits gives one outcome.
+def threeItems (bound : Int) : Problem :=
+  { facts := [([], .bor (.eq (v 0 - 1)) (.eq (v 0 - 2))),
+              ([], .ne (v 1)), ([], .le (0 - v 1)), ([], .le (v 1 - 1)),
+              ([], .excl (v 2) [5]), ([], .le (4 - v 2)), ([], .le (v 2 - 6))],
+    goal := .rel (ofCmp .ge (v 0 + v 1 + v 2) (k bound)), next := 3 }
+
+#guard outcome (threeItems 6) == some .proved
+#guard outcome (threeItems 7) == some (.undecided [])
+
+/-- The strategy that splits the open item at `i` while three are open, and
+the one at `j` while two are. -/
+def ordered (i j : Nat) : Strategy :=
+  ⟨TheoryChoice.first, fun l => if l.length == 3 then i else if l.length == 2 then j else 0, fun _ => 0⟩
+
+/-- The six orders in which three open items can be split. -/
+def sixOrders : List Strategy :=
+  (List.range 3).flatMap (fun i => (List.range 2).map (ordered i))
+
+#guard sixOrders.all (fun s => derive s (threeItems 6) == .proved)
+#guard sixOrders.all (fun s => derive s (threeItems 7) == .undecided [])
+
+/-! ## The problems are well formed -/
+
+/-- Every problem above but `nearSelector` and the two `twoJoins` that are not
+well formed, by name. -/
+def problems : List (String × Problem) :=
+  [("twoX", twoX), ("domXor", domXor), ("sameRead", sameRead), ("sameGoal", sameGoal),
+   ("gapThree", gapThree), ("exclCount", exclCount), ("range2", range2), ("rows216", rows216),
+   ("writeUnder k < l", writeUnder (ofCmp .lt (v 2) (v 3))),
+   ("writeUnder k <= l", writeUnder (ofCmp .le (v 2) (v 3))), ("msr3", msr3), ("op5", op5),
+   ("fn8", fn8), ("sharePos", sharePos), ("shareNeg", shareNeg), ("innerRange", innerRange),
+   ("manyAtoms", manyAtoms), ("manyInstances", manyInstances), ("bothCeilings", bothCeilings),
+   ("joined", joined []), ("nearByDef", nearByDef), ("nearOrder", nearOrder), ("famCond", famCond),
+   ("twoJoins s == 0, s == 1", twoJoins (.eq (v 0)) (.eq (v 0 - 1))), ("famExcl", famExcl),
+   ("nestedRead", nestedRead), ("threeItems", threeItems 6)]
+
+-- Each is well formed, so each is a problem the statements of
+-- `DerivationStatements.lean` speak of; the list names any that is not.
+/-- info: [] -/
+#guard_msgs in
+#eval (problems.filter (fun np => !decide np.2.WellFormed)).map (·.1)
+
+end DerProbe
