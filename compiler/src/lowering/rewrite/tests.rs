@@ -565,8 +565,9 @@ fn ordinary_statements_and_loops_compare_equal_with_todays_lowering() {
 }
 
 /// Structs and enum variants built from field values, fields read from
-/// values no place holds, and discarded results released whole and by
-/// their parts.
+/// struct values, and discarded results released whole and by their parts.
+/// A call is not an atom [GRAM-5], so each call result a field is read from
+/// or a field is built from is bound first.
 const VALUES: &[u8] = br#"struct Pair {
   first: u64;
   second: u64;
@@ -594,7 +595,9 @@ fn some(value: u64) -> result: Choice pure {
 }
 
 fn fields(value: u64) -> result: u64 pure {
-  return pair(value: value).first +wrap pair(value: 2_u64).second;
+  let made = pair(value: value);
+  let other = pair(value: 2_u64);
+  return made.first +wrap other.second;
 }
 
 fn boxed(value: u64) -> result: Box<u64> pure {
@@ -602,7 +605,8 @@ fn boxed(value: u64) -> result: Box<u64> pure {
 }
 
 fn holder(value: u64) -> result: Holder pure {
-  return Holder(count: value, cell: box_new::<u64>(value: value));
+  let cell = box_new::<u64>(value: value);
+  return Holder(count: value, cell: move cell);
 }
 
 fn discards(value: u64) -> result: u64 pure {
@@ -624,6 +628,35 @@ fn dump_values() {
 
 #[test]
 fn constructions_projections_and_discards_compare_equal_with_todays_lowering() {
+    // The fixture reaches the analysis kinds the comparison is meant for: a
+    // struct and a variant construction, and a discard released by parts.
+    let analysis = |name: &str| -> Vec<IrAnalysisInstruction> {
+        analysis_of(VALUES, name)
+            .blocks
+            .into_iter()
+            .flat_map(|block| block.instructions)
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Analysis(analysis) => Some(analysis),
+                _ => None,
+            })
+            .collect()
+    };
+    let constructs = |name: &str, variant: bool| {
+        analysis(name).iter().any(|instruction| {
+            matches!(instruction, IrAnalysisInstruction::Construct { variant: built, .. }
+                if built.is_some() == variant)
+        })
+    };
+    assert!(constructs("pair", false), "pair builds a struct");
+    assert!(constructs("some", true), "some builds a variant");
+    assert!(
+        analysis("discards").iter().any(|instruction| matches!(
+            instruction,
+            IrAnalysisInstruction::Discard { drops, .. }
+                if drops.iter().any(|drop| !drop.fields.is_empty())
+        )),
+        "discards releases a part of a discarded value"
+    );
     assert_rewritten_equal(
         VALUES,
         OverlapLowering::Off,
