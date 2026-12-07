@@ -608,33 +608,43 @@ read from the table (`compiler/src/semantic/check/property_shadow.rs`), and
 `driver::tests::property_table` compares the two over every conformance case.
 This section lists the active checker's sites that branch on a type's kind,
 for C13, which deletes them with the active checker, and says which
-comparison covers each. Measured on 53c4d9326 and 700f41ab9, 2026-12-07.
+comparison covers each. Measured 2026-12-07.
 
-The comparison, on the conformance corpus at 53c4d9326 (records compared,
-and the records the table answered otherwise):
+The comparison over the conformance corpus at 843e33c48, the counts
+printed by its run on the scratch commit d3be4a5f6, which differs only in
+KeySet's Release cell (records compared, and the records the table answered
+otherwise):
 
 | Question | Active answer | Records | Otherwise |
 | --- | --- | --- | --- |
-| Copy | `model.rs` `type_has_copy_capability` | 243784 | 164 |
-| Drop | `linearity.rs` `linearity_class` | 243784 | 0 |
-| Release does work | `linearity.rs` `has_nonempty_release` | 243784 | 0 |
-| `==` | `expressions/equality.rs` `first_non_equality_part` | 243784 | 0 |
-| Const item | `types.rs` `const_eligible_type` | 243784 | 90075 |
-| Own storage on the heap | `types.rs` `names_heap_storage` | 1396 | 0 |
+| Copy | `model.rs` `type_has_copy_capability` | 245325 | 0 |
+| Drop | `linearity.rs` `linearity_class` | 245325 | 0 |
+| Release does work | `linearity.rs` `has_nonempty_release` | 248366 | 0 |
+| `==` | `expressions/equality.rs` `first_non_equality_part` | 245325 | 0 |
+| Const item | `types.rs` `const_eligible_type` | 245325 | 90180 |
+| Own storage on the heap | `types.rs` `names_heap_storage` | 5459 | 0 |
 | Frozen content | `frozen.rs` `first_unfrozen_part` | 31 | 0 |
-| Guard | `frozen.rs` `first_self_changing_part` | 22 | 1 |
+| Guard | `frozen.rs` `first_self_changing_part` | 22 | 0 |
 | Own handle | `frozen.rs` `first_own_handle_part` | 17 | 0 |
-| One-word cell | `decision_cell.rs` `reaches_decision_cell` | 126695 | 0 |
-| TYPE-9 placement, per site | `types.rs` `reject_placement` | 1269760 | 5 |
+| One-word cell | `decision_cell.rs` `reaches_decision_cell` | 126827 | 0 |
+| TYPE-9 placement, per site | `types.rs` `reject_placement` | 1270742 | 5 |
 
-- The 90075 const-item records are the enum row's Placement, the owner's
+On that scratch commit the 3052 release records of `KeySet` answer
+otherwise and the test fails naming them. The per-type records read every
+complete nominal, every element type, the types those name, and each
+signature's parameter and result types; a key set is only ever a local or a
+referent, so without the signatures its cell was never asked.
+
+- The 90180 const-item records are the enum row's Placement, the owner's
   decision of section 7 row 1, and the 5 placement records are a map's
   places, section 7 row 3. Five cases' rejections follow from them; each has
   an entry in `tests/conformance/next/ledger/t4.jsonl`.
-- The 164 copy records were every runtime-capacity `Array<T>`: OWN-1 gives
-  an `Array` of either capacity form its element's capabilities, as the draft's
-  row does, and the active copy walk answered false. Item 478 fixed the walk.
-- The guard record was `share-neg-guard-reads-clock-in-key-set-entries`: the
+- At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
+  OWN-1 gives an `Array` of either capacity form its element's capabilities,
+  as the draft's row does, and the active copy walk answered false. Item 478
+  fixed the walk.
+- At 8c8a787a4 one guard record answered otherwise, from
+  `share-neg-guard-reads-clock-in-key-set-entries`: the
   active walk reads `Entries<Stamp>` through its entries, and the block's first
   walk read only owned parts, which an `Entries<V>` has none of. SHARE-2 judges
   every path the guard reaches, and an index step below the reference selects
