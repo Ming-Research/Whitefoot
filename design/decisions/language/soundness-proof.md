@@ -13,8 +13,8 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
-### decision rejection-attribution-is-outside-the-lean-model
-The Lean model leaves out which rule, place and payload a rejection reports, and compares a rejecting case by the class of the judgment that fails.
+### decision syntax-attribution-is-outside-the-lean-model
+The draft's Lean model leaves out which rule, place, expected terminals and first defect a lexical or grammar rejection reports, and compares such a case by the class of the judgment that fails.
 - rejected: an agent proposed modeling the syntax-error attribution of the lexical and grammar chapters and comparing each rejecting case's cited rule and place; the owner rejected it, because it grows that part by a third and its proof must face it, while attribution changes no verdict or run.
 
 ### decision construct-rows-run-on-the-lean-machine
