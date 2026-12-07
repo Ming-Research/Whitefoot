@@ -3,12 +3,15 @@ name: tmp-llvm-install
 # Temporary measurement for work 771: the time and package count of each LLVM
 # install (the full installer as main has it, the default chain and the clang
 # chain of host-toolchain.sh, three fresh runs each), smoke checks of the
-# default and clang chains, the placement job's steps on the clang chain, and a
-# copy of compiler-release's pinned Linux install step. Each job prints its
-# results as TIMING, SMOKE or STEP lines in its log. A push that changes this
-# file or the host toolchain script starts it; workflow_dispatch runs it from the
-# default branch once the file is there. Delete this file before the full check:
-# the gate fails while a tmp- workflow exists.
+# default and clang chains, the placement job's tool check and compiler build
+# on the clang chain, and a copy of compiler-release's pinned Linux install
+# step. Each job prints its results as TIMING, SMOKE or STEP lines in its log.
+# This file reads no research path: the research instruments (interpreter-compare,
+# placement.sh, layout.py) are run by hand from their own manual workflows on the
+# work's branch. A push that changes this file or the host toolchain script
+# starts it; workflow_dispatch runs it from the default branch once the file is
+# there. Delete this file before the full check: the gate fails while a tmp-
+# workflow exists.
 
 on:
   push:
@@ -80,8 +83,6 @@ jobs:
           "$RUNNER_TEMP/smoke-lld"
           echo "SMOKE default clang: $(/usr/bin/clang --version | head -1)"
           echo "SMOKE default lld: $(ld.lld --version | head -1)"
-      - name: interpreter-compare's tools mode on the default chain
-        run: OUT="$RUNNER_TEMP/out" bash research/experiments/interpreter-compare/run.sh tools
 
   smoke-clang:
     name: smoke clang chain
@@ -89,7 +90,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install the clang chain and link as placement.sh does
+      - name: Install the clang chain and link a C file as the placement build does
         run: |
           sh .github/host-toolchain.sh start clang
           sh .github/host-toolchain.sh wait clang
@@ -102,9 +103,9 @@ jobs:
           echo "SMOKE clang chain: $(/usr/bin/clang --version | head -1)"
 
   placement:
-    name: placement steps on the clang chain
+    name: placement tools and compiler build on the clang chain
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install the clang chain and check the placement job's tools
@@ -119,25 +120,13 @@ jobs:
           test -z "$missing" || { echo "missing:$missing"; exit 1; }
           /usr/bin/clang --version | head -1 | grep -q "clang version $version\." || exit 1
           echo "STEP placement tools present; clang major $version"
-      - name: Build the compiler and test the layout tools
+      - name: Fetch and build the compiler
         run: |
           perl .github/run-check.pl code-placement/fetch \
             cargo fetch --locked --manifest-path compiler/Cargo.toml
           perl .github/run-check.pl code-placement/compiler-build \
             make -C compiler build
-          perl .github/run-check.pl code-placement/layout-self-test \
-            python3 -I research/investigations/code-placement/layout.py self-test
-      - name: Build every image and check its layout
-        env:
-          CPUS: "0-3"
-          WHITEFOOT_CHECK_TIMEOUT: "3000"
-        run: |
-          rm -rf "$RUNNER_TEMP/placement"
-          perl .github/run-check.pl code-placement/build \
-            bash research/investigations/code-placement/placement.sh \
-            "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" \
-            "$RUNNER_TEMP/placement" 0 "$CPUS"
-          echo "STEP placement build and layout check passed"
+          echo "STEP placement compiler built"
 
   pinned-release-copy:
     name: copy of compiler-release's pinned Linux install

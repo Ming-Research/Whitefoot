@@ -148,15 +148,6 @@ def selected(path):
         len(parts) == 1 or parts[0] in {"compiler", "tests", "lib", ".github"})
 
 
-# A temporary measurement workflow (tmp-<name>.yml under .github/workflows) runs
-# on a push for one work, and the gate fails while one exists, so no merged
-# workflow is exempt: the file is deleted before the full check. It may read the
-# research instruments it measures, which a merged workflow may not.
-def temporary_workflow(relative):
-    return (relative.parts[:2] == (".github", "workflows") and relative.name.startswith("tmp-")
-            and relative.suffix in {".yml", ".yaml"})
-
-
 def check(root):
     output = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root)
@@ -168,7 +159,7 @@ def check(root):
             if within_forbidden(path, root):
                 print(f"{name}: symlink input resolves into {FORBIDDEN}", file=sys.stderr)
                 failed = True
-        if not selected(relative) or not path.is_file() or temporary_workflow(relative):
+        if not selected(relative) or not path.is_file():
             continue
         for number, destination in references(path, root, path.read_text()):
             print(f"{name}:{number}: forbidden input: {destination}", file=sys.stderr)
@@ -179,12 +170,6 @@ def check(root):
 
 
 class ReferenceTests(unittest.TestCase):
-    def test_temporary_workflow_is_only_a_tmp_file_in_the_workflows(self):
-        self.assertTrue(temporary_workflow(Path(".github/workflows/tmp-llvm-install.yml")))
-        self.assertFalse(temporary_workflow(Path(".github/workflows/io-hosts.yml")))
-        self.assertFalse(temporary_workflow(Path(".github/tmp-helper.yml")))
-        self.assertFalse(temporary_workflow(Path(".github/workflows/tmp-llvm-install.sh")))
-
     def test_literals_helpers_and_relative_inputs(self):
         root = Path("/tmp/reference-check-fixture")
         for filename, line in [
