@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use super::SemanticCompilerFailure;
 use super::entailment::EntailmentCallee;
-use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedType};
+use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrFunction,
@@ -35,11 +35,25 @@ pub(crate) struct AnalysisInputs<'a> {
     pub(crate) callees: &'a [EntailmentCallee],
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
+    /// The program's nominal declarations, by nominal id, and element types,
+    /// by element id, which the state a compiler test forms walks its paths
+    /// through.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
+    )]
+    pub(crate) nominals: &'a [CheckedNominal],
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the new checker's state reads them, and only compiler tests form it")
+    )]
+    pub(crate) elements: &'a [CheckedType],
 }
 
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
 /// checks it against the phase's invariants. The form is dropped here: until
-/// the analysis reads it, building and checking it is all this does.
+/// the analysis reads it, building and checking it is all this does, and,
+/// where a compiler test records, forming its state.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
@@ -56,6 +70,16 @@ pub(crate) fn check_form(
             }
         })?;
     }
+    #[cfg(test)]
+    super::kernel::state::recording::observe(
+        function,
+        &form,
+        inputs.callees,
+        super::kernel::state::Types {
+            nominals: inputs.nominals,
+            elements: inputs.elements,
+        },
+    );
     Ok(())
 }
 
