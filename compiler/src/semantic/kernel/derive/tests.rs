@@ -832,3 +832,165 @@ fn a_bound_over_more_than_4096_atoms_is_computed() {
         Some((None, Some(n(1))))
     );
 }
+
+/// T2's C3 row, item 213 [REL-2, DER-1]: over a `u64` value r, the bound
+/// (2^64-1)(2^63-1) that the new formation folds exactly is decided as it
+/// is: `r <= bound` is proved, and `r >= bound` is refuted, no `u64` value
+/// reaching it.
+#[test]
+fn item_213_s_bound_past_the_product_s_i128_is_decided_exactly() {
+    let top = (1_i128 << 64) - 1;
+    let bound = top.checked_mul((1_i128 << 63) - 1).expect("the folded bound fits i128");
+    let range = vec![Literal::at_most(&c(0), &x(0)), Literal::at_most(&x(0), &c(top))];
+    let with = |literal: Literal| Problem {
+        atoms: plain(1),
+        given: given(range.iter().cloned().chain([literal]).collect()),
+        ..Problem::default()
+    };
+    // r <= bound: its negation r >= bound + 1 is contradictory.
+    assert!(contradictory(&with(Literal::at_most(&c(bound + 1), &x(0)))));
+    // r >= bound: its negation r <= bound - 1 is not, and the relation
+    // itself is.
+    assert!(!contradictory(&with(Literal::at_most(&x(0), &c(bound - 1)))));
+    assert!(contradictory(&with(Literal::at_most(&c(bound), &x(0)))));
+}
+
+/// T2's C3 row, `range2-neg-ordinary-disjunction` [DER-1 step 3]: a fact
+/// `x != 2` proves `x < 2 || x > 2`, whose negation `2 <= x <= 2` it
+/// contradicts, and its pair's `x != 3` does not.
+#[test]
+fn a_disequality_proves_the_disjunction_of_its_two_sides() {
+    for (excluded, proved) in [(2, true), (3, false)] {
+        let problem = Problem {
+            atoms: plain(1),
+            given: given(vec![
+                Literal::unequal(&x(0), &c(excluded)),
+                Literal::at_most(&c(2), &x(0)),
+                Literal::at_most(&x(0), &c(2)),
+            ]),
+            ..Problem::default()
+        };
+        assert_eq!(contradictory(&problem), proved, "x != {excluded}");
+    }
+}
+
+/// T2's C3 row, `range2-neg-ordinary-variable-product` and
+/// `-signed-division` [DER-1 step 1]: the range fact `xs[k] == v` is
+/// instanced at the problem's read `xs[0]`, which then is v.
+#[test]
+fn a_range_fact_is_instanced_at_the_read_it_selects() {
+    for value in [2, 1] {
+        let fact = clause(vec![Conclusion {
+            literal: TemplateLiteral {
+                lin: Template {
+                    terms: vec![(read_at_bound(0), n(1))],
+                    constant: n(-value),
+                },
+                rel: Rel::Eq,
+            },
+            defined: Vec::new(),
+        }]);
+        let mut problem = reads(1, 0);
+        problem.given = given(vec![Literal::unequal(&x(0), &c(value))]);
+        assert_eq!(problem.ceiling(std::slice::from_ref(&fact)), None);
+        assert!(contradictory(&problem), "xs[0] == {value}");
+    }
+}
+
+/// T2's C3 row, the atoms pair of section 4 [DER-2], counted as DER-2's
+/// atoms are counted here, one for each distinct value: a fill fact
+/// `forall k: targets[k] == value` over arrays of `length` elements has one
+/// instance at the owed read `targets[0][length - 1]`, with one conclusion
+/// for each element, `targets[0][i] == value[i]`. With `value[length - 1] ==
+/// expected`, the requirement `targets[0][length - 1] == expected` is proved
+/// at 300 elements, and the problem at 4097 is over the atoms' ceiling.
+#[test]
+fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
+    for (length, over) in [(300_i128, false), (4097, true)] {
+        let conclusions = (0..length)
+            .map(|element| Conclusion {
+                literal: TemplateLiteral {
+                    lin: Template {
+                        terms: vec![
+                            (
+                                Key::Read {
+                                    base: 0,
+                                    subscripts: vec![Template::key(Key::Bound(0)), Template::constant(n(element))],
+                                },
+                                n(1),
+                            ),
+                            (
+                                Key::Read {
+                                    base: 1,
+                                    subscripts: vec![Template::constant(n(element))],
+                                },
+                                n(-1),
+                            ),
+                        ],
+                        constant: n(0),
+                    },
+                    rel: Rel::Eq,
+                },
+                defined: Vec::new(),
+            })
+            .collect();
+        let fill = Clause {
+            ranges: vec![(Template::constant(n(0)), Template::constant(n(1)))],
+            guards: Vec::new(),
+            conclusions,
+        };
+        // The owed read, the expected value, and the value's last element.
+        let mut problem = Problem {
+            atoms: vec![
+                AtomKind::Read {
+                    base: 0,
+                    subscripts: vec![c(0), c(length - 1)],
+                },
+                AtomKind::Plain,
+                AtomKind::Read {
+                    base: 1,
+                    subscripts: vec![c(length - 1)],
+                },
+            ],
+            ..Problem::default()
+        };
+        problem.given = given(vec![
+            Literal::equal(&x(2), &x(1)),
+            Literal::unequal(&x(0), &x(1)),
+        ]);
+        match problem.ceiling(std::slice::from_ref(&fill)) {
+            Some(ceiling) => {
+                assert!(over, "{length} elements: {ceiling:?}");
+                assert_eq!(ceiling, Ceiling::Atoms);
+            }
+            None => {
+                assert!(!over, "{length} elements hold {} atoms", problem.size());
+                assert!(contradictory(&problem), "{length} elements");
+            }
+        }
+    }
+}
+
+/// T2's C3 row, the instance pair over two rounds [DER-2, DER-1 step 1]:
+/// `a[j] <= a[j + 1000]` instanced at `count` reads in the first round and
+/// at the `count` reads those instances add in the second forms
+/// `2 * count` instances, so 128 reads stay within the ceiling of 256 and
+/// 129 exceed it.
+#[test]
+fn instances_of_two_rounds_count_together_against_the_ceiling() {
+    let reaching = clause(vec![Conclusion {
+        literal: TemplateLiteral {
+            lin: Template {
+                terms: vec![(read_at_bound(0), n(1)), (read_at_bound(1000), n(-1))],
+                constant: n(0),
+            },
+            rel: Rel::Le,
+        },
+        defined: Vec::new(),
+    }]);
+    let mut within = reads(INSTANCES / 2, 0);
+    assert_eq!(within.ceiling(std::slice::from_ref(&reaching)), None);
+    assert_eq!(within.rules.len(), INSTANCES);
+    let mut over = reads(INSTANCES / 2 + 1, 0);
+    assert_eq!(over.ceiling(&[reaching]), Some(Ceiling::Instances));
+}

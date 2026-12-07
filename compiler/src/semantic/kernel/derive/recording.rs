@@ -1,20 +1,28 @@
 //! What the corpus test reads of the derivation over one function's state,
 //! beside the active checker: the bounds every join records, whether each
 //! block's entry state is contradictory, the interval of each integer
-//! operand of each operation row at its instruction [OP-18], and the
-//! outcome of each local invariant at its point, with the relation the new
-//! formation formed. Each is computed twice, the second time on a state
-//! formed again, and a difference is a failure.
+//! operand of each operation row at its instruction [OP-18], the outcome of
+//! each local invariant at its point, and the outcome of each postcondition
+//! at each return, with the relation the new formation formed. Each is
+//! computed twice, the second time on a state formed again, and a
+//! difference is a failure.
+//!
+//! A postcondition is posed where it needs no fact source to form its goal:
+//! an unrouted clause, at every return of a function with one result, its
+//! result read as the returned value with no step below it and its
+//! parameters read at entry or at the return. Any other clause is counted as
+//! not posed.
 
-use super::super::relation::recording::{Site, formed_at};
-use super::super::relation::{Formed, Linear};
+use super::super::relation::recording::{Site, formed_at, formed_below};
+use super::super::relation::{Formed, Linear, Read, Relation, Root};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure, Types};
 use super::{Interval, Outcome, contradictory, interval, judge};
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof};
+use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedSourceProof, CheckedType, FunctionId};
+use crate::semantic::model::{CheckedFunction, CheckedSourceProof, CheckedType};
+use crate::semantic::postcondition::CheckedPostcondition;
 
 /// What the derivation found over one function.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -27,6 +35,9 @@ pub(crate) struct Summary {
     pub(crate) contradictory: usize,
     pub(crate) intervals: Vec<Option<Interval>>,
     pub(crate) invariants: Vec<Posed>,
+    /// Each postcondition clause, in source order, with its outcome at each
+    /// return whose state is not contradictory.
+    pub(crate) postconditions: Vec<Clause>,
 }
 
 /// One local invariant posed at its point.
@@ -38,10 +49,20 @@ pub(crate) struct Posed {
     pub(crate) outcome: Option<Outcome>,
 }
 
+/// One postcondition clause posed at the returns.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Clause {
+    /// Whether the clause is posed: unrouted, of a function with one result,
+    /// formed as a plain relation whose every read names a value.
+    pub(crate) posed: bool,
+    /// The outcome at each return posed, in block order.
+    pub(crate) outcomes: Vec<Outcome>,
+}
+
 /// The derivation over one function, judged twice.
 pub(crate) fn exercise(
     form: &IrFunction,
-    function: FunctionId,
+    function: &CheckedFunction,
     callees: &[EntailmentCallee],
     types: Types<'_>,
 ) -> Result<Summary, StateFailure> {
@@ -57,12 +78,22 @@ pub(crate) fn exercise(
 
 fn summarize(
     form: &IrFunction,
-    function: FunctionId,
+    function: &CheckedFunction,
     callees: &[EntailmentCallee],
     types: Types<'_>,
 ) -> Result<Summary, StateFailure> {
-    let mut state = State::new(form, function, callees, types)?;
-    let mut summary = Summary::default();
+    let mut state = State::new(form, function.id, callees, types)?;
+    let mut summary = Summary {
+        postconditions: function
+            .postconditions
+            .iter()
+            .map(|clause| Clause {
+                posed: formable(clause),
+                outcomes: Vec::new(),
+            })
+            .collect(),
+        ..Summary::default()
+    };
     for (block, body) in form.blocks.iter().enumerate() {
         let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
         let entry = Point { block, index: 0 };
@@ -95,8 +126,36 @@ fn summarize(
                 _ => {}
             }
         }
+        if let IrTerminator::Return { value, .. } = &body.terminator {
+            let returned = state.class(*value)?;
+            let point = state.end(block);
+            if contradictory(&mut state, point)?.0 {
+                continue;
+            }
+            for (clause, posed) in function.postconditions.iter().zip(&mut summary.postconditions) {
+                if !posed.posed {
+                    continue;
+                }
+                match ensure(&mut state, point, clause, returned)? {
+                    Some(outcome) => posed.outcomes.push(outcome),
+                    None => {
+                        posed.posed = false;
+                        posed.outcomes.clear();
+                    }
+                }
+            }
+        }
     }
     Ok(summary)
+}
+
+/// Whether a postcondition clause can be posed with no fact source: an
+/// unrouted clause selected at some return, of one result.
+fn formable(clause: &CheckedPostcondition) -> bool {
+    clause.selector.variant.is_none()
+        && clause.selector.route.is_none()
+        && !clause.selected_returns.is_empty()
+        && clause.selected_returns.iter().all(|selected| selected.values.len() == 1)
 }
 
 /// A local invariant's relation, as the new formation formed it, judged at
@@ -106,8 +165,47 @@ fn pose(state: &mut State<'_>, point: Point, proof: &CheckedSourceProof) -> Resu
     let Some(Formed::Plain(relation)) = formed_at(Site::LocalInvariant, &proof.node_path) else {
         return Ok(Posed { name, outcome: None });
     };
+    let goal = over_values(&relation, &mut |read| state.value_of(point, read))?;
+    Ok(Posed {
+        name,
+        outcome: match goal {
+            Some(goal) => Some(judge(state, point, &goal)?.outcome),
+            None => None,
+        },
+    })
+}
+
+/// A postcondition's relation, as the new formation formed it, judged at a
+/// return whose returned value is `returned`; `None` where it cannot be
+/// posed.
+fn ensure(
+    state: &mut State<'_>,
+    point: Point,
+    clause: &CheckedPostcondition,
+    returned: ValueId,
+) -> Result<Option<Outcome>, StateFailure> {
+    let Some(Formed::Plain(relation)) = formed_below(Site::Ensures, &clause.selector.block) else {
+        return Ok(None);
+    };
+    let goal = over_values(&relation, &mut |read| match &read.root {
+        Root::Result(0) if read.steps.is_empty() => Ok(Some(returned)),
+        Root::Result(_) => Ok(None),
+        _ => state.value_of(point, read),
+    })?;
+    match goal {
+        Some(goal) => Ok(Some(judge(state, point, &goal)?.outcome)),
+        None => Ok(None),
+    }
+}
+
+/// A relation over the values `value` names for its reads; `None` where a
+/// read names none or a coefficient leaves i128.
+fn over_values(
+    relation: &Relation<Read>,
+    value: &mut dyn FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
+) -> Result<Option<Relation<ValueId>>, StateFailure> {
     let mut missing = None;
-    let mapped = relation.map_keys(&mut |read| match state.value_of(point, read) {
+    let mapped = relation.map_keys(&mut |read| match value(read) {
         Ok(Some(value)) => Linear {
             terms: vec![(value, 1)],
             constant: 0,
@@ -123,10 +221,7 @@ fn pose(state: &mut State<'_>, point: Point, proof: &CheckedSourceProof) -> Resu
     });
     match (missing, mapped) {
         (Some(Err(failure)), _) => Err(failure),
-        (Some(Ok(())), _) | (None, Err(_)) => Ok(Posed { name, outcome: None }),
-        (None, Ok(goal)) => Ok(Posed {
-            name,
-            outcome: Some(judge(state, point, &goal)?.outcome),
-        }),
+        (Some(Ok(())), _) | (None, Err(_)) => Ok(None),
+        (None, Ok(goal)) => Ok(Some(goal)),
     }
 }

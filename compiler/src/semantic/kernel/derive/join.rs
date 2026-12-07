@@ -1,9 +1,13 @@
 //! The bounds a join records as facts with no condition [STATE-4].
 //!
 //! The bounded places are the bindings whose remaining inputs pass
-//! different integer or truth values, and the values the inputs pass along
-//! their edges; a comparison an input states over values that exist at the
-//! fork is a form with no bounded place. Each candidate form F is bounded
+//! different integer or truth values, each measure the function reads of a
+//! container binding whose inputs pass different values of it, and the
+//! values the inputs pass along their edges; a comparison an input states
+//! over values that exist at the fork is a form with no bounded place. The
+//! transition forms are v - x0 and x0 - v, and v - E and E - v for each
+//! input whose value E is affine over values at the fork and names x0.
+//! Each candidate form F is bounded
 //! above by the greatest of its suprema over the remaining inputs, each the
 //! least c for which the theory step finds F >= c + 1 contradictory with
 //! the input's facts connected to F, the input's values in place of the
@@ -15,7 +19,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use super::super::relation::{self, Atom, CompareOp, Exact, Relation, Sum, Written};
 use super::super::state::facts::{Fact, Selected};
-use super::super::state::values::{Node, ValueId};
+use super::super::state::values::{Node, Step, ValueId};
 use super::super::state::{Point, State, StateFailure};
 use super::literal::{AtomId, Lin};
 use super::number::Num;
@@ -23,8 +27,19 @@ use super::problem::{AtomKey, Former};
 use super::search::{Given, Verdict, Work};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 use crate::IrOperation;
+use crate::ir::IrIntegerOperation;
 use crate::ir::IrBlockId;
-use crate::semantic::model::CheckedType;
+use crate::semantic::model::{CheckedMeasure, CheckedType};
+
+/// Every measure a container may have; a place is formed only for one some
+/// input reads.
+const MEASURES: [CheckedMeasure; 5] = [
+    CheckedMeasure::Length,
+    CheckedMeasure::Capacity,
+    CheckedMeasure::Head,
+    CheckedMeasure::Pages,
+    CheckedMeasure::Bytes,
+];
 
 /// A bounded place: its joined value, the value each input passes, and its
 /// value where the inputs fork.
@@ -77,8 +92,9 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
     let entry = Point { block: join, index: 0 };
     let mut places = Vec::new();
     let mut at_fork: HashSet<ValueId> = fork_facts.iter().flat_map(Fact::values).collect();
-    // Each binding's value at the join, with its value at the fork, and each
-    // value the inputs pass along their edges.
+    // Each binding's value at the join, with its value at the fork; each
+    // measure of a binding that holds a container, with its value at the
+    // fork; and each value the inputs pass along their edges.
     let mut joined = Vec::new();
     for root in state.binding_roots() {
         let x0 = match fork_end {
@@ -86,8 +102,32 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
             None => None,
         };
         at_fork.extend(x0);
-        if let Some(value) = state.value_at(entry, root, &[])? {
-            joined.push((value, x0));
+        let Some(value) = state.value_at(entry, root, &[])? else {
+            continue;
+        };
+        joined.push((value, x0));
+        if !matches!(
+            state.type_of(value),
+            Some(
+                CheckedType::Array { .. }
+                    | CheckedType::Buffer { .. }
+                    | CheckedType::Window { .. }
+                    | CheckedType::Segments { .. }
+                    | CheckedType::Nominal(_)
+            )
+        ) {
+            continue;
+        }
+        for measure in MEASURES {
+            let path = [Step::Measure(measure)];
+            let x0 = match fork_end {
+                Some(end) => state.value_at(end, root, &path)?,
+                None => None,
+            };
+            if let Some(value) = state.value_at(entry, root, &path)? {
+                at_fork.extend(x0);
+                joined.push((value, x0));
+            }
         }
     }
     for value in state.parameter_values(join)? {
@@ -97,7 +137,13 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
             continue;
         };
-        let truth = match state.type_of(value) {
+        // A measure the function reads has its type noted at a value it
+        // reads, an input's among them; one it never reads has none and forms
+        // no place.
+        let ty = state
+            .type_of(value)
+            .or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
+        let truth = match ty {
             Some(CheckedType::Integer(_)) => false,
             Some(CheckedType::Bool) => true,
             _ => continue,
@@ -233,6 +279,25 @@ fn candidates(
         if let Some(x0) = place.x0 {
             push(vec![(place.value, Num::ONE), (x0, Num::from(-1))], false, None);
             push(vec![(place.value, Num::from(-1)), (x0, Num::ONE)], false, None);
+            // v - E and E - v for each input whose E is affine over values
+            // at the fork and names x0; E's constant moves only c.
+            for arm in remaining {
+                let Some(input) = place.arms.get(*arm) else {
+                    continue;
+                };
+                let Some(terms) = affine(state, *input, at_fork) else {
+                    continue;
+                };
+                if !terms.iter().any(|(value, coefficient)| *value == x0 && !coefficient.is_zero()) {
+                    continue;
+                }
+                let mut below = vec![(place.value, Num::ONE)];
+                below.extend(terms.iter().map(|(value, coefficient)| (*value, coefficient.neg())));
+                let mut above = vec![(place.value, Num::from(-1))];
+                above.extend(terms.iter().cloned());
+                push(below, false, None);
+                push(above, false, None);
+            }
         }
         push(vec![(place.value, Num::ONE)], false, None);
         push(vec![(place.value, Num::from(-1))], false, None);
@@ -272,6 +337,44 @@ fn candidates(
         }
     }
     out
+}
+
+/// The terms of `value` as an affine expression [REL-2] over values that
+/// exist at the fork, its constant left out: a value at the fork is itself,
+/// an offset is its value's, and an exact `+` or `-` row is the sum or
+/// difference of its operands'. `None` for any other value.
+fn affine(state: &State<'_>, value: ValueId, at_fork: &HashSet<ValueId>) -> Option<Vec<(ValueId, Num)>> {
+    if at_fork.contains(&value) || exists_everywhere(state, value) {
+        return Some(vec![(value, Num::ONE)]);
+    }
+    match state.node(value) {
+        Node::Offset { value, .. } => affine(state, *value, at_fork),
+        Node::Operation { row, operands } => {
+            let Some(IrOperation::Integer {
+                operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),
+                ..
+            }) = state.operation_row(*row)
+            else {
+                return None;
+            };
+            let [left, right] = operands.as_slice() else {
+                return None;
+            };
+            let mut terms = affine(state, *left, at_fork)?;
+            let sign = if *operation == IrIntegerOperation::AddExact {
+                Num::ONE
+            } else {
+                Num::from(-1)
+            };
+            terms.extend(
+                affine(state, *right, at_fork)?
+                    .into_iter()
+                    .map(|(value, coefficient)| (value, coefficient.times(&sign))),
+            );
+            Some(merged(terms))
+        }
+        _ => None,
+    }
 }
 
 /// A value every point has: a literal, a constant or an entry value.

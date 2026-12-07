@@ -128,7 +128,7 @@ pub(crate) fn observe(
         return;
     };
     let outcome = exercise(form, function.id, callees, types);
-    let derivation = derivation_of(form, function.id, callees, types);
+    let derivation = derivation_of(form, function, callees, types);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if recorded.keep.contains(&function.name) {
         recorded.kept.push(KeptForm {

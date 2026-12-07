@@ -132,10 +132,11 @@ fn only_value(goal: &Relation<ValueId>) -> ValueId {
 /// [DER-1, REL-2] an integer literal is the integer it writes, at its type:
 /// an invariant over a binding of a literal is proved with no fact, two
 /// literals of one type and integer are one value, and literals of another
-/// type or integer are values of their own.
+/// type or integer are values of their own; a storage row whose index is the
+/// state's own zero, `take_front`'s, forms its state beside a `0_u8`.
 #[test]
 fn a_literal_is_the_integer_it_writes() {
-    let items = "fn lit() -> r: u64 pure {\n  let a = 5_u64;\n  let b = 5_u64;\n  let c = 5_u8;\n  let d = 0_u8;\n  invariant five: a == 5_u64;\n  invariant same: a == b;\n  return a;\n}\n";
+    let items = "fn lit() -> r: u64 pure {\n  let a = 5_u64;\n  let b = 5_u64;\n  let c = 5_u8;\n  let d = 0_u8;\n  let cells = ring_new::<u64, 4>();\n  place_back(window: &cells, value: a);\n  let front = take_front(window: &cells);\n  invariant five: a == 5_u64;\n  invariant same: a == b;\n  return front;\n}\n";
     let outcomes = outcomes(items, "lit");
     assert_eq!(outcomes["five"], Outcome::Proved);
     assert_eq!(outcomes["same"], Outcome::Proved);
@@ -261,4 +262,56 @@ fn an_add_after_a_join_does_not_recompute_it() {
         seen = true;
     });
     assert!(seen);
+}
+
+/// The point of the local invariant `name` in `form`.
+fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
+    for (block, body) in form.blocks.iter().enumerate() {
+        for (index, instruction) in body.instructions.iter().enumerate() {
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) = instruction
+                && proof.name == name
+            {
+                return (
+                    Point {
+                        block: block_id(block),
+                        index,
+                    },
+                    proof.node_path.clone(),
+                );
+            }
+        }
+    }
+    panic!("{name} is a local invariant of the form");
+}
+
+/// [STATE-4, DER-3] a join bounds a binding by v - E for an input whose
+/// value E is affine over values at the fork and names x0: after `if flag {
+/// set v = v + y; }` the join records `v - x - y <= 0`, so the basis decides
+/// `v <= x + y` with no join probed. The `+` row's result is the stand-in's
+/// fact.
+#[test]
+fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
+    let items = "fn step(x: u64, y: u64, flag: bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    set v = v + y;\n  }\n  invariant sum: v <= x + y;\n  return v;\n}\n";
+    let (kept, records) = checked(items, "step");
+    let mut state = kept.state().expect("the state forms");
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state);
+    let (point, node) = invariant_point(&kept.form, "sum");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+}
+
+/// [STATE-4, DER-3] a join bounds a measure the function reads of a
+/// container its inputs leave at different values: after `swap` in one arm
+/// `first.len` is `second`'s old length, each at most 3 by a branch, so the
+/// join records `first.len <= 3` and the basis decides it with no join
+/// probed. The branch conditions are the stand-in's facts.
+#[test]
+fn a_join_bounds_a_measure_its_inputs_change() {
+    let items = "fn trade(flag: bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  let a = first.len;\n  let b = second.len;\n  if a <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if b <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return a;\n}\n";
+    let (kept, records) = checked(items, "trade");
+    let mut state = kept.state().expect("the state forms");
+    stand_in::walk(&kept.form, &kept.function, &records, &mut state);
+    let (point, node) = invariant_point(&kept.form, "small");
+    let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+    assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
 }
