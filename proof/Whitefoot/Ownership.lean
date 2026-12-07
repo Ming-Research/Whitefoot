@@ -396,7 +396,7 @@ def joinLive (c : Ctx Ty) : List (AState Ty) → AState Ty × List Rejection
       let both := a.scope.filter b.scope.contains
       let bad := both.filter fun x => a.live.contains x != b.live.contains x
       ({ a with scope := both, live := a.live.filter b.live.contains },
-        rs ++ (bad.filter fun _ => false).map fun x => c.reject "LIV-1" s!"the predecessors of this join disagree on the liveness of {x}"))
+        rs ++ bad.map fun x => c.reject "LIV-1" s!"the predecessors of this join disagree on the liveness of {x}"))
       (s, [])
 
 -- spec OWN-11 a55154ef65bfe818
