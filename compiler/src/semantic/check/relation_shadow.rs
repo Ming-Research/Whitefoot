@@ -34,6 +34,7 @@ use super::super::model::{
     ConstOperation, FloatType, IntegerType, MeasureCell, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
+use super::generics::GenericArgument;
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
@@ -151,7 +152,7 @@ impl Checker<'_, '_> {
             )
         };
         let new = formed_at(&site);
-        let draft = if draft {
+        let draft = if draft && self.types_substituted(&site) {
             self.draft_rejection(site.site, &new)
         } else {
             None
@@ -208,6 +209,26 @@ impl Checker<'_, '_> {
             new,
             elsewhere,
         }
+    }
+
+    /// Whether every type argument of the site's function is substituted. A
+    /// generic form's instance is judged with its arguments substituted
+    /// [OP-16], so where a type parameter is still open, as at a generic
+    /// template's own symbolic instance, a refusal may follow from the
+    /// parameter alone, such as an equality of values of a type parameter
+    /// that each instance's argument gives; the draft's rules judge the
+    /// relation at the instances that substitute it.
+    fn types_substituted(&self, site: &RelationSite<'_>) -> bool {
+        site.function.is_none_or(|function| {
+            function
+                .substitution
+                .bindings()
+                .iter()
+                .all(|(_, argument)| match argument {
+                    GenericArgument::Type(ty) => ty.is_concrete(&self.types.elements),
+                    GenericArgument::Const(_) | GenericArgument::Function(_) => true,
+                })
+        })
     }
 
     /// The draft's [REL-5] rejection of a relation `new` refuses, located at

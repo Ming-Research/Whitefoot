@@ -178,66 +178,18 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
         defines: Vec::new(),
         in_range_relation: false,
         variants: Variants::default(),
+        binder: env.binder(),
+        binder_read: false,
     };
     let formed = former
         .formed(node)
         .map_err(|failure| failure.at(env.tree(), node))?;
-    // [REL-5] condition 4: a type invariant's relation reads its binder.
-    if let Some(binder) = env.binder()
-        && !formed_reads(&formed, &binder)
-    {
+    // [REL-5] condition 4: a type invariant's relation reads its binder, as
+    // written: a read multiplied by zero is still read.
+    if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
     Ok(formed)
-}
-
-/// Whether a read of `formed`, or a read inside one's subscripts or
-/// operands, begins at `root`.
-fn formed_reads(formed: &Formed<Read>, root: &Root) -> bool {
-    match formed {
-        Formed::Plain(relation) => relation_reads(relation, root),
-        Formed::Forall(clause) => {
-            clause
-                .binders
-                .iter()
-                .any(|(start, end)| linear_reads(start, root) || linear_reads(end, root))
-                || clause
-                    .guards
-                    .iter()
-                    .chain(&clause.conclusions)
-                    .any(|relation| relation_reads(relation, root))
-        }
-    }
-}
-
-fn relation_reads(relation: &Relation<Read>, root: &Root) -> bool {
-    match relation {
-        Relation::True | Relation::False => false,
-        Relation::Atom(Atom::Compare(atom)) => {
-            atom.terms().iter().any(|(read, _)| read_reads(read, root))
-        }
-        Relation::Atom(Atom::Domain(atom)) => {
-            atom.operands.iter().any(|operand| linear_reads(operand, root))
-        }
-        Relation::Not(inner) => relation_reads(inner, root),
-        Relation::And(parts) | Relation::Or(parts) => {
-            parts.iter().any(|part| relation_reads(part, root))
-        }
-    }
-}
-
-fn linear_reads(linear: &Linear<Read>, root: &Root) -> bool {
-    linear.terms.iter().any(|(read, _)| read_reads(read, root))
-}
-
-fn read_reads(read: &Read, root: &Root) -> bool {
-    read.root == *root
-        || matches!(&read.root, Root::Apply(application)
-            if application.operands.iter().any(|operand| linear_reads(operand, root)))
-        || read
-            .steps
-            .iter()
-            .any(|step| matches!(step, Step::Index(offset) if linear_reads(offset, root)))
 }
 
 /// A failure before its node is known: the node it arose at, if any.
@@ -399,6 +351,10 @@ struct Former<'env> {
     /// The variants the range relation being formed requires and excludes:
     /// each payload selection it writes, and a guard's variant atom.
     variants: Variants,
+    /// A type invariant's binder, and whether a read the relation writes
+    /// begins at it [REL-5] condition 4.
+    binder: Option<Root>,
+    binder_read: bool,
 }
 
 impl Former<'_> {
@@ -1223,6 +1179,7 @@ impl Former<'_> {
                 }
                 let mut sum = Sum::constant(value.constant.clone());
                 for (root, coefficient) in &value.terms {
+                    self.binder_read |= self.binder.as_ref() == Some(root);
                     let version = self
                         .env
                         .version(root, entry)
@@ -1247,6 +1204,7 @@ impl Former<'_> {
                 value
             }
             Name::Value { root, selected } => {
+                self.binder_read |= self.binder.as_ref() == Some(&root);
                 let version = self
                     .env
                     .version(&root, entry)

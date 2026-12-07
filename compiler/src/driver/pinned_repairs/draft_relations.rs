@@ -2,7 +2,9 @@
 //! draft's rules [`crate::RuleSet::Draft`], pinned with the programs they
 //! produce and judged under those rules by the draft run: one pair for each
 //! reason a relation is not formed, its rejected source a conformance case
-//! the active checker refuses at the same relation where one writes it.
+//! the active checker refuses at the same relation where one writes it, or
+//! a source of its own where the case also declares a row its body does not
+//! need [EFF-2], which the alternatives could not keep.
 
 use super::RepairPair;
 
@@ -20,7 +22,7 @@ pub(super) const DRAFT_RELATIONS: &[RepairPair] = &[
             "\n  mechanical_fix: multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic\n",
         ],
         repaired: &[br#"fn need_small(source: &[u64], i: u64, j: u64) -> result: unit pure contract {
-  define next = i * 2_u64 + j;
+  define next = i * 2_u64;
   requires forall small(k in 0_u64..1_u64): source^[next] <= 7_u64;
 } {
   return unit;
@@ -33,7 +35,23 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-not-a-value.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/range1-neg-call-in-term.wf"),
+        rejected: br#"fn twice(value: u64) -> result: u64 pure contract {
+  requires value <= 1000_u64;
+} {
+  let doubled = value * 2_u64;
+  return doubled;
+}
+
+fn cells_small(cells: &[u64]) -> result: unit pure contract {
+  requires forall small(k in 0_u64..cells^.len): cells^[k] < twice(value: k);
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -48,7 +66,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return doubled;
 }
 
-fn cells_small(cells: &[u64]) -> result: unit reads(cells) contract {
+fn cells_small(cells: &[u64]) -> result: unit pure contract {
   requires forall small(k in 0_u64..cells^.len): cells^[k] < 2_u64 * k;
 } {
   return unit;
@@ -258,9 +276,21 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-not-a-variant.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/range1-neg-variant-undeclared.wf"
-        ),
+        rejected: br#"enum Step {
+  Next();
+  Stop();
+}
+
+fn inspect(steps: &Slots<Step, 4>) -> result: unit pure contract {
+  requires forall ends(j in 0_u64..steps^.len): steps^[j] is Halt;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -273,7 +303,7 @@ fn main() -> status: std::process::ExitStatus pure {
   Stop();
 }
 
-fn inspect(steps: &Slots<Step, 4>) -> result: unit reads(steps) contract {
+fn inspect(steps: &Slots<Step, 4>) -> result: unit pure contract {
   requires forall ends(j in 0_u64..steps^.len): steps^[j] is Stop;
 } {
   return unit;
@@ -286,9 +316,21 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-not-an-equality-type.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/range1-neg-equality-float-struct.wf"
-        ),
+        rejected: br#"struct Sample {
+  index: u64;
+  fraction: f64;
+}
+
+fn need(first: Sample, second: Sample) -> result: unit pure contract {
+  requires first == second;
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -296,13 +338,13 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: NotAnEqualityType\n",
             "\n  mechanical_fix: compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own\n",
         ],
-        repaired: &[br#"struct RangeFloat {
+        repaired: &[br#"struct Sample {
   index: u64;
   fraction: f64;
 }
 
-fn need(xs: &[RangeFloat], v: RangeFloat) -> result: unit pure contract {
-  requires forall same(k in 0_u64..xs^.len): xs^[k].index == v.index;
+fn need(first: Sample, second: Sample) -> result: unit pure contract {
+  requires first.index == second.index;
 } {
   return unit;
 }
@@ -348,7 +390,16 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-many-binders.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/range1-neg-three-binders.wf"),
+        rejected: br#"fn cube(cells: &[u64]) -> result: unit pure contract {
+  requires forall all(a in 0_u64..cells^.len, b in 0_u64..cells^.len, c in 0_u64..cells^.len): cells^[a] + cells^[b] >= cells^[c];
+} {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -356,7 +407,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  reason: ManyBinders\n",
             "\n  mechanical_fix: state the fact over at most two bound variables, or split it into facts over fewer\n",
         ],
-        repaired: &[br#"fn cube(cells: &[u64]) -> result: unit reads(cells) contract {
+        repaired: &[br#"fn cube(cells: &[u64]) -> result: unit pure contract {
   requires forall all(a in 0_u64..cells^.len, c in 0_u64..cells^.len): cells^[a] + cells^[a] >= cells^[c];
 } {
   return unit;
@@ -369,9 +420,23 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "draft-relation-conflicting-variants.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/range1-neg-vacuous-two-variants.wf"
-        ),
+        rejected: br#"enum Instr {
+  Jump(t: u64);
+  Branch(t: u64, c: u64);
+  Halt();
+}
+
+fn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 pure contract {
+  requires pc < code^.inner.len;
+  requires forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner[j].Branch.t;
+} {
+  return pc;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -385,7 +450,7 @@ fn main() -> status: std::process::ExitStatus pure {
   Halt();
 }
 
-fn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 reads(code) contract {
+fn follow(code: &Box<Slots<Instr>>, pc: u64) -> r: u64 pure contract {
   requires pc < code^.inner.len;
   requires forall order(j in 0_u64..code^.inner.len): code^.inner[j].Jump.t < code^.inner.len, code^.inner[j].Branch.t < code^.inner.len;
 } {

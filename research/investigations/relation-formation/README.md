@@ -196,7 +196,7 @@ condition the draft fails, or a formed relation, or a limit.
 | `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself |
 | `NotAVariant` | 1 | 2 | a variant atom whose operand has no variants or does not declare V |
 | `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16] |
-| `BinderUnread` | 1 | 4 | a type invariant that does not read its binder (new) |
+| `BinderUnread` | 1 | 4 | a type invariant whose written relation reads no place below its binder, a read multiplied by zero included (new) |
 | `ManyBinders` | 1 | 5 | a range clause of more than two bound variables (new) |
 | `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) |
 
@@ -204,6 +204,15 @@ condition the draft fails, or a formed relation, or a limit.
 counted under `NoTwoVersions` above. The three conditions marked new refuse
 only relations the active checker refuses too, so
 `every_relation_the_active_checker_forms_the_new_formation_forms` loses none.
+The draft's rules print a refusal only where every type argument of the
+site's function is substituted: a generic form's instance is judged with its
+arguments substituted [OP-16], so at a template's own symbolic instance a
+refusal may follow from the type parameter alone. The prelude's
+`array_filled` states `result[k] == value` over `T: copy`, which is no
+equality type until an instance substitutes `T`; printing its refusal at
+the template stopped every program that fills an array
+(fast run 47923278304, ledger test).
+
 A disequality of two non-integer values in a range clause forms where the
 values have no payload part, as the complement of their equality, and stops
 at the limit `RangePayloadDisequality` where they have one (note 6).
@@ -227,13 +236,19 @@ gives:
 
 | Cases | Target | Where the line is |
 | --- | --- | --- |
-| `range1-neg-unchanged-loop-invariant`, `-requirement`, `-type-invariant`, `-result-rooted`, `-readonly-parameter`; `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2 | ledger |
+| `range1-neg-unchanged-loop-invariant`, `-requirement`, `-type-invariant`, `-result-rooted`, `-readonly-parameter` | REL-5, condition 2 | ledger |
+| `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2, at the entry former | `research/investigations/spec-redesign/T1-TARGETS.md`, section 4: the active checker's MSR-3 judgment of a type invariant stops the unit before the formation forms it |
 | `range1-neg-variant-integer-operand`, `range1-neg-variant-undeclared` | REL-5, condition 2 | ledger |
 | `range2-neg-bool-guard-undefined-payload` | REL-5, condition 5 | ledger |
 | `ent3-neg-integer-earlier-arm-equality`, `ent3-neg-integer-value-fact-in-else`, `range3-neg-integer-selection-after-write`, `range3-neg-variant-wrong-variant` | REL-6 (the active checker cites INV-1, whose rows include REL-6) | ledger |
 | the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6 | `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md`: the active derivation cites RANGE-3, whose one row maps it to DER-1 |
 | `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `T8-LEDGER-PENDING.md`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
 | `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `T8-LEDGER-PENDING.md`: REL-5 forms them and the instance is derived |
+
+Printing REL-5 under the draft's rules met one more target whose rule judges
+no requirement: `op5-neg-unused-formal-formation-3` (`t5.jsonl`) writes
+`requires value;` over a `u64`, which states no atom, and targeted OP-5,
+which judges branch conditions; it now targets REL-5, condition 1.
 
 The matcher compares a target of RANGE-1's rows by the rule map, whose
 RANGE-1 rows include REL-5, so a REL-5 target of a case whose relation the
