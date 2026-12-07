@@ -115,13 +115,12 @@ fn with_draft_only_rules(mut map: RuleMap, draft: &str, active: &str) -> RuleMap
     map
 }
 
-/// The text of a specification, its rules and its appendix.
-fn specification(directory: &Path) -> String {
-    ["kernel-spec.md", "kernel-appendix.md"]
+/// The text of a specification: its rules file followed by its appendix.
+fn specification(files: [PathBuf; 2]) -> String {
+    files
         .iter()
-        .map(|name| {
-            let path = directory.join(name);
-            std::fs::read_to_string(&path)
+        .map(|path| {
+            std::fs::read_to_string(path)
                 .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
         })
         .collect::<Vec<_>>()
@@ -141,12 +140,15 @@ fn rule_map() -> RuleMap {
             map.entry(old).or_default().extend(destinations);
         }
     }
-    let specifications = repository().join("spec");
-    with_draft_only_rules(
-        map,
-        &specification(&specifications.join("next")),
-        &specification(&specifications),
-    )
+    let draft = specification([
+        repository().join("spec").join("next").join("kernel-spec.md"),
+        repository().join("spec").join("next").join("kernel-appendix.md"),
+    ]);
+    let active = specification([
+        repository().join("spec").join("kernel-spec.md"),
+        repository().join("spec").join("kernel-appendix.md"),
+    ]);
+    with_draft_only_rules(map, &draft, &active)
 }
 
 fn files_with_extension(directory: &Path, extension: &str) -> Vec<PathBuf> {

@@ -147,6 +147,7 @@ pub(super) fn check_rejection(
 }
 
 /// What a pair's rejection printed: its kind and its whole rendering.
+#[derive(Debug)]
 pub(super) struct Printed {
     pub(super) kind: String,
     pub(super) text: String,
