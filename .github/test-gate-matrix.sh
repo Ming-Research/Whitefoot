@@ -230,10 +230,6 @@ grep -Eq "$start_line" "$workflow" || fail 'the toolchain install is not started
 # the apt.llvm.org source and the major: no workflow runs the full installer,
 # and each workflow that installs LLVM starts the script.
 for workflow_file in "$here"/workflows/*.yml; do
-    # A tmp- workflow is a temporary measurement that times the full installer
-    # on purpose; the gate fails while one exists, so it is deleted before the
-    # full check and no merged workflow is exempt.
-    case $(basename "$workflow_file") in tmp-*) continue ;; esac
     grep -q 'apt\.llvm\.org/llvm\.sh' "$workflow_file" && fail "$(basename "$workflow_file") runs the full LLVM installer; the host toolchain script installs only the packages a job needs"
 done
 for name in io-hosts interpreter-compare compute-bench compiler-release; do
