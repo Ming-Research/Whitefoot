@@ -371,8 +371,14 @@ def ordersOf (t : Array Event) : Env :=
         | .ended => some e.origin
         | _ => none } }
 
-/-- The orders of the execution the interpreter takes with no order given. -/
-def itsOrders (c : Script) : Env := ordersOf (traceOf (run c))
+/-- The orders of the execution the interpreter takes with no order given,
+under `base`'s choice at each overlap site, which they keep; by default no
+site is taken. -/
+def itsOrders (c : Script) (base : Env := {}) : Env :=
+  { ordersOf (traceOf (run c base)) with overlap := base.overlap }
+
+/-- The choice that takes every overlap site. -/
+def takeEvery : Env := { overlap := fun _ _ => true }
 
 /-- The machines of a list, later copies of a state left out. -/
 def distinct (ms : List (Machine Pt)) : List (Machine Pt) :=
@@ -468,10 +474,10 @@ def allStates (c : Script) (env : Env) (fuel : Nat) : Option (List (Machine Pt))
 
 /-- Under the orders of the interpreter's execution: the final machines
 agree, and the two local properties hold at every state. -/
-def confluent (c : Script) (fuel : Nat) : Bool :=
-  (allStates c (itsOrders c) fuel).any fun ms =>
-    agree c (itsOrders c) ms &&
-      ms.all fun m => commutesAt c (itsOrders c) m && endKeptAt c (itsOrders c) m
+def confluent (c : Script) (fuel : Nat) (base : Env := {}) : Bool :=
+  (allStates c (itsOrders c base) fuel).any fun ms =>
+    agree c (itsOrders c base) ms &&
+      ms.all fun m => commutesAt c (itsOrders c base) m && endKeptAt c (itsOrders c base) m
 
 /-- The local properties alone, at every state. -/
 def locally (c : Script) (fuel : Nat) : Bool :=
@@ -481,6 +487,8 @@ def locally (c : Script) (fuel : Nat) : Bool :=
 -- Scripts with no stuck strand and no race in any interleaving.
 #guard safe twoClaims (Env.unordered {}) 16 && confluent twoClaims 24
 #guard safe reduction (Env.unordered {}) 16 && confluent reduction 24
+-- `reduction`'s site taken: its members run as two strands.
+#guard safe reduction takeEvery.unordered 16 && confluent reduction 24 takeEvery
 #guard safe frozenLastHandle (Env.unordered {}) 16 && confluent frozenLastHandle 24
 #guard safe closeDuringStatement (Env.unordered {}) 20 && confluent closeDuringStatement 30
 #guard safe twoHandlesInOne (Env.unordered {}) 20 && confluent twoHandlesInOne 30
@@ -492,19 +500,22 @@ def locally (c : Script) (fuel : Nat) : Bool :=
 /-- The number of pairs of inner steps of different strands that `commutesAt`
 compares, over the states of every interleaving under the interpreter's
 orders. -/
-def pairs (c : Script) (fuel : Nat) : Nat :=
-  match allStates c (itsOrders c) fuel with
+def pairs (c : Script) (fuel : Nat) (base : Env := {}) : Nat :=
+  match allStates c (itsOrders c base) fuel with
   | none => 0
   | some ms =>
     (ms.map fun m =>
       let ids := m.strands.map (·.id)
       (ids.map fun a => (ids.filter fun b =>
-        a != b && (inner c (itsOrders c) m a).isSome &&
-          (inner c (itsOrders c) m b).isSome).length).foldl (· + ·) 0).foldl (· + ·) 0
+        a != b && (inner c (itsOrders c base) m a).isSome &&
+          (inner c (itsOrders c base) m b).isSome).length).foldl (· + ·) 0).foldl (· + ·) 0
 
 -- Each script with two strands that have inner steps at one state gives
 -- `commutesAt` pairs to compare; in `endCutsShort` the end comes before any.
-#guard [pairs twoClaims 24, pairs reduction 24, pairs frozenLastHandle 24,
+-- `reduction` has two strands only where its site is taken: not taken, its
+-- members run in order on the root's strand.
+#guard pairs reduction 24 == 0
+#guard [pairs twoClaims 24, pairs reduction 24 takeEvery, pairs frozenLastHandle 24,
   pairs closeDuringStatement 30, pairs twoHandlesInOne 30, pairs Orders.twoStatements 48,
   pairs boundThenRead 12].all (· != 0)
 
