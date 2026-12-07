@@ -1825,52 +1825,60 @@ the minimal semantic witness and the refusal (rule and span) are recorded
 here and reported, the interpreter source stays as it is, and no workaround
 and no failing test case is added.
 
-**Comparison fixed before measuring.** The `time` mode of
-`.github/workflows/interpreter-compare.yml` (since moved, with its rounds,
-floor and residual limit, to the measurement `interpreter-compare` of
-`wf-agents.toml`, run by the engine on the NUC; the workflow keeps only the
-profile mode) builds the base interpreter source (the candidate's merge base with main)
-and the candidate's with the candidate commit's one compiler, and times the
-base, a byte copy of the base (the twin) and the candidate in interleaved
-rounds pinned to CPU 2 of the 14900K, 10 rounds per size, at 2000 and at
-20000 CoreMark iterations. Every launch checks the list, matrix and state
-CRCs and the final CRC (0x4983 at 2000, 0x382f at 20000).
+**Comparison fixed before measuring.** The comparison is the measurement
+`interpreter-compare` of `wf-agents.toml` (`measure/interpreter-compare`), run
+by the engine on the NUC and requested through `run_tests`; its first
+two attempts (below) failed in the prepare step for lack of `/usr/bin/clang`,
+and no timing of it has been taken. Everything in this section is written
+before any counted run of it.
 
-- The instrument's ratio is candidate over base **wall time**, the median of
-  the per-round ratios with a distribution-free 95% interval; the plan first
-  written for this experiment named user+sys CPU time, and wall time with a
-  residual check replaces it because that is what the instrument computes.
-  The user+sys times of `time.tsv` are recorded beside it as a supplementary
-  ratio and judge nothing.
-- Validity of the timing: a run that is judged is given `residual_limit`
-  0.005 s (wall time minus user+sys CPU time, median over the launches). A
-  run whose median residual is above it, or whose wall times fall on a 0.1 s
-  grid, is invalid data: it is not counted, it is reported, and its numbers
-  are not reinterpreted. Every run's residual median and maximum are copied
-  into the record with the run id.
-- The floor: for each size, the first run is given no floor and measures it
-  (the median over rounds of |twin/base - 1|, a property of the twin and the
-  base alone, so the candidate being another source does not enter it); the
-  candidate ratio of that run is recorded and decides nothing. The deciding
-  run of the size is given that floor. It counts only if its twin spread is
-  not above the floor and its residual check holds; otherwise it is not
-  counted and is rerun, as many times as that takes, each run recorded.
+- Two requests on the commit that carries this record, with
+  `iterations=2000` and with `iterations=20000`. The base is the commit the
+  change began from, whose generator and templates write the base interpreter
+  source; the candidate's own write the candidate's; the candidate's compiler
+  builds both, so the interpreter source is all that differs. The twin is a
+  second checkout of the base, whose ratio to the base is the run's own noise.
+  Every launch checks the list, matrix and state CRCs and the final CRC (0x4983
+  at 2000, 0x382f at 20000).
+- The metric that decides is `wall`, the launch's wall seconds, judged to the
+  declared resolution of 2 in a hundred of the base's value; `cpu` (user plus
+  system seconds) is recorded beside it as support and judges nothing. The
+  plan first written for this experiment named user+sys CPU time and the 14900K
+  workflow judged wall time with a residual check; this comparison uses the
+  measurement's `wall` because that is what it judges, and the machine is
+  emptied for it.
+- Every request's run id, its printed result per piece (ratios, intervals,
+  the twin's ratio, rounds and slices used) and its `cpu` ratio are copied
+  into this record. A request whose twin is told apart from the base is invalid
+  data: it is not counted, it is recorded with its twin ratio, and the request
+  is made again; a request that stops for another reason (a failed step, the
+  time limit) is recorded and made again once its cause is fixed or reported.
 - Machine code: the handlers of `Copy`, `Copy2`, `I32Add`, `I32AddA`,
-  `BrIf`, `BrUnless`, `BrIfC` and `BrUnlessC` are disassembled from the base
-  and candidate images built by a hosted runner, and the compare and
+  `I32AddD`, `I32AddAD`, `BrIf`, `BrUnless`, `BrIfC`, `BrUnlessC` and `Jump` are
+  disassembled from the base and candidate images that a hosted runner builds
+  with the compiler of the commit to merge, and the compare and
   conditional-jump counts of each pair are read, with the full text of `Copy`
   and `BrIf`.
 
-**Rejection criterion.** Keep the change only if, in a counted deciding run
-at each of the two sizes, the candidate's 95% interval lies wholly below 1
-(the instrument's improvement verdict, which needs the twin interval to
-contain 1 with a half-width below 2%), the inspected handlers lose the
-successor comparison, every result is correct, and the change adds no
-complexity or maintenance cost and fits the interpreter's architecture. A
-verdict of no change or regression at either size, a gain that is
-unstable across the counted runs, a wrong result, invalid timing data, or a
-proof workaround rejects adoption: the interpreter sources go back to main's
-and only this record is merged. There is no fixed percentage threshold.
+The floors and the residual limit of the 14900K runs below belong to the
+earlier workflow's rule and do not apply to the measurement; those runs stay
+as the record of what was tried.
+
+**Rejection criterion.** Keep the change only if, in a counted request at each
+of the two sizes, the measurement tells the candidate's `wall` apart from the
+base's and faster, the inspected handlers lose the successor comparison, every
+result is correct, and the change adds no complexity or maintenance cost and
+fits the interpreter's architecture. A candidate within the resolution of the
+base at either size (the gain is not told apart), a slowdown, an unstable
+sign between sizes or between requests of one size, a wrong CRC, invalid timing
+data, or a proof workaround rejects adoption: the interpreter sources go back
+to main's and only this record is merged. The expected gain is 2% to 3%, near
+the 2% resolution, so "within the resolution" is a likely outcome and
+rejects; the criterion is not loosened after a result. The compiler refusing
+the candidate source stops the experiment: the minimal semantic witness and
+the refusal (rule and span) go into this record and the report of
+observations, the interpreter source stays as it is, no workaround and no
+failing test case is added.
 
 **Evidence.** Source preparation is not evidence of compiler acceptance or
 performance. Results, run ids and the verdict are added below after the
@@ -1985,6 +1993,17 @@ unjudged floor runs hint at (candidate launches about 7% shorter in the rounds
 where base, twin and candidate agree on the machine's state), does not stand in
 for the decision.
 
+
+**Result: NUC requests, prepare step failed.** Two requests of the measurement
+`interpreter-compare` on commit b2a5c5006 (base b41404ac1), with
+`iterations=2000` (run 47704817325) and `iterations=20000` (run 47705788859),
+each failed in the prepare step before any round: the NUC had no
+`/usr/bin/clang`, and `whitefootc` printed `cannot start /usr/bin/clang
+--version: No such file or directory` (the measurement's script reports any
+compile failure as the candidate's compiler refusing the base's source, which
+is not what happened here). No timing was taken. The owner installs clang and
+lld on the NUC and the two requests are made again on the commit that carries
+the criterion above.
 
 ### Constructor and runtime-boundary audit
 
