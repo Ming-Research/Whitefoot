@@ -5,8 +5,8 @@
 use super::StateFailure;
 use super::values::Step;
 use crate::semantic::model::{
-    CheckedElement, CheckedNominal, CheckedNominalKind, CheckedType, IntegerType, MeasureCell,
-    MeasuredKind,
+    CheckedElement, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, IntegerType,
+    MeasureCell, MeasuredKind,
 };
 
 /// What a path names: a value of one checked type, or a run of elements of
@@ -85,9 +85,18 @@ impl Types<'_> {
             (Named::Value(CheckedType::Segments { .. }), Step::Range { .. } | Step::Part { .. }) => {
                 return Err(none());
             }
-            (Named::Value(ty), Step::Index(_)) => {
-                Named::Value(self.element(ty.storage_element().ok_or_else(none)?)?)
-            }
+            // [SHARE-1] a key selects one entry of a keyed table.
+            (Named::Value(ty), Step::Index(_)) => match (ty.storage_element(), self.nominal(ty)) {
+                (Some(element), _) => Named::Value(self.element(element)?),
+                (
+                    None,
+                    Some(CheckedNominalKind::Shared {
+                        shape: CheckedShared::Map { entry },
+                        ..
+                    }),
+                ) => Named::Value(*entry),
+                (None, _) => return Err(none()),
+            },
             (Named::Run(element), Step::Index(_)) => Named::Value(element),
             (Named::Value(ty), Step::Page(_) | Step::Range { .. } | Step::Part { .. }) => {
                 Named::Run(self.element(ty.storage_element().ok_or_else(none)?)?)
