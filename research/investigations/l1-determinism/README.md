@@ -304,7 +304,9 @@ first item above uses too. It speaks of a trace alone: its proof depends on no
 step of the machine, and of `direct` only on each order running forward, so
 it can be written beside every other part, and a new kind of event does not
 reach it (the plans of items 492, 494 and 500, read on 2026-12-07, name none
-of `reachFrom`, `direct` and `HappensBefore`). `CreationFresh` and
+of `reachFrom`, `direct` and `HappensBefore`). That characterization is now
+`hb_iff_transGen` of `proof/Whitefoot/HappensBefore.lean`, which proves
+`HappensBeforeStrict` from it. `CreationFresh` and
 `EndOfLifeOnce` are invariants of every reachable machine, of the kind
 `diamond` uses.
 

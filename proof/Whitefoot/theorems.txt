@@ -12,7 +12,7 @@
 # standard axioms, so an open statement has no `sorry` placeholder.
 
 StopsPartition L1 proved stopsPartition
-HappensBeforeStrict L1 open
+HappensBeforeStrict L1 proved happensBeforeStrict
 InputsDetermineContexts L1 open
 CreationFresh L1 open
 EndOfLifeOnce L1 open
