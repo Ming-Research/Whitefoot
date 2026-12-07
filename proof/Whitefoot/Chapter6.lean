@@ -175,7 +175,7 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let found := idents.map fun (f, d, x) =>
     let sc := Scope.of pr l3 p m f d
     (x, lookup sc { path := ⟨.here, [x]⟩, domain := .lexical, admits := [.namedConst], role := "value",
-      rule := "CONST-2", point := none, site := d.site })
+                    rule := "CONST-2", point := none, site := d.site })
   let visible : ConstEnv := found.filterMap fun (x, r) =>
     match r with
     | .ok (.target (.decl (.decl n _) cd) _) =>

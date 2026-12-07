@@ -118,12 +118,12 @@ def Bound.admits (inv : Inventory) (ctx : List Bound) (b : Bound) (t : Ty) : Boo
 -- spec FN-2 ed2e6a6162ada269
 -- spec FN-2 5309c5081bc7e52c
 -- spec FN-2 1d9908eb631b1202
+mutual
 /-- FN-2's conditions 1 and 2 on every nominal type a type writes: its
 arguments agree with the declaration's parameters in count and kind, a form
 written without its const argument being the one whose capacity its
 construction gives it, and each type argument is admitted by its
 parameter's bound. -/
-mutual
 def instantiationFaults (inv : Inventory) (ctx : List Bound) (site : Site) : Ty → List Rejection
   | .named d ts cs =>
     let own := match inv.find? d with
@@ -197,10 +197,10 @@ def fieldOf (inv : Inventory) (t : Ty) (name : String) (variant : Option String 
   match t with
   | .named d ts cs =>
     (inv.find? d).bind fun decl =>
-      let fs := match variant with
+      let fs : List Field := match variant with
         | none => decl.fields
-        | some v => ((decl.variants.find? (·.name == v)).map (·.fields)).getD []
-      (fs.find? (·.name == name)).map fun f => (f.ty.subst ts cs, f.readonly, d)
+        | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
+      (fs.find? fun (f : Field) => f.name == name).map fun (f : Field) => (f.ty.subst ts cs, f.readonly, d)
   | _ => none
 
 -- spec TYPE-2 264fe9b2a76659a7
@@ -442,7 +442,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
   match c.member with
   | some v =>
     let use : NameUse := { path := c.callee, domain := .nominal, admits := [.nominalType, .interface],
-      role := "construction type name", point := pt, site := c.site }
+                           role := "construction type name", point := pt, site := c.site }
     match lookup cx.sc use with
     | .ok (.target (.decl r d) _) =>
       if d.kind == .interface then pure (some (.member d v))
@@ -457,7 +457,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
   | none =>
     if isTypeSpelling name then
       let use : NameUse := { path := c.callee, domain := .constructor, admits := [.structCtor, .enumVariant],
-        role := "construction type name", point := pt, site := c.site }
+                             role := "construction type name", point := pt, site := c.site }
       match lookup cx.sc use with
       | .ok (.target (.decl r _) _) => pure (some (.construct (DeclId.ofRef r) none))
       | .ok (.target (.prelude n _) .enumVariant) =>
@@ -473,7 +473,7 @@ def resolveCallee (cx : TCtx) (pt : Point) (c : CallW) : TM (Option CalleeIs) :=
         pure none
     else
       let use : NameUse := { path := c.callee, domain := .lexical, admits := [.function, .fnParam],
-        role := "callee name", rule := "OP-7", point := pt, site := c.site }
+                             role := "callee name", rule := "OP-7", point := pt, site := c.site }
       match lookup cx.sc use with
       | .ok (.local l) =>
         match cx.sc.d.header.generics.find? (·.name == l.name) with
@@ -603,10 +603,10 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
     else
       let (ts, cs) ← callArgs cx pt c.site c.bare
       let t : Ty := .named id ts cs
-      let fields := match variant with
-        | some v => ((decl.variants.find? (·.name == v)).map (·.fields)).getD []
+      let fields : List Field := match variant with
+        | some v => ((decl.variants.find? fun (x : Variant) => x.name == v).map fun (x : Variant) => x.fields).getD []
         | none => decl.fields
-      let formals := fields.map fun f => (f.name, MT.owned (f.ty.subst ts cs))
+      let formals := fields.map fun (f : Field) => (f.name, MT.owned (f.ty.subst ts cs))
       checkArgs cx pt formals [] c.args
       pure (some (.owned t))
 
@@ -692,7 +692,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       else
         let (σ, ρ) ← callArgs cx pt c.site c.targs
         let s : CallSig := { params := sig.params.map fun x => (x.name, (paramMT psc x).subst σ ρ),
-          results := sig.results.map fun x => (paramMT psc x).subst σ ρ, row := sig.row }
+                             results := sig.results.map fun x => (paramMT psc x).subst σ ρ, row := sig.row }
         checkArgs cx pt s.params s.row c.args
         pure (some s.results, false)
     | none => pure (none, false)
@@ -827,7 +827,7 @@ def jumpTy (cx : TCtx) (i : Nat) (label : Option String) (site : Site) : TM Unit
   match label with
   | some l =>
     let use : NameUse := { path := ⟨.here, [l]⟩, domain := .label, admits := [.label], role := "label",
-      point := some i, site }
+                           point := some i, site }
     match lookup cx.sc use with
     | .ok _ => pure ()
     | .error miss =>
@@ -875,7 +875,7 @@ def matchTy (cx : TCtx) (i : Nat) (e : ExprW) (arms : List ArmW) : TM (List ((St
         | none => pure ()
       | .name s =>
         let use : NameUse := { path := ⟨.here, [s]⟩, domain := .lexical, admits := [.namedConst, .constGeneric],
-          role := "integer arm header name", point := some i, site := a.site }
+                               role := "integer arm header name", point := some i, site := a.site }
         match lookup cx.sc use with
         | .ok _ => pure ()
         | .error miss =>
@@ -894,7 +894,7 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
     (src : PlaceW) : TM (List ((String × Point) × LocalTy)) := do
   let _ ← placeTy cx (some i) src false
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
-    point := some i, site }
+                         point := some i, site }
   match lookup cx.sc use with
   | .error miss =>
     match missRejection use miss with
@@ -914,7 +914,7 @@ def destrTy (cx : TCtx) (i : Nat) (site : Site) (q : Modules.Path) (bare : List 
       else
         let (ts, cs) ← callArgs cx (some i) site bare
         pure (binds.filterMap fun (fld, b) =>
-          (decl.fields.find? (·.name == fld)).map fun f => ((b, some i), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
+          (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) => ((b, some i), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
     | none => pure []
   | .ok _ => pure []
 

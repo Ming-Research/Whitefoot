@@ -92,7 +92,7 @@ def Modules.DeclView.constArgs (sc : Scope) (d : DeclView) : List (ConstW × Opt
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     let calleeTys : List (Option Ty) :=
       match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-          point := some i, site := c.site } with
+                        point := some i, site := c.site } with
       | .ok (.target (.decl r cd) _) =>
         match declSource sc.p r with
         | some (m, f) => constParamTys (Scope.of sc.pr sc.l3 sc.p m f cd) cd.header.generics
@@ -284,7 +284,7 @@ def bindingFaults (sc : Scope) (d : DeclView) : List Staged :=
   | none => []
   | some (q, args) =>
     let use : NameUse := { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-      rule := "FN-3", cond := 1, point := none, site := d.site }
+                           rule := "FN-3", cond := 1, point := none, site := d.site }
     match lookup sc use with
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
     | .ok (.target (.decl _ i) _) =>
@@ -403,7 +403,7 @@ def entryFaults (sc : Scope) (inv : Inventory) (d : DeclView) : List Staged :=
   | none => []
   | some (q, args) =>
     match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-        point := none, site := d.site } with
+                      point := none, site := d.site } with
     | .ok (.target (.decl ir i) _) =>
       match declSource sc.p ir with
       | none => []
@@ -429,7 +429,7 @@ parameter at its position, the call's type arguments put for the callee's
 type parameters. -/
 def rawArgRefinement (sc : Scope) (i : Nat) (c : CallW) : List Staged :=
   match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-      point := some i, site := c.site } with
+                    point := some i, site := c.site } with
   | .ok (.target (.decl r cd) _) =>
     match declSource sc.p r with
     | none => []
@@ -497,7 +497,7 @@ def edgesOf (sc : Scope) (d : DeclView) : List Edge :=
   let fnParams := (d.header.generics.filter (·.kind == "fn")).map (·.name)
   let calls := d.writtenCalls.flatMap fun (i, c) =>
     match lookup sc { path := c.callee, domain := .lexical, admits := [.function], role := "callee name",
-        point := some i, site := c.site } with
+                      point := some i, site := c.site } with
     | .ok (.target (.decl r _) _) =>
       let args : List EdgeArg := c.targs.map fun t =>
         match t with
