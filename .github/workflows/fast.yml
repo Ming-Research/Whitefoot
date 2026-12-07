@@ -50,15 +50,24 @@
 # `tests_step_minutes` and `tests_job_minutes`, whose defaults below are the
 # values a run of the engine takes.
 #
-# Every job that builds or tests the compiler runs on the owner's own machine,
-# the self-hosted runner `14900k`, and not on GitHub's machines. The job `proof`
-# is the one that runs on GitHub's: it keeps the Lean stages' load off the
-# 14900K, which the other jobs already fill, and needs no toolchain installed
-# there; it builds the models from nothing each time, a few minutes. An agent
-# waits for
-# this workflow each time it asks for tests, so a run builds again only what
-# changed. The machine runs several runners at once, all as one user with one
-# home, so the crates cargo fetched stay there. The job `tests` keeps its build
+# Every job that builds or tests the compiler runs on the machine the engine
+# picked for the run (`runner`): the owner's own machine, the self-hosted
+# runner `14900k`, or GitHub's machines (`github`, ubuntu-24.04). The engine places a request on
+# the machine that holds the work's build where that machine has an idle
+# runner, and otherwise on the first machine the declaration lists that has
+# one; Whitefoot's declaration lists the 14900K first, and GitHub's machines
+# always have one (wf-agents.toml, `ci.fast`). A step that runs on one kind of
+# machine only says so in its condition, and every other step runs on both.
+#
+# The job `proof` is the exception: it runs on GitHub's machines whatever
+# machine the engine picked. It keeps the Lean stages' load off the 14900K,
+# which the other jobs already fill, and needs no toolchain installed there; it
+# builds the models from nothing each time, a few minutes.
+#
+# An agent waits for this workflow each time it asks for tests, so a run on the
+# 14900K builds again only what changed. The machine runs several runners at
+# once, all as one user with one home, so the crates cargo fetched stay there.
+# The job `tests` keeps its build
 # for each work of the engine (`work`), not for each runner: in
 # $HOME/fast-state/Whitefoot/<work>/, the commit's sources and cargo's target
 # directory. A work's first run starts from a copy of main's build, which
@@ -78,11 +87,22 @@
 # (`clean: false`), and the step after it clears everything else the last run
 # left.
 #
-# Every job runs .github/fast-state.sh as this workflow's own commit holds it
-# (main's), not as the commit to test holds it, so that a work whose branch is
-# older than the script still runs the steps this file names.
+# A GitHub machine starts empty and keeps nothing after its job, so a job there
+# checks out the commit and builds from nothing; its job `static` takes the
+# whole history, which the design review base needs, and the jobs `tests` and
+# `runtime` take only the commit. The job `tests` builds and runs the tests in
+# its checkout, with no box: the box exists to show every work's build at one
+# path, and on a GitHub machine there is one build and no other work. It turns
+# rustc's incremental cache off, as the gate does on a fresh checkout
+# (CARGO_INCREMENTAL=0), and builds without the crate's own ThinLTO, as the
+# 14900K builds the tests. The work's number is not read there.
 #
-# The machine has its own tools, and a job sets up nothing: it puts cargo's
+# Every job on the 14900K, and the job `tests` on a GitHub machine, runs
+# .github/fast-state.sh as this workflow's own commit holds it (main's), not as
+# the commit to test holds it, so that a work whose branch is older than the
+# script still runs the steps this file names.
+#
+# The 14900K has its own tools, and a job there sets up nothing: it puts cargo's
 # directory on the path, since a runner service starts without the login
 # shell's path, and stops with the tool it lacks named. The compiler and its
 # tests run the clang at /usr/bin/clang and link with ld.lld; the job checks
@@ -91,20 +111,29 @@
 # compiler/rust-toolchain.toml names. A job has no root on the machine, so the
 # owner installs a missing tool or a new LLVM major there by hand.
 #
-# For the same reason no job sets the kernel's core pattern, as the gate does
-# on GitHub's machines (gate.yml, "Decline core dumps"). The steps that run
-# programs set the core file limit to zero, which declines a dump where the
-# pattern names a file. Where the machine's pattern pipes each dump to a
+# For the same reason no job on the 14900K sets the kernel's core pattern, as
+# the gate does on GitHub's machines (gate.yml, "Decline core dumps"). The steps
+# that run programs set the core file limit to zero, which declines a dump where
+# the pattern names a file. Where the machine's pattern pipes each dump to a
 # program, the limit does not stop it, and each test that ends a child process
 # waits for that program; the job then says so in a warning, and the owner sets
 # the pattern on the machine once.
 #
+# A GitHub machine has none of these tools, and a job there has root and sets
+# up what it needs as the gate does: the LLVM major .github/llvm-major pins,
+# made /usr/bin/clang and ld.lld by .github/host-toolchain.sh, which the job
+# `tests` installs while it builds and waits for before the tests run; the
+# stable Rust toolchain with the components compiler/rust-toolchain.toml names;
+# and, in the jobs `tests` and `runtime`, which run programs, the core pattern.
+# The job `static` runs no program clang builds and installs no LLVM.
+#
 # run-check.pl takes a lock for the whole host, and refuses a command while
-# another holds it. Several runners of the machine run jobs at once, so each
-# job takes its own lock instead (WHITEFOOT_CHECK_LOCK_DIR), under the job's
-# temporary directory. A timing workflow on this machine is therefore not kept
-# apart from this one. Two runs of one work take turns at its directory by
-# its own lock, which .github/fast-state.sh takes.
+# another holds it. Several runners of the 14900K run jobs at once, so each
+# job there takes its own lock instead (WHITEFOOT_CHECK_LOCK_DIR), under the
+# job's temporary directory. A timing workflow on this machine is therefore not
+# kept apart from this one. Two runs of one work take turns at its directory
+# by its own lock, which .github/fast-state.sh takes. A GitHub machine runs one
+# job, which takes the host's lock.
 #
 # It runs only by hand, which only someone who may write to the repository can
 # ask for. The repository is public, and a trigger by a pull request would run
@@ -130,7 +159,7 @@ on:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
       runner:
-        description: The machine the engine picked for the run, the label of the runners its self-hosted jobs run on, which the run's name holds
+        description: The machine the engine picked for the run, which the run's name holds; the label of the self-hosted runners its jobs run on, or github for GitHub's machines
         # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
         required: false
         default: '14900k'
@@ -152,7 +181,7 @@ on:
         default: ''
       work:
         description: >-
-          The number of the engine's work the run is for, whose build it keeps; empty for a run asked
+          The number of the engine's work the run is for, whose build it keeps on the 14900K; empty for a run asked
           for by a person
         required: false
         default: ''
@@ -180,18 +209,45 @@ jobs:
   # The tests named, in one job, so that the test binaries are built once.
   tests:
     if: ${{ inputs.tests != '' }}
-    runs-on: [self-hosted, "${{ inputs.runner }}"]
+    runs-on: ${{ inputs.runner == 'github' && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
     timeout-minutes: ${{ fromJSON(inputs.tests_job_minutes) }}
     steps:
       # The whole history, as the job `static` fetches it: the runners keep
       # their checkouts, and a shallow fetch here would make the next full
       # fetch of the same checkout start again.
       - uses: actions/checkout@v4
+        if: ${{ inputs.runner != 'github' }}
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           clean: false
           persist-credentials: false
+
+      # Only the commit: the machine keeps no checkout after the job.
+      - uses: actions/checkout@v4
+        if: ${{ inputs.runner == 'github' }}
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
+      # This workflow's own commit, alone, for the next step: a fetch with no
+      # depth into the commit's checkout would bring all of its history. Then
+      # the LLVM install, in the background while the tests build, and the
+      # Rust toolchain, as the gate sets them up.
+      - name: Set up GitHub's machine
+        if: ${{ inputs.runner == 'github' }}
+        run: |
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          rustup component add clippy rustfmt
+          (cd compiler && rustc --version && cargo --version)
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_GATE_LTO=off" >> "$GITHUB_ENV"
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
 
       # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
       - name: Take the workflow's own script
@@ -203,9 +259,11 @@ jobs:
       # `compiler/target` and `compiler/.scratch` are the jobs `static`'s and
       # `runtime`'s, which share the checkout.
       - name: Clear what the last run left
+        if: ${{ inputs.runner != 'github' }}
         run: bash "$FAST_SCRIPT" clear
 
       - name: Set up the machine's tools
+        if: ${{ inputs.runner != 'github' }}
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -273,7 +331,8 @@ jobs:
           fi
           echo "The tests' time: ${BUDGET:-no limit}${BUDGET:+ s}"
 
-      # Into the home the runners share, where a crate fetched before stays.
+      # Into the home the 14900K's runners share, where a crate fetched before
+      # stays; a GitHub machine fetches them for each run.
       - name: Fetch locked compiler dependencies
         if: ${{ steps.names.outputs.any == 'true' }}
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
@@ -282,7 +341,7 @@ jobs:
       # ends; FAST_STATE and CARGO_TARGET_DIR name it for the steps after. It
       # stops, saying why, where bubblewrap cannot make the box.
       - name: Take the work's build
-        if: ${{ steps.names.outputs.any == 'true' }}
+        if: ${{ steps.names.outputs.any == 'true' && inputs.runner != 'github' }}
         env:
           WORK: ${{ inputs.work }}
         run: bash "$FAST_SCRIPT" take "$WORK" "$GITHUB_WORKSPACE"
@@ -291,31 +350,55 @@ jobs:
       # sources, one cargo argument a line in `selection`. Built apart from the
       # run, so that a test binary that does not compile is told from a test
       # that fails; cargo lists each binary it built (`Executable`), which
-      # .github/junit.py holds the run to.
+      # .github/junit.py holds the run to. On the 14900K they are built in the
+      # box of the work's build; a GitHub machine, which keeps no build, builds
+      # them in its checkout, where fast-state.sh would build them in the box.
       - name: Build the tests
         id: build
         if: ${{ steps.names.outputs.any == 'true' }}
-        working-directory: ${{ env.FAST_STATE }}/src
+        working-directory: ${{ inputs.runner == 'github' && github.workspace || format('{0}/src', env.FAST_STATE) }}
+        env:
+          MACHINE: ${{ inputs.runner }}
         run: |
           set -o pipefail
           bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" > "$RUNNER_TEMP/selection"
           echo "Built for the names: $(tr '\n' ' ' < "$RUNNER_TEMP/selection")"
           mapfile -t selection < "$RUNNER_TEMP/selection"
-          perl .github/run-check.pl fast/test-build bash "$FAST_SCRIPT" build "${selection[@]}" \
+          # With no program to build, fast-state.sh says so on either machine.
+          build=(bash "$FAST_SCRIPT" build "${selection[@]}")
+          if [ "$MACHINE" = github ] && [ ${#selection[@]} -gt 0 ]; then
+            build=(cargo test --manifest-path compiler/Cargo.toml --profile gate "${selection[@]}" --no-run --locked --offline)
+          fi
+          perl .github/run-check.pl fast/test-build "${build[@]}" \
             2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      # The LLVM install begun in the setup, which the tests' programs need and
+      # their build does not; the job stops here if it failed, and the results
+      # then say that the tests did not run.
+      - name: Wait for the host toolchain
+        if: ${{ inputs.runner == 'github' && steps.names.outputs.any == 'true' }}
+        run: |
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
 
       # libtest lists the binary that holds each name first, out of the tests'
       # time, so that a stop for time can say which named tests it stopped. Then
       # each run has what is left of the time (WHITEFOOT_CHECK_TIMEOUT), and a
-      # run stopped for it ends 124 and leaves its seconds in `budget-out`.
+      # run stopped for it ends 124 and leaves its seconds in `budget-out`. A
+      # GitHub machine runs them in its checkout, with no box, as it built them.
       - name: Run the named tests
         id: run
         if: ${{ steps.names.outputs.any == 'true' }}
         timeout-minutes: ${{ fromJSON(inputs.tests_step_minutes) }}
-        working-directory: ${{ env.FAST_STATE }}/src
+        working-directory: ${{ inputs.runner == 'github' && github.workspace || format('{0}/src', env.FAST_STATE) }}
         env:
           BUDGET: ${{ inputs.budget_seconds }}
           WHITEFOOT_CHECK_KILL_AFTER: 10
+          MACHINE: ${{ inputs.runner }}
         run: |
           set -o pipefail
           mapfile -t names < "$RUNNER_TEMP/names"
@@ -325,6 +408,9 @@ jobs:
           if [ ${#selection[@]} -eq 0 ]; then names=(); fi
           ulimit -c 0
           tests=(bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline)
+          if [ "$MACHINE" = github ]; then
+            tests=(cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline)
+          fi
           : > "$RUNNER_TEMP/list.log"
           if [ ${#names[@]} -gt 0 ]; then
             perl .github/run-check.pl fast/list "${tests[@]}" "${selection[@]}" \
@@ -368,7 +454,7 @@ jobs:
           exit "$failed"
 
       - name: Give back the work's build
-        if: ${{ always() }}
+        if: ${{ always() && inputs.runner != 'github' }}
         run: bash "$FAST_SCRIPT" release
 
       # Where no name was the form of a test's, nothing ran and the file holds
@@ -404,13 +490,14 @@ jobs:
   # incremental cache in the runner's `compiler/target`, which GitHub's CI=true
   # would turn off: a one-line change of the compiler then costs clippy 8.7 s
   # instead of 25 s, and the job writes about 426 MB a run instead of 19 MB. The
-  # setting is this job's alone; the gate's static group builds as before.
+  # setting is this job's alone; the gate's static group builds as before. A
+  # GitHub machine keeps no cache, and there the cache is off, as in the gate.
   static:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'static') }}
-    runs-on: [self-hosted, "${{ inputs.runner }}"]
+    runs-on: ${{ inputs.runner == 'github' && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
     timeout-minutes: 15
     env:
-      CARGO_INCREMENTAL: 1
+      CARGO_INCREMENTAL: ${{ inputs.runner == 'github' && '0' || '1' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -423,6 +510,7 @@ jobs:
 
       # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
       - name: Take the workflow's own script
+        if: ${{ inputs.runner != 'github' }}
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
@@ -431,9 +519,21 @@ jobs:
       # `compiler/target` is this job's, and `compiler/.scratch` the job
       # `runtime`'s, which shares the checkout.
       - name: Clear what the last run left
+        if: ${{ inputs.runner != 'github' }}
         run: bash "$FAST_SCRIPT" clear
 
+      # The Rust toolchain with clippy, as the gate sets it up.
+      - name: Set up GitHub's machine
+        if: ${{ inputs.runner == 'github' }}
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          rustup default stable
+          rustup component add clippy rustfmt
+          python3 --version
+          (cd compiler && rustc --version && cargo --version && cargo clippy --version)
+
       - name: Set up the machine's tools
+        if: ${{ inputs.runner != 'github' }}
         run: |
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.cargo/bin:$PATH"
@@ -486,21 +586,31 @@ jobs:
   # `make check-group GROUP=runtime` runs them. Its test programs are built in
   # the runner's own checkout (compiler/.scratch), which the job keeps, so a
   # run builds again only the programs whose sources changed; they belong to
-  # that checkout alone, so no program another checkout built counts here.
+  # that checkout alone, so no program another checkout built counts here. A
+  # GitHub machine builds them all from its checkout of the commit.
   runtime:
     if: ${{ contains(fromJSON(inputs.checks || '[]'), 'runtime') }}
-    runs-on: [self-hosted, "${{ inputs.runner }}"]
+    runs-on: ${{ inputs.runner == 'github' && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        if: ${{ inputs.runner != 'github' }}
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           clean: false
           persist-credentials: false
 
+      # Only the commit: the machine keeps no checkout after the job.
+      - uses: actions/checkout@v4
+        if: ${{ inputs.runner == 'github' }}
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+
       # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
       - name: Take the workflow's own script
+        if: ${{ inputs.runner != 'github' }}
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
@@ -509,9 +619,29 @@ jobs:
       # `compiler/.scratch` is this job's, and `compiler/target` the job
       # `static`'s, which shares the checkout.
       - name: Clear what the last run left
+        if: ${{ inputs.runner != 'github' }}
         run: bash "$FAST_SCRIPT" clear
 
+      # The LLVM the runtime's tests compile with, as the gate installs it; the
+      # job needs it from its first command, so it waits for the install here.
+      - name: Set up GitHub's machine
+        if: ${{ inputs.runner == 'github' }}
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+          cc --version
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+
       - name: Set up the machine's tools
+        if: ${{ inputs.runner != 'github' }}
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_CHECK_LOCK_DIR=$RUNNER_TEMP/check-lock" >> "$GITHUB_ENV"
