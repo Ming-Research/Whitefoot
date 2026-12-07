@@ -185,7 +185,7 @@ structure FormedStep where
 /-- A step formed, stating a relation. -/
 def FormedStep.of (i : Nat) (s : Stated) (scaled : Option (String × Term × CmpForm) := none) :
     FormedStep :=
-  { index := i, derived := s, key := s.writtenKey ++ ((scaled.map (·.1)).getD ""), scaled }
+  { index := i, derived := s, key := s.writtenKey, scaled }
 
 -- spec PRF-1 5dd46bff47c13006
 -- spec PRF-1 cdb18b89d119050d
