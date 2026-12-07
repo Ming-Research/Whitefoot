@@ -20,6 +20,9 @@ import Whitefoot.StateJoin
 import Whitefoot.StateCall
 import Whitefoot.StateCode
 import Whitefoot.StateStatements
+import Whitefoot.StepShape
+import Whitefoot.Confluence
+import Whitefoot.Determinism
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
