@@ -314,7 +314,7 @@ def Term.formedReads : Term → List Term
   | .field t f => Term.formedReads t ++ [.field t f]
   | .payload t v f => Term.formedReads t ++ [.payload t v f]
   | .deref t => Term.formedReads t ++ [.deref t]
-  | .index t i => Term.formedReads t ++ Term.formedReads i ++ [.index t i]
+  | .index t i => .index t i :: (Term.formedReads t ++ Term.formedReads i)
   | .measure t m => Term.formedReads t ++ [.measure t m]
   | .row _ _ args => Terms.formedReads args
   | .add a b => Term.formedReads a ++ Term.formedReads b
