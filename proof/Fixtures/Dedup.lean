@@ -272,8 +272,8 @@ of `callee`: the two histories with the events of the host functions it
 reaches left out and each context's host calls renumbered, and the two
 ends. -/
 def sameUpToDedup (prog : Prog Ty Clause) (callee : String) (o o' : Outcome Pt) : Bool :=
-  normalizeHost (dropCalls [callee] [] (history (traceOf o'))) ==
-      normalizeHost (dropCalls [callee] [] (history (traceOf o))) &&
+  normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o'))) ==
+      normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o))) &&
     (machineOf o').ended == (machineOf o).ended
 
 /-! ## (a) `h(); h(); exit_now` -/
