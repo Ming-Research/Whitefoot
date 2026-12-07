@@ -286,10 +286,10 @@ fn pair() -> result: u8 pure {
 
 没有界的参数什么本事都没有。`drop` 让函数体可以让值走到作用域尽头。
 
-能过：
+能过：`nocopy` 的类型能丢。
 
 ```whitefoot
-struct Lease {
+nocopy struct Lease {
   slot: u8;
 }
 
@@ -450,7 +450,7 @@ fn make_second() -> result: i32 pure {
 
 ## 泛型函数用接口，要在尖括号里写 `interface`，调用处传 `binding` 的名字
 
-头里写 `<interface Source>` 才把接口带进来；没有 `interface`，`Source` 只是一个普通的类型参数。调用时传的是 `binding`，不是接口、不是别的函数。
+头里写 `<interface Source>` 才把接口带进来；没有 `interface`，`Source` 被当成一个新的类型参数，和同名的接口撞名。调用时传的是 `binding`，不是接口、不是别的函数。
 
 能过：
 
@@ -478,7 +478,7 @@ fn go() -> result: u8 pure {
 
 被拒：头里漏了 `interface`。
 
-```whitefoot reject FN-5
+```whitefoot reject TYPE-6
 interface Source {
   fn value() -> result: u8 pure;
 }
