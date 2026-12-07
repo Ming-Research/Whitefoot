@@ -221,7 +221,7 @@ def solve (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Option Sol :
   let base := freshAbove (litAtoms ls ++ readAtoms reads)
   match solveAll ch ⟨[], base⟩ eqs with
   | none => none
-  | some sol => congrReads ch sol (readPairs reads)
+  | some sol => some sol
 
 /-! ## Fourier-Motzkin elimination -/
 
