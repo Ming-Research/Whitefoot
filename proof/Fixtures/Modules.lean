@@ -305,7 +305,7 @@ def missingEdge : Program :=
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (mainDef rootMain 93 131
           [call rootMain (.func (pkgP ["data", "sign_of"]) [] []) 145 178, exitCall rootMain 181 212])],
-        uses := [useAt rootMain (.path .callable (pkgP ["data", "sign_of"])) 145 163] }),
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "sign_of"])) 145 163] }),
      (rootIface, rootInterface rootIface), ((["report"], "module.wfm"), {})]
 
 def missingEdgeProbe : Probe :=
@@ -354,8 +354,8 @@ def privateFieldSelection : Program :=
         exitFnAlias rootMain 69 115,
         .decl (mainDef rootMain 117 155
           [call rootMain (.func ⟨.ident "data", ["make"]⟩ [] []) 169 205, exitCall rootMain 234 266])],
-        uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 169 179,
-                 useAt rootMain (.field (.decl dataMod "Pair") "right") 219 229] }),
+                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 169 179,
+                           useAt rootMain (.field (.decl dataMod "Pair") "right") 219 229] }),
      (rootIface, rootInterface rootIface)]
 
 def privateFieldSelectionProbe : Probe :=
@@ -370,8 +370,8 @@ def qualifiedConst : Program :=
     [(dataIface, { items := [.decl { kind := .constDecl, name := "marker", isPublic := true, site := ⟨dataIface, 0, 33⟩ }] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (mainDef rootMain 93 131 [exitCall rootMain 189 220])],
-        frontiers := [{ tokens := [.pkg, .colons, .ident "data", .colons, .ident "marker", .other], consumed := 5,
-                        site := ⟨rootMain, 147, 164⟩ }] }),
+                  frontiers := [{ tokens := [.pkg, .colons, .ident "data", .colons, .ident "marker", .other], consumed := 5,
+                                  site := ⟨rootMain, 147, 164⟩ }] }),
      (rootIface, rootInterface rootIface)]
 
 def qualifiedConstProbe : Probe :=
@@ -409,7 +409,7 @@ def privateTypeInSignature : Program :=
         .decl { kind := .func, name := "leak", isPublic := true, doc := true, header := leakSig,
                 site := ⟨dataIface, 33, 115⟩, clientNames := [(sigUse dataIface (here "Secret") 54 60, none)] }] }),
      (leakFile, { items := [.decl (fnDef "leak" leakFile 0 44 [] [prim "Secret", prim "i32"] leakSig)],
-        uses := [useAt leakFile (.field (.decl dataMod "Secret") "value") 54 65] }),
+                  uses := [useAt leakFile (.field (.decl dataMod "Secret") "value") 54 65] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (mainDef rootMain 93 131 [exitCall rootMain 134 165])] }),
      (rootIface, rootInterface rootIface)]
@@ -456,8 +456,9 @@ def laterSig : Sig :=
 /-- `Sign`, `sign_of` and the pending `later`, as both mod8 cases'
 `data/module.wfm` declare them. -/
 def pendingItems : List ItemView :=
-  signItems ++ [.decl { kind := .func, name := "later", isPublic := true, doc := true, header := laterSig,
-    site := ⟨dataIface, 141, 216⟩ }]
+  signItems ++
+    [.decl { kind := .func, name := "later", isPublic := true, doc := true, header := laterSig,
+             site := ⟨dataIface, 141, 216⟩ }]
 
 -- tests/conformance/cases/mod8-neg-pending-declaration-blocks-composition
 def pendingBlocks : Program :=
@@ -467,7 +468,7 @@ def pendingBlocks : Program :=
         .decl (fnDef "main" rootMain 93 131
           [call rootMain (.func (pkgP ["data", "later"]) [] []) 146 177, exitCall rootMain 180 211]
           [prim "ExitStatus", prim "i32", prim "u8"] mainSig)],
-        uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 146 161] }),
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 146 161] }),
      (rootIface, rootInterface rootIface)]
 
 def pendingBlocksProbe : Probe :=
@@ -642,8 +643,8 @@ def forwardVisibility : Program :=
   moduleProgram [[]] [aFile, bFile, rootIface, graphFile] (mainGraph "main" false)
     [(aFile, { items := [exitAlias aFile 0 44, exitFnAlias aFile 45 91,
         .decl (mainDef aFile 93 131 [fnCall "narrow" aFile 249 255, exitCall aFile 278 302])],
-        uses := [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234,
-                 useAt aFile (.field (.decl rootMod "Point") "x") 263 266] }),
+               uses := [useAt aFile (.construct (.decl rootMod "Point") ["x"]) 219 234,
+                        useAt aFile (.field (.decl rootMod "Point") "x") 263 266] }),
      (bFile, { items := [
         .decl { kind := .constDecl, name := "limit", site := ⟨bFile, 0, 24⟩ },
         .decl { kind := .constDecl, name := "zero", site := ⟨bFile, 26, 50⟩ },
@@ -675,9 +676,9 @@ def aliases : Program :=
           [fnCall "classify" rootMain 493 501, call rootMain (.func ⟨.ident "data", ["sign_of"]⟩ [] []) 528 540,
            exitCall rootMain 723 750]
           [prim "ExitStatus", prim "Point", prim "Sign", prim "u8"] mainSig)],
-        uses := [useAt rootMain (.construct (.decl dataMod "Point") ["x"]) 441 457,
-                 useAt rootMain (.field (.decl dataMod "Point") "x") 510 513,
-                 useAt rootMain (.path .callable ⟨.ident "data", ["sign_of"]⟩) 528 540] }),
+                  uses := [useAt rootMain (.construct (.decl dataMod "Point") ["x"]) 441 457,
+                           useAt rootMain (.field (.decl dataMod "Point") "x") 510 513,
+                           useAt rootMain (.path .callable ⟨.ident "data", ["sign_of"]⟩) 528 540] }),
      (rootIface, rootInterface rootIface)]
 
 def aliasesProbe : Probe := { id := "mod4-pos-aliases", kind := .accept, program := some aliases }
@@ -708,9 +709,9 @@ def privateFieldsInsideWith (makePublic : Bool) : Program :=
         .decl (mainDef rootMain 117 155
           [call rootMain (.func ⟨.ident "data", ["make"]⟩ [] []) 287 323,
            call rootMain (.func ⟨.ident "data", ["right_of"]⟩ [] []) 362 389, exitCall rootMain 535 566])],
-        uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 287 296,
-                 useAt rootMain (.field (.decl dataMod "Pair") "left") 337 346,
-                 useAt rootMain (.path .callable ⟨.ident "data", ["right_of"]⟩) 362 375] }),
+                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 287 296,
+                           useAt rootMain (.field (.decl dataMod "Pair") "left") 337 346,
+                           useAt rootMain (.path .callable ⟨.ident "data", ["right_of"]⟩) 362 375] }),
      (rootIface, rootInterface rootIface)]
 
 -- tests/conformance/cases/mod5-pos-private-fields-stay-inside-their-module
@@ -732,7 +733,7 @@ def defineSharing : Program :=
                             clauses := [.define "limit" [.lit "10_u64"],
                                         .requires [.binder "value", .lit "<", .binder "limit"]] },
                 clientNames := [(sigUse dataIface (pkgP ["data", "Sign"]) 175 190, none)] }],
-        uses := [sigUse dataIface (pkgP ["data", "Sign"]) 175 190] }),
+                   uses := [sigUse dataIface (pkgP ["data", "Sign"]) 175 190] }),
      (dataSign, { items := [.decl signOfDef,
         .decl (fnDef "bounded" dataSign 213 267 [] [prim "u64", prim "Sign"]
           { params := [{ name := "value", ty := [.lit "u64"] }], results := [{ name := "result", ty := [.path (here "Sign")] }],
@@ -740,7 +741,7 @@ def defineSharing : Program :=
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (mainDef rootMain 93 131
           [call rootMain (.func (pkgP ["data", "bounded"]) [] []) 145 178, exitCall rootMain 181 212])],
-        uses := [useAt rootMain (.path .callable (pkgP ["data", "bounded"])) 145 163] }),
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "bounded"])) 145 163] }),
      (rootIface, rootInterface rootIface)]
 
 def defineSharingProbe : Probe :=
@@ -754,7 +755,7 @@ def pendingChecks : Program :=
     [(dataIface, { items := pendingItems }), (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [.decl (fnDef "caller" rootMain 0 33
           [call rootMain (.func (pkgP ["data", "later"]) [] []) 48 79] [prim "i32"] laterSig)],
-        uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 48 63] }),
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 48 63] }),
      (rootIface, {})]
 
 def pendingChecksProbe : Probe :=

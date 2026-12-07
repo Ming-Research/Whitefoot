@@ -45,15 +45,15 @@ def lexLoop : Nat → List Char → Nat → List Spanned → Except String (List
       if body.length == cs.length then .error s!"an unterminated string at byte {pos}"
       else
         let n := body.length + 2
-        lexLoop fuel (cs.drop (body.length + 1)) (pos + n) ((.str (String.mk body), pos, pos + n) :: acc)
+        lexLoop fuel (cs.drop (body.length + 1)) (pos + n) ((.str (String.ofList body), pos, pos + n) :: acc)
     else if isIdStart c then
       let more := cs.takeWhile isIdChar
       let n := more.length + 1
-      lexLoop fuel (cs.drop more.length) (pos + n) ((.ident (String.mk (c :: more)), pos, pos + n) :: acc)
+      lexLoop fuel (cs.drop more.length) (pos + n) ((.ident (String.ofList (c :: more)), pos, pos + n) :: acc)
     else if c == ':' && cs.head? == some ':' then
       lexLoop fuel cs.tail (pos + 2) ((.sym "::", pos, pos + 2) :: acc)
     else if "[],;={}:".toList.contains c then
-      lexLoop fuel cs (pos + 1) ((.sym (String.mk [c]), pos, pos + 1) :: acc)
+      lexLoop fuel cs (pos + 1) ((.sym (String.ofList [c]), pos, pos + 1) :: acc)
     else .error s!"an unexpected character at byte {pos}"
 
 def lexGraph (src : String) : Except String (List Spanned) :=
@@ -150,9 +150,9 @@ def parseGraph (file : FileId) (src : String) : Except String GraphRecord := do
   let ts ← lexGraph src
   parseItems file (ts.length + 1) 0 ts {}
 
-/-- The components of a path below a root. -/
+/-- The components of a path below a root, which the path extends. -/
 def below (root path : System.FilePath) : List String :=
-  ((path.toString.drop (root.toString.length + 1)).splitOn "/").filter (· != "")
+  (path.components.drop root.components.length).filter (· != "")
 
 /-- The directories and regular files under `root`, named below `pre`. -/
 def readTree (root : System.FilePath) (pre : DirId) : IO Host := do
@@ -169,7 +169,7 @@ def readTree (root : System.FilePath) (pre : DirId) : IO Host := do
 
 /-- The host path of a file read under `pre` from `root`. -/
 def hostPath (root : System.FilePath) (pre : DirId) (f : FileId) : System.FilePath :=
-  ((f.1.drop pre.length) ++ [f.2]).foldl (· / ·) root
+  ((f.1.drop pre.length) ++ [f.2]).foldl (fun (acc : System.FilePath) (c : String) => acc / c) root
 
 /-- Every graph record of a tree. -/
 def readGraphs (root : System.FilePath) (pre : DirId) (h : Host) :
@@ -191,8 +191,8 @@ def readModuleProgram (caseRoot stdRoot : System.FilePath) : IO (Except String P
   let stdHost ← readTree stdRoot stdDir
   match ← readGraphs caseRoot [] caseHost, ← readGraphs stdRoot stdDir stdHost with
   | .ok g1, .ok g2 =>
-    return .ok { host := { dirs := caseHost.dirs ++ stdHost.dirs, files := caseHost.files ++ stdHost.files },
-      stdRoot := stdDir, graphs := g1 ++ g2, records := [], main := .graph [] }
+    let host : Host := { dirs := caseHost.dirs ++ stdHost.dirs, files := caseHost.files ++ stdHost.files }
+    return .ok { host, stdRoot := stdDir, graphs := g1 ++ g2, records := [], main := .graph [] }
   | .error why, _ => return .error why
   | _, .error why => return .error why
 

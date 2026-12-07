@@ -97,8 +97,8 @@ def precedenceProgram : Program :=
     records := [(precedenceFile,
       { items := [.heap ⟨precedenceFile, 0, 16⟩,
           .decl { kind := .struct, name := "Cell", site := ⟨precedenceFile, 18, 31⟩,
-            fields := [{ name := "content", site := ⟨precedenceFile, 34, 52⟩ }],
-            written := [([.head "Box" 1, .head "u64" 0], ⟨precedenceFile, 43, 51⟩)] }] })] }
+                  fields := [{ name := "content", site := ⟨precedenceFile, 34, 52⟩ }],
+                  written := [([.head "Box" 1, .head "u64" 0], ⟨precedenceFile, 43, 51⟩)] }] })] }
 
 /-- A stand-in for a judgment of chapter 4 that rejects at the same written
 type in the semantic stage: GRAM-8 is defined before PROG-5. -/

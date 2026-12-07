@@ -102,8 +102,8 @@ def sectionA (manifest : String) : IO SectionA := do
       | .reject r, some e =>
         if e.rule == some r.rule then a := { a with rejected := a.rejected + 1 }
         else
-          a := { a with problems := a.problems.push
-            s!"{id}: graph formation rejects with {r.rule} {r.payload}, expected {e.rule.getD ""}" }
+          let why := s!"{id}: graph formation rejects with {r.rule} {r.payload}, expected {e.rule.getD ""}"
+          a := { a with problems := a.problems.push why }
       | .reject r, none =>
         a := { a with problems := a.problems.push s!"{id}: graph formation rejects with {r.rule} {r.payload}" }
       | .input why, _ => a := { a with problems := a.problems.push s!"{id}: an input failure: {why}" }
@@ -112,16 +112,16 @@ def sectionA (manifest : String) : IO SectionA := do
       | .ok u, none =>
         if unitRecords u false == treeRecords p.host false then a := { a with formed := a.formed + 1 }
         else
-          a := { a with problems := a.problems.push
-            s!"{id}: the bound unit's records {unitRecords u false} are not the case's {treeRecords p.host false}" }
+          let why := s!"{id}: the bound unit's records {unitRecords u false} are not the case's {treeRecords p.host false}"
+          a := { a with problems := a.problems.push why }
   match ← Reader.readStdProgram stdRootPath with
   | .error why => a := { a with problems := a.problems.push s!"lib/std: the reader does not read its graph: {why}" }
   | .ok p =>
     match boundUnit p with
     | .ok u =>
       unless unitRecords u true == treeRecords p.host true do
-        a := { a with problems := a.problems.push
-          s!"lib/std: the bound unit's records {unitRecords u true} are not the library's {treeRecords p.host true}" }
+        let why := s!"lib/std: the bound unit's records {unitRecords u true} are not the library's {treeRecords p.host true}"
+        a := { a with problems := a.problems.push why }
     | .reject r => a := { a with problems := a.problems.push s!"lib/std: graph formation rejects with {r.rule} {r.payload}" }
     | .input why => a := { a with problems := a.problems.push s!"lib/std: an input failure: {why}" }
   return a
