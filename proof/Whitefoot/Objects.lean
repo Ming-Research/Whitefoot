@@ -92,15 +92,17 @@ def create (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (ki
   let m := m.emit s [.create o, .access { kind := .write, place := root }]
   lifecycleWrite m s holding dest (.owned (.handle o))
 
-/-- A share: a further handle to the object `o` names, written to `dest`. -/
+/-- A share: a further handle to the object `o` names, written to `dest`.
+Its argument is a handle of the object, so it is defined only while the
+object has a handle that has not ended. -/
 def share (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (dest : Place) :
     Except String (Machine P) :=
   match m.obj? o with
   | some ob =>
-    if ob.live then
+    if ob.handles != 0 then
       lifecycleWrite ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.share o])
         s holding dest (.owned (.handle o))
-    else .error "a share of an object whose life has ended"
+    else .error "a share of an object every handle of which has ended"
   | none => .error "a share of no object"
 
 -- spec EXEC-2 bcf213e81883a221
@@ -152,6 +154,7 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
     match receiver with
     | none => .ok (m, [.release root])
     | some r =>
+      if !m.store.placeExists r then .error "a close whose place does not exist" else
       match m.store.get? root with
       | none => .error "the end of life of an object whose root holds no value"
       | some state =>
@@ -198,15 +201,16 @@ def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : P
 /-- An atomic statement begins, having read its handle: from this step it
 counts as one handle of each object its targets name, once however many
 targets name it, until it completes [EXEC-2]; it takes effect at a later
-step [SHARE-3]. -/
+step [SHARE-3]. It read a handle of each object, so it is defined only while
+each has a handle that has not ended. -/
 def beginStatement (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
   | [] => .ok m
   | o :: os =>
     match m.obj? o with
     | some ob =>
-      if ob.live then
+      if ob.handles != 0 then
         beginStatement ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o]) s os
-      else .error "an atomic statement on an object whose life has ended"
+      else .error "an atomic statement on an object every handle of which has ended"
     | none => .error "an atomic statement on no object"
 
 /-- An atomic statement completes, ending the handle it counted as for each
