@@ -1,13 +1,23 @@
-# The Lean model of the specification and its proofs, `proof/`
-# (design/language/soundness-proof.md). The sentence coverage check fails
-# when a covered rule's text and the model's coverage list disagree, the
-# build fails when a proof does not check or any declaration of the model
-# depends on an axiom beyond Lean's standard three, and the conformance
-# comparison fails when the model disagrees with a conformance case written in
-# its fragment. A pull request that changes the specification, the model, the
-# conformance cases or this workflow runs it on every push, drafts included,
-# so a covered rule or a compared case cannot change without the model
-# changing in the same work; a push to main with such a change runs it again.
+# The Lean models of the specification and their proofs, `proof/`
+# (design/language/soundness-proof.md): `WhitefootProof`, the model of the
+# active specification, and `Whitefoot`, the model of the redesigned one
+# drafted in spec/next/. The sentence coverage check fails when a covered
+# rule's text and a model's coverage list disagree, or when a block of the
+# draft has no entry in its list; the build fails when a proof does not check,
+# when any declaration of either model depends on an axiom beyond Lean's
+# standard three, or when a `#guard` of the scripts that drive the draft's
+# machine fails; the theorem table check fails when the draft model's
+# statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
+# comparison fails when the active model disagrees with a conformance case
+# written in its fragment; and the run of the draft's machine fails when it
+# does not take a case of that fragment to its expected exit or takes an
+# accepted one to a stuck stop. The stages are in .github/proof-check.sh, which
+# the fast workflow's check `proof` runs too (an agent names it to `run_tests`
+# while it writes). A pull request that changes the
+# specification, its draft, the models, the conformance cases, this
+# workflow or its two scripts runs it on every push, drafts included, so a covered rule or a
+# compared case cannot change without the model changing in the same work; a
+# push to main with such a change runs it again.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -29,16 +39,22 @@ on:
     paths:
       - spec/kernel-spec.md
       - spec/kernel-appendix.md
+      - spec/next/**
       - proof/**
       - tests/conformance/**
       - .github/workflows/proof.yml
+      - .github/proof-check.sh
+      - .github/proof-summary.pl
   pull_request:
     paths:
       - spec/kernel-spec.md
       - spec/kernel-appendix.md
+      - spec/next/**
       - proof/**
       - tests/conformance/**
       - .github/workflows/proof.yml
+      - .github/proof-check.sh
+      - .github/proof-summary.pl
   workflow_dispatch:
     inputs:
       commit:
@@ -84,7 +100,7 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance .github/workflows/proof.yml; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -119,17 +135,14 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: Sentence coverage
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-coverage lake exe coverage
-
-      - name: Proofs
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-build lake build
-
-      - name: Conformance cases in the fragment
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-conformance lake exe conformance
+      # The five stages, in .github/proof-check.sh: the sentence coverage check,
+      # the proofs, the draft model's theorem table, the conformance comparison
+      # and the run of the draft's machine. Each runs under run-check.pl with
+      # its own label, a failed one does not stop the others, and the step ends
+      # with a summary of the failures. The fast workflow's check `proof` runs
+      # the same script.
+      - name: Lean models and proofs
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.

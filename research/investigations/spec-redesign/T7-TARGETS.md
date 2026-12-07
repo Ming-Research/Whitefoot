@@ -1,0 +1,153 @@
+# T7: the targets of the PAR, SHARE and WAIT cases that the draft front end cannot reach yet
+
+Item 487. This record serves the checker blocks named below, and the reviewers of the other T items; it is
+removed when its rows are in a ledger file. It holds three things the ledger `tests/conformance/next/ledger/t7.jsonl`
+does not: the ledger lines whose target the draft front end ([`RuleSet::Draft`]) cannot reach, the written forms of
+PAR-2 and the case that holds each, and the cases of other families that the one-object rules change.
+
+## Which cases are T7's
+
+A case belongs to the T item of the family of the first rule its manifest line cites: `PAR`, `SHARE` or `WAIT` for
+this item. That gives 255 cases (PAR 66, SHARE 164, WAIT 25). A case of another family that a one-object rule changes
+is listed below for its own T item, and this item writes no entry for it.
+
+## What the ledger holds
+
+The ledger has 286 entries. The ledger test judged 227 of them, each a case with a target, under the draft's rules and
+found every one at its target (runs 47799878682 and 47800313535); the other 59 are removals, which run nothing.
+
+| Entries | Count | What they are |
+| --- | --- | --- |
+| `renumbered` | 148 | the case keeps its verdict and cites one of PAR-2, SHARE-1, WAIT-2, OP-1, PRE-2 or another id the rule map splits; `rules` names the new ids its source uses |
+| `tightened`, retargeted | 16 | a second target of one atomic statement: SHARE-2 refuses it |
+| `tightened`, removed | 59 | a case whose source makes its map with `shared_map_new` or names an entry or key-set target; 49 are replaced by the one-object form of the same case, 10 by the SHARE-2 rejection cases |
+| `new-case` | 63 | 49 one-object forms of removed cases, 6 cases of the one-object design, the three SHARE-2 rejection cases of a second, an entry and a key-set target, one guard over the two fields of one state, and the four PAR-2 cases below |
+
+Of the 255 cases 32 have no entry. 29 cite no id the rule map splits and the draft's rules give their manifest verdict.
+Three owe an entry until the rows below move: the `release_map_reserve` cases.
+
+No case of the family uses `std::snapshot`, `capture_export` or a `held` clause, so the fourth class of the
+conclusion's section 6 (a retired capability) is empty here.
+
+## Where the draft front end differs from the manifest
+
+The front end ran every case once under the draft's rules (the probe commits of this item). 177 cases got the manifest
+verdict. 78 differ, each for one of two causes:
+
+- 62 cases call `shared_map_new`, which the draft's prelude does not have (OP-1, `UnresolvedUse`, at the call): the
+  one-object design makes a map with `map_new`, and the draft's appendix A still declares `shared_map_new`
+  and no `map_new`. The ledger follows the front end and the one-object design; appendix A, the SHARE-1 rows of `12.tsv`
+  and the front end are to say one thing before the switch.
+- 16 cases name a second target: SHARE-2 refuses it (`AtomicTargetNotShared`) at the second target.
+
+No difference came from chapter 12 against the front end: PAR-1, PAR-2 and PAR-4 reject nothing, so no PAR case has
+another verdict, and the permission a loop gets is not observable in a verdict.
+
+## Ledger lines not yet reachable
+
+Each line is a ledger line that is correct once the block named reaches it, and the block moves it into
+`ledger/t7.jsonl`. Their sources are in `tests/conformance/next/cases/`.
+
+| Case | Reached by |
+| --- | --- |
+| `share-pos-map-release-reserve` | the record of `release_map_reserve`, which takes the map in the one-object design (part 2 of ONE-OBJECT.md; block C10) |
+| `share-pos-map-release-reserve-one-object` | the same record (C10) |
+| `share-neg-map-release-reserve-in-a-guard` | the same record (C10) |
+| `share-neg-map-release-reserve-in-a-guard-one-object` | the same record (C10) |
+| `share-neg-map-release-reserve-of-a-state` | the same record (C10) |
+| `share-neg-map-release-reserve-of-a-handle` | the same record (C10): under the draft's appendix B, whose record takes the handle, the handle form is the accepted one and this row's target would be accept |
+| `par3-pos-certificate-over-ordered-runs` | the judgment of an `apart` certificate over runs whose endpoints are data (PAR-3; blocks C6 and C9) |
+| `par3-neg-certificate-over-sorted-starts` | the same (C6, C9) |
+| `share-run-guard-deadline-through-a-cancel-watch-one-object` | the readable `fired` flag of a watch (part 3 of ONE-OBJECT.md; C10), which appendix B's `CancelWatch` lacks |
+| `cancel-guard-neg-disjunction-not-readiness-one-object` | the same flag (C10) |
+
+```jsonl
+{"id":"share-pos-map-release-reserve","removed":true,"replaced_by":["share-pos-map-release-reserve-one-object"],"class":"tightened","why":"The old source is no longer a case of the redesigned language: it makes its map with `shared_map_new`. Its one-object form, share-pos-map-release-reserve-one-object, keeps the case's point. Outside the four accept-to-reject classes of conclusion section 6; the ground is the chapter 12 row of section 5 (atomic statements, one statement one shared object; #111, #477), the SHARE-1 and SHARE-2 rows of spec/next/rules/12.tsv (the map-making function joins the map semantics; one target) and the map as a placed value made by `map_new` in the one-object design (C10)."}
+{"id":"share-pos-map-release-reserve-one-object","target":{"kind":"run","exit":42},"rules":["SHARE-1","EXEC-2","PRE-1","PRE-2","SHARE-2"],"class":"new-case","why":"One-object form of share-pos-map-release-reserve (the stopped one-object branch's source of the case, with a new id): std::process::release_map_reserve takes the map itself and a memory meter: inside one atomic statement directly and through a callee, and inside another through a second handle, preserving entries and later insertion [SHARE-1, SHARE-2, PRE-2]. Rule map: SHARE-1 -> SHARE-1 (the state, read-only share and frozen object), EXEC-2 (creation, share and end of handles are the machine's), PRE-1 (the map and key-set function semantics are appendix A's), PRE-2 (release_map_reserve is appendix B's); PRE-2 -> PRE-2 (the host module record)."}
+{"id":"share-neg-map-release-reserve-in-a-guard","removed":true,"replaced_by":["share-neg-map-release-reserve-in-a-guard-one-object"],"class":"tightened","why":"The old source is no longer a case of the redesigned language: it makes its map with `shared_map_new`. Its one-object form, share-neg-map-release-reserve-in-a-guard-one-object, keeps the case's point. Outside the four accept-to-reject classes of conclusion section 6; the ground is the chapter 12 row of section 5 (atomic statements, one statement one shared object; #111, #477), the SHARE-1 and SHARE-2 rows of spec/next/rules/12.tsv (the map-making function joins the map semantics; one target) and the map as a placed value made by `map_new` in the one-object design (C10)."}
+{"id":"share-neg-map-release-reserve-in-a-guard-one-object","target":{"kind":"reject","rule":"SHARE-2"},"rules":["SHARE-2","PRE-2"],"class":"new-case","why":"One-object form of share-neg-map-release-reserve-in-a-guard (the stopped one-object branch's source of the case, with a new id): A guard calls release through a callee whose row reads the map the statement's binding names and writes the memory meter; that write violates SHARE-2. Rule map: PRE-2 -> PRE-2 (the host module record)."}
+{"id":"share-neg-map-release-reserve-of-a-state","removed":true,"replaced_by":["share-neg-map-release-reserve-of-a-handle"],"class":"tightened","why":"The old source makes its map with `shared_map_new`, which the one-object design replaces by `map_new`; the one-object branch replaces the case by share-neg-map-release-reserve-of-a-handle, whose handle form is the point under its changed `release_map_reserve` record. Outside the four accept-to-reject classes of conclusion section 6; the ground is the chapter 12 row of section 5 (atomic statements, one statement one shared object; #111, #477), the SHARE-1 and SHARE-2 rows of spec/next/rules/12.tsv (the map-making function joins the map semantics; one target) and the map as a placed value made by `map_new` in the one-object design (C10)."}
+{"id":"share-neg-map-release-reserve-of-a-handle","target":{"kind":"reject","rule":"TYPE-5"},"rules":["SHARE-1","EXEC-2","PRE-2","TYPE-5"],"class":"new-case","why":"A case of the one-object design (a map placed as an array element or field, entries of equal keys, held handles after a clear): std::process::release_map_reserve takes the map itself, so passing the Shared handle that holds it is a TYPE-5 error. Rule map: SHARE-1 -> SHARE-1 (the state, read-only share and frozen object), EXEC-2 (creation, share and end of handles are the machine's), PRE-2 (release_map_reserve is appendix B's); PRE-2 -> PRE-2 (the host module record)."}
+{"id":"par3-pos-certificate-over-ordered-runs","target":{"kind":"accept"},"rules":["PAR-3","PAR-1","PAR-2","OWN-7"],"class":"new-case","why":"Snowghost form 1: the iterations pass runs of the items whose endpoints are data, ordered by a requirement (the end of one line is at most the start of the next); an `apart(i, j)` certificate without steps asks the one derivation to prove that two iterations' accesses are disjoint, and with the requirement it does."}
+{"id":"par3-neg-certificate-over-sorted-starts","target":{"kind":"reject","rule":"PAR-3"},"rules":["PAR-3","PAR-1","PAR-2","OWN-7"],"class":"new-case","why":"The variant of par3-pos-certificate-over-ordered-runs whose requirement orders only the runs' starts: a run may reach into the next one, so two iterations may write one item and the certificate does not hold; PAR-3 rejects it at the certificate."}
+{"id":"share-run-guard-deadline-through-a-cancel-watch-one-object","target":{"kind":"run","exit":7},"rules":["SHARE-2","SHARE-3","PRE-2","HOST-2","WAIT-2","EXEC-7","WAIT-3"],"class":"new-case","why":"One-object form of share-run-guard-deadline-through-a-cancel-watch: the guard reads a cancellation flag through a watch without holding the cancellation state, which the stopped one-object branch's `CancelWatch.fired` field gives; the draft's appendix B has no such field, so the draft front end cannot judge it before the flag is part of the host record. The recommended rewrite of a guard that waits for a time: a spawned context waits for the deadline with sleep_until and fires a cancellation source, and the guard reads that source's flag through a watch's `fired` without holding the cancellation state [PRE-2, Rule map: PRE-2 -> PRE-2 (the host module record), HOST-2 (when a host call completes); WAIT-2 -> WAIT-2 (strands, joins and legal waits), EXEC-7 (a host outcome is an input)."}
+{"id":"cancel-guard-neg-disjunction-not-readiness-one-object","target":{"kind":"reject","rule":"REL-6"},"rules":["SHARE-2","REL-6","STATE-2","PRE-2"],"class":"new-case","why":"One-object form of cancel-guard-neg-disjunction-not-readiness: the guard reads a cancellation flag through a watch without holding the cancellation state, which the stopped one-object branch's `CancelWatch.fired` field gives; the draft's appendix B has no such field, so the draft front end cannot judge it before the flag is part of the host record. A fired cancellation makes bor(readiness, watch.fired) true while readiness is false. Rule map: FN-8 -> REL-6; PRE-2 -> PRE-2 (the host module record)."}
+```
+
+The two `par3-` sources are the natural spelling and the overlapping variant of Snowghost's form 1 (commit `a3e80b9`
+of Snowghost-wf, `research/investigations/layout/par-forms/`), copied as they stand; the draft front end judges an
+`apart` certificate by the active rules, which refuse both, so neither source has been run.
+
+## The written forms of PAR-2
+
+The conclusion's section 5 lists six revisions of PAR-2 that each added written forms. The new rule states them
+once: the value written to a cell is the cell's previous value combined, by a row of the operation table that has an
+accumulation identity, with a value that reads none of the accumulated cells [PAR-4]. Each form has a case; the
+first two columns follow `spec/log.md`.
+
+| Revision | Written form | Cases |
+| --- | --- | --- |
+| v0.81 | writes to the subtree of an element | `par2-pos-element-subtree-writes`, `par2-pos-paged-element-subtree` |
+| v0.97 | element loops read the measures of the root they write | `par2-pos-affine-element-measure-read`, `par2-pos-range-origin-measure-read`, `par2-pos-indexed-measures` |
+| v0.102 | indexed reductions, one case for each operation | `par2-pos-indexed-add-wrap`, `-multiply-wrap`, `-iand`, `-ior`, `-ixor`, `-imin`, `-imax`, `-band`, `-bor`, `-bxor` |
+| v0.107 | the result put in a temporary | `par2-pos-indexed-temporary`; it is used twice, read or rebound: `par2-neg-indexed-temporary-twice`, `-root-read`, `-root-write`, `-index-write`, `-contribution-write`, `-chain`, `-rebound`, `-borrow` |
+| v0.107 | unsigned `+sat`, and signed `+sat` excluded | `par2-pos-unsigned-saturating`, `par2-neg-signed-saturating` |
+| v0.107 | marks and record fields | `par2-pos-indexed-marks`, `par2-pos-indexed-constant-mark`, `par2-pos-indexed-fields`, and the variants `par2-neg-indexed-mark-constants`, `-mark-operation`, `-mark-subscript-read`, `-field-whole-write`, `-field-sibling-read` |
+| v0.114 | a copy of the cell in `let c`, used once | `par2-pos-indexed-copied-cell`; used twice, read at the root, or of another cell: `par2-neg-indexed-copied-cell-twice`, `-root-read`, `-wrong-cell` |
+| v0.114 | the update made in a helper | `par2-pos-indexed-helper-call`, `par2-pos-indexed-aliased-updates`, and the variants `par2-neg-indexed-helper-*` |
+| v0.121 | reads of sibling fields of the element | `par2-pos-affine-sibling-field-read` |
+| new | a contribution that reads another accumulator | `par2-neg-indexed-contribution-read`, and the new `par2-run-sum-counts-reads-another-accumulator` |
+| new | Snowghost's forms 4 and 5, the natural spelling | `par2-run-sum-counts-natural`, `par2-run-emit-fragments-natural`, and the variant `par2-run-emit-fragments-reads-the-previous-slot` |
+
+A `par2-neg-` case is accepted and runs in order: a permission that is not granted changes no verdict, so no case of the
+family rejects at PAR-1 or PAR-2. The four new `par2-run-` cases ran under the active compiler, sequentially and with the
+`--par` lowering, and reached one status (0); the guard case `share-run-guard-over-two-fields-of-one-state` reached 9 in both.
+
+## Permissions that the new rules give or refuse
+
+Chapter 12 gives a permission no verdict, so a case can lock only the result of the loop it holds; whether the loop is
+overlapped is asserted by the block that implements overlap permission (C9), in a compiler test over the permission
+ledger of `compile_with_permission_ledger` (`compiler/tests/programs/parallel.rs`). Each row is what that test asserts,
+the PAR rule it rests on, and whether the row is certain or inferred until C9 judges it.
+
+| Case | Loop | Permission | Rests on |
+| --- | --- | --- | --- |
+| `par2-run-sum-counts-natural` | `sum_scalars` and `sum_fields` | given | each cell is written by unsigned `+sat` with a value that reads no accumulated cell: a pair of accumulating accesses [PAR-1], accumulation by values [PAR-4], identity 0; certain |
+| `par2-run-sum-counts-reads-another-accumulator` | `sum_scalars` and `sum_fields` | not given | the value added to `entries` reads `contexts`, an accumulated cell, so [PAR-4] gives no accumulation and the iterations' accesses to it overlap [PAR-1]; certain |
+| `par2-run-emit-fragments-natural` | `emit_fragments` | given if the one derivation proves that iteration k writes slot base + k, apart from every other iteration's slot; inferred, C9 settles | [PAR-1], [PAR-2] |
+| `par2-run-emit-fragments-reads-the-previous-slot` | `emit_fragments` | not given | an iteration reads the slot the previous one wrote, so a write and a read overlap [PAR-1]; certain |
+| `par3-pos-certificate-over-ordered-runs` without its `apart` certificate | `align_lines` | given only where the derivation proves the ordered runs apart from the requirement; inferred | [PAR-1], [PAR-2]; with the certificate, [PAR-3] asks the derivation for the same proof |
+| `par3-neg-certificate-over-sorted-starts` without its certificate | `align_lines` | not given | the requirement orders only the runs' starts, so two runs may share an item [PAR-1] |
+
+The docs of the two `par2-run-` variants say that no permission is granted; the doc of the `par3-neg-` source says that
+its certificate does not hold.
+
+## Cases of other families that the one-object rules change
+
+Each line lists the cases for the T item of its first rule. The first group calls `shared_map_new`; the second name a
+second target of an atomic statement (the list of `ONE-OBJECT.md`, "A second target"); the stopped branch's own cases
+`own13-pos-map-entry-matched-through-reference` and `own13-neg-map-entry-matched-as-own-place` (T6), `type9-*` (T4),
+`gram4-neg-atomic-two-targets` (T8), `type11-neg-atomic-rebound-binder` and `type11-neg-range-atomic-rebound-binder` (T4:
+a block that rebinds its binding writes the shared state and then points at a local value) and the `cancel-guard-*` flag
+cases (T8) are for their own T items too.
+
+- T3, second target: `fn8-neg-guard-through-rebound-atomic-binder`, `fn8-pos-guard-through-alias-of-rebound-atomic-binder`, `hold-neg-joined-unheld-alias`, `hold-neg-write-after-call`, `hold-pos-joined-held-alias`, `snapshot-neg-local-cut`, `snapshot-neg-projected-write`, `snapshot-neg-shared-write`, `snapshot-pos-forwarded-capture`, `snapshot-pos-function-actual`
+- T3, shared_map_new: `inv1-neg-key-set-scan-stale-length`, `inv1-pos-key-set-entry-length-call`
+- T4, second target: `range3-neg-atomic-range-alias-conditional`, `range3-neg-atomic-range-alias-helper-write`, `range3-neg-atomic-range-alias-intermediate`, `range3-neg-atomic-range-alias-intermediate-reference-handles`, `range3-neg-atomic-range-alias-partial-partition`, `type11-neg-range-atomic-alias-break-distinct`, `type11-neg-range-atomic-alias-continue-distinct`, `type11-neg-range-atomic-alias-fallthrough-distinct`, `type11-neg-range-atomic-alias-give-distinct`, `type11-neg-range-atomic-alias-propagate-distinct`, `type11-neg-range-atomic-alias-rebound-target`, `type11-neg-range-atomic-alias-return-distinct`, `type11-pos-range-atomic-alias-break-reset`, `type11-pos-range-atomic-alias-conditional-reset`, `type11-pos-range-atomic-alias-continue-reset`, `type11-pos-range-atomic-alias-give-reset`, `type11-pos-range-atomic-alias-helper-reset`, `type11-pos-range-atomic-alias-mixed-types`, `type11-pos-range-atomic-alias-propagate-reset`, `type11-pos-range-atomic-alias-readonly`, `type11-pos-range-atomic-alias-reset`, `type11-pos-range-atomic-alias-reset-reference-handles`, `type11-pos-range-atomic-alias-return-reset`
+- T4, shared_map_new: `share-neg-map-key-computed-in-block`, `share-pos-map-handle-in-an-entry`, `shared-read-run-map-selections`, `type7-neg-atomic-entries-implicit-header-measure`, `type7-neg-atomic-entries-implicit-index`, `type9-neg-map-entry-value`, `type9-neg-map-type-argument-in-a-result`, `type9-pos-map-type-argument-behind-a-handle`
+- T5, shared_map_new: `share-neg-map-entries-past-the-set`, `share-neg-map-entries-place-not-borrowed`, `share-neg-map-key-set-holder-offset`, `share-neg-map-moved-key-set-offset`, `share-neg-map-reference-key-set-offset`, `share-neg-map-subscript-offset-not-a-key`, `share-pos-map-entry-swapped`
+- T6, second target: `eff5-neg-contract-atomic-targets`, `eff5-pos-contract-atomic-disjoint-fields`
+- T6, shared_map_new: `eff1-pos-entries-indexed-payload-row`, `own13-pos-shared-map-entry-matched-through-reference`, `share-neg-map-clear-invalidates-entries`, `share-neg-map-entries-as-a-range`, `share-neg-map-entry-after-swap`, `share-neg-map-key-write-invalidates-payload`, `share-neg-map-row-write-invalidates-entry`, `share-neg-map-scan-invalidates-entries-over-its-set`, `share-neg-map-scan-within-invalidates-entries`
+- T8, second target: `cancel-guard-run-never`, `cancel-guard-run-readiness`, `cancel-guard-run-views-agree`, `snapshot-neg-frozen`, `snapshot-neg-generic-resource`, `snapshot-neg-host-handle`, `snapshot-neg-inactive-payload`, `snapshot-neg-shared`, `snapshot-neg-shared-read`, `snapshot-pos-generic-resource-free`, `snapshot-pos-held-capture`, `snapshot-pos-owned-closure`, `snapshot-pos-readonly-alias`
+- T8, shared_map_new: `share-pos-map-release-reserve-read-handle`
+
+The two cases of the stopped branch that rebind an atomic statement's binding are for T4, since their first rule is
+TYPE-11. Their lines in the branch's manifest give the lead; the draft front end reached the branch's verdict (reject
+TYPE-11) on both, which the rule map names REL-6 (a type invariant not derived at an exit). T4 takes the lines as they
+stand or chooses otherwise; their sources are the branch's, `git show
+origin/one-object-core:tests/conformance/cases/<id>.wf`.
+
+```jsonl
+{"id":"type11-neg-atomic-rebound-binder","target":{"kind":"reject","rule":"REL-6"},"rules":["REL-3","REL-6","SHARE-2","REF-1"],"class":"new-case","why":"The affine form of a rebound binding: the block makes the state's low equal its high, rebinds a to a local value and writes an ordered pair through a; the current binding is ordered, the state is not, and the invariant is owed on leaving the block."}
+{"id":"type11-neg-range-atomic-rebound-binder","target":{"kind":"reject","rule":"REL-6"},"rules":["REL-3","REL-6","DER-1","SHARE-2","REF-1"],"class":"new-case","why":"The range form: writing one through a, rebinding a to a local value and writing zero through a leaves the current binding healthy while the state holds one, so the invariant fails on leaving the block."}
+```

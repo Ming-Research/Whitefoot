@@ -1,0 +1,12 @@
+# The downstream programs the measurements `firn-build` and `firn-bytes` build: the program, its repository and the
+# 40 hex digits of the commit whose source every side builds (`.github/measure-firn.py`).
+#
+# Raise a commit here when a compiler change makes the source of the commit no longer compile: the measurement then
+# stops with the compiler's refusal, naming the side, the program and the scenario.
+# A commit of Firn-wf's main line (2026-12-06) whose `whitefoot.pin` names the release wf-fdb30312b4ce; the compiler,
+# library and specification of that release are those of this repository's main since. The pin before it, f55123ca2402
+# (2026-12-03), reads the ordered map's tree, which the library has made private, and the compilers refuse it.
+firn-test https://github.com/Ming-Research/Firn-wf 97b419016c6759161e8b990f5812fba67166b579
+# A commit of Halo-wf's main line (2026-11-25) that the compilers of 2026-11-25 to 2026-12-05 accept, as `measure/compiler-compare`
+# pins it (research/experiments/measure-declaration/README.md); the later commits of that line were refused.
+halo-e2e https://github.com/Ming-Research/Halo-wf 555dac4f918ae1234ca0e6e3b17e175123933683

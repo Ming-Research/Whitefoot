@@ -177,14 +177,24 @@ windows-driver-links            -          -          -          -           -  
 # has no column. A class takes the rule's value on its own runs once it has 20.
 compiler/build                  130        130        100        130         130         -      -
 
-# proof.yml: the Lean model's sentence coverage (building and running its
-# checker), the build of its model, proofs and conformance harness, and its run
-# over the conformance cases. Provisional until 20 runs are recorded: 1.5 times
-# the longest run of the stage's current content, rounded up to 5 s, under the
-# 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
+# proof.yml, on a change to the specification, its draft in spec/next/, the
+# models or the conformance cases: both Lean models' sentence coverage
+# (building and running its checker), the build of both models, their proofs,
+# the scripts that drive the draft's machine and the harnesses, the draft
+# model's theorem table, the older model's run over the conformance cases, and
+# the draft's machine on the cases of that fragment. The coverage, build and
+# conformance rows are provisional until 20 runs are recorded: 1.5 times the
+# longest run of the stage's content when they were set, rounded up to 5 s,
+# under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
+# The theorems and runs rows are new: each was set once by the rule above from
+# the runs of item 489's temporary workflow, whose logs name no CPU model, so
+# every Linux class has that value: of its four runs, theorems took 0.7 s at
+# the slowest, and runs 15.7 s at the slowest and 10.5 s at the median.
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     95         95         95         95          95          -      -
+proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
+proof-runs                      25         25         25         25          25          -      -
 
 # sanitizers.yml: the corpus target under one sanitizer, building its test
 # binary, as one conformance shard of three or the rest of the target.
@@ -193,10 +203,17 @@ proof-conformance               10         10         10         10          10 
 # 20 or more runs was set by the former rule on 2026-10-23. xeon-8573c, with 13
 # and 8 runs of the two programs rows, takes the row's largest class value (its
 # own runs give less).
+# The owner raised the programs cells that full checks of item 483 exceeded on
+# 2026-12-07: corpus-tsan-programs in its 420 cell (epyc-9v74) and its three 450
+# cells (the checks name no CPU model), corpus-asan-programs in its 420 cell
+# (epyc-9v74). Each is 1.1 times the largest job time recorded for the stage
+# (498 s for tsan, 474 s for asan), rounded up to 5 s. Those job times include
+# setup; the stages themselves took 471.8 s and 445.4 s in the check. The cells
+# were not recomputed per CPU model, because the engine's records name none.
 compiler/corpus-asan-conformance 460        360        260        320         460         -      -
-compiler/corpus-asan-programs   465        420        290        465         465         -      -
+compiler/corpus-asan-programs   465        525        290        465         465         -      -
 compiler/corpus-tsan-conformance 355        365        300        350         365         -      -
-compiler/corpus-tsan-programs   450        420        310        450         450         -      -
+compiler/corpus-tsan-programs   550        550        310        550         550         -      -
 
 # map-sanitizers.yml, on changes to the concurrent map's runtime or test
 map-asan                        35         35         35         35          35          20     -

@@ -1,27 +1,59 @@
 import Lake
 open Lake DSL
 
--- The Lean model of the specification and its proofs. Lean's own library is
--- the only dependency; `lean-toolchain` pins the release.
+-- The Lean models of the specification and their proofs. Lean's own library
+-- is the only dependency; `lean-toolchain` pins the release.
 package «whitefoot-proof» where
   leanOptions := #[⟨`autoImplicit, false⟩]
 
+-- The model of the active specification, `spec/kernel-spec.md`.
 @[default_target]
 lean_lib WhitefootProof
 
--- Building `StandardAxioms` fails when any declaration of the model depends
--- on an axiom beyond Lean's standard three.
+-- The model of the redesigned specification in `spec/next/`
+-- (research/investigations/spec-redesign/SKELETON.md, "The Lean model").
+@[default_target]
+lean_lib Whitefoot
+
+-- Code that drives the machine of `Whitefoot`: provisional rows for the
+-- older model's fragment, and probe scripts whose `#guard`s fail the build.
+-- Every file under `Fixtures/` is built.
+@[default_target]
+lean_lib MachineFixtures where
+  roots := #[`Fixtures]
+  globs := #[.andSubmodules `Fixtures]
+
+-- Building `StandardAxioms` fails when any declaration of either model
+-- depends on an axiom beyond Lean's standard three.
 @[default_target]
 lean_lib StandardAxioms
 
--- `lake exe coverage` checks the model's sentence coverage of the
--- specification; `coverage.txt` describes it.
+-- The reader of the specifications' rule blocks that `coverage` and `runs`
+-- share.
+lean_lib SpecText
+
+-- `lake exe coverage` checks both models' sentence coverage of their
+-- specifications; `coverage.txt` and `Whitefoot/coverage.txt` describe it.
 @[default_target]
 lean_exe coverage where
   root := `Coverage
 
--- `lake exe conformance` runs the model on the conformance cases written in
--- the fragment; `Conformance.lean` describes the comparison.
+-- `lake exe conformance` runs the model of the active specification on the
+-- conformance cases written in its fragment; `Conformance.lean` describes the
+-- comparison.
 @[default_target]
 lean_exe conformance where
   root := `Conformance
+
+-- `lake exe theorems` checks the theorem table of the model of `spec/next/`,
+-- `Whitefoot/theorems.txt`, against the built library.
+@[default_target]
+lean_exe theorems where
+  root := `Theorems
+  supportInterpreter := true
+
+-- `lake exe runs` runs the machine of the model of `spec/next/` on the
+-- conformance cases of the older fragment; `Runs.lean` describes it.
+@[default_target]
+lean_exe runs where
+  root := `Runs

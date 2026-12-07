@@ -20,6 +20,7 @@ mod match_diagnostics;
 mod nominal_instances;
 mod nominals;
 mod obligations;
+mod property_shadow;
 pub(crate) mod publication;
 mod range_clauses;
 mod range_type_invariants;
@@ -960,7 +961,11 @@ fn check_semantics_attempt(
         );
         let result = checker.check_program(&CheckContext::default());
         let result = checker.analysis.match_diagnostics.finish(result);
-        checker.analysis.finish_musttail_checks(result)
+        let result = checker.analysis.finish_musttail_checks(result);
+        // A test's recording of type properties reads what this attempt
+        // formed, on a stop as on success.
+        types.record_property_types();
+        result
     })
 }
 
@@ -3003,17 +3008,16 @@ impl<'unit> TypeContext<'unit> {
             if signature.id.0 as usize != index {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
-            let mut callee = EntailmentCallee::from_signature(
+            callees.push(EntailmentCallee::of_signature(
                 signature
                     .parameters
                     .iter()
                     .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
                 &signature.declared_effects.writes,
                 self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
-            );
-            callee.relocation = matches!(signature.name.as_str(), "grow" | "grow_paged")
-                && self.declarations.tree.is_prelude_node(signature.node)?;
-            callees.push(callee);
+                &signature.name,
+                || self.declarations.tree.is_prelude_node(signature.node),
+            )?);
         }
         for (callee, checked) in callees.iter_mut().zip(functions) {
             callee.range_boundary = checked.function.range_facts.has_boundary();

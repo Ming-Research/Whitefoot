@@ -48,12 +48,15 @@ compiler                                  read        read
 lib                                       read        read
 spec/kernel-spec.md                       read        read
 spec/kernel-appendix.md                   read        read
+spec/next/kernel-spec.md                  read        read
+spec/next/kernel-appendix.md              read        read
 spec/next/rules                           read        read
 tests/conformance                         read        read
 tests/programs                            read        read
 tests/package-fixtures                    read        read
 apps                                      read        read
 docs/guide                                read        read
+docs/manual                               read        read
 README.md                                 read        read
 README.zh-CN.md                           read        read
 # The helper compiler/Makefile runs for one part of a gate group; the package
@@ -68,6 +71,7 @@ README.zh-CN.md                           read        read
 .github/gate-scope.sh                     read        read
 .github/change-scope.sh                   read        read
 .github/llvm-major                        read        read
+.github/host-toolchain.sh                 read        read
 .github/run-check.pl                      read        read
 .github/time-budgets.txt                  read        read
 .github/junit.py                          read        read

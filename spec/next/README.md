@@ -3,16 +3,19 @@
 This directory drafts the redesigned kernel specification beside the active one,
 `spec/kernel-spec.md` followed by `spec/kernel-appendix.md`, which stays empty
 until the switch. It has no authority: the compiler, the conformance cases and
-the Lean model follow the active specification until one merge, the switch,
-moves `kernel-spec.md` and `kernel-appendix.md` from here to `spec/` over the
-two files there, writes the ledger's overlay into the manifest, and deletes
-the rest of this directory and of `tests/conformance/next/`. The same merge
+the Lean model `proof/WhitefootProof/` follow the active specification until
+one merge, the switch, moves `kernel-spec.md` and `kernel-appendix.md` from
+here to `spec/` over the two files there, writes the ledger's overlay into the
+manifest, and deletes the rest of this directory and of
+`tests/conformance/next/`. The same merge
 names `spec/kernel-appendix.md` beside `spec/kernel-spec.md` in the scope of
 group T of `docs/review-checklist.md`, so a change to the appendix alone is
 reviewed as one to the core is. A change here needs no `spec/log.md` entry;
 the switch's entry records every rule's change, read from the rule map and the
 ledger below. The plan behind this layout, the checker's blocks and the Lean
-partition are in `research/investigations/spec-redesign/SKELETON.md`.
+partition are in `research/investigations/spec-redesign/SKELETON.md`. The Lean
+model of this draft, `proof/Whitefoot/`, follows it, and `proof.yml` checks that
+model on every change here.
 
 `make static` runs `.github/check-spec-next.py` on this directory and on the
 ledger. This file defines the formats that check holds.
@@ -27,6 +30,7 @@ ledger. This file defines the formats that check holds.
 | `rules/retired.tsv` | the rule map rows of retired rules | the S item each row names |
 | `tests/conformance/next/ledger/t1.jsonl` to `t8.jsonl` | the verdict ledger of one T item | that T item |
 | `tests/conformance/next/cases/` | sources of cases new to the redesigned language | the T items |
+| `proof/Whitefoot/coverage.txt` | one entry for each rule of the two files and for each of the two table blocks below | the S item that adds the rule or the table's first row, then the L item that models it |
 
 The headings of both files are fixed: the check requires exactly the chapter
 and appendix headings, in order, that the skeleton set. A chapter or appendix
@@ -42,6 +46,36 @@ next heading outside a code fence. Its counted lines leave out blank lines and
 the fence lines themselves; the lines inside a fence are counted. The line that
 opens the block is line 1. The active specification has 152 rules and 13
 sub-ids, each with its own block.
+
+## The Lean model's coverage list
+
+Every block of the two files has exactly one entry in
+`proof/Whitefoot/coverage.txt`, which `lake exe coverage` checks on every
+change here (`proof.yml`). The blocks are the rules, cut as above, and two
+blocks of table rows: `TABLE.construct`, the data rows of the table under
+`### Construct table`, and `TABLE.operation`, those of the table under
+`### Operation table`. A data row belongs to its table's block and to no rule's,
+and a table's header and separator rows belong to no block.
+
+A line under a heading before its first rule belongs to no rule, so it forms a
+lead block, `LEAD.<slug>`, the slug being the heading's text in lowercase with
+each run of characters other than letters and digits one hyphen:
+`LEAD.b-host-module-interfaces` holds appendix B's row of the type property
+table. A lead block leaves out the sentence that opens a chapter or an
+appendix by saying what it owns, and a table's header and separator rows. Two
+headings whose slugs are equal would make two blocks of one name, which the
+check refuses, so a heading with lines before its first rule has a title no
+other such heading has.
+
+An S item that adds a rule, or a lead block, adds `pending ID Lk` in the same
+change, `Lk` being the part of the Lean model that SKELETON.md's table gives
+the block's chapter, or, for a block of an appendix, which that table does not
+list, the part whose subject the block states.
+An L item that models a block turns its entry into `rule ID`, after which every
+counted line of the block, a table's data rows included, is marked or listed
+outside like a rule's line: a row added to a table whose block is `rule` needs
+its mark or its listing in the same change. The list's own header gives the
+entries' forms.
 
 ## The fixed rule form
 

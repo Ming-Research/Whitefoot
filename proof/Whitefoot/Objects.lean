@@ -1,0 +1,225 @@
+import Whitefoot.Heap
+
+/-!
+# The machine's state, objects and their lifecycle (EXEC-2, EXEC-6)
+
+The machine's state is the store, the objects, the strands and the trace of
+the events so far. An object is created by a step of its own, gains handles
+by shares, loses them by consumption, close or release, and ends its life in
+a step of its own after its last handle ends. A release consumes a place and
+ends each handle the value is or holds.
+-/
+
+namespace Kernel
+
+/-- An object: its kind, the number of its handles that have not ended, an
+atomic statement on it that has begun and not completed counting as one, how
+many have ended, and whether its life has not ended. -/
+structure Obj where
+  kind : ObjKind
+  handles : Nat
+  ended : Nat := 0
+  live : Bool := true
+  deriving DecidableEq, Repr
+
+/-- The machine's state.
+`record` keeps the trace of events, which happens-before and races read; a
+run that reads neither may leave it off. -/
+structure Machine (P : Type) where
+  store : Store := {}
+  objects : List (ObjId × Obj) := []
+  strands : List (Strand P) := []
+  trace : Array Event := #[]
+  record : Bool := true
+  /-- The status the execution ended with, once it has ended. -/
+  ended : Option Held := none
+  /-- The shared effects so far. -/
+  shared : Nat := 0
+  /-- The host outcomes produced so far. -/
+  hostDone : Nat := 0
+  /-- The ends of the execution so far. -/
+  ends : Nat := 0
+
+namespace Machine
+
+variable {P : Type}
+
+/-- The strand with an identity. -/
+def strand? (m : Machine P) (s : StrandId) : Option (Strand P) :=
+  m.strands.find? (·.id == s)
+
+/-- The machine with a strand replaced. -/
+def setStrand (m : Machine P) (st : Strand P) : Machine P :=
+  { m with strands := m.strands.map fun x => if x.id == st.id then st else x }
+
+/-- An object. -/
+def obj? (m : Machine P) (o : ObjId) : Option Obj :=
+  (m.objects.find? (·.1 == o)).map (·.2)
+
+/-- The machine with an object replaced. -/
+def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
+  { m with objects := m.objects.map fun (i, x) => if i == o then (i, ob) else (i, x) }
+
+/-- The machine with events of a strand appended to its trace. -/
+def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
+  if m.record then { m with trace := m.trace ++ (ks.map fun k => (⟨s, k⟩ : Event)).toArray } else m
+
+end Machine
+
+variable {P : Type}
+
+/-- A write by a lifecycle step to a place a row names, such as the binding
+that receives a new handle: it is defined as a row's write is. -/
+def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest : Place)
+    (v : Held) : Except String (Machine P) :=
+  let a : Access := { kind := .write, place := dest }
+  match a.defined m.store holding, m.store.put dest (some v) with
+  | true, some store => .ok (({ m with store } : Machine P).emit s [.access a])
+  | _, _ => .error "a write of a place that does not exist or does not admit it"
+
+-- spec EXEC-2 90d389c0876859d6
+/-- The creation of an object, a step of its own: it makes an object distinct
+from every object that exists, its identity `o` being the creating strand and
+the count of the objects that strand created before (`applyControl`); moves
+the value it receives into the object's root; and gives one handle to the
+object, written to `dest`. -/
+def create (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (kind : ObjKind)
+    (value : Owned) (dest : Place) : Except String (Machine P) :=
+  let root : Place := ⟨kind.root o, []⟩
+  let m : Machine P :=
+    { m with store := m.store.setRoot root.root (some (.owned value)),
+             objects := m.objects ++ [(o, { kind, handles := 1 })] }
+  let m := m.emit s [.create o, .access { kind := .write, place := root }]
+  lifecycleWrite m s holding dest (.owned (.handle o))
+
+/-- A share: a further handle to the object `o` names, written to `dest`. -/
+def share (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (dest : Place) :
+    Except String (Machine P) :=
+  match m.obj? o with
+  | some ob =>
+    if ob.live then
+      lifecycleWrite ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.share o])
+        s holding dest (.owned (.handle o))
+    else .error "a share of an object whose life has ended"
+  | none => .error "a share of no object"
+
+-- spec EXEC-2 bcf213e81883a221
+/-- The end of one handle of `o`: by its consumption, by a close (`receiver`,
+the place the close's result goes to), by its release, or by the completion
+of an atomic statement, which counted as one handle from the step that began
+it. Ends execute one at a time, so each object's ends are totally ordered;
+which strand ends one first is an input (`Inputs.handleEndOrder`), which the
+scheduler follows. The end of the last handle owes the object's end of
+life. -/
+def endHandle (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Place) :
+    Except String (Machine P × List Pending) :=
+  match m.obj? o with
+  | none => .error "the end of a handle of no object"
+  | some ob =>
+    if ob.handles == 0 then .error "the end of a handle of an object that has none"
+    else
+      let ob' := { ob with handles := ob.handles - 1, ended := ob.ended + 1 }
+      let m := (m.setObj o ob').emit s [.handleEnd o]
+      if ob'.handles == 0 then
+        .ok (m, [.endOfLife o (if ob.kind == .shared then receiver else none)])
+      else .ok (m, [])
+
+/-- The ends of handles of several objects, in order. -/
+def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P × List Pending)
+  | [] => .ok (m, [])
+  | o :: os =>
+    match endHandle m s o none with
+    | .error e => .error e
+    | .ok (m, p) =>
+      match endHandles m s os with
+      | .error e => .error e
+      | .ok (m, q) => .ok (m, p ++ q)
+
+-- spec EXEC-2 d992e6fb53cef45d
+/-- An object's end of life, a step of its own after the end of its last
+handle: when that end was a close of a shared object, the close receives the
+state, which moves to the close's place and belongs to its caller; otherwise
+the object's state or value is released once, by the release step it owes.
+-/
+def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Place) :
+    Except String (Machine P × List Pending) :=
+  match m.obj? o with
+  | none => .error "the end of life of no object"
+  | some ob =>
+    if !ob.live then .error "a second end of life of an object" else
+    let root : Place := ⟨ob.kind.root o, []⟩
+    let m := (m.setObj o { ob with live := false }).emit s [.endOfLife o receiver.isSome]
+    match receiver with
+    | none => .ok (m, [.release root])
+    | some r =>
+      match m.store.get? root with
+      | none => .error "the end of life of an object whose root holds no value"
+      | some state =>
+        match (m.store.setRoot root.root none).put r (some state) with
+        | none => .error "a close whose place names no part"
+        | some store =>
+          .ok (({ m with store } : Machine P).emit s
+            [.access { kind := .consume, place := root }, .access { kind := .write, place := r }], [])
+
+-- spec EXEC-3 d3a591000f795ef2
+-- spec EXEC-5 1af4813764e92acd
+-- spec EXEC-6 4e47fbcc6bcda300
+-- spec EXEC-6 1ae0d0b0e733a13f
+/-- A release of the value a place holds, a step that consumes the place: it
+is defined exactly when the place holds a value; it releases the parts the
+value owns, in the order `walk` gives them [PROV-6], frees each allocation
+the value owns, and ends each handle the value is or holds. A value whose
+release does no work is consumed with no other effect. It executes no row,
+so no release executes code a program wrote; where releases are is decided
+by the rows that ask for them [STOR-3, LIV-1]. -/
+def release (walk : Owned → List ObjId) (m : Machine P) (s : StrandId) (p : Place) :
+    Except String (Machine P × List Pending) :=
+  match m.store.get? p, m.store.put p none with
+  | some h, some store =>
+    let m := ({ m with store } : Machine P).emit s [.access { kind := .consume, place := p }]
+    match h with
+    | .ref _ => .ok (m, [])
+    | .owned v =>
+      let m := if v.allocations == 0 then m else m.emit s [.free v.allocations]
+      endHandles m s (walk v)
+  | _, _ => .error "a release of a place that holds no value"
+
+/-- A close, a shared effect [SHARE-3]: it consumes the handle a place holds,
+and that end of the handle may be the last, whose end of life gives the state
+to `dest`. -/
+def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : Place) :
+    Except String (Machine P × List Pending) :=
+  let a : Access := { kind := .consume, place := handle }
+  match a.defined m.store holding, m.store.get? handle, m.store.put handle none with
+  | true, some (.owned (.handle o)), some store =>
+    endHandle (({ m with store } : Machine P).emit s [.access a, .close o]) s o (some dest)
+  | _, _, _ => .error "a close of a place that holds no handle"
+
+/-- An atomic statement begins, having read its handle: from this step it
+counts as one handle of each object its targets name, once however many
+targets name it, until it completes [EXEC-2]; it takes effect at a later
+step [SHARE-3]. -/
+def beginStatement (m : Machine P) (s : StrandId) : List ObjId → Except String (Machine P)
+  | [] => .ok m
+  | o :: os =>
+    match m.obj? o with
+    | some ob =>
+      if ob.live then
+        beginStatement ((m.setObj o { ob with handles := ob.handles + 1 }).emit s [.atomicBegin o]) s os
+      else .error "an atomic statement on an object whose life has ended"
+    | none => .error "an atomic statement on no object"
+
+/-- An atomic statement completes, ending the handle it counted as for each
+object it holds; its completion is no shared effect. -/
+def completeStatement (m : Machine P) (s : StrandId) : List ObjId →
+    Except String (Machine P × List Pending)
+  | [] => .ok (m, [])
+  | o :: os =>
+    match endHandle (m.emit s [.atomicEnd o]) s o none with
+    | .error e => .error e
+    | .ok (m, p) =>
+      match completeStatement m s os with
+      | .error e => .error e
+      | .ok (m, q) => .ok (m, p ++ q)
+
+end Kernel

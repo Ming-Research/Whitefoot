@@ -1,0 +1,310 @@
+# The sentence coverage of the model of the redesigned specification,
+# spec/next/kernel-spec.md and kernel-appendix.md, by the library under
+# Whitefoot/. `lake exe coverage` checks it in its second pass
+# (Coverage.lean); `lake exe coverage --show ID --next` prints a block's lines
+# with their hashes and dispositions.
+#
+# A block is a rule's lines, cut as for the active specification; the data
+# rows of one of two tables: TABLE.construct, the construct table under
+# `### Construct table`, and TABLE.operation, the operation table under
+# `### Operation table`; or a lead block, LEAD.<slug>, the lines under a
+# heading before its first rule, the slug being the heading's text in
+# lowercase with each run of other characters than letters and digits one
+# hyphen. A lead block leaves out the sentence that opens a chapter or an
+# appendix by saying what it owns, and the header and separator rows of a
+# table in it. The header and separator rows of the two tables count in no
+# block, and their data rows count in their own block and in no rule's.
+#
+# Every block has exactly one of these entries:
+#
+#   rule ID              every line of the block is marked by a
+#                        `-- spec ID HASH` comment above the definition under
+#                        Whitefoot/ that formalizes it, or listed outside
+#   skip ID REASON       the block is left outside the model as a whole
+#   pending ID Lk        the block is not modeled yet; part Lk of the model,
+#                        L1 to L14 (SKELETON.md, "The Lean model"), owns it
+#
+# and a line of a `rule` block may be listed as
+#
+#   outside ID HASH REASON
+#
+# only when it states nothing of the machine's behavior (`Rejection: none.`)
+# or when another rule owns its whole content, which the reason names with
+# its part. Every rule or table row a chapter adds needs its entry here in the
+# same change (spec/next/README.md). Lines starting with `#` are comments.
+
+# Chapter 2, the execution model: part L1.
+rule EXEC-1
+rule EXEC-2
+rule EXEC-3
+rule EXEC-4
+rule WAIT-2
+rule EXEC-5
+rule EXEC-6
+rule EXEC-7
+rule EXEC-8
+rule STOR-8
+
+# Lines of chapter 2 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside EXEC-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside WAIT-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-5 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-6 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-7 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EXEC-8 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STOR-8 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside STOR-8 8d06103ecceb2533 the size arithmetic of an allocation is OP-9's (part L3); the machine computes no size
+outside STOR-8 ea947a951d96b901 effect rows are EFF-1's (part L6) and overlap permission PAR-1's (part L12)
+
+# Chapter 1, scope, trusted base and the safety statement: part L14.
+pending SCOPE-1 L14
+pending SCOPE-2 L14
+pending SCOPE-3 L14
+pending SAFE-1 L14
+pending SAFE-2 L14
+pending SAFE-3 L14
+pending CAP-1 L14
+pending ERR-4 L14
+pending EFF-4 L14
+pending META-2 L14
+
+# Chapter 3, lexical structure and canonical form, and chapter 4, the grammar
+# and the construct table: part L2.
+pending FORM-1 L2
+pending FORM-2 L2
+pending FORM-3 L2
+pending FORM-4 L2
+pending FORM-5 L2
+pending FORM-6 L2
+pending FORM-7 L2
+pending FORM-8 L2
+pending GRAM-1 L2
+pending GRAM-2 L2
+pending GRAM-3 L2
+pending GRAM-4 L2
+pending GRAM-5 L2
+pending GRAM-6 L2
+pending GRAM-7 L2
+pending GIVE-1 L2
+pending GIVE-2 L2
+pending GRAM-8 L2
+pending GRAM-9 L2
+pending GRAM-12 L2
+pending GRAM-14 L2
+pending GRAM-13 L2
+pending TABLE.construct L2
+
+# Chapter 5, modules, packages and programs: part L13.
+rule PROG-1
+rule PROG-2
+rule PROG-3
+rule PROG-4
+rule PROG-5
+rule MOD-1
+rule MOD-2
+rule MOD-3
+rule MOD-12
+rule MOD-4
+rule MOD-5
+rule MOD-13
+rule MOD-6
+rule MOD-14
+rule MOD-7
+rule MOD-15
+rule MOD-8
+rule MOD-9
+rule MOD-17
+rule MOD-10
+rule MOD-11
+rule MOD-16
+
+# Lines of chapter 5 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside PROG-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PROG-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PROG-3 48c5d3950837d64d the call ABI, result transfer and an engine's internal waiting are BUILD-1's (part L14)
+outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
+outside PROG-5 db3f4a4a35fc5d87 a rejection's repair is DIAG-5's (part L14)
+outside MOD-13 7ab9d78becf7dede a rejection's repair is DIAG-5's (part L14)
+outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
+outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L3), and layout STOR-6's (part L14)
+
+# Chapter 6, types, the type property table, typing, name resolution, constants
+# and generics: part L3.
+rule TYPE-12
+rule TYPE-9
+rule MSR-1
+rule OP-9
+rule OP-16
+rule CONST-2
+# CONST-2's float half is outside the model until part L5 (#493) gives the
+# machine float values. A const of a float type, which takes a numeric literal
+# or an IDENT naming a const of that exact type, and a const with a float part
+# get no value: `evalCV` gives them `CFault.float`, and `judgeConst2` gives
+# them the verdict `outside`, neither accepted nor rejected. When #493 adds
+# float values it replaces, under proof/:
+#   Whitefoot/Constants.lean  `evalCV`'s first case, `_, .float _`, by the
+#                             value of a float literal (`CValue.floatLit`)
+#                             whose suffix's width is the type's, an IDENT
+#                             taking its own case; and `CFault.float`, which
+#                             nothing then gives
+#   Whitefoot/Judgments.lean  `judgeConst2`'s branch `some .float`, and
+#                             `Verdict.outside`, which nothing else gives,
+#                             with the case of `Runs.lean` that reports it;
+#                             and `firstFault`'s preference of a fault it can
+#                             judge over the float fault
+#   Whitefoot/Equality.lean   `HasType`, by a case for a float type's values
+#   Fixtures/Types.lean       the guard that a float const gets `outside`, by
+#                             one that it is accepted with its value
+
+pending TYPE-1 L3
+pending TYPE-2 L3
+pending TYPE-3 L3
+pending TYPE-4 L3
+pending TYPE-8 L3
+pending TYPE-10 L3
+pending TYPE-7 L3
+pending TYPE-5 L3
+pending SET-1 L3
+pending TYPE-6 L3
+pending MSR-6 L3
+pending CONST-1 L3
+pending FN-2 L3
+pending FN-3 L3
+pending FN-4 L3
+pending FN-5 L3
+pending FN-6 L3
+
+# Lines of chapter 6 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside TYPE-12 1bbf3f4ea9563305 the table of values' header row states no behavior
+outside TYPE-12 953d76235c5d08e6 the table of values' separator row states no behavior
+outside TYPE-12 c833f6d704d7ffa4 the property table's header row states no behavior; the theorems program checks the column names against the library's
+outside TYPE-12 b1b440dea4e67373 the property table's separator row states no behavior
+outside TYPE-12 53e87809fe712882 Rejection: none.
+outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
+outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
+outside OP-9 53e87809fe712882 Rejection: none.
+outside OP-16 49ade45bca04ef04 lowering is no step of the machine; what lowering may read is STOR-6's (part L14)
+outside OP-16 53e87809fe712882 Rejection: none.
+outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
+
+# Chapter 7, places, ownership and references: part L4.
+pending OWN-15 L4
+pending OWN-7 L4
+pending WIN-1 L4
+pending WIN-2 L4
+pending OWN-1 L4
+pending OWN-16 L4
+pending OWN-17 L4
+pending OWN-13 L4
+pending OWN-11 L4
+pending LIV-1 L4
+pending PROV-6 L4
+pending PROV-7 L4
+pending WIN-3 L4
+pending WIN-4 L4
+pending STOR-3 L4
+pending REF-1 L4
+pending REF-2 L4
+pending REF-3 L4
+pending REF-4 L4
+pending OWN-9 L4
+pending OWN-8 L4
+
+# Chapter 8, operations and the operation table: part L5.
+pending TABLE.operation L5
+pending OP-17 L5
+pending OP-18 L5
+pending OP-7 L5
+pending OP-3 L5
+pending OP-4 L5
+pending OP-5 L5
+pending OP-15 L5
+pending OP-10 L5
+pending OP-11 L5
+pending OP-12 L5
+pending OP-13 L5
+pending OP-14 L5
+
+# Chapter 9, functions, calls, effects and host execution events: part L6.
+pending FN-1 L6
+pending FN-11 L6
+pending FN-7 L6
+pending FN-10 L6
+pending WAIT-1 L6
+pending EFF-1 L6
+pending EFF-2 L6
+pending EFF-3 L6
+pending EFF-5 L6
+pending ERR-1 L6
+pending ERR-2 L6
+pending ERR-3 L6
+pending HOST-2 L6
+pending HOST-3 L6
+
+# Chapter 10, relations: part L7.
+pending REL-1 L7
+pending REL-2 L7
+pending REL-3 L7
+pending MSR-3 L7
+pending REL-4 L7
+pending REL-5 L7
+pending REL-6 L7
+
+# Chapter 11, proof: the state, its sources, joins, loop headers and calls,
+# part L8; the one derivation, its ceilings and the redundancy basis, part L9;
+# certificates, part L10; invariants, part L11.
+pending STATE-1 L8
+pending STATE-3 L8
+pending STATE-6 L8
+pending STATE-2 L8
+pending STATE-4 L8
+pending STATE-5 L8
+pending DER-1 L9
+pending DER-2 L9
+pending DER-3 L9
+pending CALL-6 L8
+pending PRF-1 L10
+pending PRF-2 L10
+pending INV-2 L11
+
+# Chapter 12, concurrency and overlap permission: part L12.
+pending LEAD.overlap-permission L12
+pending PAR-1 L12
+pending PAR-2 L12
+pending PAR-3 L12
+pending PAR-4 L12
+pending HOST-1 L12
+pending WAIT-3 L12
+pending SHARE-1 L12
+pending SHARE-2 L12
+pending SHARE-3 L12
+
+# Chapter 13, rejections, diagnostics and checked compilation: part L14,
+# which states STOR-6's statement and whose check reads that the rejection
+# model, the diagnostics and BUILD-1 change no verdict and no run.
+pending DIAG-1 L14
+pending DIAG-4 L14
+pending DIAG-5 L14
+pending DIAG-3 L14
+pending BUILD-1 L14
+pending DIAG-2 L14
+pending STOR-6 L14
+
+# The appendices, each rule by the part whose subject it states: appendix A's
+# prelude, declarations every module receives, part L13; appendix B's host
+# modules and the histories of host execution events they permit, part L6;
+# appendix C's program in canonical form, part L2.
+pending PRE-1 L13
+pending PRE-2 L6
+pending EX-1 L2
+# Appendix B's row of the type property table, which part L3 states with the
+# table's other rows.
+rule LEAD.b-host-module-interfaces

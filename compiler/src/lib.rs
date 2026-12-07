@@ -101,10 +101,10 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R 
             done.push((index, work(item)));
         }
     };
-    // A test's recording of relation formations follows the work onto the
-    // workers.
+    // A test's recordings of relation formations, states and type properties
+    // follow the work onto the workers.
     #[cfg(test)]
-    let recording = semantic::kernel::relation::recording::current();
+    let recording = semantic::kernel::recordings();
     let finished = std::thread::scope(|scope| {
         let workers = reservations
             .into_iter()
@@ -115,7 +115,7 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R 
                     .stack_size(WORKER_STACK_BYTES)
                     .spawn_scoped(scope, move || {
                         #[cfg(test)]
-                        semantic::kernel::relation::recording::join(recording);
+                        semantic::kernel::join(recording);
                         let done = take_items();
                         drop(reservation);
                         done

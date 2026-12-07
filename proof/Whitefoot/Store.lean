@@ -1,0 +1,203 @@
+import Whitefoot.Value
+
+/-!
+# Roots, places, the store and accesses (EXEC-2, EXEC-3)
+
+A place is a root and a path. The store maps each root to what it holds, and
+a place under a root to the part of that value its path selects. An access is
+a read, a write or a consumption of one place.
+-/
+
+namespace Kernel
+
+-- spec EXEC-2 bdf1cde324dda3f5
+/-- A root. A binding belongs to one activation, and each activation has a
+new identity (`ActId`), so each activation of a function has new storage for
+its bindings; an object's state, a frozen
+object's value and a one-word cell's word belong to one object, and each
+creation gives a new object (`ObjId`). An allocation is a node of the value
+that owns it (`Owned.agg true`), new each time a step builds it. None of these
+identities is a value: no `Owned` holds a root. -/
+inductive Root where
+  | binding (act : ActId) (name : String)
+  | state (o : ObjId)
+  | constant (name : String)
+  | frozen (o : ObjId)
+  | word (o : ObjId)
+  deriving DecidableEq, Repr
+
+/-- The three kinds of object [EXEC-2]. -/
+inductive ObjKind where
+  | shared
+  | frozen
+  | word
+  deriving DecidableEq, Repr
+
+-- spec EXEC-2 7518e7cc373cd67c
+/-- The root of an object a handle names (`Owned.handle`): a shared object's
+state, a frozen object's value, or a one-word cell's word. -/
+def ObjKind.root : ObjKind → ObjId → Root
+  | .shared, o => .state o
+  | .frozen, o => .frozen o
+  | .word, o => .word o
+
+/-- A place: a root and a path into it. -/
+structure Place where
+  root : Root
+  path : Path
+  deriving DecidableEq, Repr
+
+namespace Place
+
+/-- The place of a binding's whole value. -/
+def binding (act : ActId) (name : String) : Place := ⟨.binding act name, []⟩
+
+/-- Whether `q` is `p` or a place under it. -/
+def covers (p q : Place) : Bool :=
+  q.root == p.root && p.path.isPrefixOf q.path
+
+-- spec EXEC-3 0c642bdb4b0e443b
+/-- Two places overlap when one is the other or under it. Over the concrete
+paths of one execution this is the overlap relation [OWN-7], whose judgment
+over a program's paths chapter 7 owns and must cover this one. -/
+def overlaps (p q : Place) : Bool :=
+  p.covers q || q.covers p
+
+end Place
+
+-- spec EXEC-2 5c21334b05565431
+/-- What a root or an argument holds: an owned value, or, for a reference
+variable, the place of its one target, a path [REF-1]. -/
+inductive Held where
+  | owned (v : Owned)
+  | ref (p : Place)
+
+-- spec EXEC-3 1799a0a2f8272729
+/-- The three kinds of access: a read gives the value a place holds, a write
+gives the place a new value, and a consumption takes the value and leaves
+the place, and every place under it, holding no value (`Store.put` with
+`none`). -/
+inductive AccessKind where
+  | read
+  | write
+  | consume
+  deriving DecidableEq, Repr
+
+-- spec EXEC-3 757c8f85c4d7533a
+/-- One access a step makes, which the row of the step gives (`Row`). The
+declared effect, the interference of a call's arguments and the parallel
+footprint take it by its kind and by its place's root. `claim` marks a write
+of a one-word cell's word by a claim [SHARE-3]. -/
+structure Access where
+  kind : AccessKind
+  place : Place
+  claim : Bool := false
+  deriving DecidableEq, Repr
+
+namespace Access
+
+/-- Whether the access writes: a write, or a consumption, which counts as a
+write of the place and of every place under it [EXEC-3]. -/
+def writes (a : Access) : Bool := a.kind != .read
+
+/-- Two accesses overlap when their places do [EXEC-3]. -/
+def overlaps (a b : Access) : Bool := a.place.overlaps b.place
+
+/-- Whether the access is a shared effect: a read or a claim of a one-word
+cell's word [SHARE-3]. The write that moves a value into the word when the
+cell is created, and the consumption that releases it at the end of its life,
+are steps of EXEC-2's own and no shared effect. -/
+def shared (a : Access) : Bool :=
+  match a.place.root with
+  | .word _ => a.kind == .read || a.claim
+  | _ => false
+
+-- spec EXEC-2 1c7bb2d57269b72a
+-- spec CONST-2 1e1f091c366696a8
+/-- Whether the root of the access admits it, for a strand whose executing
+atomic statement holds the objects `holding`: a binding of an activation
+admits reads, writes and consumptions; a shared object's state admits them
+only within an atomic statement on that object; an immutable root, a const
+item's among them, admits reads only, so a const item is never moved or set;
+and a one-word cell's word admits only its reads and claims. -/
+def admitted (a : Access) (holding : List ObjId) : Bool :=
+  match a.place.root with
+  | .binding _ _ => true
+  | .state o => holding.contains o
+  | .constant _ => a.kind == .read
+  | .frozen _ => a.kind == .read
+  | .word _ => a.kind == .read || (a.kind == .write && a.claim)
+
+end Access
+
+-- spec EXEC-2 14d704de1569f4c1
+/-- The store: what each root holds. A place under a root holds the part of
+that value its path selects, or no value. A root that holds nothing has no
+entry. -/
+structure Store where
+  roots : List (Root × Held) := []
+
+namespace Store
+
+/-- What a root holds. -/
+def root? (s : Store) (r : Root) : Option Held :=
+  (s.roots.find? (·.1 == r)).map (·.2)
+
+/-- What a place holds, or `none` when it holds no value. -/
+def get? (s : Store) (p : Place) : Option Held :=
+  match p.path, s.root? p.root with
+  | [], h => h
+  | path, some (.owned v) => (v.at? path).map Held.owned
+  | _, _ => none
+
+/-- Whether a place holds a value. -/
+def holds (s : Store) (p : Place) : Bool := (s.get? p).isSome
+
+/-- Whether a place exists: every proper prefix of its path holds a value,
+and the last step of its path names a part of the aggregate it steps into. -/
+def placeExists (s : Store) (p : Place) : Bool :=
+  (List.range p.path.length).all (fun n => s.holds ⟨p.root, p.path.take n⟩) &&
+    (match p.path.getLast? with
+     | none => true
+     | some i =>
+       match s.get? ⟨p.root, p.path.dropLast⟩ with
+       | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+       | _ => false)
+
+/-- The store with a root holding `h`, or nothing. -/
+def setRoot (s : Store) (r : Root) (h : Option Held) : Store :=
+  let rest := s.roots.filter (·.1 != r)
+  match h with
+  | some h => { roots := (r, h) :: rest }
+  | none => { roots := rest }
+
+/-- The store with a place holding `w`, or no value; `none` when the place
+names no part. A path is held only by a whole root, since no value holds a
+reference [EXEC-1]. -/
+def put (s : Store) (p : Place) (w : Option Held) : Option Store :=
+  match p.path with
+  | [] => some (s.setRoot p.root w)
+  | path =>
+    match s.root? p.root, w with
+    | some (.owned v), none => (v.setAt path none).map fun v' => s.setRoot p.root (some (.owned v'))
+    | some (.owned v), some (.owned x) =>
+      (v.setAt path (some x)).map fun v' => s.setRoot p.root (some (.owned v'))
+    | _, _ => none
+
+/-- The store with every binding of an activation removed. -/
+def dropActivation (s : Store) (act : ActId) : Store :=
+  { roots := s.roots.filter fun (r, _) =>
+      match r with
+      | .binding a _ => a != act
+      | _ => true }
+
+/-- The values of an activation's bindings. -/
+def activation (s : Store) (act : ActId) : List Held :=
+  s.roots.filterMap fun (r, h) =>
+    match r with
+    | .binding a _ => if a == act then some h else none
+    | _ => none
+
+end Store
+
+end Kernel

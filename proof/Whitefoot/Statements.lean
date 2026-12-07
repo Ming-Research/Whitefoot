@@ -1,0 +1,120 @@
+import Whitefoot.Interpreter
+
+/-!
+# The statements of part L1
+
+The sentences of chapter 2 that state a consequence rather than a definition,
+each written as a closed `Prop`. `theorems.txt` lists each with its part and
+whether it is proved; `lake exe theorems` checks the list against this
+library.
+-/
+
+namespace Kernel
+
+/-- The observable behavior of an execution: its external history and the
+way it ends [EXEC-7]. -/
+def observable {P : Type} (m : Machine P) : List Event × Option Held :=
+  (history m.trace, m.ended)
+
+/-- The events of one strand, in order. -/
+def strandEvents (t : Array Event) (s : StrandId) : List Event :=
+  t.toList.filter (·.strand == s)
+
+/-- EXEC-8, line 1: a strand that has not completed and takes no further step
+is in exactly one of the four stops. The stops are the constructors of
+`Stop`, so one at most holds; the statement is that one does. -/
+def StopsPartition : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (st : Strand P),
+    m.strand? s = some st → st.completed = false →
+    (∀ m' e, stepStrand c env m s ≠ .next m' e) →
+    ∃ x, stepStrand c env m s = .stop x
+
+/-- EXEC-4: happens-before is a strict partial order on the events of a
+trace. -/
+def HappensBeforeStrict : Prop :=
+  ∀ (t : Array Event) (i j k : Nat),
+    ¬ HappensBefore t i i ∧ (HappensBefore t i j → HappensBefore t j k → HappensBefore t i k)
+
+/-- Whether strand `s` of a machine is a context: a strand that is not a
+member of an overlapped run. -/
+def IsContext {P : Type} (m : Machine P) (s : StrandId) : Prop :=
+  ∃ st : Strand P, m.strand? s = some st ∧ st.member = false
+
+/-- Whether strand `s` of a machine has completed. -/
+def CompletedIn {P : Type} (m : Machine P) (s : StrandId) : Prop :=
+  ∃ st : Strand P, m.strand? s = some st ∧ st.completed = true
+
+/-- The inputs name every ordered effect a machine has taken: each order of
+`env.inputs` is at least as long as the effects of its kind the machine took,
+the shared effects, the host effects, the ends of the execution and the ends
+of each object's handles. The inputs of an execution are exactly these orders
+[EXEC-7]; the model's orders are finite lists that the interpreter may run
+past (`inTurn`), so a statement about the inputs of an execution takes this
+as its premise. -/
+def OrdersCover {P : Type} (env : Env) (m : Machine P) : Prop :=
+  m.shared ≤ env.inputs.sharedOrder.length ∧ m.hostDone ≤ env.inputs.hostOrder.length ∧
+    m.ends ≤ env.inputs.firstEnd.length ∧
+    ∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → ob.ended ≤ (env.inputs.handleEndOrder o).length
+
+/-- EXEC-7, line 3: two executions of the same code that receive the same
+inputs in the same order, whose orders name every ordered effect each took,
+and one and the same trusted base, and that have no race, have the same
+observable behavior, and execute every context alike: each context's steps in
+one are a prefix of its steps in the other, and the same where the context
+completed in both. A prefix is all that holds of a context that an end cuts
+short: how far it has got when another context ends the execution is fixed by
+no input [EXEC-7, line 2; EXEC-8, line 2]. Without the premise that neither
+has a race the sentence is false of a racing execution; for an accepted
+program SAFE-3 supplies it. -/
+def InputsDetermineContexts : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
+    Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
+    Final c env m₁ → Final c env m₂ →
+    OrdersCover env m₁ → OrdersCover env m₂ →
+    ¬ Race m₁.trace → ¬ Race m₂.trace →
+    (∀ s, IsContext m₁ s ∨ IsContext m₂ s →
+      (strandEvents m₁.trace s <+: strandEvents m₂.trace s ∨
+        strandEvents m₂.trace s <+: strandEvents m₁.trace s) ∧
+      (CompletedIn m₁ s → CompletedIn m₂ s →
+        strandEvents m₁.trace s = strandEvents m₂.trace s)) ∧
+    observable m₁ = observable m₂
+
+/-- EXEC-2, line 6: each creation makes an object distinct from every object
+that exists, so no two objects of an execution share an identity. -/
+def CreationFresh : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
+    Reaches c env (Machine.start c) m → (m.objects.map (·.1)).Nodup
+
+/-- EXEC-2, lines 8 and 9: in every execution, each object's life ends at
+most once. -/
+def EndOfLifeOnce : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
+    Reaches c env (Machine.start c) m → ∀ o : ObjId,
+      (m.trace.toList.filter fun e =>
+        match e.kind with
+        | .endOfLife o' _ => o' == o
+        | _ => false).length ≤ 1
+
+/-- EXEC-8, line 2: once the execution has ended no strand takes a step. -/
+def EndedTakesNoStep : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId),
+    m.ended.isSome = true → stepBy c env m s = none
+
+-- spec STOR-8 f44375a8a146a933
+/-- STOR-8, lines 2 and 3: allocation fails in no step, and a strand stops
+for exhaustion exactly when the trusted base says that the next step of some
+strand that has not completed meets it: exhaustion ends the program, so it
+stops every strand. -/
+def AllocationTotal : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (st : Strand P),
+    m.ended = none → m.strand? s = some st → st.completed = false →
+    (stepStrand c env m s = .stop .exhausted ↔
+      ∃ x ∈ m.strands, x.completed = false ∧ env.exhaust x.id x.steps = true)
+
+theorem endedTakesNoStep : EndedTakesNoStep := by
+  intro C P _ c env m s h
+  cases hm : m.ended with
+  | none => simp [hm] at h
+  | some v => simp [stepBy, stepStrand, hm]
+
+end Kernel
