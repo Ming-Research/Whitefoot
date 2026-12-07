@@ -9,6 +9,10 @@ DIAG-1	134-134	merge	DIAG-4	S10	the stages from contract presence to interface c
 DIAG-1	137-138	merge	DIAG-4	S10	no poison declaration or partial resolution; an earlier stage outranks a later one whatever the source positions
 DIAG-1	150-153	merge	DIAG-4	S10	the event key and how it compares
 DIAG-1	156-156	merge	DIAG-4	S10	what never takes part in selection
+DIAG-1	178-178	keep	DIAG-1	S10	the forms of a source and of a prelude origin are the origins field; its last sentence restates TYPE-6's visibility of prelude declarations
+DIAG-1	184-184	keep	DIAG-1	S10	an inventory rejection is at the declaration and carries no expected terminals: the declaration designator and the expected-terminals field
+DIAG-1	225-225	merge	DIAG-4	S10	across use events the rejection at the least event key is reported, as across declaration events
+DIAG-1	226-226	keep	DIAG-1	S10	a resolution rejection is at the use and carries no expected terminals: the use designator and the expected-terminals field
 DIAG-1	250-252	merge	DIAG-4	S10	the semantic stage after resolution and before the target stage; no guessed rejection of a parent
 DIAG-1	253-258	keep	DIAG-1	S10	a non-language failure establishes no source violation; the premise-node designator replaces the default location; only the early stages reject at the bytes
 DIAG-1	259-268	merge	DIAG-4	S10	precedence at one node (see the row for line 37), the stable order at distinct nodes, failure-atomic publication

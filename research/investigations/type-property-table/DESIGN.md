@@ -1,12 +1,13 @@
 # The type property table: what the active rules say of each type
 
-Status: research for item 459 (S3, chapter 6 of the redesigned specification
-in `spec/next/`). It is an inventory of the active specification and the
-grounds of the type property table; nothing here is an implemented capability
-or a rule. The table and the rules that read it are TYPE-12, TYPE-9, MSR-1,
-OP-9, OP-16 and CONST-2 in `spec/next/kernel-spec.md`, and appendix B's
-row in `spec/next/kernel-appendix.md`; that draft has no authority until the
-switch. The owner's four decisions are in sections 7, 8 and 13.
+Status: research for items 459 and 763 (S3, chapter 6 of the redesigned
+specification in `spec/next/`). It is an inventory of the active specification
+and the grounds of the type property table; nothing here is an implemented
+capability or a rule. The table and the rules that read it are TYPE-12,
+TYPE-9, MSR-1, OP-9, OP-16 and CONST-2 in `spec/next/kernel-spec.md`, and
+appendix B's row in `spec/next/kernel-appendix.md`; the chapter's other
+seventeen rules are item 763's (section 16). That draft has no authority until
+the switch. The owner's four decisions are in sections 7, 8 and 13.
 Line numbers are of `spec/kernel-spec.md` at a8a50977f. A counted line, written
 `#n`, is a line of a rule's block as `spec/next/README.md` counts it. Verdicts
 marked *manifest* were read from `tests/conformance/manifest.jsonl`; verdicts
@@ -409,9 +410,9 @@ rule with several destinations; with this work's map, 1,591 and 1,077.
   a nominal whose layout holds itself other than through a `Box` as an
   unsupported feature (`RecursiveNominalLayout`,
   `compiler/src/semantic/check/nominals.rs`), not as a rejection. The
-  chapter's OP-9 keeps only that a pair cell expands none of the type's parts;
-  which rule refuses a type whose layout holds itself through no pair is still
-  to be stated.
+  chapter's OP-9 keeps only that a pair cell expands none of the type's parts,
+  and TYPE-2's condition 4 refuses a type whose layout holds itself through no
+  pair (section 16).
 
 ## 10. Limits
 
@@ -562,14 +563,13 @@ chapters that cite it:
 1. Item 459: the table and appendix B's row for the host modules' fieldless
    opaque structs; TYPE-12, TYPE-9, MSR-1, OP-9, OP-16 and CONST-2;
    `06.tsv`; the draft's check of the table; this record.
-2. A second item, after the first: TYPE-1 to TYPE-8, TYPE-10, MSR-6, SET-1,
+2. Item 763, after the first: TYPE-1 to TYPE-8, TYPE-10, MSR-6, SET-1,
    CONST-1 and FN-2 to FN-6, each with its type lists replaced by the
    properties section 11 names, and the generics section's sentence for item
-   335 (section 9).
+   335 (section 9); section 16 records what its map cannot.
 
-Until the second work merges, chapter 6 holds only the first work's rules, and
-the check that no rule of the chapter names a type outside the table holds of
-those.
+With both, chapter 6 holds all its rules, and the check that no rule of the
+chapter names a type outside the tables holds of every one of them.
 
 ## 14. The chapter's three examples
 
@@ -594,7 +594,6 @@ possible. In the chapter's text:
   permitted over a base whose Subscript cell has `injective`, which
   `Array`, `Slots`, `Ring`, `Segments`, `Paged` and both range referents
   have, instead of a list that names some of them (section 7, rows 4 and 5).
-
 
 ## 15. The table beside the active checker (item 478)
 
@@ -734,3 +733,108 @@ When the draft files move to `spec/` at the switch, C13 updates or removes
 decision `build-derives-the-draft-type-property-table` in
 `design/decisions/compiler/front-end/build-inputs.md` and the two rows of
 `.github/change-scope.sh` that name `spec/next/`.
+
+## 16. The second work
+
+Item 763 wrote the chapter's other seventeen rules. This section holds what
+its rule map cannot: the precedences among them that the chapter's order
+reproduces, the rejections whose rule changes or that no active rule stated,
+and the sentences that keep item 352's three examples true.
+
+### Precedence
+
+The active text orders these rules' rejections at one node in the places
+below, and the draft reproduces each, by the order of definition (decision
+`one-node-rejections-cite-the-first-defined-rule`) or by a sentence saying
+that a rule forms no rejection there (DIAG-4).
+
+| Active text | Precedence | In the draft |
+| --- | --- | --- |
+| TYPE-5 #13 and #22 | a mode or type mismatch after TYPE-7's implicit-read exclusivity | TYPE-7 is defined before TYPE-5, and TYPE-5 condition 4 forms no rejection where TYPE-7 condition 1 rejects |
+| DIAG-1 #280 | a wrong operand type, other than TYPE-7's case, is OP-1's | TYPE-7 (chapter 6) before OP-7 (chapter 8), and OP-7's sentence that TYPE-5 judges operand agreement after TYPE-7's exclusivity |
+| TYPE-6 #571 | GRAM-10's binder freshness, not TYPE-6's shadowing | TYPE-6 condition 2 before conditions 4 and 5, the first condition at an event |
+| SET-1 #11 and #14 | TYPE-2 and CONST-2 own their violations, and every other cites SET-1 | TYPE-2 is defined before SET-1, and SET-1 forms no rejection where TYPE-2 or CONST-2 rejects the target, CONST-2 being defined after it |
+| SET-1 #6 and #7 | a reference variable's target is REF-1's or TYPE-7's | SET-1 forms no rejection for it; TYPE-7 condition 4 |
+| TYPE-8 before TYPE-9, by document order | a run form in a stored position cites TYPE-8 | TYPE-8 in "Types", before the property table |
+| TYPE-9 #11 | an opaque construction naming a shape is TYPE-2's | TYPE-2 before TYPE-9 |
+| TYPE-2 before TYPE-5, by document order | an opaque construction with a malformed argument list cites TYPE-2 | TYPE-2 before TYPE-5 |
+| TYPE-9, TYPE-10 and TYPE-7, by document order | unchanged | the same order |
+| MSR-6 #7 | a colliding binding is TYPE-6's before any use resolves | the inventory stage precedes resolution (DIAG-4) |
+
+The draft also moves FN-2 to FN-6 from after the ownership and operation
+rules to before them, and TYPE-5 after TYPE-8, TYPE-9 and TYPE-10. This reading
+found no node at which two of the moved rules now meet in a new order: their
+sites are distinct nodes (a callee, a binding entry, a type, a call of another
+callee class), or a stage separates them. It found no precedence that the order
+cannot reproduce.
+
+### Rejections whose rule changes
+
+Each of these changes the cited rule or states a rule where the active text
+named none; the cases that pin them, where any do, are item 484's to change.
+
+- A nominal type whose layout holds itself through no pair: TYPE-2 condition
+  4, in the semantic stage at each instance, at the first field or payload
+  field on the cycle whose written type names a nominal of the cycle; with
+  `struct P<T> { x: T; }` and `struct S { p: P<S>; }`, `S`'s field `p`. The
+  active text named no rule (section 9), and the compiler stops such a program
+  as unsupported (`RecursiveNominalLayout`). No case pins it. Item 484 owes a
+  case for a struct holding itself directly, two structs holding each other
+  and the generic form above, each rejected citing TYPE-2, and for the same
+  types through a cell, accepted.
+- Two fields of one struct, two payload fields of one variant or two variants
+  of one enum with one spelling: TYPE-6 condition 4, in the inventory stage, at
+  the later one. The active text left fields to "the ordinary field-owner
+  rules" (DIAG-1 #249), which name no rule, and stated the variants in TYPE-6.
+- A struct destructuring's field binder that is not fresh: TYPE-6 condition 2,
+  as GRAM-8's text states; the active GRAM-10 covered an arm's binders only.
+- A result binder equal to a parameter or to another result binder: TYPE-6
+  condition 4, as FN-1's text cites; the active text made it FN-9's.
+- Two header invariants of one loop with one name: TYPE-6 condition 4, the
+  header being one scope. The map sent INV-1 #36 to REL-5, whose text states
+  distinct names only for a type's invariants, so `10.tsv` now sends it to
+  TYPE-6. A failed lookup of a certificate's multiplicity name is PRF-1's,
+  and of a named step's name PRF-2's, whose texts state them.
+- A qualified member call naming no member of its interface: FN-5 condition 1;
+  the active text left it to typed checking (DIAG-1 #249).
+- A const argument naming a non-integer, a constant-capacity or a negative
+  const: CONST-1 conditions 3 and 4; the active text cited DIAG-1 (CONST-1 #7).
+- A reference kind as a type argument (FN-2 #4) cannot be written (GRAM-3),
+  and a run form there is TYPE-8's.
+
+The judgments the map had already moved, the capability refusal of an
+instantiation from PROV-6 to FN-2 and the numeric bound of a generic numeric
+literal (DIAG-1 #187) to FN-2, are as `07.tsv` and `06.tsv` give them.
+
+### Item 335
+
+FN-2 states that every relation a declaration carries, its type invariants
+included, is formed and judged at each instance with that instance's
+arguments substituted, and leaves to REL-5 which declarations may carry a type
+invariant. Item 464's branch deletes REL-5 condition 4's refusal of a generic
+declaration, after the owner's answer to its question
+`generic-type-invariants`; the sentence holds whichever merges first.
+
+### Item 352's three examples
+
+Section 14's three examples still hold with the second work's rules, by these
+sentences:
+
+- Adding a shape is one row and its rows of the operation table. No rule of
+  the chapter names a shape: TYPE-12's first sentence says that a rule names a
+  type only through a property of its row; TYPE-8 reads the form whose
+  Placement cell is `none`, TYPE-10 a Subscript cell's `page`, CONST-1 the
+  Measures cells `len constant` and `cap constant`, TYPE-7 "a cell", and TYPE-2
+  the construction records and prelude functions (OP-13, PRE-1) that form an
+  opaque struct's value. The check's condition 5 now holds of every rule of the
+  chapter.
+- The walks over parts cite one definition: TYPE-2 condition 4 is a walk over
+  owned parts (OWN-15) stopped below a part whose Layout ceiling cell is a
+  pair, and FN-2 decides a generic nominal's capabilities at each instance from
+  its row, whose `by parts` cells read OWN-15. Such a walk compares nominal
+  types as instances, as INV-2's walk of carried invariants does, and FN-6
+  states that it ends because a program has finitely many instances, the
+  structural rule refusing a nominal that holds itself at an argument built
+  from its own parameter.
+- PAR-2 reads `injective` from the Subscript cell, and no rule this work wrote
+  lists the bases it admits.
