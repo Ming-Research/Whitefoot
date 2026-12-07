@@ -172,10 +172,10 @@ structure Inputs where
   firstEnd : List StrandId := []
   inputValue : StrandId → Nat → Held := fun _ _ => .owned .unit
 
--- spec EXEC-7 9aee4b2059eb8028
+-- spec EXEC-7 94f553d0810487cb
 /-- The external history of an execution: its host execution events, each
 with its strand, in order. With the way the execution ends this is its
-observable behavior (`Observable` in `Statements.lean`). -/
+observable behavior (`observable` in `Statements.lean`). -/
 def history (t : Array Event) : List Event :=
   t.toList.filter Event.host
 

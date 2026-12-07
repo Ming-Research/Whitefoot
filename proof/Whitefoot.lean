@@ -13,6 +13,9 @@ import Whitefoot.Relation
 import Whitefoot.RelMeaning
 import Whitefoot.Contract
 import Whitefoot.RelStatements
+import Whitefoot.StepShape
+import Whitefoot.Confluence
+import Whitefoot.Determinism
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency

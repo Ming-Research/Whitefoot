@@ -88,6 +88,24 @@ counters moved from `Strand` to `Machine.origins`; `Control.start`,
 type walk, a range reference form, two scope events) touch none of these
 fields; its new events go through `emit` like every other.
 
+Item 503's determinism argument (`Determinism.lean`, `StepShape.lean`,
+`Fixtures/Determinism.lean`) merged first, and this part met it there:
+- `Machine.Same` also compares each origin's counts and the members recorded,
+  whatever the order of their lists.
+- `ReachableWellFormed` reads the counts of an origin where it read a
+  strand's: each strand but the root is `o ++ [k]` for a `k` below the
+  origin's starts, each object and activation is below its origin's
+  creations and activations, and no two entries of the counts name one
+  origin. An in-order member's origin is no strand.
+- `stepStrand_open` covers a begun statement's step (`atomicStep_open`).
+- The scripts' state comparison and the orders they take from a trace use the
+  branch's frames, modes, strands and origins.
+
+The rule it brought, that a binding exists only while its activation does
+(EXEC-2), needed no change here: every activation, a member's included,
+begins through `bindArgs`, an in-order member's ends at its return, and a
+taken member's at the join after its copies are read.
+
 ## The judgments and their parameters
 
 `Permission.lean` and `Sharing.lean` decide the static sentences, each a
