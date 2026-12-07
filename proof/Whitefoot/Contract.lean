@@ -210,7 +210,7 @@ def rootTy (c : PlaceCtx σ) (k : PlaceKind) (bound : List String) (x : String) 
   else
     match ((k.row.roots.flatMap c.ofKind).find? (·.1 == x)).map (·.2) with
     | some ty => some ty
-    | none => ((c.ofKind .constant).find? (·.1 == x)).map (·.2)
+    | none => none
 
 end PlaceCtx
 
