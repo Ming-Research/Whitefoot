@@ -15,7 +15,10 @@ JUnit; this script reads what libtest and cargo print and writes it.
     The results of one job. Each Rust test a log reports is a testcase named
     as libtest names it (`programs::wfgrep::wfgrep_searches_a_real_tree_and_agrees_with_grep`),
     in a testsuite named for its test binary as cargo describes it
-    (`tests/corpus.rs`); a failed test holds what libtest printed for it. A
+    (`tests/corpus.rs`); a failed test holds what libtest printed for it.
+    Where libtest ran with `--report-time` its result line ends in the
+    test's seconds (`test a::b ... ok <1.234s>`), which the testcase's `time`
+    holds; a log without them gives no time. A
     test binary that cargo built (`Executable`) but never ran, or that ended
     before libtest printed its result line, is a testsuite with no testcase
     and an error, which the engine reads as a unit not built. Each step given
@@ -29,11 +32,12 @@ JUnit; this script reads what libtest and cargo print and writes it.
     (`--named`), what libtest listed of them in each binary before the run
     (`--listed`, a log of `cargo test -- --list`), and the log of its run of
     named conformance cases (`--cases-log`). That run is the corpus test
-    walking only the cases named; each case is a testcase named
-    `conformance/<id>` from the lines the adapter prints for it
-    (compiler/tests/conformance/adapter.rs), and the corpus test's own
-    result there is not one. `--budget-out SECONDS` says the run's time for
-    its tests, that many seconds, was used up and the test running then was
+    walking only the cases named, and the ledger test judging only the
+    entries named; each case is a testcase named `conformance/<id>`, and each
+    entry one named `ledger/<id>`, from the lines the adapter prints for it
+    (compiler/tests/conformance/adapter.rs and adapter/ledger.rs), and the
+    corpus test's own and the ledger test's own result there is not one.
+    `--budget-out SECONDS` says the run's time for its tests, that many seconds, was used up and the test running then was
     stopped. Each named test that was running then, its binary stopped
     before it gave a result, is a testcase with an error whose message
     begins `stopped: the fast check's time ran out`, and each named test
@@ -78,17 +82,23 @@ BINARY_PATH = r"[^()]*(?:deps|build[/\\][^()/\\]+[/\\][^()/\\]+[/\\]out)[/\\][^(
 RUNNING = re.compile(r"^\s+Running (\S.*) \((" + BINARY_PATH + r")\)$")
 EXECUTABLE = re.compile(r"^\s+Executable (\S.*) \((" + BINARY_PATH + r")\)$")
 RESULT = re.compile(r"(?:^|\s)test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored(?:, .*)?)$")
+# The seconds `--report-time` ends a result line with, taken off before RESULT
+# reads the line, so that a log with them and a log without read the same.
+TIME = re.compile(r" <(\d+(?:\.\d+)?)s>$")
 OUTPUT = re.compile(r"^---- (\S+)(?: - should panic)? stdout ----$")
 LISTED = re.compile(r"^    (\S+)(?: - should panic)?$")
 SUMMARY = re.compile(r"^test result: (ok|FAILED)\.")
 COMPILE_ERROR = re.compile(r"^error(\[E\d+\])?: (?!test failed|\d+ targets? failed)")
 EXITED = re.compile(r"process didn't exit successfully")
 LIST_ENTRY = re.compile(r"^(\S+): test$")
-# The lines the conformance adapter prints of a case it was asked for by name.
-CASE_STARTED = re.compile(r"(?:^|\s)case (conformance/\S+) started$")
-CASE_SAID = re.compile(r"(?:^|\s)case (conformance/\S+) said (.*)$")
-CASE_UNKNOWN = re.compile(r"(?:^|\s)case (conformance/\S+): no case of the manifest has this id$")
-CASE_PREFIX = "conformance/"
+# The lines the conformance adapter prints of a case, and the ledger test of an
+# entry, it was asked for by name: `conformance/<id>` and `ledger/<id>`.
+CASE_PREFIXES = ("conformance/", "ledger/")
+CASE_NAME = r"((?:conformance|ledger)/\S+)"
+CASE_STARTED = re.compile(r"(?:^|\s)case " + CASE_NAME + r" started$")
+CASE_SAID = re.compile(r"(?:^|\s)case " + CASE_NAME + r" said (.*)$")
+CASE_UNKNOWN = re.compile(
+    r"(?:^|\s)case " + CASE_NAME + r": no (?:case of the manifest|entry of the ledger) has this id$")
 STOPPED = "stopped: the fast check's time ran out"
 NOT_RUN = "not run: the fast check's time was used up"
 
@@ -117,6 +127,7 @@ class Binary:
         self.name = name
         self.key = key
         self.cases = {}
+        self.times = {}
         self.outputs = {}
         self.listed = []
         self.ended = False
@@ -186,11 +197,14 @@ def parse(lines):
             if listed:
                 binary.listed.append(listed.group(1))
             continue
-        result = RESULT.search(line)
+        taken = TIME.search(line)
+        result = RESULT.search(TIME.sub("", line) if taken else line)
         if result:
             word = result.group(2)
             outcome = "passed" if word == "ok" else "failed" if word == "FAILED" else "skipped"
             binary.cases[result.group(1)] = outcome
+            if taken:
+                binary.times[result.group(1)] = taken.group(1)
             continue
         if EXITED.search(line):
             binary.why = line.strip()
@@ -215,14 +229,20 @@ def listed(paths):
     return held
 
 
-def suite(name, cases=(), error=None):
+def suite(name, cases=(), error=None, times=None):
+    """A testsuite. `times` maps a case to the seconds libtest reported."""
+    times = times or {}
     out = [f"  <testsuite name={quoteattr(clean(name))} tests=\"{len(cases)}\""
            f" failures=\"{sum(1 for _, o, _ in cases if o == 'failed')}\""
            f" errors=\"{(1 if error else 0) + sum(1 for _, o, _ in cases if o == 'stopped')}\""
            f" skipped=\"{sum(1 for _, o, _ in cases if o in ('skipped', 'not run'))}\">"]
     for case, outcome, said in cases:
         head = f"    <testcase name={quoteattr(clean(case))} classname={quoteattr(clean(name))}"
-        if outcome == "passed":
+        if case in times:
+            head += f' time="{times[case]}"'
+        if outcome == "passed" and said:
+            out.append(head + "><system-out>" + escape(clean(said)) + "</system-out></testcase>")
+        elif outcome == "passed":
             out.append(head + "/>")
         elif outcome == "skipped":
             out.append(head + "><skipped/></testcase>")
@@ -252,7 +272,7 @@ def job_results(job, logs, stamped, steps, tests_step,
         for binary in case_ran:
             # The corpus test walked only the named cases: its own result is
             # theirs, said case by case.
-            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIX)}
+            binary.cases = {k: v for k, v in binary.cases.items() if k.startswith(CASE_PREFIXES)}
         case_run = case_ran[-1] if case_ran else None
         ran = ran + case_ran
     held = held or {}
@@ -271,7 +291,7 @@ def job_results(job, logs, stamped, steps, tests_step,
     for name in named:
         if name in reported:
             continue
-        if name.startswith(CASE_PREFIX):
+        if name.startswith(CASE_PREFIXES):
             if case_run is None:
                 if budget_out is not None:
                     added.setdefault(None, []).append((name, "not run", not_run_message))
@@ -307,11 +327,15 @@ def job_results(job, logs, stamped, steps, tests_step,
                 any_failed = True
                 said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
                 said = said or "the test failed; libtest printed nothing for it"
+            elif outcome == "passed":
+                # What the adapter said of a case that passed, such as an
+                # entry the draft's rules cannot yet judge.
+                said = "\n".join(binary.outputs.get(case, [])).strip()[-KEPT:]
             cases.append((case, outcome, said))
         for case in added.get(binary.key, []):
             any_failed = any_failed or case[1] == "failed"
             cases.append(case)
-        suites.append(suite(binary.name, cases))
+        suites.append(suite(binary.name, cases, times=binary.times))
         if not binary.ended and binary.key != stopped_key:
             problems = True
             why = binary.why or "cargo printed no reason"
@@ -585,6 +609,66 @@ programs::a: test
         self.assertIsNone(cases["conformance/one"].find("*"))
         self.assertTrue(cases["conformance/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["conformance/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_a_result_line_with_its_seconds_gives_the_testcase_a_time(self):
+        log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "test a::fast ... ok <0.012s>\n"
+                       "test a::slow ... ok <61.5s>\n"
+                       "test a::broken ... FAILED <0.300s>\n"
+                       "test a::waits ... ignored, needs io_uring <0.000s>\n"
+                       "test a::bare ... ok\n"
+                       "test result: FAILED. 3 passed; 1 failed\n")
+        _, ran, _ = parse(lines_of([log], False))
+        self.assertEqual(ran[0].cases, {"a::fast": "passed", "a::slow": "passed", "a::broken": "failed",
+                                        "a::waits": "skipped", "a::bare": "passed"})
+        cases = self.cases(job_results("tests", [log], False, [], None))
+        self.assertEqual(cases["a::fast"].get("time"), "0.012")
+        self.assertEqual(cases["a::slow"].get("time"), "61.5")
+        self.assertEqual(cases["a::broken"].get("time"), "0.300")
+        self.assertEqual(cases["a::waits"].get("time"), "0.000")
+        self.assertIsNone(cases["a::bare"].get("time"))
+
+    def test_the_seconds_of_a_stamped_line_are_read(self):
+        log = self.log("1.000      Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                       "1.100 test a::b ... ok <2.5s>\n2.000 test result: ok. 1 passed\n")
+        cases = self.cases(job_results("unit", [log], True, [], None))
+        self.assertEqual(cases["a::b"].get("time"), "2.5")
+
+    def test_named_ledger_entries_are_tests_of_their_own(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case ledger/nope: no entry of the ledger has this id\n"
+                             "case ledger/good started\ntest ledger/good ... ok\n"
+                             "case ledger/gap started\n"
+                             "case ledger/gap said unsupported: a capability the draft lacks\n"
+                             "test ledger/gap ... ok\n"
+                             "case ledger/bad started\ncase ledger/bad said   bad want Accept\n"
+                             "test ledger/bad ... FAILED\n"
+                             "case conformance/one started\ntest conformance/one ... ok\n"
+                             "test conformance::adapter::ledger::the_ledger_reaches ... FAILED\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        build = self.log("  Executable tests/corpus.rs (target/gate/deps/corpus-4e5f)\n")
+        names = ["ledger/good", "ledger/gap", "ledger/bad", "ledger/nope", "conformance/one"]
+        result = job_results("tests", [build], False, [("failure", "Run the named tests")],
+                             "Run the named tests", names, {}, cases_log, None)
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"ledger/good", "ledger/gap", "ledger/bad", "conformance/one"})
+        self.assertIsNone(cases["ledger/good"].find("*"))
+        # An entry the draft's rules cannot judge yet passes, and says why.
+        self.assertIsNone(cases["ledger/gap"].find("failure"))
+        self.assertIn("unsupported", cases["ledger/gap"].find("system-out").text)
+        self.assertIn("want Accept", cases["ledger/bad"].find("failure").text)
+        self.assertNotIn("<error", "\n".join(result))
+
+    def test_a_stop_in_the_entries_stops_the_entry_running_and_not_runs_the_rest(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case ledger/one started\ntest ledger/one ... ok\n"
+                             "case ledger/two started\n")
+        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
+                             ["ledger/one", "ledger/two", "ledger/three"], {}, cases_log, 60)
+        cases = self.cases(result)
+        self.assertIsNone(cases["ledger/one"].find("*"))
+        self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
+        self.assertTrue(cases["ledger/three"].find("skipped").get("message").startswith(NOT_RUN))
 
     def test_a_binary_under_the_build_directory_layout_is_read(self):
         # Cargo's build-directory layout puts each test binary under
