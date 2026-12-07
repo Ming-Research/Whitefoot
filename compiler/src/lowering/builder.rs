@@ -661,7 +661,7 @@ const fn lower_source_mode(mode: CheckedMode) -> IrSourceMode {
     }
 }
 
-fn lower_source_argument(argument: &CheckedExpression) -> IrSourceArgument {
+pub(crate) fn lower_source_argument(argument: &CheckedExpression) -> IrSourceArgument {
     match argument {
         CheckedExpression::Binding { consume_root, .. } => IrSourceArgument::Binding {
             consume_root: *consume_root,
@@ -972,6 +972,8 @@ impl<'program> IrBuilder<'program> {
             return Err(LoweringFailure::InvalidCheckedProgram);
         }
         Ok(IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name,
             parameters: self.parameters,
             readonly_reference_parameters: self.readonly_reference_parameters,
@@ -988,6 +990,8 @@ impl<'program> IrBuilder<'program> {
                 .into_iter()
                 .map(|block| {
                     Ok(IrBlock {
+                        origins: Vec::new(),
+                        parameter_roles: Vec::new(),
                         parameters: block.parameters,
                         instructions: block.instructions,
                         terminator: block

@@ -1,0 +1,279 @@
+//! One mutation of a valid analysis-phase function per invariant: each breaks
+//! exactly that invariant and is reported as it.
+
+use super::{IrInvariant, validate_function};
+use crate::semantic::model::{BindingId, CheckedType, IntegerType};
+use crate::semantic::CheckedPlaceRoot;
+use crate::{
+    IrAnalysisInstruction, IrAnalysisTables, IrBlock, IrBlockId, IrCheckedType, IrConstant,
+    IrEnumType, IrFunction, IrInstruction, IrMatchTarget, IrNewContent, IrNodeId, IrOperation,
+    IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPlace, IrPlaceId, IrRegion, IrRegionId,
+    IrRegionKind, IrRoot, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
+};
+
+const BOOL: IrType = IrType::Checked(IrCheckedType(0));
+const U64: IrType = IrType::Checked(IrCheckedType(1));
+
+fn origin() -> IrOrigin {
+    IrOrigin {
+        node: IrNodeId(0),
+        statement: IrRegionId(0),
+    }
+}
+
+fn block(instructions: Vec<IrInstruction>, terminator: IrTerminator) -> IrBlock {
+    IrBlock {
+        parameters: Vec::new(),
+        origins: vec![origin(); instructions.len()],
+        instructions,
+        terminator,
+        parameter_roles: Vec::new(),
+    }
+}
+
+fn analysis(instruction: IrAnalysisInstruction) -> IrInstruction {
+    IrInstruction::Analysis(instruction)
+}
+
+fn one(result: u32) -> IrInstruction {
+    IrInstruction::Define {
+        result: IrValueId(result),
+        ty: U64,
+        operation: IrOperation::Constant(IrConstant::Integer { ty: U64, bits: 1 }),
+    }
+}
+
+fn write(value: u32, content: u32) -> IrInstruction {
+    analysis(IrAnalysisInstruction::Write {
+        place: IrPlaceId(0),
+        value: IrValueId(value),
+        new_contents: vec![IrNewContent {
+            root: IrRootId(0),
+            content: IrValueId(content),
+        }],
+        declares: false,
+        displaces_live_value: false,
+        releases_displaced_storage: false,
+        atomic_read_out: false,
+    })
+}
+
+fn jump(argument: u32) -> IrTerminator {
+    IrTerminator::Jump {
+        target: IrBlockId(3),
+        arguments: vec![IrValueId(argument)],
+        drops: Vec::new(),
+    }
+}
+
+/// `x: u64` and `flag: Bool` enter; each arm of `if flag` writes `x` with an
+/// equal constant; the join reads `x` and returns it.
+fn valid() -> IrFunction {
+    let entry = block(
+        vec![
+            analysis(IrAnalysisInstruction::EntryContent {
+                result: IrValueId(0),
+                root: IrRootId(0),
+            }),
+            analysis(IrAnalysisInstruction::EntryContent {
+                result: IrValueId(1),
+                root: IrRootId(1),
+            }),
+            analysis(IrAnalysisInstruction::Read {
+                result: IrValueId(2),
+                place: IrPlaceId(1),
+            }),
+        ],
+        IrTerminator::Match {
+            scrutinee: IrValueId(2),
+            enum_type: IrEnumType::Bool,
+            targets: vec![
+                IrMatchTarget {
+                    tag: 0,
+                    block: IrBlockId(1),
+                },
+                IrMatchTarget {
+                    tag: 1,
+                    block: IrBlockId(2),
+                },
+            ],
+        },
+    );
+    let mut join = block(
+        vec![
+            analysis(IrAnalysisInstruction::Read {
+                result: IrValueId(8),
+                place: IrPlaceId(0),
+            }),
+            analysis(IrAnalysisInstruction::Proof(crate::IrProof::Obligation {
+                record: 0,
+            })),
+        ],
+        IrTerminator::Return {
+            value: IrValueId(8),
+            drops: Vec::new(),
+        },
+    );
+    join.parameters = vec![(IrValueId(7), U64)];
+    join.parameter_roles = vec![IrParameterRole {
+        region: IrRegionId(0),
+        of: IrParameterOf::Content(IrRootId(0)),
+    }];
+    let root = |binding, ty| IrRoot {
+        key: IrRootKey::Storage(CheckedPlaceRoot::Binding(BindingId(binding))),
+        ty: IrCheckedType(ty),
+        node: Some(IrNodeId(0)),
+    };
+    let place = |root| IrPlace {
+        base: IrRootId(root),
+        steps: Vec::new(),
+        possible_roots: vec![IrRootId(root)],
+    };
+    IrFunction {
+        name: "fixture".to_owned(),
+        phase: IrPhase::Analysis,
+        analysis: IrAnalysisTables {
+            types: vec![CheckedType::Bool, CheckedType::Integer(IntegerType::U64)],
+            roots: vec![root(0, 1), root(1, 0)],
+            places: vec![place(0), place(1)],
+            regions: vec![IrRegion {
+                kind: IrRegionKind::Body,
+                node: None,
+                parent: None,
+                entry: IrBlockId(0),
+                blocks: 0..4,
+            }],
+            nodes: vec![crate::NodePath {
+                components: vec![0],
+            }],
+        },
+        parameters: Vec::new(),
+        readonly_reference_parameters: Vec::new(),
+        whole_read_reference_parameters: Vec::new(),
+        whole_write_reference_parameters: Vec::new(),
+        box_keeping_reference_parameters: Vec::new(),
+        source_signature: None,
+        source_calls: Vec::new(),
+        lock_ledger: Vec::new(),
+        result: U64,
+        values: vec![U64, BOOL, BOOL, U64, U64, U64, U64, U64, U64],
+        blocks: vec![
+            entry,
+            block(vec![one(3), write(3, 4)], jump(4)),
+            block(vec![one(5), write(5, 6)], jump(6)),
+            join,
+        ],
+        counted_ranges: Vec::new(),
+        overlaps: Vec::new(),
+        synthesis: None,
+        waits: false,
+    }
+}
+
+fn violated(function: &IrFunction) -> Option<IrInvariant> {
+    validate_function(function).err().map(|violation| violation.invariant)
+}
+
+#[test]
+fn a_valid_analysis_function_passes() {
+    assert_eq!(validate_function(&valid()), Ok(()));
+}
+
+/// Two arms define equal constants and write them: the join parameter is
+/// still required, because neither definition dominates the join.
+#[test]
+fn equal_values_in_sibling_arms_keep_their_join_parameter() {
+    let function = valid();
+    let constant = |block: usize| match &function.blocks[block].instructions[0] {
+        IrInstruction::Define { operation, .. } => operation.clone(),
+        other => panic!("fixture arm starts with its constant, got {other:?}"),
+    };
+    assert_eq!(constant(1), constant(2));
+    assert_eq!(validate_function(&function), Ok(()));
+}
+
+#[test]
+fn a_use_its_definition_does_not_dominate_is_refused() {
+    let mut function = valid();
+    // The first arm writes the constant the second arm defines.
+    function.blocks[1].instructions[1] = write(5, 4);
+    assert_eq!(
+        violated(&function),
+        Some(IrInvariant::SingleDominatingDefinition)
+    );
+}
+
+#[test]
+fn a_value_defined_twice_is_refused() {
+    let mut function = valid();
+    function.blocks[2].instructions[0] = one(3);
+    assert_eq!(
+        violated(&function),
+        Some(IrInvariant::SingleDominatingDefinition)
+    );
+}
+
+#[test]
+fn a_content_read_by_a_runtime_instruction_is_refused() {
+    let mut function = valid();
+    // The entry content of `x` is written back as an ordinary value.
+    function.blocks[1].instructions[1] = write(0, 4);
+    assert_eq!(violated(&function), Some(IrInvariant::ContentOperand));
+}
+
+#[test]
+fn a_write_missing_a_possible_root_is_refused() {
+    let mut function = valid();
+    function.analysis.places[0].possible_roots.push(IrRootId(1));
+    assert_eq!(violated(&function), Some(IrInvariant::NewContents));
+}
+
+#[test]
+fn an_instruction_without_an_origin_is_refused() {
+    let mut function = valid();
+    function.blocks[1].origins.pop();
+    assert_eq!(violated(&function), Some(IrInvariant::Origins));
+}
+
+#[test]
+fn a_parameter_without_a_role_is_refused() {
+    let mut function = valid();
+    function.blocks[3].parameter_roles.clear();
+    assert_eq!(violated(&function), Some(IrInvariant::Origins));
+}
+
+#[test]
+fn a_join_parameter_of_one_definition_is_refused() {
+    let mut function = valid();
+    // Neither arm's write reaches the join: both pass the entry content.
+    function.blocks[1].terminator = jump(0);
+    function.blocks[2].terminator = jump(0);
+    assert_eq!(violated(&function), Some(IrInvariant::TrivialParameter));
+}
+
+#[test]
+fn a_physical_type_in_an_analysis_function_is_refused() {
+    let mut function = valid();
+    function.values[3] = IrType::Integer {
+        width: 64,
+        signed: false,
+    };
+    assert_eq!(violated(&function), Some(IrInvariant::Phase));
+}
+
+#[test]
+fn an_analysis_instruction_in_a_run_function_is_refused() {
+    let mut function = valid();
+    function.phase = IrPhase::Run;
+    function.analysis = IrAnalysisTables::default();
+    function.values = vec![IrType::Unit; function.values.len()];
+    function.result = IrType::Unit;
+    for block in &mut function.blocks {
+        block.origins.clear();
+        block.parameter_roles.clear();
+        for (_, ty) in &mut block.parameters {
+            *ty = IrType::Unit;
+        }
+    }
+    assert_eq!(violated(&function), Some(IrInvariant::Phase));
+}

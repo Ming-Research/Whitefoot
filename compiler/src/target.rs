@@ -866,6 +866,7 @@ fn holds_union_enum(
         | IrType::KeySet
         | IrType::Entries { .. }
         | IrType::Address(_) => Ok(false),
+        IrType::Checked(_) => Err(TargetLayoutFailure::InvalidIr),
     }
 }
 
@@ -943,7 +944,9 @@ impl<'types> ReturnLeaves<'types> {
             }
             | IrType::Address(_)
             | IrType::RuntimeBoxPayload { .. } => self.integer(copies, 1),
-            IrType::Integer { .. } => return Err(TargetLayoutFailure::InvalidIr),
+            IrType::Integer { .. } | IrType::Checked(_) => {
+                return Err(TargetLayoutFailure::InvalidIr);
+            }
             IrType::Float { width: 32 | 64 } => {
                 self.floating = self.floating.saturating_add(copies);
             }
@@ -1867,6 +1870,7 @@ impl<'types> LayoutComputer<'types> {
             IrType::Float { .. } => Err(TargetLayoutFailure::InvalidIr),
             IrType::Nominal(id) => self.nominal_layout(id),
             IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => Ok(POINTER_LAYOUT),
+            IrType::Checked(_) => Err(TargetLayoutFailure::InvalidIr),
             IrType::Array { length: 0, .. } => Ok(Layout { size: 0, align: 1 }),
             IrType::Array { element, length } => {
                 let element = self.element(element)?;
@@ -2181,6 +2185,7 @@ impl<'types> LayoutComputer<'types> {
                 Some(TransferAccess::Scalar(ty))
             }
             IrType::Address(_) | IrType::RuntimeBoxPayload { .. } => Some(TransferAccess::Pointer),
+            IrType::Checked(_) => return Err(TargetLayoutFailure::InvalidIr),
             IrType::Nominal(id) => {
                 let nominal = self
                     .nominals
