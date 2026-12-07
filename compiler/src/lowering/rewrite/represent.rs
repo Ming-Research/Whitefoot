@@ -1370,7 +1370,7 @@ impl Representation<'_, '_> {
                                 referent,
                             });
                         }
-                        _ => match self.range_base(&written, &state)? {
+                        _ => match self.range_through(&mut rewritten, &written, &state)? {
                             Some((
                                 slice,
                                 [
@@ -1379,7 +1379,14 @@ impl Representation<'_, '_> {
                                         target_domain: Some(domain),
                                     },
                                 ],
+                                mut taken,
                             )) => {
+                                if let Some(taken) = taken.as_mut() {
+                                    Self::put_offset(&mut rewritten, taken, *offset);
+                                }
+                                if taken.is_some_and(|taken| !Self::all_put(&taken)) {
+                                    return Err(RewriteFailure::Malformed);
+                                }
                                 if releases {
                                     let previous = self.define(
                                         &mut rewritten,
@@ -1400,8 +1407,11 @@ impl Representation<'_, '_> {
                             }
                             // A path below a range element: the value stored
                             // at the address the element's path projects.
-                            Some((slice, steps)) => {
-                                let mut deferred = self.take_offsets(&mut rewritten, &written);
+                            Some((slice, steps, taken)) => {
+                                let mut deferred = match taken {
+                                    Some(taken) => taken,
+                                    None => self.take_offsets(&mut rewritten, &written),
+                                };
                                 let (address, referent) =
                                     self.range_address(&mut rewritten, slice, steps, &mut deferred)?;
                                 if !Self::all_put(&deferred) || self.value_type(value)? != referent.ty() {
@@ -2137,8 +2147,8 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(), RewriteFailure> {
-        if let Some((slice, steps)) = self.range_base(place, state)? {
-            return match steps {
+        if let Some((slice, steps, mut taken)) = self.range_through(out, place, state)? {
+            match steps {
                 // [REF-4] a range's one measure: its descriptor's length,
                 // or the constant the measure table fixes.
                 [IrStep::Measure(measure)] => match measure.cell(MeasuredKind::Range) {
@@ -2147,8 +2157,8 @@ impl Representation<'_, '_> {
                         result,
                         U64,
                         IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
-                    ),
-                    _ => self.define_as(out, result, U64, IrOperation::SliceMeasure { slice }),
+                    )?,
+                    _ => self.define_as(out, result, U64, IrOperation::SliceMeasure { slice })?,
                 },
                 [
                     IrStep::Index {
@@ -2156,6 +2166,9 @@ impl Representation<'_, '_> {
                         target_domain: Some(domain),
                     },
                 ] => {
+                    if let Some(taken) = taken.as_mut() {
+                        Self::put_offset(out, taken, *offset);
+                    }
                     let ty = self.range_element(slice)?.ty();
                     self.define_as(
                         out,
@@ -2166,7 +2179,7 @@ impl Representation<'_, '_> {
                             offset: *offset,
                             target_domain: (*domain).into(),
                         },
-                    )
+                    )?;
                 }
                 // [MSR-1] a measure of a run a range element holds.
                 [element @ .., IrStep::Measure(measure)] => {
@@ -2174,35 +2187,38 @@ impl Representation<'_, '_> {
                     for step in element.get(1..).unwrap_or_default() {
                         referent = self.projection(referent, *step)?.1;
                     }
+                    let mut deferred = match taken.take() {
+                        Some(taken) => taken,
+                        None => self.take_offsets(out, place),
+                    };
                     if let Some(bits) = Self::fixed_measure(*measure, referent)? {
-                        self.take_offsets(out, place);
-                        return self
-                            .define_as(
-                                out,
-                                result,
-                                U64,
-                                IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
-                            )
-                            ;
+                        // Today's lowering evaluates no offset of a measure
+                        // the element's type fixes.
+                        return self.define_as(
+                            out,
+                            result,
+                            U64,
+                            IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
+                        );
                     }
-                    let mut deferred = self.take_offsets(out, place);
                     let (container, referent) = self.range_address(out, slice, element, &mut deferred)?;
-                    if !Self::all_put(&deferred) {
-                        return Err(RewriteFailure::Malformed);
-                    }
-                    self.define_as(out, result, U64, Self::runtime_measure(*measure, referent, container))
+                    taken = Some(deferred);
+                    self.define_as(out, result, U64, Self::runtime_measure(*measure, referent, container))?;
                 }
                 _ => {
-                    let mut deferred = self.take_offsets(out, place);
+                    let mut deferred = match taken.take() {
+                        Some(taken) => taken,
+                        None => self.take_offsets(out, place),
+                    };
                     let (address, referent) = self.range_address(out, slice, steps, &mut deferred)?;
-                    if !Self::all_put(&deferred) {
-                        return Err(RewriteFailure::Malformed);
-                    }
+                    taken = Some(deferred);
                     self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
-                    return Ok(());
                 }
             }
-            ;
+            if taken.is_some_and(|taken| !Self::all_put(&taken)) {
+                return Err(RewriteFailure::Malformed);
+            }
+            return Ok(());
         }
         if let Some((IrStep::Measure(measure), prefix)) = place.steps.split_last() {
             let run = IrPlace {
@@ -2281,7 +2297,10 @@ impl Representation<'_, '_> {
         match *last {
             // [REF-4] a range formed over the run before the step.
             IrStep::Range { start, end } => {
-                let range = self.range_base(place, state)?;
+                let range = match self.formed_below(out, place, state, &mut deferred)? {
+                    Some((slice, steps)) => Some((slice, steps)),
+                    None => self.range_base(place, state)?,
+                };
                 let (slice, ty) = match range {
                     // A range of a range: the descriptor itself.
                     Some((slice, [_])) => (slice, self.value_type(slice)?),
@@ -2340,7 +2359,11 @@ impl Representation<'_, '_> {
             }
             // The address of the storage the place names.
             _ => {
-                let (address, _) = match self.range_base(place, state)? {
+                let range = match self.formed_below(out, place, state, &mut deferred)? {
+                    Some((slice, steps)) => Some((slice, steps)),
+                    None => self.range_base(place, state)?,
+                };
+                let (address, _) = match range {
                     Some((slice, steps)) => self.range_address(out, slice, steps, &mut deferred)?,
                     None => {
                         let (address, referent, steps) = self.place_base(out, place, state)?;
@@ -2635,6 +2658,80 @@ impl Representation<'_, '_> {
             .then_some((slice, rest)))
     }
 
+    /// The range `place` reaches through and the steps below it: the range
+    /// a holder holds, or a segment a `Segments` step selects before the
+    /// place's last step. A formed segment's place has its offsets taken off
+    /// `out`, given back to be put where each is projected.
+    fn range_through<'p>(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: &'p IrPlace,
+        state: &State,
+    ) -> Result<Option<(IrValueId, &'p [IrStep], Option<Deferred>)>, RewriteFailure> {
+        if let Some((slice, steps)) = self.range_base(place, state)? {
+            return Ok(Some((slice, steps, None)));
+        }
+        if Self::segment_position(place).is_none() {
+            return Ok(None);
+        }
+        let mut deferred = self.take_offsets(out, place);
+        let formed = self.formed_below(out, place, state, &mut deferred)?;
+        Ok(formed.map(|(slice, steps)| (slice, steps, Some(deferred))))
+    }
+
+    /// Where `place` selects a segment of a `Segments` run before its last
+    /// step, past the range a holder holds.
+    fn segment_position(place: &IrPlace) -> Option<usize> {
+        let position = place.steps.iter().position(|step| {
+            matches!(
+                step,
+                IrStep::Index {
+                    target_domain: None,
+                    ..
+                } | IrStep::All
+            )
+        })?;
+        (position + 1 < place.steps.len()).then_some(position)
+    }
+
+    /// [REF-4, TYPE-9] the segment `place` selects before its last step, as
+    /// today's lowering forms it where the place is used: the run's address,
+    /// the segment's index, then the segment's descriptor; and the steps
+    /// below it.
+    fn formed_below<'p>(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: &'p IrPlace,
+        state: &State,
+        deferred: &mut Deferred,
+    ) -> Result<Option<(IrValueId, &'p [IrStep])>, RewriteFailure> {
+        if self.range_base(place, state)?.is_some() {
+            return Ok(None);
+        }
+        let Some(position) = Self::segment_position(place) else {
+            return Ok(None);
+        };
+        let run = IrPlace {
+            base: place.base,
+            steps: place.steps[..position].to_vec(),
+            possible_roots: place.possible_roots.clone(),
+        };
+        let (address, referent, steps) = self.place_base(out, &run, state)?;
+        let (segments, referent) = self.project_steps(out, address, referent, steps, deferred)?;
+        let IrAddressed::Segments { element } = referent else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let operation = match place.steps[position] {
+            IrStep::Index { offset, .. } => {
+                Self::put_offset(out, deferred, offset);
+                IrOperation::SegmentSlice { segments, index: offset }
+            }
+            _ => IrOperation::SegmentsAll { segments },
+        };
+        let slice = self.define(out, IrType::Range { element }, operation)?;
+        Ok(Some((slice, &place.steps[position + 1..])))
+    }
+
     /// The address `place`'s steps start from, what it holds, and the steps
     /// below it: the slot of an addressed root, the storage a holder's path
     /// names, a reference parameter's incoming address, or a constant's
@@ -2811,6 +2908,10 @@ impl Representation<'_, '_> {
                 },
                 element(inner)?,
             ),
+            // [SHARE-2] one entry of the entries a key-set binding names.
+            (IrStep::Index { offset, .. }, IrAddressed::Entries { element: inner }) => {
+                (IrPlaceStep::EntriesElement { offset }, element(inner)?)
+            }
             _ => return Err(RewriteFailure::Unsupported("a place step")),
         };
         Ok((projection, IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?))

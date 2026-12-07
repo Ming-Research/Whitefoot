@@ -1959,3 +1959,17 @@ fn map_targets_compare_equal_with_todays_lowering() {
     assert_eq!(forms("main"), (vec!["set", "whole"], 0));
     assert_rewritten_equal(MAPS, OverlapLowering::Off, &["put", "count", "take", "both", "main"]);
 }
+
+/// A field of an element of one segment of a `Segments` run, read through a
+/// reference and written below a `Box`, each through the segment's range.
+const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row.wf");
+
+/// Entries a key-set target names: one written, and one matched by
+/// reference through the entries' binding.
+const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row.wf");
+
+#[test]
+fn segment_and_entry_elements_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(SEGMENTS, OverlapLowering::Off, &["read_byte", "main"]);
+    assert_rewritten_equal(ENTRIES, OverlapLowering::Off, &["replace_held", "main"]);
+}
