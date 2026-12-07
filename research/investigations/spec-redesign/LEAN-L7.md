@@ -76,6 +76,15 @@ prefix, and keeps it across a write of the contents.
   FN-2 and MSR-6 once the draft writes them) resolves const-generic names per
   instance before they reach a setting, or gives their values with the
   instance through `PlaceCtx`.
+- **Part L13 and accessibility.** L13 merged first. Its `mod5Field`
+  (`Whitefoot/Modules/Resolution.lean`) decides a field selection's
+  accessibility from the program, the module the selection is written in
+  and the declaration that owns the field. `RelSetting.accessible` takes a
+  type and a field name, so its instance gives `mod5Field`'s answer for the
+  module the relation is written in, with each type's owning declaration
+  from L3: a setting is then one module's, or the field moves to
+  `PlaceCtx`, which is per place. Either is a change of the interface layer
+  alone, made when L3 gives types their declarations.
 
 ## Readings the model makes
 
