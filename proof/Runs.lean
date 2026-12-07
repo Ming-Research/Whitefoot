@@ -177,7 +177,8 @@ def judge (w : Watch) (o : Owed) (act : ActId) (entry now : Store)
 /-- Evaluate the relations of one place of a function written at `pos`. -/
 def judgeAll (c : Case) (w : Watch) (fn : String) (place : PlaceKind) (pos : Whitefoot.Pos)
     (act : ActId) (entry now : Store) (extra : List (RootEntry Fixture.oldSetting) := []) : Watch :=
-  w
+  ((List.lookup fn c.rels).getD []).foldl (fun w o =>
+    if o.written.place == place && o.written.pos == pos then judge w o act entry now extra else w) w
 
 /-- Evaluate what a transfer passed, in the state where it lands: each
 header's invariants and each invariant statement. -/
