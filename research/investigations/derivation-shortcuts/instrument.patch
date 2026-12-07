@@ -148,10 +148,10 @@ index 563924ddf..eeba267ab 100644
  pub(crate) mod theory;
 diff --git a/compiler/src/semantic/kernel/derive/profile.rs b/compiler/src/semantic/kernel/derive/profile.rs
 new file mode 100644
-index 000000000..11b0a89a1
+index 000000000..2e6919bd1
 --- /dev/null
 +++ b/compiler/src/semantic/kernel/derive/profile.rs
-@@ -0,0 +1,1012 @@
+@@ -0,0 +1,1162 @@
 +//! Experiment of item 761, not for merge: where the derivation's time goes
 +//! over a function walked with stand-in facts, and how many of its proved
 +//! obligations a cheaper procedure over the same problem would have proved.
@@ -179,7 +179,7 @@ index 000000000..11b0a89a1
 +use super::literal::{AtomId, Lin, Literal, Rel};
 +use super::number::Num;
 +use super::problem::{Former, hold, integer_range};
-+use super::search::Given;
++use super::search::{Given, Problem, Work};
 +use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 +use crate::ir::{
 +    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof,
@@ -279,6 +279,25 @@ index 000000000..11b0a89a1
 +    /// The same by the number of literals given with no case: up to 8, 16,
 +    /// 32, 64, 128, and more.
 +    pub(crate) by_size: [[u128; 8]; 6],
++    /// Of the proved, those the decision on the connected literals proves,
++    /// and those it does not though the closure, the intervals or the
++    /// slice's theory step does.
++    pub(crate) part: (usize, usize),
++    /// The decision on the connected literals: its time, its theory calls
++    /// and its splits.
++    pub(crate) part_work: (u128, usize, usize),
++    /// Over the proved obligations, the time of the search, of the search
++    /// run again, of the closure and the intervals then the slice's theory
++    /// step then the search run again where none proves, and of the decision
++    /// on the connected literals then the search run again where it does
++    /// not prove; the last two with the index and the connected literals.
++    pub(crate) settings: [u128; 4],
++    /// The same by the number of literals given with no case.
++    pub(crate) settings_by_size: [[u128; 4]; 6],
++    /// Over the obligations not proved: the search and the rest, what the
++    /// closure, the intervals and the slice's theory step add, and what the
++    /// decision on the connected literals adds.
++    pub(crate) unproved: [u128; 3],
 +}
 +
 +fn tally(pair: &mut (usize, usize), value: usize) {
@@ -341,6 +360,22 @@ index 000000000..11b0a89a1
 +            for (total, more) in total.iter_mut().zip(more) {
 +                *total += more;
 +            }
++        }
++        self.part.0 += other.part.0;
++        self.part.1 += other.part.1;
++        self.part_work.0 += other.part_work.0;
++        self.part_work.1 += other.part_work.1;
++        self.part_work.2 += other.part_work.2;
++        for (total, more) in self.settings.iter_mut().zip(other.settings) {
++            *total += more;
++        }
++        for (total, more) in self.settings_by_size.iter_mut().zip(other.settings_by_size) {
++            for (total, more) in total.iter_mut().zip(more) {
++                *total += more;
++            }
++        }
++        for (total, more) in self.unproved.iter_mut().zip(other.unproved) {
++            *total += more;
 +        }
 +        self.slowest.extend(other.slowest);
 +        self.slowest.sort_by(|left, right| right.cmp(left));
@@ -427,6 +462,38 @@ index 000000000..11b0a89a1
 +            }
 +            out.push('\n');
 +        }
++        out.push_str(&format!(
++            "of the proved, the decision on the connected literals proves {}; it does not prove {} that the closure, the intervals or the slice's theory step proves\n",
++            self.part.0, self.part.1
++        ));
++        out.push_str(&format!(
++            "the decision on the connected literals: {} ms, theory calls {}, splits {}\n",
++            ms(self.part_work.0),
++            self.part_work.1,
++            self.part_work.2
++        ));
++        out.push_str("columns: ms of the search, of the search run again, of closure and intervals then the slice's theory step then the search again, of the decision on the connected literals then the search again\n");
++        out.push_str("  proved:");
++        for nanos in self.settings {
++            out.push_str(&format!(" {}", ms(nanos)));
++        }
++        out.push('\n');
++        for (label, row) in ["given <= 8", "<= 16", "<= 32", "<= 64", "<= 128", "more"]
++            .iter()
++            .zip(self.settings_by_size)
++        {
++            out.push_str(&format!("  proved, {label}:"));
++            for nanos in row {
++                out.push_str(&format!(" {}", ms(nanos)));
++            }
++            out.push('\n');
++        }
++        out.push_str(&format!(
++            "not proved, ms: the search and the rest {}, added by closure, intervals and the slice's theory step {}, added by the decision on the connected literals {}\n",
++            ms(self.unproved[0]),
++            ms(self.unproved[1]),
++            ms(self.unproved[2])
++        ));
 +        out.push_str("slowest functions, ms:");
 +        for (nanos, name) in &self.slowest {
 +            out.push_str(&format!(" {name} {};", ms(*nanos)));
@@ -676,8 +743,12 @@ index 000000000..11b0a89a1
 +    profile.probes += work.probes_root + work.probes_below;
 +    profile.splits += work.splits;
 +    let mut rest_nanos = 0;
++    let mut again_nanos = 0;
 +    if proved {
 +        profile.proved += 1;
++        let started = Instant::now();
++        let _ = negation.contradictory();
++        again_nanos = started.elapsed().as_nanos();
 +    } else {
 +        let started = Instant::now();
 +        let mut affirmed = base.clone();
@@ -727,10 +798,13 @@ index 000000000..11b0a89a1
 +        .iter()
 +        .map(|alternative| index.connected(&base.given, alternative))
 +        .collect::<Vec<_>>();
++    let connect_nanos = started.elapsed().as_nanos();
++    let started = Instant::now();
 +    let slice = slices
 +        .iter()
 +        .all(|units| theory.contradiction(units, &mut spent).is_some());
-+    let slice_nanos = started.elapsed().as_nanos();
++    let slice_theory_nanos = started.elapsed().as_nanos();
++    let slice_nanos = connect_nanos + slice_theory_nanos;
 +    profile.nanos[SLICE] += slice_nanos;
 +    tally(&mut profile.sliced, slices.iter().map(Vec::len).max().unwrap_or(0));
 +
@@ -746,6 +820,25 @@ index 000000000..11b0a89a1
 +        .all(|(units, alternative)| interval_refutes(units, alternative));
 +    let interval_nanos = started.elapsed().as_nanos();
 +    profile.nanos[INTERVAL] += interval_nanos;
++
++    let started = Instant::now();
++    let mut part_work = Work::default();
++    let mut part = true;
++    for units in &slices {
++        let (refuted, work) = part_refutes(units, &base.atoms);
++        part_work = super::add(part_work, work);
++        if !refuted {
++            part = false;
++            break;
++        }
++    }
++    let part_nanos = started.elapsed().as_nanos();
++    profile.part_work.0 += part_nanos;
++    profile.part_work.1 += part_work.theory.calls;
++    profile.part_work.2 += part_work.splits;
++    let shared = index_nanos + connect_nanos;
++    let two = shared + closure_nanos + interval_nanos + if closure || interval { 0 } else { slice_theory_nanos };
++    let one = shared + part_nanos;
 +
 +    let found = [interval, closure, slice, first];
 +    let kind = if !proved {
@@ -782,10 +875,29 @@ index 000000000..11b0a89a1
 +            *count += usize::from(found);
 +        }
 +        profile.cascade[found.iter().position(|found| *found).unwrap_or(4)] += 1;
-+    } else if found.contains(&true) && profile.beyond.len() < 40 {
-+        profile
-+            .beyond
-+            .push(format!("{function} at {point:?}: {found:?} for {goal:?}"));
++        profile.part.0 += usize::from(part);
++        profile.part.1 += usize::from(!part && (closure || interval || slice));
++        let settings = [
++            search_nanos,
++            again_nanos,
++            two + if closure || interval || slice { 0 } else { again_nanos },
++            one + if part { 0 } else { again_nanos },
++        ];
++        for (total, more) in profile.settings.iter_mut().zip(settings) {
++            *total += more;
++        }
++        for (total, more) in profile.settings_by_size[size].iter_mut().zip(settings) {
++            *total += more;
++        }
++    } else {
++        for (total, more) in profile.unproved.iter_mut().zip([search_nanos + rest_nanos, two, one]) {
++            *total += more;
++        }
++        if (found.contains(&true) || part) && profile.beyond.len() < 40 {
++            profile
++                .beyond
++                .push(format!("{function} at {point:?}: {found:?}, part {part} for {goal:?}"));
++        }
 +    }
 +    Ok(proved)
 +}
@@ -859,6 +971,44 @@ index 000000000..11b0a89a1
 +        }
 +        units
 +    }
++}
++
++/// Whether the decision [DER-1] finds the units alone contradictory: a
++/// problem of those literals with no choice and no rule, a read that no unit
++/// names taken as a plain atom, so that the search pairs only the reads the
++/// units name.
++fn part_refutes(units: &[Unit], atoms: &[AtomKind]) -> (bool, Work) {
++    let mut named = vec![false; atoms.len()];
++    let mut pending = units.iter().flat_map(|unit| unit.literal.atoms()).collect::<Vec<_>>();
++    while let Some(atom) = pending.pop() {
++        let Some(seen) = named.get_mut(atom as usize) else {
++            continue;
++        };
++        if *seen {
++            continue;
++        }
++        *seen = true;
++        if let Some(AtomKind::Read { subscripts, .. }) = atoms.get(atom as usize) {
++            pending.extend(subscripts.iter().flat_map(Lin::atoms));
++        }
++    }
++    let problem = Problem {
++        atoms: atoms
++            .iter()
++            .zip(&named)
++            .map(|(kind, named)| if *named { kind.clone() } else { AtomKind::Plain })
++            .collect(),
++        given: units
++            .iter()
++            .map(|unit| Given {
++                literal: unit.literal.clone(),
++                reaches: true,
++            })
++            .collect(),
++        choices: Vec::new(),
++        rules: Vec::new(),
++    };
++    problem.contradictory()
 +}
 +
 +/// `lin <= 0` divided by its coefficients' common divisor, the bound floored.

@@ -31,11 +31,14 @@ own measurement and is the one that measurement is judged by.
    problem prove, and at what cost: interval substitution, a difference
    closure, the theory step on the literals connected to the goal?
 4. Does any of them prove an obligation the derivation does not?
+5. Asked after the plan's first version: does [DER-1]'s own decision, run on
+   the literals connected to the goal alone, prove what those procedures
+   prove, and what does it cost beside them?
 
 ## The instrument
 
 [instrument.patch](instrument.patch) is the whole instrument, a patch on the
-work's branch at `fa094a3699215e732806268a01229dbc9029d8ab`; it is not on any
+work's branch at `ec7390f197b92396f2a18a19e5003dc966d308fd`; it is not on any
 branch. It adds a test-only module `kernel::derive::profile` and three report
 tests, each of which fails on purpose with its report as the message, as the
 derivation study's did.
@@ -52,8 +55,8 @@ derivation study's did.
   each phase timed: the state's facts (the joins' bounds apart), forming,
   the ceilings, the search of the problem with the goal's negation, and for an
   obligation not proved the search with the goal held and the undecided
-  joins.
-- **The procedures.** Beside it, over the same formed problem, four
+  joins. For a proved obligation the search is run and timed a second time.
+- **The procedures.** Beside it, over the same formed problem, five
   procedures answer whether the goal is proved, each alternative of the
   goal's negation taken in turn:
   - *first*: the theory step on every literal given with no case, which is
@@ -67,7 +70,10 @@ derivation study's did.
     tightened as it is written and at each disequality's constant;
   - *interval*: over the slice, each atom's interval from the bounds and
     equalities that name it alone, and a literal of the alternative false at
-    every point of that box.
+    every point of that box;
+  - *part*: [DER-1]'s decision, the search itself, on a problem made of the
+    slice alone, with no choice and no rule, a read that no literal of the
+    slice names taken as a plain atom.
 - **Guards.** A walk that takes more than 10 s is abandoned and named; none
   was.
 
@@ -81,9 +87,13 @@ and procedures; they are not a benchmark.
   on `010ca66c4871c471b2d30a160157f7f93b6084a2`: the corpus, `apps/firn`, and
   the two probes of question 1.
 - Run [47930184593](https://github.com/Ming-Research/Whitefoot/actions/runs/47930184593)
-  on `1d26eb8cbd5425110913886f901f97df86355ef8`, the patch here: the corpus
-  and `tests/programs` with the time split by kind of obligation and by
-  problem size, and the first probe with more generated cases.
+  on `1d26eb8cbd5425110913886f901f97df86355ef8`: the corpus and
+  `tests/programs` with the time split by kind of obligation and by problem
+  size, and the first probe with more generated cases.
+- Run [47935780609](https://github.com/Ming-Research/Whitefoot/actions/runs/47935780609)
+  on `f7b7d884773528ccc03c8f0cd2f12c124f00f5df`, the patch here: the same two
+  workloads with the procedure *part*, the search run a second time, and the
+  time of each setting over the proved obligations.
 
 ## Criterion for the implementation's measurement
 
@@ -100,3 +110,15 @@ proves. With the report test of the patch rerun on the implementation, over
 
 A rejection means the shortcuts are taken out again and the cause is
 measured before anything else is tried.
+
+Added on 2026-12-07 after run 47935780609, still before any implementation.
+That run showed that the search run a second time on the same problem takes
+0.45 of its first run over `tests/programs` and 0.68 over the corpus, and
+every procedure of the instrument runs after the search. The estimate above
+compared procedures run later with the search's first run. So the
+implementation's measurement gives both settings the same footing: each
+obligation is judged twice with each setting and the second time of each is
+the one compared. The threshold stays 60%. On that footing the instrument
+measured 34% over `tests/programs` for the closure and the intervals followed
+by the slice's theory step, and 39% for *part* (RESULTS.md, "The decision on
+the connected literals").

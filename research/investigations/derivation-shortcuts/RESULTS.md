@@ -135,7 +135,10 @@ What this shows:
   for the 70 they leave about 0.7, the search of the 6 left about 0.5) and
   from 28.6 to about 8 over the corpus: an estimate from the columns above,
   not a measurement of an implementation. That is about 40% and 30% of all
-  the time the derivation spends on proved obligations.
+  the time the derivation spends on proved obligations. Run 47935780609
+  measured the settings and found less, because these columns compare
+  procedures run later with the search's first run (section "The decision on
+  the connected literals").
 - **The obligations not proved cost the most here, and say little.** Most
   are open because the walk has no fact for them; an accepted program has
   none.
@@ -143,6 +146,78 @@ What this shows:
   `tests/programs` 1,278 intervals take 238.6, more than the 1,301 proved
   judgments, and the joins 194.1. No shortcut of this record touches either;
   the joins are item #787's.
+
+## The decision on the connected literals
+
+Run 47935780609, after the plan's first version, asked whether one shortcut
+could stand for the two: [DER-1]'s own decision on the slice alone
+(*part*). Its ground would be [DER-1]'s sentence that a set stays
+contradictory when literals are added to it and each split covers its item's
+cases, so whatever part of a problem's literals the decision refutes, it
+refutes the problem.
+
+| | Corpus | `tests/programs` |
+| --- | --- | --- |
+| proved by the derivation | 930 | 1,301 |
+| of those, proved by the closure, the intervals or the slice's theory step | 918 | 1,295 |
+| proved by *part* | 919 | 1,295 |
+| proved by one of those three and not by *part* | 0 | 0 |
+| proved by a procedure and not by the derivation | 0 | 0 |
+
+Milliseconds over the proved obligations. The two settings include the index
+and the connected literals, and the search run again for an obligation they
+do not prove.
+
+| | Corpus | `tests/programs` |
+| --- | --- | --- |
+| the search, first run | 25.9 | 95.2 |
+| the search, run again | 17.5 | 43.2 |
+| closure and intervals, then the slice's theory step | 9.4 | 14.6 |
+| *part* | 16.4 | 16.8 |
+
+The same four over `tests/programs`, by the number of literals given with no
+case: up to 8, 3.5, 2.2, 1.2 and 1.9; up to 16, 18.5, 12.1, 2.4 and 4.7; up
+to 32, 29.4, 22.3, 6.8 and 8.3; up to 64, 40.7, 5.0, 4.0 and 1.7; up to 128,
+3.1, 1.6, 0.1 and 0.1. Over the corpus: up to 8, 6.2, 2.9, 2.6 and 3.8; up to
+16, 7.0, 5.2, 2.7 and 3.7; up to 32, 8.2, 7.0, 3.2 and 7.5; up to 64, 4.1,
+2.0, 0.4 and 1.0; up to 128, 0.4, 0.4, 0.5 and 0.5.
+
+For the obligations not proved, the two shortcuts add 11.0 to the 223.1 of
+the search over the corpus and 10.9 to 430.7 over `tests/programs`; *part*
+adds 11.0 and 22.4. *part* took 2,369 theory calls and 79 splits over the
+corpus's 1,867 obligations and 2,676 and 208 over the 2,102 of
+`tests/programs`.
+
+What this shows:
+
+- **The search's first run is no fair base.** Run again on the same problem
+  it takes 0.68 of its first run over the corpus and 0.45 over
+  `tests/programs`, and every procedure runs after it. The cause was not
+  separated by a measurement (guess: the first run is the first to touch the
+  problem's memory). Against the search run again, the two shortcuts leave
+  54% over the corpus and 34% over `tests/programs`, not the 30% and 15% the
+  earlier section estimated.
+- ***part* proves what the two shortcuts prove.** It proved every obligation
+  that the closure, the intervals or the slice's theory step proved, one more
+  over the corpus, and none the derivation does not.
+- **Over `tests/programs` it costs nearly what they cost; over the corpus's
+  small problems it saves almost nothing.** It leaves 39% of the search run
+  again over `tests/programs` against their 34%, and 94% over the corpus
+  against their 54%: over the corpus, where a problem gives up to 8 literals
+  or between 17 and 32, the decision on the slice with its index costs more
+  than the search run again (3.8 against 2.9, and 7.5 against 7.0). *part* as
+  measured copies the problem's atoms and builds a problem for each
+  alternative, which an implementation need not.
+- **Of all the time of the proved obligations, the shortcuts take a quarter
+  at most.** With the facts and joins (55.4), forming and the ceilings (19.2)
+  and the search run again (43.2), the proved obligations of `tests/programs`
+  take 117.8; the two shortcuts save 28.6 of it (24%) and *part* 26.4 (22%).
+  Over the corpus, of 61.4 they save 8.1 (13%) and 1.1 (2%).
+
+One run on a shared runner, and totals of tens of milliseconds: over
+`tests/programs` the two settings differ by 15%, less than the third by which
+the corpus's phase times differed between the two earlier runs
+("Limitations").
 
 ## `apps/firn`
 
@@ -163,9 +238,10 @@ The derivation study measured its prototype, with no shortcut, on `apps/firn`
 ([derivation-ceiling RESULTS.md](../derivation-ceiling/RESULTS.md), "Criterion
 (4)"): the walk and judgments took 1.14 s of a 15.13 s one-core build, and the
 build's ratio per thousand lines against a Redis build was 1.04. If the
-shortcuts took 40% from that 1.14 s, the build would be about 3% shorter. The
-owner's condition, a build of the same order as a like Rust or C++ program's,
-was met there without them.
+shortcuts took from that 1.14 s the 24% that run 47935780609 measured of the
+proved obligations' time over `tests/programs`, the build would be about 2%
+shorter. The owner's condition, a build of the same order as a like Rust or
+C++ program's, was met there without them.
 
 ## Limitations
 
