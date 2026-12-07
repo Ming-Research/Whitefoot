@@ -228,6 +228,32 @@ fn a_join_records_the_bounds_every_input_gives() {
     });
 }
 
+/// [DER-1, DIAG-1] a judgment carries what remains of its goal: nothing
+/// where the goal is proved, the whole goal where it is open or refuted, and
+/// of a conjunction only the conjuncts not proved.
+#[test]
+fn a_judgment_s_residual_is_what_it_leaves_unproved() {
+    let mut goals = BTreeMap::new();
+    let mut conjunctions = 0;
+    each_invariant(PICK, "pick", |_, state, point, invariant, goal| {
+        goals.insert(invariant.to_owned(), goal.clone());
+        let judged = judge(state, point, goal).expect("judged");
+        if judged.outcome == Outcome::Proved {
+            assert_eq!(judged.residual, Vec::new(), "{invariant}");
+        } else {
+            assert_eq!(judged.residual, vec![goal.clone()], "{invariant}: {:?}", judged.outcome);
+        }
+        if invariant == "three" {
+            let both = Relation::And(vec![goals["above"].clone(), goals["one"].clone()]);
+            let judged = judge(state, point, &both).expect("judged");
+            assert!(matches!(judged.outcome, Outcome::Open { .. }), "{:?}", judged.outcome);
+            assert_eq!(judged.residual, vec![goals["one"].clone()]);
+            conjunctions += 1;
+        }
+    });
+    assert_eq!(conjunctions, 1);
+}
+
 /// [STATE-4] a join's bounds are computed once for the facts its inputs end
 /// with: a fact added at or after the join leaves the derivation's work on
 /// joins unchanged, and a fact added in one of its inputs computes them
