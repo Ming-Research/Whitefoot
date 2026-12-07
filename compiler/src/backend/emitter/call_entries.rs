@@ -1053,6 +1053,8 @@ mod tests {
 
     fn jump(parameters: &[u32], target: u32, arguments: &[u32]) -> IrBlock {
         IrBlock {
+            origins: Vec::new(),
+            parameter_roles: Vec::new(),
             parameters: parameters
                 .iter()
                 .map(|value| (IrValueId(*value), U64))
@@ -1068,6 +1070,8 @@ mod tests {
 
     fn function(blocks: Vec<IrBlock>) -> IrFunction {
         IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name: "origins".to_owned(),
             parameters: vec![(IrValueId(0), U64), (IrValueId(1), U64)],
             readonly_reference_parameters: Vec::new(),
@@ -1172,6 +1176,8 @@ mod tests {
         let address = IrType::Address(referent);
         let mut function = function(vec![
             IrBlock {
+                origins: Vec::new(),
+                parameter_roles: Vec::new(),
                 parameters: Vec::new(),
                 instructions: Vec::new(),
                 terminator: IrTerminator::Match {
@@ -1192,6 +1198,8 @@ mod tests {
             jump(&[], 4, &[0]),
             jump(&[], 3, &[0, 1]),
             IrBlock {
+                origins: Vec::new(),
+                parameter_roles: Vec::new(),
                 parameters: vec![(IrValueId(9), address), (IrValueId(10), address)],
                 instructions: [9, 10, 0]
                     .into_iter()
