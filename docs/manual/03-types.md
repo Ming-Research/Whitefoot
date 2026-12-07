@@ -1,0 +1,616 @@
+# 3. 类型和泛型
+
+`struct` 把几个字段放在一起，`enum` 在几个变体里选一个。两者都是按名字区分的类型：字段一样的两个 struct 是两个类型。能不能复制、能不能丢由字段和声明决定，`move` 怎么写见第 5 章。
+
+## 构造要按声明的顺序，把每个字段都带着名字写出来
+
+字段不能少，不能多，不能换位置，名字不能拼错。
+
+能过：
+
+```whitefoot
+struct Window {
+  width: u64;
+  height: u64;
+}
+
+fn tall() -> result: u64 pure {
+  let w = Window(width: 3_u64, height: 2_u64);
+  return w.height;
+}
+```
+
+被拒：两个字段换了位置。
+
+```whitefoot reject GRAM-8
+struct Window {
+  width: u64;
+  height: u64;
+}
+
+fn tall() -> result: u64 pure {
+  let w = Window(height: 2_u64, width: 3_u64);
+  return w.height;
+}
+```
+
+## 枚举的变体写 `枚举名::变体(...)`，没有载荷也要写括号
+
+变体属于它的枚举，写在枚举名后面。变体声明里没有的字段，构造里也不能写。
+
+能过：
+
+```whitefoot
+enum Light {
+  Off();
+  On(level: u8);
+}
+
+fn dim() -> result: Light pure {
+  return Light::On(level: 3_u8);
+}
+```
+
+被拒：`Off` 没有载荷，却写了字段。
+
+```whitefoot reject GRAM-8
+enum Light {
+  Off();
+  On(level: u8);
+}
+
+fn dim() -> result: Light pure {
+  return Light::Off(level: 3_u8);
+}
+```
+
+## 泛型类型的类型实参紧跟在类型名后面，不用 `::`
+
+构造泛型类型时，实参直接写在名字后面。函数调用才用 `::<...>`，两种写法不能混。
+
+能过：
+
+```whitefoot
+struct Pair<T> {
+  left: T;
+  right: T;
+}
+
+fn pair() -> result: Pair<u8> pure {
+  return Pair<u8>(left: 1_u8, right: 2_u8);
+}
+```
+
+被拒：构造里用了函数调用的 `::`。
+
+```whitefoot reject TYPE-5
+struct Pair<T> {
+  left: T;
+  right: T;
+}
+
+fn pair() -> result: Pair<u8> pure {
+  return Pair::<u8>(left: 1_u8, right: 2_u8);
+}
+```
+
+被拒：泛型类型的构造省了实参。
+
+```whitefoot reject TYPE-5
+struct Pair<T> {
+  left: T;
+  right: T;
+}
+
+fn pair() -> result: Pair<u8> pure {
+  return Pair(left: 1_u8, right: 2_u8);
+}
+```
+
+## 字段都能复制的类型才能复制，放进 `Box` 就不行
+
+不写 `nocopy` 也一样：只要有一个字段不能复制，整个类型就不能复制，裸用两次要被拒。
+
+能过：两个字段都是整数。
+
+```whitefoot
+struct Pair {
+  left: u8;
+  right: u8;
+}
+
+fn twice(p: Pair) -> result: u8 pure {
+  let a = p;
+  let b = p;
+  return b.left;
+}
+```
+
+被拒：其中一个字段是 `Box<u8>`。
+
+```whitefoot reject OWN-1
+struct Pair {
+  left: u8;
+  right: Box<u8>;
+}
+
+fn twice(p: Pair) -> result: u8 pure {
+  let a = p;
+  let b = p;
+  return 0_u8;
+}
+```
+
+## `==` 只给相等类型：字段都是整数的 struct 可以，带浮点字段或 `nocopy` 的不行
+
+浮点本身不是相等类型，有浮点字段的 struct 也不是；声明了 `nocopy` 的类型也不是。
+
+能过：
+
+```whitefoot
+struct Point {
+  x: u32;
+  y: u32;
+}
+
+fn same(a: Point, b: Point) -> result: Bool pure {
+  return a == b;
+}
+```
+
+被拒：多了一个浮点字段。
+
+```whitefoot reject OP-1
+struct Point {
+  x: u32;
+  y: f64;
+}
+
+fn same(a: Point, b: Point) -> result: Bool pure {
+  return a == b;
+}
+```
+
+被拒：声明了 `nocopy`。
+
+```whitefoot reject OP-1
+nocopy struct Point {
+  x: u32;
+  y: u32;
+}
+
+fn same(a: Point, b: Point) -> result: Bool pure {
+  return a == b;
+}
+```
+
+## `len` 这样的度量不能赋值，要用改它的窗口操作
+
+窗口的 `len`、`cap` 随操作变，只读不写。要改长度，放元素或取元素。
+
+能过：
+
+```whitefoot
+fn main() -> status: std::process::ExitStatus pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 1_u64);
+  let n = r.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：直接写 `len`。
+
+```whitefoot reject TYPE-2
+fn main() -> status: std::process::ExitStatus pure {
+  let r = slots_new::<u64, 4>();
+  set r.len = 2_u64;
+  let n = r.len;
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+## 调用泛型函数，类型实参要全部写出来，不多不少
+
+没有推断：每个类型参数都在 `::<...>` 里写明。
+
+能过：
+
+```whitefoot
+fn pick<T: drop>(value: T) -> result: T pure {
+  return move value;
+}
+
+fn call() -> result: u8 pure {
+  return pick::<u8>(value: 1_u8);
+}
+```
+
+被拒：没写实参。
+
+```whitefoot reject FN-2
+fn pick<T: drop>(value: T) -> result: T pure {
+  return move value;
+}
+
+fn call() -> result: u8 pure {
+  return pick(value: 1_u8);
+}
+```
+
+被拒：多写了一个。
+
+```whitefoot reject FN-2
+fn pick<T: drop>(value: T) -> result: T pure {
+  return move value;
+}
+
+fn call() -> result: u8 pure {
+  return pick::<u8, u8>(value: 1_u8);
+}
+```
+
+## `T: copy` 的实参要能复制
+
+界写的是实参得有的本事：`copy` 要能复制。函数体在写界的那一刻按这个本事检查，所以体里可以把值裸用两次；实参没有这个本事，调用处被拒。
+
+能过：
+
+```whitefoot
+fn twice<T: copy>(value: T) -> (first: T, second: T) pure {
+  return value, value;
+}
+
+fn pair() -> result: u8 pure {
+  let payload = 3_u8;
+  let (a, b) = twice::<u8>(value: payload);
+  return a;
+}
+```
+
+被拒：实参是 `Box<u8>`。
+
+```whitefoot reject PROV-6
+fn twice<T: copy>(value: T) -> (first: T, second: T) pure {
+  return value, value;
+}
+
+fn pair() -> result: u8 pure {
+  let payload = box_new::<u8>(value: 3_u8);
+  let (a, b) = twice::<Box<u8>>(value: move payload);
+  return 0_u8;
+}
+```
+
+## `T: drop` 的实参要能丢，`nodrop` 的类型不行
+
+没有界的参数什么本事都没有。`drop` 让函数体可以让值走到作用域尽头。
+
+能过：
+
+```whitefoot
+struct Lease {
+  slot: u8;
+}
+
+fn discard<T: drop>(value: T) -> result: unit pure {
+  return unit;
+}
+
+fn end() -> result: unit pure {
+  let lease = Lease(slot: 3_u8);
+  return discard::<Lease>(value: move lease);
+}
+```
+
+被拒：`Lease` 声明成 `nodrop`。
+
+```whitefoot reject PROV-6
+nodrop struct Lease {
+  slot: u8;
+}
+
+fn discard<T: drop>(value: T) -> result: unit pure {
+  return unit;
+}
+
+fn end() -> result: unit pure {
+  let lease = Lease(slot: 3_u8);
+  return discard::<Lease>(value: move lease);
+}
+```
+
+## `T: Eq` 的实参要是相等类型
+
+`Eq` 让函数体能用 `==`，同时带来复制。浮点和带浮点字段的类型不是相等类型。
+
+能过：
+
+```whitefoot
+struct Pair {
+  x: u32;
+  y: u32;
+}
+
+fn same<T: Eq>(left: T, right: T) -> result: Bool pure {
+  return left == right;
+}
+
+fn check(a: Pair) -> result: Bool pure {
+  return same::<Pair>(left: a, right: a);
+}
+```
+
+被拒：`Pair` 里有浮点字段。
+
+```whitefoot reject FN-2
+struct Pair {
+  x: u32;
+  y: f64;
+}
+
+fn same<T: Eq>(left: T, right: T) -> result: Bool pure {
+  return left == right;
+}
+
+fn check(a: Pair) -> result: Bool pure {
+  return same::<Pair>(left: a, right: a);
+}
+```
+
+## 泛型递归：每个实参要么原位转发，要么是不含参数的封闭项
+
+递归调用里，位置 i 的实参要么就是调用者自己的第 i 个参数，原样转发，要么是不含调用者任何参数的类型。换位置、拿参数拼新类型，实例就可能无穷多，被拒。
+
+能过：`i32` 是封闭项。
+
+```whitefoot
+fn poly<T: drop>(x: T) -> result: T pure {
+  let y = poly::<i32>(x: 0_i32);
+  return move x;
+}
+```
+
+被拒：两个参数互换了位置。
+
+```whitefoot reject FN-6
+fn permute<A: drop, B: drop>() -> result: unit pure {
+  return permute::<B, A>();
+}
+```
+
+## 接口列出要提供的函数，`binding` 按声明顺序逐个选出实现
+
+`binding` 对接口的每个函数写一条，顺序和接口一致，不少、不多。
+
+能过：
+
+```whitefoot
+interface Pair {
+  fn first() -> result: i32 pure;
+  fn second() -> result: i32 pure;
+}
+
+binding Both : Pair {
+  first = make_first;
+  second = make_second;
+}
+
+fn make_first() -> result: i32 pure {
+  return 1_i32;
+}
+
+fn make_second() -> result: i32 pure {
+  return 2_i32;
+}
+```
+
+被拒：两条换了顺序。
+
+```whitefoot reject FN-3
+interface Pair {
+  fn first() -> result: i32 pure;
+  fn second() -> result: i32 pure;
+}
+
+binding Both : Pair {
+  second = make_second;
+  first = make_first;
+}
+
+fn make_first() -> result: i32 pure {
+  return 1_i32;
+}
+
+fn make_second() -> result: i32 pure {
+  return 2_i32;
+}
+```
+
+被拒：漏了一条。
+
+```whitefoot reject FN-3
+interface Pair {
+  fn first() -> result: i32 pure;
+  fn second() -> result: i32 pure;
+}
+
+binding Both : Pair {
+  first = make_first;
+}
+
+fn make_first() -> result: i32 pure {
+  return 1_i32;
+}
+
+fn make_second() -> result: i32 pure {
+  return 2_i32;
+}
+```
+
+## 泛型函数用接口，要在尖括号里写 `interface`，调用处传 `binding` 的名字
+
+头里写 `<interface Source>` 才把接口带进来；没有 `interface`，`Source` 只是一个普通的类型参数。调用时传的是 `binding`，不是接口、不是别的函数。
+
+能过：
+
+```whitefoot
+interface Source {
+  fn value() -> result: u8 pure;
+}
+
+fn one() -> result: u8 pure {
+  return 1_u8;
+}
+
+binding OneSource : Source {
+  value = one;
+}
+
+fn read<interface Source>() -> result: u8 pure {
+  return Source::value();
+}
+
+fn go() -> result: u8 pure {
+  return read::<OneSource>();
+}
+```
+
+被拒：头里漏了 `interface`。
+
+```whitefoot reject FN-5
+interface Source {
+  fn value() -> result: u8 pure;
+}
+
+fn one() -> result: u8 pure {
+  return 1_u8;
+}
+
+binding OneSource : Source {
+  value = one;
+}
+
+fn read<Source>() -> result: u8 pure {
+  return Source::value();
+}
+
+fn go() -> result: u8 pure {
+  return read::<OneSource>();
+}
+```
+
+## 常量表是只读的：能读元素、字段和长度，不能写，也不能 `move`
+
+`const` 是整个程序一份的静态数据。
+
+能过：
+
+```whitefoot
+const table: Array<u8, 4> =[10_u8, 20_u8, 30_u8, 40_u8];
+
+fn third() -> result: u8 pure {
+  return table[2_u64];
+}
+```
+
+被拒：给常量赋值。
+
+```whitefoot reject CONST-2
+const answer: i32 = 1_i32;
+
+fn change() -> result: unit pure {
+  set answer = 2_i32;
+  return unit;
+}
+```
+
+被拒：`move` 一个常量。
+
+```whitefoot reject OWN-1
+const pattern: Array<u8, 5> = "abcde";
+
+fn copied() -> result: Array<u8, 5> pure {
+  let t = move pattern;
+  return t;
+}
+```
+
+## 整个读一个常量，类型要能复制
+
+能复制的常量整个读出来是一份拷贝。`nocopy` 的 struct 常量只能读它的字段。
+
+能过：
+
+```whitefoot
+struct Window {
+  width: u64;
+  height: u64;
+}
+
+const frame: Window = Window(width: 3_u64, height: 2_u64);
+
+fn whole() -> result: u64 pure {
+  let w = frame;
+  return w.width;
+}
+```
+
+被拒：`Window` 声明成 `nocopy`。
+
+```whitefoot reject OWN-1
+nocopy struct Window {
+  width: u64;
+  height: u64;
+}
+
+const frame: Window = Window(width: 3_u64, height: 2_u64);
+
+fn whole() -> result: u64 pure {
+  let w = frame;
+  return w.width;
+}
+```
+
+## 常量实参的类型要和参数的类型完全相同
+
+`u8` 的常量参数转给 `u64` 的参数也不行，哪怕每个 `u8` 的值都放得进 `u64`。
+
+能过：
+
+```whitefoot
+fn echo<const n: u64>() -> r: u64 pure {
+  return n;
+}
+
+fn forward<const m: u64>() -> r: u64 pure {
+  return echo::<m>();
+}
+```
+
+被拒：`m` 是 `u8`。
+
+```whitefoot reject CONST-1
+fn echo<const n: u64>() -> r: u64 pure {
+  return n;
+}
+
+fn forward<const m: u8>() -> r: u64 pure {
+  return echo::<m>();
+}
+```
+
+## 接受了也要看
+
+- 静默（代码和构建变大）：泛型按实参逐组展开，每组不同的实参生成一份代码，调用仍是直接调用。实参组合多时，代码和构建时间成倍增长；查组合数和产物大小。
+- 静默（逻辑错）：`binding` 不证明任何规律。哈希是否和相等一致、顺序是否传递，编译器都不管，要自己测。
+- 静默（占栈）：能复制的大常量表，裸用一次就复制一份进栈帧；用 `&table` 或区间借用，用 `whitefootc --stack-ledger` 看。
+- 静默（逻辑错）：选 `const` 不免去下标的证明，查表仍要证明下标小于长度。
+- 静默（逻辑错）：`readonly` 只说字段不能被赋值，不说值不变；模块自己的操作仍可以改它。
+
+## 怎样选
+
+- 界取函数体用到的最小本事：只移动用不写界，要丢写 `drop`，要重复用写 `copy`，要 `==` 写 `Eq`。界越大，能传的实参越少。
+- 行为在编译期就定了：用 `interface` 和 `binding`，或者把函数当实参；要到运行时才选，用 `enum` 加 `match`（第 2 章）。
+- 固定的查表、消息和记录：写成 `const`，不要启动时造一个数组再填。
+- 要存一个值又不让它被复制：给类型声明 `nocopy`；要保证一定被亲手收尾：声明 `nodrop`（第 5 章）。
