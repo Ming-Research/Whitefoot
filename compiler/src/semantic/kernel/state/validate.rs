@@ -1,0 +1,183 @@
+//! The state's own checks: each selection has one arm per arm of its join,
+//! a value has one checked type, which is both its IR value's type and the
+//! type of each place it is held at, the root's type walked down the place's
+//! path, every step of which selects a part of that type (checked as each
+//! value is formed); each condition compares integers of one known type, and
+//! a fact names only values defined where it holds.
+
+use super::facts::Fact;
+use super::graph::Def;
+use super::values::{Node, ValueId};
+use super::{State, StateFailure};
+use crate::ir::IrValueId;
+use crate::semantic::model::CheckedType;
+
+/// What a value needs defined before it exists.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Anchor {
+    Value(IrValueId),
+    /// A selection exists where its join begins.
+    Join(usize),
+}
+
+/// Where a fact is held: where a block begins, or where it ends.
+#[derive(Clone, Copy)]
+enum At {
+    Entry(usize),
+    End(usize),
+}
+
+impl State<'_> {
+    /// Checks the state formed so far and every block's entry facts.
+    pub(crate) fn validate(&mut self) -> Result<(), StateFailure> {
+        for node in self.values.nodes() {
+            match node {
+                Node::Select { join, arms } => {
+                    let edges = self.graph.arms(join.index()).len();
+                    if arms.len() != edges {
+                        return Err(StateFailure(format!(
+                            "a selection at block {} has {} arms for {edges} edges",
+                            join.0,
+                            arms.len()
+                        )));
+                    }
+                }
+                Node::Cond { conditions, .. } => {
+                    for condition in conditions {
+                        let mut integer = None;
+                        for operand in condition.operands() {
+                            match (self.values.ty(operand), integer) {
+                                (None, _) => {
+                                    return Err(StateFailure(format!(
+                                        "a condition {condition:?} compares a value of no known type"
+                                    )));
+                                }
+                                (Some(CheckedType::Integer(ty)), None) => integer = Some(ty),
+                                (Some(CheckedType::Integer(ty)), Some(known)) if ty == known => {}
+                                (Some(other), _) => {
+                                    return Err(StateFailure(format!(
+                                        "a condition {condition:?} compares a value of {other:?}"
+                                    )));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.entry_facts()?;
+        let entries = self.fact_entries.clone().unwrap_or_default();
+        for block in self.graph.order.clone() {
+            for fact in entries.get(block).map_or(&[][..], Vec::as_slice) {
+                self.check_fact(fact, At::Entry(block))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn check_fact(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
+        if let Fact::Guarded {
+            join,
+            excluded,
+            fact,
+        } = fact
+        {
+            for (arm, edge) in self.graph.arms(join.index()).iter().enumerate() {
+                if !excluded.contains(&arm) {
+                    self.check_fact(fact, At::End(edge.from))?;
+                }
+            }
+            return Ok(());
+        }
+        for value in fact.values() {
+            let mut anchors = Vec::new();
+            self.anchors(value, &mut anchors);
+            for anchor in anchors {
+                if !self.anchored(anchor, at) {
+                    return Err(StateFailure(format!(
+                        "a fact {fact:?} names {anchor:?}, which is not defined where it holds"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn anchors(&self, value: ValueId, anchors: &mut Vec<Anchor>) {
+        let path_anchors = |path: &[super::values::Step], anchors: &mut Vec<Anchor>| {
+            for step in path {
+                match *step {
+                    super::values::Step::Index(index) | super::values::Step::Key(index) | super::values::Step::Page(index) => {
+                        self.anchors(index, anchors);
+                    }
+                    super::values::Step::Range { start, end } => {
+                        self.anchors(start, anchors);
+                        self.anchors(end, anchors);
+                    }
+                    super::values::Step::Part {
+                        length: Some(length),
+                        ..
+                    } => self.anchors(length, anchors),
+                    _ => {}
+                }
+            }
+        };
+        match self.values.node(value) {
+            Node::Opaque(value) => anchors.push(Anchor::Value(*value)),
+            Node::Operation { operands, .. } => {
+                for operand in operands {
+                    self.anchors(*operand, anchors);
+                }
+            }
+            Node::Construct { fields, .. } => {
+                for field in fields {
+                    self.anchors(*field, anchors);
+                }
+            }
+            Node::Entry { path, .. } => path_anchors(path, anchors),
+            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+                anchors.push(Anchor::Value(*content));
+                path_anchors(path, anchors);
+            }
+            Node::Sub { value, path } => {
+                self.anchors(*value, anchors);
+                path_anchors(path, anchors);
+            }
+            Node::Cond {
+                conditions,
+                then,
+                otherwise,
+            } => {
+                for condition in conditions {
+                    for operand in condition.operands() {
+                        self.anchors(operand, anchors);
+                    }
+                }
+                self.anchors(*then, anchors);
+                self.anchors(*otherwise, anchors);
+            }
+            Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
+            Node::Offset { value, .. } => self.anchors(*value, anchors),
+            Node::Constant(_) | Node::Unspecified => {}
+        }
+    }
+
+    /// Whether `anchor` is defined where a fact is held.
+    fn anchored(&self, anchor: Anchor, at: At) -> bool {
+        let (block, entry) = match at {
+            At::Entry(block) => (block, true),
+            At::End(block) => (block, false),
+        };
+        match anchor {
+            Anchor::Join(join) => self.graph.dominates(join, block),
+            Anchor::Value(value) => match self.graph.defs.get(value.index()).copied().flatten() {
+                Some(Def::Parameter { block: defined, .. }) => self.graph.dominates(defined, block),
+                Some(Def::Instruction { block: defined, .. }) => {
+                    self.graph.dominates(defined, block) && !(entry && defined == block)
+                }
+                None => false,
+            },
+        }
+    }
+}
