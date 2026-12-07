@@ -1198,7 +1198,8 @@ fn self_transfers_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(TAILS, OverlapLowering::Off, &["summed", "counted"]);
 }
 
-/// A destructuring `let` of a struct whose `..` covers a `Box` [GRAM-4], and
+/// Destructuring `let`s of a struct, one whose `..` covers a `Box` and one
+/// whose binders are borrowed, so each is kept in a slot [GRAM-4], and
 /// propagations [OP-14], one whose `Err` path releases a `Box` live at the
 /// `propagate`.
 const DESTRUCTURES: &[u8] = br#"struct Two {
@@ -1216,6 +1217,18 @@ fn halves(value: u64) -> result: u64 pure {
   let both = two(value: value);
   let Two(left: kept, ..) = move both;
   return kept.inner;
+}
+
+fn peek_box(cell: &Box<u64>) -> result: u64 reads(cell) {
+  return cell^.inner;
+}
+
+fn halves_kept(value: u64) -> result: u64 pure {
+  let both = two(value: value);
+  let Two(left: one, right: other) = move both;
+  let seen = peek_box(cell: &one);
+  let more = peek_box(cell: &other);
+  return seen +wrap more;
 }
 
 fn doubled(x: u8) -> result: Result<u8, Overflow> pure {
@@ -1284,7 +1297,7 @@ fn destructurings_and_propagations_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(
         DESTRUCTURES,
         OverlapLowering::Off,
-        &["two", "halves", "doubled", "guarded"],
+        &["two", "halves", "halves_kept", "doubled", "guarded"],
     );
 }
 

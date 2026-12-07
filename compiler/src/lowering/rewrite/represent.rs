@@ -274,19 +274,26 @@ pub(crate) fn represent<'c>(
         rejoined,
         statement_start: 0,
         scrutinees: HashMap::new(),
+        destructured: HashMap::new(),
         tail_entry: layout.tail_entry,
         tail_parameters,
         tail_calls: HashMap::new(),
         tail_jumps: HashMap::new(),
     };
     representation.awaited_types()?;
-    let entry_states = representation.entry_states()?;
-    for (block, state) in entry_states.into_iter().enumerate() {
-        representation.block(block, state.unwrap_or_default())?;
+    let mut entry_states = representation.entry_states()?;
+    // Each block after the blocks that enter it other than by a back edge,
+    // so that a join's reference parameters take the types of the paths
+    // its edges carry before the block reads them.
+    for block in processing_order(&representation.function.blocks) {
+        representation.type_holder_parameters(Some(block))?;
+        let state = entry_states[block].take().unwrap_or_default();
+        representation.block(block, state)?;
     }
     representation.remove_memory_parameters()?;
     representation.order_parameters()?;
     representation.tail_arguments(&parameters)?;
+    representation.type_holder_parameters(None)?;
     let Representation {
         function,
         substitute,
@@ -403,6 +410,9 @@ struct Representation<'f, 'c> {
     /// Each match whose scrutinee was read from the address of a place
     /// below its root, by the match's region: the place and that address.
     scrutinees: HashMap<IrRegionId, (IrPlace, IrValueId)>,
+    /// Each field a destructuring `let` binds, by its value: the struct it
+    /// is projected from where its binding is written, and its ordinal.
+    destructured: HashMap<IrValueId, (IrValueId, u32)>,
     /// The tail entry of a function that transfers to itself, and its
     /// parameters, which stand for the function's in its body.
     tail_entry: Option<IrBlockId>,
@@ -426,6 +436,34 @@ fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
             .chain(*default)
             .collect(),
     }
+}
+
+/// Every block, each after the blocks that reach it other than by a back
+/// edge: the reverse postorder of a walk that takes each block's successors
+/// last first, which keeps a branch's arms in order, then the blocks no
+/// edge from the entry reaches, in index order.
+fn processing_order(blocks: &[crate::IrBlock]) -> Vec<usize> {
+    let count = blocks.len();
+    let mut order = Vec::with_capacity(count);
+    let mut visited = vec![false; count];
+    if count > 0 {
+        let mut stack = vec![(0_usize, successors(&blocks[0].terminator))];
+        visited[0] = true;
+        while let Some((block, next)) = stack.last_mut() {
+            if let Some(successor) = next.pop().map(|target| target.index()) {
+                if successor < count && !visited[successor] {
+                    visited[successor] = true;
+                    stack.push((successor, successors(&blocks[successor].terminator)));
+                }
+            } else {
+                order.push(*block);
+                stack.pop();
+            }
+        }
+    }
+    order.reverse();
+    order.extend((0..count).filter(|block| !visited[*block]));
+    order
 }
 
 /// The blocks reachable from the entry, in reverse postorder.
@@ -1190,6 +1228,13 @@ impl Representation<'_, '_> {
                     displaces_live_value,
                     ..
                 } => {
+                    if let Some((aggregate, field)) = self.destructured.remove(&value) {
+                        let (ty, projection) = self.field_projection(aggregate, field, true)?;
+                        if self.value_type(value)? != ty {
+                            return Err(RewriteFailure::Malformed);
+                        }
+                        self.define_as(&mut rewritten, value, ty, projection)?;
+                    }
                     let written = self.place(place)?.clone();
                     // [WIN-3] a commit over a live value whose type derives a
                     // release reads that value after the right-hand side and
@@ -1658,7 +1703,8 @@ impl Representation<'_, '_> {
                 // [GRAM-4, CALL-4] a destructuring `let` of a struct, which
                 // [TYPE-2] keeps from a `Box`: the fields a final `..` covers
                 // released first [WIN-3], then each field it binds projected,
-                // consuming the value, as today's lowering does.
+                // consuming the value, where its binding is written, as
+                // today's lowering projects and binds one field at a time.
                 IrAnalysisInstruction::Destructure {
                     value,
                     nominal,
@@ -1679,11 +1725,7 @@ impl Representation<'_, '_> {
                         rewritten.push(IrInstruction::Drops(released));
                     }
                     for (field, result) in fields {
-                        let (ty, projection) = self.field_projection(value, field, true)?;
-                        if self.value_type(result)? != ty {
-                            return Err(RewriteFailure::Malformed);
-                        }
-                        self.define_as(&mut rewritten, result, ty, projection)?;
+                        self.destructured.insert(result, (value, field));
                     }
                 }
                 IrAnalysisInstruction::Destructure { .. } => {
@@ -1936,6 +1978,10 @@ impl Representation<'_, '_> {
             }
         }
         flush(&mut rewritten, &mut block_drops);
+        // Every field a destructuring projects is bound in its block.
+        if !self.destructured.is_empty() {
+            return Err(RewriteFailure::Malformed);
+        }
         self.function.blocks[block].instructions = rewritten;
         if !edge_drops.is_empty() {
             match &mut self.function.blocks[block].terminator {
@@ -3142,6 +3188,56 @@ impl Representation<'_, '_> {
             positions.sort_by_key(|position| keys[block][*position]);
             positions
         })
+    }
+
+    /// [REF-1] types each parameter for a reference variable of `only`, or
+    /// of every block, as a path an incoming edge carries is typed, an
+    /// address or a range: the analysis phase types a holder by its
+    /// referent.
+    fn type_holder_parameters(&mut self, only: Option<usize>) -> Result<(), RewriteFailure> {
+        let mut pending = Vec::new();
+        for (block, body) in self.function.blocks.iter().enumerate() {
+            if only.is_some_and(|only| only != block) {
+                continue;
+            }
+            for (position, role) in body.parameter_roles.iter().enumerate() {
+                if let IrParameterOf::Content(root) = role.of
+                    && matches!(
+                        self.function.analysis.roots.get(root.index()).map(|root| root.key),
+                        Some(IrRootKey::Holder(_))
+                    )
+                {
+                    pending.push((block, position));
+                }
+            }
+        }
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (block, position) in &pending {
+                let (value, ty) = self.function.blocks[*block].parameters[*position];
+                if !matches!(ty, IrType::Checked(_)) {
+                    continue;
+                }
+                let typed = self.function.blocks.iter().find_map(|from| match &from.terminator {
+                    IrTerminator::Jump { target, arguments, .. } if target.index() == *block => arguments
+                        .get(*position)
+                        .and_then(|argument| self.function.values.get(self.resolve(*argument).index()).copied())
+                        .filter(|ty| !matches!(ty, IrType::Checked(_))),
+                    _ => None,
+                });
+                if let Some(typed) = typed {
+                    self.function.blocks[*block].parameters[*position].1 = typed;
+                    *self
+                        .function
+                        .values
+                        .get_mut(value.index())
+                        .ok_or(RewriteFailure::Malformed)? = typed;
+                    changed = true;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Gives every block the parameters `select` lists, by their old
