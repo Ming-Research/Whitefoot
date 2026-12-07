@@ -23,7 +23,7 @@ use super::{Body, Boundary, Permissions, Program};
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::{CheckedFunction, CheckedNominal, CheckedType};
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType};
 
 /// An obligation's identity across the two checkers: the README's KEY.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -56,6 +56,7 @@ struct Group {
     callees: Vec<EntailmentCallee>,
     nominals: Vec<CheckedNominal>,
     elements: Vec<CheckedType>,
+    constants: Vec<CheckedConstant>,
     boundaries: Vec<Boundary>,
     bodies: BTreeMap<u32, Body>,
     spellings: HashMap<NodePath, Spelling>,
@@ -162,7 +163,12 @@ pub(crate) fn active() -> bool {
 }
 
 /// Opens the group of one inventory's analysis on this thread.
-pub(crate) fn open_group(callees: &[EntailmentCallee], types: Types<'_>, boundaries: Vec<Boundary>) {
+pub(crate) fn open_group(
+    callees: &[EntailmentCallee],
+    types: Types<'_>,
+    constants: &[CheckedConstant],
+    boundaries: Vec<Boundary>,
+) {
     SINK.with(|current| {
         let mut current = current.borrow_mut();
         let Some(Sink(recorded, group)) = current.as_mut() else {
@@ -173,6 +179,7 @@ pub(crate) fn open_group(callees: &[EntailmentCallee], types: Types<'_>, boundar
             callees: callees.to_vec(),
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
+            constants: constants.to_vec(),
             boundaries,
             ..Group::default()
         });
@@ -209,7 +216,7 @@ pub(crate) fn spell(spell: impl Fn(&NodePath) -> Option<Spelling>) {
     };
     let mut spellings = HashMap::new();
     for body in group.bodies.values() {
-        for node in &body.form.analysis.nodes {
+        for node in spelled(body) {
             if spellings.contains_key(node) {
                 continue;
             }
@@ -241,6 +248,19 @@ pub(crate) fn module_of(display_path: &str) -> String {
         .to_owned()
 }
 
+/// The nodes of a function a report or a rejection names: its analysis
+/// phase's, and its separation certificates', which no instruction holds.
+fn spelled(body: &Body) -> impl Iterator<Item = &NodePath> {
+    let certificates = body
+        .function
+        .range_facts
+        .loops
+        .values()
+        .filter_map(|counted| counted.apart.as_ref())
+        .map(|apart| &apart.node);
+    body.form.analysis.nodes.iter().chain(certificates)
+}
+
 fn judge_group(group: Group) -> GroupRecord {
     let program = Program {
         callees: &group.callees,
@@ -248,6 +268,7 @@ fn judge_group(group: Group) -> GroupRecord {
             nominals: &group.nominals,
             elements: &group.elements,
         },
+        constants: &group.constants,
         bodies: &group.bodies,
         boundaries: &group.boundaries,
     };
@@ -262,11 +283,7 @@ fn judge_group(group: Group) -> GroupRecord {
             ))),
             (first, _) => first,
         };
-        let spellings = body
-            .form
-            .analysis
-            .nodes
-            .iter()
+        let spellings = spelled(body)
             .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))
             .collect();
         functions.push(FunctionRecord {

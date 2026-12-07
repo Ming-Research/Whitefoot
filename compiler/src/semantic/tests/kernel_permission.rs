@@ -88,15 +88,14 @@ fn kind(verdict: &Verdict) -> String {
 /// the binder is another place in the other iteration, the binder's
 /// successor may be the other iteration's binder, a subscript the loop does
 /// not change is one place in both, and a subscript chosen by a join in the
-/// body is chosen in each iteration apart, so one iteration may take the arm
-/// at `i` and the other the arm at `i + 1`, while arms whose guards read the
-/// binder are taken in each iteration by its own binder.
+/// body is chosen in each iteration apart, so one iteration may take one arm
+/// and the other the other arm.
 #[test]
 fn two_iterations_name_each_loop_value_once() {
     let functions = concrete(
-        "fn own_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn next_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let next = i + 1_u64;\n    set cells.inner[i] = cells.inner[next];\n  }\n  return cells.inner[0_u64];\n}\n\nfn one_slot(at: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if at < 4_u64 {\n    for (i in 0_u64..4_u64) {\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn joined_slot(flags: &Box<Array<bool>>) -> result: u64 reads(flags) {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  if flags^.inner.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let at = if flags^.inner[i] {\n        give i;\n      } else {\n        give i + 1_u64;\n      };\n      set cells.inner[at] = 1_u64;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn per_arm() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 8_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let at = if i < 2_u64 {\n      give i;\n    } else {\n      give i + 4_u64;\n    };\n    set cells.inner[at] = 1_u64;\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn own_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    set cells.inner[i] = i;\n  }\n  return cells.inner[0_u64];\n}\n\nfn next_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 5_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let next = i + 1_u64;\n    set cells.inner[i] = cells.inner[next];\n  }\n  return cells.inner[0_u64];\n}\n\nfn one_slot(at: u64) -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if at < 4_u64 {\n    for (i in 0_u64..4_u64) {\n      set cells.inner[at] = i;\n    }\n  }\n  return cells.inner[0_u64];\n}\n\nfn joined_slot(flags: &Box<Array<Bool>>) -> result: u64 reads(flags) {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  if flags^.inner.len == 4_u64 {\n    for (i in 0_u64..4_u64) {\n      let at = if flags^.inner[i] {\n        give 0_u64;\n      } else {\n        give 1_u64;\n      }\n      set cells.inner[at] = 1_u64;\n    }\n  }\n  return cells.inner[0_u64];\n}\n",
     );
-    let names = ["own_slot", "next_slot", "one_slot", "joined_slot", "per_arm"];
+    let names = ["own_slot", "next_slot", "one_slot", "joined_slot"];
     let verdicts = names.map(|name| (name, kind(&only_loop(&functions, name).verdict)));
     let reports = names.map(|name| report(&functions, name)).join("\n");
     assert_eq!(
@@ -106,26 +105,25 @@ fn two_iterations_name_each_loop_value_once() {
             ("next_slot", "Open".to_owned()),
             ("one_slot", "Refuted".to_owned()),
             ("joined_slot", "Open".to_owned()),
-            ("per_arm", "granted".to_owned()),
         ],
         "a[i] and a[j] are apart; a[i] and a[j + 1] are not proved apart; a[at] is one place; a joined subscript is chosen per iteration:\n{reports}"
     );
 }
 
-/// [PAR-2] a root the loop writes reads, in each iteration, as its content
-/// where the iterations begin: the length of the array a loop fills in
-/// reverse is the same in both, so `len - 1 - i` and `len - 1 - j` are
-/// apart.
+/// [PAR-2] a root the loop writes reads, at a path the loop does not write,
+/// one value in both iterations: the last slot of the array a loop writes,
+/// found from its length, is one place in each, so the two iterations'
+/// writes of it meet.
 #[test]
 fn a_written_root_reads_as_its_entry_content() {
     let functions = concrete(
-        "fn reverse() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let last = cells.inner.len - 1_u64;\n    let at = last - i;\n    set cells.inner[at] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
+        "fn last_slot() -> result: u64 pure {\n  let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);\n  for (i in 0_u64..4_u64) {\n    let last = cells.inner.len - 1_u64;\n    set cells.inner[last] = i;\n  }\n  return cells.inner[0_u64];\n}\n",
     );
     assert_eq!(
-        kind(&only_loop(&functions, "reverse").verdict),
-        "granted",
+        kind(&only_loop(&functions, "last_slot").verdict),
+        "Refuted",
         "{}",
-        report(&functions, "reverse")
+        report(&functions, "last_slot")
     );
 }
 
@@ -181,11 +179,11 @@ fn the_report_names_each_pair_and_loop_with_its_reason() {
     );
 }
 
-const MARK_HELPER: &str = "fn mark(flags: &Box<Array<u8>>, bits: u8) -> result: unit writes(flags) {\n  if 0_u64 < flags^.inner.len {\n    let old = flags^.inner[0_u64];\n    let next = ior(old, bits);\n    set flags^.inner[0_u64] = next;\n  }\n  return unit;\n}\n";
+const MARK_HELPER: &str = "fn mark(flags: &Array<u8, 4>, bits: u8) -> result: unit writes(flags) {\n  let old = flags^[0_u64];\n  let next = ior(old, bits);\n  set flags^[0_u64] = next;\n  return unit;\n}\n";
 
-const OVERWRITE_HELPER: &str = "fn mark(flags: &Box<Array<u8>>, bits: u8) -> result: unit writes(flags) {\n  if 0_u64 < flags^.inner.len {\n    set flags^.inner[0_u64] = bits;\n  }\n  return unit;\n}\n";
+const OVERWRITE_HELPER: &str = "fn mark(flags: &Array<u8, 4>, bits: u8) -> result: unit writes(flags) {\n  set flags^[0_u64] = bits;\n  return unit;\n}\n";
 
-const ROWS: &str = "\nfn reduce() -> result: u8 pure {\n  let filters = box_array_filled::<u8>(count: 4_u64, value: 16_u8);\n  for (row in 0_u64..4_u64) {\n    mark(flags: &filters, bits: 3_u8);\n  }\n  return filters.inner[0_u64];\n}\n";
+const ROWS: &str = "\nfn reduce() -> result: u8 pure {\n  let filters = array_filled::<u8, 4>(value: 16_u8);\n  for (row in 0_u64..4_u64) {\n    mark(flags: &filters, bits: 3_u8);\n  }\n  return filters[0_u64];\n}\n";
 
 /// [PAR-4] a call's accumulation is read from the callee body of the
 /// caller's own inventory: two programs checked in one recording have

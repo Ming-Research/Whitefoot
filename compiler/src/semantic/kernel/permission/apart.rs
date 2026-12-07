@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use super::super::super::check::repairs::apart_overlap_repair;
 use super::super::state::loops::CountedLoop;
-use super::super::state::{State, StateFailure};
+use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, accumulating};
 use super::judge::pairs;
 use super::members::Tree;
@@ -32,7 +32,7 @@ pub(super) fn judge(
     state: &mut State<'_>,
     id: CheckedLoopId,
     counted: &CountedLoop,
-    (member, own): (&[Met], &HashSet<IrRootId>),
+    (points, member, own): (&[Point], &[Met], &HashSet<IrRootId>),
 ) -> Result<Option<Apart>, StateFailure> {
     let Some(certificate) = body
         .function
@@ -49,7 +49,7 @@ pub(super) fn judge(
     if !certificate.uses.is_empty() {
         return Ok(Some(Apart::NotYetJudgeable));
     }
-    let tags = accumulating(state, &[member.to_vec()], None)?;
+    let tags = accumulating(state, program.constants, &[(points, member)], None)?;
     Ok(Some(
         match pairs(state, tree, counted.entry, Some(counted), own, (member, member), &tags)? {
             Verdict::NotGranted(overlapping) => Apart::Rejects {

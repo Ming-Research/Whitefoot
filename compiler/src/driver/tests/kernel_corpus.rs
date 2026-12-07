@@ -527,8 +527,11 @@ fn apart_certificates_keep_their_verdict() {
 }
 
 /// The cases whose loops accumulate a cell by values [PAR-4]: each case's
-/// loop that writes its cells is granted with a cell by the named row or a
-/// mark.
+/// loop that writes its cells is granted with a cell by the named row, or
+/// by marks where the row is `mark`, or by either where none is named. The
+/// draft judges by values the `par2-neg-` cases below the first group, which
+/// the active rule refused for how the update is written; each one's ground
+/// is in `research/investigations/spec-redesign/T7-TARGETS.md`.
 const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-pos-indexed-add-wrap.wf", "+wrap"),
     ("par2-pos-indexed-multiply-wrap.wf", "*wrap"),
@@ -540,37 +543,69 @@ const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-pos-indexed-band.wf", "band"),
     ("par2-pos-indexed-bor.wf", "bor"),
     ("par2-pos-indexed-bxor.wf", "bxor"),
-    ("par2-pos-indexed-temporary.wf", ""),
-    ("par2-pos-indexed-copied-cell.wf", ""),
+    ("par2-pos-indexed-temporary.wf", "+wrap"),
+    ("par2-pos-indexed-copied-cell.wf", "+wrap"),
     ("par2-pos-indexed-helper-call.wf", "ior"),
-    ("par2-pos-indexed-aliased-updates.wf", ""),
-    ("par2-pos-indexed-marks.wf", ""),
-    ("par2-pos-indexed-constant-mark.wf", ""),
+    ("par2-pos-indexed-aliased-updates.wf", "+wrap"),
+    ("par2-pos-indexed-marks.wf", "mark"),
+    ("par2-pos-indexed-constant-mark.wf", "mark"),
     ("par2-pos-indexed-fields.wf", ""),
     ("par2-pos-unsigned-saturating.wf", "+sat"),
+    ("par2-neg-indexed-temporary-twice.wf", "+wrap"),
+    ("par2-neg-indexed-temporary-root-read.wf", "+wrap"),
+    ("par2-neg-indexed-temporary-root-write.wf", "+wrap"),
+    ("par2-neg-indexed-temporary-contribution-write.wf", "+wrap"),
+    ("par2-neg-indexed-temporary-chain.wf", "+wrap"),
+    ("par2-neg-indexed-temporary-rebound.wf", "+wrap"),
+    ("par2-neg-indexed-temporary-borrow.wf", "+wrap"),
+    ("par2-neg-indexed-mark-constants.wf", "mark"),
+    ("par2-neg-indexed-mark-operation.wf", ""),
+    ("par2-neg-indexed-field-whole-write.wf", ""),
+    ("par2-neg-indexed-field-sibling-read.wf", "+wrap"),
+    ("par2-neg-indexed-copied-cell-twice.wf", "+wrap"),
+    ("par2-neg-indexed-contribution-read.wf", "+wrap"),
 ];
 
-/// The cases whose loop has a cell that [PAR-4] does not accumulate, so that
-/// two iterations' accesses to it are left overlapping.
+/// The cases whose loop leaves two iterations' accesses overlapping: a cell
+/// that [PAR-4] does not accumulate, or a read it does not prove apart from
+/// the cell.
 const NOT_ACCUMULATING: &[&str] = &[
-    "par2-neg-indexed-temporary-twice.wf",
-    "par2-neg-indexed-temporary-root-read.wf",
-    "par2-neg-indexed-temporary-root-write.wf",
     "par2-neg-indexed-temporary-index-write.wf",
-    "par2-neg-indexed-temporary-contribution-write.wf",
-    "par2-neg-indexed-temporary-chain.wf",
-    "par2-neg-indexed-temporary-rebound.wf",
-    "par2-neg-indexed-temporary-borrow.wf",
     "par2-neg-signed-saturating.wf",
-    "par2-neg-indexed-mark-constants.wf",
-    "par2-neg-indexed-mark-operation.wf",
     "par2-neg-indexed-mark-subscript-read.wf",
-    "par2-neg-indexed-field-whole-write.wf",
-    "par2-neg-indexed-field-sibling-read.wf",
-    "par2-neg-indexed-copied-cell-twice.wf",
     "par2-neg-indexed-copied-cell-root-read.wf",
     "par2-neg-indexed-copied-cell-wrong-cell.wf",
-    "par2-neg-indexed-contribution-read.wf",
+];
+
+/// Each helper case's loops, with what [PAR-4] gives them through a call:
+/// the function, the verdict and the cells. `mark`'s own loop writes the
+/// element at its binder and is granted; a caller's loop is refused where
+/// the callee writes the referent by two rows, reads it other than as an
+/// accumulation's old value (a length, a check, a value that reaches a
+/// branch), calls itself, or writes a value that is no accumulation.
+const HELPERS: &[(&str, &[(&str, &str, &[&str])])] = &[
+    (
+        "par2-neg-indexed-helper-aliased-operations.wf",
+        &[("reduce", "refuted", &["+wrap", "*wrap"])],
+    ),
+    ("par2-neg-indexed-helper-aliased-read.wf", &[("reduce", "refuted", &["+wrap"])]),
+    (
+        "par2-neg-indexed-helper-argument-read.wf",
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &[])],
+    ),
+    (
+        "par2-neg-indexed-helper-check-before-update.wf",
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &[])],
+    ),
+    (
+        "par2-neg-indexed-helper-mixed-operations.wf",
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &["ixor"])],
+    ),
+    (
+        "par2-neg-indexed-helper-recursive.wf",
+        &[("mark", "granted", &["ior"]), ("reduce", "refuted", &[])],
+    ),
+    ("par2-neg-indexed-helper-unsummarized.wf", &[("reduce", "refuted", &[])]),
 ];
 
 /// Each counted loop of a case's concrete inventory: its function, verdict
@@ -599,10 +634,9 @@ fn case_loops(case: &CaseRecords) -> Vec<(String, String, Vec<String>)> {
 }
 
 /// [PAR-4] accumulation by values over the cases that name it: in each
-/// accumulating case a loop that is not `main`'s is granted with a cell, by
-/// the case's row where it names one; in each case that does not accumulate,
-/// some loop is left overlapping and no loop is granted for a cell it should
-/// not accumulate. The helper cases are printed with what PAR-4 gives them.
+/// accumulating case some loop is granted with cells, each by the case's row
+/// where it names one; in each case that does not accumulate, some loop is
+/// left overlapping; and each helper case's loops are as `HELPERS` states.
 #[test]
 fn the_named_cases_accumulate_as_par4_reads_them() {
     let cases = corpus()
@@ -625,13 +659,24 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
             wrong.push(format!("{name}: every loop is granted or excluded: {loops:?}"));
         }
     }
-    let mut helpers = cases
-        .iter()
-        .filter(|(name, _)| name.starts_with("par2-neg-indexed-helper-"))
-        .map(|(name, case)| format!("{name}: {:?}", case_loops(case)))
-        .collect::<Vec<_>>();
-    helpers.sort();
-    eprintln!("the helper cases under PAR-4:\n{}", helpers.join("\n"));
+    for (name, expected) in HELPERS {
+        let loops = case_loops(cases.get(*name).unwrap_or_else(|| panic!("{name} is in the corpus")));
+        let expected = expected
+            .iter()
+            .map(|(function, verdict, cells)| {
+                (
+                    (*function).to_owned(),
+                    (*verdict).to_owned(),
+                    cells.iter().map(|cell| (*cell).to_owned()).collect::<Vec<_>>(),
+                )
+            })
+            .collect::<Vec<_>>();
+        if loops != expected {
+            wrong.push(format!("{name}: {loops:?}, where PAR-4 gives {expected:?}"));
+        }
+    }
+    let helpers = cases.keys().filter(|name| name.starts_with("par2-neg-indexed-helper-")).count();
+    assert_eq!(helpers, HELPERS.len(), "every helper case is stated");
     assert!(wrong.is_empty(), "{} cases do not accumulate as PAR-4 reads them:\n{}", wrong.len(), wrong.join("\n"));
 }
 

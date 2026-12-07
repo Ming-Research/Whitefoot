@@ -39,6 +39,7 @@ impl Checker<'_, '_> {
                 nominals: &self.types.nominals,
                 elements: &self.types.elements,
             },
+            &self.types.checked_constants,
             boundaries,
         );
     }

@@ -60,13 +60,13 @@ pub(crate) fn permissions(
         let points = tree.iteration(region);
         let member = mets(&mut state, &points)?;
         let own = iteration_roots(&state, &points);
-        let tags = accumulating(&mut state, std::slice::from_ref(&member), Some(&mut *summaries))?;
+        let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
         let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Verdict::Excluded(exclusion),
             None => pairs(&mut state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?,
         };
-        let cells = cells(&tree, &member, &tags);
-        let apart = super::apart::judge(program, body, &tree, &mut state, id, &counted, (&member, &own))?;
+        let cells = cells(&tree, &member, &own, &tags);
+        let apart = super::apart::judge(program, body, &tree, &mut state, id, &counted, (&points, &member, &own))?;
         permissions.loops.push(LoopPermission {
             node,
             verdict,
@@ -97,7 +97,15 @@ fn statements(
         return Ok(Verdict::Granted);
     };
     let members = [mets(state, &first_points)?, mets(state, &second_points)?];
-    let tags = accumulating(state, &members, Some(summaries))?;
+    let tags = accumulating(
+        state,
+        program.constants,
+        &[
+            (first_points.as_slice(), members[0].as_slice()),
+            (second_points.as_slice(), members[1].as_slice()),
+        ],
+        Some(summaries),
+    )?;
     pairs(state, tree, at, None, &HashSet::new(), (&members[0], &members[1]), &tags)
 }
 
@@ -266,11 +274,12 @@ fn disposition(
     })
 }
 
-/// The cells `member` accumulates, by the first write of each [PAR-4].
-fn cells(tree: &Tree<'_>, member: &[Met], tags: &Tags) -> Vec<Cell> {
+/// The cells `member` accumulates, by the first write of each [PAR-4]; a
+/// root the member creates, one of `own`, is its own storage and no cell.
+fn cells(tree: &Tree<'_>, member: &[Met], own: &HashSet<IrRootId>, tags: &Tags) -> Vec<Cell> {
     let mut cells: Vec<Cell> = Vec::new();
     for met in member {
-        if !met.access.kind.writes() {
+        if !met.access.kind.writes() || matches!(&met.access.place, Accessed::Path { root, .. } if own.contains(root)) {
             continue;
         }
         let Some(accumulation) = tags.get(&(met.point, met.index)) else {

@@ -4,10 +4,18 @@
 //! one row of the operation table that has an accumulation identity at the
 //! cell's type [OP-17], applied in either order to the value the cell holds
 //! where it is written and to a value that does not name that value; by a
-//! mark where the value it writes reads no storage. A read accumulates where
-//! an accumulating write of its member takes the value it reads as its old
-//! value, and that value reaches nothing else of the member: the row's
-//! result that write writes, and copies into a binding, are all it reaches.
+//! mark where the value it writes reads no storage: built of constants,
+//! literals and whole const items, which are values. Two marks are one where
+//! their values are equal [EXEC-1].
+//!
+//! A read accumulates where an accumulating write of its member takes the
+//! value it reads as its old value, and that value reaches nothing else of
+//! the member. What it reaches is followed by value: the results of the rows
+//! that take it, or a result of such a row, as their old value; the writes
+//! of those results into the cell; and copies of them into bindings the
+//! member itself declares, whose reads give the same values and are followed
+//! in turn. A copy into a binding the member does not declare, an operand of
+//! any other instruction, a subscript or a branch is something else.
 //! Two accesses of two members are a pair of accumulating accesses of one
 //! cell where both accumulate with the same row or the same mark, which the
 //! pair judgment asks only of accesses it does not find disjoint.
@@ -24,14 +32,15 @@ use std::collections::{HashMap, HashSet};
 use super::super::state::accesses::{Access, AccessKind, Accessed};
 use super::super::state::values::{Node, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::{Accumulation, Program};
-use crate::IrOperation;
+use super::judge::iteration_roots;
+use super::{Accumulation, Marked, Program};
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation, IrPlaceId, IrRootKey,
-    IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrBooleanOperation, IrInstruction, IrIntegerOperation, IrPlaceId, IrRootId,
+    IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::CheckedType;
+use crate::semantic::model::{CheckedConstant, CheckedType, CheckedValue};
+use crate::{IrConstant, IrOperation};
 
 /// One access of a member: where it stands and its place among its
 /// instruction's accesses.
@@ -106,7 +115,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
             return Ok(None);
         };
         let mut state = State::new(form, body.function.id, program.callees, program.types)?;
-        let mut member = Vec::new();
+        let (mut points, mut member) = (Vec::new(), Vec::new());
         for (block, instructions) in form.blocks.iter().enumerate() {
             let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
             if !state.reachable(block) {
@@ -114,6 +123,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
             }
             for index in 0..instructions.instructions.len() {
                 let point = Point { block, index };
+                points.push(point);
                 for (place, access) in state.accesses(point)?.into_iter().enumerate() {
                     member.push(Met {
                         point,
@@ -123,7 +133,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
                 }
             }
         }
-        let tags = accumulating(&mut state, std::slice::from_ref(&member), Some(self))?;
+        let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], Some(self))?;
         let mut rows = HashSet::new();
         for met in &member {
             if !met.access.place.may_reach(root) {
@@ -143,16 +153,19 @@ impl<'a, 'p> Summaries<'a, 'p> {
     }
 }
 
-/// The accumulating accesses of `members`, each member's judged by its own
-/// accesses; through calls only where `summaries` is given.
+/// The accumulating accesses of `members`, each member's instructions at
+/// its points judged with its own accesses; through calls only where
+/// `summaries` is given. `constants` are the inventory's const items.
 pub(crate) fn accumulating(
     state: &mut State<'_>,
-    members: &[Vec<Met>],
+    constants: &[CheckedConstant],
+    members: &[(&[Point], &[Met])],
     mut summaries: Option<&mut Summaries<'_, '_>>,
 ) -> Result<Tags, StateFailure> {
     let form = state.form();
     let mut tags = Tags::new();
-    for member in members {
+    for &(points, member) in members {
+        let own = iteration_roots(state, points);
         let mut foldings = Vec::new();
         for met in member {
             let instruction = &form.blocks[met.point.block.index()].instructions[met.point.index];
@@ -164,8 +177,9 @@ pub(crate) fn accumulating(
                     if let Some(folding) = folding(state, met.point, *place, written)? {
                         tags.insert((met.point, met.index), Accumulation::Row(folding.row));
                         foldings.push(folding);
-                    } else if storage_free(state, written, &mut HashMap::new()) {
-                        tags.insert((met.point, met.index), Accumulation::Mark(written));
+                    } else if storage_free(state, constants, written, &mut HashMap::new()) {
+                        let marked = marked(state, constants, written)?;
+                        tags.insert((met.point, met.index), Accumulation::Mark(marked));
                     }
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
@@ -187,7 +201,7 @@ pub(crate) fn accumulating(
             let Some(row) = foldings.iter().find(|folding| folding.old == read).map(|folding| folding.row) else {
                 continue;
             };
-            if reaches_only_foldings(state, member, read, &foldings)? {
+            if reaches_only_foldings(state, points, &own, read, &foldings)? {
                 tags.insert((met.point, met.index), Accumulation::Row(row));
             }
         }
@@ -252,35 +266,94 @@ fn identity_row(operation: &IrOperation, ty: Option<CheckedType>) -> Option<&'st
     }
 }
 
-/// Whether `value` reads no storage: built of constants and literals alone.
-fn storage_free(state: &State<'_>, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
+/// Whether `value` reads no storage: built of constants, literals and whole
+/// const items alone.
+fn storage_free(
+    state: &State<'_>,
+    constants: &[CheckedConstant],
+    value: ValueId,
+    seen: &mut HashMap<ValueId, bool>,
+) -> bool {
     if let Some(free) = seen.get(&value) {
         return *free;
     }
     seen.insert(value, false);
     let free = match state.node(value) {
         Node::Constant(_) => true,
-        Node::Operation { operands, .. } => operands.iter().all(|operand| storage_free(state, *operand, seen)),
-        Node::Construct { fields, .. } => fields.iter().all(|field| storage_free(state, *field, seen)),
-        Node::Offset { value, .. } => storage_free(state, *value, seen),
-        Node::Opaque(defined) => is_literal(state, *defined),
+        Node::Operation { operands, .. } => operands
+            .iter()
+            .all(|operand| storage_free(state, constants, *operand, seen)),
+        Node::Construct { fields, .. } => fields
+            .iter()
+            .all(|field| storage_free(state, constants, *field, seen)),
+        Node::Offset { value, .. } => storage_free(state, constants, *value, seen),
+        Node::Opaque(defined) => literal(state, *defined).is_some(),
+        Node::Entry { root, path } => path.is_empty() && const_item(state, constants, *root).is_some(),
         _ => false,
     };
     seen.insert(value, free);
     free
 }
 
-/// Whether `value` is defined by a literal instruction.
-fn is_literal(state: &State<'_>, value: IrValueId) -> bool {
-    let form = state.form();
-    form.blocks.iter().any(|block| {
-        block.instructions.iter().any(|instruction| {
-            matches!(
-                instruction,
-                IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, .. }) if *result == value
-            )
+/// The checked value of the literal instruction that defines `value`, if
+/// one does.
+fn literal<'s>(state: &'s State<'_>, value: IrValueId) -> Option<&'s CheckedValue> {
+    state.form().blocks.iter().find_map(|block| {
+        block.instructions.iter().find_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value: checked }) if *result == value => {
+                Some(checked)
+            }
+            _ => None,
         })
     })
+}
+
+/// The value of the const item `root` names, if it names one.
+fn const_item<'c>(state: &State<'_>, constants: &'c [CheckedConstant], root: IrRootId) -> Option<&'c CheckedValue> {
+    let IrRootKey::Storage(CheckedPlaceRoot::Constant(id)) = &state.form().analysis.roots.get(root.index())?.key else {
+        return None;
+    };
+    constants.iter().find(|constant| constant.id == *id).map(|constant| &constant.value)
+}
+
+/// What a mark of the storage-free `value` writes, by value equality
+/// [EXEC-1]: a scalar constant by its type and bits, whether a literal or a
+/// const item spells it; a literal of another kind by the first literal of
+/// the form with its value; any other value by itself.
+fn marked(state: &mut State<'_>, constants: &[CheckedConstant], value: ValueId) -> Result<Marked, StateFailure> {
+    let scalar = |checked: &CheckedValue| match *checked {
+        CheckedValue::Unit => Some(0),
+        CheckedValue::Bool(value) => Some(u64::from(value)),
+        CheckedValue::Integer { bits, .. } | CheckedValue::Float { bits, .. } => Some(bits),
+        _ => None,
+    };
+    let bits = match state.node(value).clone() {
+        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(row) {
+            Some(IrOperation::Constant(constant)) => Some(match *constant {
+                IrConstant::Unit => 0,
+                IrConstant::Bool(value) => u64::from(value),
+                IrConstant::Integer { bits, .. } | IrConstant::Float { bits, .. } => bits,
+            }),
+            _ => None,
+        },
+        Node::Entry { root, .. } => const_item(state, constants, root).and_then(scalar),
+        Node::Opaque(defined) => {
+            let Some(checked) = literal(state, defined).cloned() else {
+                return Ok(Marked::Value(value));
+            };
+            let first = state.form().blocks.iter().find_map(|block| {
+                block.instructions.iter().find_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Literal { result, value }) if *value == checked => {
+                        Some(*result)
+                    }
+                    _ => None,
+                })
+            });
+            return Ok(Marked::Value(state.class(first.unwrap_or(defined))?));
+        }
+        _ => None,
+    };
+    Ok(bits.map_or(Marked::Value(value), |bits| Marked::Scalar(state.type_of(value), bits)))
 }
 
 /// Whether `value` names `target`: is it, or is computed from it, or reads a
@@ -321,21 +394,35 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
     named
 }
 
-/// Whether the value `read` reaches, in `member`, only foldings that take it
-/// as their old value: the row's result each writes, and copies into a whole
-/// binding, are the only uses that name it.
+/// Whether the value `read` reaches, in the member at `points`, only foldings that take it
+/// as their old value. The values it reaches are `read` and each folding's
+/// result whose old value is one of them; the only uses that name `read` are
+/// those rows, the writes of those values by foldings, an earlier one's that
+/// `read` reads back included, and copies of them into a whole binding the
+/// member declares, one of `own`.
 fn reaches_only_foldings(
     state: &mut State<'_>,
-    member: &[Met],
+    points: &[Point],
+    own: &HashSet<IrRootId>,
     read: ValueId,
     foldings: &[Folding],
 ) -> Result<bool, StateFailure> {
+    let mut chain = HashSet::from([read]);
+    loop {
+        let before = chain.len();
+        for folding in foldings {
+            if chain.contains(&folding.old) {
+                chain.insert(folding.written);
+            }
+        }
+        if chain.len() == before {
+            break;
+        }
+    }
     let form = state.form();
-    let mut points = member.iter().map(|met| met.point).collect::<Vec<_>>();
-    points.dedup();
     let mut seen = HashMap::new();
     let mut blocks = Vec::new();
-    for point in &points {
+    for point in points {
         if !blocks.contains(&point.block) {
             blocks.push(point.block);
         }
@@ -365,14 +452,18 @@ fn reaches_only_foldings(
         let allowed = match instruction {
             IrInstruction::Define { result, .. } => {
                 let result = state.class(*result)?;
-                foldings.iter().any(|folding| folding.old == read && folding.written == result)
+                foldings
+                    .iter()
+                    .any(|folding| chain.contains(&folding.old) && folding.written == result)
             }
             IrInstruction::Analysis(IrAnalysisInstruction::Write { place, value, .. }) => {
                 let written = state.class(*value)?;
-                foldings
-                    .iter()
-                    .any(|folding| folding.point == *point && folding.old == read && folding.written == written)
-                    || (form.analysis.places[place.index()].steps.is_empty() && written == read)
+                let place = &form.analysis.places[place.index()];
+                chain.contains(&written)
+                    && (foldings
+                        .iter()
+                        .any(|folding| folding.point == *point && folding.written == written)
+                        || (place.steps.is_empty() && own.contains(&place.base)))
             }
             IrInstruction::Analysis(IrAnalysisInstruction::Proof(_)) => true,
             _ => false,

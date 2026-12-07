@@ -40,14 +40,15 @@ use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
-use crate::semantic::model::CheckedFunction;
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
-/// types, every function's analysis phase where one was formed, and what each
-/// function's declared boundary reaches.
+/// types and const items, every function's analysis phase where one was
+/// formed, and what each function's declared boundary reaches.
 pub(crate) struct Program<'p> {
     pub(crate) callees: &'p [EntailmentCallee],
     pub(crate) types: Types<'p>,
+    pub(crate) constants: &'p [CheckedConstant],
     /// Each function's checked form and analysis phase, by function id.
     pub(crate) bodies: &'p BTreeMap<u32, Body>,
     /// Each function's boundary, by function id.
@@ -165,7 +166,17 @@ pub(crate) enum Accumulation {
     /// By one row of the operation table, by its spelling.
     Row(&'static str),
     /// By one mark, a value that reads no storage.
-    Mark(super::state::values::ValueId),
+    Mark(Marked),
+}
+
+/// The value a mark writes, compared by value equality [EXEC-1].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Marked {
+    /// A scalar constant, written as a literal or as a const item: its type
+    /// and its bits.
+    Scalar(Option<CheckedType>, u64),
+    /// Any other value, by its value in the state.
+    Value(super::state::values::ValueId),
 }
 
 /// A separation certificate's verdict [PAR-3].
