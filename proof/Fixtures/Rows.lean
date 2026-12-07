@@ -33,10 +33,10 @@ def exitWith (name : String) : String :=
   "  return std::process::exit_status(code: " ++ name ++ ");\n}\n"
 
 -- `value_match` and `give`: the arm the tag selects binds its payload field.
-#guard !(exitOf ("enum Pick {\n  One(v: u8);\n  Two();\n}\n\n" ++
+#guard exitOf ("enum Pick {\n  One(v: u8);\n  Two();\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure {\n  let p = Pick::One(v: 7_u8);\n" ++
   "  let n = match p {\n    One(v: w) => {\n      give w;\n    }\n    Two() => {\n      give 0_u8;\n    }\n  }\n" ++
-  exitWith "n") == some 7)
+  exitWith "n") == some 7
 
 -- `match_stmt` on an integer: the literal arm of the value, then the else arm.
 def intMatch (x : String) : String :=
@@ -44,36 +44,36 @@ def intMatch (x : String) : String :=
   "    1_u8 => {\n      return std::process::exit_status(code: 10_u8);\n    }\n" ++
   "    2_u8 => {\n      return std::process::exit_status(code: 20_u8);\n    }\n" ++
   "    else => {\n      return std::process::exit_status(code: 30_u8);\n    }\n  }\n}\n"
-#guard !(exitOf (intMatch "2_u8") == some 20)
-#guard !(exitOf (intMatch "9_u8") == some 30)
+#guard exitOf (intMatch "2_u8") == some 20
+#guard exitOf (intMatch "9_u8") == some 30
 
 -- `for_stmt`: four iterations, the third skipped by a continue to the update.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let total = 0_u8;\n" ++
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let total = 0_u8;\n" ++
   "  for (i in 0_u64..4_u64) {\n    let skip = i == 2_u64;\n    if skip {\n      continue;\n    }\n" ++
-  "    set total = total +wrap 3_u8;\n  }\n" ++ exitWith "total") == some 9)
+  "    set total = total +wrap 3_u8;\n  }\n" ++ exitWith "total") == some 9
 
 -- `for_stmt` whose lower endpoint is not below its upper one runs no iteration.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let total = 5_u8;\n" ++
-  "  for (i in 3_u64..3_u64) {\n    set total = 0_u8;\n  }\n" ++ exitWith "total") == some 5)
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let total = 5_u8;\n" ++
+  "  for (i in 3_u64..3_u64) {\n    set total = 0_u8;\n  }\n" ++ exitWith "total") == some 5
 
 -- `value_if`: an else-position conditional delivers to the chain's binding.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 3_u8;\n" ++
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 3_u8;\n" ++
   "  let c1 = x == 1_u8;\n  let c3 = x == 3_u8;\n" ++
   "  let y = if c1 {\n    give 10_u8;\n  } else if c3 {\n    give 30_u8;\n  } else {\n    give 50_u8;\n  }\n" ++
-  exitWith "y") == some 30)
+  exitWith "y") == some 30
 
 -- A struct destructuring binds the named fields of the moved place.
-#guard !(exitOf ("struct Pt2 {\n  x: u8;\n  y: u8;\n}\n\n" ++
+#guard exitOf ("struct Pt2 {\n  x: u8;\n  y: u8;\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure {\n  let p = Pt2(x: 4_u8, y: 5_u8);\n" ++
-  "  let Pt2(x: a, y: b) = move p;\n  let s = a +wrap b;\n" ++ exitWith "s") == some 9)
+  "  let Pt2(x: a, y: b) = move p;\n  let s = a +wrap b;\n" ++ exitWith "s") == some 9
 
 -- A result list binds each result to its name in order.
-#guard !(exitOf ("fn two() -> (a: u8, b: u8) pure {\n  return 1_u8, 2_u8;\n}\n\n" ++
+#guard exitOf ("fn two() -> (a: u8, b: u8) pure {\n  return 1_u8, 2_u8;\n}\n\n" ++
   "fn main() -> status: std::process::ExitStatus pure {\n  let (p, q) = two();\n  let s = p *wrap 10_u8;\n" ++
-  "  let t = s +wrap q;\n" ++ exitWith "t") == some 12)
+  "  let t = s +wrap q;\n" ++ exitWith "t") == some 12
 
 -- `propagate`: a success binds its payload, a failure returns it.
-#guard !(exitOf ("enum Res {\n  Ok(value: u8);\n  Err(error: u8);\n}\n\n" ++
+#guard exitOf ("enum Res {\n  Ok(value: u8);\n  Err(error: u8);\n}\n\n" ++
   "fn get(flag: u8) -> r: Res pure {\n  let zero = flag == 0_u8;\n  if zero {\n    return Res::Ok(value: 5_u8);\n" ++
   "  } else {\n    return Res::Err(error: 9_u8);\n  }\n}\n\n" ++
   "fn bump(flag: u8) -> r: Res pure {\n  let v = propagate get(flag: flag);\n  let w = v +wrap 1_u8;\n" ++
@@ -81,31 +81,31 @@ def intMatch (x : String) : String :=
   "fn main() -> status: std::process::ExitStatus pure {\n  let a = bump(flag: 0_u8);\n  let b = bump(flag: 1_u8);\n" ++
   "  let x = match a {\n    Ok(value: m) => {\n      give m;\n    }\n    Err(error: e) => {\n      give e;\n    }\n  }\n" ++
   "  let y = match b {\n    Ok(value: m) => {\n      give m;\n    }\n    Err(error: e) => {\n      give e;\n    }\n  }\n" ++
-  "  let s = x *wrap 10_u8;\n  let t = s +wrap y;\n" ++ exitWith "t") == some 69)
+  "  let s = x *wrap 10_u8;\n  let t = s +wrap y;\n" ++ exitWith "t") == some 69
 
 -- `borrow_expr` and the referent step: a reference names its place.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let a = 40_u8;\n  let p = &a;\n" ++
-  "  let v = p^ +wrap 2_u8;\n" ++ exitWith "v") == some 42)
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let a = 40_u8;\n  let p = &a;\n" ++
+  "  let v = p^ +wrap 2_u8;\n" ++ exitWith "v") == some 42
 
 -- The exchange writes each of its two places.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 1_u8;\n  let y = 2_u8;\n" ++
-  "  swap(left: &x, right: &y);\n  let s = x *wrap 10_u8;\n  let t = s +wrap y;\n" ++ exitWith "t") == some 21)
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 1_u8;\n  let y = 2_u8;\n" ++
+  "  swap(left: &x, right: &y);\n  let s = x *wrap 10_u8;\n  let t = s +wrap y;\n" ++ exitWith "t") == some 21
 
 -- An in-place `set` by an operation call, a truth application, and a `move`.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 5_i8;\n" ++
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let x = 5_i8;\n" ++
   "  set x = ineg.wrap(x);\n  let negated = x == -5_i8;\n  let small = x < 0_i8;\n" ++
   "  let both = band(negated, small);\n  let code = 1_u8;\n  let kept = move code;\n" ++
   "  if both {\n    return std::process::exit_status(code: kept);\n  } else {\n" ++
-  "    return std::process::exit_status(code: 0_u8);\n  }\n}\n") == some 1)
+  "    return std::process::exit_status(code: 0_u8);\n  }\n}\n") == some 1
 
 -- `loop_stmt` and `break_stmt`, past an `invariant_stmt` with a proof block,
 -- which is erased.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let n = 0_u8;\n  loop {\n" ++
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n  let n = 0_u8;\n  loop {\n" ++
   "    set n = n +wrap 1_u8;\n    invariant bounded: n <= 3_u8 {\n      use (n <= 3_u8);\n    }\n" ++
-  "    let done = n == 3_u8;\n    if done {\n      break;\n    }\n  }\n" ++ exitWith "n") == some 3)
+  "    let done = n == 3_u8;\n    if done {\n      break;\n    }\n  }\n" ++ exitWith "n") == some 3
 
 -- A subscript step of an array a call of an operation row fills.
-#guard !(exitOf ("fn main() -> status: std::process::ExitStatus pure {\n" ++
-  "  let a = array_filled::<u8, 4>(value: 7_u8);\n  let v = a[2_u64];\n" ++ exitWith "v") == some 7)
+#guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n" ++
+  "  let a = array_filled::<u8, 4>(value: 7_u8);\n  let v = a[2_u64];\n" ++ exitWith "v") == some 7
 
 end RowProbe
