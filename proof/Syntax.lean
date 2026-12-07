@@ -244,39 +244,75 @@ def showFailure (f : SyntaxFailure) : String :=
   let what := if f.what.toList.length > 60 then ofChars (f.what.toList.take 60) ++ "..." else f.what
   s!"{repr f.cls} {f.rule} at {f.start}..{f.stop}: {what}"
 
-/-- The failing units of a case: each failing segment of any record, or, when
-every segment passes, each record whose complete derivation fails. -/
-def caseFailures (records : List (String × RecordKind × Bytes)) : List (String × List SyntaxFailure) :=
-  let verdicts := records.map fun (name, kind, bs) => (name, judgeRecord kind bs)
-  let segs := verdicts.flatMap fun (name, v) =>
+/-- The first offset at which two byte sequences differ. -/
+def firstDifference : List Nat → List Nat → Nat → Nat
+  | a :: xs, b :: ys, i => if a == b then firstDifference xs ys (i + 1) else i
+  | _, _, i => i
+
+/-- Bytes shown on one line, LF written `\n`. -/
+def showBytes (bs : List Nat) : String :=
+  bs.foldl (fun s b => if b == 0x0A then s ++ "\\n" else s.push (Char.ofNat b)) ""
+
+/-- What the syntactic stages and GIVE-1 give a case. -/
+structure CaseJudgment where
+  /-- Each failing segment of any record; when every segment passes, each
+  record whose complete derivation fails; when every record derives, each
+  record whose bytes differ from its canonical rendering. -/
+  units : List (String × List SyntaxFailure)
+  /-- When every syntactic stage passes, GIVE-1's failures. -/
+  give : List String
+
+/-- The judgment of a case's records. -/
+def judgeCase (records : List (String × RecordKind × Bytes)) : CaseJudgment :=
+  let verdicts := records.map fun (name, kind, bs) => (name, bs, judgeRecord kind bs)
+  let segs := verdicts.flatMap fun (name, _, v) =>
     match v with
     | .segment fs => fs.map fun f => (name, f)
     | _ => []
-  if !segs.isEmpty then segs
-  else verdicts.filterMap fun (name, v) =>
-    match v with
-    | .complete e => some (name, [e])
-    | _ => none
+  if !segs.isEmpty then { units := segs, give := [] }
+  else
+    let complete := verdicts.filterMap fun (name, _, v) =>
+      match v with
+      | .complete e => some (name, [e])
+      | _ => none
+    if !complete.isEmpty then { units := complete, give := [] }
+    else
+      let trees := verdicts.filterMap fun (name, bs, v) =>
+        match v with
+        | .derived t _ => some (name, bs, t)
+        | _ => none
+      let rendered := trees.filterMap fun (name, bs, t) =>
+        let r := bytesOf (rendering t)
+        if r == bs then none
+        else
+          let i := firstDifference bs r 0
+          some (name, [({ cls := .rendering, rule := "FORM-2", start := i, stop := i,
+            what := s!"has `{showBytes ((bs.drop i).take 24)}`, renders `{showBytes ((r.drop i).take 24)}`" } : SyntaxFailure)])
+      if !rendered.isEmpty then { units := rendered, give := [] }
+      else { units := [], give := trees.flatMap fun (_, _, t) => giveFailures t }
 
 /-- The classes a failing unit admits. -/
 def unitClasses (fs : List SyntaxFailure) : List SyntaxClass := (fs.map (·.cls)).eraseDups
 
 /-- The comparison of one case: a difference, or none. -/
-def compareCase (expect : String) (rejections : List (List String))
-    (units : List (String × List SyntaxFailure)) : Option String :=
+def compareCase (expect : String) (rejections : List (List String)) (j : CaseJudgment) : Option String :=
+  let units := j.units
   let model : List Outcome :=
     if units.isEmpty then [.later] else (units.flatMap fun (_, fs) => unitClasses fs).eraseDups.map .fails
-  let shown := if units.isEmpty then "passes every syntactic stage"
+  let shown := if units.isEmpty then
+      (if j.give.isEmpty then "passes every syntactic stage and GIVE-1"
+       else s!"passes every syntactic stage, fails GIVE-1: {j.give.headD ""}")
     else "; ".intercalate (units.take 3 |>.map fun (n, fs) => s!"{(n.splitOn "/").getLast!}: {showFailure fs.head!}")
   if expect == "accept" || expect == "run" then
-    if units.isEmpty then none else some s!"expected {expect}, the model: {shown}"
+    if units.isEmpty && j.give.isEmpty then none else some s!"expected {expect}, the model {shown}"
   else
     let allowed := rejections.map fun rs => (rs.flatMap ruleOutcomes).eraseDups
     let eachMet := allowed.all fun a => a.any model.contains
     let eachUnit := units.all fun (_, fs) =>
       (unitClasses fs).any fun c => allowed.any fun a => a.contains (.fails c)
-    if eachMet && eachUnit then none
-    else some s!"expected a rejection by {rejections}, the model: {shown}"
+    let giveOnly := !rejections.isEmpty && rejections.all (· == ["GIVE-1"])
+    if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
+    else some s!"expected a rejection by {rejections}, the model {shown}"
 
 def main (args : List String) : IO UInt32 := do
   let mut problems : Array String := #[]
@@ -320,18 +356,19 @@ def main (args : List String) : IO UInt32 := do
         | some rs => rs.toList.map fun r => ((r.getObjValAs? (Array String) "rules").toOption.getD #[]).toList
         | none => []
       let records ← caseRecords source
-      let units := caseFailures records
+      let judged := judgeCase records
       compared := compared + 1
-      if rejections.any (fun rs => rs.any contextRules.contains) && units.isEmpty then
+      if rejections.any (fun rs => rs.any contextRules.contains) && judged.units.isEmpty then
         uncompared := uncompared.push id
-      match compareCase expect rejections units with
+      let difference := compareCase expect rejections judged
+      match difference with
       | some d => differences := differences.push s!"{id}: {d}"
       | none => pure ()
       let k := if expect == "reject" then
           (if rejections.all (fun rs => (rs.flatMap ruleOutcomes).contains .later) then "reject-later" else "reject-syntax")
         else expect
       let (seen, differs) := (byKind.find? (·.1 == k)).map (·.2) |>.getD (0, 0)
-      let differs' := if (compareCase expect rejections units).isSome then differs + 1 else differs
+      let differs' := if difference.isSome then differs + 1 else differs
       byKind := (byKind.filter (·.1 != k)).push (k, seen + 1, differs')
     for d in differences do
       IO.println d

@@ -15,6 +15,8 @@ import Whitefoot.Analysis
 import Whitefoot.Derive
 import Whitefoot.Segments
 import Whitefoot.Front
+import Whitefoot.Render
+import Whitefoot.Delivery
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

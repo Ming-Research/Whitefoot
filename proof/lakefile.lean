@@ -59,5 +59,5 @@ lean_exe runs where
 -- judges the conformance cases by the syntactic stages; `Syntax.lean`
 -- describes it.
 @[default_target]
-lean_exe syntax where
+lean_exe «syntax» where
   root := `Syntax
