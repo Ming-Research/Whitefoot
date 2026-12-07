@@ -1455,10 +1455,10 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
         );
     });
     let builds = |count: usize| {
-        let mut body = String::from("fn chain(a: u64) -> r: u64 pure {\n  let s = 0_u64;\n");
+        let mut body = String::from("fn chain(a: u64) -> r: u64 pure contract {\n  requires a <= 1000_u64;\n} {\n  let s = 0_u64;\n");
         for step in 1..=count {
-            // Each arm's `+wrap` adds its result facts in its block.
-            body.push_str(&format!("  if a < {step}_u64 {{\n    set s = a +wrap {step}_u64;\n  }}\n"));
+            // Each arm's exact `+` adds its result facts in its block.
+            body.push_str(&format!("  if a < {step}_u64 {{\n    set s = a + {step}_u64;\n  }}\n"));
         }
         body.push_str("  return s;\n}\n");
         let forms = forms_of(&body, &["chain"]);
