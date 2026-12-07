@@ -1010,7 +1010,7 @@ impl Representation<'_, '_> {
                         target_domain: Some(domain),
                     },
                 ] => {
-                    let IrType::Range { element } | IrType::Run { element } = self.value_type(slice)?
+                    let (IrType::Range { element } | IrType::Run { element }) = self.value_type(slice)?
                     else {
                         return Err(RewriteFailure::Malformed);
                     };
