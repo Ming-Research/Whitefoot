@@ -265,7 +265,7 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
-  lastReleases
+  evs.dropLast.all (fun e => !e.endsStep) && lastReleases
 
 /-- Whether every reached node of every function of a program is formed
 (`nodeFormed`), judged in the state the analysis gives on entry to it. -/
