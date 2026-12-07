@@ -295,11 +295,12 @@ program execution.
   run over the conformance cases in its fragment, on the PR's head),
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
-  `compute-regression`, `firn-check-time`, `hash-map-bench` and
-  `interpreter-compare`: paired WF-to-WF timing, run by `measure.yml` on the
-  engine-only NUC when an agent or the owner names one, never on a push or a
-  pull request; each is the file `measure/<name>`, and a compiler it builds is
-  kept by `.github/measure-build-cache.sh`), and `io-bench.yml`,
+  `compute-regression`, `firn-build`, `firn-bytes`, `firn-check-time`,
+  `hash-map-bench` and `interpreter-compare`: paired WF-to-WF timing, run by
+  `measure.yml` on the engine-only NUC when an agent or the owner names one,
+  never on a push or a pull request; each is the file `measure/<name>`, and a
+  compiler it builds is kept by `.github/measure-build-cache.sh`), and
+  `io-bench.yml`,
   `compute-bench.yml` and `par-default-accept.yml` on request, which are
   experiments and never a gate. The runs of the last three on the 14900K
   (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
@@ -326,11 +327,12 @@ program execution.
   `releases-are-made-by-hand-and-expire`, `bundled-main-releases-never-expire`
   and `pinned-releases-are-kept-by-name`).
 Every build, check, test and measurement runs in CI, never on a
-contributor's workstation. A focused result the existing workflows do not
-give, such as one test filter or a compiler probe over a set of cases, comes
-from a temporary workflow on the work branch: a file named `tmp-<name>.yml`
-that a push triggers, removed before the full check, which fails while one
-exists; such a step runs its command under `perl .github/run-check.pl`, for
+contributor's workstation. A focused result neither the existing workflows
+nor the measurements above give, such as one test filter or a compiler probe
+over a set of cases, comes from a temporary workflow on the work branch: a
+file named `tmp-<name>.yml` that a push triggers, removed before the full
+check, which fails while one exists; such a step runs its command under
+`perl .github/run-check.pl`, for
 example `perl .github/run-check.pl <label> cargo test --manifest-path
 compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
 
