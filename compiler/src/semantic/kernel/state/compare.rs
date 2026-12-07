@@ -17,7 +17,7 @@ pub(crate) enum Overlap {
     /// No storage of the read path is written.
     Disjoint,
     /// The read path may overlap the written one, and nothing says where.
-    MayOverlap,
+    Possible,
     /// Where every condition holds, the two paths meet as `meet` says, and
     /// elsewhere they are disjoint.
     Meet {
@@ -71,7 +71,7 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
             }
             Pair::MayOverlap => {
                 return if conditions.is_empty() {
-                    Overlap::MayOverlap
+                    Overlap::Possible
                 } else {
                     Overlap::Meet {
                         conditions,

@@ -15,6 +15,7 @@ use crate::ir::{
     IrRootId, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::kernel::relation::{Exact, Sum, Written, compare as relate};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
@@ -228,7 +229,8 @@ fn header_point(block: usize) -> Point {
 /// [STATE-1] a value one iteration computes is not the next iteration's:
 /// at the loop header, the variable it was stored in holds one iteration's
 /// value, and no fact of the previous iteration's comparison holds there,
-/// while it holds after the comparison in the body.
+/// while it holds after the comparison in the body; a fact added before the
+/// loop holds there.
 #[test]
 fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
     let items = "fn walk(limit: u64) -> result: u64 pure {\n  let total = 0_u64;\n  loop @walk {\n    let step = total +wrap 1_u64;\n    if step == limit {\n      break @walk;\n    }\n    set total = step;\n  }\n  return total;\n}\n";
@@ -275,6 +277,23 @@ fn an_instruction_in_a_loop_is_not_its_previous_iteration() {
             at_entry.iter().all(|fact| !fact.values().contains(&compared)),
             "no fact of the comparison reaches the header: {at_entry:?}"
         );
+        // A fact a later source adds before the loop holds where the loop is
+        // entered, and so at its header.
+        let limit = parameter_value(kept, state, "limit");
+        let bounded = Fact::Relation(
+            relate(&Sum::term(limit), Written::LessEqual, &Sum::constant(Exact::from(100_i128)))
+                .expect("a relation"),
+        );
+        state.add(
+            Point {
+                block: IrBlockId(0),
+                index: 0,
+            },
+            bounded.clone(),
+        );
+        let at_entry = state.facts(header_point(header)).expect("facts");
+        assert!(at_entry.contains(&bounded), "{at_entry:?}");
+        assert_eq!(state.validate(), Ok(()));
     });
 }
 
@@ -315,10 +334,10 @@ fn swap_gives_each_place_the_others_old_value() {
 /// [EFF-5, STATE-1] a call renews only the paths its substituted row writes.
 #[test]
 fn a_call_keeps_the_paths_its_row_does_not_write() {
-    let items = "fn touch(value: &Outer) -> result: unit writes(value.a) {\n  set value^.a = Inner(x: 7_u64);\n  return unit;\n}\n\nfn keeps(start: u64) -> result: u64 pure {\n  let s = Outer(a: Inner(x: 1_u64), b: start);\n  touch(value: &s);\n  let kept = s.b;\n  let renewed = s.a.x;\n  return kept;\n}\n";
+    let items = "fn touch(value: &Outer) -> result: unit writes(value.a) {\n  set value^.a = Inner(x: 7_u64);\n  return unit;\n}\n\nfn keeps(start: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: start);\n  touch(value: &s);\n  let kept = s.b;\n  let renewed = s.a.x;\n  return kept;\n}\n";
     with_state_of(items, "keeps", |kept, state| {
-        let kept_value = bound(kept, state, 2);
-        let renewed = bound(kept, state, 3);
+        let kept_value = bound(kept, state, 3);
+        let renewed = bound(kept, state, 4);
         let start = parameter_value(kept, state, "start");
         assert_eq!(kept_value, start, "s.b: {:?}", state.node(kept_value));
         assert!(is_fresh(state, renewed), "s.a.x: {:?}", state.node(renewed));
@@ -329,7 +348,7 @@ fn a_call_keeps_the_paths_its_row_does_not_write() {
 /// leaves what the other reads.
 #[test]
 fn two_reference_parameters_keep_their_read_paths_across_each_others_writes() {
-    let items = "fn apart(first: &Inner, second: &Inner) -> result: u64 reads(second), writes(first) {\n  let before = second^.x;\n  set first^.x = 5_u64;\n  let after = second^.x;\n  return after;\n}\n";
+    let items = "fn apart(first: &Inner, second: &Inner) -> result: u64 writes(first), reads(second) {\n  let before = second^.x;\n  set first^.x = 5_u64;\n  let after = second^.x;\n  return after;\n}\n";
     with_state_of(items, "apart", |kept, state| {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
@@ -357,13 +376,13 @@ fn a_rebinding_keeps_the_old_referents_values() {
 /// otherwise; a call's result in one arm is such a value (#226's witness).
 #[test]
 fn a_join_keeps_only_values_every_arm_holds() {
-    let items = "fn arms(flag: Bool, x: u64) -> result: u64 pure {\n  let s = Outer(a: Inner(x: 1_u64), b: 2_u64);\n  let before = s.b;\n  if flag {\n    set s.a = Inner(x: x);\n  } else {\n    set s.a = Inner(x: 3_u64);\n  }\n  let kept = s.b;\n  let chosen = s.a.x;\n  return chosen;\n}\n\nfn g(v: u8) -> r: u8 pure contract {\n  ensures r == v;\n} {\n  return v;\n}\n\nfn witness() -> r: u8 pure {\n  let a = array_filled::<u8, 1>(value: 255_u8);\n  let y = a[0_u64];\n  let y0 = y;\n  if y < 255_u8 {\n    set y = y + 1_u8;\n    let w = g(v: y);\n    set y = w;\n  }\n  let after = y;\n  return y0;\n}\n";
+    let items = "fn arms(flag: Bool, x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  if flag {\n    set s.a = Inner(x: x);\n  } else {\n    set s.a = Inner(x: 3_u64);\n  }\n  let kept = s.b;\n  let chosen = s.a.x;\n  return chosen;\n}\n\nfn g(v: u8) -> r: u8 pure contract {\n  ensures r == v;\n} {\n  return v;\n}\n\nfn witness() -> r: u8 pure {\n  let a = array_filled::<u8, 1>(value: 255_u8);\n  let y = a[0_u64];\n  let y0 = y;\n  if y < 255_u8 {\n    set y = y + 1_u8;\n    let w = g(v: y);\n    set y = w;\n  }\n  let after = y;\n  return y0;\n}\n";
     let forms = forms_of(items, &["arms", "witness"]);
     let arms = kept(&forms, "arms");
     let mut state = State::new(&arms.form, &arms.callees).expect("the state forms");
-    let before = bound(arms, &mut state, 1);
-    let kept_value = bound(arms, &mut state, 3);
-    let chosen = bound(arms, &mut state, 4);
+    let before = bound(arms, &mut state, 2);
+    let kept_value = bound(arms, &mut state, 4);
+    let chosen = bound(arms, &mut state, 5);
     assert_eq!(before, kept_value, "s.b: {:?}", state.node(kept_value));
     assert!(
         matches!(state.node(chosen), Node::Select { arms, .. } if arms.len() == 2),
@@ -385,11 +404,11 @@ fn a_join_keeps_only_values_every_arm_holds() {
 /// [STATE-1] a loop header renews only the paths its loop may write.
 #[test]
 fn a_loop_header_renews_only_written_paths() {
-    let items = "fn sweep(limit: u64) -> result: u64 pure {\n  let s = Outer(a: Inner(x: 1_u64), b: 2_u64);\n  let before = s.b;\n  let i = 0_u64;\n  loop @sweep {\n    if i == limit {\n      break @sweep;\n    }\n    set s.a = Inner(x: i);\n    set i = i +wrap 1_u64;\n  }\n  let kept = s.b;\n  let renewed = s.a.x;\n  return kept;\n}\n";
+    let items = "fn sweep(limit: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  let i = 0_u64;\n  loop @sweep {\n    if i == limit {\n      break @sweep;\n    }\n    set s.a = Inner(x: i);\n    set i = i +wrap 1_u64;\n  }\n  let kept = s.b;\n  let renewed = s.a.x;\n  return kept;\n}\n";
     with_state_of(items, "sweep", |kept, state| {
-        let before = bound(kept, state, 1);
-        let kept_value = bound(kept, state, 4);
-        let renewed = bound(kept, state, 5);
+        let before = bound(kept, state, 2);
+        let kept_value = bound(kept, state, 5);
+        let renewed = bound(kept, state, 6);
         assert_eq!(before, kept_value, "s.b: {:?}", state.node(kept_value));
         assert!(
             matches!(state.node(renewed), Node::Header { .. }),
@@ -404,10 +423,10 @@ fn a_loop_header_renews_only_written_paths() {
 /// renewed.
 #[test]
 fn a_recursive_call_keeps_the_callers_values() {
-    let items = "fn countdown(value: &Inner, n: u64) -> result: u64 writes(value) {\n  let local = Inner(x: 4_u64);\n  if n == 0_u64 {\n    set value^.x = 0_u64;\n    return 0_u64;\n  }\n  let before = local.x;\n  let back = countdown(value: value, n: n -wrap 1_u64);\n  let after = local.x;\n  return after;\n}\n";
+    let items = "fn countdown(value: &Inner, n: u64) -> result: u64 writes(value) {\n  let local = Inner(x: 4_u64);\n  if n == 0_u64 {\n    set value^.x = 0_u64;\n    return 0_u64;\n  }\n  let before = local.x;\n  let less = n -wrap 1_u64;\n  let back = countdown(value: value, n: less);\n  let after = local.x;\n  return after;\n}\n";
     with_state_of(items, "countdown", |kept, state| {
         let before = bound(kept, state, 2);
-        let after = bound(kept, state, 4);
+        let after = bound(kept, state, 5);
         assert_eq!(before, after, "local.x: {:?}", state.node(after));
         let form = &kept.form;
         let value = root(form, storage(parameter(&kept.function, "value")));
@@ -436,10 +455,10 @@ fn return_point_after_call(form: &IrFunction) -> Point {
 /// into it formed after the write reads the written value (fragment F5).
 #[test]
 fn a_prefix_write_renews_a_reference_into_it() {
-    let items = "fn prefixed(x: u64) -> result: u64 pure {\n  let s = Outer(a: Inner(x: 1_u64), b: 2_u64);\n  let before = s.a.x;\n  set s.a = Inner(x: x);\n  let r = &s.a.x;\n  let after = r^;\n  return after;\n}\n";
+    let items = "fn prefixed(x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.a.x;\n  set s.a = Inner(x: x);\n  let r = &s.a.x;\n  let after = r^;\n  return after;\n}\n";
     with_state_of(items, "prefixed", |kept, state| {
-        let before = bound(kept, state, 1);
-        let after = bound(kept, state, 4);
+        let before = bound(kept, state, 2);
+        let after = bound(kept, state, 5);
         let x = parameter_value(kept, state, "x");
         assert_eq!(after, x, "r^: {:?}", state.node(after));
         assert_ne!(after, before);
@@ -535,11 +554,11 @@ fn a_write_at_one_subscript_reads_another_as_a_condition_on_their_equality() {
 /// parts keep their values.
 #[test]
 fn a_whole_copy_after_a_field_write_keeps_the_other_fields() {
-    let items = "fn copied(x: u64) -> result: u64 pure {\n  let s = Outer(a: Inner(x: 1_u64), b: 2_u64);\n  let before = s.b;\n  set s.a = Inner(x: x);\n  let t = s;\n  let kept = t.b;\n  let written = t.a.x;\n  return kept;\n}\n";
+    let items = "fn copied(x: u64) -> result: u64 pure {\n  let inner = Inner(x: 1_u64);\n  let s = Outer(a: inner, b: 2_u64);\n  let before = s.b;\n  set s.a = Inner(x: x);\n  let t = s;\n  let kept = t.b;\n  let written = t.a.x;\n  return kept;\n}\n";
     with_state_of(items, "copied", |kept, state| {
-        let before = bound(kept, state, 1);
-        let kept_value = bound(kept, state, 4);
-        let written = bound(kept, state, 5);
+        let before = bound(kept, state, 2);
+        let kept_value = bound(kept, state, 5);
+        let written = bound(kept, state, 6);
         let x = parameter_value(kept, state, "x");
         assert_eq!(kept_value, before, "t.b: {:?}", state.node(kept_value));
         assert_eq!(written, x, "t.a.x: {:?}", state.node(written));
@@ -793,13 +812,13 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                         );
                     }
                 }
-                Overlap::MayOverlap => {}
+                Overlap::Possible => {}
             }
             if overlaps && asked.is_empty() {
                 assert!(
                     matches!(
                         mine,
-                        Overlap::MayOverlap
+                        Overlap::Possible
                             | Overlap::Meet {
                                 meet: Meet::Equal | Meet::Below(_) | Meet::Prefix,
                                 ..

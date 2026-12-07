@@ -459,7 +459,7 @@ impl State<'_> {
                 Overlap::Meet {
                     meet: Meet::Prefix, ..
                 } => aggregate = true,
-                Overlap::MayOverlap | Overlap::Meet { .. } => {
+                Overlap::Possible | Overlap::Meet { .. } => {
                     return Ok(Looked::Value(self.fresh(content, path)));
                 }
             }
@@ -487,7 +487,7 @@ impl State<'_> {
         if outcomes.iter().all(|outcome| *outcome == Overlap::Disjoint) {
             return Ok(self.through(content, previous, path));
         }
-        if outcomes.contains(&Overlap::MayOverlap) {
+        if outcomes.contains(&Overlap::Possible) {
             return Ok(Looked::Value(self.fresh(content, path)));
         }
         if outcomes.iter().any(|outcome| {
@@ -749,7 +749,7 @@ impl State<'_> {
                 };
                 let looked = match compare(path, &window) {
                     Overlap::Disjoint => Looked::Through(old),
-                    Overlap::MayOverlap => Looked::Value(self.fresh(content, path)),
+                    Overlap::Possible => Looked::Value(self.fresh(content, path)),
                     Overlap::Meet { conditions, meet } => {
                         let then = match meet {
                             Meet::Equal | Meet::Prefix => self.aggregate(content, path),
@@ -973,6 +973,19 @@ impl State<'_> {
 
     /// The places a place may name at `point`.
     pub(super) fn resolve_place(&mut self, place: IrPlaceId, point: Point) -> Result<Targets, StateFailure> {
+        self.resolve_place_within(place, point, &mut Vec::new())
+    }
+
+    /// `resolve_place` within a resolution of reference contents
+    /// that is visiting `visiting`: a reference a loop rebinds to a path
+    /// through itself names places through its own header content, which
+    /// names no place known.
+    fn resolve_place_within(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        visiting: &mut Vec<IrValueId>,
+    ) -> Result<Targets, StateFailure> {
         let form = self.form;
         let ir_place = form
             .analysis
@@ -1000,7 +1013,7 @@ impl State<'_> {
                     let Some(content) = self.content_at(ir_place.base, point) else {
                         return Ok(None);
                     };
-                    let Some(targets) = self.holder_targets(content, &mut Vec::new())? else {
+                    let Some(targets) = self.holder_targets(content, visiting)? else {
                         return Ok(None);
                     };
                     Ok(Some(
@@ -1100,7 +1113,7 @@ impl State<'_> {
                 let point = Point::at(block, index)?;
                 match &form.blocks[block].instructions[index] {
                     IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) => {
-                        self.resolve_place(*place, point)
+                        self.resolve_place_within(*place, point, visiting)
                     }
                     IrInstruction::Analysis(
                         IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
@@ -1116,7 +1129,7 @@ impl State<'_> {
                                 None => Ok(None),
                             }
                         } else {
-                            self.resolve_place(*place, point)
+                            self.resolve_place_within(*place, point, visiting)
                         }
                     }
                     _ => Ok(None),
