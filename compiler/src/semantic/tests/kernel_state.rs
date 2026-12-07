@@ -1095,9 +1095,11 @@ fn two_overlapping_range_frames_renew_the_written_element() {
 }
 
 /// The value at every place an instruction reaches after the function's
-/// first write of an element, where the place selects a map entry by a key.
-fn keyed_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<ValueId> {
+/// first write of an element, where the place names a part of the map the
+/// parameter `m` refers to, directly or through a reference.
+fn map_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<ValueId> {
     let form = &kept.form;
+    let map = root(form, storage(parameter(&kept.function, "m")));
     let all = instructions(form);
     let written = all
         .iter()
@@ -1122,21 +1124,10 @@ fn keyed_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<Va
         let Some(place) = instruction.place() else {
             continue;
         };
-        if !later {
+        if !later || state.place_roots(point, place).expect("the roots") != Some(vec![map]) {
             continue;
         }
-        let Some(value) = state.place_value(point, place).expect("a value") else {
-            continue;
-        };
-        let keyed = match state.node(value) {
-            Node::Fresh { path, .. }
-            | Node::Entry { path, .. }
-            | Node::Leaf { path, .. }
-            | Node::Header { path, .. }
-            | Node::Sub { path, .. } => path.iter().any(|step| matches!(step, Step::Key(_))),
-            _ => false,
-        };
-        if keyed {
+        if let Some(value) = state.place_value(point, place).expect("a value") {
             found.push(value);
         }
     }
@@ -1144,9 +1135,10 @@ fn keyed_reads_after_the_write(kept: &KeptForm, state: &mut State<'_>) -> Vec<Va
 }
 
 /// Checks that the state of `name` forms and passes its own checks, and that
-/// every read of a map entry after its first element write is a new value:
-/// neither the value read before nor the value written.
-fn keyed_reads_are_renewed(items: &str, name: &str) {
+/// every read of the map `m` after its first element write is a new value:
+/// neither the value read before nor the value written, nor one that holds
+/// either under a condition on the keys.
+fn map_reads_are_renewed(items: &str, name: &str) {
     let forms = forms_of(items, &[name]);
     let form = kept(&forms, name);
     assert_eq!(
@@ -1155,8 +1147,8 @@ fn keyed_reads_are_renewed(items: &str, name: &str) {
         "{name}'s state"
     );
     let mut state = form.state().expect("the state forms");
-    let reads = keyed_reads_after_the_write(form, &mut state);
-    assert!(!reads.is_empty(), "{name} reads a map entry after the write");
+    let reads = map_reads_after_the_write(form, &mut state);
+    assert!(!reads.is_empty(), "{name} reads the map after the write");
     for read in reads {
         assert!(is_fresh(&state, read), "{:?}", state.node(read));
     }
@@ -1167,7 +1159,7 @@ fn keyed_reads_are_renewed(items: &str, name: &str) {
 #[test]
 fn a_write_under_one_map_key_renews_a_read_under_another() {
     let items = "fn probe(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: u8 reads(a), reads(b), writes(m) {\n  let seen = 0_u8;\n  set m^[a] = Some<u8>(value: 1_u8);\n  match m^[b] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
-    keyed_reads_are_renewed(items, "probe");
+    map_reads_are_renewed(items, "probe");
 }
 
 /// [SHARE-2, STATE-1] the entries a key set selects may hold the entry a
@@ -1175,7 +1167,7 @@ fn a_write_under_one_map_key_renews_a_read_under_another() {
 #[test]
 fn a_map_key_write_renews_an_entry_read_through_a_key_set() {
     let items = "fn probe(m: &ConcurrentHashMap<u8>, ks: &KeySet, k: &[u8]) -> result: u8 reads(ks), reads(k), writes(m) {\n  let seen = 0_u8;\n  set m^[k] = Some<u8>(value: 9_u8);\n  let es = &m^[ks^];\n  match es^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
-    keyed_reads_are_renewed(items, "probe");
+    map_reads_are_renewed(items, "probe");
 }
 
 /// [SHARE-2, STATE-1] two key sets can hold one key at different
@@ -1184,5 +1176,5 @@ fn a_map_key_write_renews_an_entry_read_through_a_key_set() {
 #[test]
 fn two_key_sets_renew_each_others_entries() {
     let items = "fn probe(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u8 reads(first), reads(second), writes(m) {\n  let seen = 0_u8;\n  let written = &m^[first^];\n  set written^[0_u64] = Some<u8>(value: 4_u8);\n  let read = &m^[second^];\n  match read^[0_u64] {\n    Some(value: observed) => {\n      set seen = observed^;\n    }\n    None() => {\n    }\n  }\n  return seen;\n}\n";
-    keyed_reads_are_renewed(items, "probe");
+    map_reads_are_renewed(items, "probe");
 }

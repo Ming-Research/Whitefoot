@@ -27,6 +27,14 @@ impl State<'_> {
         self.value_at(point, root, &path)
     }
 
+    /// The roots a place may name at `point`, through the references it
+    /// reads there; `None` where they are not known.
+    pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
+        Ok(self
+            .resolve_place(place, point)?
+            .map(|targets| targets.into_iter().map(|(root, _)| root).collect()))
+    }
+
     /// The value `root` holds at `path` at `point`, where it holds one.
     pub(crate) fn value_at(&mut self, point: Point, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
         match self.content_at(root, point) {
