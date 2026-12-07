@@ -165,7 +165,7 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
       else
         let (o, st) := st.register old r.path
         let apart := diffs.map (fun d => [.ne d, .eq (Affine.var r.atom - Affine.var o)])
-        { st with defs := st.defs ++ [⟨r.atom, apart⟩] }
+        { st with defs := st.defs ++ [⟨r.atom, atCase :: apart⟩] }
   | some (_, .joined j vers) =>
     match p.joins.find? (fun jn => jn.id == j) with
     | none => st
