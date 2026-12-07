@@ -249,14 +249,14 @@ impl<'a> Expansion<'_, '_, 'a> {
                 _ if own.is_empty() => Ok(Some(entry)),
                 _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
             },
-            IrRegionKind::Branch | IrRegionKind::Initializer(_) => {
-                let arms = match self.statement(region)? {
-                    CheckedStatement::Match { arms, .. }
-                    | CheckedStatement::ValueMatchLet { arms, .. } => arms.len(),
-                    _ => return Err(RewriteFailure::Unsupported("propagation")),
-                };
-                Ok(own.get(arms).copied())
-            }
+            IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
+                CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                    Ok(own.get(arms.len()).copied())
+                }
+                // A propagation goes on in its `Ok` block.
+                CheckedStatement::PropagateLet { .. } => Ok(own.first().copied()),
+                _ => Err(RewriteFailure::Malformed),
+            },
             IrRegionKind::Loop(_) => Ok(own.get(1).copied()),
             IrRegionKind::CountedLoop(_) => Ok(own.last().copied()),
             IrRegionKind::Atomic | IrRegionKind::Body | IrRegionKind::Arm => {
@@ -632,11 +632,13 @@ impl<'a> Expansion<'_, '_, 'a> {
     /// Whether the exit statement `inner` leaves the atomic statement
     /// `region`.
     fn leaves(&self, inner: IrRegionId, region: IrRegionId) -> Result<bool, RewriteFailure> {
-        if !matches!(
-            self.function.analysis.regions[inner.index()].kind,
-            IrRegionKind::Statement
-        ) {
-            return Ok(false);
+        match self.function.analysis.regions[inner.index()].kind {
+            IrRegionKind::Statement => {}
+            // [OP-14] a propagation's `Err` block returns.
+            IrRegionKind::Branch => {
+                return Ok(matches!(self.statement(inner)?, CheckedStatement::PropagateLet { .. }));
+            }
+            _ => return Ok(false),
         }
         match self.statement(inner)? {
             CheckedStatement::Return { .. } => Ok(true),
@@ -665,15 +667,28 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     /// Gives up every group before the return `inner` leaves the
-    /// activation: after its value, ahead of its releases and its join.
+    /// activation: after its value, ahead of its releases and its join; or,
+    /// for a propagation, after the releases of its `Err` block, ahead of its
+    /// join, as today's lowering leaves there.
     fn leave_at_exit(
         &mut self,
         statement: &mut Statement<'_>,
         inner: IrRegionId,
         blocks: &mut Vec<IrBlockId>,
     ) -> Result<(), RewriteFailure> {
+        let propagates = matches!(
+            self.function.analysis.regions[inner.index()].kind,
+            IrRegionKind::Branch
+        );
         // A take before the statement moved its start with it.
-        let block = self.function.analysis.regions[inner.index()].entry;
+        let block = if propagates {
+            match self.regions.own[inner.index()].as_slice() {
+                [_, error] => *error,
+                _ => return Err(RewriteFailure::Malformed),
+            }
+        } else {
+            self.function.analysis.regions[inner.index()].entry
+        };
         let body = &self.function.blocks[block.index()];
         if !matches!(body.terminator, IrTerminator::Return { .. }) {
             return Err(RewriteFailure::Malformed);
@@ -684,12 +699,11 @@ impl<'a> Expansion<'_, '_, 'a> {
             .zip(&body.origins)
             .position(|(instruction, origin)| {
                 origin.statement == inner
-                    && matches!(
-                        instruction,
-                        IrInstruction::Analysis(
-                            IrAnalysisInstruction::Release { .. } | IrAnalysisInstruction::ContextJoin { .. }
-                        )
-                    )
+                    && match instruction {
+                        IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }) => !propagates,
+                        IrInstruction::Analysis(IrAnalysisInstruction::ContextJoin { .. }) => true,
+                        _ => false,
+                    }
             })
             .unwrap_or(body.instructions.len());
         let mut cursor = Cursor { block, at };

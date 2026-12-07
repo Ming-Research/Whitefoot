@@ -25,7 +25,7 @@ use crate::semantic::{CheckedFunction, CheckedPlaceRoot, MeasureCell, MeasuredKi
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrAtomicStep, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
-    IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionKind, IrRootId,
+    IrParameterOf, IrPhase, IrPlace, IrPlaceStep, IrProbeNeedle, IrRegionId, IrRegionKind, IrRootId,
     IrRootKey, IrSourceCall, IrSourceSignature, IrStep, IrTerminator, IrType, IrValueId, IrWindowShape,
     NodePath,
     OverlapLowering,
@@ -258,6 +258,7 @@ pub(crate) fn represent<'c>(
         splits: Vec::new(),
         rejoined,
         statement_start: 0,
+        scrutinees: HashMap::new(),
     };
     representation.awaited_types()?;
     let entry_states = representation.entry_states()?;
@@ -379,6 +380,9 @@ struct Representation<'f, 'c> {
     /// Where the current statement's instructions begin in the block being
     /// rewritten.
     statement_start: usize,
+    /// Each match whose scrutinee was read from the address of a place
+    /// below its root, by the match's region: the place and that address.
+    scrutinees: HashMap<IrRegionId, (IrPlace, IrValueId)>,
 }
 
 fn successors(terminator: &IrTerminator) -> Vec<IrBlockId> {
@@ -699,30 +703,42 @@ impl Representation<'_, '_> {
         self.objects.get(&root).copied().ok_or(RewriteFailure::Malformed)
     }
 
-    /// The release of the whole of `place` today's lowering performs.
-    fn drop_of(&self, place: crate::IrPlaceId, state: &State) -> Result<IrDrop, RewriteFailure> {
-        let place = self.place(place)?;
-        if !place.steps.is_empty() {
-            return Err(RewriteFailure::Unsupported("a release below a root"));
-        }
+    /// The release of `place`, a binding's root or a field path below it,
+    /// that today's lowering performs: the field path's address projected
+    /// from the root's slot, or its value projected from the root's content,
+    /// in `out` [PROV-6].
+    fn drop_of(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: crate::IrPlaceId,
+        state: &State,
+    ) -> Result<IrDrop, RewriteFailure> {
+        let place = self.place(place)?.clone();
+        let fields = Self::field_path(&place)?;
         let root = place.base;
         match self.storage(root)? {
             Storage::Address => {
                 let (address, referent) = self.address(root)?;
+                let (address, referent) =
+                    self.project_steps(out, address, referent, &place.steps, &mut Vec::new())?;
                 Ok(IrDrop {
                     subject: IrDropSubject::Place(address),
                     ty: referent.ty(),
                 })
             }
             Storage::Value => {
-                let content = state
+                let mut value = state
                     .get(root.index())
                     .copied()
                     .flatten()
                     .ok_or(RewriteFailure::Malformed)?;
+                for field in fields {
+                    let (ty, projection) = self.field_projection(value, field, false)?;
+                    value = self.define(out, ty, projection)?;
+                }
                 Ok(IrDrop {
-                    subject: IrDropSubject::Value(content),
-                    ty: self.value_type(content)?,
+                    subject: IrDropSubject::Value(value),
+                    ty: self.value_type(value)?,
                 })
             }
             Storage::Memory => Err(RewriteFailure::Unsupported("a release of storage")),
@@ -756,6 +772,65 @@ impl Representation<'_, '_> {
             subject: IrDropSubject::Value(value),
             ty,
         })
+    }
+
+    /// [WIN-3, STOR-3] the releases a commit owes the live value
+    /// `previous` it displaces: each component of its type that derives a
+    /// release, a struct's fields in declaration order and each projected
+    /// from `previous` in `out`, as today's lowering releases a displaced
+    /// value after the write.
+    fn displaced_drops(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        previous: IrValueId,
+    ) -> Result<Vec<IrDrop>, RewriteFailure> {
+        let (nominals, elements) = (self.context.nominals, self.context.elements);
+        let derives = |ty| {
+            crate::type_derives_release(nominals, elements, ty).ok_or(RewriteFailure::Malformed)
+        };
+        let mut drops = Vec::new();
+        let mut pending = vec![(Vec::<u32>::new(), self.value_type(previous)?)];
+        while let Some((path, ty)) = pending.pop() {
+            if !derives(ty)? {
+                continue;
+            }
+            if let IrType::Nominal(nominal) = ty
+                && let IrNominalKind::Struct { fields } = &nominals
+                    .get(nominal.index())
+                    .ok_or(RewriteFailure::Malformed)?
+                    .kind
+            {
+                // The stack is last in, first out.
+                for (index, field) in fields.iter().enumerate().rev() {
+                    let mut child = path.clone();
+                    child.push(u32::try_from(index).map_err(|_| RewriteFailure::Malformed)?);
+                    pending.push((child, field.ty));
+                }
+                continue;
+            }
+            let mut value = previous;
+            for field in &path {
+                let (field_type, projection) = self.field_projection(value, *field, false)?;
+                value = self.define(out, field_type, projection)?;
+            }
+            drops.push(IrDrop {
+                subject: IrDropSubject::Value(value),
+                ty,
+            });
+        }
+        Ok(drops)
+    }
+
+    /// The releases a commit to `address`, which holds `referent`, owes the
+    /// live value it displaces, loaded in `out` before the write.
+    fn displaced_at(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        address: IrValueId,
+        referent: IrAddressed,
+    ) -> Result<Vec<IrDrop>, RewriteFailure> {
+        let previous = self.define(out, referent.ty(), IrOperation::Load { address, referent })?;
+        self.displaced_drops(out, previous)
     }
 
     /// The type of field `field` of `value`, a struct held as a value, and
@@ -1088,22 +1163,31 @@ impl Representation<'_, '_> {
                     ..
                 } => {
                     let written = self.place(place)?.clone();
-                    if displaces_live_value
+                    // [WIN-3] a commit over a live value whose type derives a
+                    // release reads that value after the right-hand side and
+                    // before the write, and releases it after the write.
+                    let releases = displaces_live_value
                         && crate::type_derives_release(
                             self.context.nominals,
                             self.context.elements,
                             self.value_type(value)?,
                         )
-                        .ok_or(RewriteFailure::Malformed)?
-                    {
-                        return Err(RewriteFailure::Unsupported("a write that releases what it displaces"));
-                    }
+                        .ok_or(RewriteFailure::Malformed)?;
+                    let mut displaced = Vec::new();
                     match written.steps.as_slice() {
                         [] => match self.storage(written.base)? {
                             Storage::Value => {
                                 let [content] = new_contents.as_slice() else {
                                     return Err(RewriteFailure::Malformed);
                                 };
+                                if releases {
+                                    let previous = state
+                                        .get(written.base.index())
+                                        .copied()
+                                        .flatten()
+                                        .ok_or(RewriteFailure::Malformed)?;
+                                    displaced = self.displaced_drops(&mut rewritten, previous)?;
+                                }
                                 self.substitute.insert(content.content, value);
                             }
                             Storage::Address => {
@@ -1115,6 +1199,10 @@ impl Representation<'_, '_> {
                                         operation: IrOperation::AddressOf { value, referent },
                                     });
                                 } else {
+                                    if releases {
+                                        displaced =
+                                            self.displaced_at(&mut rewritten, address, referent)?;
+                                    }
                                     rewritten.push(IrInstruction::Store {
                                         address,
                                         value,
@@ -1126,6 +1214,9 @@ impl Representation<'_, '_> {
                         },
                         [crate::IrStep::Referent] => {
                             let (address, referent) = self.held_address(written.base, &state)?;
+                            if releases {
+                                displaced = self.displaced_at(&mut rewritten, address, referent)?;
+                            }
                             rewritten.push(IrInstruction::Store {
                                 address,
                                 value,
@@ -1138,14 +1229,28 @@ impl Representation<'_, '_> {
                                 [
                                     IrStep::Index {
                                         offset,
-                                        target_domain: Some(_),
+                                        target_domain: Some(domain),
                                     },
                                 ],
-                            )) => rewritten.push(IrInstruction::StoreSlice {
-                                slice,
-                                index: *offset,
-                                value,
-                            }),
+                            )) => {
+                                if releases {
+                                    let previous = self.define(
+                                        &mut rewritten,
+                                        self.value_type(value)?,
+                                        IrOperation::SliceIndex {
+                                            slice,
+                                            offset: *offset,
+                                            target_domain: (*domain).into(),
+                                        },
+                                    )?;
+                                    displaced = self.displaced_drops(&mut rewritten, previous)?;
+                                }
+                                rewritten.push(IrInstruction::StoreSlice {
+                                    slice,
+                                    index: *offset,
+                                    value,
+                                });
+                            }
                             // A path below a range element: the value stored
                             // at the address the element's path projects.
                             Some((slice, steps)) => {
@@ -1154,6 +1259,9 @@ impl Representation<'_, '_> {
                                     self.range_address(&mut rewritten, slice, steps, &mut deferred)?;
                                 if !Self::all_put(&deferred) || self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::Malformed);
+                                }
+                                if releases {
+                                    displaced = self.displaced_at(&mut rewritten, address, referent)?;
                                 }
                                 rewritten.push(IrInstruction::Store {
                                     address,
@@ -1178,6 +1286,15 @@ impl Representation<'_, '_> {
                                     .copied()
                                     .flatten()
                                     .ok_or(RewriteFailure::Malformed)?;
+                                if releases {
+                                    let mut previous = root;
+                                    for field in &fields {
+                                        let (ty, projection) =
+                                            self.field_projection(previous, *field, false)?;
+                                        previous = self.define(&mut rewritten, ty, projection)?;
+                                    }
+                                    displaced = self.displaced_drops(&mut rewritten, previous)?;
+                                }
                                 self.replace_fields(&mut rewritten, root, &fields, value, Some(content.content))?;
                             }
                             // Storage in a slot: the value stored at the
@@ -1187,6 +1304,9 @@ impl Representation<'_, '_> {
                                 if self.value_type(value)? != referent.ty() {
                                     return Err(RewriteFailure::Malformed);
                                 }
+                                if releases {
+                                    displaced = self.displaced_at(&mut rewritten, address, referent)?;
+                                }
                                 rewritten.push(IrInstruction::Store {
                                     address,
                                     value,
@@ -1194,6 +1314,9 @@ impl Representation<'_, '_> {
                                 });
                             }
                         },
+                    }
+                    if !displaced.is_empty() {
+                        rewritten.push(IrInstruction::Drops(displaced));
                     }
                 }
                 IrAnalysisInstruction::Read { result, place } => {
@@ -1269,7 +1392,27 @@ impl Representation<'_, '_> {
                                 IrOperation::Load { address, referent },
                             )?;
                         }
-                        _ => self.read_below(&mut rewritten, result, &read, &state)?,
+                        _ => {
+                            let address = self.read_below(&mut rewritten, result, &read, &state)?;
+                            // A match's scrutinee read from the address of its
+                            // place: today's lowering projects each payload
+                            // its arms borrow from that address.
+                            let region = at.ok_or(RewriteFailure::Malformed)?;
+                            let scrutinee = match &self.function.blocks[block].terminator {
+                                IrTerminator::Match { scrutinee, .. }
+                                | IrTerminator::IntegerMatch { scrutinee, .. } => Some(*scrutinee),
+                                _ => None,
+                            };
+                            if let Some(address) = address
+                                && scrutinee == Some(result)
+                                && matches!(
+                                    self.function.analysis.regions[region.index()].kind,
+                                    IrRegionKind::Branch | IrRegionKind::Initializer(_)
+                                )
+                            {
+                                self.scrutinees.insert(region, (read.clone(), address));
+                            }
+                        }
                     }
                 }
                 IrAnalysisInstruction::Take {
@@ -1311,7 +1454,33 @@ impl Representation<'_, '_> {
                 }
                 IrAnalysisInstruction::Borrow { result, place, .. } => {
                     let borrowed = self.place(place)?.clone();
-                    self.borrow(&mut rewritten, result, &borrowed, &state)?;
+                    // An arm's payload binder borrows below its match's
+                    // scrutinee, from the address that scrutinee was read at.
+                    let arm = at.ok_or(RewriteFailure::Malformed)?;
+                    let matched = self.function.analysis.regions[arm.index()]
+                        .parent
+                        .filter(|_| {
+                            matches!(self.function.analysis.regions[arm.index()].kind, IrRegionKind::Arm)
+                        })
+                        .and_then(|branch| self.scrutinees.get(&branch));
+                    match (matched, borrowed.steps.split_last()) {
+                        (Some((scrutinee, address)), Some((payload @ IrStep::Payload { .. }, prefix)))
+                            if scrutinee.base == borrowed.base && scrutinee.steps == prefix =>
+                        {
+                            let address = *address;
+                            let IrType::Address(referent) = self.value_type(address)? else {
+                                return Err(RewriteFailure::Malformed);
+                            };
+                            let (projection, next) = self.projection(referent, *payload)?;
+                            self.define_as(
+                                &mut rewritten,
+                                result,
+                                IrType::Address(next),
+                                IrOperation::ProjectAddress { address, projection },
+                            )?;
+                        }
+                        _ => self.borrow(&mut rewritten, result, &borrowed, &state)?,
+                    }
                 }
                 IrAnalysisInstruction::Rebind {
                     value, new_content, ..
@@ -1319,7 +1488,7 @@ impl Representation<'_, '_> {
                     self.substitute.insert(new_content, value);
                 }
                 IrAnalysisInstruction::Release { place } => {
-                    let drop = self.drop_of(place, &state)?;
+                    let drop = self.drop_of(&mut rewritten, place, &state)?;
                     let region = origins
                         .get(position)
                         .map(|origin| origin.statement)
@@ -1454,8 +1623,53 @@ impl Representation<'_, '_> {
                         self.define_as(&mut rewritten, result, ty, projection)?;
                     }
                 }
+                // [GRAM-4, CALL-4] a destructuring `let`: a `Box`'s one binder
+                // takes its content out; any other struct first releases the
+                // fields a final `..` covers [WIN-3], then projects each field
+                // it binds, consuming the value, as today's lowering does.
+                IrAnalysisInstruction::Destructure {
+                    value,
+                    nominal,
+                    variant: None,
+                    fields,
+                    covered,
+                } => {
+                    let nominal = super::super::erased_nominal(self.context.erasure, nominal)
+                        .map_err(RewriteFailure::Lowering)?;
+                    if self.value_type(value)? != IrType::Nominal(nominal) {
+                        return Err(RewriteFailure::Malformed);
+                    }
+                    let kind = &self
+                        .context
+                        .nominals
+                        .get(nominal.index())
+                        .ok_or(RewriteFailure::Malformed)?
+                        .kind;
+                    if let IrNominalKind::Box { .. } = kind {
+                        let [(_, result)] = fields.as_slice() else {
+                            return Err(RewriteFailure::Malformed);
+                        };
+                        let ty = self.value_type(*result)?;
+                        self.define_as(&mut rewritten, *result, ty, IrOperation::BoxTake { nominal, value })?;
+                    } else {
+                        let mut released = Vec::with_capacity(covered.len());
+                        for drop in &covered {
+                            released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
+                        }
+                        if !released.is_empty() {
+                            rewritten.push(IrInstruction::Drops(released));
+                        }
+                        for (field, result) in fields {
+                            let (ty, projection) = self.field_projection(value, field, true)?;
+                            if self.value_type(result)? != ty {
+                                return Err(RewriteFailure::Malformed);
+                            }
+                            self.define_as(&mut rewritten, result, ty, projection)?;
+                        }
+                    }
+                }
                 IrAnalysisInstruction::Destructure { .. } => {
-                    return Err(RewriteFailure::Unsupported("destructure"));
+                    return Err(RewriteFailure::Malformed);
                 }
                 IrAnalysisInstruction::Project { result, value, step } => {
                     let IrType::Nominal(nominal) = self.value_type(value)? else {
@@ -1733,14 +1947,14 @@ impl Representation<'_, '_> {
     /// measure its last step names of the run before it, a range element or
     /// a path below one, the value a path of a root held as a value
     /// projects, or the value at the address its steps project, as today's
-    /// lowering reads each.
+    /// lowering reads each. Gives the address a value was loaded from whole.
     fn read_below(
         &mut self,
         out: &mut Vec<IrInstruction>,
         result: IrValueId,
         place: &IrPlace,
         state: &State,
-    ) -> Result<(), RewriteFailure> {
+    ) -> Result<Option<IrValueId>, RewriteFailure> {
         if let Some((slice, steps)) = self.range_base(place, state)? {
             return match steps {
                 // [REF-4] a range's one measure: its descriptor's length,
@@ -1780,12 +1994,14 @@ impl Representation<'_, '_> {
                     }
                     if let Some(bits) = Self::fixed_measure(*measure, referent)? {
                         self.take_offsets(out, place);
-                        return self.define_as(
-                            out,
-                            result,
-                            U64,
-                            IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
-                        );
+                        return self
+                            .define_as(
+                                out,
+                                result,
+                                U64,
+                                IrOperation::Constant(IrConstant::Integer { ty: U64, bits }),
+                            )
+                            .map(|()| None);
                     }
                     let mut deferred = self.take_offsets(out, place);
                     let (container, referent) = self.range_address(out, slice, element, &mut deferred)?;
@@ -1800,9 +2016,11 @@ impl Representation<'_, '_> {
                     if !Self::all_put(&deferred) {
                         return Err(RewriteFailure::Malformed);
                     }
-                    self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })
+                    self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
+                    return Ok(Some(address));
                 }
-            };
+            }
+            .map(|()| None);
         }
         if let Some((IrStep::Measure(measure), prefix)) = place.steps.split_last() {
             let run = IrPlace {
@@ -1810,7 +2028,7 @@ impl Representation<'_, '_> {
                 steps: prefix.to_vec(),
                 possible_roots: place.possible_roots.clone(),
             };
-            return self.read_measure(out, result, *measure, &run, state);
+            return self.read_measure(out, result, *measure, &run, state).map(|()| None);
         }
         // [TYPE-9] a `Box`'s content reached through fields alone is an
         // expression chain in today's lowering: the value below the first
@@ -1839,7 +2057,7 @@ impl Representation<'_, '_> {
                 self.value_path(out, root, &below[..first], &mut Deferred::new(), None)?
             };
             self.value_path(out, whole, &below[first..], &mut Deferred::new(), Some(result))?;
-            return Ok(());
+            return Ok(None);
         }
         if self.held_as_value(place)? {
             let mut deferred = self.take_offsets(out, place);
@@ -1852,10 +2070,11 @@ impl Representation<'_, '_> {
             if !Self::all_put(&deferred) {
                 return Err(RewriteFailure::Malformed);
             }
-            return Ok(());
+            return Ok(None);
         }
         let (address, referent) = self.place_address(out, place, state)?;
-        self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })
+        self.define_as(out, result, referent.ty(), IrOperation::Load { address, referent })?;
+        Ok(Some(address))
     }
 
     /// A borrow of what `place` names, as today's lowering forms each: the

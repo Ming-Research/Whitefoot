@@ -741,6 +741,57 @@ fn taken(value: u64) -> result: Box<u64> pure {
   return move both.left;
 }
 
+fn partly(value: u64) -> result: u64 pure {
+  let both = two(value: value);
+  let left = move both.left;
+  return left.inner;
+}
+
+fn partly_kept(value: u64) -> result: u64 pure {
+  let both = two(value: value);
+  let seen = peek_box(cell: &both.right);
+  let left = move both.left;
+  let inner = left.inner;
+  return inner +wrap seen;
+}
+
+fn replaced(value: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: value);
+  let other = box_new::<u64>(value: 2_u64);
+  set cell = move other;
+  return cell.inner;
+}
+
+fn replaced_kept(value: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: value);
+  let seen = peek_box(cell: &cell);
+  let other = box_new::<u64>(value: seen);
+  set cell = move other;
+  return cell.inner;
+}
+
+fn replaced_field(value: u64) -> result: u64 pure {
+  let both = two(value: value);
+  let other = box_new::<u64>(value: 3_u64);
+  set both.left = move other;
+  let left = move both.left;
+  return left.inner;
+}
+
+fn replaced_whole(value: u64) -> result: u64 pure {
+  let both = two(value: value);
+  let other = two(value: 1_u64);
+  set both = move other;
+  let left = move both.left;
+  return left.inner;
+}
+
+fn replaced_through(cell: &Box<u64>, value: u64) -> result: unit writes(cell) {
+  let other = box_new::<u64>(value: value);
+  set cell^ = move other;
+  return unit;
+}
+
 struct Record {
   values: Array<u8, 2>;
 }
@@ -775,27 +826,64 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
+    // How many writes and moves below a root, and releases below one, a
+    // function's analysis phase holds.
     let below = |name: &str| {
         let function = analysis_of(PLACES, name);
         let steps = |place: crate::IrPlaceId| !function.analysis.places[place.index()].steps.is_empty();
-        function
-            .blocks
-            .iter()
-            .flat_map(|block| &block.instructions)
-            .filter(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Write { place, .. }) => steps(*place),
+        let mut counts = (0, 0);
+        for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
+            match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Write { place, .. }) => {
+                    counts.0 += usize::from(steps(*place));
+                }
                 IrInstruction::Analysis(IrAnalysisInstruction::Take {
                     place,
                     residual_drops,
                     ..
-                }) => steps(*place) && !residual_drops.is_empty(),
-                _ => false,
-            })
-            .count()
+                }) => counts.0 += usize::from(steps(*place) && !residual_drops.is_empty()),
+                IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) => {
+                    counts.1 += usize::from(steps(*place));
+                }
+                _ => {}
+            }
+        }
+        counts
     };
-    assert_eq!(below("written"), 2, "written writes two field paths");
-    assert_eq!(below("stored"), 1, "stored writes a field of a borrowed root");
-    assert_eq!(below("taken"), 1, "taken moves a field and leaves one to release");
+    assert_eq!(below("written"), (2, 0), "written writes two field paths");
+    assert_eq!(below("stored"), (1, 0), "stored writes a field of a borrowed root");
+    assert_eq!(below("taken"), (1, 0), "taken moves a field and leaves one to release");
+    // Each releases the field its move left at the scope's end, from a root
+    // held as a value and from one kept in a slot.
+    assert_eq!(below("partly"), (0, 1), "partly releases one field of a root");
+    assert_eq!(below("partly_kept"), (0, 1), "partly_kept releases one field of a slot");
+    // [WIN-3] each `replaced` function commits once over a live `Box`, or a
+    // struct of two, which the commit releases: held as a value, kept in a
+    // slot, a field, the whole struct, and through a reference.
+    for name in [
+        "replaced",
+        "replaced_kept",
+        "replaced_field",
+        "replaced_whole",
+        "replaced_through",
+    ] {
+        let function = analysis_of(PLACES, name);
+        let displacing = function
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .filter(|instruction| {
+                matches!(
+                    instruction,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Write {
+                        displaces_live_value: true,
+                        ..
+                    })
+                )
+            })
+            .count();
+        assert_eq!(displacing, 1, "{name} displaces one live value");
+    }
     assert_rewritten_equal(
         PLACES,
         OverlapLowering::Off,
@@ -805,6 +893,13 @@ fn writes_and_moves_below_a_root_compare_equal_with_todays_lowering() {
             "stored",
             "two",
             "taken",
+            "partly",
+            "partly_kept",
+            "replaced",
+            "replaced_kept",
+            "replaced_field",
+            "replaced_whole",
+            "replaced_through",
             "element",
             "peek_box",
             "boxed_reads",
@@ -921,8 +1016,10 @@ fn ranges(value: u64) -> result: u64 pure {
 fn indexed(value: u64) -> result: u64 pure {
   let values = array_filled::<u64, 4>(value: value);
   let made = pair(value: 1_u64);
-  let at = read_one(value: &values[made.second]);
-  return at;
+  if made.second < values.len {
+    return read_one(value: &values[made.second]);
+  }
+  return 0_u64;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -941,7 +1038,8 @@ fn borrows_below_a_root_compare_equal_with_todays_lowering() {
 
 /// A match on an enum whose arms all return, and one that continues, whose
 /// first arm binds a payload while its `..` covers a `Box` the match
-/// consumes [GRAM-10].
+/// consumes [GRAM-10]; and a match on a field reached through a reference,
+/// whose arm borrows its payload.
 const MATCHES: &[u8] = br#"enum Choice {
   Some(value: u64);
   Nothing();
@@ -1005,6 +1103,21 @@ fn counted(value: u64) -> result: u64 pure {
   return total;
 }
 
+struct Envelope {
+  slot: Slot;
+}
+
+fn inspect(envelope: &Envelope) -> result: u64 reads(envelope.slot) {
+  match envelope^.slot {
+    Full(cell: held, ..) => {
+      return held^.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -1021,7 +1134,123 @@ fn enum_matches_compare_equal_with_todays_lowering() {
                 if !drops.is_empty())
         });
     assert!(covered, "counted's arm releases the payload its `..` covers");
-    assert_rewritten_equal(MATCHES, OverlapLowering::Off, &["chosen", "ordered", "counted"]);
+    let inspect = analysis_of(MATCHES, "inspect");
+    let payload = inspect
+        .blocks
+        .iter()
+        .flat_map(|block| &block.instructions)
+        .any(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) => matches!(
+                inspect.analysis.places[place.index()].steps.as_slice(),
+                [_, _, crate::IrStep::Payload { .. }]
+            ),
+            _ => false,
+        });
+    assert!(payload, "inspect's arm borrows a payload below a field of its referent");
+    assert_rewritten_equal(
+        MATCHES,
+        OverlapLowering::Off,
+        &["chosen", "ordered", "counted", "inspect"],
+    );
+}
+
+/// Destructuring `let`s of a struct, whose `..` covers a `Box`, and of a
+/// `Box` [GRAM-4]; and propagations [OP-14], one whose `Err` path releases a
+/// `Box` live at the `propagate`.
+const DESTRUCTURES: &[u8] = br#"struct Two {
+  left: Box<u64>;
+  right: Box<u64>;
+}
+
+fn two(value: u64) -> result: Two pure {
+  let left = box_new::<u64>(value: value);
+  let right = box_new::<u64>(value: value);
+  return Two(left: move left, right: move right);
+}
+
+fn halves(value: u64) -> result: u64 pure {
+  let both = two(value: value);
+  let Two(left: kept, ..) = move both;
+  return kept.inner;
+}
+
+fn opened(value: u64) -> result: u64 pure {
+  let cell = box_new::<u64>(value: value);
+  let Box(inner: content) = move cell;
+  return content;
+}
+
+fn doubled(x: u8) -> result: Result<u8, Overflow> pure {
+  let sum = x +checked x;
+  let value = propagate sum;
+  return Ok<u8, Overflow>(value: value);
+}
+
+fn guarded(x: u8) -> result: Result<u8, Overflow> pure {
+  let cell = box_new::<u8>(value: x);
+  let sum = x +checked x;
+  let value = propagate sum;
+  let inner = cell.inner;
+  let total = value +wrap inner;
+  return Ok<u8, Overflow>(value: total);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+#[test]
+fn destructurings_and_propagations_compare_equal_with_todays_lowering() {
+    // Each function reaches the form it is here for: a struct destructuring
+    // with a covered field, a `Box` destructuring, and propagations, one
+    // releasing on its `Err` path.
+    let destructures = |name: &str, covers: bool| {
+        analysis_of(DESTRUCTURES, name)
+            .blocks
+            .iter()
+            .flat_map(|block| &block.instructions)
+            .any(|instruction| {
+                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Destructure {
+                    variant: None,
+                    covered,
+                    ..
+                }) if covered.is_empty() != covers)
+            })
+    };
+    assert!(destructures("halves", true), "halves covers a field");
+    assert!(destructures("opened", false), "opened takes a Box apart");
+    let errors = |name: &str| {
+        let function = analysis_of(DESTRUCTURES, name);
+        function
+            .blocks
+            .iter()
+            .filter(|block| {
+                block.instructions.iter().any(|instruction| {
+                    matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Destructure {
+                        variant: Some(1),
+                        ..
+                    }))
+                })
+            })
+            .map(|block| {
+                block
+                    .instructions
+                    .iter()
+                    .filter(|instruction| {
+                        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Release { .. }))
+                    })
+                    .count()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(errors("doubled"), [0], "doubled propagates once, releasing nothing");
+    assert_eq!(errors("guarded"), [1], "guarded's `Err` path releases its Box");
+    assert_rewritten_equal(
+        DESTRUCTURES,
+        OverlapLowering::Off,
+        &["two", "halves", "opened", "doubled", "guarded"],
+    );
 }
 
 #[test]

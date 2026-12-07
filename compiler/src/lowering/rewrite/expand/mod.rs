@@ -315,9 +315,15 @@ impl<'a> Walk<'a> {
                         }
                         (own[..count].to_vec(), own.get(count).copied())
                     }
-                    _ => return Err(RewriteFailure::Unsupported("propagation")),
+                    // [OP-14] a propagation's `Ok` block, then its `Err`
+                    // block, which returns; nothing joins them.
+                    CheckedStatement::PropagateLet { .. } => match own.as_slice() {
+                        [ok, error] => (vec![*ok, *error], None),
+                        _ => return Err(RewriteFailure::Malformed),
+                    },
+                    _ => return Err(RewriteFailure::Malformed),
                 };
-                // Today's lowering allocates the join before the arms.
+                // Today's lowering allocates a match's join before its arms.
                 self.layout.order.extend(join);
                 self.layout.order.extend(arms);
                 self.children(region)

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use super::{Regions, RewriteFailure, intern};
 use crate::semantic::{CheckedExpression, CheckedFunction, CheckedStatement, CheckedType};
 use crate::{
-    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrOrigin, IrRegionId,
+    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrNodeId, IrOrigin, IrRegionId,
     IrRegionKind, IrTerminator, IrType, IrValueId, NodePath,
 };
 
@@ -56,10 +56,25 @@ pub(super) fn contexts(
     }
     for (index, region) in expansion.function.analysis.regions.clone().iter().enumerate() {
         let id = IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?;
-        if matches!(region.kind, IrRegionKind::Statement)
-            && matches!(expansion.statement(id)?, CheckedStatement::Return { .. })
-        {
-            expansion.join(id)?;
+        if !matches!(region.kind, IrRegionKind::Statement | IrRegionKind::Branch) {
+            continue;
+        }
+        match (region.kind, expansion.statement(id)?) {
+            (IrRegionKind::Statement, CheckedStatement::Return { .. }) => {
+                let exit = expansion.origin(id)?.node;
+                expansion.join(id, region.entry, exit)?;
+            }
+            // [OP-14] a propagation's `Err` block returns from the activation
+            // at the `?` that propagates.
+            (IrRegionKind::Branch, CheckedStatement::PropagateLet { context, .. }) => {
+                let error = match expansion.regions.own[index].as_slice() {
+                    [_, error] => *error,
+                    _ => return Err(RewriteFailure::Malformed),
+                };
+                let exit = expansion.node_of(&context.node_path)?;
+                expansion.join(id, error, exit)?;
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -275,14 +290,14 @@ impl<'a> Expansion<'a> {
                 _ if own.is_empty() => Ok(Some(entry)),
                 _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
             },
-            IrRegionKind::Branch | IrRegionKind::Initializer(_) => {
-                let arms = match self.statement(region)? {
-                    CheckedStatement::Match { arms, .. }
-                    | CheckedStatement::ValueMatchLet { arms, .. } => arms.len(),
-                    _ => return Err(RewriteFailure::Unsupported("propagation")),
-                };
-                Ok(own.get(arms).copied())
-            }
+            IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
+                CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+                    Ok(own.get(arms.len()).copied())
+                }
+                // A propagation goes on in its `Ok` block.
+                CheckedStatement::PropagateLet { .. } => Ok(own.first().copied()),
+                _ => Err(RewriteFailure::Malformed),
+            },
             IrRegionKind::Loop(_) => Ok(own.get(1).copied()),
             IrRegionKind::CountedLoop(_) => Ok(own.last().copied()),
             // An atomic statement's block ends where its last statement
@@ -295,9 +310,10 @@ impl<'a> Expansion<'a> {
         }
     }
 
-    /// Joins every context before the return `region` leaves the activation.
-    fn join(&mut self, region: IrRegionId) -> Result<(), RewriteFailure> {
-        let block = self.function.analysis.regions[region.index()].entry.index();
+    /// Joins every context before the statement `region` leaves the
+    /// activation from `block`, at the source node `exit`.
+    fn join(&mut self, region: IrRegionId, block: IrBlockId, exit: IrNodeId) -> Result<(), RewriteFailure> {
+        let block = block.index();
         if !matches!(self.function.blocks[block].terminator, IrTerminator::Return { .. }) {
             return Err(RewriteFailure::Malformed);
         }
@@ -305,11 +321,22 @@ impl<'a> Expansion<'a> {
         let origin = self.origin(region)?;
         let body = &mut self.function.blocks[block];
         body.instructions
-            .push(IrInstruction::Analysis(IrAnalysisInstruction::ContextJoin {
-                result,
-                exit: origin.node,
-            }));
+            .push(IrInstruction::Analysis(IrAnalysisInstruction::ContextJoin { result, exit }));
         body.origins.push(origin);
         Ok(())
+    }
+
+    /// The node of source path `path`, which the function's node table gains
+    /// if it lacks it.
+    fn node_of(&mut self, path: &NodePath) -> Result<IrNodeId, RewriteFailure> {
+        let nodes = &mut self.function.analysis.nodes;
+        let index = match nodes.iter().position(|known| known == path) {
+            Some(index) => index,
+            None => {
+                nodes.push(path.clone());
+                nodes.len() - 1
+            }
+        };
+        IrNodeId::from_index(index).ok_or(RewriteFailure::Malformed)
     }
 }
