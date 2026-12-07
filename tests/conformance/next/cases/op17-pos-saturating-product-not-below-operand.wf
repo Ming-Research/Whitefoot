@@ -1,0 +1,16 @@
+fn at_least(value: u64, floor: u64) -> result: unit pure contract {
+  requires floor <= value;
+} {
+  return unit;
+}
+
+fn probe(cap: u64) -> result: unit pure {
+  doc "A saturating product with a multiplier of at least one is not below the first operand: the *sat row publishes a <= r for a >= 0 and b >= 1.";
+  let grown = cap *sat 2_u64;
+  at_least(value: grown, floor: cap);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

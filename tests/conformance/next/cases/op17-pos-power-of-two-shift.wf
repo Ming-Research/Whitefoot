@@ -1,0 +1,21 @@
+fn at_most(value: u64, limit: u64) -> result: unit pure contract {
+  requires value <= limit;
+} {
+  return unit;
+}
+
+fn probe(total: u64, shift: u32) -> result: unit pure contract {
+  requires total <= 1000_u64;
+  requires shift <= 20_u32;
+} {
+  doc "Item 3: ishl(1, shift) is the power the unsigned ishr divides by, so the product of the quotient and the multiplier is at most the total.";
+  let multiplier = ishl(1_u64, shift);
+  let quotient = ishr(total, shift);
+  let product = quotient * multiplier;
+  at_most(value: product, limit: total);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -1,0 +1,13 @@
+fn choose(x: u64) -> r: u64 pure {
+  doc "The two bindings are different computations, iand with 1 and with 3, so the comparison is not decided by their values and the test is admitted.";
+  let m = iand(x, 1_u64);
+  let n = iand(x, 3_u64);
+  if m <= n {
+    return 1_u64;
+  }
+  return 2_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
