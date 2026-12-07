@@ -76,7 +76,7 @@ measure_tree_key() {
 # measure_tree COMMIT [OVERLAY_COMMIT OVERLAY_PATH]: the built tree's root.
 measure_tree() {
     local commit=$1 overlay_commit=${2:-} overlay_path=${3:-}
-    local repo=${MEASURE_REPO:-.} root key entry tree
+    local repo=${MEASURE_REPO:-.} root key entry tree start
     root=$(measure_cache_root)
     key=$(measure_tree_key "$@") || return 1
     entry=$root/$key
@@ -105,6 +105,7 @@ measure_tree() {
         }
     fi
     echo "measure-build-cache: building $key (commit $commit${overlay_commit:+, $overlay_path of $overlay_commit})" >&2
+    start=$(date +%s)
     if [ -n "${MEASURE_BUILD_COMMAND:-}" ]; then
         (cd "$tree" && bash -c "$MEASURE_BUILD_COMMAND") >&2 || {
             echo "measure-build-cache: the build of $key failed" >&2
@@ -118,6 +119,7 @@ measure_tree() {
             return 1
         }
     fi
+    echo "measure-build-cache: built $key in $(($(date +%s) - start)) s" >&2
     : > "$entry/done"
     measure_cache_trim "$root" "${MEASURE_CACHE_KEEP:-6}"
     printf '%s\n' "$tree"
