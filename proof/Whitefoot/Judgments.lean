@@ -262,7 +262,7 @@ refused type `placeFault` reaches within as many steps as the placement
 rounds and the type's depth, the rounds' bound on how deep a refusal lies, or
 else the question's own type and place. -/
 def placeFaultOf (inv : Inventory) (t : Ty) (s : Site) : Ty × Site :=
-  (t, s)
+  (placeFault inv (roundBoundBy inv siteCount + t.depth) t s).getD (t, s)
 
 -- spec TYPE-9 21ab60044be41602
 -- spec TYPE-9 998e88cee4269034
