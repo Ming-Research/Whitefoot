@@ -57,13 +57,8 @@ const HOLE: ValueId = ValueId(u32::MAX);
 
 /// The integer range of an integer type [TYPE-12].
 pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
-    let width = u32::from(ty.width());
-    if ty.signed() {
-        let half = 1_i128 << (width - 1);
-        (Num::from(-half), Num::from(half - 1))
-    } else {
-        (Num::ZERO, Num::from((1_i128 << width) - 1))
-    }
+    let (least, greatest) = super::super::state::integer_range(ty);
+    (Num::from(least), Num::from(greatest))
 }
 
 /// The integer an integer constant's bits denote at its type: the low

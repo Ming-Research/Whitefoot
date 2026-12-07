@@ -170,8 +170,7 @@ by the full derivation; conditions by the bounds alone), and [OP-17]'s row for
 the table-class lines. The first column names the block whose merge makes the
 draft compiler reach the line. The facts of a C4 line are sources the
 derivation reads, and its verdict is the derivation's, so a line C4 moves is
-reached when the later of C4 (#471) and C3 (#470) merges, and C4 merges first:
-the line moves with C3.
+reached when the later of C4 (#471) and C3 (#470) merges.
 
 ```jsonl
 {"id": "op11-pos-swap-carries-the-length-bound", "target": {"kind": "accept"}, "rules": ["OP-11", "REL-6"], "class": "new-case", "why": "Conclusion section 5, chapter 11 example (Halo exchange): swap is one table row, and the facts follow the values, so the length bound of the window saved held is active's after it. Today the fact stays on the name saved^.len."}
