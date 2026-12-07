@@ -268,52 +268,100 @@ def Terms.size : Terms → Nat
 end
 
 mutual
--- spec REL-4 f7d6d0047151e4eb
-/-- The reads a term forms: each read with its prefixes, down to its root,
-and the reads of its subscripts and of a row's operands. A root alone is a
-read with no step. -/
-def Term.reads : Term → List Term
-  | .lit .. => []
-  | .name x => [.name x]
-  | .entry t => .entry t :: Term.reads t
-  | .field t f => .field t f :: Term.reads t
-  | .payload t v f => .payload t v f :: Term.reads t
-  | .deref t => .deref t :: Term.reads t
-  | .index t i => .index t i :: (Term.reads t ++ Term.reads i)
-  | .measure t m => .measure t m :: Term.reads t
-  | .row _ _ args => Terms.reads args
-  | .add a b => Term.reads a ++ Term.reads b
-  | .sub a b => Term.reads a ++ Term.reads b
-  | .mul a b => Term.reads a ++ Term.reads b
+-- spec MSR-3 3c4ed22c0a4ef3ad
+/-- The term in the form formation gives it, with the entry former moved to
+the root of each read it encloses: the steps inside the former apply before
+those after it and the whole read is at its entry version, so
+`entry(buf^.len)` and `entry(buf)^.len` are both `entry(buf)^.len`, one read.
+A subscript is a value of its own, read at the version its own spelling
+selects, as `unchanged` reads each subscript as written. `e` says the former
+encloses the term. -/
+def Term.normAt (e : Bool) : Term → Term
+  | .lit b s z => .lit b s z
+  | .name x => if e then .entry (.name x) else .name x
+  | .entry t => Term.normAt true t
+  | .field t f => .field (Term.normAt e t) f
+  | .payload t v f => .payload (Term.normAt e t) v f
+  | .deref t => .deref (Term.normAt e t)
+  | .index t i => .index (Term.normAt e t) (Term.normAt false i)
+  | .measure t m => .measure (Term.normAt e t) m
+  | .row r tys args => .row r tys (Terms.normAt args)
+  | .add a b => .add (Term.normAt e a) (Term.normAt e b)
+  | .sub a b => .sub (Term.normAt e a) (Term.normAt e b)
+  | .mul a b => .mul (Term.normAt e a) (Term.normAt e b)
 
-/-- The reads operands form. -/
-def Terms.reads : Terms → List Term
-  | .nil => []
-  | .cons t r => Term.reads t ++ Terms.reads r
+/-- The operands in the form formation gives them. -/
+def Terms.normAt : Terms → Terms
+  | .nil => .nil
+  | .cons t r => .cons (Term.normAt false t) (Terms.normAt r)
 end
+
+/-- The term in the form formation gives it (`Term.normAt`). -/
+def Term.norm (t : Term) : Term := t.normAt false
 
 mutual
-/-- The payload selections a term makes, each keyed by the read up to the
-value with variants, with the variant it requires [REL-5 condition 5]. -/
-def Term.payloads : Term → List (Term × String)
+-- spec REL-4 f7d6d0047151e4eb
+/-- The reads a term in formation's form forms: each read with its prefixes,
+down to its root, and the reads of its subscripts and of a row's operands,
+each read after its prefixes and its subscripts' reads, left to right. A
+root alone is a read with no step, and in this form the entry former
+encloses only a root, so each prefix of a read at the entry version is at
+the entry version too. -/
+def Term.formedReads : Term → List Term
+  | .lit .. => []
+  | .name x => [.name x]
+  | .entry t => [.entry t]
+  | .field t f => Term.formedReads t ++ [.field t f]
+  | .payload t v f => Term.formedReads t ++ [.payload t v f]
+  | .deref t => Term.formedReads t ++ [.deref t]
+  | .index t i => Term.formedReads t ++ Term.formedReads i ++ [.index t i]
+  | .measure t m => Term.formedReads t ++ [.measure t m]
+  | .row _ _ args => Terms.formedReads args
+  | .add a b => Term.formedReads a ++ Term.formedReads b
+  | .sub a b => Term.formedReads a ++ Term.formedReads b
+  | .mul a b => Term.formedReads a ++ Term.formedReads b
+
+/-- The reads operands form. -/
+def Terms.formedReads : Terms → List Term
+  | .nil => []
+  | .cons t r => Term.formedReads t ++ Terms.formedReads r
+end
+
+/-- The reads a term forms [REL-4], each in the form formation gives it, so
+that a read under the entry former and its prefixes are all at the entry
+version [MSR-3]. -/
+def Term.reads (t : Term) : List Term := t.norm.formedReads
+
+mutual
+/-- The payload selections a term in formation's form makes, each keyed by
+the read up to the value with variants, with the variant it requires [REL-5
+condition 5]. -/
+def Term.formedPayloads : Term → List (Term × String)
   | .lit .. => []
   | .name _ => []
-  | .entry t => Term.payloads t
-  | .field t _ => Term.payloads t
-  | .payload t v _ => (t, v) :: Term.payloads t
-  | .deref t => Term.payloads t
-  | .index t i => Term.payloads t ++ Term.payloads i
-  | .measure t _ => Term.payloads t
-  | .row _ _ args => Terms.payloads args
-  | .add a b => Term.payloads a ++ Term.payloads b
-  | .sub a b => Term.payloads a ++ Term.payloads b
-  | .mul a b => Term.payloads a ++ Term.payloads b
+  | .entry _ => []
+  | .field t _ => Term.formedPayloads t
+  | .payload t v _ => (t, v) :: Term.formedPayloads t
+  | .deref t => Term.formedPayloads t
+  | .index t i => Term.formedPayloads t ++ Term.formedPayloads i
+  | .measure t _ => Term.formedPayloads t
+  | .row _ _ args => Terms.formedPayloads args
+  | .add a b => Term.formedPayloads a ++ Term.formedPayloads b
+  | .sub a b => Term.formedPayloads a ++ Term.formedPayloads b
+  | .mul a b => Term.formedPayloads a ++ Term.formedPayloads b
 
 /-- The payload selections operands make. -/
-def Terms.payloads : Terms → List (Term × String)
+def Terms.formedPayloads : Terms → List (Term × String)
   | .nil => []
-  | .cons t r => Term.payloads t ++ Terms.payloads r
+  | .cons t r => Term.formedPayloads t ++ Terms.formedPayloads r
 end
+
+/-- The payload selections a term makes, keyed in the form formation gives
+a read, so that two keys are one exactly where they are written identically
+after formation: `entry(ops^[x].Jump.t)` and `entry(ops^[x]).Jump.t` have
+one key, which is not the key of `ops^[x].Branch.t` [REL-5 condition 5,
+MSR-3]. -/
+def Term.payloads (t : Term) : List (Term × String) := t.norm.formedPayloads
 
 /-- The operands as a list. -/
 def Terms.toList : Terms → List Term
@@ -346,10 +394,7 @@ def isRead : Term → Bool
 
 /-- The names a term reads, its roots and its bound variables. -/
 def names (t : Term) : List String :=
-  t.reads.filterMap fun r =>
-    match r with
-    | .name x => some x
-    | _ => none
+  (t.reads.filterMap root?).eraseDups
 
 /-- Whether a referent selection is on a read's spine, the step that reads
 a reference's referent [MSR-3]. -/
@@ -472,10 +517,7 @@ def payloads : Rel → List (Term × String)
 
 /-- The names a relation reads. -/
 def names (r : Rel) : List String :=
-  r.reads.filterMap fun t =>
-    match t with
-    | .name x => some x
-    | _ => none
+  (r.reads.filterMap Term.root?).eraseDups
 
 /-- Whether a relation reads a root of a name. -/
 def mentions (x : String) (r : Rel) : Bool :=

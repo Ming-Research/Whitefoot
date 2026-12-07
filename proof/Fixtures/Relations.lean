@@ -509,6 +509,15 @@ def wide : Nat → Term
 #guard (Rel.cmp .lt (wide 2048) (lit 1)).size > 4096
 #guard failsWith .requirement (.rel (.cmp .lt (wide 2048) (lit 1))) 1 .semantic
 #guard formed .requirement (.rel (.cmp .lt (wide 2000) (lit 1)))
+-- In a range clause each guard and each conclusion is a relation, held to the
+-- bound on its own: two guards of 2,203 nodes each are formed, and one
+-- conclusion of 4,099 is not.
+def overI (guards concl : List Rel) : RangeClause :=
+  { name := "wide", binders := [{ var := "x", lo := lit 0, hi := lit 1 }], guards, concl }
+#guard (Rel.cmp .lt (wide 1100) (lit 1)).size == 2203
+#guard formed .requirement
+  (.range (overI [.cmp .lt (wide 1100) (lit 1), .cmp .lt (wide 1100) (lit 2)] [.cmp .lt (n "x") (lit 1)]))
+#guard failsWith .requirement (.range (overI [] [.cmp .lt (wide 2048) (lit 1)])) 1 .semantic
 -- Condition 7: each written postcondition is selected by some exit, unless
 -- the entry state is contradictory.
 #guard (selectionFailure false [{ mayHold := some [0] }] [some 1] 0).map (·.condition) == some 7
@@ -527,6 +536,14 @@ def bigBound : Term :=
 #guard (Term.mul (n "BIG") (.mul (n "BIG") (lit 1))).foldConst setting == some (maxU64 * maxU64)
 #guard (Term.add (n "N") (n "i")).foldConst setting == none
 #guard formed .requirement (.rel (.cmp .le (.mul (n "N") (n "i")) (n "BIG")))
+-- A named const is a constant at every place, and a read with a step begins
+-- at it only where the place's row lists named consts among its roots.
+#guard formed .headerInvariant (.rel (.cmp .lt (n "i") (n "N")))
+#guard failsWith .headerInvariant (.rel (.cmp .lt (n "i") (len (n "TABLE")))) 1 .semantic
+#guard failsWith .localInvariant (.rel (.cmp .lt (.field (n "ORIGIN") "lo") (n "i"))) 1 .semantic
+-- A domain atom is formed at the operands of one row: `+` has one at two
+-- `u64`s.
+#guard formed .requirement (.rel (.defined "+defined" (n "i") (n "j")))
 
 /-! ## What is owed, and in which order [REL-4, REL-6] -/
 
@@ -536,21 +553,56 @@ def tag : Obligation → String
   | .routed i v _ => s!"routed {i} {v}"
   | .entails _ _ => "entails"
 
--- `requires i < values^.len; requires values^[i] <= 10_u64;`: each clause's
--- reads are owed before its instance, and the clauses in written order.
+-- At a point, each clause's reads are owed before its instance, and the
+-- clauses in written order.
 def boundsClauses : List Stated :=
   [.rel (.cmp .lt (n "i") (len (deref "values"))),
    .rel (.cmp .le (.index (deref "values") (n "i")) (lit 10))]
-#guard (owedFrom .requirement 0 boundsClauses).map tag ==
+#guard (owedFrom .headerInvariant 0 boundsClauses).map tag ==
   ["defined 0", "defined 0", "holds 0", "defined 1", "defined 1", "holds 1"]
 #guard boundsClauses.all fun s => formed .requirement s
--- The same pair over a const array: formed, each subscript owed before its
--- instance.
+-- Each read is owed after its prefixes: the referent selection before the
+-- subscript below it.
+#guard match (Stated.rel (.cmp .le (.index (deref "values") (n "i")) (lit 10))).owedReads with
+  | [.deref _, .index _ _] => true
+  | _ => false
+-- `requires i < values^.len; requires values^[i] <= 10_u64;`: a call owes
+-- each instance, and the body's entry each read's definedness, requirement
+-- by requirement, in the state after the requirements before it [REL-3].
+def boundsContract : Contract :=
+  { params := ["i", "values"], result := "res", requires := boundsClauses, ensures := [] }
+#guard (owedAtCall boundsContract [n "i", n "values"]).map tag == ["holds 0", "holds 1"]
+#guard (owedAtEntry boundsContract).map (fun (fs, o) => (fs.length, tag o)) ==
+  [(0, "defined 0"), (0, "defined 0"), (1, "defined 1"), (1, "defined 1")]
+-- The same pair over a const array: formed, and its subscript owed at entry
+-- after the first requirement.
 def tableClauses : List Stated :=
   [.rel (.cmp .lt (n "i") (len (n "TABLE"))),
    .rel (.cmp .le (.index (n "TABLE") (n "i")) (lit 10))]
 #guard tableClauses.all fun s => formed .requirement s
-#guard (owedFrom .requirement 0 tableClauses).map tag == ["defined 0", "holds 0", "defined 1", "holds 1"]
+#guard (owedAtEntry { boundsContract with requires := tableClauses }).map
+  (fun (fs, o) => (fs.length, tag o)) == [(0, "defined 0"), (1, "defined 1")]
+-- A postcondition's reads at the entry version are owed at the body's entry,
+-- after every requirement, and its reads at the exit version at the exit:
+-- `values^[i] <= entry(values^[i])`.
+def grownPost : Contract :=
+  { boundsContract with
+    ensures := [{ route := none,
+                  body := .rel (.cmp .le (.index (deref "values") (n "i"))
+                    (.entry (.index (deref "values") (n "i")))) }] }
+#guard (owedAtEntry grownPost).map (fun (fs, o) => (fs.length, tag o)) ==
+  [(0, "defined 0"), (0, "defined 0"), (1, "defined 1"), (1, "defined 1"), (2, "defined 0"),
+   (2, "defined 0")]
+#guard (owedAtEntry grownPost).drop 4 |>.all fun (_, o) =>
+  match o with
+  | .defined .postcondition 0 t => t.hasEntry
+  | _ => false
+#guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).map tag ==
+  ["defined 0", "defined 0", "holds 0"]
+#guard (owedAtExit grownPost { mayHold := none } false (fun _ => none)).all fun o =>
+  match o with
+  | .defined _ _ t => !t.hasEntry
+  | _ => true
 -- At a call the arguments' values replace the parameters.
 def callee : Contract :=
   { params := ["x"], result := "res", requires := [.rel (.cmp .lt (n "x") (lit 5))], ensures := [] }
@@ -577,8 +629,9 @@ def rangeCallee : Contract := { params := ["a", "m"], result := "res", requires 
 -- The first obligation not derived names the rejection.
 def onlyInstances : Derivation setting :=
   { State := Unit, derives := fun _ o => (tag o).startsWith "holds", models := fun _ _ => True }
-#guard ((rejectAt onlyInstances () "call" (owedFrom .requirement 0 boundsClauses)).map
+#guard ((rejectAt onlyInstances () "entry" ((owedAtEntry boundsContract).map (·.2))).map
   (tag ·.obligation)) == some "defined 0"
+#guard (rejectAt onlyInstances () "call" (owedAtCall boundsContract [n "i", n "values"])).isNone
 -- An unrouted postcondition is owed at every exit; a routed one at an exit
 -- whose returned value may hold its variant, and at no other.
 def posts : Contract :=

@@ -122,6 +122,26 @@ comment of the definition that makes it.
 - **An error exit is an exit whose returned value holds the error variant**
   (`ExitInfo.propagated`), which is how REL-6's route of the error variant
   is selected there, by the same rule as any routed postcondition.
+- **A subscript under the entry former is a value of its own, read at the
+  version its own spelling selects** (`Term.normAt`, `readAt`). MSR-3 puts
+  the read the former encloses, and so each of its prefixes, at the entry
+  version, and says how `unchanged` reads a subscript ("each subscript read
+  as written") but not how the former does. The model reads it the same way:
+  in `entry(buf^[cur^.pos])` the subscript `cur^.pos` is read at the exit,
+  and `entry(buf^[entry(cur)^.pos])` reads it at entry. One consequence:
+  REL-3's postcondition row proves the domain of a read at the entry version
+  in the function's entry state (`owedAtEntry`), so a subscript that reads a
+  result binder or a referent at the exit leaves such a domain unprovable
+  there; the specification does not say whether that is meant.
+- **The 4096-node bound holds for each relation** (`statedFailure`). REL-2
+  bounds "a relation"; REL-1 makes a range clause one `forall` outside
+  relations, so each guard and each conclusion is held to it on its own, and
+  a range, an affine expression, is no relation.
+- **A clause's reads are owed in the order they are formed, each after its
+  prefixes and its subscripts' reads, left to right** (`Term.formedReads`).
+  REL-6 orders clauses and their sites but not the reads of one clause; with
+  this order the first definedness not derived is the innermost, as a
+  referent selection before the subscript below it.
 
 ## What the checks on the conformance fragment cover
 
