@@ -49,6 +49,29 @@ jobs:
             echo "::warning title=time-budget record::$body"
           fi
 
+      - name: Report the slowest modules of the build and each part's total
+        if: always()
+        run: |
+          log="$RUNNER_TEMP/proof-logs/proof-build.log"
+          grep -oE '(Built|Ran|Compiled|Built\s+exe) [A-Za-z0-9_.:]+ \([0-9.]+m?s\)' "$log" \
+            | sed -E 's/^[A-Za-z ]+ ([^ ]+) \(([0-9.]+)(m?s)\)$/\1 \2 \3/' \
+            | awk '{ s = ($3 == "ms") ? $2 / 1000 : $2; printf "%.1f %s\n", s, $1 }' | sort -rn > "$RUNNER_TEMP/modules.txt" || true
+          wc -l < "$RUNNER_TEMP/modules.txt"
+          body=$( (echo "modules timed: $(wc -l < "$RUNNER_TEMP/modules.txt"), seconds summed: $(awk '{ t += $1 } END { printf "%.1f", t }' "$RUNNER_TEMP/modules.txt")"; head -30 "$RUNNER_TEMP/modules.txt") \
+            | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+          echo "::notice title=slowest modules::$body"
+          body=$(awk '{ n = $2; p = "other";
+              if (n ~ /^Whitefoot\.(TypeCells|Places|Ownership|References|Release|Realizes|OwnStatements|Interface)/ || n ~ /^Fixtures\.(Lowering|Ownership|Interface|OverlapOracle)/) p = "L4";
+              else if (n ~ /^Whitefoot\.(Problem|Theory|Derivation)/ || n ~ /^Fixtures\.Derivation/) p = "L9";
+              else if (n ~ /^Whitefoot\.(RelSetting|Relation|RelMeaning|Contract|RelStatements)/ || n ~ /^Fixtures\.(Relations|RelationCorners|OldRelations)/) p = "L7";
+              else if (n ~ /^Whitefoot\.(Types|PropertyTable|Summaries|Layout|Equality|Constants|Judgments|StatementsL3)/ || n ~ /^Fixtures\.Types/) p = "L3";
+              else if (n ~ /^Whitefoot\.Modules/ || n ~ /^Fixtures\.(Select|GraphReader|Modules|ModuleLocality|Probes)/) p = "L13";
+              else if (n ~ /^WhitefootProof/) p = "active model";
+              else if (n ~ /^Whitefoot\./ || n ~ /^Fixtures\.(OldFragment|Examples|Orders|Determinism)/) p = "L1";
+              t[p] += $1 } END { for (p in t) printf "%.1f %s\n", t[p], p }' "$RUNNER_TEMP/modules.txt" | sort -rn \
+            | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+          echo "::notice title=seconds by part::$body"
+
       - name: Hold every stage to its time budget
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
