@@ -8,7 +8,12 @@
 # verdict (compiler/Makefile, test-corpus-asan and test-corpus-tsan).
 #
 # The conformance walk is one sequential test, so each sanitizer splits it
-# into three shards beside a job for the rest of the corpus target.
+# into three shards beside a job for the rest of the corpus target. That job
+# leaves out the tests that check source and build no program: the verdict
+# ledger, the shared proof-receipt cache, the canonical re-rendering, the
+# checker-work instrument and the receipt coverage. The gate's corpus parts
+# run them, and a sanitizer instruments only a program's emitted code and the
+# C runtime, so it has nothing to report on them.
 #
 # These checks run on the revisions gate.yml checks, decided the same way by
 # .github/gate-scope.sh: a push to main, a push to a branch with an open ready
@@ -196,7 +201,15 @@ jobs:
               stage=conformance
               ;;
             programs)
+              # Every test of the target but the conformance walk, which the
+              # shards above run, and the tests that only check source and
+              # build no program, which the gate's corpus parts run and a
+              # sanitizer has nothing to report on.
               filter="--skip the_corpus_reaches_its_declared_verdict"
+              for source_only in conformance::adapter::ledger:: a_shared_proof_receipt_cache_reaches \
+                  canonical_corpus:: checker_work:: receipt_coverage::; do
+                filter="$filter --skip $source_only"
+              done
               stage=programs
               ;;
           esac
