@@ -358,6 +358,11 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     argsRow b act args fun hs =>
       let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
       .finish (.call (f, 0) (params.zip hs) (dest.map (Place.binding act)) next)
+  | .update p f args _ =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .consume q fun h => argsRow b act args fun hs =>
+        let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
+        .finish (.call (f, 0) (params.zip (h :: hs)) (some q) next)
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
       .finish (.ret (s.map fun s => srcValue s hs))
@@ -442,9 +447,31 @@ def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : 
 /-- What a check found: the statement or relation, and where. -/
 abbrev Finding := String × String
 
+/-- The owners `ReleasedExactlyOnce` says a step does not lose: each root a
+scope exit ends that holds a value owning an allocation or a handle is one it
+releases, and no binding of a returning activation holds such a value. -/
+def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
+  | .ok store _ (.scopeExit ends rel _) =>
+    ends.filterMap fun r =>
+      match store.root? r with
+      | some (.owned v) =>
+        if v.releaseWork && !(rel.map (·.1)).contains ⟨r, []⟩ then
+          some ("ReleasedExactlyOnce", s!"{here}: a scope exit ends an owner it does not release")
+        else none
+      | _ => none
+  | .ok store _ (.ret _) =>
+    (store.activationRoots act).filterMap fun r =>
+      match store.root? r with
+      | some (.owned v) =>
+        if v.releaseWork then some ("ReleasedExactlyOnce", s!"{here}: a return leaves an owner in its activation")
+        else none
+      | _ => none
+  | _ => []
+
 /-- The checks at a frame about to take a step: that it realizes its node,
 and the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
-`StaticValidityIsRefValid` and `NoHoleObserved` there. -/
+`StaticValidityIsRefValid`, `NoHoleObserved` and the owners
+`ReleasedExactlyOnce` says no step loses there. -/
 def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) : List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
@@ -454,7 +481,7 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
     let res := execRow st.holding (nodeRow L fn j f.act) m.store []
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
     let here := s!"function {fn} node {j}"
-    let r1 : List Finding := if realized then [] else [("realizes", here)]
+    let r1 : List Finding := (if realized then [] else [("realizes", here)]) ++ lostOwners f.act here res
     match (an.pass.ins[j]?).bind id with
     | none => r1
     | some a =>
@@ -545,14 +572,29 @@ def Report.stuck (L : Lowered) (r : Report) : Bool :=
 def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
 
-/-- `ReleasedExactlyOnce`'s conclusion at the run's end: no handle ended
-twice, and, when the execution ended with a status holding no handle, every
-handle ended. -/
+/-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
+twice; when the execution ended with a status holding no handle, every handle
+ended; and every free comes just after a consumption by the same strand, the
+release whose value owned what it frees. -/
 def Report.releasedOnce (r : Report) : Bool :=
   let t := r.machine.trace
   let objs := r.machine.objects.map (·.1)
+  let freesReleased := (List.range t.size).all fun i =>
+    match t[i]? with
+    | some e =>
+      match e.kind with
+      | .free _ =>
+        match t[i - 1]? with
+        | some d =>
+          decide (0 < i) && d.strand == e.strand &&
+            (match d.kind with
+             | .access a => a.kind == .consume
+             | _ => false)
+        | none => false
+      | _ => true
+    | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
-    (r.machine.ended.isNone || objs.all fun o => handlesEnded t o == handlesGiven t o)
+    (r.machine.ended.isNone || objs.all fun o => handlesEnded t o == handlesGiven t o) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

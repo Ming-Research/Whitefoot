@@ -46,12 +46,6 @@ def Loc.elems (l : Loc Ty) : Bool :=
 /-- A read of a descriptor word of the storage the locations select. -/
 def wordRead (ls : List (Loc Ty)) (w : Nat) : SAccess Ty := ⟨.read, ls.map (·.extend [.measure w])⟩
 
-/-- The written steps of a place below its reference variable, if any. -/
-def writtenSteps (c : Ctx Ty) (p : RPlace Ty) : Nat × List (StepR Ty) :=
-  match holderOf c p, p.steps with
-  | some _, _ :: rest => (1, rest)
-  | _, s => (0, s)
-
 /-- The reads resolving a written place makes, in order: the reference
 variable it reads through or the handle binding whose object's state it
 reaches, then, step by step, the binding each captured symbol is read from,
@@ -116,38 +110,56 @@ def siblingReleases (c : Ctx Ty) (p : RPlace Ty) : List (Loc Ty × Ty) :=
     | none => []
   | _, _ => []
 
-/-- The releases a node's step owes besides an edge's: the displaced old
-value of an assignment [WIN-4], the fields a consuming arm's or
-destructuring's `..` covers [OWN-13], and the parts a consumption out of a
-field leaves; each with its type. -/
+/-- The parts the owner of a consumed operand leaves [WIN-3]. -/
+def leafSiblings (c : Ctx Ty) : Leaf Ty → List (Loc Ty × Ty)
+  | .use p .move => siblingReleases c p
+  | _ => []
+
+/-- The releases a node's step owes besides an edge's: the parts a
+consumption out of a field leaves, wherever the consumed operand is written,
+an initializer, an assignment's right-hand side, an argument, a returned or
+shared value, or a selection's or destructuring's operand [WIN-3]; the
+displaced old value of an assignment [WIN-4]; and the fields a consuming
+arm's or destructuring's `..` covers [OWN-13]; each with its type. -/
 def evTempReleases (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (Loc Ty × Ty)
-  | .init _ s => s.leaves.flatMap fun
-    | .use p .move => siblingReleases c p
-    | _ => []
+  | .init _ s => s.leaves.flatMap (leafSiblings c)
   | .assign p s =>
     let st' := (useLeaves c st s.leaves).1
-    let parts := s.leaves.flatMap fun
-      | .use q .move => siblingReleases c q
-      | _ => []
+    let parts := s.leaves.flatMap (leafSiblings c)
     match targetJudgment c st' p, c.body.placeTy c.tc p with
     | .displaces, some t => parts ++ [(bindingLoc (tempName "old" 0), t)]
     | _, _ => parts
   | .select l v _ cov =>
-    if l.consumes then
-      let fs := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
-      cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
-    else []
+    let covered : List (Loc Ty × Ty) :=
+      if l.consumes then
+        let fs := ((leafTy c l).bind fun t => (c.tc.variants t)[v]?).getD []
+        cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
+      else []
+    leafSiblings c l ++ covered
   | .destructure l _ cov =>
-    if l.consumes then
-      let fs := ((leafTy c l).map c.tc.fields).getD []
-      cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
-    else []
+    let covered : List (Loc Ty × Ty) :=
+      if l.consumes then
+        let fs := ((leafTy c l).map c.tc.fields).getD []
+        cov.filterMap fun i => (fs[i]?).map fun t => (bindingLoc (tempName "cov" i), t)
+      else []
+    leafSiblings c l ++ covered
+  | .call _ args _ _ _ => args.flatMap fun
+    | .own l => leafSiblings c l
+    | .ref _ => []
+  | .ret s _ => ((s.map Src.leaves).getD []).flatMap (leafSiblings c)
+  | .share _ s _ => s.leaves.flatMap (leafSiblings c)
+  | .update _ _ args _ => args.flatMap fun
+    | .own l => leafSiblings c l
+    | .ref _ => []
   | _ => []
 
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
 writes the new one over it, so the place never holds no value and a reference
-to it stays valid [REF-2]; the node's control releases the temporary. -/
+to it stays valid [REF-2]; the node's control releases the temporary. An
+atomic update consumes its target, its old value being the callee's first
+argument, then evaluates the other arguments; the callee's return writes its
+result to the target [OP-12]. -/
 def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
   | .init x s => s.leaves.flatMap (leafAccesses c st) ++ [⟨.write, [bindingLoc x]⟩]
   | .assign p s =>
@@ -157,7 +169,11 @@ def evAccesses (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
       | .displaces => [⟨.read, resolve st' p⟩, ⟨.write, [bindingLoc (tempName "old" 0)]⟩]
       | _ => []
     s.leaves.flatMap (leafAccesses c st) ++ resolveAccesses c st' p ++ old ++ [⟨.write, resolve st' p⟩]
-  | .update _ => []
+  | .update p _ args _ =>
+    resolveAccesses c st p ++ [⟨.consume, resolve st p⟩] ++
+      args.flatMap fun
+        | .own l => leafAccesses c st l
+        | .ref q => resolveAccesses c st q
   | .swap p q =>
     resolveAccesses c st p ++ resolveAccesses c st q ++
       [⟨.read, resolve st p⟩, ⟨.read, resolve st q⟩, ⟨.write, resolve st p⟩, ⟨.write, resolve st q⟩]
@@ -218,6 +234,57 @@ def nodeReleases (c : Ctx Ty) : AState Ty → List (Ev Ty) → List (Loc Ty × T
     let (rs, ends) := nodeReleases c (evStep c st e).1 es
     (evTempReleases c st e ++ rs, ends)
 
+/-- Whether an event ends its node's step with a control of its own: a scope
+exit, a return, a call that is not a self-tail transfer, an atomic update, a
+shared object's creation, a transfer, or a branch or variant test choosing
+the successor. -/
+def Ev.endsStep : Ev Ty → Bool
+  | .scopeExit _ | .ret .. | .update .. | .share .. | .transfer .. | .branch _ | .test .. => true
+  | .call _ _ _ _ tail => !tail
+  | _ => false
+
+/-- The callee and the substituted written paths of an event that calls a
+function and resumes after it: a call that is not a self-tail transfer, or an
+atomic update. -/
+def Ev.callee : Ev Ty → Option (Nat × List (RPlace Ty))
+  | .call f _ ws _ false => some (f, ws)
+  | .update _ f _ ws => some (f, ws)
+  | _ => none
+
+/-- Whether a node's events can be the accesses and the control of one step
+of the machine: an event that ends a step with a control of its own
+(`Ev.endsStep`) is the node's last, and a node whose last event ends with a
+control other than a scope exit owes no release, since a step releases only
+through a scope-exit control. So every release a node owes, a scope exit's
+included, is its step's (`nodeReleases`), and the construct table evaluates an
+operand whose consumption leaves parts of its owner [WIN-3], or an assignment
+that displaces a value [WIN-4], in a node before a return, a call, an update,
+a creation, a transfer or a branch. -/
+def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
+  let lastReleases : Bool :=
+    match evs.getLast? with
+    | some (.scopeExit _) | none => true
+    | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
+  evs.dropLast.all (fun e => !e.endsStep) && lastReleases
+
+/-- Whether every reached node of every function of a program is formed
+(`nodeFormed`), judged in the state the analysis gives on entry to it. -/
+def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+  (List.range prog.length).all fun fn =>
+    match prog[fn]? with
+    | none => true
+    | some b =>
+      let an := analyzeBody tc (pr fn) b
+      (List.range b.nodes.length).all fun j =>
+        match (an.pass.ins[j]?).bind id, b.nodes[j]? with
+        | some st, some node =>
+          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
+        | _, _ => true
+
+/-- The state before a node's last event. -/
+def stateBeforeLast (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : AState Ty :=
+  evs.dropLast.foldl (fun s e => (evStep c s e).1) st
+
 /-- Whether the machine's accesses of a step are, in order, the node's: of
 the same kind, at a place one of the node's locations selects. -/
 def accessesMatch (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) :
@@ -254,12 +321,18 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : Program Ty) (nodeO
   match ctl with
   | .scopeExit es rs n =>
     es == ends.map (Root.binding act) && releasesMatch c.tc val store act rels rs && next n
-  | .call entry args _ resume =>
+  | .call entry args dest resume =>
+    let params := fun (f : Nat) => ((prog[f]?).map fun b => b.params.map (·.1)).getD []
     rels.isEmpty &&
     (match evs.getLast? with
-     | some (.call f _ _ _ false) =>
-       nodeOf entry == some (f, 0) &&
-         args.map (·.1) == ((prog[f]?).map fun b => b.params.map (·.1)).getD [] && next resume
+     | some (.call f _ _ d false) =>
+       nodeOf entry == some (f, 0) && args.map (·.1) == params f &&
+         dest == d.map (Place.binding act) && next resume
+     | some (.update p f _ _) =>
+       nodeOf entry == some (f, 0) && args.map (·.1) == params f && next resume &&
+         (match dest with
+          | some q => (resolve (stateBeforeLast c st0 evs) p).any fun l => concretizesB c.tc val store act l q
+          | none => false)
      | _ => false)
   | .ret _ =>
     rels.isEmpty &&
@@ -304,13 +377,14 @@ def RunningFrame {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s 
   Reaches c env (Machine.start c) m ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧
     ∃ rest, st.frames = f :: rest
 
-/-- Code `c` realizes the accepted program `prog`: its entry is the entry
-function's node 0, and every step of a running frame realizes the frame's
-node under the valuation `val` gives the run's captured symbols there. -/
+/-- Code `c` realizes the accepted program `prog`, whose nodes are formed
+(`programFormed`): its entry is the entry function's node 0, and every step
+of a running frame realizes the frame's node under the valuation `val` gives
+the run's captured symbols there. -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
-  accepted tc pr prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
+  accepted tc pr prog = true ∧ programFormed tc pr prog = true ∧ nodeOf (Code.entry c) = some (0, 0) ∧
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act

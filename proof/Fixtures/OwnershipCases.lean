@@ -619,13 +619,126 @@ def duplicatedHandle : Case where
       nd [.scopeExit [["a", "b"]]] [3],
       nd [retStatus 0] []] }] }
 
+/-- The arms of an `if` leave `owned` live on one edge and dead on the other,
+and both edges enter a loop's head directly [LIV-1, OWN-11]; the run takes the
+edge that leaves it live, so the scope exit the joined liveness gives does not
+release it. -/
+def loopEntryDisagrees : Case where
+  id := none
+  kind := "reject"
+  modelRule := some "LIV-1"
+  low := { prog := [{
+      locals := [("owned", "Box<u64>", .own), ("cond", "bool", .own), ("again", "bool", .own)],
+      nodes := [
+        nd [.init "owned" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "cond" (.leaf (lit (bool false)))] [2],
+        nd [.init "again" (.leaf (lit (bool false)))] [3],
+        nd [.branch (B "cond")] [4, 5],
+        nd [.call 1 [.own (mv (B "owned"))] [] none false] [5],
+        nd [.branch (B "again")] [6, 7],
+        nd [] [] (some 5),
+        nd [.scopeExit [["owned", "cond", "again"]]] [8],
+        nd [retStatus 0] []] },
+    releaseFn "Box<u64>"] }
+
+/-- `&a[0..2]` formed as a call's argument with `2 <= a.len` not proved
+[REF-4]: a formation written as an argument is checked as every formation is. -/
+def rangeArgUnproved : Case where
+  id := none
+  kind := "reject"
+  modelRule := some "REF-4"
+  low := {
+    prog := [{
+      locals := [("a", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 6, u 6])))] [1],
+        nd [.call 1 [.ref (at_ "a" [.range "Array<u64>" 0 2])] [] none false] [2],
+        nd [.scopeExit [["a"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("values", "Range<u64>", .ref)], nodes := [nd [retUnit] []] }],
+    facts := [(0, .le 0 2)] }
+
+/-- The callee of an atomic update: it releases its second argument and
+returns its first. -/
+def keepFirst : Body T :=
+  { params := [("old", "Box<u64>", .own), ("more", "Box<u64>", .own)],
+    nodes := [
+      nd [.scopeExit [["more"]]] [1],
+      nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+
+/-- `set cell = keep_first(move cell, move extra)`, an atomic update whose
+other argument is consumed [OP-12, OWN-1]; then `cell.inner` is read. -/
+def updateRuns : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("cell", "Box<u64>", .own), ("extra", "Box<u64>", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "cell" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "extra" (.leaf (lit (boxed (u 2))))] [2],
+        nd [.update (B "cell") 1 [.own (mv (B "extra"))] []] [3],
+        nd [.init "seen" (.leaf (bare (at_ "cell" [.field 0])))] [4],
+        nd [.scopeExit [["cell", "extra", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    keepFirst] }
+
+/-- The same update, then a read of `extra`, which the update's argument
+consumed [OWN-17]. -/
+def updateConsumesArg : Case where
+  id := none
+  kind := "reject"
+  modelRule := some "OWN-17"
+  low := { prog := [{
+      locals := [("cell", "Box<u64>", .own), ("extra", "Box<u64>", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "cell" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "extra" (.leaf (lit (boxed (u 2))))] [2],
+        nd [.update (B "cell") 1 [.own (mv (B "extra"))] []] [3],
+        nd [.init "seen" (.leaf (bare (at_ "extra" [.field 0])))] [4],
+        nd [.scopeExit [["cell", "extra", "seen"]]] [5],
+        nd [retStatus 0] []] },
+    keepFirst] }
+
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
    slotMove, overwriteLinear, refToRef, useAfterMove, dangle, pagedRangeBound,
    releaseBox, affineCall, revives, loopRestores, setReleasesOld, fieldMove, contentWrite, arrayView,
    twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer,
-   prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle]
+   prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
+   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg]
+
+/-! ## The form of the cases' nodes -/
+
+/-- The cases whose nodes are not all formed (`programFormed`). -/
+def unformed : List String :=
+  (cases.filter fun c => !programFormed cells c.low.pr c.low.prog).map fun c => c.id.getD "probe"
+
+/-- A field consumed as a call's argument: the step that calls would owe the
+release of the owner it leaves [WIN-3], so that node is not formed. -/
+def fieldArgProg : Program T := [{
+    locals := [("value", "Box<u64>", .own), ("holder", "Holder", .own)],
+    nodes := [
+      nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],
+      nd [.init "holder" (.agg false 0 [mv (B "value")])] [2],
+      nd [.call 1 [.own (mv (at_ "holder" [.field 0]))] [] none false] [3],
+      nd [.scopeExit [["value", "holder"]]] [4],
+      nd [retStatus 0] []] },
+  releaseFn "Box<u64>"]
+
+/-- A scope exit before another event of its node, whose releases its step
+would not owe, so that node is not formed. -/
+def earlyExitProg : Program T := [{
+    locals := [("value", "Box<u64>", .own), ("n", "u64", .own)],
+    nodes := [
+      nd [.init "value" (.leaf (lit (boxed (u 1))))] [1],
+      nd [.scopeExit [["value"]], .init "n" (.leaf (lit (u 0)))] [2],
+      nd [.scopeExit [["n"]]] [3],
+      nd [retStatus 0] []] }]
+
+#guard !programFormed cells (fun _ _ _ => false) fieldArgProg
+#guard !programFormed cells (fun _ _ _ => false) earlyExitProg
 
 /-! ## The model's verdicts -/
 
@@ -644,6 +757,8 @@ def disagreeing : List String :=
   (labeled.filter (!·.2.agrees)).map fun (n, c) => s!"{n}: {c.verdict}"
 
 #eval expectNone "cases whose verdict the model does not give as recorded" disagreeing
+
+#eval expectNone "cases whose nodes are not formed" unformed
 
 /-! ## Runs of the accepted cases
 
@@ -667,7 +782,7 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("twoReads", twoReads, some 14), ("indexResult", indexResult, some 0), ("liveSlot", liveSlot, some 0),
    ("ringRelease false", ringRelease false, some 0), ("ringRelease true", ringRelease true, some 0),
    ("selfTransfer", selfTransfer, some 0), ("disjointFields", disjointFields, none),
-   ("disjointIndexWrite", disjointIndexWrite, some 0)]
+   ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0)]
 
 /-- The accepted cases whose run is not clean, with what the run gave. -/
 def unclean : List String :=
@@ -726,6 +841,13 @@ though `1 < s.len` was stated, and the read of it is stuck. -/
 released, and the second end of the handle is stuck, the first having ended
 it. -/
 #guard (let r := checkRun duplicatedHandle.low; r.stuck duplicatedHandle.low && r.handleEnds == [([], 0)])
+
+/- `ReleasedExactlyOnce`, its allocations: where the predecessors of a loop's
+head disagree, the scope exit the joined liveness gives does not release the
+box the run's edge left live, and the return leaves it in its activation. -/
+#guard (checkRun loopEntryDisagrees.low).of "ReleasedExactlyOnce" ==
+  ["function 0 node 7: a scope exit ends an owner it does not release",
+   "function 0 node 8: a return leaves an owner in its activation"]
 
 /- `ReleaseWalkOrder`: the ring's release ends its handles in logical order
 from `head`, slot 1 before slot 0, at its scope exit and at the end of life

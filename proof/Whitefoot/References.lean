@@ -69,6 +69,13 @@ def holderOf (c : Ctx Ty) (p : RPlace Ty) : Option String :=
   | .binding r, .deref :: _ => if c.body.isRef r then some r else none
   | _, _ => none
 
+/-- The steps a written place writes below the reference variable it reads
+through, if any, with the number of steps before them. -/
+def writtenSteps (c : Ctx Ty) (p : RPlace Ty) : Nat × List (StepR Ty) :=
+  match holderOf c p, p.steps with
+  | some _, _ :: rest => (1, rest)
+  | _, s => (0, s)
+
 -- spec REF-1 b72da3c31497e2c3
 -- spec REF-1 141a985dbf0207e8
 /-- The locations a written place resolves to: the referent step through a
@@ -201,6 +208,41 @@ def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option Rejection :=
   | .binding r, [] => if c.body.isRef r then some (c.reject "REF-1" s!"a reference formed to the reference variable {r}") else none
   | _, _ => none
 
+/-- The obligations of each range step a formation newly writes, over the
+locations of the place before the step: the base type's reference-origin
+column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
+and `hi <= len` are proved in the state before the step [DER-1]; a step that
+fails either is REF-4's rejection, the rule that owns them. -/
+def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+  let (d, written) := writtenSteps c p
+  (List.range written.length).findSome? fun n =>
+    match written[n]? with
+    | some (.range t lo hi) =>
+      match c.tc.rangeKind t with
+      | none => some (c.reject "REF-4" "a range step over a base whose row gives no range kind")
+      | some _ =>
+        let ls := resolve st (p.take (d + n))
+        if c.proves (.le lo hi) && ls.all (fun l => c.proves (.leLen hi l.known)) then none
+        else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
+    | _ => none
+
+/-- The checks of a formation of a reference to a written place, made
+wherever the formation is written, a call argument included [REF-4]: it names
+no reference variable as storage, its holder is valid and its root live, each
+newly written payload step has its variant fact, and each newly written range
+step its obligations. A bare reference variable written with its referent
+step, which passes that reference, is the formation of the same path. -/
+def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
+  match refToRefRejection c p with
+  | some x => some x
+  | none =>
+    match accessRejection c st p with
+    | some x => some x
+    | none =>
+      match payloadRejection c (resolve st p) p with
+      | some x => some x
+      | none => rangeRejection c st p
+
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty)) : AState Ty :=
   { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }] }
@@ -216,19 +258,13 @@ a reference variable whose right-hand side forms one, which rebinds the name
 and writes no storage. Binding to `q^` makes `r` an alias of `q`'s path. The
 captured symbols of the formed path keep the values formation read, so a
 later write of the bindings they came from changes no location. Formation
-checks that the selected place exists: its holder is valid, its root live,
-and each newly written payload step has its variant fact. -/
+checks that the selected place exists (`formationRejection`): its holder is
+valid, its root live, each newly written payload step has its variant fact
+and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List Rejection :=
-  match refToRefRejection c p with
+  match formationRejection c st p with
   | some x => (st, [x])
-  | none =>
-    match accessRejection c st p with
-    | some x => (st, [x])
-    | none =>
-      let ls := resolve st p
-      match payloadRejection c ls p with
-      | some x => (st, [x])
-      | none => (st.bindRef r ls, [])
+  | none => (st.bindRef r (resolve st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -241,24 +277,15 @@ contiguous kind or the run kind, and is the rejection otherwise; a range over
 a range reference's referent has its origin's type and so its kind. Its
 obligation `lo <= hi` and `hi <= b.len` must be proved in the state before
 the step [DER-1], and one that is not proved is REF-4's rejection, the rule
-that owns it. The formation, wherever it is written, captures its
-endpoints once as symbols, and its location is the base extended by the range
-step. -/
+that owns it (`rangeRejection`). The formation, wherever it is written,
+captures its endpoints once as symbols, and its location is the base extended
+by the range step: it is the formation of that place, checked as every
+formation is. -/
 def formRange (c : Ctx Ty) (st : AState Ty) (r : String) (b : RPlace Ty) (lo hi : Sym) :
     AState Ty × List Rejection :=
-  match accessRejection c st b with
-  | some x => (st, [x])
-  | none =>
-    match c.body.placeTy c.tc b with
-    | none => (st, [c.reject "REF-4" "a range step over a base of no known type"])
-    | some t =>
-      match c.tc.rangeKind t with
-      | none => (st, [c.reject "REF-4" "a range step over a base whose row gives no range kind"])
-      | some _ =>
-        let ls := resolve st b
-        if c.proves (.le lo hi) && ls.all (fun l => c.proves (.leLen hi l.known)) then
-          (st.bindRef r (ls.map (·.extend [.range t lo hi])), [])
-        else (st, [c.reject "REF-4" "the range obligation lo <= hi <= len is not proved"])
+  match c.body.placeTy c.tc b with
+  | none => (st, [c.reject "REF-4" "a range step over a base of no known type"])
+  | some t => formRef c st r (b.extend [.range t lo hi])
 
 -- spec REF-3 45227286d0030ef0
 -- spec REF-3 ce51afeccaa2e3b5
@@ -293,20 +320,18 @@ def Leaf.consumes : Leaf Ty → Bool
 -- spec REF-1 19eaeb6f1ea9abc7
 /-- A call's events: its owned operands are used in order and its reference
 arguments are resolved and checked, a bare reference variable passing that
-reference and any other place forming one; a reference has no permission
-marker, and what the callee may write is its effect row's `writes`, with the
-actual paths substituted, each a write that invalidates the references it may
-be a proper prefix of, another argument's included. A counted binder the row
-writes is [OWN-11]'s rejection. The result binds `dest`. -/
+reference and any other place forming one there, with every check of a
+formation (`formationRejection`); a reference has no permission marker, and
+what the callee may write is its effect row's `writes`, with the actual paths
+substituted, each a write that invalidates the references it may be a proper
+prefix of, another argument's included. A counted binder the row writes is
+[OWN-11]'s rejection. The result binds `dest`. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List Rejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
     match a with
     | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
-    | .ref p =>
-      match refToRefRejection c p with
-      | some x => (s, rs ++ [x])
-      | none => (s, rs ++ (accessRejection c s p).toList)) (st, [])
+    | .ref p => (s, rs ++ (formationRejection c s p).toList)) (st, [])
   let rs := rs ++ (countedRejection c c.counted [] writes).toList
   let st := writes.foldl (writeEffect c) st
   match dest with
@@ -333,7 +358,11 @@ def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState 
 /-- The judgments and the effect of one event. An exchange consumes nothing:
 it writes both places and leaves both roots live. A struct destructuring
 binds its named fields to fresh binders of the enclosing block, each owned, as
-an own-place arm binds a payload. -/
+an own-place arm binds a payload. An atomic update's target must be live and
+valid; its old value entering the callee is a write of the target, which ends
+every reference below it, before the other arguments are judged as a call's;
+the target must still be live after them, since its owner receives the
+result. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; (st.bind x, rs)
   | .assign p s =>
@@ -346,10 +375,14 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List Rejection
       | .rejected r => (st, rs ++ [r])
       | .reinit x => (writeEffect c (st.bind x) p, rs)
       | _ => (writeEffect c st p, rs)
-  | .update p =>
+  | .update p _ args writes =>
     match accessRejection c st p with
     | some r => (st, [r])
-    | none => (writeEffect c st p, [])
+    | none =>
+      let (st, rs) := callStep c (writeEffect c st p) args writes none
+      match accessRejection c st p with
+      | some r => (st, rs ++ [r])
+      | none => (st, rs)
   | .swap p q =>
     match accessRejection c st p, accessRejection c st q with
     | some r, _ => (st, [r])
@@ -491,9 +524,10 @@ def overrideHolders (enter : List (Holder Ty)) (summary : List (Holder Ty)) : Li
   enter.map fun h => (summary.find? (·.name == h.name)).getD h
 
 /-- One forward pass in source order. A node's state joins its forward
-predecessors' (`joinLive`, `joinHolders`); a loop head takes its entering
-edges' liveness, judged against the backedges by `loopAgreement`, and the
-summary `extra` gives for its reference variables. -/
+predecessors' (`joinLive`, `joinHolders`), whose disagreement is LIV-1's
+rejection at every join, a loop head included; a loop head takes its entering
+edges' joined liveness, judged against the backedges by `loopAgreement`, and
+the summary `extra` gives for its reference variables. -/
 def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : List (Nat × List (Holder Ty))) : PassOut Ty :=
   (List.range b.nodes.length).foldl (fun acc j =>
@@ -503,8 +537,8 @@ def runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     let (inSt, jr) : AState Ty × List Rejection :=
       if j == 0 then (entryState b, [])
       else if (heads b).contains j then
-        let (s, _) := joinLive c ps
-        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, [])
+        let (s, rs) := joinLive c ps
+        ({ s with holders := overrideHolders joined (((extra.find? (·.1 == j)).map (·.2)).getD []) }, rs)
       else
         let (s, rs) := joinLive c ps
         ({ s with holders := joined }, rs)
@@ -529,7 +563,7 @@ def loopRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Bod
 def Ev.places : Ev Ty → List (RPlace Ty)
   | .init _ s => s.leaves.filterMap fun | .use p _ => some p | _ => none
   | .assign p s => p :: s.leaves.filterMap fun | .use p _ => some p | _ => none
-  | .update p => [p]
+  | .update p _ args ws => p :: ws ++ args.filterMap fun | .ref q => some q | .own (.use q _) => some q | _ => none
   | .swap p q => [p, q]
   | .read p => [p]
   | .formRef _ p => [p]

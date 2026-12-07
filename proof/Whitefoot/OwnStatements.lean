@@ -166,15 +166,36 @@ def handlesEnded (t : Array Event) (o : ObjId) : Nat :=
     | .handleEnd o' => o' == o
     | _ => false).length
 
-/-- STOR-3, line 1, and OWN-1: in a realized run no handle is ended twice,
-and when the execution has ended, its status holding no handle, every handle
-of every object has been ended exactly once. -/
+/-- STOR-3, line 1, and OWN-1: in a realized run each handle and each
+allocation an owned value holds is ended or freed once.
+
+- No handle is ended twice, and when the execution has ended, its status
+  holding no handle, every handle of every object has been ended exactly once.
+- Every free of allocations is a release's: it comes just after, and by the
+  strand of, a consumption of the place whose value owned them. A consumption
+  leaves that place holding no value, so no allocation is freed twice.
+- No owner of an allocation or a handle is lost: every root a scope exit ends
+  that holds a value owning one is among the places the exit releases, and no
+  binding of an activation that returns holds such a value.
+
+Allocations have no identity in the machine, so that an allocation is freed
+once is read from the values that own it. -/
 def ReleasedExactlyOnce : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
     R.premises m →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
     (m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
-      ∀ o, handlesEnded m.trace o = handlesGiven m.trace o)
+      ∀ o, handlesEnded m.trace o = handlesGiven m.trace o) ∧
+    (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
+      ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
+        d.kind = .access a ∧ a.kind = .consume) ∧
+    (∀ (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
+      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+        (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
+          ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+            v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
+        (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
+          v.releaseWork = false))
 
 /-- STOR-3, lines 6 and 7: in a realized run each release a scope exit
 carries walks the value by the derived walk of the type of the place the
@@ -289,20 +310,19 @@ def ResolveAgreesWithConcretize : Prop :=
         ∀ q ∈ sel.places, ∃ l ∈ resolve a p, concretizesB R.tc (R.val m f) m.store f.act l q = true
 
 -- spec OWN-9 31d9bc4c6e01176b
-/-- OWN-9: in a realized run, for the duration of a call, every write the
-callee's step makes to storage outside its own activation is under a place
-the call's substituted row declares written, so a place the call only reads
-is read-only for that duration. -/
+/-- OWN-9: in a realized run, for the duration of a call, an atomic update's
+included, every write the callee's step makes to storage outside its own
+activation is under a place the call's substituted row declares written, so a
+place the call only reads is read-only for that duration. -/
 def CallAliasing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
     st.frames = f :: g :: rest → R.nodeOf g.point = some (fn', k) →
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
       ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
-        ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
-          (dest : Option String),
+        ∃ (b' : Body Ty) (j' : Nat) (node' : Node Ty) (e : Ev Ty) (writes : List (RPlace Ty)),
           R.prog[fn']? = some b' ∧ b'.nodes[j']? = some node' ∧ k ∈ node'.succ ∧
-          node'.evs.getLast? = some (.call fn args writes dest false) ∧
+          node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
           ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
 
 section

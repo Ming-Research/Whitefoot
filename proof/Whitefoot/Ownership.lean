@@ -55,7 +55,13 @@ inductive Arg (Ty : Type) where
 
 - `init x s`: an own-mode binding of the enclosing scope is initialized.
 - `assign p s`: `set p = s`; the right-hand side is evaluated first [SET-1].
-- `update p`: the atomic in-place update `set p = f(move p, …)` [OP-12].
+- `update p f args writes`: the atomic in-place update `set p = f(move p,
+  …)` [OP-12], a call of function `f` whose first argument is `p`'s value and
+  whose result is committed to `p`; `args` are its other arguments and
+  `writes` its effect row's written paths with the actual paths substituted,
+  as a call's. Whether the update is admitted, `f` returning `p`'s type with
+  no failure exit and writing, moving out of and freeing no prefix of `p`, is
+  [OP-12]'s judgment, part L5.
 - `swap p q`: the exchange of two places [OP-11].
 - `read p`: a read that takes no owned value, as of a measure or a tested
   Bool.
@@ -87,7 +93,7 @@ inductive Arg (Ty : Type) where
 inductive Ev (Ty : Type) where
   | init (x : String) (s : Src Ty)
   | assign (p : RPlace Ty) (s : Src Ty)
-  | update (p : RPlace Ty)
+  | update (p : RPlace Ty) (f : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty))
   | swap (p q : RPlace Ty)
   | read (p : RPlace Ty)
   | formRef (r : String) (p : RPlace Ty)
@@ -260,7 +266,7 @@ rejection, except a place reached through an object's state, which [SHARE-2]
 refuses; a consumption out of a slot or an element is [WIN-3]'s; the
 spelling is [OWN-16]'s; and a consumption of a proper part that leaves a part
 lacking drop is [PROV-7]'s, stated over the consumption so that it reaches
-every consuming use. The consumed operand of an atomic update is no
+every consuming use. The consumed target of an atomic update is no
 consumption here (`Ev.update`), and a window operation that moves a boundary
 moves a value out of a slot (`Ev.pop`). -/
 def consumeRejection (c : Ctx Ty) (p : RPlace Ty) : Option Rejection :=
@@ -384,8 +390,9 @@ def coveredRejection (c : Ctx Ty) (fieldTys : List Ty) (covered : List Nat) : Op
 -- spec LIV-1 b5b793a4dc9c1699
 -- spec LIV-1 c43a1c895b4d86f0
 -- spec LIV-1 7add84ee2791dfd7
-/-- The agreement at a join that is not a loop's head: every predecessor
-agrees on the liveness of every binding in scope in all of them. A
+/-- The agreement at a join of forward edges, a loop's head included, whose
+backedges `loopAgreement` judges: every predecessor agrees on the liveness of
+every binding in scope in all of them. A
 disagreement is a source rejection, judged before any capability limit could
 report the join; the joined state takes a binding as live only where every
 predecessor does. -/

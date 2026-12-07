@@ -270,13 +270,17 @@ def judgeSteps (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) :
     | .separates => .disjoint
     | .overlaps => .overlap
 
-/-- Whether two distinct roots select disjoint storage: two bindings, a
-binding and a constant, or a reference parameter's target and a binding of
-the body do. Two reference parameters may name overlapping storage of the
-caller, and the states of two targets of one atomic statement are one root or
-two as [SHARE-2] states, so neither pair is separated here. -/
+/-- Whether two distinct roots select disjoint storage: two bindings, two
+constants, a binding and any other root, and a constant and an object's state
+do. A reference parameter's target is storage of a caller, which a path
+rooted in a named constant or reached through an atomic statement's binding to
+an object's state may name [REF-1, SHARE-2], so it is separated from no root
+but the body's own bindings; and the states of two targets of one atomic
+statement are one root or two as [SHARE-2] states, so that pair is not
+separated either. -/
 def rootsApart : SRoot → SRoot → Bool
-  | .refParam _, .refParam _ => false
+  | .refParam _, .binding _ | .binding _, .refParam _ => true
+  | .refParam _, _ | _, .refParam _ => false
   | .state _, .state _ => false
   | a, b => a != b
 
