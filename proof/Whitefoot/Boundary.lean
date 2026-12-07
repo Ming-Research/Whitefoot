@@ -1,4 +1,5 @@
 import Whitefoot.RelLink
+import Whitefoot.Judgments
 
 /-!
 # The callable boundary, the stage of chapter 9's judgments, and the entry
@@ -119,12 +120,6 @@ verdict; it may wait, and it runs in the root context [WAIT-2], the strand
 `[]` that `Machine.start` begins. -/
 def Prog.entry? {T K : Type} (prog : Prog T K) (name : String) : Option (Fn T K) :=
   prog.fn? name
-
-/-- The stage that judges a rule [DIAG-4]; chapter 13, part L14, orders the
-stages. -/
-inductive Stage where
-  | semantic
-  deriving DecidableEq, Repr
 
 /-- What differs between a return statement and the declared results. -/
 inductive Differs where

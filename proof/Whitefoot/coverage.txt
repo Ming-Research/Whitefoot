@@ -4,11 +4,16 @@
 # (Coverage.lean); `lake exe coverage --show ID --next` prints a block's lines
 # with their hashes and dispositions.
 #
-# A block is a rule's lines, cut as for the active specification, or the data
+# A block is a rule's lines, cut as for the active specification; the data
 # rows of one of two tables: TABLE.construct, the construct table under
 # `### Construct table`, and TABLE.operation, the operation table under
-# `### Operation table`. A table's header and separator rows count in no block,
-# and its data rows count in its own block and in no rule's.
+# `### Operation table`; or a lead block, LEAD.<slug>, the lines under a
+# heading before its first rule, the slug being the heading's text in
+# lowercase with each run of other characters than letters and digits one
+# hyphen. A lead block leaves out the sentence that opens a chapter or an
+# appendix by saying what it owns, and the header and separator rows of a
+# table in it. The header and separator rows of the two tables count in no
+# block, and their data rows count in their own block and in no rule's.
 #
 # Every block has exactly one of these entries:
 #
@@ -138,12 +143,45 @@ outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages 
 outside MOD-3 e91cad480b9ee40c constant dependencies are CONST-2's (part L3), group expansion and finite instantiation FN-3's and FN-6's (part L6), and layout STOR-6's (part L14)
 
 # Chapter 6, types, the type property table and constants: part L3.
-pending TYPE-12 L3
-pending TYPE-9 L3
-pending MSR-1 L3
-pending OP-9 L3
-pending OP-16 L3
-pending CONST-2 L3
+rule TYPE-12
+rule TYPE-9
+rule MSR-1
+rule OP-9
+rule OP-16
+rule CONST-2
+# CONST-2's float half is outside the model until part L5 (#493) gives the
+# machine float values. A const of a float type, which takes a numeric literal
+# or an IDENT naming a const of that exact type, and a const with a float part
+# get no value: `evalCV` gives them `CFault.float`, and `judgeConst2` gives
+# them the verdict `outside`, neither accepted nor rejected. When #493 adds
+# float values it replaces, under proof/:
+#   Whitefoot/Constants.lean  `evalCV`'s first case, `_, .float _`, by the
+#                             value of a float literal (`CValue.floatLit`)
+#                             whose suffix's width is the type's, an IDENT
+#                             taking its own case; and `CFault.float`, which
+#                             nothing then gives
+#   Whitefoot/Judgments.lean  `judgeConst2`'s branch `some .float`, and
+#                             `Verdict.outside`, which nothing else gives,
+#                             with the case of `Runs.lean` that reports it;
+#                             and `firstFault`'s preference of a fault it can
+#                             judge over the float fault
+#   Whitefoot/Equality.lean   `HasType`, by a case for a float type's values
+#   Fixtures/Types.lean       the guard that a float const gets `outside`, by
+#                             one that it is accepted with its value
+
+# Lines of chapter 6 that state nothing of the machine's behavior, or whose
+# whole content another rule owns.
+outside TYPE-12 1bbf3f4ea9563305 the table of values' header row states no behavior
+outside TYPE-12 953d76235c5d08e6 the table of values' separator row states no behavior
+outside TYPE-12 c833f6d704d7ffa4 the property table's header row states no behavior; the theorems program checks the column names against the library's
+outside TYPE-12 b1b440dea4e67373 the property table's separator row states no behavior
+outside TYPE-12 53e87809fe712882 Rejection: none.
+outside OP-9 c50d7c477109f9a3 allocator and address-index representability are STOR-6's (part L14), heap exhaustion the trusted base's resource failure, SCOPE-3's (part L14) and STOR-8's (part L1)
+outside OP-9 fbf20e397805d219 what is not program execution, target-layout and resource failure among it, is SCOPE-3's (part L14)
+outside OP-9 53e87809fe712882 Rejection: none.
+outside OP-16 49ade45bca04ef04 lowering is no step of the machine; what lowering may read is STOR-6's (part L14)
+outside OP-16 53e87809fe712882 Rejection: none.
+outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
 
 # Chapter 7, places, ownership and references: part L4.
 pending OWN-15 L4
@@ -243,6 +281,7 @@ pending PRF-2 L10
 pending INV-2 L11
 
 # Chapter 12, concurrency and overlap permission: part L12.
+pending LEAD.overlap-permission L12
 pending PAR-1 L12
 pending PAR-2 L12
 pending PAR-3 L12
@@ -719,3 +758,7 @@ outside PRE-2 4807b48173b996d0 what the host produces or the histories it permit
 outside PRE-2 b700c6b3cc31ffa0 what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
 outside PRE-2 0da0f4be9d30f51f what the host produces or the histories it permits: inputs of the execution that the trusted base constrains [HOST-3, SCOPE-3], a parameter of each L6 statement that depends on them (HostPermits); owner's pre2-coverage, option 1
 outside PRE-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+
+# Appendix B's row of the type property table, which part L3 states with the
+# table's other rows.
+rule LEAD.b-host-module-interfaces

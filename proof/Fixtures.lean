@@ -4,6 +4,8 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.Dedup
+import Fixtures.Types
+import Fixtures.TypesTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules

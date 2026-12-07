@@ -17,3 +17,8 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the owner rejected it, because it restates POSIX and Windows behaviour in several thousand lines that help no safety theorem, and every host function change would change Lean.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
+
+### decision draft-lines-before-a-rule-form-a-lead-block
+The draft's coverage list counts the lines under a heading before its first rule as a block of its own, except a chapter's or an appendix's opening ownership sentence.
+- rejected: an agent proposed cutting only appendix B's row of the type property table into a block of its own by its heading; the owner rejected it, because chapter 12's normative paragraph would stay in no block, and the next sentence written outside a rule would again go unseen.
+- rejected: an agent proposed moving those sentences into the neighbouring rules, appendix B's row into PRE-2 and chapter 12's paragraph into PAR-1; the owner rejected it, because it edits two chapters that other works own, and the moved sentences would not belong to those rules' judgments.

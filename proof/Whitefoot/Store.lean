@@ -121,11 +121,13 @@ def shared (a : Access) : Bool :=
   | _ => false
 
 -- spec EXEC-2 1c7bb2d57269b72a
+-- spec CONST-2 1e1f091c366696a8
 /-- Whether the root of the access admits it, for a strand whose executing
 atomic statement holds the objects `holding`: a binding of an activation
 admits reads, writes and consumptions; a shared object's state admits them
-only within an atomic statement on that object; an immutable root admits
-reads only; and a one-word cell's word admits only its reads and claims. -/
+only within an atomic statement on that object; an immutable root, a const
+item's among them, admits reads only, so a const item is never moved or set;
+and a one-word cell's word admits only its reads and claims. -/
 def admitted (a : Access) (holding : List ObjId) : Bool :=
   match a.place.root with
   | .binding _ _ => true

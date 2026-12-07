@@ -106,7 +106,7 @@ structure SAccess where
 
 /-- The verdict of OWN-7's one judgment of two places at a program point:
 they overlap, or they are proved disjoint. -/
-inductive Verdict where
+inductive OverlapVerdict where
   | overlap
   | disjoint
   deriving DecidableEq, Repr
@@ -118,7 +118,7 @@ It is the one judgment of overlap that every access, effect, validity, fact
 and permission judgment asks; chapter 9 asks it of a call's compared pairs
 [EFF-5] and has no overlap relation of its own. -/
 class PathOverlap (S : Type) where
-  judge : S → SPath → SPath → Verdict
+  judge : S → SPath → SPath → OverlapVerdict
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum

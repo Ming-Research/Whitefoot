@@ -146,7 +146,7 @@ def eff5Check [ContractReads K] [PathOverlap S] (st : S) (callee : Boundary T K)
   let pairs := comparedPairs (callAccesses callee site.args) (footprint callee site.args)
   match pairs.find? (fun (a, b) =>
       (a.access.write || b.access.write) &&
-        PathOverlap.judge st a.access.path b.access.path != Verdict.disjoint) with
+        PathOverlap.judge st a.access.path b.access.path != OverlapVerdict.disjoint) with
   | some (a, b) => some ⟨a.access, b.access⟩
   | none => none
 

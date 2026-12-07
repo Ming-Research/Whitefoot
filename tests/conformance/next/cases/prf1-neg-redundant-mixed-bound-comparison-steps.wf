@@ -1,0 +1,23 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn mixed_forms(first: u8, first_limit: u8, second: u8, second_limit: u8, third: u8, third_limit: u8) -> result: unit pure contract {
+  requires first <= first_limit;
+  requires second <= second_limit;
+  requires third <= third_limit;
+  requires first_limit <= 40_u8;
+  requires second_limit <= 40_u8;
+  requires third_limit <= 40_u8;
+} {
+  doc "The entering pair bound and the requirements already make this weakened mixed target a linear consequence, so the basis decides it and the two written comparison steps are redundant.";
+  invariant pair_bound: first + second <= first_limit + second_limit;
+  invariant combined: 2_u8 * first + 2_u8 * second + third <= 2_u8 * first_limit + 2_u8 * second_limit + third_limit + 3_u8 {
+    use (first + second <= first_limit + second_limit);
+    use (third <= third_limit);
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

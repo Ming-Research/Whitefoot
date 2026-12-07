@@ -54,9 +54,9 @@ def firstGap (lo : Int) : List Int → Int
   | k :: rest => if k == lo then firstGap (lo + 1) rest else lo
 
 /-- Insert an integer into a sorted list. -/
-def insertSorted (k : Int) : List Int → List Int
+def insertSortedInt (k : Int) : List Int → List Int
   | [] => [k]
-  | x :: rest => if k ≤ x then k :: x :: rest else x :: insertSorted k rest
+  | x :: rest => if k ≤ x then k :: x :: rest else x :: insertSortedInt k rest
 
 -- spec ERR-2 587a2adbc729761c
 -- spec ERR-2 acf2aacb5092969d
@@ -88,7 +88,7 @@ def err2Check {T : Type} [TypeSys T] (t : T) (arms : List (List Label)) (hasElse
       let all : Int := hi - lo + 1
       if hasElse then (if named == all then some ⟨.uselessElse⟩ else none)
       else if named == all then none
-      else some ⟨.unselectedInt (firstGap lo (ints.foldr insertSorted []))⟩
+      else some ⟨.unselectedInt (firstGap lo (ints.foldr insertSortedInt []))⟩
     | none, none => if hasElse then none else some ⟨.unselectedVariants []⟩
 
 -- spec ERR-2 2aaccffad49c6110

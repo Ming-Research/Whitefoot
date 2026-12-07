@@ -1,0 +1,19 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn replace_then_cite(first: u8, first_limit: u8, second: u8, second_limit: u8, replacement: u8) -> result: unit pure contract {
+  requires first <= first_limit;
+  requires second <= second_limit;
+} {
+  doc "A step is derived in the entering state, where the bound on the replaced first no longer holds of its replacement: the step's comparison is not derived, and the target is not decided by the basis.";
+  invariant pair_bound: first + second <= first_limit + second_limit;
+  set first = replacement;
+  invariant reused: 3_u8 * first + 3_u8 * second <= 3_u8 * first_limit + 3_u8 * second_limit {
+    use (first + second <= first_limit + second_limit);
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

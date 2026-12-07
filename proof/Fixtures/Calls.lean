@@ -21,16 +21,16 @@ namespace Probe.Calls
 open Kernel
 
 /-- The fixture's types. -/
-inductive Ty where
+inductive FTy where
   | u8
   | u64
   | color
   | errA
   | errB
-  | result (ok err : Ty)
+  | result (ok err : FTy)
   deriving DecidableEq, Repr
 
-instance : TypeSys Ty where
+instance : TypeSys FTy where
   values t v :=
     match t, v with
     | .u8, .int _ _ i => 0 ≤ i ∧ i ≤ 255
@@ -61,7 +61,7 @@ instance : ContractReads Clause := ⟨Clause.reads⟩
 abbrev Facts := List (String × String)
 
 /-- The fixture of OWN-7's judgment over the steps below one root. -/
-def judgeSteps (facts : Facts) : List RStep → List RStep → Verdict
+def judgeSteps (facts : Facts) : List RStep → List RStep → OverlapVerdict
   | a :: p, b :: q =>
     if a = b then judgeSteps facts p q
     else
@@ -80,19 +80,19 @@ instance : PathOverlap Facts where
 def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
 
 /-- A reference parameter and a value parameter. -/
-def refP (n : String) : Param Ty := { name := n, mode := .ref, type := .u8 }
-def valP (n : String) (t : Ty := .u64) : Param Ty := { name := n, mode := .owned, type := t }
+def refP (n : String) : Param FTy := { name := n, mode := .ref, type := .u8 }
+def valP (n : String) (t : FTy := .u64) : Param FTy := { name := n, mode := .owned, type := t }
 
 /-- A boundary. -/
-def bnd (params : List (Param Ty)) (row : EffRow) (waits : Bool := false)
-    (reqs : List Clause := []) (results : List Ty := []) : Boundary Ty Clause :=
+def bnd (params : List (Param FTy)) (row : EffRow) (waits : Bool := false)
+    (reqs : List Clause := []) (results : List FTy := []) : Boundary FTy Clause :=
   ⟨params, results, row, waits, reqs, [], false⟩
 
 /-- A place of the caller's own storage. -/
 def loc (n : String) (steps : List RStep := []) : SPath := { root := .binding n, steps }
 
 /-- A body of one node that contributes `accs`. -/
-def oneNode (accs : List SAccess) : Body Ty :=
+def oneNode (accs : List SAccess) : Body FTy :=
   { nodes := [.other], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
     succ := fun _ => [], contributes := fun i => if i == 0 then accs else [] }
 
@@ -140,7 +140,7 @@ def oneNode (accs : List SAccess) : Body Ty :=
 #guard project ["i"] ⟨false, ⟨.formal "v", [.index "i"]⟩⟩ == some ⟨false, ⟨.formal "v", [.index "i"]⟩⟩
 
 /-- `f(values, i, j)` reads element `i` and writes element `j`. -/
-def twoIndices : Boundary Ty Clause :=
+def twoIndices : Boundary FTy Clause :=
   bnd [refP "values", valP "i", valP "j"]
     [ent .reads "values" [.index "i"], ent .writes "values" [.index "j"]]
 
@@ -179,7 +179,7 @@ def twoIndicesCall : CallSite :=
   { callee := "g", args := [.ref [loc "v"], .byValue false (some (loc "v")) [] "v"] }).isNone
 
 /-- `h(a, b)` writes `a.value` and requires a fact of `b.value`. -/
-def contractAlias : Boundary Ty Clause :=
+def contractAlias : Boundary FTy Clause :=
   bnd [refP "a", refP "b"] [ent .writes "a" [.field "value"]]
     (reqs := [⟨[⟨"b", [.plain (.field "value")]⟩]⟩])
 
@@ -197,7 +197,7 @@ def contractAlias : Boundary Ty Clause :=
     .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
 
 /-- A boundary for FN-10's probes: `walk(r, n)`, `r` a reference. -/
-def walker : Boundary Ty Clause := bnd [refP "r", valP "n"] []
+def walker : Boundary FTy Clause := bnd [refP "r", valP "n"] []
 
 /-- Tail facts that meet every condition. -/
 def goodTail : TailFacts :=
@@ -233,22 +233,22 @@ def selfCall (r : SPath) : CallSite := { callee := "walk", args := [.ref [r], .b
 def allU8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int k]
 
 -- ERR-2: err2-pos-integer-full-u8-run.
-#guard err2Check Ty.u8 allU8 false == none
+#guard err2Check FTy.u8 allU8 false == none
 -- ERR-2: err2-neg-integer-missing-else.
-#guard err2Check Ty.u8 [[.int 0]] false == some ⟨.unselectedInt 1⟩
+#guard err2Check FTy.u8 [[.int 0]] false == some ⟨.unselectedInt 1⟩
 -- ERR-2: err2-neg-integer-complete-with-else.
-#guard err2Check Ty.u8 allU8 true == some ⟨.uselessElse⟩
+#guard err2Check FTy.u8 allU8 true == some ⟨.uselessElse⟩
 -- ERR-2: err2-neg-missing-variant.
-#guard err2Check Ty.color [[.variant "Red"], [.variant "Green"]] false ==
+#guard err2Check FTy.color [[.variant "Red"], [.variant "Green"]] false ==
   some ⟨.unselectedVariants ["Blue"]⟩
 -- ERR-2: err2-pos-exhaustive-match.
-#guard err2Check Ty.color [[.variant "Red"], [.variant "Green"], [.variant "Blue"]] false == none
+#guard err2Check FTy.color [[.variant "Red"], [.variant "Green"], [.variant "Blue"]] false == none
 -- ERR-2, no conformance case: a value two arms select.
-#guard err2Check Ty.u8 [[.int 3], [.int 3]] true == some ⟨.twice (.int 3)⟩
+#guard err2Check FTy.u8 [[.int 3], [.int 3]] true == some ⟨.twice (.int 3)⟩
 -- ERR-2, the sentence on 64-bit types, no conformance case: the values are
 -- counted, never listed.
-#guard err2Check Ty.u64 [[.int 0]] true == none
-#guard err2Check Ty.u64 [[.int 0]] false == some ⟨.unselectedInt 1⟩
+#guard err2Check FTy.u64 [[.int 0]] true == none
+#guard err2Check FTy.u64 [[.int 0]] false == some ⟨.unselectedInt 1⟩
 
 -- ERR-3: err3-pos-propagate.
 #guard (err3Check (bnd [] [] (results := [.result .u8 .errA])) .owned (.result .u8 .errA)).isNone

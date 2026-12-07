@@ -74,29 +74,29 @@ def exitWith (p : Place) : Row Pt :=
 /-! ## The programs the codes realize -/
 
 /-- A host function with an empty row and no parameter. -/
-def hostFn (n : String) (waits : Bool := false) (results : List Ty := [.u8]) : Fn Ty Clause :=
+def hostFn (n : String) (waits : Bool := false) (results : List FTy := [.u8]) : Fn FTy Clause :=
   { name := n, boundary := bnd [] [] (waits := waits) (results := results), body := none,
     host := true }
 
 /-- `exit_now`, which waits and ends the execution. -/
-def exitFn : Fn Ty Clause := hostFn "exit_now" true []
+def exitFn : Fn FTy Clause := hostFn "exit_now" true []
 
 /-- A function with a definition, an empty row, no parameter and one `u8`
 result. -/
-def srcFn (n : String) (b : Body Ty) : Fn Ty Clause :=
+def srcFn (n : String) (b : Body FTy) : Fn FTy Clause :=
   { name := n, boundary := bnd [] [] (results := [.u8]), body := some b }
 
 /-- A body of the given nodes, its return sink and normal exit numbered after
 them; the probes read no edge and no contribution of it. -/
-def bodyOf (nodes : List (Node Ty)) : Body Ty :=
+def bodyOf (nodes : List (Node FTy)) : Body FTy :=
   { nodes, statements := List.range nodes.length, entry := 0, normalExit := nodes.length + 1,
     returnSink := nodes.length, succ := fun _ => [], contributes := fun _ => [] }
 
 /-- A call of `callee` with no argument and one result. -/
-def callOf (callee : String) : Node Ty := .call { callee, args := [] } 1
+def callOf (callee : String) : Node FTy := .call { callee, args := [] } 1
 
 /-- A return of one `u8`. -/
-def retU8 : Node Ty := .ret [(.owned, .u8)]
+def retU8 : Node FTy := .ret [(.owned, .u8)]
 
 /-! ## Where each point is -/
 
@@ -139,7 +139,7 @@ theorem eachSite_mem (Q : Pt → String → Nat → Prop) (pt : Pt) (fn : String
 /-- A realization whose points are a layout's and whose entries are
 `entries`'s; no probe reads a path, a variant or a tag. -/
 def realOf (layout : List (Pt × String × Nat)) (entries : String → Option Pt) :
-    Realization Ty Pt :=
+    Realization FTy Pt :=
   { site := siteIn layout, entry := entries, place := fun _ _ => none,
     variantOf := fun _ _ => none, okTag := 0, errTag := 1 }
 
@@ -232,19 +232,19 @@ theorem node_other {T K C : Type} [Code C Pt] {c : C} {prog : Prog T K} {r : Rea
 
 /-- A host call of `fn`, which does not wait, with an empty row and so no
 write place, ends a call node of it. -/
-theorem hostCallEnds_host (r : Realization Ty Pt) (fn : String) (site : CallSite) (act : ActId)
+theorem hostCallEnds_host (r : Realization FTy Pt) (fn : String) (site : CallSite) (act : ActId)
     (args : List Owned) (dest : Place) (next : Pt) :
     hostCallEnds r (hostFn fn) site act (.host fn args false dest [] next) :=
   Or.inl ⟨args, dest, [], next, rfl, rfl⟩
 
 /-- `exit_now` ends a call node of it whatever value it is given. -/
-theorem exitWith_ends (r : Realization Ty Pt) (site : CallSite) (act : ActId) (p : Place) :
+theorem exitWith_ends (r : Realization FTy Pt) (site : CallSite) (act : ActId) (p : Place) :
     RowEnds (hostCallEnds r exitFn site act) (fun why => ¬ L6Stuck why) (exitWith p) :=
   RowEnds.read _ _ fun _ => RowEnds.finish _ (Or.inr ⟨rfl, _, _, rfl⟩)
 
 /-- A call of `g`'s entry with one destination for each of its results ends
 a call node of it that starts no strand. -/
-theorem sourceCallEnds_call (r : Realization Ty Pt) (g : Fn Ty Clause) (site : CallSite) (e : Pt)
+theorem sourceCallEnds_call (r : Realization FTy Pt) (g : Fn FTy Clause) (site : CallSite) (e : Pt)
     (args : List (String × Held)) (dests : List Place) (resume : Pt)
     (he : r.entry site.callee = some e) (hs : site.starts = false)
     (hd : dests.length = g.boundary.results.length) :
@@ -271,7 +271,7 @@ theorem callEnd_call (callee : String) (e : Pt) (args : List (String × Held)) (
 of `callee`: the two histories with the events of the host functions it
 reaches left out and each context's host calls renumbered, and the two
 ends. -/
-def sameUpToDedup (prog : Prog Ty Clause) (callee : String) (o o' : Outcome Pt) : Bool :=
+def sameUpToDedup (prog : Prog FTy Clause) (callee : String) (o o' : Outcome Pt) : Bool :=
   normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o'))) ==
       normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o))) &&
     (machineOf o').ended == (machineOf o).ended
@@ -290,12 +290,12 @@ def twoH : Rows := Rows.ofFns [[
 /-- (a) deduplicated: the second call copies the first call's result. -/
 def twoHDeduped : Rows := twoH.put (0, 1) fun a => copyRow [v a "x1"] [v a "x2"] (0, 2)
 
-def mainA : Fn Ty Clause := srcFn "main" (bodyOf [callOf "h", callOf "h", callOf "exit_now"])
-def mainA' : Fn Ty Clause := srcFn "main" (bodyOf [callOf "h", .other, callOf "exit_now"])
-def progA : Prog Ty Clause := [mainA, hostFn "h", exitFn]
-def progA' : Prog Ty Clause := [mainA', hostFn "h", exitFn]
+def mainA : Fn FTy Clause := srcFn "main" (bodyOf [callOf "h", callOf "h", callOf "exit_now"])
+def mainA' : Fn FTy Clause := srcFn "main" (bodyOf [callOf "h", .other, callOf "exit_now"])
+def progA : Prog FTy Clause := [mainA, hostFn "h", exitFn]
+def progA' : Prog FTy Clause := [mainA', hostFn "h", exitFn]
 def layoutA : List (Pt × String × Nat) := [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2)]
-def realA : Realization Ty Pt := realOf layoutA fun n => if n = "main" then some (0, 0) else none
+def realA : Realization FTy Pt := realOf layoutA fun n => if n = "main" then some (0, 0) else none
 
 theorem fnA_main : progA.fn? "main" = some mainA := by
   first | rfl | (simp [Prog.fn?, List.find?, progA, mainA, srcFn, hostFn, exitFn]; done)
@@ -397,16 +397,16 @@ first call's result, so the node runs twice and leaves out the counts 1 and 3
 of the context's host calls. -/
 def fTwiceDeduped : Rows := fTwice.put (1, 1) fun a => copyRow [v a "x1"] [v a "x2"] (1, 2)
 
-def mainB : Fn Ty Clause :=
+def mainB : Fn FTy Clause :=
   srcFn "main" (bodyOf [callOf "f", callOf "f", callOf "g", callOf "exit_now"])
-def fB : Fn Ty Clause := srcFn "f" (bodyOf [callOf "h", callOf "h", retU8])
-def fB' : Fn Ty Clause := srcFn "f" (bodyOf [callOf "h", .other, retU8])
-def progB : Prog Ty Clause := [mainB, fB, hostFn "h", hostFn "g", exitFn]
-def progB' : Prog Ty Clause := [mainB, fB', hostFn "h", hostFn "g", exitFn]
+def fB : Fn FTy Clause := srcFn "f" (bodyOf [callOf "h", callOf "h", retU8])
+def fB' : Fn FTy Clause := srcFn "f" (bodyOf [callOf "h", .other, retU8])
+def progB : Prog FTy Clause := [mainB, fB, hostFn "h", hostFn "g", exitFn]
+def progB' : Prog FTy Clause := [mainB, fB', hostFn "h", hostFn "g", exitFn]
 def layoutB : List (Pt × String × Nat) :=
   [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((0, 3), "main", 3),
    ((1, 0), "f", 0), ((1, 1), "f", 1), ((1, 2), "f", 2)]
-def realB : Realization Ty Pt :=
+def realB : Realization FTy Pt :=
   realOf layoutB fun n => if n = "main" then some (0, 0) else if n = "f" then some (1, 0) else none
 
 theorem fnB_main : progB.fn? "main" = some mainB := by
@@ -550,17 +550,17 @@ def gTwice : Rows := Rows.ofFns [
 one step where the call took three, and makes no host call. -/
 def gTwiceDeduped : Rows := gTwice.put (0, 1) fun a => copyRow [v a "r1"] [v a "r2"] (0, 2)
 
-def mainC : Fn Ty Clause :=
+def mainC : Fn FTy Clause :=
   srcFn "main" (bodyOf [callOf "g", callOf "g", callOf "k", callOf "exit_now"])
-def mainC' : Fn Ty Clause :=
+def mainC' : Fn FTy Clause :=
   srcFn "main" (bodyOf [callOf "g", .other, callOf "k", callOf "exit_now"])
-def gC : Fn Ty Clause := srcFn "g" (bodyOf [callOf "h", retU8])
-def progC : Prog Ty Clause := [mainC, gC, hostFn "h", hostFn "k", exitFn]
-def progC' : Prog Ty Clause := [mainC', gC, hostFn "h", hostFn "k", exitFn]
+def gC : Fn FTy Clause := srcFn "g" (bodyOf [callOf "h", retU8])
+def progC : Prog FTy Clause := [mainC, gC, hostFn "h", hostFn "k", exitFn]
+def progC' : Prog FTy Clause := [mainC', gC, hostFn "h", hostFn "k", exitFn]
 def layoutC : List (Pt × String × Nat) :=
   [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((0, 3), "main", 3),
    ((1, 0), "g", 0), ((1, 1), "g", 1)]
-def realC : Realization Ty Pt :=
+def realC : Realization FTy Pt :=
   realOf layoutC fun n => if n = "main" then some (0, 0) else if n = "g" then some (1, 0) else none
 
 theorem fnC_main : progC.fn? "main" = some mainC := by
