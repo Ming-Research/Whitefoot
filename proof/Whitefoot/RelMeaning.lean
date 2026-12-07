@@ -170,8 +170,7 @@ def stepPayload (σ : RelSetting) (v fl : String) (r : ReadSoFar σ) : Option (R
   | some vs, some w =>
     match indexIn v vs, w.tag?, σ.payloadField ty v fl with
     | some n, some tag, some (i, ty') =>
-      let _ := (tag, n)
-      (c.part i).map fun c' => (c', ty', e)
+      if tag == n then (c.part i).map fun c' => (c', ty', e) else none
     | _, _, _ => none
   | _, _ => none
 
