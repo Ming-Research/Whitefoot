@@ -332,7 +332,7 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
   let (st, rs) := args.foldl (fun (s, rs) a =>
     match a with
     | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
-    | .ref p => (s, rs ++ ((refToRefRejection c p).orElse fun _ => accessRejection c s p).toList)) (st, [])
+    | .ref p => (s, rs ++ (formationRejection c s p).toList)) (st, [])
   let rs := rs ++ (countedRejection c c.counted [] writes).toList
   let st := writes.foldl (writeEffect c) st
   match dest with
