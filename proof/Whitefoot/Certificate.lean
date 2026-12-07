@@ -373,7 +373,7 @@ def checkCertificate (C : CertSetting σ D) (J : TargetJudge σ D.State) (sc : S
   match formSteps C sc steps with
   | .error e => .error e
   | .ok formed =>
-    if !steps.isEmpty && J.basis st target then
+    if J.basis st target then
       .error { rule := "PRF-1", node := .certificate, condition := .redundant,
                disposition := some .redundant, deletesSteps := true }
     else if steps.length > maxSteps then
