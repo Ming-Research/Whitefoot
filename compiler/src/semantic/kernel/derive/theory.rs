@@ -1,0 +1,546 @@
+//! DER-1 step 3, the theory: whether a set of literals is contradictory.
+//!
+//! The equalities are solved over the integers by integer changes of
+//! variables until each solved atom has a unit coefficient, so the free
+//! atoms parametrize the integer solutions one to one; two reads of one
+//! version along one path whose subscripts agree at every solution are one
+//! value, an equality solved with the others. The set is contradictory when
+//! the equalities have no integer solution, a disequality's two sides agree
+//! at every solution, an excluded expression is fixed to a member of its set
+//! (or an included one outside it), a domain atom holds with both
+//! polarities, or the inequalities, each tightened over the integers as it
+//! is written, have no rational solution: Fourier-Motzkin elimination, in
+//! any order, tightening nothing it derives.
+//!
+//! Ported from the range judgment's solver (`range_judgment/solver.rs`),
+//! over exact numbers. Each literal carries the splits it rests on, so a
+//! contradiction names the splits it needs.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::literal::{AtomId, Lin, Literal, Rel};
+use super::number::Num;
+
+/// What an atom is, as far as read congruence is concerned.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum AtomKind {
+    /// An integer with no structure the theory reads.
+    Plain,
+    /// A read of one version along one path, `base` naming the version and
+    /// the path with its subscripts left out, and the subscripts in order.
+    Read { base: u32, subscripts: Vec<Lin> },
+}
+
+/// The splits one literal, solution or contradiction rests on: the depths
+/// of the splits along the current branch, as a bit set.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Tags(Vec<u64>);
+
+impl Tags {
+    pub(crate) fn single(depth: usize) -> Self {
+        let mut tags = Self::default();
+        tags.insert(depth);
+        tags
+    }
+
+    pub(crate) fn insert(&mut self, depth: usize) {
+        let word = depth / 64;
+        if self.0.len() <= word {
+            self.0.resize(word + 1, 0);
+        }
+        self.0[word] |= 1 << (depth % 64);
+    }
+
+    pub(crate) fn contains(&self, depth: usize) -> bool {
+        self.0
+            .get(depth / 64)
+            .is_some_and(|word| word & (1 << (depth % 64)) != 0)
+    }
+
+    pub(crate) fn union(&mut self, other: &Self) {
+        if self.0.len() < other.0.len() {
+            self.0.resize(other.0.len(), 0);
+        }
+        for (word, other) in self.0.iter_mut().zip(&other.0) {
+            *word |= other;
+        }
+    }
+
+    pub(crate) fn without(&self, depth: usize) -> Self {
+        let mut tags = self.clone();
+        if let Some(word) = tags.0.get_mut(depth / 64) {
+            *word &= !(1 << (depth % 64));
+        }
+        tags
+    }
+}
+
+/// A literal a branch holds, with the splits it rests on.
+#[derive(Clone, Debug)]
+pub(crate) struct Unit {
+    pub(crate) literal: Literal,
+    pub(crate) tags: Tags,
+}
+
+impl Unit {
+    pub(crate) fn given(literal: Literal) -> Self {
+        Self {
+            literal,
+            tags: Tags::default(),
+        }
+    }
+
+    pub(crate) fn resting_on<'a>(literals: &'a [Literal], tags: &'a Tags) -> impl Iterator<Item = Self> + 'a {
+        literals.iter().map(move |literal| Self {
+            literal: literal.clone(),
+            tags: tags.clone(),
+        })
+    }
+}
+
+/// The work the theory did, for the counters a test reads.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct TheoryWork {
+    pub(crate) calls: usize,
+    pub(crate) literals: usize,
+}
+
+/// Solved equalities: each solved atom's value over the free atoms, with
+/// the splits it rests on.
+#[derive(Default)]
+pub(crate) struct Solved {
+    pub(crate) solution: BTreeMap<AtomId, (Lin, Tags)>,
+    fresh: AtomId,
+    pub(crate) contradiction: Option<Tags>,
+}
+
+impl Solved {
+    /// Takes `difference == 0` among the equalities: a contradiction where
+    /// it has no integer solution, else one atom solved, after renaming
+    /// atoms until one has a unit coefficient. Whether it solved an atom.
+    fn equate(&mut self, difference: Lin, why: Tags) -> bool {
+        let divisor = difference.divisor();
+        if divisor.is_zero() || difference.constant.div_exact(&divisor).is_none() {
+            if !difference.constant.is_zero() && self.contradiction.is_none() {
+                self.contradiction = Some(why);
+            }
+            return false;
+        }
+        let mut difference = Lin {
+            terms: difference
+                .terms
+                .iter()
+                .map(|(atom, value)| (*atom, value.div_exact(&divisor).unwrap_or_default()))
+                .collect(),
+            constant: difference.constant.div_exact(&divisor).unwrap_or_default(),
+        };
+        loop {
+            if let Some((atom, coefficient)) = difference
+                .terms
+                .iter()
+                .rev()
+                .find(|(_, coefficient)| coefficient.is_one_or_minus_one())
+                .cloned()
+            {
+                // atom * c + rest = 0, so atom = -c * rest for c = +-1.
+                let mut rest = difference;
+                rest.terms.retain(|(candidate, _)| *candidate != atom);
+                let solution = rest.scaled(&coefficient.neg());
+                self.assign(atom, solution, why);
+                return true;
+            }
+            // No unit coefficient, the coefficients coprime: with w the
+            // least coefficient in magnitude, on atom x, rename
+            // x = r - sum floor(a / w) y over the other atoms y, which leaves
+            // w r + sum (a mod w) y + c = 0 with a smaller least coefficient.
+            let Some((atom, weight)) = difference
+                .terms
+                .iter()
+                .rev()
+                .min_by(|left, right| left.1.abs().cmp(&right.1.abs()))
+                .cloned()
+            else {
+                return false;
+            };
+            let renamed = self.fresh;
+            self.fresh += 1;
+            let mut value = Lin::atom(renamed);
+            for (other, coefficient) in &difference.terms {
+                if *other != atom {
+                    let step = Lin::atom(*other).scaled(&coefficient.div_floor(&weight).unwrap_or_default());
+                    value = value.minus(&step);
+                }
+            }
+            difference = substitute_one(&difference, atom, &value);
+            self.assign(atom, value, Tags::default());
+        }
+    }
+
+    fn assign(&mut self, atom: AtomId, value: Lin, tags: Tags) {
+        for (solution, why) in self.solution.values_mut() {
+            if !solution.coefficient(atom).is_zero() {
+                *solution = substitute_one(solution, atom, &value);
+                why.union(&tags);
+            }
+        }
+        self.solution.insert(atom, (value, tags));
+    }
+
+    /// `lin` with every solved atom replaced, and the splits the replaced
+    /// solutions rest on.
+    pub(crate) fn substituted(&self, lin: &Lin) -> (Lin, Tags) {
+        let mut used = Tags::default();
+        if !lin.terms.iter().any(|(atom, _)| self.solution.contains_key(atom)) {
+            return (lin.clone(), used);
+        }
+        let mut out = Lin::constant(lin.constant.clone());
+        for (atom, coefficient) in &lin.terms {
+            match self.solution.get(atom) {
+                Some((value, why)) => {
+                    used.union(why);
+                    out = out.plus(&value.scaled(coefficient));
+                }
+                None => out = out.plus(&Lin::of([(*atom, coefficient.clone())], Num::ZERO)),
+            }
+        }
+        (out, used)
+    }
+}
+
+fn substitute_one(lin: &Lin, atom: AtomId, value: &Lin) -> Lin {
+    let coefficient = lin.coefficient(atom);
+    if coefficient.is_zero() {
+        return lin.clone();
+    }
+    let mut rest = lin.clone();
+    rest.terms.retain(|(candidate, _)| *candidate != atom);
+    rest.plus(&value.scaled(&coefficient))
+}
+
+/// The theory over the atoms of one problem.
+pub(crate) struct Theory<'a> {
+    pub(crate) atoms: &'a [AtomKind],
+}
+
+impl Theory<'_> {
+    /// Solves the equalities over the integers and closes read congruence.
+    pub(crate) fn solve(&self, units: &[Unit]) -> Solved {
+        let mut solved = Solved {
+            fresh: AtomId::try_from(self.atoms.len()).unwrap_or(AtomId::MAX),
+            ..Solved::default()
+        };
+        let mut pending: Vec<(Lin, Tags)> = units
+            .iter()
+            .filter(|unit| unit.literal.rel == Rel::Eq)
+            .map(|unit| (unit.literal.lin.clone(), unit.tags.clone()))
+            .collect();
+        loop {
+            let mut progressed = false;
+            for (difference, mut why) in pending.drain(..) {
+                let (difference, used) = solved.substituted(&difference);
+                why.union(&used);
+                progressed |= solved.equate(difference, why);
+            }
+            if solved.contradiction.is_some() {
+                return solved;
+            }
+            let mut seen: BTreeMap<(u32, Vec<Lin>), (AtomId, Tags)> = BTreeMap::new();
+            for (index, kind) in self.atoms.iter().enumerate() {
+                let AtomKind::Read { base, subscripts } = kind else {
+                    continue;
+                };
+                let atom = AtomId::try_from(index).unwrap_or(AtomId::MAX);
+                let mut why = Tags::default();
+                let mut reduced = Vec::with_capacity(subscripts.len());
+                for subscript in subscripts {
+                    let (subscript, used) = solved.substituted(subscript);
+                    why.union(&used);
+                    reduced.push(subscript);
+                }
+                match seen.get(&(*base, reduced.clone())) {
+                    Some((other, other_why)) => {
+                        let (difference, used) = solved.substituted(&Lin::atom(atom).minus(&Lin::atom(*other)));
+                        if !(difference.is_constant() && difference.constant.is_zero()) {
+                            why.union(other_why);
+                            why.union(&used);
+                            pending.push((difference, why));
+                            progressed = true;
+                        }
+                    }
+                    None => {
+                        seen.insert((*base, reduced), (atom, why));
+                    }
+                }
+            }
+            if !progressed {
+                return solved;
+            }
+        }
+    }
+
+    /// The splits a contradiction among the units rests on, or `None` when
+    /// they are consistent in the theory.
+    pub(crate) fn contradiction(&self, units: &[Unit], work: &mut TheoryWork) -> Option<Tags> {
+        work.calls += 1;
+        work.literals += units.len();
+        let solved = self.solve(units);
+        if let Some(why) = solved.contradiction {
+            return Some(why);
+        }
+        let mut domains: BTreeMap<(u32, bool), Tags> = BTreeMap::new();
+        let mut inequalities = Vec::new();
+        for unit in units {
+            let (lin, used) = solved.substituted(&unit.literal.lin);
+            let mut why = unit.tags.clone();
+            why.union(&used);
+            match &unit.literal.rel {
+                Rel::Eq => {}
+                Rel::Ne => {
+                    if lin.is_constant() && lin.constant.is_zero() {
+                        return Some(why);
+                    }
+                }
+                Rel::Excluded(set) => {
+                    if lin.is_constant() && set.binary_search(&lin.constant).is_ok() {
+                        return Some(why);
+                    }
+                }
+                Rel::Included(set) => {
+                    if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
+                        return Some(why);
+                    }
+                }
+                Rel::Domain { key, positive } => {
+                    if let Some(other) = domains.get(&(*key, !positive)) {
+                        why.union(other);
+                        return Some(why);
+                    }
+                    domains.entry((*key, *positive)).or_insert(why);
+                }
+                Rel::Le => inequalities.push((tightened(lin), why)),
+            }
+        }
+        eliminate(inequalities, None).err()
+    }
+
+    /// The tightest bounds the theory gives `form` under the units, with no
+    /// split: `None` where the units are contradictory, and otherwise the
+    /// least and greatest integers the form can take once tightened as a
+    /// literal over it is [OP-18]. A side with no bound is `None`.
+    pub(crate) fn bounds(&self, units: &[Unit], form: &Lin, work: &mut TheoryWork) -> Option<(Option<Num>, Option<Num>)> {
+        work.calls += 1;
+        work.literals += units.len();
+        let solved = self.solve(units);
+        if solved.contradiction.is_some() {
+            return None;
+        }
+        let mut domains: BTreeSet<(u32, bool)> = BTreeSet::new();
+        let mut inequalities = Vec::new();
+        for unit in units {
+            let (lin, _) = solved.substituted(&unit.literal.lin);
+            match &unit.literal.rel {
+                Rel::Eq => {}
+                Rel::Ne => {
+                    if lin.is_constant() && lin.constant.is_zero() {
+                        return None;
+                    }
+                }
+                Rel::Excluded(set) => {
+                    if lin.is_constant() && set.binary_search(&lin.constant).is_ok() {
+                        return None;
+                    }
+                }
+                Rel::Included(set) => {
+                    if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
+                        return None;
+                    }
+                }
+                Rel::Domain { key, positive } => {
+                    if domains.contains(&(*key, !positive)) {
+                        return None;
+                    }
+                    domains.insert((*key, *positive));
+                }
+                Rel::Le => inequalities.push((tightened(lin), Tags::default())),
+            }
+        }
+        // The form over the free atoms: k + g * m, m with coprime
+        // coefficients. A literal `form <= c - 1` tightens to
+        // `m <= floor((c - 1 - k) / g)`, contradictory exactly when that is
+        // below the least rational value of m, so the least value is
+        // k + g * ceil(min m), and the greatest k + g * floor(max m).
+        let (form, _) = solved.substituted(form);
+        if form.is_constant() {
+            return Some((Some(form.constant.clone()), Some(form.constant)));
+        }
+        let divisor = form.divisor();
+        let reduced = Lin {
+            terms: form
+                .terms
+                .iter()
+                .map(|(atom, value)| (*atom, value.div_exact(&divisor).unwrap_or_default()))
+                .collect(),
+            constant: Num::ZERO,
+        };
+        let target = solved.fresh;
+        // t - m <= 0 and m - t <= 0: t is m, exactly.
+        let t = Lin::atom(target);
+        inequalities.push((t.minus(&reduced), Tags::default()));
+        inequalities.push((reduced.minus(&t), Tags::default()));
+        let (least, greatest) = match eliminate(inequalities, Some(target)) {
+            Err(_) => return None,
+            Ok(range) => range,
+        };
+        let scale = |value: Num| form.constant.plus(&divisor.times(&value));
+        Some((least.map(scale), greatest.map(scale)))
+    }
+}
+
+/// `lin <= 0` divided by its coefficients' common divisor, the bound
+/// floored: exact over the integers, the tightening each literal gets.
+fn tightened(lin: Lin) -> Lin {
+    let divisor = lin.divisor();
+    if divisor.is_zero() || divisor == Num::ONE {
+        return lin;
+    }
+    // sum + c <= 0, so sum <= -c, and sum / g <= floor(-c / g).
+    let bound = lin.constant.neg().div_floor(&divisor).unwrap_or_default();
+    Lin {
+        terms: lin
+            .terms
+            .iter()
+            .map(|(atom, value)| (*atom, value.div_exact(&divisor).unwrap_or_default()))
+            .collect(),
+        constant: bound.neg(),
+    }
+}
+
+/// `lin <= 0` divided by the common divisor of its coefficients and its
+/// constant, which keeps its rational solutions.
+fn reduced(lin: Lin) -> Lin {
+    let divisor = lin.divisor().gcd(&lin.constant);
+    if divisor.is_zero() || divisor == Num::ONE {
+        return lin;
+    }
+    Lin {
+        terms: lin
+            .terms
+            .iter()
+            .map(|(atom, value)| (*atom, value.div_exact(&divisor).unwrap_or_default()))
+            .collect(),
+        constant: lin.constant.div_exact(&divisor).unwrap_or_default(),
+    }
+}
+
+/// Fourier-Motzkin elimination of every atom but `keep`. A contradiction is
+/// `Err` with the splits it rests on; otherwise the integer range the
+/// inequalities leave `keep` (`ceil` of its least rational value and `floor`
+/// of its greatest), or two `None` where there is no `keep`.
+fn eliminate(inequalities: Vec<(Lin, Tags)>, keep: Option<AtomId>) -> Result<(Option<Num>, Option<Num>), Tags> {
+    let mut current: BTreeMap<Lin, Tags> = BTreeMap::new();
+    for (inequality, why) in inequalities {
+        if inequality.is_constant() {
+            if inequality.constant.is_positive() {
+                return Err(why);
+            }
+            continue;
+        }
+        current.entry(inequality).or_insert(why);
+    }
+    loop {
+        // The atom with the fewest products, least identity first.
+        let mut counts: BTreeMap<AtomId, (usize, usize)> = BTreeMap::new();
+        for inequality in current.keys() {
+            for (atom, coefficient) in &inequality.terms {
+                if Some(*atom) == keep {
+                    continue;
+                }
+                let entry = counts.entry(*atom).or_default();
+                if coefficient.is_positive() {
+                    entry.0 += 1;
+                } else {
+                    entry.1 += 1;
+                }
+            }
+        }
+        let Some(atom) = counts
+            .iter()
+            .min_by_key(|(atom, (upper, lower))| (upper * lower, **atom))
+            .map(|(atom, _)| *atom)
+        else {
+            break;
+        };
+        let mut upper = Vec::new();
+        let mut lower = Vec::new();
+        let mut next = BTreeMap::new();
+        for (inequality, why) in current {
+            let weight = inequality.coefficient(atom);
+            if weight.is_positive() {
+                upper.push((weight, inequality, why));
+            } else if weight.is_negative() {
+                lower.push((weight.neg(), inequality, why));
+            } else {
+                next.entry(inequality).or_insert(why);
+            }
+        }
+        for (up_weight, up, up_why) in &upper {
+            for (low_weight, low, low_why) in &lower {
+                let combined = reduced(up.scaled(low_weight).plus(&low.scaled(up_weight)));
+                let mut why = up_why.clone();
+                why.union(low_why);
+                if combined.is_constant() {
+                    if combined.constant.is_positive() {
+                        return Err(why);
+                    }
+                    continue;
+                }
+                next.entry(combined).or_insert(why);
+            }
+        }
+        current = next;
+    }
+    // What is left names `keep` alone: a * t + b <= 0, a bound -b / a on t,
+    // kept as a fraction with a positive denominator.
+    let mut least: Option<(Num, Num, Tags)> = None;
+    let mut greatest: Option<(Num, Num, Tags)> = None;
+    for (inequality, why) in &current {
+        let [(_, weight)] = inequality.terms.as_slice() else {
+            continue;
+        };
+        if weight.is_positive() {
+            // t <= -b / a.
+            let bound = (inequality.constant.neg(), weight.clone());
+            if greatest
+                .as_ref()
+                .is_none_or(|(numerator, denominator, _)| fraction_below(&bound, &(numerator.clone(), denominator.clone())))
+            {
+                greatest = Some((bound.0, bound.1, why.clone()));
+            }
+        } else {
+            // t >= b / -a.
+            let bound = (inequality.constant.clone(), weight.neg());
+            if least
+                .as_ref()
+                .is_none_or(|(numerator, denominator, _)| fraction_below(&(numerator.clone(), denominator.clone()), &bound))
+            {
+                least = Some((bound.0, bound.1, why.clone()));
+            }
+        }
+    }
+    if let (Some((low, low_denominator, low_why)), Some((high, high_denominator, high_why))) = (&least, &greatest)
+        && fraction_below(&(high.clone(), high_denominator.clone()), &(low.clone(), low_denominator.clone()))
+    {
+        let mut why = low_why.clone();
+        why.union(high_why);
+        return Err(why);
+    }
+    Ok((
+        least.and_then(|(numerator, denominator, _)| numerator.div_ceil(&denominator)),
+        greatest.and_then(|(numerator, denominator, _)| numerator.div_floor(&denominator)),
+    ))
+}
+
+/// Whether the fraction `left` is below `right`, both denominators positive.
+fn fraction_below(left: &(Num, Num), right: &(Num, Num)) -> bool {
+    left.0.times(&right.1) < right.0.times(&left.1)
+}
