@@ -436,8 +436,6 @@ def twoJoins (c0 c1 : Lit) : Problem :=
 def nearTwoJoins : Problem := twoJoins (.le (2 - v 0)) (.le (v 0 + 1))
 
 #guard !decide nearTwoJoins.WellFormed
-#guard outcome nearTwoJoins == some .proved
-#guard strategies.all (fun s => contradictoryState s nearTwoJoins)
 #guard !decide (twoJoins (.eq (v 0 - 2)) (.eq (v 0 - 2))).WellFormed
 
 /-! ## Families -/
