@@ -61,9 +61,9 @@ def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
   | .ref _ => false
 
-/-- The store with an activation's parameters bound. -/
+/-- The store with an activation begun and its parameters bound. -/
 def bindArgs (store : Store) (act : ActId) (args : List (String × Held)) : Store :=
-  args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) store
+  args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) (store.beginActivation act)
 
 /-- Write each place its value, in order, as a row's writes are. -/
 def writeAll (m : Machine P) (s : StrandId) (holding : List ObjId) :
@@ -160,7 +160,7 @@ together, result ordinal `i` to the caller's `i`-th destination, and a
 caller names them only through those destinations [FN-1].
 
 A host call that waits becomes outstanding and the strand waits legally
-until the host produces its outcome (`hostStep`); one that does not wait
+until the host produces its outcome (`produceStep`); one that does not wait
 completes in its own step, its outcome produced at once. A host call that
 ends the execution (`endExecution`) does not complete, and what holds after
 the end is [EXEC-8]'s. Only a waiting host call ends the execution by a
@@ -343,7 +343,7 @@ def Machine.exhausted (m : Machine P) (env : Env) : Bool :=
 /-- The next step of strand `s`. Once the execution has ended no strand takes
 a step, so no join, release or other scope exit executes; the end is the
 return of the entry, which the root context `[]` executes, a context's end
-event (`Control.endExecution`), or the host's termination (`hostStep`), and
+event (`Control.endExecution`), or the host's termination (`terminateStep`), and
 when several could end it the first to execute does. Exhaustion, which the trusted base
 decides, stops the whole execution: once it has met exhaustion, every strand
 that has not completed is in that stop, whatever its step would have done
@@ -400,6 +400,16 @@ def namesNext (s : StrandId) : Option StrandId → Bool
   | some x => x == s
   | none => true
 
+/-- Whether the inputs say that the host terminates the execution once `n`
+host effects have taken effect: `termination` names a count no greater. -/
+def terminatesBy (env : Env) (n : Nat) : Bool :=
+  match env.inputs.termination with
+  | some (k, _) => decide (k ≤ n)
+  | none => false
+
+/-- Whether the inputs say that the host terminates the execution now. -/
+def terminates (env : Env) (m : Machine P) : Bool := terminatesBy env m.hostDone
+
 -- spec EXEC-7 2a11fc496c29c216
 /-- Whether the inputs give strand `s` its turn for an effect that comes `k`
 places after the effects of its kind already taken. Host effects, the steps
@@ -409,11 +419,13 @@ handles that object's order; and the ends of the execution the order of
 ends. An order whose list is used up gives every strand a turn, so the
 interpreter can run code under orders that name only a prefix of its
 effects; a run past the end of an order is not determined by its inputs
-(`OrdersCover` in `Statements.lean`). -/
+(`OrdersCover` in `Statements.lean`). The place of the order of host effects
+that the host's termination takes, and every later one, is no strand's turn
+(`Inputs.termination`). -/
 def inTurn (env : Env) (m : Machine P) (s : StrandId) (k : Nat) : Effect → Bool
   | .inner => true
   | .shared => namesNext s (env.inputs.sharedOrder[m.shared + k]?)
-  | .host => namesNext s (env.inputs.hostOrder[m.hostDone + k]?)
+  | .host => namesNext s (env.inputs.hostOrder[m.hostDone + k]?) && !terminatesBy env (m.hostDone + k)
   | .handleEnd o =>
     match m.obj? o with
     | some ob => namesNext s ((env.inputs.handleEndOrder o)[ob.ended + k]?)
@@ -449,71 +461,58 @@ def stepBy [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : Optio
   | .next m' e => if stepInTurn env m s e then some (commit m' e) else none
   | _ => none
 
-/-- The strands with an outstanding waiting host call whose outcome the host
-has not produced. -/
-def outstanding (m : Machine P) : List (Strand P) :=
-  m.strands.filter fun st =>
-    !st.completed &&
-      (match st.mode with
-       | .host _ _ _ _ none => true
-       | _ => false)
+/-- Whether the host may take a step: the execution has not ended and has
+met no exhaustion. -/
+def Machine.hostMay (m : Machine P) (env : Env) : Bool :=
+  m.ended.isNone && !m.exhausted env
 
-/-- Whether the inputs say that the host terminates the execution now: as many
-host effects as `termination` names have taken effect. -/
-def terminates (env : Env) (m : Machine P) : Bool :=
+/-- The host's production of the outcome of strand `s`'s outstanding waiting
+host call, when the inputs give `s` its turn in the order of host effects
+[HOST-2]: the outcome and what the host writes through the call's arguments
+are the inputs' (`Inputs.hostOutcome`, `Inputs.hostWrites`), the writes take
+effect now, and the strand takes the outcome at its resume. A host call that
+does not wait has no such step: it completes in the step that makes it
+(`applyControl`). -/
+def produceStep (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) :=
+  match m.strand? s with
+  | none => none
+  | some st =>
+    match st.mode with
+    | .host k dest writes next none =>
+      if !st.completed && stepInTurn env m s [.host] then
+        let v := env.inputs.hostOutcome s k
+        match produce m s st.holding k v (writes.zip (env.inputs.hostWrites s k)) with
+        | .ok m' => some (commit (m'.setStrand { st with mode := .host k dest writes next (some v) }) [.host])
+        | .error _ => none
+      else none
+    | _ => none
+
+/-- The host's termination of the execution with its status, once as many
+host effects as `termination` names have taken effect, also where no host
+call is outstanding [HOST-2]. -/
+def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
   match env.inputs.termination with
-  | some (k, _) => decide (k ≤ m.hostDone)
-  | none => false
+  | some (k, status) =>
+    if k ≤ m.hostDone then
+      some (commit (({ m with ended := some status } : Machine P).emit []
+        [.hostTermination status]) [.host, .ending])
+    else none
+  | none => none
 
-/-- The host's step that the inputs allow [HOST-2]. Once the execution has
-ended or met exhaustion the host takes none. When `termination` says so it
-terminates the execution with its status, also where no host call is
-outstanding. Otherwise it produces the outcome of one outstanding waiting
-host call, the call of the strand the order of host effects names next, or,
-once that order is used up, of the first strand with one: the outcome and
-what it writes through the arguments are the inputs' (`Inputs.hostOutcome`,
-`Inputs.hostWrites`), the writes take effect now, and the strand takes the
-outcome at its resume. A host call that does not wait has no such step: it
-completes in the step that makes it (`applyControl`). -/
-def hostStep (env : Env) (m : Machine P) : Option (Machine P) :=
-  match m.ended with
-  | some _ => none
-  | none =>
-    if m.exhausted env then none
-    else
-      match env.inputs.termination, terminates env m with
-      | some (_, status), true =>
-        some (commit (({ m with ended := some status } : Machine P).emit []
-          [.hostTermination status]) [.host, .ending])
-      | _, _ =>
-        let cands := outstanding m
-        let chosen : Option (Strand P) :=
-          match env.inputs.hostOrder[m.hostDone]? with
-          | some s => cands.find? (·.id == s)
-          | none => cands.head?
-        match chosen with
-        | none => none
-        | some st =>
-          match st.mode with
-          | .host k dest writes next none =>
-            let v := env.inputs.hostOutcome st.id k
-            let ws := writes.zip (env.inputs.hostWrites st.id k)
-            match produce m st.id st.holding k v ws with
-            | .ok m' =>
-              some (commit (m'.setStrand { st with mode := .host k dest writes next (some v) }) [.host])
-            | .error _ => none
-          | _ => none
-
-/-- A step of a source that the inputs allow: a strand's (`stepBy`) or the
-host's (`hostStep`). -/
+/-- A step of a source that the inputs allow: a strand's (`stepBy`), or the
+host's production of a strand's outcome or termination of the execution,
+which it takes only while the execution has not ended and has met no
+exhaustion. -/
 def stepAt [Code C P] (c : C) (env : Env) (m : Machine P) : Source → Option (Machine P)
   | .strand s => stepBy c env m s
-  | .host => hostStep env m
+  | .host s => if m.hostMay env then produceStep env m s else none
+  | .terminate => if m.hostMay env then terminateStep env m else none
 
 /-- The machine at the start of an execution: the entry, in the root
 context, in activation 0. -/
 def Machine.start [Code C P] (c : C) (record : Bool := true) : Machine P :=
-  { strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0) }] }], record }
+  { store := { acts := [([], 0)] },
+    strands := [{ id := [], frames := [{ point := Code.entry c, act := ([], 0) }] }], record }
 
 /-- The machines an execution of code may pass through, from `m`: each a
 step of some strand or of the host that the inputs allow. -/
@@ -528,7 +527,7 @@ def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
 
 -- spec WAIT-2 595bf723476d9bff
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
-gives the strand, or the host, that tries to step, is fair when each strand that can step
+gives the source, a strand or one of the host's steps, that tries to step, is fair when each strand that can step
 at some turn either steps or stops being able to at some later turn. This is
 the progress premise: a strand that does not wait, or whose host outcome has
 been produced or whose joined strand has completed, eventually takes its next
@@ -559,10 +558,10 @@ def stopsOf [Code C P] (c : C) (env : Env) (m : Machine P) : List (StrandId × S
 /-- The step the interpreter takes, one that `stepAt` allows: the host's
 termination when the inputs say it terminates now; else the first strand
 whose step the inputs do not order; else the first whose ordered effects are
-in turn; else the host's production of an outcome. When the inputs allow no
-step, the run takes none. -/
+in turn; else the host's production of the outcome of the first strand whose
+production is in turn. When the inputs allow no step, the run takes none. -/
 def pick [Code C P] (c : C) (env : Env) (m : Machine P) : Option (Machine P) :=
-  if terminates env m then hostStep env m
+  if terminates env m then stepAt c env m .terminate
   else
     let cs := m.strands.filterMap fun st =>
       match stepStrand c env m st.id with
@@ -573,7 +572,7 @@ def pick [Code C P] (c : C) (env : Env) (m : Machine P) : Option (Machine P) :=
     | none =>
       match cs.find? (fun (s, _, e) => stepInTurn env m s e) with
       | some (_, m', e) => some (commit m' e)
-      | none => hostStep env m
+      | none => m.strands.findSome? fun st => stepAt c env m (.host st.id)
 
 -- spec EXEC-8 cf5cf92e6d642f49
 /-- Run from a machine for at most `fuel` steps. When no strand can step, the

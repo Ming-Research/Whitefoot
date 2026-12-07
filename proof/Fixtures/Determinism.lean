@@ -1,0 +1,578 @@
+import Fixtures.Orders
+
+/-!
+# Scripts on `InputsDetermineContexts`, the determinism statement of part L1
+
+Each script is code for the machine of `proof/Whitefoot`, driven by an
+explicit schedule, the strands that step in order, or run over every
+interleaving its inputs allow. A `#guard` fails the build when the machine
+gives another outcome.
+
+Sections 1 to 3 show that each premise of `InputsDetermineContexts` is
+needed: without it two executions of the section's script differ. Sections 4
+and 6 test two rules of the machine that the statement rests on: a binding
+exists only while its activation does, and a share is defined only while its
+object has a handle that has not ended. Section 5 tests, on the scripts of
+`Examples.lean` and `Orders.lean`, the statement's conclusion and the two
+statements it rests on that are hardest to prove, `StepsCommute` and
+`EndIsKept`, at every state of every interleaving; its controls fail them. A
+change of the machine that breaks one of them fails the build here.
+
+Each test below is a `Bool` and says in its comment which `Prop` of the
+library it tests.
+-/
+
+namespace Probe.Determinism
+
+open Kernel
+
+/-- The machine after the strands of `sched` each take one step the inputs
+allow, in order, from the start; `none` when the inputs allow one of them no
+step. -/
+def after (c : Script) (env : Env) (sched : List StrandId) : Option (Machine Pt) :=
+  sched.foldlM (fun m s => stepBy c env m s) (Machine.start c)
+
+/-- The sources that may step at a machine: each strand it has, the host's
+production of each one's outcome, and the host's termination. A strand the
+machine does not have takes no step (`StrandStep.absent`), and the host
+produces no outcome for it, so these are all the sources `Final` asks of. -/
+def sources (m : Machine Pt) : List Source :=
+  m.strands.flatMap (fun st => [Source.strand st.id, Source.host st.id]) ++ [Source.terminate]
+
+/-- Tests `Final`: no source has a step the inputs allow. -/
+def isFinal (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  (sources m).all fun a => (stepAt c env m a).isNone
+
+/-- Tests `OrdersCover`: each of its four comparisons. -/
+def covers (env : Env) (m : Machine Pt) : Bool :=
+  decide (m.shared ≤ env.inputs.sharedOrder.length) &&
+    decide (m.hostDone ≤ env.inputs.hostOrder.length) &&
+    decide (m.ends ≤ env.inputs.firstEnd.length) &&
+    m.objects.all fun (o, ob) => decide (ob.ended ≤ (env.inputs.handleEndOrder o).length)
+
+/-- The code a machine's execution ended with. -/
+def endCode (m : Machine Pt) : Option Int :=
+  match m.ended with
+  | some (.owned (.agg _ _ (.full (.int _ _ c) .nil))) => some c
+  | _ => none
+
+/-- Whether some strand of the machine is stuck. -/
+def anyStuck (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  m.strands.any fun st =>
+    match stepStrand c env m st.id with
+    | .stop (.stuck _) => true
+    | _ => false
+
+/-- Every machine an execution under `env` may pass through from `m` within
+`fuel` steps, one entry for each sequence of steps. -/
+def reach (c : Script) (env : Env) : Nat → Machine Pt → List (Machine Pt)
+  | 0, m => [m]
+  | n + 1, m =>
+    m :: ((sources m).filterMap fun a => stepAt c env m a).flatMap fun m' => reach c env n m'
+
+/-- Whether no machine an execution under `env` passes through within `fuel`
+steps has a stuck strand or a race. `safe c env.unordered fuel` tests
+`SafeRuns c env` within `fuel` steps; under `env` itself it tests the same of
+the executions the orders of `env` allow, which section 3 shows is not
+enough. -/
+def safe (c : Script) (env : Env) (fuel : Nat) : Bool :=
+  (reach c env fuel (Machine.start c)).all fun m => !anyStuck c env m && !races m.trace
+
+/-! ## 1. A step that is stuck in one interleaving
+
+The root context writes `x`, starts context `[0]` with a reference to `x`,
+consumes `x` and joins. `[0]` reads `x` and ends the execution. -/
+
+def hiddenStuck : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] (0, 2)),
+    fun a => .consume (v a "x") fun _ => .finish (.goto (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [status 0]) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p fun _ => .finish (.goto (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.endExecution "exit_now" [] (status 4)) ]
+]⟩
+
+/-- `[0]`'s end of the execution, a host call that starts and the end, takes
+the first two places of the order of host effects. -/
+def contextEnds : Env := { inputs := { hostOrder := [[0], [0]], firstEnd := [[0]] } }
+
+-- `[0]` reads before the root consumes: the execution ends with 4.
+#guard (after hiddenStuck contextEnds [[], [], [0], [0]]).any fun m =>
+  isFinal hiddenStuck contextEnds m && covers contextEnds m && !races m.trace &&
+    endCode m == some 4 &&
+    history m.trace == [Event.mk [0] (.hostCall "exit_now" [] 0), Event.mk [0] .ended]
+-- The root consumes first: `[0]`'s read is stuck and makes no event, the root
+-- waits at its join, and the execution never ends.
+#guard (after hiddenStuck contextEnds [[], [], [], []]).any fun m =>
+  isFinal hiddenStuck contextEnds m && covers contextEnds m && !races m.trace &&
+    endCode m == none && history m.trace == [] && anyStuck hiddenStuck contextEnds m
+-- Over all interleavings the code is not safe: one has a stuck strand.
+#guard !safe hiddenStuck contextEnds.unordered 8
+
+/-! ## 2. Exhaustion beside an end
+
+The root context starts context `[0]` and ends the execution; `[0]` takes
+inner steps, and the trusted base reports exhaustion at its third. -/
+
+def exhaustBesideEnd : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+    fun _ => .finish (.endExecution "exit_now" [] (status 3)) ],
+  [ fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.goto (1, 2)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+def exhaustsAtThird : Env :=
+  { inputs := { hostOrder := [[], []], firstEnd := [[]] }, exhaust := fun s n => s == [0] && n == 2 }
+
+-- The root ends the execution before `[0]` has taken two steps.
+#guard (after exhaustBesideEnd exhaustsAtThird [[], []]).any fun m =>
+  isFinal exhaustBesideEnd exhaustsAtThird m && covers exhaustsAtThird m && !races m.trace &&
+    endCode m == some 3 &&
+    history m.trace == [Event.mk [] (.hostCall "exit_now" [] 0), Event.mk [] .ended]
+-- `[0]` takes two steps first: every strand stops for exhaustion.
+#guard (after exhaustBesideEnd exhaustsAtThird [[], [0], [0]]).any fun m =>
+  isFinal exhaustBesideEnd exhaustsAtThird m && covers exhaustsAtThird m && !races m.trace &&
+    endCode m == none && history m.trace == [] && !anyStuck exhaustBesideEnd exhaustsAtThird m
+-- No interleaving has a stuck strand or a race.
+#guard safe exhaustBesideEnd exhaustsAtThird.unordered 8
+
+/-- Tests `MeetsExhaustion`: the execution has not ended and some strand of
+the machine has met resource exhaustion. -/
+def meetsExhaustion (env : Env) (m : Machine Pt) : Bool :=
+  m.ended.isNone && m.exhausted env
+
+-- The second execution meets exhaustion and the first does not: a statement
+-- that takes only executions that meet none leaves the second out.
+#guard (after exhaustBesideEnd exhaustsAtThird [[], []]).any fun m =>
+  !meetsExhaustion exhaustsAtThird m
+#guard (after exhaustBesideEnd exhaustsAtThird [[], [0], [0]]).any fun m =>
+  meetsExhaustion exhaustsAtThird m
+
+/-! ## 3. An order that names a strand that never takes its turn
+
+Contexts `[0]` and `[1]` each read the other's variable of the root and write
+their own. A context that reads 0 goes on with an inner step; one that reads 1
+reads a one-word cell, a shared effect, whose place in the order of shared
+effects the inputs give to a strand that does not exist. `[0]` then ends the
+execution. -/
+
+/-- A binding of the root context's first activation. -/
+def rootVar (name : String) : Place := Place.binding ([], 0) name
+
+/-- Read `other`, write 1 to `mine`, and go on: at once when `other` held 0,
+after a read of the one-word cell otherwise. -/
+def crossing (mine other : String) (next : Pt) : Row Pt :=
+  .read (rootVar other) fun x =>
+    .write (rootVar mine) (.owned (u8 1))
+      (match x with
+       | .owned (.int _ _ 0) => .finish (.goto next)
+       | _ => .read (rootVar "w") (handleOf fun o => .read ⟨.word o, []⟩ fun _ => .finish (.goto next)))
+
+def blockedByOrder : Script := ⟨[
+  [ fun a => .write (v a "p") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .write (v a "q") (.owned (u8 0)) (.finish (.goto (0, 2))),
+    fun a => .finish (.create .word (u8 0) (v a "w") (0, 3)),
+    fun _ => .finish (.start (1, 0) [] (0, 4)),
+    fun _ => .finish (.start (2, 0) [] (0, 5)),
+    fun _ => .finish (.join (0, 6)),
+    fun _ => .finish (.ret [status 0]) ],
+  [ fun _ => crossing "p" "q" (1, 1),
+    fun _ => .finish (.endExecution "exit_now" [] (status 1)) ],
+  [ fun _ => crossing "q" "p" (2, 1),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+def namesAnAbsentStrand : Env :=
+  { inputs := { sharedOrder := [[9]], hostOrder := [[0], [0]], firstEnd := [[0]] } }
+
+-- `[0]` steps first and ends the execution with 1.
+#guard (after blockedByOrder namesAnAbsentStrand [[], [], [], [], [], [0], [0]]).any fun m =>
+  isFinal blockedByOrder namesAnAbsentStrand m && covers namesAnAbsentStrand m &&
+    endCode m == some 1 &&
+    history m.trace == [Event.mk [0] (.hostCall "exit_now" [] 0), Event.mk [0] .ended]
+-- `[1]` steps first and completes; `[0]` then has a step the order never
+-- allows, and the execution never ends.
+#guard (after blockedByOrder namesAnAbsentStrand [[], [], [], [], [], [1], [1], []]).any fun m =>
+  isFinal blockedByOrder namesAnAbsentStrand m && covers namesAnAbsentStrand m &&
+    endCode m == none && history m.trace == [] && !anyStuck blockedByOrder namesAnAbsentStrand m
+-- Under these inputs no execution has a stuck strand or a race.
+#guard safe blockedByOrder namesAnAbsentStrand 12
+-- With every order allowed, one has a race: both contexts' steps execute.
+#guard !safe blockedByOrder namesAnAbsentStrand.unordered 12
+
+/-! ## 4. A parameter bound with no access
+
+The root context writes the binding `p` of the first activation of context
+`[1]`, which does not exist yet, starts context `[0]`, then starts context
+`[1]` with the argument `p`, 7. `[0]` reads that binding and ends the
+execution with what it read.
+
+A start binds a parameter with no access. In the machine of eb2fa8316 the
+root's write was defined, no interleaving had a stuck strand or a race, and
+`[0]` read 1 or 7 as the start came after or before its read. Now a binding
+exists only while its activation does, and the root's write is not defined. -/
+
+def silentBind : Script := ⟨[
+  [ fun _ => .write (Place.binding ([1], 0) "p") (.owned (u8 1)) (.finish (.goto (0, 1))),
+    fun _ => .finish (.start (1, 0) [] (0, 2)),
+    fun _ => .finish (.start (2, 0) [("p", .owned (u8 7))] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [status 0]) ],
+  [ fun _ => .read (Place.binding ([1], 0) "p") fun x =>
+      match x with
+      | .owned (.int _ _ n) => .finish (.endExecution "exit_now" [] (status n))
+      | _ => .outside "not a u8" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+-- The root is stuck at its first step.
+#guard anyStuck silentBind contextEnds (Machine.start silentBind)
+#guard !safe silentBind contextEnds.unordered 10
+
+/-- The same with no write before the start, the contexts started in the other
+order: the root starts `[0]` with the argument `p`, 7, then `[1]`, which reads
+that binding and ends the execution. The binding exists from the start of
+`[0]`, a step of the root before it starts `[1]`. -/
+def boundThenRead : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [("p", .owned (u8 7))] (0, 1)),
+    fun _ => .finish (.start (2, 0) [] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret [status 0]) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .read (Place.binding ([0], 0) "p") fun x =>
+      match x with
+      | .owned (.int _ _ n) => .finish (.endExecution "exit_now" [] (status n))
+      | _ => .outside "not a u8" ]
+]⟩
+
+-- No interleaving has a stuck strand or a race; section 5 checks that every
+-- execution ends with 7.
+#guard safe boundThenRead (Env.unordered {}) 10
+
+/-! ## 5. Over every interleaving of the fixture scripts
+
+For a script whose executions have no stuck strand and no race, take as
+inputs the orders of the execution the interpreter takes. Then, over every
+interleaving those inputs allow: the final machines agree (`agree`, the
+conclusion of `InputsDetermineContexts`); wherever two strands both have a
+step that does not end the execution, the two steps can be taken in either
+order and give the same state (`commutesAt`, `StepsCommute`); and a step that
+ends the execution is the same step after another strand's step
+(`endKeptAt`, `EndIsKept`). Every state of these interleavings is one an
+execution with every order open reaches, of code whose executions are safe:
+`Good` holds of it. -/
+
+mutual
+/-- A value as a list of numbers, one list for each value. -/
+def ownedKey : Owned → List Int
+  | .int bits signed value => [0, Int.ofNat bits, if signed then 1 else 0, value]
+  | .unit => [1]
+  | .handle o => [2, Int.ofNat o.2, Int.ofNat o.1.length] ++ o.1.map Int.ofNat
+  | .agg heap tag parts => [3, if heap then 1 else 0, Int.ofNat tag] ++ partsKey parts
+
+/-- Parts as a list of numbers. -/
+def partsKey : Parts → List Int
+  | .nil => [4]
+  | .vacant rest => 5 :: partsKey rest
+  | .full v rest => 6 :: (ownedKey v ++ partsKey rest)
+end
+
+def heldSame : Held → Held → Bool
+  | .owned v, .owned w => ownedKey v == ownedKey w
+  | .ref p, .ref q => p == q
+  | _, _ => false
+
+def listSame {α : Type} (p : α → α → Bool) : List α → List α → Bool
+  | [], [] => true
+  | a :: as, b :: bs => p a b && listSame p as bs
+  | _, _ => false
+
+def frameSame (f g : Frame Pt) : Bool :=
+  f.point == g.point && f.act == g.act && f.dests == g.dests && f.children == g.children
+
+def optHeldSame : Option Held → Option Held → Bool
+  | some h, some h' => heldSame h h'
+  | none, none => true
+  | _, _ => false
+
+def modeSame : Mode Pt → Mode Pt → Bool
+  | .run, .run => true
+  | .joining ids cells next, .joining ids' cells' next' =>
+    ids == ids' && cells.length == cells'.length && next == next'
+  | .host k dest writes next produced, .host k' dest' writes' next' produced' =>
+    k == k' && dest == dest' && writes == writes' && next == next' && optHeldSame produced produced'
+  | .atomic targets next, .atomic targets' next' => targets == targets' && next == next'
+  | _, _ => false
+
+def pendingSame : Pending → Pending → Bool
+  | .release p, .release q => p == q
+  | .endOfLife o r, .endOfLife o' r' => o == o' && r == r'
+  | .drop a, .drop a' => a == a'
+  | _, _ => false
+
+def strandSame (s t : Strand Pt) : Bool :=
+  s.id == t.id && listSame frameSame s.frames t.frames && modeSame s.mode t.mode &&
+    listSame pendingSame s.pending t.pending && s.holding == t.holding &&
+    s.completed == t.completed && s.member == t.member && s.acts == t.acts &&
+    s.creations == t.creations && s.steps == t.steps && s.started == t.started &&
+    s.hostCalls == t.hostCalls && s.inputs == t.inputs
+
+/-- Tests `Machine.Same`: the same value at each root, the same activations
+that exist, the same objects and strands, whatever the order of their lists;
+the same `record`, end and counts of ordered effects; the same external
+history; and the same events of each strand, compared for every strand that
+has an event in either trace, the other strands having none in both. A root,
+an object and a strand are looked up by identity, which no two entries of
+one list share. A cell of a join holds a function, which no test compares:
+the cells of two modes are compared by their number. -/
+def same (m n : Machine Pt) : Bool :=
+  let within (a b : Store) : Bool := a.roots.all fun (r, h) =>
+    match b.root? r with
+    | some h' => heldSame h h'
+    | none => false
+  let strandsIn (a b : Machine Pt) : Bool := a.strands.all fun st =>
+    match b.strand? st.id with
+    | some st' => strandSame st st'
+    | none => false
+  within m.store n.store && within n.store m.store &&
+    m.store.acts.all (fun a => n.store.acts.contains a) &&
+    n.store.acts.all (fun a => m.store.acts.contains a) &&
+    m.objects.all (fun (o, ob) => n.obj? o == some ob) &&
+    n.objects.all (fun (o, ob) => m.obj? o == some ob) &&
+    strandsIn m n && strandsIn n m &&
+    m.record == n.record && optHeldSame m.ended n.ended &&
+    m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
+    history m.trace == history n.trace &&
+    ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
+      strandEvents m.trace s == strandEvents n.trace s
+
+/-- The inputs whose orders are those a trace took: the strand of each shared
+effect, of each host effect, of each end of a handle of each object and of
+each end of the execution, in the trace's order. -/
+def ordersOf (t : Array Event) : Env :=
+  { inputs := {
+      sharedOrder := (t.toList.filter Event.shared).map (·.strand),
+      hostOrder := (t.toList.filter Event.host).map (·.strand),
+      handleEndOrder := fun o => t.toList.filterMap fun e =>
+        match e.kind with
+        | .handleEnd x => if x == o then some e.strand else none
+        | _ => none,
+      firstEnd := t.toList.filterMap fun e =>
+        match e.kind with
+        | .ended => some e.strand
+        | _ => none } }
+
+/-- The orders of the execution the interpreter takes with no order given. -/
+def itsOrders (c : Script) : Env := ordersOf (traceOf (run c))
+
+/-- The machines of a list, later copies of a state left out. -/
+def distinct (ms : List (Machine Pt)) : List (Machine Pt) :=
+  ms.foldl (fun acc m => if acc.any (same m) then acc else acc ++ [m]) []
+
+/-- The states an execution under `env` may be in after 0, 1, … `fuel` steps
+from the states of `level`, one of each. -/
+def levels (c : Script) (env : Env) : Nat → List (Machine Pt) → List (List (Machine Pt))
+  | 0, level => [level]
+  | n + 1, level =>
+    level :: levels c env n
+      (distinct (level.flatMap fun m => (sources m).filterMap fun a => stepAt c env m a))
+
+/-- `innerStep` of `Determinism.lean`: a step of a source that the inputs
+allow, after which the execution has not ended and the orders still cover the
+machine. -/
+def inner (c : Script) (env : Env) (m : Machine Pt) (s : Source) : Option (Machine Pt) :=
+  match stepAt c env m s with
+  | some m' => if m'.ended.isNone && covers env m' then some m' else none
+  | none => none
+
+/-- `endStep` of `Determinism.lean`: a step of a source that the inputs allow,
+that ends the execution, and after which the orders still cover the
+machine. -/
+def endingStep (c : Script) (env : Env) (m : Machine Pt) (s : Source) : Option (Machine Pt) :=
+  match stepAt c env m s with
+  | some m' => if m'.ended.isSome && covers env m' then some m' else none
+  | none => none
+
+/-- Tests `StepsCommute` at `m`: each two sources that both have an inner
+step can take the two in either order, each an inner step, to machines that
+hold the same state. -/
+def commutesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  let ids := sources m
+  ids.all fun a => ids.all fun b =>
+    a == b ||
+      (match inner c env m a, inner c env m b with
+       | some ma, some mb =>
+         (match inner c env ma b, inner c env mb a with
+          | some mab, some mba => same mab mba
+          | _, _ => false)
+       | _, _ => true)
+
+/-- Tests `EndIsKept` at `m`: a step of one source that ends the execution
+is, after an inner step of another source, still a step that ends it, with
+the same observable behavior and the same events of the ending source. -/
+def endKeptAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
+  let ids := sources m
+  ids.all fun a => ids.all fun b =>
+    a == b ||
+      (match endingStep c env m a, inner c env m b with
+       | some ma, some mb =>
+         (match endingStep c env mb a with
+          | some mba =>
+            history mba.trace == history ma.trace && optHeldSame mba.ended ma.ended &&
+              sourceEvents mba.trace a == sourceEvents ma.trace a
+          | none => false)
+       | _, _ => true)
+
+/-- Whether strand `s` of a machine is a context (`IsContext`). -/
+def isContext (m : Machine Pt) (s : StrandId) : Bool :=
+  match m.strand? s with
+  | some st => !st.member
+  | none => false
+
+/-- Whether strand `s` of a machine has completed (`CompletedIn`). -/
+def completedIn (m : Machine Pt) (s : StrandId) : Bool :=
+  match m.strand? s with
+  | some st => st.completed
+  | none => false
+
+/-- Tests the conclusion of `InputsDetermineContexts` on the machines `ms`
+that are final, that the orders cover and that meet no exhaustion: each two
+have the same observable behavior, and of each context's events those of one
+are a prefix of those of the other, and the same where the context completed
+in both. There is at least one such machine. -/
+def agree (c : Script) (env : Env) (ms : List (Machine Pt)) : Bool :=
+  let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion env m
+  !fs.isEmpty && fs.all fun m => fs.all fun n =>
+    history m.trace == history n.trace && optHeldSame m.ended n.ended &&
+      ((m.strands ++ n.strands).map (·.id)).all fun s =>
+        !(isContext m s || isContext n s) ||
+          (((strandEvents m.trace s).isPrefixOf (strandEvents n.trace s) ||
+              (strandEvents n.trace s).isPrefixOf (strandEvents m.trace s)) &&
+            (!(completedIn m s && completedIn n s) ||
+              strandEvents m.trace s == strandEvents n.trace s))
+
+/-- The states of every interleaving under `env`, when `fuel` steps reach the
+end of each. -/
+def allStates (c : Script) (env : Env) (fuel : Nat) : Option (List (Machine Pt)) :=
+  let ls := levels c env fuel [Machine.start c]
+  if (ls.getLast?.map List.isEmpty).getD false then some (ls.foldl (· ++ ·) []) else none
+
+/-- Under the orders of the interpreter's execution: the final machines
+agree, and the two local properties hold at every state. -/
+def confluent (c : Script) (fuel : Nat) : Bool :=
+  (allStates c (itsOrders c) fuel).any fun ms =>
+    agree c (itsOrders c) ms &&
+      ms.all fun m => commutesAt c (itsOrders c) m && endKeptAt c (itsOrders c) m
+
+/-- The local properties alone, at every state. -/
+def locally (c : Script) (fuel : Nat) : Bool :=
+  (allStates c (itsOrders c) fuel).any fun ms =>
+    ms.all fun m => commutesAt c (itsOrders c) m && endKeptAt c (itsOrders c) m
+
+-- Scripts with no stuck strand and no race in any interleaving.
+#guard safe twoClaims (Env.unordered {}) 16 && confluent twoClaims 24
+#guard safe reduction (Env.unordered {}) 16 && confluent reduction 24
+#guard safe frozenLastHandle (Env.unordered {}) 16 && confluent frozenLastHandle 24
+#guard safe closeDuringStatement (Env.unordered {}) 20 && confluent closeDuringStatement 30
+#guard safe twoHandlesInOne (Env.unordered {}) 20 && confluent twoHandlesInOne 30
+#guard safe endCutsShort (Env.unordered {}) 10 && confluent endCutsShort 16
+#guard confluent Orders.twoStatements 48
+
+#guard confluent boundThenRead 12
+
+/-- The number of pairs of inner steps of different sources that `commutesAt`
+compares, over the states of every interleaving under the interpreter's
+orders. -/
+def pairs (c : Script) (fuel : Nat) : Nat :=
+  match allStates c (itsOrders c) fuel with
+  | none => 0
+  | some ms =>
+    (ms.map fun m =>
+      let ids := sources m
+      (ids.map fun a => (ids.filter fun b =>
+        a != b && (inner c (itsOrders c) m a).isSome &&
+          (inner c (itsOrders c) m b).isSome).length).foldl (· + ·) 0).foldl (· + ·) 0
+
+-- Each script with two strands that have inner steps at one state gives
+-- `commutesAt` pairs to compare; in `endCutsShort` the end comes before any.
+#guard [pairs twoClaims 24, pairs reduction 24, pairs frozenLastHandle 24,
+  pairs closeDuringStatement 30, pairs twoHandlesInOne 30, pairs Orders.twoStatements 48,
+  pairs boundThenRead 12].all (· != 0)
+
+-- Controls. Section 1's script has a stuck strand in one interleaving, and
+-- under its inputs, which cover both its executions, its final machines
+-- differ.
+#guard (allStates hiddenStuck contextEnds 10).any fun ms =>
+  !agree hiddenStuck contextEnds ms
+-- The racing control of `Examples.lean`: two writes of one place in either
+-- order give two states.
+#guard !safe racing (Env.unordered {}) 10
+#guard !locally racing 12
+
+/-- The root context writes `x`, starts context `[0]` with a reference to it
+and writes `x` again; `[0]` reads `x` and ends the execution with it. -/
+def racingEnd : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] (0, 2)),
+    fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [status 0]) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .read p fun x =>
+        (match x with
+         | .owned (.int _ _ n) => .finish (.endExecution "exit_now" [] (status n))
+         | _ => .outside "not a u8")
+      | _ => .outside "not a reference" ]
+]⟩
+
+-- A step that ends the execution with what it read is another step after the
+-- root's write: `endKeptAt` fails.
+#guard !safe racingEnd (Env.unordered {}) 10
+#guard !locally racingEnd 12
+
+/-! ## 6. A share beside the end of an object's last handle
+
+The root context creates a frozen object, starts context `[0]` and releases
+the object's one handle. `[0]` shares the object, which it names with no
+handle of its own, and ends the execution. A share makes no access and takes
+no place in an order, so nothing the trace holds orders it against the end of
+the handle; it is defined only while the object has a handle that has not
+ended. -/
+
+def shareBesideLastEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen (u8 3) (v a "a") (0, 1)),
+    fun _ => .finish (.start (1, 0) [] (0, 2)),
+    fun a => .finish (.release [v a "a"] (0, 3)),
+    fun _ => .finish (.join (0, 4)),
+    fun _ => .finish (.ret [status 0]) ],
+  [ fun a => .finish (.share firstObject (v a "g") (1, 1)),
+    fun _ => .finish (.endExecution "exit_now" [] (status 5)) ]
+]⟩
+
+/-- The root context ends the object's one handle, and `[0]` ends the
+execution. -/
+def rootEndsHandle : Env :=
+  { inputs := { handleEndOrder := fun o => if o == firstObject then [[]] else [],
+                hostOrder := [[0], [0]], firstEnd := [[0]] } }
+
+-- Where the root is about to end the handle and `[0]` to share, both steps
+-- are allowed and neither strand is stuck.
+#guard (after shareBesideLastEnd rootEndsHandle [[], [], []]).any fun m =>
+  !anyStuck shareBesideLastEnd rootEndsHandle m &&
+    (stepBy shareBesideLastEnd rootEndsHandle m []).isSome &&
+    (stepBy shareBesideLastEnd rootEndsHandle m [0]).isSome
+-- After the end of the handle the share is not defined: a share is defined
+-- only for an object that has a handle that has not ended. In the machine of
+-- f33222b66 it was defined until the end of life, a step later, and the two
+-- orders of the two steps gave two states.
+#guard (after shareBesideLastEnd rootEndsHandle [[], [], [], []]).any fun m =>
+  anyStuck shareBesideLastEnd rootEndsHandle m
+#guard !safe shareBesideLastEnd rootEndsHandle.unordered 10
+
+end Probe.Determinism

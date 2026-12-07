@@ -352,7 +352,7 @@ def afterCall : Option (Machine Pt) :=
      | .stop (.waits .host) => true
      | _ => false)
   | none => false)
-#guard (match afterCall.bind (hostStep readGives9) with
+#guard (match afterCall.bind (fun m => stepAt waitsThenSteps readGives9 m (.host [])) with
   | some m => (stepAt waitsThenSteps readGives9 m (.strand [])).isSome
   | none => false)
 #guard exitOf (run waitsThenSteps readGives9) == some 9

@@ -86,21 +86,27 @@ structure Event where
   kind : EvKind
   deriving BEq
 
-/-- What makes a step: a strand, or the host. The host produces outcomes and
-terminates the execution; every other step is a strand's [HOST-2]. -/
+/-- What makes a step: a strand; the host, producing the outcome of a
+strand's outstanding call; or the host, terminating the execution. Every step
+but the host's two is a strand's [HOST-2]. A production names the strand
+whose call it concerns, so that the order of host effects, which names that
+strand, decides which production may come next, as it decides a strand's own
+host effects [EXEC-7]. -/
 inductive Source where
   | strand (s : StrandId)
-  | host
+  | host (s : StrandId)
+  | terminate
   deriving DecidableEq, Repr
 
 namespace Event
 
-/-- The source of an event: the host for a produced outcome and a
-termination, the strand otherwise. -/
+/-- The source of an event: for a produced outcome, the host producing for
+the event's strand; for a termination, the host terminating; the strand
+otherwise. -/
 def source (e : Event) : Source :=
   match e.kind with
-  | .hostProduce .. => .host
-  | .hostTermination _ => .host
+  | .hostProduce .. => .host e.strand
+  | .hostTermination _ => .terminate
   | _ => .strand e.strand
 
 /-- Whether the event is a shared effect [SHARE-3]: an atomic statement's
@@ -220,7 +226,9 @@ structure Inputs where
   itself, and no overlapped member makes a host call. -/
   hostWrites : StrandId → Nat → List Held := fun _ _ => []
   /-- Whether the host terminates the execution, and where: once this many
-  host effects have taken effect, with this status [HOST-2]. -/
+  host effects have taken effect, with this status [HOST-2]. The termination
+  takes that place of the order of host effects, so no strand's host effect
+  takes it or a later one (`inTurn`). -/
   termination : Option (Nat × Held) := none
   hostOrder : List StrandId := []
   sharedOrder : List StrandId := []
@@ -228,7 +236,7 @@ structure Inputs where
   firstEnd : List StrandId := []
   inputValue : StrandId → Nat → Held := fun _ _ => .owned .unit
 
--- spec EXEC-7 9aee4b2059eb8028
+-- spec EXEC-7 94f553d0810487cb
 /-- The external history of an execution: its host execution events, each
 with its strand, in order. With the way the execution ends this is its
 observable behavior (`observable` in `Statements.lean`). It is HOST-2's

@@ -107,11 +107,26 @@ access gives no step taken there a new object or a shared effect.
 
 ## The machine's changes
 
-- The host's own steps: `Source` is a strand or the host, and `stepAt`,
-  `Reaches`, `Final`, `Fair` and `pick` range over both. The host produces
-  the outcome of an outstanding waiting call, with what it writes through
-  the call's arguments, and terminates the execution where the inputs say
-  (`Inputs.termination`), also where no call is outstanding.
+- The host's own steps: `Source` is a strand, the host's production of a
+  strand's outcome, or the host's termination, and `stepAt`, `Reaches`,
+  `Final`, `Fair` and `pick` range over all three. The host produces the
+  outcome of an outstanding waiting call, with what it writes through the
+  call's arguments, when the order of host effects names that call's strand
+  (`produceStep`), and terminates the execution where the inputs say
+  (`Inputs.termination`, `terminateStep`), also where no call is
+  outstanding; no strand's host effect takes the place of the termination
+  or a later one (`inTurn`).
+- Part L1's determinism argument (`Determinism.lean`, merged before this
+  part) takes a source for its label: its steps are `stepAt`'s, its local
+  statements range over sources, and the events it compares of a label are
+  a strand's own (`sourceEvents`), the host's events being compared through
+  the external history. A strand's events (`strandEvents`) are those whose
+  source is the strand, so an outcome the host produced for it is the
+  host's. `MeetsExhaustion` reads the machine's own test of exhaustion
+  (`Machine.exhausted`) while the execution has not ended, which a step of
+  the host's also reads; for a machine whose strands have distinct
+  identities (`ReachableWellFormed`) it holds exactly where the earlier form,
+  some strand's stop for exhaustion, did.
 - One host event type: a call (with the function and its argument values),
   a produced outcome (with the values it writes through the arguments, not
   their places, which name activations by their count), a resume, a context

@@ -414,14 +414,16 @@ def nthRoot (c : C) (env : Env) : Nat → Machine Pt
   | k + 1 => nextRoot c env (nthRoot c env k)
 
 /-- Whether only the root context can step at `m`: it is the only strand,
-and the host takes no step. -/
-def rootOnly (env : Env) (m : Machine Pt) : Bool :=
-  m.strands.all (fun st => st.id == []) && (hostStep env m).isNone
+and the host takes no step, neither a production of the root context's
+outcome nor a termination. -/
+def rootOnly (c : C) (env : Env) (m : Machine Pt) : Bool :=
+  m.strands.all (fun st => st.id == []) && (stepAt c env m (.host [])).isNone &&
+    (stepAt c env m .terminate).isNone
 
 /-- Whether only the root context can step at each of the first `n + 1`
 machines of its run, the last taking no step. -/
 def rootRun (c : C) (env : Env) (n : Nat) : Bool :=
-  (List.range (n + 1)).all (fun k => rootOnly env (nthRoot c env k)) &&
+  (List.range (n + 1)).all (fun k => rootOnly c env (nthRoot c env k)) &&
     (stepBy c env (nthRoot c env n) []).isNone
 
 theorem nextRoot_some {c : C} {env : Env} {m x : Machine Pt} (h : stepBy c env m [] = some x) :
@@ -463,14 +465,22 @@ theorem stepBy_absent (c : C) (env : Env) (m : Machine Pt) (s : StrandId)
 
 /-- Where only the root context can step, a step is the root context's. -/
 theorem rootStep {c : C} {env : Env} {m m₁ : Machine Pt} {src : Source}
-    (hr : rootOnly env m = true) (hs : stepAt c env m src = some m₁) : stepBy c env m [] = some m₁ := by
+    (hr : rootOnly c env m = true) (hs : stepAt c env m src = some m₁) : stepBy c env m [] = some m₁ := by
   unfold rootOnly at hr
-  rw [Bool.and_eq_true] at hr
-  obtain ⟨ha, hh⟩ := hr
+  rw [Bool.and_eq_true, Bool.and_eq_true] at hr
+  obtain ⟨⟨ha, hh⟩, ht⟩ := hr
   cases src with
-  | host =>
-    have h1 : stepAt c env m .host = hostStep env m := rfl
-    rw [h1, Option.isNone_iff_eq_none.mp hh] at hs
+  | host s =>
+    by_cases hs0 : s = []
+    · subst hs0
+      rw [Option.isNone_iff_eq_none.mp hh] at hs
+      cases hs
+    · have hn : stepAt c env m (.host s) = none := by
+        simp [stepAt, produceStep, strand?_absent ha hs0]
+      rw [hn] at hs
+      cases hs
+  | terminate =>
+    rw [Option.isNone_iff_eq_none.mp ht] at hs
     cases hs
   | strand s =>
     have h1 : stepAt c env m (.strand s) = stepBy c env m s := rfl
@@ -482,7 +492,7 @@ theorem rootStep {c : C} {env : Env} {m m₁ : Machine Pt} {src : Source}
       cases hs
 
 theorem rootRun_root {c : C} {env : Env} {n k : Nat} (h : rootRun c env n = true) (hk : k ≤ n) :
-    rootOnly env (nthRoot c env k) = true := by
+    rootOnly c env (nthRoot c env k) = true := by
   unfold rootRun at h
   rw [Bool.and_eq_true] at h
   exact List.all_eq_true.mp h.1 k (List.mem_range.mpr (Nat.lt_succ_of_le hk))

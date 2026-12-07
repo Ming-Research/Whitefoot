@@ -202,12 +202,13 @@ def EndKeepsProducedEffects : Prop :=
 /-- HOST-3: the host writes through a waiting host call's arguments only the
 places its `Control.host` names, which a realization takes from the write
 entries of the host function's substituted row (`RealizesCalls`): every
-access of a host step is a write, by a context whose outstanding call names
-the place among its write places. A host call that does not wait writes the
-same places in its own step (`applyControl`). It holds for every input. -/
+access of a host step, a production or a termination, is a write, by a
+context whose outstanding call names the place among its write places. A
+host call that does not wait writes the same places in its own step
+(`applyControl`). It holds for every input. -/
 def HostCallWithinRow : Prop :=
-  ∀ (P : Type) (env : Env) (m m' : Machine P),
-    hostStep env m = some m' →
+  ∀ (P : Type) (env : Env) (m m' : Machine P) (s : StrandId),
+    (produceStep env m s = some m' ∨ terminateStep env m = some m') →
     ∀ e ∈ m'.trace.toList.drop m.trace.size, ∀ a : Access, e.kind = .access a →
       a.kind = .write ∧ ∃ st ∈ m.strands, st.id = e.strand ∧
         ∃ (k : Nat) (dest : Place) (writes : List Place) (next : P),
