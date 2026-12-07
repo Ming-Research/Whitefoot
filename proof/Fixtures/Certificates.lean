@@ -302,7 +302,7 @@ line: accept): the scaled premise, `j < n`, and `j < n + c` for `c` from 1
 to 4,094. -/
 def capacitySteps : List ProofUse :=
   .scaled "n" .lt (v "p") (v "k") :: .cmp .lt (v "j") (v "n") ::
-    (List.range 4094).map fun c => .cmp .lt (v "j") (.add (v "n") (l64 (c + 1)))
+    (List.range 4094).map fun (c : Nat) => .cmp .lt (v "j") (.add (v "n") (l64 ((c : Int) + 1)))
 
 def capacity : Case :=
   { state := { termState with derives := fun _ => true }, target := fitsTarget, steps := capacitySteps }
@@ -337,10 +337,10 @@ def keptOutsideLoop : Case :=
 #guard failsAt (run keptOutsideLoop) "PRF-2" (.step 0) "named"
 #guard namedOf (run keptOutsideLoop) == some ([], none)
 
-/-- The lookup half of `inv1-pos-concrete-arena-invariant-written-instance`
-and `inv1-pos-generic-arena-invariant-written-instance` (T3 ready lines:
-accept): `left_before(arena^, at)` is found by the type lookup, through the
-first value's type, with the two values its instance takes. -/
+-- The lookup half of `inv1-pos-concrete-arena-invariant-written-instance`
+-- and `inv1-pos-generic-arena-invariant-written-instance` (T3 ready lines:
+-- accept): `left_before(arena^, at)` is found by the type lookup, through the
+-- first value's type, with the two values its instance takes.
 #guard match lookupNamed toyC sc "left_before" [.deref (v "arena"), v "at"] with
   | .ok s => s.sameWritten (rangeInstance leftBeforeFact [("w", .deref (v "arena"))] [v "at"])
   | .error _ => false
@@ -518,9 +518,9 @@ def measureTarget : Stated :=
 -- `prf1-pos-full-use-capacity`, T3 ready line: reject PRF-1. Its 4,096 steps
 -- `a_r <= b_r + c` are redundant, which is reported before their count.
 def capacityOldSteps : List ProofUse :=
-  ((List.range 1365).flatMap fun c =>
-    [0, 1, 2].map fun r =>
-      let bound : Term := if c == 0 then v s!"b{r}" else .add (v s!"b{r}") (l64 c)
+  ((List.range 1365).flatMap fun (c : Nat) =>
+    [0, 1, 2].map fun (r : Nat) =>
+      let bound : Term := if c == 0 then v s!"b{r}" else .add (v s!"b{r}") (l64 (c : Int))
       ProofUse.cmp .le (v s!"a{r}") bound) ++
     [.cmp .le (v "a0") (.add (v "b0") (l64 1365))]
 def capacityOldTarget : Stated :=
