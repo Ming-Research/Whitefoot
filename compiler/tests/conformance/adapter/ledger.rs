@@ -315,35 +315,6 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
     );
 }
 
-/// Temporary probe of item 485: prints the draft verdict of the T5 controls.
-#[test]
-fn tmp_probe_t5_controls() {
-    let entries = ledger();
-    let map = rule_map();
-    let selected = entries.iter().collect::<Vec<_>>();
-    let report = judge(&selected, &map, reach_under_draft);
-    let ids = [
-        "op17-neg-quotient-bound-by-divisor-one-too-tight",
-        "op17-neg-power-of-two-shift-other-amount",
-        "op17-neg-or-operand-intervals-one-below",
-        "op17-neg-interval-product-one-below",
-        "op17-neg-float-constant-not-integral",
-    ];
-    let mut lines = Vec::new();
-    for entry in entries.iter().filter(|entry| ids.contains(&entry.id.as_str())) {
-        lines.push(format!("PROBE {} {:?}", entry.id, reach_under_draft(entry)));
-    }
-    panic!(
-        "PROBE judged {} failed {} unsupported {}\n{}\nPROBE failures {:?}\nPROBE unsupported {:?}",
-        report.judged,
-        report.failures.len(),
-        report.unsupported.len(),
-        lines.join("\n"),
-        report.failures,
-        report.unsupported
-    );
-}
-
 const FIXTURE_MAP: &str = "old\tpart\tdisposition\tnew\titem\tnote
 KEEP-1\tall\tkeep\tKEEP-1\tS1\t
 OLD-2\tall\tmerge\tKEEP-1\tS1\t
