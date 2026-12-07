@@ -78,6 +78,11 @@ type State = Vec<Option<IrValueId>>;
 /// where each is used, with the value each group evaluates.
 type Deferred = Vec<(IrValueId, Vec<IrInstruction>)>;
 
+/// The range a place reaches through, the steps below it, and the offsets
+/// taken off the output to be put where each is projected, when forming the
+/// range took them.
+type RangeThrough<'p> = (IrValueId, &'p [IrStep], Option<Deferred>);
+
 /// How a function passes one capture to a chunk it splits a loop into, as
 /// today's lowering passes each binding in scope.
 #[derive(Clone, Copy, Debug)]
@@ -2667,7 +2672,7 @@ impl Representation<'_, '_> {
         out: &mut Vec<IrInstruction>,
         place: &'p IrPlace,
         state: &State,
-    ) -> Result<Option<(IrValueId, &'p [IrStep], Option<Deferred>)>, RewriteFailure> {
+    ) -> Result<Option<RangeThrough<'p>>, RewriteFailure> {
         if let Some((slice, steps)) = self.range_base(place, state)? {
             return Ok(Some((slice, steps, None)));
         }
