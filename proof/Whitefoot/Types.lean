@@ -309,7 +309,7 @@ def decls : List (DeclId × Decl) :=
     (.prelude "Box",
       { isOpaque := true, modifier := .nocopy, tparams := [.none],
         fields := [{ name := "inner", ty := t0 }] }),
-    (.prelude "Shared", { isOpaque := true, modifier := .nocopy, tparams := [.none] }),
+    (.prelude "Shared", { isOpaque := true, tparams := [.none] }),
     (.prelude "SharedRead", { isOpaque := true, modifier := .nocopy, tparams := [.drop] }),
     (.prelude "Frozen",
       { isOpaque := true, modifier := .nocopy, tparams := [.drop],
