@@ -94,9 +94,9 @@ def moveOfCopy : Case where
 
 /-- A read of `released.inner.len` after `released` was consumed [OWN-17]. -/
 def useAfterRelease : Case where
-  id := some "ref1-neg-reference-to-reference-variable"
+  id := some "own1-neg-use-after-release"
   kind := "reject"
-  oldRules := ["REF-1"]
+  oldRules := ["OWN-1", "PRE-1"]
   modelRule := some "OWN-17"
   low := { prog := [{
       locals := [("released", "Box<Slots<u8>>", .own), ("remaining", "u64", .own)],
