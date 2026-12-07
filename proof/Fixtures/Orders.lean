@@ -8,7 +8,9 @@ Each script drives the machine's own transitions with probe rows, as in
 `spec/next/kernel-spec.md` gives, named beside it. They cover:
 
 - which steps are shared effects, ordered by the one total order of shared
-  effects (SHARE-3, line 3, through EXEC-4 line 2 and EXEC-7 line 1);
+  effects (SHARE-3, line 3, through EXEC-4 line 2 and EXEC-7 line 1), and
+  where an atomic statement's one point falls in happens-before (SHARE-3,
+  lines 1 and 2);
 - when an atomic statement starts to count as a handle (EXEC-2, line 7);
 - which of several ends of the execution executes first (EXEC-8, line 2);
 - a write into the content of a consumed owner (EXEC-2, line 3; EXEC-5).
@@ -80,6 +82,58 @@ def twoStatements : Script := ⟨[
 -- The root's statement makes the state 1, [0]'s makes it 12, and the root's
 -- third statement, after the join, reads 12.
 #guard exitOf (run twoStatements { inputs := { sharedOrder := [[], [0]] } }) == some 12
+-- Under the other order [0]'s statement makes the state 2 and the root's 21.
+#guard exitOf (run twoStatements { inputs := { sharedOrder := [[0], []] } }) == some 21
+-- SHARE-3 line 2: each statement's reads and writes of the state take effect
+-- at its point, and the points are in the one total order of shared effects,
+-- so the two statements' accesses of the state do not race (EXEC-4).
+#guard !races (traceOf (run twoStatements { inputs := { sharedOrder := [[], [0]] } }))
+#guard !races (traceOf (run twoStatements { inputs := { sharedOrder := [[0], []] } }))
+
+/-- While the root context executes an atomic statement on O, context `[0]`
+writes the root's `x` through a reference, claims a one-word cell after the
+statement's point, and ends its handle of O before the statement completes;
+the root reads `x` after its statement. -/
+def claimInsideStatement : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 0) (v a "a") (0, 1)),
+    fun a => .finish (.create .word (u8 0) (v a "w") (0, 2)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 3))),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 4))),
+    fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 5))),
+    fun a => .consume (v a "b") fun b => .consume (v a "w2") fun w =>
+      .finish (.start (1, 0) [("h", b), ("w", w), ("r", .ref (v a "x"))] (0, 6)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 7))),
+    fun _ => .finish (.atomicEnd (0, 8)),
+    fun a => .read (v a "x") fun _ => .finish (.goto (0, 9)),
+    fun _ => .finish (.join (0, 10)),
+    fun _ => .finish (.ret (some (status 0))) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .write p (.owned (u8 2)) (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 2))),
+    fun a => .finish (.release [v a "h"] (1, 3)),
+    fun a => .finish (.release [v a "w"] (1, 4)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- The root's statement takes effect before `[0]`'s claim, and `[0]` ends
+its handle of O before the statement completes. -/
+def claimAfterPoint : Env :=
+  { inputs := { sharedOrder := [[], [0]],
+                handleEndOrder := fun o => if o == firstObject then [[0], []] else [] } }
+
+-- SHARE-3 line 3: the statement is one shared effect, at its point, which
+-- the inputs put before `[0]`'s claim; its completion is no shared effect.
+-- Nothing orders `[0]`'s write of `x` before the root's read after the
+-- statement, so the two race (EXEC-4).
+#guard exitOf (run claimInsideStatement claimAfterPoint) == some 0
+#guard before (traceOf (run claimInsideStatement claimAfterPoint))
+  (fun e => e.strand == [] && e.kind == EvKind.atomicEffect firstObject) (claimBy [0])
+#guard before (traceOf (run claimInsideStatement claimAfterPoint))
+  (claimBy [0]) (fun e => e.strand == [] && e.kind == EvKind.atomicEnd firstObject)
+#guard races (traceOf (run claimInsideStatement claimAfterPoint))
 
 /-- The root context begins an atomic statement on O, reading its handle `a`;
 before the statement takes effect, context `[0]` releases the root's `a`

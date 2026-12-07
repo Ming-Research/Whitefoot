@@ -59,8 +59,10 @@ inductive Control (P : Type) where
   | close (handle : Place) (dest : Place) (next : P)
   /-- Release the values of `places`, one step each, then go on [EXEC-6]. -/
   | release (places : List Place) (next : P)
-  /-- Arrive at an atomic statement on `targets`; it begins when it takes
-  effect [SHARE-3]. -/
+  /-- Begin an atomic statement on `targets`, whose handles the row read: from
+  this step the statement counts as one handle of each object until it
+  completes [EXEC-2], and it takes effect at a later step, when no other
+  statement holds them [SHARE-3]. -/
   | atomicBegin (targets : List ObjId) (next : P)
   /-- Complete the executing atomic statement. -/
   | atomicEnd (next : P)

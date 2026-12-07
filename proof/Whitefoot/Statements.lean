@@ -102,11 +102,14 @@ def EndedTakesNoStep : Prop :=
 
 -- spec STOR-8 f44375a8a146a933
 /-- STOR-8, lines 2 and 3: allocation fails in no step, and a strand stops
-for exhaustion exactly when the trusted base says so. -/
+for exhaustion exactly when the trusted base says that the next step of some
+strand that has not completed meets it: exhaustion ends the program, so it
+stops every strand. -/
 def AllocationTotal : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) (st : Strand P),
     m.ended = none → m.strand? s = some st → st.completed = false →
-    (stepStrand c env m s = .stop .exhausted ↔ env.exhaust s st.steps = true)
+    (stepStrand c env m s = .stop .exhausted ↔
+      ∃ x ∈ m.strands, x.completed = false ∧ env.exhaust x.id x.steps = true)
 
 theorem endedTakesNoStep : EndedTakesNoStep := by
   intro C P _ c env m s h

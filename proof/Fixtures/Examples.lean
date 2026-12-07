@@ -310,6 +310,23 @@ def exhaustAtThirdStep : Env := { exhaust := fun s n => s.isEmpty && n == 2 }
   | .stopped ss _ => ss == [([], Stop.exhausted)]
   | _ => false)
 
+/-- The root context starts context `[0]` and could then end the execution
+with a status, while `[0]`'s first step meets exhaustion. -/
+def exhaustBesideAnEnd : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+    fun _ => .finish (.endExecution (status 3)) ],
+  [ fun _ => .finish (.ret none) ]
+]⟩
+
+def exhaustInContext : Env := { exhaust := fun s n => s == [0] && n == 0 }
+
+-- STOR-8 line 3: exhaustion ends the program, so once `[0]` meets it no
+-- strand takes a further step, and the root's end, a host execution event
+-- with a status, never executes.
+#guard (match run exhaustBesideAnEnd exhaustInContext with
+  | .stopped ss _ => ss == [([], Stop.exhausted), ([0], Stop.exhausted)]
+  | _ => false)
+
 /-- The root context starts context `[0]` and then ends the execution, a
 context's end event, while `[0]` has steps left: a host call, then a write of
 a binding of its own. The end is a host execution event, so the order of host
