@@ -308,7 +308,7 @@ place of type `t`, in the semantic stage: refused when no field declares the
 measure, with the measure and a repair. -/
 def judgeMsr1Borrow (inv : Inventory) (t : Ty) (name : String) : Verdict :=
   match measureNamed inv t name with
-  | some m => if m.isField then .accept else .reject "MSR-1" .semantic "place" (.measure name) (some .given)
+  | some m => if m.isField then .accept else .reject "MSR-1" .semantic "place" (.measure name) none
   | none => .accept
 
 /-! ## CONST-2 -/
