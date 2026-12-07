@@ -532,7 +532,7 @@ def hGives7 : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 7) } }
 host function `fn`. -/
 def sameUpToDedup (fn : String) (o o' : Outcome Pt) : Bool :=
   normalizeHost (dropCalls [fn] [] (history (traceOf o'))) ==
-      normalizeHost (dropCalls [fn] [] (history (traceOf o))) &&
+      dropCalls [fn] [] (history (traceOf o)) &&
     (machineOf o').ended == (machineOf o).ended
 
 example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
