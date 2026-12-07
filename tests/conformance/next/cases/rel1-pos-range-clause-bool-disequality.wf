@@ -1,0 +1,18 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Entry {
+  first: Bool;
+  second: Bool;
+}
+
+fn inspect(rows: &[Entry]) -> result: unit pure contract {
+  requires forall observed(k in 0_u64..rows^.len): rows^[k].first != rows^[k].second;
+} {
+  doc "The range clause of range1-neg-equality-bool-disequality: its conclusion is the complement of a Bool equality, which REL-1 admits in every place.";
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}
