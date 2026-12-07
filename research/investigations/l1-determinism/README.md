@@ -255,7 +255,7 @@ of every reachable machine, of the kind `diamond` uses.
 
 ### What is not shown
 
-The local properties are tested on nine scripts and argued from a reading of
+The local properties are tested on eight scripts and argued from a reading of
 the code; their proof is the work this record divides. The statement may
 still be false in a way neither the scripts nor the reading found; the proof
 of `diamond` is what would find it. The record measures no size beyond the
