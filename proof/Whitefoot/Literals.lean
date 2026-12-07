@@ -106,7 +106,7 @@ def floatFormat? : String → Option FloatFormat
   | _ => none
 
 -- spec FORM-5 92734ae248c77ffc
--- spec FORM-5 1a691a116701924b
+-- spec FORM-5 a29bfae51f8ea5b7
 -- spec FORM-5 29930012a4d0a6f2
 -- spec FORM-5 2e0377e7a19cc838
 -- spec FORM-5 2312036cb07cbfdf
@@ -146,13 +146,15 @@ def splitSuffix (cs : List Char) : Option (List Char × String) :=
   if suf.length == cs.length then none
   else some ((rev.drop (suf.length + 1)).reverse, charsText suf.reverse)
 
--- spec FORM-5 1a691a116701924b
+-- spec FORM-5 a29bfae51f8ea5b7
 -- spec FORM-5 29930012a4d0a6f2
 -- spec FORM-5 61d73ca97490d759
 -- spec FORM-5 1926fc82f16eb4d0
-/-- The literal shape of a numeric-form token's text, or `none` [FORM-5]. A
-leading `-` is admitted for a signed integer type only. No shape spells a NaN
-or an infinity, which are nullary operations of the operation table. -/
+/-- The literal shape of a numeric-form token's text, or `none` [FORM-5]. An
+integer's shape admits a leading `-` whatever its suffix; whether the sign and
+value are legal for the type is `LiteralShape.legal`'s [FORM-7]. No shape
+spells a NaN or an infinity, which are nullary operations of the operation
+table. -/
 def numericShape (text : String) : Option LiteralShape :=
   match splitSuffix text.toList with
   | none => none
@@ -161,8 +163,8 @@ def numericShape (text : String) : Option LiteralShape :=
       | '-' :: rest => (true, rest)
       | _ => (false, body)
     match intSuffixes.find? (·.1 == suffix) with
-    | some (_, _, signed) =>
-      if !digits.isEmpty && digits.all Char.isDigit && (signed || !neg) then
+    | some _ =>
+      if !digits.isEmpty && digits.all Char.isDigit then
         some (.int neg digits suffix)
       else none
     | none =>
