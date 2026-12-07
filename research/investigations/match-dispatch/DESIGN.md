@@ -1884,34 +1884,44 @@ failing test case is added.
 performance. Results, run ids and the verdict are added below after the
 measurements; this section's criteria are not changed after them.
 
-**Result: acceptance and machine code (hosted).** Run 45759837374 of a
-temporary hosted workflow of this work (removed with it), on
-commit e1f0431cc, GitHub's ubuntu-24.04, AMD EPYC 7763, clang 22.1.8; base =
-1caef2cd5 (main), candidate compiler = e1f0431cc's. This host decides no ratio.
+**Result: acceptance and machine code (hosted).** Two runs of a temporary
+hosted workflow of this work (removed with it) on GitHub's ubuntu-24.04, clang
+22.1.8, which builds the base's and the candidate's source with the
+candidate's compiler and disassembles the handlers of both images. Run
+45759837374 was on commit e1f0431cc (base 1caef2cd5, AMD EPYC 7763). After
+main's compiler had moved on, run 47772923618 was on commit 3cd2d4192, whose
+compiler is the one the NUC requests above used (no file under `compiler/` or
+`lib/` differs between 164f552c4 and 3cd2d4192); its base is the merge base
+with main, whose generator and templates are those of the NUC base (no change
+under `research/experiments/match-dispatch/wasm` between 1834f51b7 and main).
+This host decides no ratio. The counts below are those of run 47772923618.
 
-- The compiler accepted the candidate source: the build step succeeded, so
-  the range walk proved `pc + 1 < n` in every sequential arm of the 362-arm
-  `run` from the `ends` fact, and the `ends` postcondition of the load check
-  at its `Return` arm. The conformance case `range3-pos-variant-final-stop`
-  had covered only the two-variant shape; this is the first compile of the
-  payload-carrying enum with the conditional-branch not-taken edge.
+- The compiler accepted the candidate source in both runs: the build step
+  succeeded, so the range walk proved `pc + 1 < n` in every sequential arm of
+  the 362-arm `run` from the `ends` fact, and the `ends` postcondition of the
+  load check at its `Return` arm. The conformance case
+  `range3-pos-variant-final-stop` had covered only the two-variant shape; this
+  is the first compile of the payload-carrying enum with the conditional-branch
+  not-taken edge.
 - Generated source (from the same generator on both commits): `if next < n`
   351 times in the base, 0 in the candidate; 25867 and 26182 lines.
 - Handlers, counted from `objdump -d` of the two images (instructions, `cmp` or
   `test`, conditional jumps; base then candidate): `Copy` 20/1/1 then 9/0/0;
   `Copy2` 24/1/1 then 13/0/0; `I32Add` 22/1/1 then 11/0/0; `I32AddA` 21/1/1
   then 10/0/0; `I32AddD` 19/1/1 then 9/0/0; `I32AddAD` 17/1/1 then 7/0/0;
-  `BrIf` 26/3/3 then 25/2/2; `BrUnless` 26/3/3 then 25/2/2; `BrIfC` 24/3/3
-  then 24/2/2; `BrUnlessC` 24/3/3 then 24/2/2; `Jump` unchanged 17/1/1. In
-  `Copy` the base's `lea 0x1(%r15)`, `cmp %r14,%rax`, `jae` and the trap block
-  are gone: the candidate increments `%r15` and jumps to the next handler. In
-  `BrIf` the not-taken path no longer compares; the taken path keeps its
-  target comparison.
-- CoreMark ran on both images as a two-round trial at 2000 and at 20000
-  iterations with every CRC checked (the job's launches would have failed on a
-  wrong list, matrix, state or final CRC); both steps passed. The ratios of
-  that trial (candidate/base 0.9490 at 2000, 0.9694 at 20000, twin 1.0017 and
-  1.0341) are two rounds on a shared host and judge nothing.
+  `BrIf` 26/3/3 then 25/2/2; `BrUnless` 26/3/3 then 25/2/2; `BrIfC` 25/3/3
+  then 24/2/2; `BrUnlessC` 25/3/3 then 24/2/2; `Jump` unchanged 17/1/1. The
+  earlier run's counts are the same except that its base `BrIfC` and
+  `BrUnlessC` had 24 instructions. In `Copy` the base's `lea 0x1(%r13)`,
+  `cmp %r9,%rax`, `jae` and the trap block are gone: the candidate increments
+  `%r13` and jumps to the next handler, 9 instructions in all. In `BrIf` the
+  not-taken path (`inc %r13`, load the next handler, advance `%r8`, `jmp *%rax`)
+  no longer compares; the taken path keeps its target comparison (`cmp %rax,%r9`
+  and `jbe` to the trap block).
+- The earlier run also ran CoreMark on both images as a two-round trial at 2000
+  and 20000 iterations with every CRC checked; both steps passed. Its ratios
+  (candidate/base 0.9490 at 2000, 0.9694 at 20000, twin 1.0017 and 1.0341) are
+  two rounds on a shared host and judge nothing.
 
 **Result: 14900K runs not counted.** Six dispatches of `interpreter-compare`
 on the 14900K, from main, gave no counted timing. The first two (candidate
@@ -2040,7 +2050,23 @@ per-dispatch step; the images' code layout also changed, and no layout control
 was run (the code-placement controls cover the compute kernels only). Both are
 guesses, and nothing here measures a part of the gain.
 
-### Constructor and runtime-boundary audit
+**Verdict against the criterion above: kept.** At both sizes a counted request
+tells the candidate's `wall` apart from the base's and faster, by 6% to 8%; the
+inspected sequential handlers lost the compare and conditional jump (`Copy`
+20 to 9 instructions, `BrIf`'s not-taken path with no compare); every launch's
+CRCs passed; and the compiler accepted the source with the one added `requires`
+and no workaround. The change adds no hand-written source: against main the
+generator and the two templates gain 78 lines and lose 81, removing 351
+`if next < n` tests and 208 of the 246 trap statements, and the generated
+source grows by 315 lines (26182 against 25867), the three lines a variant adds
+to the load check, which the generator writes from the variant list, so a new
+instruction needs no hand-written arm for it. The fact is stated where the
+existing load facts about branch targets and tables are, as the load check's
+`ensures` and `run`'s `requires`, and a module whose translated code is empty
+or does not end in `Return` now fails the load with reason 26 where it would
+have trapped at run time. What is not shown: one benchmark (CoreMark), one
+machine and one core, and the cause of the gain beyond the estimate (above).
+
 
 The handler-word repair distinguishes values built by emitted constructors
 from values that linked code may produce. The eligibility census in
