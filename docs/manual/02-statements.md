@@ -263,6 +263,38 @@ fn spin(n: u64) -> result: u64 pure {
 }
 ```
 
+## `continue` 和 `break` 只能指向包着它的循环
+
+不带标签的 `continue;` 回到最里层循环的下一轮，`continue @名字;` 回到取了这个名字的外层循环；计数循环的计数名在回去时更新一次。`break @名字;` 同理。
+
+能过：
+
+```whitefoot
+fn count(n: u64) -> result: u64 pure {
+  let hits = 0_u64;
+  for @outer (i in 0_u64..n) {
+    for (j in 0_u64..n) {
+      set hits = hits +wrap 1_u64;
+      continue @outer;
+    }
+  }
+  return hits;
+}
+```
+
+被拒：标签没有哪个包着它的循环叫这个名字。
+
+```whitefoot reject TYPE-6
+fn count(n: u64) -> result: u64 pure {
+  let hits = 0_u64;
+  for (i in 0_u64..n) {
+    set hits = hits +wrap 1_u64;
+    continue @outer;
+  }
+  return hits;
+}
+```
+
 ## 枚举的 `match` 要列出每个变体，没有通配
 
 每个变体恰好出现一次。变体名不带类型名，字段写成 `声明的字段名: 新名字`，顺序和声明一致。
