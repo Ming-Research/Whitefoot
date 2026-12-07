@@ -346,7 +346,7 @@ length; otherwise a repair DIAG-5 selects. -/
 def cvalueRepair (inv : Inventory) : CValue → Ty → Repair
   | .str text, t =>
     match (rowOf inv t).measures, elementType inv t with
-    | [.lenConstant], some (.int 8 false) => .stringLength (stringBytes text).length
+    | [.lenConstant], some (.int 8 false) => .given
     | _, _ => .given
   | _, _ => .given
 
