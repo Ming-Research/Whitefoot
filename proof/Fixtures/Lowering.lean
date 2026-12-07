@@ -400,8 +400,7 @@ def nodeRow (L : Lowered) (fn j : Nat) (act : ActId) : Row Pt :=
     | some st0, some node =>
       let c := ctxAt cells (L.pr fn) b j
       let (rels, ends) := nodeReleases c st0 node.evs
-      let rel := if node.evs.any (fun e => match e with | .call _ _ _ _ true => true | _ => false) then []
-        else rels.filterMap fun (l, t) => (releasePlace act l).map fun q => (q, releaseWalk cells t)
+      let rel := rels.filterMap fun (l, t) => (releasePlace act l).map fun q => (q, releaseWalk cells t)
       evsRow L c b fn act node rel ends st0 node.evs
     | _, _ => .outside "no node"
 
