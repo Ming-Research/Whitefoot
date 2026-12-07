@@ -1,25 +1,28 @@
 /-!
-# Trial: the core of the determinism proof, apart from the machine
+# Determinism from local properties of the steps, apart from the machine
 
-A step function with one step per label, an equivalence that steps respect,
-and one local property: from a good state, two steps of different labels can
-be taken in either order and give equivalent states. From these, two paths
-from one state can each be continued by what the other took and it did not
-(`residual`), and two paths that end where no label has a step have taken
-each label equally often and end in equivalent states (`finalsAgree`).
+A step function with one step per label, an equivalence that steps from good
+states respect, and one local property: from a good state, two steps of
+different labels can be taken in either order and give equivalent states.
+From these, two paths from one state can each be continued by what the other
+took and it did not (`residual`), and two paths that end where no label has a
+step have taken each label equally often and end in equivalent states
+(`finalsAgree`).
 
 A second kind of step ends an execution (`Ending`). Two executions from one
 good state, each a path and then an end or a state where no label has a step,
 show the same, and each label's events in one are the start of its events in
 the other (`executionsAgree`).
 
-`README.md` beside this file says how part L1 would instantiate this: a state
-is a machine, a label a strand, a step a step of that strand that the inputs
-allow and that does not end the execution, and the fields of `Commuting` and
-`Ending` the lemmas on the machine that the proof divides into.
+Nothing here formalizes a sentence of the specification: it knows nothing of
+the machine. `Determinism.lean` instantiates it for part L1: a state is a
+machine, a label a strand, a step a step of that strand that the inputs allow
+and that does not end the execution, and the fields of `Commuting` and
+`Ending` the statements on the machine that `InputsDetermineContexts` rests
+on.
 -/
 
-namespace Trial
+namespace Kernel.Confluence
 
 variable {M L : Type}
 
@@ -29,12 +32,15 @@ inductive Path (step : M → L → Option M) : M → List L → M → Prop where
   | cons (m m' m'' : M) (a : L) (w : List L) :
       step m a = some m' → Path step m' w m'' → Path step m (a :: w) m''
 
-/-- What the argument needs of the steps. -/
+/-- What the argument needs of the steps. A step from a good state gives a
+good state, and only steps between good states need respect the
+equivalence. -/
 structure Commuting (step : M → L → Option M) (eqv : M → M → Prop) (good : M → Prop) : Prop where
   refl : ∀ m, eqv m m
   symm : ∀ m n, eqv m n → eqv n m
   trans : ∀ m n k, eqv m n → eqv n k → eqv m k
-  bisim : ∀ m m' n a, eqv m m' → step m a = some n → ∃ n', step m' a = some n' ∧ eqv n n'
+  bisim : ∀ m m' n a, good m → good m' → eqv m m' → step m a = some n →
+    ∃ n', step m' a = some n' ∧ eqv n n'
   goodStep : ∀ m n a, good m → step m a = some n → good n
   diamond : ∀ m ma mb a b, good m → a ≠ b → step m a = some ma → step m b = some mb →
     ∃ mab mba, step ma b = some mab ∧ step mb a = some mba ∧ eqv mab mba
@@ -62,7 +68,7 @@ structure Ending {E R : Type} (step halt : M → L → Option M) (eqv : M → M 
   oneEnd : ∀ m a b na nb, good m → halt m a = some na → halt m b = some nb → a = b
   kept : ∀ m a b n mb, good m → a ≠ b → halt m a = some n → step m b = some mb →
     ∃ n', halt mb a = some n' ∧ out n' = out n ∧ ev n' a = ev n a
-  haltEqv : ∀ m m' a n, eqv m m' → halt m a = some n →
+  haltEqv : ∀ m m' a n, good m → good m' → eqv m m' → halt m a = some n →
     ∃ n', halt m' a = some n' ∧ out n' = out n ∧ ev n' a = ev n a
   evEqv : ∀ m m' a, eqv m m' → ev m a = ev m' a
   outEqv : ∀ m m', eqv m m' → out m = out m'
@@ -139,15 +145,23 @@ theorem Path.split : ∀ (u : List L) (m k : M) (v : List L),
     obtain ⟨n, h1, h2⟩ := Path.split u m' k v hp
     exact ⟨n, Path.cons m m' n a u ha h1, h2⟩
 
-/-- A path from a state has an equivalent path from an equivalent state. -/
-theorem bisimPath (h : Commuting step eqv good) {m n : M} {w : List L} (hp : Path step m w n) :
-    ∀ m', eqv m m' → ∃ n', Path step m' w n' ∧ eqv n n' := by
+/-- A path from a good state ends in a good state. -/
+theorem goodPath (h : Commuting step eqv good) {m n : M} {w : List L} (hp : Path step m w n) :
+    good m → good n := by
   induction hp with
-  | nil m => intro m' e; exact ⟨m', Path.nil m', e⟩
+  | nil m => intro hg; exact hg
+  | cons m m' m'' a w ha _ ih => intro hg; exact ih (h.goodStep m m' a hg ha)
+
+/-- A path from a good state has an equivalent path from an equivalent good
+state. -/
+theorem bisimPath (h : Commuting step eqv good) {m n : M} {w : List L} (hp : Path step m w n) :
+    ∀ m', good m → good m' → eqv m m' → ∃ n', Path step m' w n' ∧ eqv n n' := by
+  induction hp with
+  | nil m => intro m' _ _ e; exact ⟨m', Path.nil m', e⟩
   | cons m m1 n a w ha _ ih =>
-    intro m' e
-    obtain ⟨m1', ha', e1⟩ := h.bisim m m' m1 a e ha
-    obtain ⟨n', hp', e'⟩ := ih m1' e1
+    intro m' g g' e
+    obtain ⟨m1', ha', e1⟩ := h.bisim m m' m1 a g g' e ha
+    obtain ⟨n', hp', e'⟩ := ih m1' (h.goodStep m m1 a g ha) (h.goodStep m' m1' a g' ha') e1
     exact ⟨n', Path.cons m' m1' n' a w ha' hp', e'⟩
 
 /-- A step of a label stays possible along a path that takes none of that
@@ -163,8 +177,10 @@ theorem strip (h : Commuting step eqv good) {a : L} {m n : M} {u : List L}
     have hab : a ≠ b := by intro e; exact hnot (by simp [e])
     have hnot' : a ∉ u := by intro hm; exact hnot (by simp [hm])
     obtain ⟨mab, mba, h1, h2, e⟩ := h.diamond m ma mb a b hg hab ha hb
-    obtain ⟨na, n2, hna, hp2, e2⟩ := ih mba (h.goodStep m mb b hg hb) h2 hnot'
-    obtain ⟨n3, hp3, e3⟩ := bisimPath h hp2 mab (h.symm mab mba e)
+    have gb : good mb := h.goodStep m mb b hg hb
+    obtain ⟨na, n2, hna, hp2, e2⟩ := ih mba gb h2 hnot'
+    obtain ⟨n3, hp3, e3⟩ := bisimPath h hp2 mab (h.goodStep mb mba a gb h2)
+      (h.goodStep ma mab b (h.goodStep m ma a hg ha) h1) (h.symm mab mba e)
     exact ⟨na, n3, hna, Path.cons ma mab n3 b u h1 hp3, h.trans na n2 n3 e2 e3⟩
 
 /-- Two paths from one good state: each can be continued by the steps the
@@ -187,10 +203,13 @@ theorem residual (h : Commuting step eqv good) {m p : M} {u : List L} (hu : Path
       obtain ⟨na', n2, hna', hp2, e2⟩ := strip h hsn ma hg ha hs
       have hEq : na' = na := Option.some.inj (hna'.symm.trans hna)
       subst hEq
-      obtain ⟨q2, hq2, eq2⟩ := bisimPath h htq' n2 e2
-      obtain ⟨x, y, r, r', hx, hy, e, cx, cy⟩ :=
-        ih (s ++ t) q2 (h.goodStep m ma a hg ha) (hp2.append hq2)
-      obtain ⟨r2, hy', e3⟩ := bisimPath h hy q (h.symm q q2 eq2)
+      have gma : good ma := h.goodStep m ma a hg ha
+      have gn2 : good n2 := goodPath h hp2 gma
+      obtain ⟨q2, hq2, eq2⟩ :=
+        bisimPath h htq' n2 (h.goodStep _ _ a (goodPath h hsn hg) hna) gn2 e2
+      obtain ⟨x, y, r, r', hx, hy, e, cx, cy⟩ := ih (s ++ t) q2 gma (hp2.append hq2)
+      obtain ⟨r2, hy', e3⟩ :=
+        bisimPath h hy q (goodPath h hq2 gn2) (goodPath h hw hg) (h.symm q q2 eq2)
       refine ⟨x, y, r, r2, hx, hy', h.trans r r' r2 e e3, ?_, ?_⟩
       · intro c
         have h1 := cx c
@@ -201,8 +220,10 @@ theorem residual (h : Commuting step eqv good) {m p : M} {u : List L} (hu : Path
         simp only [occ_append, occ] at h2 ⊢
         omega
     · obtain ⟨qa, q2, hqa, hp2, e2⟩ := strip h hw ma hg ha hmem
-      obtain ⟨x, y, r, r', hx, hy, e, cx, cy⟩ := ih w q2 (h.goodStep m ma a hg ha) hp2
-      obtain ⟨r2, hy', e3⟩ := bisimPath h hy qa (h.symm qa q2 e2)
+      have gma : good ma := h.goodStep m ma a hg ha
+      obtain ⟨x, y, r, r', hx, hy, e, cx, cy⟩ := ih w q2 gma hp2
+      obtain ⟨r2, hy', e3⟩ := bisimPath h hy qa (goodPath h hp2 gma)
+        (h.goodStep q qa a (goodPath h hw hg) hqa) (h.symm qa q2 e2)
       refine ⟨x, a :: y, r, r2, hx, Path.cons q qa r2 a y hqa hy', h.trans r r' r2 e e3, ?_, ?_⟩
       · intro c
         have h1 := cx c
@@ -246,12 +267,6 @@ theorem finalsAgree (h : Commuting step eqv good) {m m1 m2 : M} {w1 w2 : List L}
 
 variable {E R : Type} {halt : M → L → Option M} {ev : M → L → List E} {out : M → R}
   {comp : M → L → Prop}
-
-theorem goodPath (h : Commuting step eqv good) {m n : M} {w : List L} (hp : Path step m w n) :
-    good m → good n := by
-  induction hp with
-  | nil m => intro hg; exact hg
-  | cons m m' m'' a w ha _ ih => intro hg; exact ih (h.goodStep m m' a hg ha)
 
 /-- Along a path a label's events grow, and they stay as they were when the
 path takes no step of the label. -/
@@ -334,7 +349,8 @@ theorem executionsAgree (h : Commuting step eqv good) (k : Ending step halt eqv 
   · obtain ⟨_, n1, hn1, o1, v1⟩ := haltPath h k hx a m1 g1 hn
     rcases f2 with ⟨b, hn'⟩ | ⟨s2, t2, hm2⟩
     · obtain ⟨_, n2, hn2, o2, v2⟩ := haltPath h k hy b m2 g2 hn'
-      obtain ⟨n3, hn3, o3, v3⟩ := k.haltEqv _ _ b n2 (h.symm _ _ e) hn2
+      obtain ⟨n3, hn3, o3, v3⟩ :=
+        k.haltEqv _ _ b n2 (goodPath h hy g2) (goodPath h hx g1) (h.symm _ _ e) hn2
       have hab : a = b := k.oneEnd _ a b n1 n3 (goodPath h hx g1) hn1 hn3
       have hn3' : halt r a = some n3 := by rw [hab]; exact hn3
       have hk : n1 = n3 := Option.some.inj (hn1.symm.trans hn3')
@@ -372,14 +388,14 @@ theorem executionsAgree (h : Commuting step eqv good) (k : Ending step halt eqv 
     · cases hy with
       | cons _ m' _ b _ hb _ => cases (s2 b).symm.trans hb
       | nil =>
-        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ a n1 e hn1
+        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ a n1 (goodPath h hx g1) g2 e hn1
         cases (t2 a).symm.trans hn3
   · cases hx with
     | cons _ m' _ a _ ha _ => cases (s1 a).symm.trans ha
     | nil =>
       rcases f2 with ⟨b, hn'⟩ | ⟨s2, t2, hm2⟩
       · obtain ⟨_, n2, hn2, _, _⟩ := haltPath h k hy b m2 g2 hn'
-        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ b n2 (h.symm _ _ e) hn2
+        obtain ⟨n3, hn3, _, _⟩ := k.haltEqv _ _ b n2 (goodPath h hy g2) g1 (h.symm _ _ e) hn2
         cases (t1 b).symm.trans hn3
       · cases hy with
         | cons _ m' _ a _ ha _ => cases (s2 a).symm.trans ha
@@ -389,4 +405,4 @@ theorem executionsAgree (h : Commuting step eqv good) (k : Ending step halt eqv 
           have q := k.evEqv _ _ c e
           exact ⟨Or.inl (by rw [q]; exact Pre.refl _), fun _ _ => q⟩
 
-end Trial
+end Kernel.Confluence

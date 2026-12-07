@@ -1,13 +1,12 @@
-import Whitefoot
+import Whitefoot.Statements
 
 /-!
-# Trial: `StopsPartition` and `AllocationTotal` from one lemma on a step's shape
+# The shape of one step: `StopsPartition` and `AllocationTotal`
 
 When the execution has not ended, the strand is there and has not completed,
 and the trusted base reports no exhaustion, the strand's step gives a next
 machine, a legal wait or a stuck stop (`stepStrand_open`). Both statements
-follow from that lemma by a case split. `README.md` beside this file says what
-the trial is to show.
+follow from that lemma by a case split over the step function.
 -/
 
 namespace Kernel

@@ -7,6 +7,14 @@ of EXEC-7 line 3 in `spec/next/kernel-spec.md`, before any proof was written:
 whether it is true as stated, which statement is, and how its proof divides.
 It is a research record; it is deleted with `spec/next/` at the switch.
 
+The Lean files the results name were checked beside this record and have
+since moved into the proof library, where the build checks them:
+`Scripts.lean` is `proof/Fixtures/Determinism.lean`, its tests now comparing
+exactly what the statements of the library state; `Confluence.lean` is
+`proof/Whitefoot/Confluence.lean`, whose `refl` and `bisim` now take good
+states; `Shape.lean` is `proof/Whitefoot/StepShape.lean`; and `Statement.lean`
+became `InputsDetermineContexts` itself in `proof/Whitefoot/Statements.lean`.
+
 ## Questions, and what would answer each either way
 
 Written before the first check of the Lean files beside this one.
@@ -197,15 +205,17 @@ Against `InputsDetermineContexts` it differs in three premises:
   none, so the proof needs no exhaustion at all.
 - Race freedom of the two traces is no longer a premise: `SafeRuns` gives it.
 
-EXEC-7 line 3 of `spec/next/kernel-spec.md` states the sentence with no
-premise and needs the same three. EXEC-2 needs the sentence result 3 added to
-the machine: a binding exists from the step that begins its activation to the
-step that ends it.
+EXEC-7 line 3 of `spec/next/kernel-spec.md` stated the sentence with no
+premise and needed the same three. EXEC-2 needed the sentence result 3 added
+to the machine: a binding exists from the step that begins its activation to
+the step that ends it. Item 503 made both changes to the draft, and
+`InputsDetermineContexts` now has the premises of
+`InputsDetermineContextsOfSafeCode`.
 
 ### The two changes of the machine
 
-Both are on this branch as prototypes, with the stages of `proof.yml`'s job
-passing on each (results 3 and 7).
+Both were made on item 503's branch, with the stages of `proof.yml`'s job
+passing on each (results 3 and 7), and merge with it.
 
 - A binding exists while its activation does. Without it a call, a start and
   a return change bindings with no access, which no race and no stuck strand
@@ -227,19 +237,30 @@ counts and end, the same external history and the same events of each strand
 (`same` of `Scripts.lean`); a machine is good when an execution with every
 order open reaches it and the code's executions are safe; `ev` is
 `strandEvents`, `out` is `observable` and `comp` is `CompletedIn`. Each field
-is then a lemma on the machine:
+is then a lemma on the machine. `proof/Whitefoot/Determinism.lean` makes this
+instantiation (`innerStep`, `endStep`, `Machine.Same`, `Good`), and the last
+column names the statement of the library each field became, or the theorem
+there that proves it:
 
-| Field | Lemma on the machine | Rests on |
-|---|---|---|
-| `refl`, `symm`, `trans` | the equivalence is one | its definition |
-| `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity |
-| `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open |
-| `diamond` | two steps of different strands commute | below |
-| `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's |
-| `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects |
-| `exclusive` | a strand's next step ends the execution or does not | the step function |
-| `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it |
-| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function |
+| Field | Lemma on the machine | Rests on | In the library |
+|---|---|---|---|
+| `refl`, `symm`, `trans` | the equivalence is one | its definition | proved, `Machine.Same.refl`, `.symm`, `.trans` |
+| `bisim`, `haltEqv`, `evEqv`, `outEqv` | a step from an equivalent machine gives an equivalent machine | every function of the machine reads a list only through a lookup by identity | `SameRespectsSteps`; `evEqv` and `outEqv` follow from `Machine.Same` |
+| `goodStep` | a step keeps a machine reachable | an execution under the inputs is one with every order open | `OpenOrdersAllowEveryStep` |
+| `diamond` | two steps of different strands commute | below | `StepsCommute` |
+| `kept` | a step that ends the execution is the same step after another strand's step | as `diamond`; the other step takes no host effect, the next place of that order being the end's | `EndIsKept` |
+| `oneEnd` | one strand at most can end the execution | both ends would take the same place of the order of host effects | `OneEndInTurn` |
+| `exclusive` | a strand's next step ends the execution or does not | the step function | proved, `innerStep_of_endStep` |
+| `evStep`, `evHalt` | a step adds events to its own strand only | every event carries the strand whose step made it | `EventsStayWithTheirStrand` |
+| `compStops`, `compStep`, `compHalt` | a completed strand takes no step and stays completed | the step function | `compStops` proved, `stepBy_completed`; `compStep` and `compHalt`, `CompletedStays` |
+
+Two statements of the library are no field. `OrdersStayCovered` lets an
+execution whose end the orders cover be read as a path of these steps, each
+covered; `ReachableWellFormed` states the invariants of identity the proofs
+of `SameRespectsSteps` and `StepsCommute` are read to cite, the reading being
+the one below and unchecked until those proofs exist.
+`inputsDetermineContexts_of` proves `InputsDetermineContexts` from the
+statements of this column.
 
 `diamond` is the large one. Read from the code, not checked in Lean: a step
 of strand `a` reads what a step of another strand `b` changes only through
@@ -271,7 +292,7 @@ these, and each is closed at a good machine by one step of look-ahead.
   different ones. This is the invariant `CreationFresh` needs as well.
 
 The other five statements of the part divide from this one. `Shape.lean`
-proves `StopsPartition` and `AllocationTotal`. `HappensBeforeStrict` needs
+proves `StopsPartition` and `AllocationTotal` (now `StepShape.lean`). `HappensBeforeStrict` needs
 the loop of `reachFrom` characterized as the closure of `direct`, which the
 first item above uses too. It speaks of a trace alone: its proof depends on no
 step of the machine, and of `direct` only on each order running forward, so

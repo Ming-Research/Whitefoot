@@ -11,10 +11,19 @@
 # the build of `StandardAxioms` that every theorem uses only Lean's three
 # standard axioms, so an open statement has no `sorry` placeholder.
 
-StopsPartition L1 open
+StopsPartition L1 proved stopsPartition
 HappensBeforeStrict L1 open
 InputsDetermineContexts L1 open
 CreationFresh L1 open
 EndOfLifeOnce L1 open
 EndedTakesNoStep L1 proved endedTakesNoStep
-AllocationTotal L1 open
+AllocationTotal L1 proved allocationTotal
+ReachableWellFormed L1 open
+SameRespectsSteps L1 open
+EventsStayWithTheirStrand L1 open
+CompletedStays L1 open
+OneEndInTurn L1 open
+OrdersStayCovered L1 open
+OpenOrdersAllowEveryStep L1 open
+StepsCommute L1 open
+EndIsKept L1 open

@@ -58,7 +58,8 @@ Rejection: none.
 
 [EXEC-2] A place is a root and a path, and a root is one of four kinds, each admitting the accesses [EXEC-3] that a step of a construct table row makes through a path into it: a binding of one activation admits reads, writes and consumptions; the state of a shared object admits them only within an atomic statement on that object [SHARE-2]; an immutable root, a constant or the value of a frozen object, admits reads only; and the word of a one-word cell admits only its reads and claims, each a shared effect [SHARE-3].
 A root's storage identity is not a value: a binding has new storage in each activation of its function, an allocation is new storage each time it runs, and an object is new each time it is created.
-The store maps each place to the value it holds or to no value; a place exists while every proper prefix of its path holds a value, and the places under a place are those its path is a proper prefix of.
+The store maps each place to the value it holds or to no value; a place exists while its root exists and every proper prefix of its path holds a value, and the places under a place are those its path is a proper prefix of.
+A binding exists from the step that begins its activation to the step that ends it, which for the activation a started context or an overlapped member begins in is the join that waits for that strand, and every other root exists throughout.
 The value of a reference variable is a path [REF-1], and in one execution a reference selects one target.
 A handle is a value that names one object: a shared object, whose root is its state; a frozen object, whose root is its value; or a one-word cell.
 The creation of an object is a step of its own: it makes an object distinct from every object that exists, moves the value it receives into the object's root, and gives one handle to the object; a share gives a further handle to the object its argument names.
@@ -96,7 +97,8 @@ Rejection: none.
 
 [EXEC-7] The inputs of an execution are exactly: the outcome the host produces for each host call [HOST-2]; which of several outstanding host operations has its outcome produced first, and how the host effects of different strands interleave; the one total order of shared effects [SHARE-3]; the order in which the handles of each object end [EXEC-2]; which of several ends of the execution executes first [EXEC-8]; and each value a row of the operation table or a declaration of appendix A or B states to be an input of the execution.
 The interleaving of steps that are neither host effects nor shared effects is not an input, and where a strand executes, and whether two strands execute at the same time, are not observable.
-The observable behavior of an execution is its external history of host execution events [HOST-2] and the way it ends [EXEC-8], and two executions that receive the same inputs in the same order execute every context identically.
+The observable behavior of an execution is its external history of host execution events [HOST-2] and the way it ends [EXEC-8].
+Of a program no execution of which has a race [EXEC-4] or a stuck strand [EXEC-8], two executions that receive the same inputs in the same order and meet no resource exhaustion [SCOPE-3] have the same observable behavior and execute every context alike: the steps of each context in one are a prefix of its steps in the other, and the same where the context completed in both.
 Rejection: none.
 
 [EXEC-8] A strand that has not completed and takes no further step is in exactly one of four stops: it waits legally [WAIT-2]; it has met resource exhaustion [SCOPE-3]; its execution has ended; or it is stuck, which is every other case, its next step not being defined [EXEC-5].

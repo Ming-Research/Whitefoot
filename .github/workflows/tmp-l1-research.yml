@@ -1,10 +1,9 @@
 # Temporary, for work 503 only, removed before its full check: on each push of
 # the work's branch, and of a commit the engine pushes for one of the work's
 # test requests, it runs the stages of proof.yml's job in that job's order, so
-# that the label tmp-l1-all reads what its one cold build takes, then checks
-# each Lean file of research/investigations/l1-determinism/ against the
-# library they built, and reports each output as a check annotation, which the
-# work reads without the job's log.
+# that the label tmp-l1-all reads what its one cold build takes, and reports
+# each output as a check annotation, which the work reads without the job's
+# log.
 name: tmp-l1-research
 
 on:
@@ -37,7 +36,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: The stages of proof.yml's job and each research file
+      - name: The stages of proof.yml's job
         working-directory: proof
         run: |
           # GitHub keeps the first 4 KiB of an annotation, so report the end of
@@ -58,15 +57,9 @@ jobs:
               report notice "$name" "$RUNNER_TEMP/$name.txt"
             else
               report error "$name" "$RUNNER_TEMP/$name.txt"
-              status=1
-            fi
-          done
-          for file in ../research/investigations/l1-determinism/*.lean; do
-            name=$(basename "$file" .lean)
-            if perl ../.github/run-check.pl "tmp-l1-$name" lake env lean "$file" > "$RUNNER_TEMP/$name.txt" 2>&1; then
-              report notice "$name" "$RUNNER_TEMP/$name.txt"
-            else
-              report error "$name" "$RUNNER_TEMP/$name.txt"
+              # The first errors, which the end of a long output leaves out.
+              grep -A4 "error:" "$RUNNER_TEMP/$name.txt" | head -c 3500 > "$RUNNER_TEMP/$name-first.txt" || true
+              report error "$name-first" "$RUNNER_TEMP/$name-first.txt"
               status=1
             fi
           done

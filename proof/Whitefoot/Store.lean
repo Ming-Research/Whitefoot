@@ -128,7 +128,7 @@ def admitted (a : Access) (holding : List ObjId) : Bool :=
 
 end Access
 
--- spec EXEC-2 14d704de1569f4c1
+-- spec EXEC-2 4bc62beb64966752
 /-- The store: what each root holds. A place under a root holds the part of
 that value its path selects, or no value. A root that holds nothing has no
 entry. -/
@@ -153,9 +153,12 @@ def get? (s : Store) (p : Place) : Option Held :=
 /-- Whether a place holds a value. -/
 def holds (s : Store) (p : Place) : Bool := (s.get? p).isSome
 
+-- spec EXEC-2 b7bf16909b1a2fd7
 /-- Whether a root exists. A binding exists while its activation does, from
-the step that begins the activation to the step that ends it; every other
-root exists throughout. -/
+the step that begins the activation (`beginActivation`) to the step that ends
+it (`dropActivation`): the return of a call, or for the first activation of a
+started context or an overlapped member the join that waits for that strand.
+Every other root exists throughout. -/
 def rootExists (s : Store) : Root → Bool
   | .binding act _ => s.acts.contains act
   | _ => true
