@@ -1,0 +1,149 @@
+# Temporary (work 791): the per-test seconds of the gate's parts, and a replay of
+# the fast workflow's own steps on a GitHub machine, to show that the test
+# runner option gives libtest's times without a rebuild and that the names,
+# the ledger entries and the refusals reach the results. Removed before the
+# full check.
+name: tmp-test-times
+on:
+  push:
+    branches: ['**']
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {group: unit, shard: 1/4, name: unit-1}
+          - {group: unit, shard: 2/4, name: unit-2}
+          - {group: unit, shard: 3/4, name: unit-3}
+          - {group: unit, shard: 4/4, name: unit-4}
+          - {group: corpus, shard: walk-1/3, name: walk-1}
+          - {group: corpus, shard: walk-2/3, name: walk-2}
+          - {group: corpus, shard: walk-3/3, name: walk-3}
+          - {group: corpus, shard: receipts, name: receipts}
+          - {group: corpus, shard: rest, name: rest}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Decline core dumps
+        run: sudo sysctl -w kernel.core_pattern=core
+      - name: The part, as the gate runs it
+        env:
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          WHITEFOOT_CHECK_TIMEOUT: 1800
+          STAGE_LOG: ${{ runner.temp }}/stage.log
+        run: |
+          set -o pipefail
+          make check-group GROUP="${{ matrix.group }}" SHARD="${{ matrix.shard }}" 2>&1 | tee "$STAGE_LOG"
+      - name: What the run step compiled, and the seconds of each test
+        if: always()
+        env:
+          STAGE_LOG: ${{ runner.temp }}/stage.log
+        run: |
+          {
+            echo "compiling lines before the first test result and after it:"
+            awk '/^test result:/ { seen = 1 } /^ +Compiling / { if (seen) after++; else before++ } END { print before + 0, after + 0 }' "$STAGE_LOG"
+            echo "tests with a reported time: $(grep -cE ' <[0-9.]+s>$' "$STAGE_LOG")"
+            echo "tests without: $(grep -E '^test .* \.\.\. (ok|FAILED|ignored)' "$STAGE_LOG" | grep -vcE ' <[0-9.]+s>$')"
+            grep -E '^ +(Finished|Running|Executable) ' "$STAGE_LOG" | head -20
+            echo "tests over 0.5 s, slowest first:"
+            sed -nE 's/^test (.*) \.\.\. (ok|FAILED|ignored.*) <([0-9.]+)s>$/\3\t\1/p' "$STAGE_LOG" \
+              | sort -rn | awk -F '\t' '$1 >= 0.5' | head -150
+          } > "$RUNNER_TEMP/times.txt"
+          cat "$RUNNER_TEMP/times.txt"
+          body=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' "$RUNNER_TEMP/times.txt")
+          echo "::notice title=times ${{ matrix.name }}::${body:0:60000}"
+
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_GATE_LTO=off" >> "$GITHUB_ENV"
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Decline core dumps
+        run: sudo sysctl -w kernel.core_pattern=core
+      - name: Replay the steps of fast.yml's job tests
+        env:
+          FAST_SCRIPT: .github/fast-state.sh
+          FAST_JUNIT: .github/junit.py
+          FAST_WHOLE_WALKS: .github/fast-whole-walks.txt
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+        run: |
+          python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+          cat > "$RUNNER_TEMP/replay.py" <<'PY'
+          import os, subprocess, sys, yaml
+          wf = yaml.safe_load(open('.github/workflows/fast.yml'))
+          steps = {s['name']: s for s in wf['jobs']['tests']['steps'] if 'name' in s}
+          temp = os.environ['RUNNER_TEMP']
+          def run(name, env):
+              e = dict(os.environ)
+              e.update(env)
+              print('=== step:', name, flush=True)
+              return subprocess.run(['bash', '-e', '-c', steps[name]['run']], env=e).returncode
+          out = os.path.join(temp, 'output')
+          open(out, 'w').close()
+          tests = '\n'.join([
+              'semantic::kernel::derive::tests::a_problem_over_4096_atoms_is_over_the_atoms_ceiling',
+              'conformance::adapter::ledger::the_rule_map_gives_each_cited_id_its_destinations',
+              'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path',
+              'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules',
+              'driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus',
+              'conformance/type11-pos-formal-written-length-publication',
+              'ledger/type11-pos-formal-written-length-publication',
+              'ledger/blk0-pos-a-routed-row-publishes-its-payload-on-the-some-arm',
+              'ledger/no-such-entry',
+              'no such name!',
+          ])
+          base = {'GITHUB_OUTPUT': out, 'RUNNER_TEMP': temp, 'MACHINE': 'github', 'BUDGET': ''}
+          status = run('Read the names', dict(base, TESTS=tests))
+          any_named = 'any=true' in open(out).read()
+          print('any named:', any_named, 'status', status, flush=True)
+          build = run('Build the tests', base) if any_named else 0
+          ran = run('Run the named tests', dict(base, WHITEFOOT_CHECK_KILL_AFTER='10')) if any_named and build == 0 else 1
+          run('Name the results', dict(base, ANY='true' if any_named else 'false',
+                                       BUILD='success' if build == 0 else 'failure',
+                                       RUN='success' if ran == 0 else 'failure'))
+          PY
+          python3 "$RUNNER_TEMP/replay.py"
+      - name: What the replay printed and wrote
+        if: always()
+        run: |
+          {
+            for f in refused names cases ledger named; do echo "== $f"; cat "$RUNNER_TEMP/$f" 2>/dev/null; done
+            echo "== compile lines in tests.log and cases.log"
+            grep -nE '^ +(Compiling|Finished|Running) ' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/cases.log" 2>/dev/null | head -30
+            echo "== result lines"
+            grep -hE '^(test |case )' "$RUNNER_TEMP/tests.log" "$RUNNER_TEMP/cases.log" 2>/dev/null | head -40
+            echo "== junit"
+            cat "$RUNNER_TEMP/junit/tests.xml" 2>/dev/null | head -60
+          } > "$RUNNER_TEMP/replay.txt"
+          cat "$RUNNER_TEMP/replay.txt"
+          body=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' "$RUNNER_TEMP/replay.txt")
+          echo "::notice title=replay::${body:0:60000}"
