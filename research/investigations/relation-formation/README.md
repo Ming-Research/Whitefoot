@@ -167,6 +167,81 @@ No row of "Active checker formed, new formation stopped at a compiler limit" is 
 checker forms and the new formation refuses are the three of that list and the range clause of note 6, which the
 active checker refuses too.
 
+## Rejections under the draft's rules (item 479)
+
+Item 479 gives every refusal of the formation a rule, a condition and a
+reason, and prints it under the draft's rules (the owner's answer to
+`rel5-under-draft-rules`, option 1). The active rules are untouched: under
+them the formation still runs only while a test records.
+
+### What each refusal is
+
+Each of the 34 `Failure::refused` sites of `compiler/src/semantic/kernel/relation/form.rs`
+and `relation.rs` returns one of thirteen reasons (`Refusal`), and every
+reason cites [REL-5] with the condition below, read against
+`spec/next/kernel-spec.md`. The three reasons of 2026-12-06 split:
+`NonAffine` is `Product`, `Unbound` is `UnboundRoot` or `NoTwoVersions`, and
+each `NoSiteAdmits` site was read again and became the reason of the
+condition the draft fails, or a formed relation, or a limit.
+
+| Reason | Sites | REL-5 condition | The form |
+| --- | --- | --- | --- |
+| `Product` | 2 | 1 | a product of two factors neither of which is constant [REL-2] |
+| `NotAValue` | 6 | 1 | a call, a constructor, a borrow, a `move`, a literal of no number type, a truth value as an operand, or a row whose domain does not hold for every operand (note 9) |
+| `NotAnInteger` | 2 | 1 | a non-integer operand of `+`, `-`, `*`, a range endpoint or an ordering |
+| `NotARelation` | 1 | 1 | a clause whose value states no atom |
+| `Unselected` | 1 | 1 | a reference not followed by `^`, or a run or a window's pages read whole |
+| `NoSuchStep` | 8 | 1 | a step the selected value does not have, a range step among them |
+| `UnboundRoot` | 1 | 1 | a root the place's REL-3 row does not admit |
+| `NoTwoVersions` | 6 | 2 | an entry former or `unchanged` over a read with one version [MSR-3]; an entry former is refused at the former itself |
+| `NotAVariant` | 1 | 2 | a variant atom whose operand has no variants or does not declare V |
+| `NotAnEqualityType` | 3 | 2 | a value equality whose sides are not of one equality type [OP-16] |
+| `BinderUnread` | 1 | 4 | a type invariant that does not read its binder (new) |
+| `ManyBinders` | 1 | 5 | a range clause of more than two bound variables (new) |
+| `ConflictingVariants` | 1 | 5 | a conclusion requiring two variants at one key, or one its guards exclude (new) |
+
+`UnboundRoot` and `NoTwoVersions` share the two version lookups of a place,
+counted under `NoTwoVersions` above. The three conditions marked new refuse
+only relations the active checker refuses too, so
+`every_relation_the_active_checker_forms_the_new_formation_forms` loses none.
+A disequality of two non-integer values in a range clause forms where the
+values have no payload part, as the complement of their equality, and stops
+at the limit `RangePayloadDisequality` where they have one (note 6).
+
+Left to other stages, which the active checker judges today and the rule map
+maps: condition 1's field accessibility [MOD-5], the lookup of an
+invariant's root name, condition 3 (a route), condition 4's opaque type,
+field visibility and distinct names, condition 6 (a contract block holds a
+clause) and condition 7 (a postcondition no exit selects).
+
+One precedence is not judged: a range step in a read is `NoSuchStep`
+(condition 1), but where the base's type has no range kind REF-4, defined
+before REL-5, rejects the same `psuffix`, and DIAG-4 selects REF-4.
+
+### The ledger's targets
+
+Before this item 36 ledger targets cited a rule whose `Rejection:` line is
+`none`: REL-1 (13), REL-3 (4) and DER-1 (16) in `t8.jsonl`, DER-1 (2) in
+`t7.jsonl` and MSR-3 (3) in `t1.jsonl`. Each now cites the rule the draft
+gives:
+
+| Cases | Target | Where the line is |
+| --- | --- | --- |
+| `range1-neg-unchanged-loop-invariant`, `-requirement`, `-type-invariant`, `-result-rooted`, `-readonly-parameter`; `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2 | ledger |
+| `range1-neg-variant-integer-operand`, `range1-neg-variant-undeclared` | REL-5, condition 2 | ledger |
+| `range2-neg-bool-guard-undefined-payload` | REL-5, condition 5 | ledger |
+| `ent3-neg-integer-earlier-arm-equality`, `ent3-neg-integer-value-fact-in-else`, `range3-neg-integer-selection-after-write`, `range3-neg-variant-wrong-variant` | REL-6 (the active checker cites INV-1, whose rows include REL-6) | ledger |
+| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6 | `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md`: the active derivation cites RANGE-3, whose one row maps it to DER-1 |
+| `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `T8-LEDGER-PENDING.md`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
+| `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `T8-LEDGER-PENDING.md`: REL-5 forms them and the instance is derived |
+
+The matcher compares a target of RANGE-1's rows by the rule map, whose
+RANGE-1 rows include REL-5, so a REL-5 target of a case whose relation the
+formation forms is met by the active checker's RANGE-1 as well; the
+`range1-neg-unchanged-readonly-parameter` and three-binder rows of
+`driver::draft_rules::tests::draft_rules_reject_a_relation_not_formed_with_its_condition`
+show that the formation itself prints REL-5 for them.
+
 ## What the comparison does not reach
 
 - The active checker stops at a case's first rejection, so a relation after
@@ -195,9 +270,9 @@ None of these commits but `4b711f185` is on the branch.
 Each note is an observation of what the formation does; whether the language
 keeps it is the chapter's decision.
 
-1. REL-1 says "Rejection: none". The formation refuses with a reason and no
-   rule id: `NonAffine`, `Unbound`, `NoSiteAdmits`. Chapter 10 owes the
-   sentence that rejects each.
+1. REL-1 says "Rejection: none"; REL-5 states the rejection, and each reason
+   of the formation now cites it with its condition (section "Rejections
+   under the draft's rules").
 2. Every comparison is built by one constructor that merges terms, divides by
    the coefficients' greatest common divisor (rounding a bound toward the
    stronger integer bound) and orients `==` and `!=`, so `a == b` and
@@ -224,14 +299,15 @@ keeps it is the chapter's decision.
    A requirement forms it today, an enum's, a Bool's and a struct's alike
    (site test `a_non_integer_disequality_the_active_checker_forms_is_formed`),
    so every site forms it. In a range clause's guard or conclusion it is
-   `NoSiteAdmits`, as RANGE-1 refuses it today
-   (`range1-neg-equality-bool-disequality`): each conclusion holds where its
-   own reads are defined, so the payload reads under a negated equality
+   formed where the values have no payload part, a Bool's included, which
+   RANGE-1 refuses today (`range1-neg-equality-bool-disequality`, site test
+   `a_range_disequality_of_two_bools_is_formed`). Where they have one it
+   stops at the limit `RangePayloadDisequality`: each conclusion holds where
+   its own reads are defined, so the payload reads under a negated equality
    would narrow where it is claimed, and over `Option<u32>` it would not hold
    where one side is `None` and the other `Some` (site test
-   `a_range_disequality_of_payload_values_is_not_formed`). Chapter 10 owes a
-   reading of a negated value equality under per-part definedness before a
-   range relation can state it.
+   `a_range_disequality_of_payload_values_stops_at_a_limit`). [REL-1] admits
+   the form, so it is no rejection.
 7. A plain relation forms `==` of two non-integer values as the conjunction of
    their parts, each payload part required only where both sides hold its
    variant. No conformance relation depends on it. A Bool formed as a
@@ -248,7 +324,7 @@ keeps it is the chapter's decision.
    (`inv1-neg-an-affine-factor-is-not-a-measure-former`) forms this way. C2
    maps both kinds of term to values.
 9. Partial and impure rows, such as `/`, `%`, the exact `iabs`, `ineg` and
-   shifts, and a narrowing bare `cvt`, are `NoSiteAdmits`. The judgment is
+   shifts, and a narrowing bare `cvt`, are `NotAValue` (REL-5 condition 1). The judgment is
    the active checker's own FN-8 admission, `Checker::clause_admits_row`.
    A range binder takes its endpoints' integer type, so a pure, total row
    over it selects its row there: `d^[k] == iand(k, 1_u64)` forms over the

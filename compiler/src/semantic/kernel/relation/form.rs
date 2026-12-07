@@ -1186,19 +1186,20 @@ impl Former<'_> {
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
         // A version the environment does not give: an entry version has two
-        // versions to choose from or none [REL-5] condition 2, and any other
-        // read begins at a root the place does not admit.
-        let unbound = if entry {
-            Refusal::NoTwoVersions
+        // versions to choose from or none [REL-5] condition 2, refused at the
+        // entry former, and any other read begins at a root the place does
+        // not admit.
+        let (unbound, at) = if entry {
+            (Refusal::NoTwoVersions, pbase)
         } else {
-            Refusal::UnboundRoot
+            (Refusal::UnboundRoot, place)
         };
         if let Some(declaration) = self.env.used_declaration(pbase)
             && let Some(&(position, ty)) = self.binders.get(&declaration)
         {
             // A bound variable is an integer with one version.
             if entry {
-                return Err(Failure::refused(place, Refusal::NoTwoVersions));
+                return Err(Failure::refused(pbase, Refusal::NoTwoVersions));
             }
             if !suffixes.is_empty() {
                 return Err(Failure::refused(place, Refusal::NoSuchStep));
@@ -1225,7 +1226,7 @@ impl Former<'_> {
                     let version = self
                         .env
                         .version(root, entry)
-                        .ok_or_else(|| Failure::refused(place, unbound))?;
+                        .ok_or_else(|| Failure::refused(at, unbound))?;
                     let read = Read {
                         root: root.clone(),
                         steps: Vec::new(),
@@ -1249,7 +1250,7 @@ impl Former<'_> {
                 let version = self
                     .env
                     .version(&root, entry)
-                    .ok_or_else(|| Failure::refused(place, unbound))?;
+                    .ok_or_else(|| Failure::refused(at, unbound))?;
                 let read = Read {
                     root,
                     steps: Vec::new(),
