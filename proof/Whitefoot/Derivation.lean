@@ -26,9 +26,9 @@ Three readings, where the rules leave something open (recorded in
   conclusion false. Refuting it adds the clause as a range fact.
 
 Every order the derivation could choose is a parameter (`Strategy`): the
-theory step's orders, which open item a branch is split on next, and where
-each round of probing starts. No order is fixed in the model; DER-1 says no
-order changes the outcome, and `DerChoiceFree` states it.
+theory step's orders, which open item a branch is split on next, and which
+join choice a round of probing tries next. No order is fixed in the model;
+DER-1 says no order changes the outcome, and `DerChoiceFree` states it.
 -/
 
 namespace Kernel.Der
@@ -229,14 +229,10 @@ def substGet (σ : List (Atom × Affine)) (a : Atom) : Affine :=
   | some t => t.2
   | none => Affine.var a
 
-/-- A literal with the substitution made; a domain atom's component that is
-replaced by an atom is renamed. -/
+/-- A literal with the substitution made in each of its expressions, a
+domain atom's components and an unchanged atom's subscripts included. -/
 def Lit.subst (σ : List (Atom × Affine)) (l : Lit) : Lit :=
-  l.map (Affine.bind (substGet σ)) (fun a =>
-    let e := substGet σ a
-    match e.coeffs with
-    | [(b, c)] => if c == 1 && e.const == 0 then b else a
-    | _ => a)
+  l.map (Affine.bind (substGet σ))
 
 def Step.subst (σ : List (Atom × Affine)) : Step → Step
   | .sel l => .sel l
@@ -393,21 +389,36 @@ def ceilingOf (atoms mostInstances : Nat) : Option Ceiling :=
 
 def Elab.ceiling (e : Elab) : Option Ceiling := ceilingOf e.atomCount e.mostInstances
 
+/-- Every literal of facts and instances, each with every literal its ways
+can add. -/
+def implLits (ims : List Impl) : List Lit :=
+  (ims.flatMap (fun i => i.prem ++ [i.concl])).flatMap (Lit.clos true)
+
+/-- Every literal of the problem as steps 1 and 2 have completed it so far:
+the facts with no condition and the obligation's, the join bounds and type
+ranges, the facts with a condition (their conditions and conclusions), the
+instances, and the cases of the definitions and join choices opened, each
+with every literal its ways can add. -/
+def St.allLits (st : St) : List Lit :=
+  (st.lits ++ st.bounds ++ st.defs.flatMap (fun d => d.cases.flatMap id) ++
+    st.choices.flatMap (fun c => c.cases.flatMap id)).flatMap (Lit.clos true) ++
+    implLits st.facts ++ implLits st.insts
+
 -- spec DER-1 8dcea450081a8a95
 -- spec DER-1 401e6c7cc1a4be07
 /-- Steps 1 and 2 by reading (a): definitions, the first round of instances,
 definitions, the second round at the reads of the first round's instances,
-and definitions. -/
+and definitions. A family is instantiated in the first round at the values
+every literal of the problem compares its value with, and in the second at
+those the first round's instances' literals compare it with. -/
 def elaborate (p : Problem) (u : Use) : Elab :=
   let (st0, schemas) := St.init p u
   let st1 := openAll p st0
-  let lits1 := st1.lits ++ st1.defs.flatMap (fun d => d.cases.flatMap id) ++
-    st1.choices.flatMap (fun c => c.cases.flatMap id)
-  let (st2, inst1) := instRound schemas st1 st1.reads lits1
+  let (st2, inst1) := instRound schemas st1 st1.reads st1.allLits
   let st3 := openAll p st2
   let named1 := implAtoms inst1
   let reads1 := st3.reads.filter (fun r => named1.contains r.atom)
-  let lits2 := inst1.flatMap (fun i => i.prem ++ [i.concl])
+  let lits2 := implLits inst1
   let (st4, _) := instRound schemas st3 reads1 lits2
   let st5 := openAll p st4
   let most := (List.range schemas.length).foldl (fun m i =>
@@ -427,11 +438,12 @@ inductive Item where
 
 /-- The orders the derivation may take: the theory step's, which open item a
 branch is split on (an index into the open items, modulo their number), and
-where each round of probing starts among the join choices. -/
+which join choice a round of probing tries next (an index into the choices
+it has not tried yet in that round). -/
 structure Strategy where
   theory : TheoryChoice
   split : List Item → Nat
-  probe : Nat
+  probe : List Choice → Nat
 
 /-- What a decision reads of the completed problem. -/
 structure Ctx where
@@ -469,47 +481,6 @@ def Ctx.assertPass (c : Ctx) (b : Branch) : Branch :=
     if i.prem.all (c.entails b.lits) then { b with lits := b.lits ++ [i.concl] }
     else { b with pending := b.pending ++ [i] }) { b with pending := [] }
 
-def rotate {α : Type} (l : List α) (k : Nat) : List α :=
-  if l.isEmpty then l else l.drop (k % l.length) ++ l.take (k % l.length)
-
-/-- The atoms that make a join choice near: those named by a literal of the
-branch, which is no join bound and no type range, by an instance, or by a
-definition with no case among the literals. -/
-def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
-  litAtoms b.lits ++ implAtoms c.insts ++
-    (c.defs.filter (fun d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))))).map (·.atom)
-
--- spec DER-1 2325f15d2ac81433
-/-- One round of probing: each near join choice has every case the theory
-step finds contradictory with the literals dropped, and a choice left with
-one case adds it. A choice is near when the value it defines, or a value
-its inputs' facts or conditions name, is among the near atoms; its selector
-makes it near only through those. -/
-def Ctx.probePass (c : Ctx) (b : Branch) : Branch :=
-  let near := c.nearAtoms b
-  (rotate b.choices c.strat.probe).foldl (fun b ch =>
-    let names := ch.atom :: ch.names ++ (casesAtoms ch.cases).filter (fun a => a != ch.sel && a != ch.atom)
-    if names.any (fun a => near.contains a) then
-      let left := ch.cases.filter (fun cs => !c.contra (b.lits ++ cs))
-      (match left with
-      | [cs] => { b with lits := b.lits ++ cs }
-      | _ => { b with choices := b.choices ++ [{ ch with cases := left }] })
-    else { b with choices := b.choices ++ [ch] }) { b with choices := [] }
-
-/-- What is left to settle: facts and instances not asserted, and the cases
-and choices of the joins not decided. -/
-def Branch.measure (b : Branch) : Nat :=
-  b.pending.length + b.choices.length + b.choices.foldl (fun n ch => n + ch.cases.length) 0
-
-/-- Probes and asserts until nothing changes. Neither adds to the measure,
-and each change takes from it. -/
-def Ctx.settle (c : Ctx) (b : Branch) : Branch :=
-  let b' := c.assertPass (c.probePass b)
-  match below Branch.measure b' b with
-  | some ⟨b'', _⟩ => c.settle b''
-  | none => b'
-termination_by b.measure
-
 /-- Whether two expressions agree at every solution up to sign. -/
 def sameUpToSign (sol : Sol) (e d : Affine) : Bool :=
   sol.apply e == sol.apply d || sol.apply e == sol.apply (0 - d)
@@ -545,6 +516,63 @@ def Ctx.isOpen (c : Ctx) (b : Branch) (sol : Sol) : Item → Bool
   | .pair a a' =>
     let ds := c.pairDiffs sol a a'
     !ds.isEmpty && !(ds.any (heldApart sol b.lits))
+
+-- spec DER-1 2325f15d2ac81433
+/-- The atoms that make a join choice near: those named by a literal of the
+branch, which is no join bound and no type range, a case probing added being
+among them; by an instance; or by an open item: a definition with no case
+among the literals, by its value and the values its cases name, and a pair
+of reads open in the branch, by its two reads. A combination, exclusion or
+disequality that is open is a literal of the branch. -/
+def Ctx.nearAtoms (c : Ctx) (b : Branch) : List Atom :=
+  let openDefs := c.defs.filter (fun d => !(d.cases.any (fun cs => cs.all (fun l => b.lits.contains l))))
+  let openPairs := match solve c.strat.theory c.reads (c.bounds ++ b.lits) with
+    | none => []
+    | some sol => (readPairs c.reads).filter (fun pr => c.isOpen b sol (.pair pr.1.atom pr.2.atom))
+  litAtoms b.lits ++ implAtoms c.insts ++ openDefs.flatMap (fun d => d.atom :: casesAtoms d.cases) ++
+    openPairs.flatMap (fun pr => [pr.1.atom, pr.2.atom])
+
+/-- Probes one join choice: when it is near, every case the theory step
+finds contradictory with the literals is dropped, and a choice left with one
+case adds it. A choice is near when the value it defines, or a value its
+inputs' facts or conditions name, is among the near atoms; its selector
+makes it near only through those. -/
+def Ctx.probeOne (c : Ctx) (near : List Atom) (b : Branch) (ch : Choice) : Branch :=
+  let names := ch.atom :: ch.names ++ (casesAtoms ch.cases).filter (fun a => a != ch.sel && a != ch.atom)
+  if names.any (fun a => near.contains a) then
+    let left := ch.cases.filter (fun cs => !c.contra (b.lits ++ cs))
+    (match left with
+    | [cs] => { b with lits := b.lits ++ cs }
+    | _ => { b with choices := b.choices ++ [{ ch with cases := left }] })
+  else { b with choices := b.choices ++ [ch] }
+
+/-- Probes the choices not tried yet in this round, the next one each time
+the one the strategy picks. -/
+def Ctx.probeEach (c : Ctx) (near : List Atom) (b : Branch) (todo : List Choice) : Branch :=
+  match takeAt todo (c.strat.probe todo % todo.length) with
+  | none => b
+  | some (ch, ⟨rest, _h⟩) => c.probeEach near (c.probeOne near b ch) rest
+termination_by todo.length
+
+-- spec DER-1 2325f15d2ac81433
+/-- One round of probing: every join choice of the branch, in the order the
+strategy picks, against the near atoms of the branch at the round's start. -/
+def Ctx.probePass (c : Ctx) (b : Branch) : Branch :=
+  c.probeEach (c.nearAtoms b) { b with choices := [] } b.choices
+
+/-- What is left to settle: facts and instances not asserted, and the cases
+and choices of the joins not decided. -/
+def Branch.measure (b : Branch) : Nat :=
+  b.pending.length + b.choices.length + b.choices.foldl (fun n ch => n + ch.cases.length) 0
+
+/-- Probes and asserts until nothing changes. Neither adds to the measure,
+and each change takes from it. -/
+def Ctx.settle (c : Ctx) (b : Branch) : Branch :=
+  let b' := c.assertPass (c.probePass b)
+  match below Branch.measure b' b with
+  | some ⟨b'', _⟩ => c.settle b''
+  | none => b'
+termination_by b.measure
 
 -- spec DER-1 249899f757f52b98
 /-- The nonempty integer gaps of an exclusion of the sorted set `s`: below
@@ -685,7 +713,7 @@ def contradictoryState (s : Strategy) (p : Problem) : Bool :=
   e.ceiling.isNone && e.allClosed s
 
 /-- The first of each order. -/
-def Strategy.canon : Strategy := ⟨TheoryChoice.first, fun _ => 0, 0⟩
+def Strategy.canon : Strategy := ⟨TheoryChoice.first, fun _ => 0, fun _ => 0⟩
 
 def deriveCanon (p : Problem) : Outcome := derive Strategy.canon p
 

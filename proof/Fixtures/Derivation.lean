@@ -27,13 +27,16 @@ def sc (c : Int) (e : Affine) : Affine := Affine.scale c e
 /-- The range of `u64`. -/
 def u64 : Int := 18446744073709551615
 
-/-- Three strategies: the first of each choice, the last, and the middle. -/
+/-- Three strategies: the first of each choice, the last, and the middle,
+for the equality or read pair solved next, the atom solved for, the atom
+eliminated, the item split and the join choice probed. -/
 def sFirst : Strategy := Strategy.canon
 
-def sLast : Strategy := ⟨TheoryChoice.last, fun l => l.length - 1, 1⟩
+def sLast : Strategy := ⟨TheoryChoice.last, fun l => l.length - 1, fun l => l.length - 1⟩
 
 def sMid : Strategy :=
-  ⟨⟨fun l => l.length / 2, fun l => l.length / 2, fun l => l.length / 2⟩, fun l => l.length / 2, 2⟩
+  ⟨⟨fun l => l.length / 2, fun l => l.length / 2, fun l => l.length / 2⟩, fun l => l.length / 2,
+    fun l => l.length / 2⟩
 
 def strategies : List Strategy := [sFirst, sLast, sMid]
 
@@ -85,9 +88,46 @@ def half : List Lit := [.le (sc 2 (v 0) - 1), .le (1 - sc 2 (v 0))]
 #guard theory TheoryChoice.first [] half
 
 -- A domain atom in both polarities, with components that are one value.
-#guard theory TheoryChoice.first [] [.dom 3 [0, 1] true, .dom 3 [0, 1] false]
-#guard !theory TheoryChoice.first [] [.dom 3 [0, 1] true, .dom 3 [0, 2] false]
-#guard theory TheoryChoice.first [] [.dom 3 [0, 1] true, .dom 3 [0, 2] false, .eq (v 1 - v 2)]
+#guard theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 1] false]
+#guard !theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 2] false]
+#guard theory TheoryChoice.first [] [.dom 3 [v 0, v 1] true, .dom 3 [v 0, v 2] false, .eq (v 1 - v 2)]
+
+-- A range fact whose conclusion is a truth row over a domain atom of its
+-- bound variable, `forall (k in 0..n): P(k) xor k == 0`, read at `a[0]` and
+-- `a[1]`. Its instances say that `P(0)` is false and `P(1)` true, which is no
+-- contradiction, as the components are the values 0 and 1. Atoms: 0 `n`, 1
+-- `a[0]`, 2 `a[1]`, 3 `x`; placeholders 10 `k` and 11 `a[k]`. The goal
+-- `x == 1` is about a value nothing constrains, so it is open.
+def domXor : Problem :=
+  { facts := [([], .eq (v 0 - 2))],
+    schemas := [{ vars := [⟨10, 0, some (v 0)⟩],
+                  concls := [(.bxor (.dom 5 [v 10] true) (.eq (v 10)), [])],
+                  reads := [⟨11, 0, [.sub (v 10)]⟩] }],
+    reads := [⟨1, 0, [.sub 0]⟩, ⟨2, 0, [.sub 1]⟩],
+    goal := .rel (.eq (v 3 - 1)), next := 12 }
+
+#guard outcome domXor == some (.undecided [])
+
+-- An unchanged atom [MSR-3]: after a call whose postcondition is `buf
+-- unchanged`, version 2 of `buf` equals version 1 as a whole, so its element
+-- at `i` is the one read before. Atoms: 0 `i`, 1 `buf[i]` of version 1, 2
+-- `buf[i]` of version 2.
+def sameRead : Problem :=
+  { facts := [([], .same 2 [] 1 [] true)],
+    reads := [⟨1, 1, [.sub (v 0)]⟩, ⟨2, 2, [.sub (v 0)]⟩],
+    goal := .rel (.eq (v 2 - v 1)), next := 3 }
+
+#guard outcome sameRead == some .proved
+
+-- The obligation `buf unchanged` where a fact states it the other way round,
+-- which the basis decides, and over one version, which holds of itself.
+def sameGoal : Problem :=
+  { facts := [([], .same 2 [] 1 [] true)], goal := .rel (.same 1 [] 2 [] true), next := 0 }
+
+#guard outcome sameGoal == some .proved
+#guard basis TheoryChoice.first sameGoal
+#guard outcome { facts := [], goal := .rel (.same 1 [.sel 0] 1 [.sel 0] true), next := 0 } == some .proved
+#guard outcome { facts := [], goal := .rel (.same 1 [] 2 [] true), next := 0 } == some (.undecided [])
 
 /-! ## Exclusions -/
 
@@ -320,6 +360,36 @@ def joined (facts : List (List Lit × Lit)) : Problem :=
 -- `w < 0`, and the obligation is proved with no split.
 #guard outcome (joined [([], ofCmp .ge (v 2) 0), ([], ofCmp .ge (v 3) 0)]) == some .proved
 
+-- A joined value named only by a case of a definition still open at the
+-- root is near, so the root's probing decides its join [DER-1 step 4].
+-- Version 1 writes the joined value `w`, atom 5, at `buf[0]`; the read
+-- `buf[i]` of version 1, atom 4, `i` atom 6, is open at the root, and one of
+-- its cases names `w`. The join 7, selector atom 8, has a case whose
+-- condition `1 <= 0` is false, so probing drops it and adds the other,
+-- `w == b`. The obligation `buf[i] >= 0` stays open, and no join is
+-- undecided.
+def nearByDef : Problem :=
+  { facts := [],
+    reads := [⟨4, 1, [.sub (v 6)]⟩],
+    vers := [(1, .write 0 [.sub 0] (.atom 5))],
+    joins := [{ id := 7, sel := 8, cases := [[Lit.bot], []], values := [(5, [some (v 2), some (v 3)])] }],
+    goal := .rel (ofCmp .ge (v 4) 0), next := 9 }
+
+#guard outcome nearByDef == some (.undecided [])
+
+/-! ## Families -/
+
+-- A family is instantiated at a value that only a fact with a condition
+-- compares its value with [DER-1 step 1]: `a`, atom 0, is 5 where `x == 1`,
+-- and `x`, atom 1, is 1; the family `for each integer j >= 0: a != j`, its
+-- bound variable 20, instantiated at 5 makes the state contradictory.
+def famCond : Problem :=
+  { facts := [([], .eq (v 1 - 1)), ([.eq (v 1 - 1)], .le (5 - v 0)), ([.eq (v 1 - 1)], .le (v 0 - 5))],
+    schemas := [{ vars := [⟨20, 0, none⟩], concls := [(.ne (v 0 - v 20), [])], family := some 0 }],
+    goal := .rel Lit.top, next := 21 }
+
+#guard strategies.all (fun s => contradictoryState s famCond)
+
 /-! ## The order of splits -/
 
 -- Three open items, a combination, a disequality and an exclusion: `x` is 1
@@ -337,7 +407,7 @@ def threeItems (bound : Int) : Problem :=
 /-- The strategy that splits the open item at `i` while three are open, and
 the one at `j` while two are. -/
 def ordered (i j : Nat) : Strategy :=
-  ⟨TheoryChoice.first, fun l => if l.length == 3 then i else if l.length == 2 then j else 0, 0⟩
+  ⟨TheoryChoice.first, fun l => if l.length == 3 then i else if l.length == 2 then j else 0, fun _ => 0⟩
 
 /-- The six orders in which three open items can be split. -/
 def sixOrders : List Strategy :=

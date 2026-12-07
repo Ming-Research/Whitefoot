@@ -107,6 +107,17 @@ inductive Step where
   | sub (e : Affine)
   deriving DecidableEq
 
+/-- The step with its subscript mapped by `f`. -/
+def Step.mapSub (f : Affine → Affine) : Step → Step
+  | .sel l => .sel l
+  | .sub e => .sub (f e)
+
+/-- The atoms of a path. -/
+def pathAtoms (path : List Step) : List Atom :=
+  path.foldl (fun acc s => match s with
+    | .sub e => acc ++ e.atoms
+    | .sel _ => acc) []
+
 /-- A read: the read of the version `ver` along `path`, whose value is the
 atom `atom` [STATE-3]. -/
 structure Read where
@@ -118,15 +129,18 @@ structure Read where
 /-- A literal. `le e` is `e <= 0`, `eq e` is `e == 0` and `ne e` is `e != 0`;
 `excl e s` is an exclusion, `e` equal to no member of the sorted set `s`, and
 `inSet e s` its negation, `e` equal to one of them; `dom pred comps pos` is a
-domain atom [REL-1] with its predicate, the identities of its components and
-its polarity; and the four truth rows combine literals. -/
+domain atom [REL-1] with its predicate, its components' values and its
+polarity; `same v p v' p' pos` is an unchanged atom [MSR-3], the read of `v`
+along `p` and the read of `v'` along `p'` equal as whole values; and the four
+truth rows combine literals. -/
 inductive Lit where
   | le (e : Affine)
   | eq (e : Affine)
   | ne (e : Affine)
   | excl (e : Affine) (set : List Int)
   | inSet (e : Affine) (set : List Int)
-  | dom (pred : Nat) (comps : List Atom) (pos : Bool)
+  | dom (pred : Nat) (comps : List Affine) (pos : Bool)
+  | same (ver : Nat) (path : List Step) (ver' : Nat) (path' : List Step) (pos : Bool)
   | band (a b : Lit)
   | bor (a b : Lit)
   | bxor (a b : Lit)
@@ -150,6 +164,7 @@ def neg : Lit → Lit
   | .excl e s => .inSet e s
   | .inSet e s => .excl e s
   | .dom p c b => .dom p c (!b)
+  | .same v p v' p' b => .same v p v' p' (!b)
   | .band a b => .bor (neg a) (neg b)
   | .bor a b => .band (neg a) (neg b)
   | .bxor a b => .bxor (neg a) b
@@ -190,23 +205,25 @@ def clos (pol : Bool) : Lit → List Lit
 /-- The atoms a literal names. -/
 def atoms : Lit → List Atom
   | .le e | .eq e | .ne e | .excl e _ | .inSet e _ => e.atoms
-  | .dom _ c _ => c
+  | .dom _ c _ => c.flatMap Affine.atoms
+  | .same _ p _ p' _ => pathAtoms p ++ pathAtoms p'
   | .band a b | .bor a b | .bxor a b => atoms a ++ atoms b
   | .bnot a => atoms a
 
-/-- The literal with each expression mapped by `f` and each component of a
-domain atom by `g`. -/
-def map (f : Affine → Affine) (g : Atom → Atom) : Lit → Lit
+/-- The literal with each expression, component and subscript mapped by
+`f`. -/
+def map (f : Affine → Affine) : Lit → Lit
   | .le e => .le (f e)
   | .eq e => .eq (f e)
   | .ne e => .ne (f e)
   | .excl e s => .excl (f e) s
   | .inSet e s => .inSet (f e) s
-  | .dom p c b => .dom p (c.map g) b
-  | .band a b => .band (map f g a) (map f g b)
-  | .bor a b => .bor (map f g a) (map f g b)
-  | .bxor a b => .bxor (map f g a) (map f g b)
-  | .bnot a => .bnot (map f g a)
+  | .dom p c b => .dom p (c.map f) b
+  | .same v p v' p' b => .same v (p.map (Step.mapSub f)) v' (p'.map (Step.mapSub f)) b
+  | .band a b => .band (map f a) (map f b)
+  | .bor a b => .bor (map f a) (map f b)
+  | .bxor a b => .bxor (map f a) (map f b)
+  | .bnot a => .bnot (map f a)
 
 end Lit
 
@@ -347,7 +364,9 @@ def Lit.holds (I : Interp) : Lit → Prop
   | .ne e => e.eval I.val ≠ 0
   | .excl e s => e.eval I.val ∉ s
   | .inSet e s => e.eval I.val ∈ s
-  | .dom p c b => I.dom p (c.map I.val) = b
+  | .dom p c b => I.dom p (c.map (Affine.eval I.val)) = b
+  | .same v p v' p' b =>
+    ((∀ q, I.mem v (p.map (Step.val I.val) ++ q) = I.mem v' (p'.map (Step.val I.val) ++ q)) ↔ b = true)
   | .band a b => Lit.holds I a ∧ Lit.holds I b
   | .bor a b => Lit.holds I a ∨ Lit.holds I b
   | .bxor a b => (Lit.holds I a ↔ ¬ Lit.holds I b)
@@ -430,12 +449,6 @@ structure Model (p : Problem) (I : Interp) : Prop where
   reads : ReadsCoherent I p.reads
   vers : ∀ d ∈ p.vers, VerDef.holds I d.1 p.joins d.2
   joins : ∀ j ∈ p.joins, j.holds I
-
-/-- The atoms of a path. -/
-def pathAtoms (path : List Step) : List Atom :=
-  path.foldl (fun acc s => match s with
-    | .sub e => acc ++ e.atoms
-    | .sel _ => acc) []
 
 def Read.atoms (r : Read) : List Atom := r.atom :: pathAtoms r.path
 

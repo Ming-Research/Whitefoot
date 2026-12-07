@@ -6,13 +6,15 @@ import Whitefoot.Problem
 Whether a set of literals is contradictory: its equalities solved over the
 integers and written one to one over free integer parameters, two reads of
 one version along one path whose subscripts agree at every solution made one
-value, and five contradiction tests, the last by Fourier-Motzkin elimination
-of the inequalities tightened over the integers.
+value (and, by an unchanged atom [MSR-3], two reads below its two sides along
+one rest of the path), and six contradiction tests, the last by
+Fourier-Motzkin elimination of the inequalities tightened over the integers.
 
 Every order the step could choose is a parameter (`TheoryChoice`): which
-equality is solved next, which atom an equality is solved for, and which
-atom is eliminated next. DER-1 says no such choice changes the outcome; the
-model does not fix one, and the statement `DerTheoryChoiceFree` says it.
+equality, or which pair of reads ready to be made one value, is solved next,
+which atom an equality is solved for, and which atom is eliminated next.
+DER-1 says no such choice changes the outcome; the model does not fix one,
+and the statement `DerTheoryChoiceFree` says it.
 -/
 
 namespace Kernel.Der
@@ -57,12 +59,14 @@ def below {α : Type} (f : α → Nat) (a b : α) : Option {x : α // f x < f b}
 
 /-! ## The choices of the theory step -/
 
-/-- The orders the theory step may take: which of the equalities left is
-solved next, which of the atoms an equality may be solved for it is solved
-for, and which of the atoms left Fourier-Motzkin eliminates next. Each gives
-an index, taken modulo the length of the list it is given. -/
+/-- The orders the theory step may take: which equality is solved next,
+among the equalities left and the equalities of the read pairs ready to be
+made one value, each written over the parameters; which of the atoms an
+equality may be solved for it is solved for; and which of the atoms left
+Fourier-Motzkin eliminates next. Each gives an index, taken modulo the
+length of the list it is given. -/
 structure TheoryChoice where
-  eqPick : List Affine → Nat
+  solveNext : List Affine → Nat
   pivot : List Atom → Nat
   elim : List Atom → Nat
 
@@ -137,47 +141,36 @@ def reduceEq (ch : TheoryChoice) (sol : Sol) (e : Affine) : Option Sol :=
         | none => none
 termination_by e.sumAbs
 
-/-- Solves equalities one at a time, in the order `ch` picks. -/
-def solveAll (ch : TheoryChoice) (sol : Sol) (eqs : List Affine) : Option Sol :=
-  if eqs.length = 0 then some sol
-  else
-    match takeAt eqs (ch.eqPick eqs % eqs.length) with
-    | none => some sol
-    | some (e, ⟨rest, _h⟩) =>
-      match reduceEq ch sol (sol.apply e) with
-      | none => none
-      | some sol' => solveAll ch sol' rest
-termination_by eqs.length
-
 /-- A number above every atom of the lists. -/
 def freshAbove (as : List Atom) : Atom := as.foldl (fun m a => Nat.max m (a + 1)) 0
 
 /-- The atoms of a list of expressions. -/
 def atomsOfAll (es : List Affine) : List Atom := es.flatMap Affine.atoms
 
-/-- The integer solutions of a list of equalities `e == 0`, over parameters
-numbered above their atoms; none when they have none. -/
-def solveEqs (ch : TheoryChoice) (eqs : List Affine) : Option Sol :=
-  solveAll ch ⟨[], freshAbove (atomsOfAll eqs)⟩ eqs
-
-/-! ## Reads of one version along one path -/
+/-! ## Reads made one value -/
 
 def Step.shapeEq : Step → Step → Bool
   | .sel a, .sel b => a == b
   | .sub _, .sub _ => true
   | _, _ => false
 
-/-- Two reads of one version whose paths select the same labels at the same
-positions and differ at most in their subscripts. -/
-def sameShape (r s : Read) : Bool :=
-  r.ver == s.ver && r.path.length == s.path.length &&
-    (r.path.zip s.path).all (fun p => Step.shapeEq p.1 p.2)
+/-- Two paths that select the same labels at the same positions and differ
+at most in their subscripts. -/
+def stepsShape (p q : List Step) : Bool :=
+  p.length == q.length && (p.zip q).all (fun x => Step.shapeEq x.1 x.2)
 
-/-- The differences of two reads' subscripts, position by position. -/
-def subDiffs (r s : Read) : List Affine :=
-  (r.path.zip s.path).filterMap (fun p => match p with
+/-- The differences of two paths' subscripts, position by position. -/
+def stepDiffs (p q : List Step) : List Affine :=
+  (p.zip q).filterMap (fun x => match x with
     | (.sub a, .sub b) => some (a - b)
     | _ => none)
+
+/-- Two reads of one version whose paths differ at most in their
+subscripts. -/
+def sameShape (r s : Read) : Bool := r.ver == s.ver && stepsShape r.path s.path
+
+/-- The differences of two reads' subscripts, position by position. -/
+def subDiffs (r s : Read) : List Affine := stepDiffs r.path s.path
 
 /-- The pairs of distinct reads of one version and shape. -/
 def readPairs : List Read → List (Read × Read)
@@ -186,42 +179,93 @@ def readPairs : List Read → List (Read × Read)
     ((rest.filter (fun s => sameShape r s && r.atom != s.atom)).map (fun s => (r, s))) ++
       readPairs rest
 
-/-- Whether two reads' subscripts agree at every solution. -/
-def agreeAll (sol : Sol) (p : Read × Read) : Bool :=
-  (subDiffs p.1 p.2).all (fun d => sol.apply d == 0)
+/-- Two reads that are one value wherever each difference of `diffs` is
+zero. -/
+structure Link where
+  a : Atom
+  b : Atom
+  diffs : List Affine
 
-/-- Whether two reads are already one value at every solution. -/
-def merged (sol : Sol) (p : Read × Read) : Bool :=
-  sol.apply (Affine.var p.1.atom - Affine.var p.2.atom) == 0
+/-- The equality a link makes. -/
+def Link.eq (l : Link) : Affine := Affine.var l.a - Affine.var l.b
+
+/-- Where a read lies below the read of `v` along `p`: the rest of its path,
+and the differences of its subscripts from `p`'s. -/
+def underRead (v : Nat) (p : List Step) (r : Read) : Option (List Step × List Affine) :=
+  if r.ver == v && stepsShape (r.path.take p.length) p then
+    some (r.path.drop p.length, stepDiffs (r.path.take p.length) p)
+  else none
+
+-- spec DER-1 401e6c7cc1a4be07
+/-- The links an unchanged atom makes [MSR-3]: the read of `v` along `p` and
+the read of `v'` along `p'` are equal as whole values, so a read below the
+one and a read below the other along the same rest of the path are one
+value. -/
+def sameLinks (ls : List Lit) (reads : List Read) : List Link :=
+  ls.flatMap (fun l => match l with
+    | .same v p v' p' true => reads.flatMap (fun r => match underRead v p r with
+      | none => []
+      | some (q, d) => reads.filterMap (fun s => match underRead v' p' s with
+        | some (q', d') =>
+          if r.atom != s.atom && stepsShape q q' then some (Link.mk r.atom s.atom (d ++ d' ++ stepDiffs q q'))
+          else none
+        | none => none))
+    | _ => [])
+
+/-- The links of the problem: two reads of one version along one path, and
+reads below the two sides of an unchanged atom. -/
+def links (ls : List Lit) (reads : List Read) : List Link :=
+  (readPairs reads).map (fun pr => Link.mk pr.1.atom pr.2.atom (subDiffs pr.1 pr.2)) ++ sameLinks ls reads
+
+/-- A link whose differences are zero at every solution and whose reads are
+not one value yet. -/
+def Link.ready (sol : Sol) (l : Link) : Bool :=
+  l.diffs.all (fun d => sol.apply d == 0) && !(sol.apply l.eq == 0)
 
 -- spec DER-1 55ec96b00ee54fdb
-/-- Makes each pair of reads whose subscripts agree at every solution one
-value, an equality solved with the others, until no pair is left whose
-subscripts agree and whose values are not one. -/
-def congrReads (ch : TheoryChoice) (sol : Sol) (pairs : List (Read × Read)) : Option Sol :=
-  match takeNthWhere (fun p => agreeAll sol p && !merged sol p) 0 pairs with
-  | none => some sol
-  | some (p, ⟨rest, _h⟩) =>
-    match reduceEq ch sol (sol.apply (Affine.var p.1.atom - Affine.var p.2.atom)) with
-    | none => none
-    | some sol' => congrReads ch sol' rest
-termination_by pairs.length
+/-- Solves the equalities and makes the reads of each ready link one value,
+an equality solved with the others, one at a time in the order `ch` picks
+among the equalities left and the links ready, until none is left; none when
+the equalities have no integer solution. A link that is not ready stays, as
+solving more may make it ready. -/
+def solveWork (ch : TheoryChoice) (sol : Sol) (eqs : List Affine) (ls : List Link) : Option Sol :=
+  let cands := eqs ++ (ls.filter (Link.ready sol)).map Link.eq
+  if cands.length = 0 then some sol
+  else
+    let i := ch.solveNext (cands.map sol.apply) % cands.length
+    if i < eqs.length then
+      match takeAt eqs i with
+      | none => some sol
+      | some (e, ⟨rest, _h⟩) =>
+        match reduceEq ch sol (sol.apply e) with
+        | none => none
+        | some sol' => solveWork ch sol' rest ls
+    else
+      match takeNthWhere (Link.ready sol) (i - eqs.length) ls with
+      | none => some sol
+      | some (l, ⟨rest, _h⟩) =>
+        match reduceEq ch sol (sol.apply l.eq) with
+        | none => none
+        | some sol' => solveWork ch sol' eqs rest
+termination_by eqs.length + ls.length
+
+/-- The integer solutions of a list of equalities `e == 0`, over parameters
+numbered above their atoms; none when they have none. -/
+def solveEqs (ch : TheoryChoice) (eqs : List Affine) : Option Sol :=
+  solveWork ch ⟨[], freshAbove (atomsOfAll eqs)⟩ eqs []
 
 /-- The atoms of a list of literals and reads. -/
 def litAtoms (ls : List Lit) : List Atom := ls.flatMap Lit.atoms
 
 def readAtoms (rs : List Read) : List Atom := rs.flatMap Read.atoms
 
-/-- The integer solutions of the literals' equalities and of the reads made
-one value; none when there is no integer solution. -/
+/-- The integer solutions of the literals' equalities, with the reads of
+each link made one value; none when there is no integer solution. -/
 def solve (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Option Sol :=
   let eqs := ls.filterMap (fun l => match l with
     | .eq e => some e
     | _ => none)
-  let base := freshAbove (litAtoms ls ++ readAtoms reads)
-  match solveAll ch ⟨[], base⟩ eqs with
-  | none => none
-  | some sol => congrReads ch sol (readPairs reads)
+  solveWork ch ⟨[], freshAbove (litAtoms ls ++ readAtoms reads)⟩ eqs (links ls reads)
 
 /-! ## Fourier-Motzkin elimination -/
 
@@ -265,14 +309,31 @@ def fm (ch : TheoryChoice) (rows : List Affine) : Bool :=
 /-! ## The theory step -/
 
 /-- Whether a domain atom and the atom with the same components, one by one
-one value at every solution, and the other polarity are both literals. -/
+equal at every solution, and the other polarity are both literals. -/
 def domClash (sol : Sol) (ls : List Lit) : Bool :=
   ls.any (fun l => match l with
     | .dom p c true => ls.any (fun l' => match l' with
       | .dom p' c' false =>
-        p == p' && c.length == c'.length &&
-          (c.zip c').all (fun ab => sol.apply (Affine.var ab.1) == sol.apply (Affine.var ab.2))
+        p == p' && c.length == c'.length && (c.zip c').all (fun ab => sol.apply (ab.1 - ab.2) == 0)
       | _ => false)
+    | _ => false)
+
+/-- Whether the read of `v` along `p` and the read of `w` along `q` are one
+read at every solution. -/
+def sameRead (sol : Sol) (v : Nat) (p : List Step) (w : Nat) (q : List Step) : Bool :=
+  v == w && stepsShape p q && (stepDiffs p q).all (fun d => sol.apply d == 0)
+
+-- spec DER-1 401e6c7cc1a4be07
+/-- Whether an unchanged atom is negated where its two reads are one read,
+or where the atom over the same two reads, in either order, is a literal. -/
+def sameClash (sol : Sol) (ls : List Lit) : Bool :=
+  ls.any (fun l => match l with
+    | .same v p v' p' false =>
+      sameRead sol v p v' p' || ls.any (fun l' => match l' with
+        | .same w q w' q' true =>
+          (sameRead sol v p w q && sameRead sol v' p' w' q') ||
+            (sameRead sol v p w' q' && sameRead sol v' p' w q)
+        | _ => false)
     | _ => false)
 
 -- spec DER-1 55ec96b00ee54fdb
@@ -280,15 +341,15 @@ def domClash (sol : Sol) (ls : List Lit) : Bool :=
 of the problem. They are when the equalities and the reads made one value
 have no integer solution, the two sides of a disequality agree at every
 solution, an excluded expression is fixed by every solution to a member of
-its set, a domain atom occurs in both polarities, or the inequalities have
-no rational solution once each is written over the parameters and
-tightened. A combination is no literal of this step: its ways are cases of
-step 4. -/
+its set, a domain atom occurs in both polarities, an unchanged atom is
+negated over two reads it holds of, or the inequalities have no rational
+solution once each is written over the parameters and tightened. A
+combination is no literal of this step: its ways are cases of step 4. -/
 def theory (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Bool :=
   match solve ch reads ls with
   | none => true
   | some sol =>
-    domClash sol ls ||
+    domClash sol ls || sameClash sol ls ||
     ls.any (fun l => match l with
       | .ne e => sol.apply e == 0
       | .excl e s => (sol.apply e).isConst && s.contains (sol.apply e).const

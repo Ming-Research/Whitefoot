@@ -29,12 +29,14 @@ graph LR
 ```
 
 Every order the rules leave free is a parameter of the model (`Strategy`,
-`TheoryChoice`): which equality is solved next and for which atom, which
-atom Fourier-Motzkin elimination removes next, where a round of probing
-starts and which open item a branch is split on. The model fixes none of
-them; that none changes the outcome is the statements `DerTheoryChoiceFree`
-and `DerChoiceFree`, and the fixtures run each problem under three
-strategies and require one outcome.
+`TheoryChoice`): which equality, or which pair of reads ready to be made one
+value, is solved next, interleaved as the choice picks them, and for which
+atom; which atom Fourier-Motzkin elimination removes next; which join choice
+a round of probing tries next; and which open item a branch is split on. The
+model fixes none of them; that none changes the outcome is the statements
+`DerTheoryChoiceFree` and `DerChoiceFree`, and the fixtures run each problem
+under three strategies, the first, last and middle of every choice, and
+require one outcome.
 
 The derivation is total without a step count. Step 2 stops once a pass
 opens nothing or the problem passes 4,096 atoms, which is DER-2's ceiling.
@@ -86,6 +88,32 @@ literals"; over the integers every bound `e <= 0` is the strict comparison
 written version strictly above the written place is a value of its own:
 relations read integers, and a value above a place is an aggregate.
 
+Where the rules say it, the model follows their words rather than a
+narrower set:
+
+- **A family's values.** Step 1 instantiates a family "at each value that a
+  literal compares the fact's value with". The model takes every literal of
+  the problem: the facts with no condition and the obligation's, the join
+  bounds and type ranges (step 4 names both as literals), the conditions and
+  conclusions of the facts with a condition, the instances, the cases of
+  every definition and join choice opened, and the comparisons inside a
+  combination.
+- **The unchanged atom.** Step 2's last sentence, "an unchanged atom is the
+  equality of the two versions' whole reads [MSR-3]", is the literal
+  `same v p v' p'`: the read of `v` along `p` and the read of `v'` along `p'`
+  equal as whole values, every path below them reading the same content.
+  The theory step makes a read below the one and a read below the other
+  along one rest of the path one value, as it makes two reads of one version
+  one value, and finds a negated unchanged atom contradictory where its two
+  reads are one read or the atom over them is a literal. Part L7 forms it
+  from `P unchanged`.
+- **A domain atom's components** are values, affine expressions, so an
+  instance's components are its tuple's values and two instances' atoms
+  clash only where their components are equal.
+- **Near.** A join's choice is near when a value it names is named by an
+  open item: an open definition names its value and the values its cases
+  name, and an open pair of reads its two reads.
+
 ## What the other parts hand to this one
 
 L9 defines the layer the derivation reads and imports nothing of parts L5,
@@ -131,6 +159,10 @@ with `#guard`, under three strategies:
 | `sharePos` | `share1-pos-frozen-range-read` (target run, exit 7), the postcondition of `fill` | proved |
 | `shareNeg` | `share1-neg-frozen-range-wrong-value` (target reject DER-1) | refuted |
 | `innerRange` | a clause whose range is strictly inside its read's definedness | proved |
+| `domXor` | a range fact with a domain atom of its bound variable, instantiated at two values | open, not proved by a false clash |
+| `sameRead`, `sameGoal` | `P unchanged` after a call, and owed | proved |
+| `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
+| `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
 
 The rest check DER-1 step 3's arithmetic (integer solving in both orders,
 tightening, no tightening after elimination), the exclusion gaps, DER-2's
