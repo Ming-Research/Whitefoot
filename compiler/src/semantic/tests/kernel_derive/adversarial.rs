@@ -12,7 +12,6 @@ use crate::semantic::kernel::derive::join::bounds;
 use crate::semantic::kernel::derive::number::Num;
 use crate::semantic::kernel::relation::{Atom, CompareOp, Exact, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Carried, Fact, Selected};
-use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::stand_in::walk;

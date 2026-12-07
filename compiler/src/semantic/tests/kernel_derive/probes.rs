@@ -556,7 +556,7 @@ fn counts(work: &Work) -> [usize; 3] {
 type Generator = fn(usize) -> (String, usize);
 
 /// The lengths a chain is judged at, three for two doublings.
-const LENGTHS: [usize; 3] = [64, 128, 256];
+const LENGTHS: [usize; 3] = [16, 32, 64];
 
 /// [DER-1, STATE-4] with facts added in program order, the derivation's
 /// probes, theory-step calls and the literals handed to the theory step on

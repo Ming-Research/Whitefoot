@@ -560,7 +560,10 @@ fn a_join_reads_another_join_s_bound_without_following_it_and_reads_type_ranges(
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     let facts = state.facts(point).expect("facts");
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{facts:?}");
-    let x = values_of(&goal)[0];
+    let x = *values_of(&goal)
+        .iter()
+        .find(|value| matches!(state.node(**value), Node::Select { .. }))
+        .expect("x is joined");
     assert!(
         !facts.iter().any(|fact| states(fact, &[(x, -1)], 0)),
         "no bound the type range gives alone: {facts:?}"
