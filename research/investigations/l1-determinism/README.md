@@ -11,8 +11,7 @@ The Lean files the results name were checked beside this record and have
 since moved into the proof library, where the build checks them:
 `Scripts.lean` is `proof/Fixtures/Determinism.lean`, its tests now comparing
 exactly what the statements of the library state; `Confluence.lean` is
-`proof/Whitefoot/Confluence.lean`, whose `refl` and `bisim` now take good
-states; `Shape.lean` is `proof/Whitefoot/StepShape.lean`; and `Statement.lean`
+`proof/Whitefoot/Confluence.lean`, whose `bisim` now takes good states; `Shape.lean` is `proof/Whitefoot/StepShape.lean`; and `Statement.lean`
 became `InputsDetermineContexts` itself in `proof/Whitefoot/Statements.lean`.
 
 ## Questions, and what would answer each either way
@@ -241,7 +240,7 @@ ends the execution (`halt`) is one that the orders still cover; two machines
 are equivalent (`eqv`) when they hold the same value at each root, the same
 activations, objects and strands whatever the order of their lists, the same
 counts and end, the same external history and the same events of each strand
-(`same` of `Scripts.lean`); a machine is good when an execution with every
+(`Machine.Same`, which `same` of the fixture tests); a machine is good when an execution with every
 order open reaches it and the code's executions are safe; `ev` is
 `strandEvents`, `out` is `observable` and `comp` is `CompletedIn`. Each field
 is then a lemma on the machine. `proof/Whitefoot/Determinism.lean` makes this
@@ -319,8 +318,8 @@ which `emit` alone changes, and every read of those lists in the step function
 is a `find?`, an `any`, a `contains` or a `filter`. A state kept in a
 canonical form, in which equal lookups mean equal states, would make `eqv`
 equality apart from the trace: `bisim` would need no proof, a later change of
-a function of the machine would owe no lemma beside it, and `refl` and `bisim`
-would need no `good`.
+a function of the machine would owe no lemma beside it, and `bisim` would need
+no `good`.
 
 It was not tried. Its costs, read from the code: it rewrites the functions of
 `Store.lean`, `Objects.lean` and `Interpreter.lean` that hold these lists; the
