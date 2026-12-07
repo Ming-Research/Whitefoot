@@ -38,10 +38,15 @@ type is `Ty.named d targs cargs`.
   `(name, σ.Carried, kind)`; for a setting built by `CarryInputs.setting`,
   a `σ.Carried` is a `Lifted`, whose meaning over the root `name` is
   `Lifted.holds σ f (.name name) c`, and whose instance at one tuple of its
-  subscripts' values is `Lifted.holdsAt`. STATE-2's entry row (L8), DER-1's
-  first step (L9), PRF-2's type lookup (L10, "named with that part as the
-  first value", the read `Lifted.partTerm` at the tuple) and SHARE-2 (L12)
-  read these.
+  subscripts' values is `Lifted.holdsAt`. STATE-2's entry row (L8), PRF-2's
+  type lookup (L10, "named with that part as the first value", the read
+  `Lifted.partTerm` at the tuple) and SHARE-2 (L12) read these.
+- **Part L9.** DER-1's first step takes an invariant carried to a part as a
+  `Schema` of `Problem.lean`: its bound variables are the path's subscripts
+  and the declared clause's own, and its reads are those of
+  `Lifted.stated` over the part. Neither part maps a `Lifted` to a
+  `Schema`; that map belongs with the map from L8's state to an L9
+  `Problem`, which `LEAN-L9.md` reports for items of their own.
 - **Item 762.** A run monitor at REL-3's type sites calls `decideWalk`,
   which is linear in the value.
 
