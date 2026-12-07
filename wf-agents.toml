@@ -304,6 +304,8 @@ too_long = "1h"
 sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
+# Bytes do not vary between rounds, so no metric decides and each is reported.
+resolution = {}
 inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-bytes", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
 open = ["arguments"]
 artifact = "measurement"
