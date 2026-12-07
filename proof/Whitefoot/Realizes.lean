@@ -157,7 +157,7 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (Loc Ty × Ty)
 unless the target's type has copy, when the spelling reads it [OP-12,
 OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
-  true
+  !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
