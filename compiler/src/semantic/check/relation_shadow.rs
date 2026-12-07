@@ -38,6 +38,7 @@ use super::{
 /// formation's outcome.
 pub(super) struct Shadow {
     site: Site,
+    home: Option<(String, String)>,
     range: bool,
     spelling: String,
     new: Result<Formed<Read>, FormationFailure>,
@@ -62,6 +63,7 @@ impl Shadow {
     fn record_outcome(self, old: OldOutcome) {
         recording::record(FormationRecord {
             site: self.site,
+            home: self.home,
             range: self.range,
             spelling: self.spelling,
             old,
@@ -139,8 +141,21 @@ impl Checker<'_, '_> {
             .filter(|other| *other != site.site)
             .map(|other| (other, formed_at(&RelationSite { site: other, ..site })))
             .collect();
+        let home = site.function.and_then(|function| {
+            match self
+                .types
+                .declarations
+                .declaration_home(function.declaration)?
+            {
+                (crate::PackageKey::Standard, module) => {
+                    Some((module.join("::"), function.name.clone()))
+                }
+                _ => None,
+            }
+        });
         Some(Shadow {
             site: site.site,
+            home,
             range,
             spelling: tree.source_spelling(node).unwrap_or_default(),
             new: formed_at(&site),

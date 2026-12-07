@@ -595,3 +595,142 @@ possible. In the chapter's text:
   `Array`, `Slots`, `Ring`, `Segments`, `Paged` and both range referents
   have, instead of a list that names some of them (section 7, rows 4 and 5).
 
+
+## 15. The table beside the active checker (item 478)
+
+Item 478 (C11 of `research/investigations/spec-redesign/SKELETON.md`) builds
+the block `compiler/src/semantic/kernel/property.rs` from the draft's table:
+`compiler/build.rs` reads chapter 6's table, its table of values, appendix B's
+host row and each host module's Changes by itself table, through
+`kernel/property/source.rs`. The active checker stays the acceptance path.
+While a compiler test records, each property it decides by a type is also
+read from the table (`compiler/src/semantic/check/property_shadow.rs`), and
+`driver::tests::property_table` compares the two over every conformance case.
+This section lists the active checker's sites that branch on a type's kind,
+for C13, which deletes them with the active checker, and says which
+comparison covers each. Measured 2026-12-07.
+
+The comparison over the conformance corpus at 843e33c48, the counts
+printed by its run on the scratch commit d3be4a5f6, which differs only in
+KeySet's Release cell (records compared, and the records the table answered
+otherwise):
+
+| Question | Active answer | Records | Otherwise |
+| --- | --- | --- | --- |
+| Copy | `model.rs` `type_has_copy_capability` | 245325 | 0 |
+| Drop | `linearity.rs` `linearity_class` | 245325 | 0 |
+| Release does work | `linearity.rs` `has_nonempty_release` | 248366 | 0 |
+| `==` | `expressions/equality.rs` `first_non_equality_part` | 245325 | 0 |
+| Const item | `types.rs` `const_eligible_type` | 245325 | 90180 |
+| Own storage on the heap | `types.rs` `names_heap_storage` | 5459 | 0 |
+| Frozen content | `frozen.rs` `first_unfrozen_part` | 31 | 0 |
+| Guard | `frozen.rs` `first_self_changing_part` | 22 | 0 |
+| Own handle | `frozen.rs` `first_own_handle_part` | 17 | 0 |
+| One-word cell | `decision_cell.rs` `reaches_decision_cell` | 126827 | 0 |
+| TYPE-9 placement, per site | `types.rs` `reject_placement` | 1270742 | 5 |
+
+On that scratch commit the 3052 release records of `KeySet` answer
+otherwise and the test fails naming them. The per-type records read every
+complete nominal, every element type, the types those name, and each
+signature's parameter and result types; a key set is only ever a local or a
+referent, so without the signatures its cell was never asked.
+
+- The 90180 const-item records are the enum row's Placement, the owner's
+  decision of section 7 row 1, and the 5 placement records are a map's
+  places, section 7 row 3. Five cases' rejections follow from them, and the
+  comparison holds them in its list `LEDGER_OWED`. They belong in
+  `tests/conformance/next/ledger/t4.jsonl`, but the ledger's check holds each
+  entry to its target under the draft's front end, which reads no type
+  property cell yet: entries written for them at 3931d6732 missed three
+  targets there (the enum constant stays refused under CONST-2, and the two
+  cases that call `shared_map_new` reach OP-1, since that front end makes a
+  map with `map_new` while the draft's appendix A still declares
+  `shared_map_new`). Item 484 moves them into the ledger once a front end
+  reaches these targets, each inferred from the case's source under the
+  draft's rules:
+
+  | Case | Target | Why |
+  | --- | --- | --- |
+  | `const2-neg-enum-not-const-eligible` | accept | CONST-2 reads the Placement cells of the type and its owned parts, and the enum row's is `any` |
+  | `type9-neg-map-field` | accept | the map row's Placement `any but const item` admits a map as a struct's field |
+  | `type9-neg-map-entry-value` | accept; rules TYPE-9, PRE-1 | the same cell admits a map as a map's entry value, and the map meets `shared_map_new`'s bound `drop` by parts; the case's SHARE-1 merges into PRE-1 |
+  | `type9-neg-map-box-content` | reject EFF-2; rules TYPE-9, EFF-2 | the cell admits a map as a `Box`'s content, and `keep` declares `reads(cell)` that its body never exhibits |
+  | `type9-neg-map-type-argument-in-a-result` | reject EFF-2; rules TYPE-9, FN-2, EFF-2 | the cell admits `Option<ConcurrentHashMap<u8>>` as the instance's result, and `nothing_of` declares `reads(handle)` that its body never exhibits |
+- At 53c4d9326, 164 copy records were the runtime-capacity `Array<T>`s:
+  OWN-1 gives an `Array` of either capacity form its element's capabilities,
+  as the draft's row does, and the active copy walk answers false. Giving the
+  walk the element's copy (700f41ab9) admits a copy-bounded parameter taking
+  an `Array<u8>` only as a referent, as the rules do, but it also accepts a
+  runtime-capacity value bound to a name, a place TYPE-9 refuses it:
+  `let copied = filters.inner;`, `let copied = cell^;` through a
+  `&Array<u8>`, and the same binding in a copy-bounded body instantiated at
+  `Array<u8>` (scratch 1908fa618, run 47794206955); before the change each is
+  refused under OWN-1 or PROV-6 (scratch 0e1025701, run 47794196037). The
+  active checker judges TYPE-9's homes only at written types, at type
+  arguments and at a move out of a cell, so the walk's false is what keeps a
+  copy of a cell's runtime-capacity content out of a binding. The change was
+  taken back. The owner chose to keep the active answer until the switch, and
+  the comparison excuses exactly these records: its entry "a runtime-capacity
+  Array's copy" predicts no copy only for a runtime-capacity `Array<T>` whose
+  Copy the table gives as its element's, so a wrong cell or resolution still
+  disagrees (decision
+  `active-copy-walk-keeps-runtime-arrays-out-of-bindings`).
+- At 8c8a787a4 one guard record answered otherwise, from
+  `share-neg-guard-reads-clock-in-key-set-entries`: the
+  active walk reads `Entries<Stamp>` through its entries, and the block's first
+  walk read only owned parts, which an `Entries<V>` has none of. SHARE-2 judges
+  every path the guard reaches, and an index step below the reference selects
+  an entry under the same root, so the block's guard walk now reads the paths
+  below a place: the owned parts and the entries or elements a referent
+  selects, never a shared object's state. Section 5's "owned parts" for a
+  guard path holds of each path; over a type it is this walk.
+- `std::snapshot::Reserve` and `Job`, which take the fieldless class row in
+  the draft and count as host handles in the active rules, meet no question
+  that tells the two rows apart in any case: no case freezes or guards one.
+- The map's Layout ceiling of section 4 is no difference in the compiler:
+  lowering gives a map `(8, 8)`, one pointer, as the draft does, while active
+  OP-9 names no map and so gives it `(32, 16)`.
+  `lowering::tests::property_layout` compares the ceilings.
+
+The sites, by column, from a survey of `compiler/src/semantic/check/` at
+700f41ab9 (functions that match a nominal or storage kind, test a prelude or
+host name, or walk a type's parts):
+
+| Column | Sites | Covered by |
+| --- | --- | --- |
+| Copy | `ownership.rs` `first_noncopy_part`; `nominals.rs` `is_copy_type` | per-type Copy |
+| Drop | `linearity.rs` `release_graph_nodes` | per-type Drop |
+| `==` | `equality.rs` `first_non_equality_part` | per-type `==` |
+| `==` | `range_clauses/aggregate.rs` `expand_range_equality` | not compared: it expands an equality into relations, C5's comparison |
+| Placement | `types.rs` `const_eligible_type`, `reject_ineligible_const_storage` | per-type const item |
+| Placement | `types.rs` `reject_placement`, reached from `generics.rs` `check_type_parameter_placement` | per-site TYPE-9 |
+| Placement | `expressions/places.rs` `reject_runtime_content_move`; `control/results.rs` `cell_taken_apart_repair` | not compared: a move out of a cell's content, decided at the move, and a repair's text |
+| Storage | `types.rs` `names_heap_storage` | per-type own storage on the heap |
+| Storage | `calls/user.rs` `reject_allocating_call_under_no_heap` | not compared: it reads which prelude operations allocate, no type's cell |
+| Release does work | `linearity.rs` `release_shape`; `cleanup.rs` `drop_paths`, `residual_drop_paths`; `places.rs` `owned_take_cleanup` | per-type release; the cleanup paths read the same classification (`compiler/src/release.rs`) |
+| Changes by itself | `frozen.rs` `first_self_changing_part` | the guard walk |
+| Shared access | `frozen.rs` `first_unfrozen_part`, `host_opaque_template`, `is_frozen_type`, `is_frozen_content_parameter`; `nominal_instances.rs` `validate_frozen_instances` | the frozen-content walk |
+| Shared access | `nominal_instances.rs` `validate_shared_instances` | the own-handle walk |
+| Shared access | `decision_cell.rs` `is_decision_cell`, `reaches_decision_cell`; `control/atomic.rs` `shared_handle_type` | the one-word-cell walk; `shared_handle_type` selects the atomic target's handle and is not compared |
+| Parts | `frozen.rs` `first_part`; `linearity.rs` `owned_components`; `inventory.rs` `activate_nominal_fields`, `activate_type`; `nominal_instances.rs` `reaches_only_complete_nominals`; `held.rs` `snapshot_graph`, `within_held_cover`; `ensures.rs` `aggregate_supplies_data` | the walks that read Parts; inventory activation and acceptance caching are no property, and SNAP-1 retires |
+| Layout ceiling | `nominals.rs` `nominal_dependencies`; `held.rs` `fixed_host_layout` | not compared: they decide which nominals embed which and whether a layout is fixed at a symbolic instance; the ceilings are lowering's, compared by the lowering test |
+| Subscript | `flat_storage.rs` `resolve_storage_path`, `table_entry_type`, `selected_place_shape`; `places.rs` `elaborate_place_member`, `resolved_place_type`, `table_entry_of`, `readonly_path_member`; `references.rs` `satisfies_referent_requirement`; `generics/operands.rs` `place_prefix_selected_kind`; `range_clauses.rs` `range_suffixes`, `range_element_suffixes`; `requires.rs` `clause_member_projections`, `clause_subscript_projection`; `types.rs` `effect_selected_position`, `effect_path` | not compared, see below |
+| Measures | `control/proofs.rs` `check_affine_atom`; `flat_storage.rs` `check_indexed_measure_use`; `places.rs` `elaborate_place_members`; `range_clauses.rs` `Selected::fixed_length`; `requires.rs` `clause_trailing_measure` | not compared, see below |
+| Reference origin | `references.rs` `check_place_borrow_through`, `resolve_borrow_storage`, `check_segment_borrow`, `check_range_formation` | not compared, see below |
+
+Subscript, Measures and Reference origin are decided while a place is
+formed, step by step, in each of the 24 sites above, with no predicate over a
+type that a record could compare: the plan's per-site OP-4, MSR-1 and REF-4
+records would need a key per place step. The new checker forms that key in
+the block that reads these cells, and that block's own comparison is where
+they meet the active checker: Subscript and Reference origin in C2's
+place-to-value state table, item 469, and Measures in C4's fact sources,
+item 471.
+48 further sites branch on a kind for no property: they form or resolve
+types and places, render names, select a lowering representation, or
+substitute regions.
+
+When the draft files move to `spec/` at the switch, C13 updates or removes
+decision `build-derives-the-draft-type-property-table` in
+`design/decisions/compiler/front-end/build-inputs.md` and the two rows of
+`.github/change-scope.sh` that name `spec/next/`.
