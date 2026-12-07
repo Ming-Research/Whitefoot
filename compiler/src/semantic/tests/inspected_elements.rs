@@ -523,7 +523,7 @@ fn misjudged(misuses: &[Misuse], rule_set: RuleSet) -> (usize, String) {
     let mut wrong = 0;
     let mut listed = Vec::new();
     for (what, function, rule, cited) in misuses {
-        let source = format!("{DECLARATIONS}{TALLY}\n{function}{MAIN}");
+        let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
         let verdict = verdict(&source, rule_set);
         let expected = format!("{rule} at `{cited}");
         if !verdict.starts_with(&expected) {
@@ -562,15 +562,19 @@ fn assert_each_misuse_cites_its_rule(misuses: &[Misuse]) {
     );
 }
 
-/// [EFF-2] a function exhibits every body access, and [OWN-13] binds each
-/// payload as a reference naming the scrutinee path extended by the payload
-/// step, so a write through the payload binder writes the subscripted storage
-/// and a row that declares only `reads` of it is refused. Each kind of the
-/// per-kind test whose row writes is judged again with `reads` in place of
-/// `writes`; the last two rows are a map callee that writes, and the control
-/// with no subscript, which cites EFF-2 before and after the change.
+/// [SET-1] a `set` target through a local reference variable is writable
+/// only when the path it names is, and through a reference parameter only
+/// when its row declares `writes` of that path; [OWN-13] makes the payload
+/// binder a reference naming the scrutinee path extended by the payload step.
+/// So a `set` through the payload of an element of storage whose row declares
+/// only `reads` cites SET-1 at the target, and [EFF-2] refuses the same write
+/// made by a callee, since the function then exhibits a write its row omits.
+/// Each kind of the per-kind test whose row writes is judged again with
+/// `reads` in place of `writes`; a map callee that writes and a window whose
+/// payload is handed to a writer follow; the two controls with no subscript
+/// cite the same rules before and after the change.
 #[test]
-fn a_write_through_a_matched_payload_is_a_write_its_row_must_declare() {
+fn a_write_through_a_matched_payload_needs_a_row_that_writes_the_element() {
     let mut wrong = 0;
     let mut listed = Vec::new();
     let map_writer = "fn poke(map: &ConcurrentHashMap<Box<u64>>, key: &[u8]) -> value: u64 reads(map), reads(key) {
@@ -597,33 +601,82 @@ fn a_write_through_a_matched_payload_is_a_write_its_row_must_declare() {
   }
 }
 ";
+    let window_handed_to_a_writer =
+        "fn handed_to_a_writer(window: &Slots<Slot, 2>, at: u64) -> result: u64 reads(window) {
+  if at < window^.len {
+    match window^[at] {
+      Held(owner: kept) => {
+        bump_box(value: kept);
+        return kept^.inner;
+      }
+      Empty() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 1000_u64;
+}
+";
+    let control_handed_to_a_writer =
+        "fn referent_handed_to_a_writer(slot: &Slot) -> result: u64 reads(slot) {
+  match slot^ {
+    Held(owner: kept) => {
+      bump_box(value: kept);
+      return kept^.inner;
+    }
+    Empty() => {
+      return 0_u64;
+    }
+  }
+}
+";
     let mut sources = KINDS
         .iter()
         .filter(|(_, function)| function.contains("writes("))
-        .map(|(kind, function)| ((*kind).to_owned(), function.replace("writes(", "reads(")))
+        .map(|(kind, function)| {
+            (
+                (*kind).to_owned(),
+                function.replace("writes(", "reads("),
+                "SET-1 at `kept^.inner`",
+            )
+        })
         .collect::<Vec<_>>();
     sources.push((
         "a map entry in a callee that writes".to_owned(),
         map_writer.to_owned(),
+        "SET-1 at `kept^.inner`",
     ));
     sources.push((
         "the control: a referent with no subscript".to_owned(),
         control.to_owned(),
+        "SET-1 at `kept^.inner`",
     ));
-    for (kind, function) in &sources {
-        let source = format!("{DECLARATIONS}\n{function}{MAIN}");
+    sources.push((
+        "a window element's payload handed to a writer".to_owned(),
+        window_handed_to_a_writer.to_owned(),
+        "EFF-2 at",
+    ));
+    sources.push((
+        "the control: a referent's payload handed to a writer".to_owned(),
+        control_handed_to_a_writer.to_owned(),
+        "EFF-2 at",
+    ));
+    for (kind, function, expected) in &sources {
+        let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
         for rule_set in [RuleSet::Active, RuleSet::Draft] {
             let verdict = verdict(&source, rule_set);
-            if !verdict.starts_with("EFF-2 at") {
+            if !verdict.starts_with(expected) {
                 wrong += 1;
             }
-            listed.push(format!("{kind} under {rule_set:?}: {verdict}"));
+            listed.push(format!(
+                "{kind} under {rule_set:?} (expected {expected}..): {verdict}"
+            ));
         }
     }
     assert_eq!(
         wrong,
         0,
-        "each undeclared write through a payload binder cites EFF-2:\n{}",
+        "each write through a payload its row does not write is refused:\n{}",
         listed.join("\n")
     );
 }
