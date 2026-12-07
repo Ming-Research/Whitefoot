@@ -331,27 +331,57 @@ with every live reference's path by this relation [EFF-5, REF-2]. -/
 def overlapsLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) (a b : Loc Ty) : Bool :=
   judgeLoc tc pr a b != .disjoint
 
+/-- Whether a step selects the elements of a storage, a set of places one
+level below it, so that an index or a range step after it selects among those
+elements and goes no deeper: a range, a page, a segment, the selector `all`
+or a window's named part [OWN-7, line 8]. -/
+def StepR.selectsElems : StepR Ty → Bool
+  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
+  | _ => false
+
+/-- The depth below its root that steps reach in storage, the depth
+`concretize` selects at: each step goes one level down, except a referent
+step, which goes none, and an index or a range step among the elements a step
+before it selected, which selects among them at their level. -/
+def levelsOf (s : List (StepR Ty)) : Nat :=
+  (s.foldl (fun (acc : Nat × Bool) x =>
+    match x with
+    | .deref => acc
+    | .index .. => if acc.2 then (acc.1, false) else (acc.1 + 1, false)
+    | .range .. => if acc.2 then (acc.1, true) else (acc.1 + 1, true)
+    | _ => (acc.1 + 1, x.selectsElems)) (0, false)).1
+
+/-- The longest prefix of steps no deeper than `n` levels (`levelsOf`): the
+place at that depth, or the elements it selects there. -/
+def takeLevels (s : List (StepR Ty)) (n : Nat) : List (StepR Ty) :=
+  (((List.range (s.length + 1)).reverse.find? fun k => decide (levelsOf (s.take k) ≤ n)).map s.take).getD []
+
 /-- Whether `w` may be a proper prefix of `t`, a destructive write's question
-[REF-2]: possible proper ancestry, a judgment distinct from overlap. -/
+[REF-2]: possible proper ancestry, a judgment distinct from overlap. Ancestry
+is depth in storage, not the count of written steps: `x[lo..hi][i]` is the
+element `x[lo + i]`, one level below `x`, so `w` is compared with `t`'s place
+at `w`'s own depth (`levelsOf`, `takeLevels`). -/
 def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path w, .path t =>
-    decide (w.steps.length < t.steps.length) && judge tc pr w (t.take w.steps.length) != .disjoint
+    decide (levelsOf w.steps < levelsOf t.steps) &&
+      judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
-      decide (s.length < s'.length) &&
-        judgeSteps tc pr ⟨.binding "", []⟩ s (s'.take s.length) true != .disjoint
+      decide (levelsOf s < levelsOf s') &&
+        judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | w, t => judgeLoc tc pr w t != .disjoint
 
 /-- Whether `c` may be `t` or a prefix of it, a consumption's or a release's
-question [REF-2]. -/
+question [REF-2], depth compared as `mayProperPrefix` compares it. -/
 def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → Bool
   | .path c, .path t =>
-    decide (c.steps.length ≤ t.steps.length) && judge tc pr c (t.take c.steps.length) != .disjoint
+    decide (levelsOf c.steps ≤ levelsOf t.steps) &&
+      judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
   | .cover _ t s, .cover _ u s' =>
     if t == u then
-      decide (s.length ≤ s'.length) &&
-        judgeSteps tc pr ⟨.binding "", []⟩ s (s'.take s.length) true != .disjoint
+      decide (levelsOf s ≤ levelsOf s') &&
+        judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
   | c, t => judgeLoc tc pr c t != .disjoint
 

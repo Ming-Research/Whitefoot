@@ -257,6 +257,32 @@ def Ev.callee : Ev Ty → Option (Nat × List (RPlace Ty))
   | .update _ f _ ws => some (f, ws)
   | _ => none
 
+/-- The owned operands of a call's arguments. -/
+def ownOperands (args : List (Arg Ty)) : List (Leaf Ty) :=
+  args.filterMap fun a =>
+    match a with
+    | .own l => some l
+    | .ref _ => none
+
+/-- The operands an event uses as values. -/
+def Ev.operands : Ev Ty → List (Leaf Ty)
+  | .init _ s | .assign _ s | .share _ s _ => s.leaves
+  | .ret (some s) _ => s.leaves
+  | .select l .. | .destructure l .. => [l]
+  | .call _ args .. | .update _ _ args _ => ownOperands args
+  | _ => []
+
+/-- Whether an operand names a reference variable with no referent step. A
+reference variable is not storage [REF-1], so the construct table writes a
+use of one as a rebinding (`formRef` through it), a reference argument, a
+returned reference or a stored one [REF-3], and never as a value. -/
+def namesRefAsValue (c : Ctx Ty) : Leaf Ty → Bool
+  | .use p _ =>
+    match p.root, p.steps with
+    | .binding r, [] => c.body.isRef r
+    | _, _ => false
+  | .lit _ => false
+
 /-- Whether a node's events can be the accesses and the control of one step
 of the machine: an event that ends a step with a control of its own
 (`Ev.endsStep`) is the node's last, and a node whose last event ends with a
@@ -265,13 +291,15 @@ through a scope-exit control. So every release a node owes, a scope exit's
 included, is its step's (`nodeReleases`), and the construct table evaluates an
 operand whose consumption leaves parts of its owner [WIN-3], or an assignment
 that displaces a value [WIN-4], in a node before a return, a call, an update,
-a creation, a transfer or a branch. -/
+a creation, a transfer or a branch. No operand is a reference variable
+(`namesRefAsValue`). -/
 def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
   let lastReleases : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
-  evs.dropLast.all (fun e => !e.endsStep) && lastReleases
+  evs.dropLast.all (fun e => !e.endsStep) && lastReleases &&
+    evs.all fun e => !(e.operands.any (namesRefAsValue c))
 
 /-- Whether every reached node of every function of a program is formed
 (`nodeFormed`), judged in the state the analysis gives on entry to it. -/

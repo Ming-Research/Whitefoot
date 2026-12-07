@@ -161,7 +161,7 @@ def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List Reject
       match sp with
       | .bare => (st, (spellingRejection c p .bare).toList)
       | .move =>
-        match consumeRejection c p, countedRejection c c.counted [p] [] with
+        match consumeRejection c p, countedRejection c c.counted ((resolve st p).map Loc.root) with
         | some r, _ => (st, [r])
         | none, some r => (st, [r])
         | none, none => (consumeEffect c st p, [])
@@ -180,12 +180,17 @@ def Src.leaves : Src Ty → List (Leaf Ty)
 [STATE-2]: each payload step of a formed place, on each location it resolves
 to, asks whether the enum before it holds that variant, and a step whose
 variant is not proved is REF-1's rejection, the rule that owns the
-obligation. -/
+obligation. A payload step the location had before, selected by an arm or
+written at an earlier formation, remains that place and asks nothing [REF-2].
+A summarized location has no path for its enum, so a step newly written
+below it asks about the written place before the step. -/
 def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option Rejection :=
-  let written : List (StepR Ty) :=
+  let dw : Nat × List (StepR Ty) :=
     match p.steps with
-    | .deref :: rest => rest
-    | s => s
+    | .deref :: rest => (1, rest)
+    | s => (0, s)
+  let d : Nat := dw.1
+  let written : List (StepR Ty) := dw.2
   let missing := ls.any fun l =>
     match l with
     | .path k =>
@@ -194,9 +199,12 @@ def payloadRejection (c : Ctx Ty) (ls : List (Loc Ty)) (p : RPlace Ty) : Option 
         match k.steps[n]? with
         | some (.payload v _) => decide (first ≤ n) && !c.proves (.variant (k.take n) v)
         | _ => false
-    | .cover _ _ suf => suf.any fun
-      | .payload .. => true
-      | _ => false
+    | .cover _ _ suf =>
+      let first := suf.length - written.length
+      (List.range suf.length).any fun n =>
+        match suf[n]? with
+        | some (.payload v _) => decide (first ≤ n) && !c.proves (.variant (p.take (d + (n - first))) v)
+        | _ => false
   if missing then some (c.reject "REF-1" "a payload step without the state's current variant fact") else none
 
 -- spec REF-1 d12bff70b29c58ed
@@ -212,7 +220,9 @@ def refToRefRejection (c : Ctx Ty) (p : RPlace Ty) : Option Rejection :=
 locations of the place before the step: the base type's reference-origin
 column gives a range kind, the contiguous kind or the run kind, and `lo <= hi`
 and `hi <= len` are proved in the state before the step [DER-1]; a step that
-fails either is REF-4's rejection, the rule that owns them. -/
+fails either is REF-4's rejection, the rule that owns them. The `len` is the
+base's: a path's, and for a summarized location, which has no path below its
+anchor, the written base's. -/
 def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Rejection :=
   let d : Nat := (writtenSteps c p).1
   let written : List (StepR Ty) := (writtenSteps c p).2
@@ -222,8 +232,12 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Reject
       match c.tc.rangeKind t with
       | none => some (c.reject "REF-4" "a range step over a base whose row gives no range kind")
       | some _ =>
-        let ls := resolve st (p.take (d + n))
-        if c.proves (.le lo hi) && ls.all (fun l => c.proves (.leLen hi l.known)) then none
+        let base : RPlace Ty := p.take (d + n)
+        let bounded : Loc Ty → Bool := fun l =>
+          match l with
+          | .path k => c.proves (.leLen hi k)
+          | .cover .. => c.proves (.leLen hi base)
+        if c.proves (.le lo hi) && (resolve st base).all bounded then none
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
     | _ => none
 
@@ -318,6 +332,63 @@ def Leaf.consumes : Leaf Ty → Bool
   | .use _ .move => true
   | _ => false
 
+/-- Whether location `t` is `x` or lies above it by identical steps: a
+reference there names the window at `x`, or what holds it, and no slot. -/
+def atOrAbove (t x : Loc Ty) : Bool :=
+  match t, x with
+  | .path p, .path q => p.root == q.root && p.steps.isPrefixOf q.steps
+  | .cover a i s, .cover b j s' => a == b && i == j && s.isPrefixOf s'
+  | _, _ => false
+
+/-- Whether a reference's location `t` lies in the slots of the window at `x`,
+of type `w`: it overlaps the window's filled slots, as every element, range
+and page reference into the window does [WIN-2], and it is not the window
+itself or a place above it, which names the window and stays valid [OP-10]. -/
+def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
+  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && !atOrAbove t x
+
+/-- The bound a reference into the window at `x` was formed under, where its
+location continues `x` by identical steps and then an element or a range
+step: `i < x.len` or `hi <= x.len` [REF-4]. Any other reference into the
+window has no bound here that a later state could prove. -/
+def windowBound (x t : Loc Ty) : Option (Query Ty) :=
+  match x, t with
+  | .path q, .path p =>
+    if p.root == q.root && q.steps.isPrefixOf p.steps then
+      match p.steps[q.steps.length]? with
+      | some (.index _ i) => some (.ltLen i q)
+      | some (.range _ _ hi) => some (.leLen hi q)
+      | _ => none
+    else none
+  | _, _ => none
+
+/-- The state with every reference into the window at the written place `x`,
+of type `w`, made invalid, except where `keeps` keeps it [OP-10]. -/
+def endWindowRefs (c : Ctx Ty) (st : AState Ty) (x : RPlace Ty) (w : Ty)
+    (keeps : Loc Ty → Loc Ty → Bool) : AState Ty :=
+  (resolve st x).foldl (fun s xl =>
+    s.invalidate c (.other fun t => intoWindow c w xl t && !keeps xl t) "a window operation ended its bound") st
+
+/-- The windows a call's substituted row may remove elements from, with their
+types: each window `x` whose `len` the row writes together with its part
+`last` or `filled`, which hold the slots an end take or a removal at an index
+takes [WIN-2]. A row that writes `len` with only `next` or `free` places
+elements and removes none. -/
+def removedWindows (c : Ctx Ty) (writes : List (RPlace Ty)) : List (RPlace Ty × Ty) :=
+  writes.filterMap fun v =>
+    match v.steps.getLast? with
+    | some (.measure m) =>
+      let x : RPlace Ty := { v with steps := v.steps.dropLast }
+      let takes := writes.any fun u =>
+        u.root == x.root && u.steps.dropLast == x.steps &&
+          (match u.steps.getLast? with
+           | some (.part _ .last) | some (.part _ .filled) => true
+           | _ => false)
+      match c.body.placeTy c.tc x with
+      | some t => if m == Layout.len && c.tc.window t && takes then some (x, t) else none
+      | none => none
+    | _ => none
+
 -- spec REF-1 19eaeb6f1ea9abc7
 /-- A call's events: its owned operands are used in order and its reference
 arguments are resolved and checked, a bare reference variable passing that
@@ -325,34 +396,41 @@ reference and any other place forming one there, with every check of a
 formation (`formationRejection`); a reference has no permission marker, and
 what the callee may write is its effect row's `writes`, with the actual paths
 substituted, each a write that invalidates the references it may be a proper
-prefix of, another argument's included. A counted binder the row writes is
-[OWN-11]'s rejection. The result binds `dest`. -/
+prefix of, another argument's included. A counted binder the row writes,
+directly or through a reference to it, is [OWN-11]'s rejection. A reference
+into a window stays valid while the bound it was formed under holds [OP-10]:
+where the row may remove elements of the window (`removedWindows`), a
+reference into it stays valid only where the state the call leaves proves its
+bound, as an insertion's result facts prove it and a removal's do not; a row
+that only places elements keeps it. The result binds `dest`. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
     (dest : Option String) : AState Ty × List Rejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
     match a with
     | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
     | .ref p => (s, rs ++ (formationRejection c s p).toList)) (st, [])
-  let rs := rs ++ (countedRejection c c.counted [] writes).toList
+  let rs := rs ++ (countedRejection c c.counted ((writes.flatMap (resolve st)).map Loc.root)).toList
   let st := writes.foldl (writeEffect c) st
+  let st := (removedWindows c writes).foldl (fun s (x, w) =>
+    endWindowRefs c s x w fun xl t => ((windowBound xl t).map c.after).getD false) st
   match dest with
   | some x => (st.bind x, rs)
   | none => (st, rs)
 
 -- spec REF-4 f43cf7e603628def
-/-- A window operation that removes the last element of `b` into `x`: the
-references whose selection it may destroy become invalid, as [OP-10] states,
-a range or page reference with the bound that formed it like any other. -/
+/-- A window operation that removes the last element of `b` into `x`, an end
+take: every reference into the window becomes invalid, whatever bound it was
+formed under, a range or page reference like any other, while a reference to
+the window itself names the window and stays valid [OP-10]. -/
 def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState Ty × List Rejection :=
   match accessRejection c st b with
   | some r => (st, [r])
   | none =>
-    let lasts := (resolve st b).map fun l =>
-      match c.body.placeTy c.tc b with
-      | some t => l.extend [.part t .last]
-      | none => l
-    let hit := fun t => lasts.any (overlapsLoc c.tc c.proves t)
-    ((st.invalidate c (.other hit) "a window operation destroyed its selection").bind x, [])
+    match c.body.placeTy c.tc b with
+    | some w => ((endWindowRefs c st b w fun _ _ => false).bind x, [])
+    | none =>
+      let hit := fun t => (resolve st b).any (overlapsLoc c.tc c.proves t)
+      ((st.invalidate c (.other hit) "a window operation destroyed its selection").bind x, [])
 
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
@@ -628,9 +706,15 @@ def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) 
 /-- A program is accepted by this chapter exactly when no judgment rejects
 it: every judgment that asks the state a question it cannot prove rejects,
 which is no defect for a sound but unprovable program, and each rejection
-names its rule. -/
+names its rule. The judgments read each loop head's settled summary, so a
+body whose summaries did not settle within `summaryFuel` is not accepted;
+`HeaderSummaryConverges` states that every body's do. -/
 def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
-  (checkOwnership tc pr prog).isEmpty
+  (checkOwnership tc pr prog).isEmpty &&
+    (List.range prog.length).all fun f =>
+      match prog[f]? with
+      | some b => (analyzeBody tc (pr f) b).converged
+      | none => true
 
 /-- Whether the static judgment holds reference variable `r` valid on entry
 to node `j` of a body. -/

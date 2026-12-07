@@ -202,6 +202,14 @@ def Body.placeTy (b : Body Ty) (tc : TypeCells Ty) (p : RPlace Ty) : Option Ty :
 /-- The derivation at the node judged. -/
 def Ctx.proves (c : Ctx Ty) : Query Ty → Bool := c.pr c.node
 
+/-- The derivation in the state the node's step leaves: at its first
+successor, or at the loop head its backedge returns to. A fact it proves
+holds on every edge into that node, this one included. -/
+def Ctx.after (c : Ctx Ty) : Query Ty → Bool :=
+  match c.body.nodes[c.node]? with
+  | some n => c.pr ((n.succ.head?).getD (n.back.getD c.node))
+  | none => c.proves
+
 /-- A rejection at the node judged. -/
 def Ctx.reject (c : Ctx Ty) (rule payload : String) : Rejection := ⟨rule, c.node, payload⟩
 
@@ -429,11 +437,13 @@ def loopAgreement (c : Ctx Ty) (entering back : AState Ty) : List Rejection :=
 -- spec OWN-11 063f0d31af979db0
 /-- A counted binder may be copied and may have a reference formed to it, but
 a consumption of it, or a call whose row writes it, inside the body of any
-loop that counts it is the rejection; each enclosing loop checks its own. -/
-def countedRejection (c : Ctx Ty) (counted : List String) (consumed written : List (RPlace Ty)) :
+loop that counts it is the rejection; each enclosing loop checks its own.
+`roots` are the roots of the locations the consumed and written places
+resolve to, so a write through a reference to the binder is a write of it. -/
+def countedRejection (c : Ctx Ty) (counted : List String) (roots : List SRoot) :
     Option Rejection :=
-  let hits := (consumed ++ written).any fun p =>
-    match p.root with
+  let hits := roots.any fun r =>
+    match r with
     | .binding x => counted.contains x
     | _ => false
   if hits then
