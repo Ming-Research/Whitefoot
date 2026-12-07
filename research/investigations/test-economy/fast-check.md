@@ -126,3 +126,57 @@ over its 40 s budget, because its tests wait. On the runners it runs with every 
   query cache (252 MB) of the library with tests, written whole each time, and the test program (54 MB). The next
   request reads both. Without the query cache rustc stopped with an internal compiler error. No setting of rustc's
   writes less of them.
+
+## The fast check in seconds, December 2026 (the criterion, written before the measurements)
+
+On 2026-12-07 the owner set that a fast check of a Whitefoot project takes seconds and does not wait. This section
+records the criterion the later measurements of this work are read against. It is written before any number of the
+work is taken; the numbers it cites from the engine's records and from this record's first part are the ones the
+criterion is derived from.
+
+### What a request is, and how its time is counted
+
+- A request is what an agent names to `run_tests` in one call: some tests by name, and perhaps the checks `static`,
+  `runtime` and `proof`. The engine runs `fast.yml` for it on the 14900K, and the agent waits for the whole run.
+- Times are the user plus system seconds of a step on one core (as in "How it was measured" above, and as
+  `.github/run-check.pl` prints them), because the machine runs many requests at once and extra threads save no
+  capacity. Clock seconds are given beside them where the wait is meant. A queue time is the engine's
+  `timed_jobs.queued_millis`: the time a job waited for a runner.
+- A light request is one source edit, at most five named tests, none of them over 5 seconds on one core.
+
+### The criterion
+
+| Quantity | Limit |
+|---|---|
+| Job `tests` of a light request: user+sys seconds | at most 20, of which the build at most 15 |
+| Job `tests` of a light request, on a quiet 14900K: clock | at most 25 s |
+| Job `tests` of a request that names a family of cases (at most 50 `conformance/<id>` or `ledger/<id>`) | at most 30 s clock |
+| Job `static` | at most 25 s user+sys |
+| Queue of a job, 90th percentile | at most 5 s |
+| Any single test a request may name | at most 5 s on one core; a longer test is not named by a fast request |
+| Per request, queue and job together, 90th percentile, a day after the change | at most 30 s |
+
+Where the numbers come from: the request of "After the change" above (a later request: 17.34 s for `tests`, 22.90 s
+for `static`, with the library at about 345,000 lines). The library is now 435,074 lines (`find compiler/src -name
+'*.rs' | xargs cat | wc -l`), and the library with its tests is one crate, which rustc reads from its first line on
+each build. The owner accepted (question `build-floor`) that the floor of a light request stays at about 15 to 20
+seconds of build until the compiler is split into crates, which is another item. A build above 15 s is reported as
+that floor, not as a failure of this work.
+
+### What the engine's records show before the change (queried 2026-12-07)
+
+Whitefoot works only, `timed.source = 'fast'`, jobs created since 2026-12-06:
+
+- Per request, queue plus the longest job: median 59 s, 90th percentile 368 s, 99th 947 s, longest 1,277 s
+  (1,014 requests).
+- Jobs: `tests` 557, 136 s on average, queue 47 s; `static` 719, 44 s on average, queue 51 s; `runtime` 25;
+  `proof` 29. `static` was in 1,155 of 1,867 requests since the first record.
+- Queue on the 14900K, average per day: 2 s (12-04), 9 s (12-05), 39 s (12-06), 78 s (12-07).
+- Job `tests` of requests that name no whole walk, median 22 to 43 s on 12-04 to 12-07; of those that name one of the
+  walks (the corpus walk, the ledger walk, the new checker's whole-corpus tests), median 92 to 196 s, 90th
+  percentile 509 to 769 s. That count was made by test-name prefix and is replaced below by one by exact name.
+- No fast run of these works was placed on GitHub's machines (`timed.picked_machine`: 412 `build_here`, 28 `first`,
+  1,137 `only`, 23 `from_title`, all on the 14900K).
+- Whitefoot's results carry no per-test time: `timed_tests` has 5,541 fast and 292,145 full results of Whitefoot
+  with `millis` empty, while every other project's results are timed (wf-agents: 67,835 fast results, 89 of them
+  flagged over the line by the engine).
