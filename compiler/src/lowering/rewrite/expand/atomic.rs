@@ -95,6 +95,7 @@ pub(super) fn atomics(
             records,
             callbacks: &mut gathered.callbacks,
             held_entries: &mut gathered.held_entries,
+            split,
         };
         let ledger = expansion.atomic(region)?;
         counters.insert(numbered_in, expansion.records);
@@ -303,6 +304,8 @@ struct Expansion<'f, 'c, 'a> {
     records: u32,
     callbacks: &'f mut Vec<Callback>,
     held_entries: &'f mut HashMap<IrValueId, HeldEntries>,
+    /// The counted loops the function's range splits outline.
+    split: &'f [IrRegionId],
 }
 
 /// Where control is while a sequence is written: a block and the place in
@@ -474,6 +477,15 @@ impl<'a> Expansion<'_, '_, 'a> {
                     self.function.analysis.regions[inner.index()].kind,
                     IrRegionKind::Arm | IrRegionKind::Body
                 )
+            })
+            // Today's lowering builds a split loop's chunk with a builder in
+            // no atomic statement, so what the loop holds takes and enters
+            // nothing; the loop itself is a statement of the block.
+            .filter(|inner| {
+                !self
+                    .split
+                    .iter()
+                    .any(|split| split != inner && self.within(*inner, *split))
             })
             .collect()
     }
