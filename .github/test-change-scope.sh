@@ -76,6 +76,8 @@ for workflow in $workflows; do
     expect "$workflow, beside what is read" false 'touches none'
     decide "$workflow" docs/guide/a.md
     expect "$workflow, the guide" true 'touches docs/guide/a.md'
+    decide "$workflow" docs/manual/a.md
+    expect "$workflow, the manual" true 'touches docs/manual/a.md'
     # A path no row names counts as read, and the reason names it.
     for path in elsewhere/a.md compilers/a.rs README docsguide/a.md; do
         decide "$workflow" docs/ideas.md "$path"
