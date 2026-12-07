@@ -23,20 +23,23 @@ gives FN 390, INV 71, PRF 40 and HOLD 23: 524 cases. The owed count is the summa
 
 | | Before the item | After |
 | --- | --- | --- |
-| all manifest cases owed (X) | 1280 | 906 |
-| FN | 335 | 29 |
-| INV | 71 | 10 |
-| PRF | 13 | 10 |
+| all manifest cases owed (X) | 1280 | 905 |
+| FN | 335 | 28 |
+| INV | 71 | 12 |
+| PRF | 13 | 8 |
 | HOLD | 16 | 12 |
 
-N1, the T3-family cases that got an entry, is 374 (1280 - 906: the difference is wholly in the four families, as
-`python3 -I` over both revisions shows). N2, the rows of #490 already on the branch, is 0: #490's rows are not merged
-yet (section 8). The 49 FN, INV and PRF cases still owed each have a ready line below (acceptance 2); the 12 HOLD
-cases still owed are #490's rows.
+N1, the T3-family cases that left the owed set, is 375 (1280 - 905: the difference is wholly in the four families, as
+`python3 -I` over both revisions shows). The ledger holds an entry for 382 manifest cases: the other seven are removed
+entries of retired step spellings whose rule ids were never ambiguous (`prf1-neg-duplicate-use`,
+`-duplicate-named-and-relation`, `-duplicate-scaled-use`, `-mismatched-coefficient-vector`, `-redundant-mixed-bound`,
+`-certified-image-after-replacement` and `prf1-pos-binder-multiplicity`), so they were never owed. N2, the rows of #490
+already on the branch, is 0: #490's rows are not merged yet (section 8). The 48 FN, INV and PRF cases still owed each
+have a ready line below (acceptance 2); the 12 HOLD cases still owed are #490's rows.
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t3.jsonl` has 464 entries. The ledger test judged each one that has a target under
+`tests/conformance/next/ledger/t3.jsonl` has 479 entries. The ledger test judged each one that has a target under
 the draft's rules and found every one at its target.
 
 | Class | Entries | What they are |
@@ -44,9 +47,9 @@ the draft's rules and found every one at its target.
 | `renumbered` | 361 | the case keeps its verdict; `rules` names the new ids its source exercises, and a reject names the new rule that owns the failing condition (REL-5 formation, REL-6 an instance not derived, GRAM-8, FN-10, SHARE-2 and the like) |
 | `relation-shape-widened` | 2 | `fn8-neg-element-offset-in-clause-place` and `fn8-neg-writable-field-below-subscript-requirement`: the shape is now admitted [REL-2] and the case is rejected for its own unbounded subscript [REL-4, REL-6] |
 | `now-redundant` | 1 | `prf1-neg-box-content-field-factor`: the shape is admitted and the certificate is redundant [PRF-1, DER-3] |
-| `tightened` | 6 | two `use` steps in a retired spelling and the four one-object cases of T7's hand-off (two second-target cases, two `shared_map_new` cases) |
+| `tightened` | 14 | ten removed entries of cases whose source writes a retired step spelling, each replaced by a case in the new spelling (section 9), and the four one-object cases of T7's hand-off (two second-target cases, two `shared_map_new` cases) |
 | `capability-retired` | 4 | `snapshot-neg-outside-atomic`, `-local-cut`, `-shared-write`, `-projected-write`: removed with an empty `replaced_by`; their source uses `std::snapshot` and their first rule HOLD-1 retires whole |
-| `new-case` | 90 | cases of the redesigned rules whose verdict the draft reaches (PR #484's and PR #540's redone cases, the key-set one-object forms, #335, PR #481, the section 5 example, #215) |
+| `new-case` | 97 | cases of the redesigned rules whose verdict the draft reaches (PR #484's and PR #540's redone cases, the key-set one-object forms, #335, PR #481, the section 5 example, #215, and seven replacements of retired step spellings) |
 
 The classes of the conclusion's section 6, over the ledger and the ready lines together:
 
@@ -55,11 +58,11 @@ The classes of the conclusion's section 6, over the ledger and the ready lines t
 | reject to accept: a contract shape that could not be written | `relation-shape-widened` | 2 (they stay reject) | 12 | the five `fn9-neg-*` shape cases, `fn9-neg-aggregate-field-result-selector`, `fn9-neg-enum-field-without-data`, four `inv1-neg-*` factor cases and `fn8-neg-requires-noncopy-cvt-local` |
 | reject to accept: values keep their facts | `transfer-keeps-facts` | 0 | 4 | `fn9-neg-return-call-result`, `fn9-neg-return-subscript-element`, `fn9-neg-formal-subscript-offset-rebound`, `fn9-neg-range-formal-subscript-offset-rebound` |
 | reject to accept: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 6 | `fn8-neg-guard-through-rebound-local-holder`, `fn8-neg-old-holder-guard-through-original-target`, `fn8-neg-disjunctive-guard-through-rebound-alias`, `inv1-neg-l0-join-missing`, `inv1-neg-l0-three-term`, `inv1-neg-l0-scaled` |
-| accept to reject, kind 1: a redundant test or certificate | `now-redundant` | 1 | 7 | `prf1-pos-explicit-affine-proof`, `-one-proof-many-consumers`, `-proof-to-postcondition`, `-measure-named-field-factor`, `-reprove-replacement-image`, `-full-use-capacity`, and the reject `prf1-neg-fact-killed-by-write`, whose certificate is redundant before its later failure |
+| accept to reject, kind 1: a redundant test or certificate | `now-redundant` | 1 | 15 | `prf1-pos-explicit-affine-proof`, `-one-proof-many-consumers`, `-proof-to-postcondition`, `-measure-named-field-factor`, `-reprove-replacement-image`, `-full-use-capacity`, the reject `prf1-neg-fact-killed-by-write`, whose certificate is redundant before its later failure, and the eight removed weighted-premise accepts of section 9, whose certificates are redundant by the basis |
 | accept to reject, kind 2: over the ceiling | `over-ceiling` | 0 | 0 | none: DER-2's two ceilings are 4096 atoms and 256 instances, and no T3 case has a problem near them |
 | accept to reject, kind 3: left behind of the eight items | | 0 | 0 | none found; the eight items are the derivation's and the operation table's, and the T5 and T1 cases hold them |
 | accept to reject, kind 4: `std::snapshot` or a `held` clause | `capability-retired` | 4 | 0 | the four `snapshot-neg-*` of this item, and #490's 19 rows |
-| outside the four kinds: a step in a retired spelling | `tightened` | 2 | 20 | 22 cases write a decimal multiplicity, a bare name or a multiplied name as a step; the source stops at GRAM-4 (section 9) |
+| outside the four kinds: a step in a retired spelling | `tightened` | 10 (removed) | 4 (two removed, two reject GRAM-4) | 22 cases write a decimal multiplicity, a bare name or a multiplied name as a step, which `proof_use` no longer derives [GRAM-4]; eight of them are in the kind 1 row above (section 9) |
 | rule ids change, or the reason of a rejection changes with the verdict | `renumbered` | 361 | 18 | the rest |
 
 ## 3. Where the draft front end differs from a target
@@ -79,7 +82,11 @@ The ledger test ran twice on this item's candidates (runs 47826076629 and 478287
 found 98 `new-case` entries whose target the draft does not reach; the second judged the rows written for existing cases
 and the repaired programs and found 70 more. Two further rows, `inv1-neg-header-invariant-moving-index-write` and
 `range3-neg-written-err-propagated-route`, were moved by hand: their target is REL-6, the active checker reports RANGE-3
-and the map gives RANGE-3 the one destination DER-1. In all, 170 lines, each with the target the redesigned rules give it.
+and the map gives RANGE-3 the one destination DER-1. A third run (run 47833902694) judged the cases of section 9 and found four
+more: `inv1-neg-loop-range-invariant-name-before-loop` and `-after-loop` want PRF-2 and the draft reports INV-1, whose map has
+no destination PRF-2 (its rows end in REL-1 to REL-6, STATE-2, STATE-5, PRF-1, DER-1 and GRAM-4; PRF-2 is RANGE-4's alone), and `prf1-neg-explicit-factor-one` and `prf1-neg-literal-factor-zero` want GRAM-4 and the draft's grammar
+is the active one. All four were moved here, with the removed entries of `inv1-neg-forward-proof-name` and
+`inv1-neg-header-name-after-loop`, whose replacements they are. In all, 172 lines, each with the target the redesigned rules give it.
 
 ## 4. Ready lines: the ledger lines that are correct once the block named reaches them
 
@@ -89,7 +96,7 @@ Each line is a ledger line; the block named moves it into `ledger/t3.jsonl`. The
 reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to the redesigned language) or in
 `tests/conformance/cases/` (the cases of the manifest).
 
-### 4.1 Cases of the manifest (67)
+### 4.1 Cases of the manifest (59)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -97,7 +104,6 @@ reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to 
 | `fn10-neg-release-requires` | `renumbered` | reject FN-10 | C5 and C12 (the checker that reports the new rule id) |
 | `fn8-neg-disjunctive-guard-through-rebound-alias` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-formal-requirement-place-unbounded-subscript` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
-| `fn8-neg-grow-vector-free-after-push` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `fn8-neg-guard-through-rebound-local-holder` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-old-holder-guard-through-original-target` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `fn8-neg-requires-non-bool-check` | `renumbered` | reject REL-5 | C5 and C12 (the checker that reports the new rule id) |
@@ -125,43 +131,36 @@ reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to 
 | `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-box-content-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-false-target-with-range-fact` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
+| `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-header-invariant-moving-index-write` | `renumbered` | reject REL-6 | C7 invariants (INV-2) with C3 |
+| `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-l0-join-missing` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `inv1-neg-l0-scaled` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `inv1-neg-l0-three-term` | `derivation-stronger` | accept | C2 state and C3 derivation |
 | `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `prf1-neg-certificate-redundant-after-l0-exhaustion` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-certificate-redundant-after-l0-header` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-certified-image-after-replacement` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-duplicate-named-and-relation` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-duplicate-scaled-use` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-duplicate-use` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-fact-killed-by-write` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-neg-inexact-combination` | `renumbered` | reject REL-6 | C8 redundancy (the basis of C3) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-mismatched-coefficient-vector` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-neg-redundant-mixed-bound` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-wrapped-index-certificate` | `renumbered` | reject REL-6 | C8 redundancy (the basis of C3) |
-| `prf1-pos-active-scaled-header-reference` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-pos-binder-multiplicity` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-pos-chained-weighted-certificates` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
+| `prf1-pos-chained-weighted-certificates` | `now-redundant` | removed, replaced by `prf1-pos-chained-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-explicit-affine-proof` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-pos-explicit-factor` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-pos-explicit-factor` | `now-redundant` | removed, replaced by `prf1-pos-explicit-factor-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-full-use-capacity` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-pos-measure-named-field-factor` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-pos-mixed-named-and-relation` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-pos-multiplied-relation-use` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-pos-mixed-named-and-relation` | `now-redundant` | removed, replaced by `prf1-pos-mixed-named-and-relation-without-certificate` | C8 redundancy (the basis of C3) |
+| `prf1-pos-multiplied-relation-use` | `now-redundant` | removed, replaced by `prf1-pos-multiplied-relation-use-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-one-proof-many-consumers` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-pos-proof-to-postcondition` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
 | `prf1-pos-reprove-replacement-image` | `now-redundant` | reject PRF-1 | C8 redundancy (the basis of C3) |
-| `prf1-pos-scaled-certificate-after-exhaustion` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-pos-three-weighted-premises` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
-| `prf1-pos-write-after-certificate` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
+| `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
+| `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
+| `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `range3-neg-written-err-propagated-route` | `renumbered` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
 
-### 4.2 New cases (103)
+### 4.2 New cases (113)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
@@ -211,18 +210,28 @@ reaches. Their sources are in `tests/conformance/next/cases/` (the cases new to 
 | `fn9-pos-owned-result-element` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
 | `fn9-pos-readonly-field-below-subscript-relation` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
 | `fn9-pos-routed-element-forwarded-error-exclusion` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
-| `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C7 invariants (INV-2) with C3 |
+| `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
+| `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
+| `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-automatic` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | C7 invariants (INV-2) with C3 |
 | `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | C2 state, C3 derivation and C4 fact sources |
 | `op4-neg-indexed-exit-measure-after-shrink` | `new-case` | reject REL-6 | C5 and C12 (the checker that reports the new rule id) |
+| `prf1-pos-chained-weighted-premises-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
 | `prf1-pos-explicit-affine-proof-without-certificate` | `new-case` | run 0 | C8 redundancy (the basis of C3) |
+| `prf1-pos-explicit-factor-without-certificate` | `new-case` | run 0 | C8 redundancy (the basis of C3) |
 | `prf1-pos-full-use-capacity-nonredundant` | `new-case` | accept | C8 redundancy (the basis of C3) |
 | `prf1-pos-measure-named-field-factor-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
+| `prf1-pos-mixed-named-and-relation-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
+| `prf1-pos-multiplied-relation-use-without-certificate` | `new-case` | run 0 | C8 redundancy (the basis of C3) |
 | `prf1-pos-one-proof-many-consumers-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
 | `prf1-pos-proof-to-postcondition-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
 | `prf1-pos-reprove-replacement-image-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
+| `prf1-pos-scaled-invariant-after-exhaustion` | `new-case` | accept | C8 redundancy (the basis of C3) |
+| `prf1-pos-scaled-invariant-in-header-body` | `new-case` | accept | C8 redundancy (the basis of C3) |
+| `prf1-pos-three-weighted-premises-without-certificate` | `new-case` | accept | C8 redundancy (the basis of C3) |
+| `prf1-pos-write-after-scaled-invariant` | `new-case` | accept | C8 redundancy (the basis of C3) |
 | `rel1-neg-requirement-bool-disequality-unproved` | `new-case` | reject REL-6 | C5 relation language (formation in a range clause) with S2 grammar |
 | `rel1-pos-loop-invariant-bool-disequality` | `new-case` | accept | C5 relation language |
 | `rel1-pos-postcondition-bool-disequality` | `new-case` | accept | C5 relation language |
@@ -339,28 +348,70 @@ recommendation, only those 19 rows change, and the four rows here with them.
 
 ## 9. The retired step spellings: a finding of this item
 
-Chapter 11 retires a decimal multiplicity, a bare name and a multiplied name as steps (`proof_use` has two productions
-left), and the record CHAPTER-11.md lists 34 conformance cases that write one. T3 owns 22 of them: `fn8-neg-grow-vector-free-after-push`,
-`inv1-neg-forward-proof-name`, `inv1-neg-header-name-after-loop` and nineteen `prf1-*` cases. They had no entry, so the
-overlay would have kept their old verdicts. Each now has a `tightened` line with the target reject GRAM-4. Most of their
-questions are gone or restated: the weighted-sum certificates are redundant by the basis (the six `now-redundant`
-cases and their `-without-certificate` repairs state it once), the duplicate and decimal-factor cases by
-`prf1-neg-duplicate-comparison-step` and `prf1-neg-duplicate-step-two-multiplicities`, the forward and expired names by
-`inv1-neg-arena-invariant-step-names-no-first-value` (PRF-2's lookup). Not restated: the vector module question of
-`fn8-neg-grow-vector-free-after-push`, whose module also needs `lib/std/collections/vector/grow-vector.wf` respelled at
-the switch (CHAPTER-11.md lists it), and the multiplication-by-binder case `prf1-pos-binder-multiplicity` (`prf1-pos-derived-multiplicity` states it with a named value).
+Chapter 11 retires a decimal multiplicity, a bare name and a multiplied name as steps: `proof_use` has two productions
+left, `use NAME(values);` and `use [MULT times] (comparison);` (chapter 4, in GRAM-4's fence). A source that writes
+one stops at the step's token [GRAM-4], and the record CHAPTER-11.md lists 34 conformance cases that write one. The
+command that finds them, run over `tests/conformance/cases`, names 36 cases: 22 whose first rule is FN, INV or PRF
+(this item's), the two `gram4-neg-*` cases (T8's, which already reject at GRAM-4) and 12 of other families.
 
-Twelve more cases of other families write a retired step. Their ledger state, from the other T items' files:
+```sh
+grep -rlE '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)' tests/conformance/cases
+```
 
-| Case | First rule | Other ledger | This item's reading |
+The 22 had no entry, so the overlay would have kept their old verdicts. Rejecting all of them at GRAM-4 would leave
+the judgments chapter 11 still makes (a repeated step, a redundant certificate, a multiplicity, a name's scope, a
+replacement after a certificate) without a case, so each case was decided by what it tests, not by its spelling:
+
+- (a) the question still stands in the new rules: the case is removed, `replaced_by` a case in the new spelling (an
+  existing new case where one already asks it); the removed entry is in the ledger when every replacement is, and
+  otherwise a ready line, because `replaced_by` must name `new-case` entries of the ledger;
+- (b) only the spelling is the point: the case keeps a `tightened` line with the target reject GRAM-4, whose `why` cites
+  GRAM-4 and PRF-1 and says the kind is outside the four of conclusion section 6;
+- (c) the question may not survive: the reason is given here.
+
+| Case | What it asks | Decision | Entry | Replacement |
+| --- | --- | --- | --- | --- |
+| `fn8-neg-grow-vector-free-after-push` | the wrapper's published postcondition at the free operation's requirement | (a) | removed, `tightened`, ledger | `fn8-neg-grow-vector-free-after-wrapped-push`: the same module without `fill`, whose steps are the only retired spellings and which nothing calls (ledger, reject REL-6, reached through FN-8's map) |
+| `inv1-neg-forward-proof-name` | a name used before its declaration | (a) | removed, `tightened`, ready | `inv1-neg-loop-range-invariant-name-before-loop`: a loop range invariant's name is in its header's scope, so a step before the loop finds no `kept` (ready, reject PRF-2) |
+| `inv1-neg-header-name-after-loop` | a header invariant's name used after its loop | (a) | removed, `tightened`, ready | `inv1-neg-loop-range-invariant-name-after-loop` (ready, reject PRF-2) |
+| `prf1-neg-certificate-redundant-after-l0-header` | a certificate over a target the header decides | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-header-bound` (ledger, reject PRF-1; the ground is the basis, DER-3) |
+| `prf1-neg-certificate-redundant-after-l0-exhaustion` | the same after exact exhaustion | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-exhaustion` (ledger, reject PRF-1) |
+| `prf1-neg-redundant-mixed-bound` | a mixed named and relation block the entering bound decides | (a) | removed, `tightened`, ledger | `prf1-neg-redundant-mixed-bound-comparison-steps` (ledger, reject PRF-1) |
+| `prf1-neg-mismatched-coefficient-vector` | factors that do not match the target; no subset or multiplier search | (a), partly (c) | removed, `tightened`, ledger | `prf1-neg-mismatched-multiplicities-redundant` (ledger, reject PRF-1): the derivation solves the linear system over every combination, so "no multiplier search" has no counterpart; what survives is that redundancy is judged before the steps and their multiplicities are used |
+| `prf1-neg-certified-image-after-replacement` | a conclusion cited after one operand is replaced | (a) | removed, `tightened`, ledger | `prf1-neg-step-over-replaced-image` (ledger, reject PRF-1): a step is derived in the entering state, where the bound on the replaced operand does not hold |
+| `prf1-neg-duplicate-use`, `prf1-neg-duplicate-named-and-relation` | one premise written twice | (a) | removed, `tightened`, ledger | `prf1-neg-duplicate-comparison-step` (existing new case) |
+| `prf1-neg-duplicate-scaled-use` | one premise under two multiplicities | (a) | removed, `tightened`, ledger | `prf1-neg-duplicate-step-two-multiplicities` (existing new case) |
+| `prf1-pos-binder-multiplicity` | a counted loop binder as a multiplicity | (a) | removed, `tightened`, ledger | `prf1-pos-binder-multiplicity-comparison-step` (ledger, run 0, `use i times (x <= y);`) |
+| `prf1-pos-explicit-factor`, `prf1-pos-multiplied-relation-use` | a scaled sum with an explicit factor of three | (a) | removed, `now-redundant`, ready | `prf1-pos-explicit-factor-without-certificate`, `prf1-pos-multiplied-relation-use-without-certificate` (ready, run 0) |
+| `prf1-pos-three-weighted-premises`, `prf1-pos-chained-weighted-certificates`, `prf1-pos-mixed-named-and-relation` | weighted combinations of bounds | (a) | removed, `now-redundant`, ready | `prf1-pos-three-weighted-premises-without-certificate`, `prf1-pos-chained-weighted-premises-without-certificate`, `prf1-pos-mixed-named-and-relation-without-certificate` (ready, accept) |
+| `prf1-pos-write-after-certificate` | a later write does not invalidate an earlier proof | (a) | removed, `now-redundant`, ready | `prf1-pos-write-after-scaled-invariant` (ready, accept) |
+| `prf1-pos-scaled-certificate-after-exhaustion`, `prf1-pos-active-scaled-header-reference` | scaled targets over the exported or the active header bound | (a) | removed, `now-redundant`, ready | `prf1-pos-scaled-invariant-after-exhaustion`, `prf1-pos-scaled-invariant-in-header-body` (ready, accept) |
+| `prf1-neg-explicit-factor-one`, `prf1-neg-literal-factor-zero` | a decimal multiplicity of one or zero is noncanonical | (b) | `tightened`, reject GRAM-4, ready | none: no decimal multiplicity can be written, and a multiplicity written as a named const of that value is a step of PRF-1 like any other |
+
+The eight weighted-premise accepts are in the kind 1 row of section 2: the targets are linear, so the basis decides them
+and a certificate with steps over them would reject as redundant [PRF-1, DER-3]; the question that stands is that the
+scaled target is accepted, and the repaired program asks it with a certificate without steps, which is never redundant.
+Of the 22, 20 are (a), two are (b), and the one partly (c) is `prf1-neg-mismatched-coefficient-vector`. The new
+PRF-1 rejects of the ledger pass under the draft because the active checker also rejects them at PRF-1 (by its own
+reason), so their ground is read from chapter 11 and is inferred.
+
+Twelve more cases of other families write a retired step. They are not this item's, and no entry here replaces theirs.
+The same standard, and what the other item's ledger says:
+
+| Case | Other ledger | What it asks | Reading and handling |
 | --- | --- | --- | --- |
-| `inv1-neg-operation-is-not-a-proof-name`, `inv1-neg-proof-names-redundant-after-l0-header`, `inv1-pos-scaled-operation-and-mode-proof-names`, `op5-neg-redundant-explicit-use-published` | OP-1, OP-5 (T5) | t5: `renumbered`, targets REL-6, PRF-1, run 0 and OP-5 | disagree: the sources do not derive `proof_use` [GRAM-4], so the target is reject GRAM-4 |
-| `mod6-pos-grow-vector-boundary` | MOD-6 (T8) | t8: `renumbered`, run 17 | disagree: the same, GRAM-4 |
-| `inv1-neg-expired-operation-proof-name`, `msr4-neg-shift-quotient-amount-replaced`, `msr4-neg-shift-quotient-multiplier-not-one`, `msr4-neg-shift-quotient-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | TYPE-6, MSR-4 (T1, T4) | none | GRAM-4 |
-| `op5-pos-redundant-comparison-not-l0` | OP-5 (T5) | none (T5 lists it as still owed) | GRAM-4 |
-| `gram4-neg-multiplied-use-relation-bare`, `gram4-neg-typed-multiplicity` | GRAM-4 (T8) | none | they already reject at GRAM-4; the kept id is the rule's |
+| `inv1-neg-operation-is-not-a-proof-name` | t5: `renumbered`, reject REL-6 | an operation family name is not a proof name | (a): no step names a local invariant now; the question is PRF-2's lookups finding nothing, which `inv1-neg-arena-invariant-step-names-no-first-value` and this item's `inv1-neg-loop-range-invariant-name-*` ask. t5's entry is a disagreement: the source stops at GRAM-4 before REL-6, and a GRAM-4 entry alone would lose the question |
+| `inv1-neg-expired-operation-proof-name` | none | an expired header name cannot be cited | (a): `inv1-neg-loop-range-invariant-name-after-loop` asks it; its owner (T4, first rule TYPE-6) removes the case with it as `replaced_by` |
+| `inv1-neg-proof-names-redundant-after-l0-header` | t5: `renumbered`, reject PRF-1 | a certificate the header and the exhaustion decide | (a): `prf1-neg-certificate-redundant-after-header-bound` and `-after-exhaustion` ask it; t5's entry is a disagreement (the source stops at GRAM-4) |
+| `inv1-pos-scaled-operation-and-mode-proof-names` | t5: `renumbered`, run 0 | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so the question may not survive; T5 decides. t5's entry is a disagreement |
+| `op5-neg-redundant-explicit-use-published` | t5: `renumbered`, reject OP-5 | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case wants named multiplicities (`const two: u8 = 2_u8;`, `use two times (...)`) in the new spelling. t5's entry is a disagreement |
+| `op5-pos-redundant-comparison-not-l0` | none (T5 lists it as owed) | a certificate whose target is nonlinear through definitions does not decide the later test | (a): the basis has no definitions, so the test is not decided and the accept stands; the case wants its steps respelled |
+| `mod6-pos-grow-vector-boundary` | t8: `renumbered`, run 17 | the boundary of a generic push through a supplied function, run to 17 | (a): in `fill`, `use counted;` and `use 2 times (index < half);` restate the header's facts, which the basis already has; the step that matters is `use (2_u64 * half <= count);`, because the `/` row's facts are not in the basis. t8's entry is a disagreement (the source stops at GRAM-4) |
+| `msr4-neg-shift-quotient-amount-replaced`, `-multiplier-not-one`, `-other-amount`, `msr4-neg-wrapping-shift-quotient-bound`, `msr4-pos-shift-quotient-digit-stored-as-byte` | none | MSR-4's shift quotient and the power atom; the step `use 10 times remainder_bound` is incidental | (a): the certificate's target is proved by the one derivation from the definitions, so the question stands with the block replaced by `;`; the T1 and T4 items decide whether each OP-6 reject keeps its ground |
+| `gram4-neg-multiplied-use-relation-bare`, `gram4-neg-typed-multiplicity` | none | the retired spellings themselves | they already reject at GRAM-4; the kept id is the rule's |
 
-The disagreements are also in the return's observations.
+The four t5 entries and the t8 entry disagree with this reading: each keeps the old verdict for a source that no longer
+parses, with no replacement, and each also goes to the return's observations.
 
 ## 10. Other cases of other families that these rules change
 
@@ -382,3 +433,11 @@ The disagreements are also in the return's observations.
   `NoSiteAdmits`, and `rel1-pos-range-clause-bool-disequality` follows REL-1 (C5 is to form it, or chapter 10 to say why not).
 - The draft's `ledger_entries_are_held_to_their_targets_under_mapped_rules` accepts a reject at any destination of a
   mapped id, so a passing `renumbered` reject shows the rule map and not that the new rule is the first to reject.
+- The cases of section 9 rest on chapter 11 read, not run. The new redundant-certificate rejects (`prf1-neg-certificate-redundant-after-*`,
+  `prf1-neg-redundant-mixed-bound-comparison-steps`, `prf1-neg-mismatched-multiplicities-redundant`) pass under the draft only because
+  the active checker also reports PRF-1 for them, by its own families; that the basis [DER-3] decides each target, and that a
+  failing name is PRF-2's and not the certificate's, is the reading of PRF-1's order of failures and of PRF-2's two lookups. The
+  weighted-premise repairs are accepted by the one derivation only if it proves a linear invariant from the state's facts
+  [DER-1], which is the claim of `now-redundant` itself.
+- `prf1-neg-mismatched-coefficient-vector` and `inv1-pos-scaled-operation-and-mode-proof-names` are the two cases whose question
+  may not survive the new rules (section 9, (c)); the first is replaced by the redundancy it still exhibits, the second is T5's.
