@@ -16,7 +16,7 @@ The prelude declares `Box<T>` with its one field `inner` and the five storage sh
 
 ### decision a-program-may-declare-an-opaque-struct
 A program may declare an opaque struct, and since only a definition the build supplies forms an opaque struct's value, a program's own opaque struct never has one.
-- rejected: an agent proposed admitting the modifier only on library declarations, judged by a declaration's origin; the owner rejected it, because a modifier that the library may write and a program may not would bring back the separate system declaration domain the prelude is deliberately not.
+- rejected: an agent proposed admitting the modifier only on library declarations, judged by its origin; the owner rejected it, because a modifier the library may write and a program may not would bring back the separate system declaration domain that neither the prelude nor host declarations are.
 
 ### decision opaque-is-a-struct-modifier-only
 `opaque` is admitted on a struct alone, and there is no opaque enum.
