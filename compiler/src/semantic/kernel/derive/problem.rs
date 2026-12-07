@@ -1,0 +1,633 @@
+//! Forming the problem of an obligation from the state at its point
+//! [DER-1]: every fact of the state there under its condition, the range of
+//! each value's type, and step 2's definitions of every value the problem
+//! reaches.
+//!
+//! An atom is a value, the variant tag of a value, or a join's selector,
+//! the number of the input the join took. A fact guarded at a join holds
+//! where the join's selector is one of the arms that have it; a joined value
+//! is the join's choice, one case per arm and one where the join was
+//! bypassed; a value defined by cases over where its read meets a write is
+//! a choice split by cases. A read of a version along a path with integer
+//! subscripts is a read atom, so reads whose subscripts the equalities make
+//! equal are one value.
+
+use std::collections::HashMap;
+
+use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, Relation, SelectedRow};
+use super::super::state::facts::{Fact, Selected};
+use super::super::state::values::{Condition, Node, Step, ValueId};
+use super::super::state::{Point, State, StateFailure};
+use super::literal::{AtomId, Lin, Literal};
+use super::number::Num;
+use super::search::{Choice, Given, JoinChoice, Problem, Rule};
+use super::theory::AtomKind;
+use crate::IrOperation;
+use crate::ir::{IrBlockId, IrConstant, IrType};
+use crate::semantic::model::{CheckedType, IntegerType};
+
+/// What one atom of a formed problem stands for.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum AtomKey {
+    Value(ValueId),
+    /// The number of the variant a value holds [REL-1].
+    Tag(ValueId),
+    /// The number of the arm the join at a block took; one past its last
+    /// arm where it was bypassed.
+    Selector(IrBlockId),
+}
+
+/// A read's version and path, its subscripts left out.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct Base {
+    tag: bool,
+    version: Version,
+    path: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum Version {
+    Content(u8, crate::ir::IrValueId),
+    Entry(crate::ir::IrRootId),
+    Below(ValueId),
+}
+
+/// A subscript left out of a [`Base`]'s path.
+const HOLE: ValueId = ValueId(u32::MAX);
+
+/// The integer range of an integer type [TYPE-12].
+pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
+    let width = u32::from(ty.width());
+    if ty.signed() {
+        let half = 1_i128 << (width - 1);
+        (Num::from(-half), Num::from(half - 1))
+    } else {
+        (Num::ZERO, Num::from((1_i128 << width) - 1))
+    }
+}
+
+/// The integer an integer constant's bits denote at its type.
+fn constant_value(ty: &IrType, bits: u64) -> Option<Num> {
+    let IrType::Integer { width, signed } = *ty else {
+        return None;
+    };
+    let width = u32::from(width);
+    let masked = if width >= 64 {
+        u128::from(bits)
+    } else {
+        u128::from(bits) & ((1_u128 << width) - 1)
+    };
+    let value = i128::try_from(masked).ok()?;
+    Some(Num::from(if signed && width > 0 && masked >> (width - 1) & 1 == 1 {
+        value - (1_i128 << width)
+    } else {
+        value
+    }))
+}
+
+/// Adds alternatives that hold to a problem: one alternative as literals
+/// given, none as a contradiction, and several as a choice split by cases.
+pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reaches: bool) {
+    match alternatives.len() {
+        0 => problem.given.push(Given {
+            literal: Literal::at_most(&Lin::constant(Num::ONE), &Lin::default()),
+            reaches,
+        }),
+        1 => {
+            for literal in alternatives.into_iter().flatten() {
+                problem.given.push(Given { literal, reaches });
+            }
+        }
+        _ => problem.choices.push(Choice { alternatives, join: None }),
+    }
+}
+
+/// Which definitions a walk over the atoms opens.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Opening {
+    All,
+    Ranges,
+    Equalities,
+}
+
+/// A problem being formed at one point of one state.
+pub(crate) struct Former<'s, 'f> {
+    pub(crate) state: &'s mut State<'f>,
+    point: Point,
+    pub(crate) problem: Problem,
+    keys: HashMap<AtomKey, AtomId>,
+    pub(crate) atom_keys: Vec<AtomKey>,
+    bases: HashMap<Base, u32>,
+    domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
+    /// The atoms each join's guarded facts name, and the atom of each value
+    /// it defines.
+    join_names: HashMap<IrBlockId, Vec<AtomId>>,
+    opened: usize,
+}
+
+impl<'s, 'f> Former<'s, 'f> {
+    pub(crate) fn new(state: &'s mut State<'f>, point: Point) -> Self {
+        Self {
+            state,
+            point,
+            problem: Problem::default(),
+            keys: HashMap::new(),
+            atom_keys: Vec::new(),
+            bases: HashMap::new(),
+            domains: HashMap::new(),
+            join_names: HashMap::new(),
+            opened: 0,
+        }
+    }
+
+    /// The atom of `key`, added where the problem has none.
+    pub(crate) fn atom(&mut self, key: AtomKey) -> Result<AtomId, StateFailure> {
+        if let Some(atom) = self.keys.get(&key) {
+            return Ok(*atom);
+        }
+        let kind = self.kind(key)?;
+        let atom = AtomId::try_from(self.problem.atoms.len()).map_err(|_| StateFailure("too many atoms".to_owned()))?;
+        self.problem.atoms.push(kind);
+        self.atom_keys.push(key);
+        self.keys.insert(key, atom);
+        Ok(atom)
+    }
+
+    fn kind(&mut self, key: AtomKey) -> Result<AtomKind, StateFailure> {
+        let (tag, value) = match key {
+            AtomKey::Value(value) => (false, value),
+            AtomKey::Tag(value) => (true, value),
+            AtomKey::Selector(_) => return Ok(AtomKind::Plain),
+        };
+        let (version, path) = match self.state.node(value).clone() {
+            Node::Leaf { content, path } => (Version::Content(0, content), path),
+            Node::Header { content, path } => (Version::Content(1, content), path),
+            Node::Fresh { content, path } => (Version::Content(2, content), path),
+            Node::Entry { root, path } => (Version::Entry(root), path),
+            Node::Sub { value, path } => (Version::Below(value), path),
+            _ => return Ok(AtomKind::Plain),
+        };
+        if !path.iter().any(|step| matches!(step, Step::Index(_))) {
+            return Ok(AtomKind::Plain);
+        }
+        let mut subscripts = Vec::new();
+        let mut holed = Vec::with_capacity(path.len());
+        for step in &path {
+            if let Step::Index(index) = step {
+                subscripts.push(Lin::atom(self.atom(AtomKey::Value(*index))?));
+                holed.push(Step::Index(HOLE));
+            } else {
+                holed.push(*step);
+            }
+        }
+        let base = Base {
+            tag,
+            version,
+            path: holed,
+        };
+        let next = u32::try_from(self.bases.len()).unwrap_or(u32::MAX);
+        let base = *self.bases.entry(base).or_insert(next);
+        Ok(AtomKind::Read { base, subscripts })
+    }
+
+    fn lin_of(&mut self, linear: &Linear<ValueId>) -> Result<Lin, StateFailure> {
+        let mut terms = Vec::with_capacity(linear.terms.len());
+        for (value, coefficient) in &linear.terms {
+            terms.push((self.atom(AtomKey::Value(*value))?, Num::from(*coefficient)));
+        }
+        Ok(Lin::of(terms, Num::from(linear.constant)))
+    }
+
+    fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+        let mut operands = Vec::with_capacity(atom.operands.len());
+        for operand in &atom.operands {
+            operands.push(self.lin_of(operand)?);
+        }
+        let next = u32::try_from(self.domains.len()).unwrap_or(u32::MAX);
+        let key = *self.domains.entry((atom.row.clone(), operands)).or_insert(next);
+        Ok(Literal::domain(key, atom.positive == positive))
+    }
+
+    /// A relation's disjunctive normal form, or its negation's: the
+    /// alternatives, one of which holds, each a conjunction.
+    pub(crate) fn alternatives(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
+        Ok(match relation {
+            Relation::True => {
+                if positive {
+                    vec![Vec::new()]
+                } else {
+                    Vec::new()
+                }
+            }
+            Relation::False => {
+                if positive {
+                    Vec::new()
+                } else {
+                    vec![Vec::new()]
+                }
+            }
+            Relation::Not(inner) => self.alternatives(inner, !positive)?,
+            Relation::Atom(Atom::Domain(atom)) => vec![vec![self.domain(atom, positive)?]],
+            Relation::Atom(Atom::Compare(atom)) => {
+                let mut terms = Vec::with_capacity(atom.terms().len());
+                for (value, coefficient) in atom.terms() {
+                    terms.push((self.atom(AtomKey::Value(*value))?, Num::from(*coefficient)));
+                }
+                let lin = Lin::of(terms, Num::from(atom.constant()));
+                let literal = match atom.op() {
+                    CompareOp::Le => Literal::at_most(&lin, &Lin::default()),
+                    CompareOp::Eq => Literal::equal(&lin, &Lin::default()),
+                    CompareOp::Ne => Literal::unequal(&lin, &Lin::default()),
+                };
+                if positive {
+                    vec![vec![literal]]
+                } else {
+                    literal.negation().into_iter().map(|negated| vec![negated]).collect()
+                }
+            }
+            Relation::And(parts) | Relation::Or(parts) => {
+                // A conjunction (or a negated disjunction) multiplies its
+                // parts' alternatives; a disjunction (or a negated
+                // conjunction) unites them.
+                let product = matches!(relation, Relation::And(_)) == positive;
+                let mut out = if product { vec![Vec::new()] } else { Vec::new() };
+                for part in parts {
+                    let part = self.alternatives(part, positive)?;
+                    if product {
+                        out = out
+                            .iter()
+                            .flat_map(|left| {
+                                part.iter().map(move |right| {
+                                    let mut both = left.clone();
+                                    both.extend(right.iter().cloned());
+                                    both
+                                })
+                            })
+                            .collect();
+                    } else {
+                        out.extend(part);
+                    }
+                }
+                out
+            }
+        })
+    }
+
+    /// Adds alternatives that hold, as [`hold`] does.
+    pub(crate) fn hold(&mut self, alternatives: Vec<Vec<Literal>>, reaches: bool) {
+        hold(&mut self.problem, alternatives, reaches);
+    }
+
+    fn selector_is(&mut self, join: IrBlockId, arms: impl IntoIterator<Item = usize>) -> Result<Literal, StateFailure> {
+        let selector = self.atom(AtomKey::Selector(join))?;
+        Ok(Literal::included(
+            Lin::atom(selector),
+            arms.into_iter().map(|arm| Num::from(arm as i128)),
+        ))
+    }
+
+    /// Adds one fact of the state at the point under its condition.
+    pub(crate) fn fact(&mut self, fact: &Fact) -> Result<(), StateFailure> {
+        let mut guards = Vec::new();
+        let mut inner = fact;
+        while let Fact::Guarded { join, excluded, fact } = inner {
+            guards.push((*join, excluded.clone()));
+            inner = fact.as_ref();
+        }
+        let (alternatives, reaches) = match inner {
+            Fact::Selection { value, selected } => {
+                let literal = match selected {
+                    Selected::Tag(tag) => Literal::equal(
+                        &Lin::atom(self.atom(AtomKey::Tag(*value))?),
+                        &Lin::constant(Num::from(i128::from(*tag))),
+                    ),
+                    Selected::Integer(integer) => Literal::equal(
+                        &Lin::atom(self.atom(AtomKey::Value(*value))?),
+                        &Lin::constant(Num::from(*integer)),
+                    ),
+                    Selected::Other(set) => Literal::excluded(
+                        Lin::atom(self.atom(AtomKey::Value(*value))?),
+                        set.iter().map(|member| Num::from(*member)),
+                    ),
+                };
+                (vec![vec![literal]], true)
+            }
+            Fact::Relation(relation) => (self.alternatives(relation, true)?, true),
+            Fact::Bound { relation, .. } => (self.alternatives(relation, true)?, false),
+            Fact::Guarded { .. } => return Ok(()),
+        };
+        if guards.is_empty() {
+            self.hold(alternatives, reaches);
+            return Ok(());
+        }
+        let mut premises = Vec::new();
+        for (join, excluded) in &guards {
+            let arms = self.state.arm_sources(*join).len();
+            premises.push(self.selector_is(*join, (0..arms).filter(|arm| !excluded.contains(arm)))?);
+        }
+        let named = alternatives.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
+        for (join, _) in &guards {
+            self.join_names.entry(*join).or_default().extend(named.iter().copied());
+        }
+        if let [conclusions] = alternatives.as_slice() {
+            self.problem.rules.push(Rule {
+                guards: premises,
+                conclusions: conclusions.clone(),
+            });
+        } else {
+            // A guarded disjunction: some guard fails, or some alternative
+            // holds.
+            let mut cases = premises
+                .iter()
+                .flat_map(Literal::negation)
+                .map(|negated| vec![negated])
+                .collect::<Vec<_>>();
+            cases.extend(alternatives);
+            self.problem.choices.push(Choice {
+                alternatives: cases,
+                join: None,
+            });
+        }
+        Ok(())
+    }
+
+    /// Step 2, with each value's type range: opens the definition of every
+    /// atom not yet opened, until none is left.
+    pub(crate) fn open(&mut self) -> Result<(), StateFailure> {
+        self.walk(Opening::All)?;
+        self.bypasses()
+    }
+
+    /// The type range of every atom, with no definition opened [DER-3].
+    pub(crate) fn ranges(&mut self) -> Result<(), StateFailure> {
+        self.walk(Opening::Ranges)
+    }
+
+    /// The definitions that are equalities, a constant's or an offset's,
+    /// with no type range and no case [STATE-4].
+    pub(crate) fn equalities(&mut self) -> Result<(), StateFailure> {
+        self.walk(Opening::Equalities)
+    }
+
+    fn walk(&mut self, opening: Opening) -> Result<(), StateFailure> {
+        while self.opened < self.atom_keys.len() {
+            let atom = AtomId::try_from(self.opened).unwrap_or(AtomId::MAX);
+            let key = self.atom_keys[self.opened];
+            self.opened += 1;
+            if opening != Opening::Equalities {
+                self.range(atom, key)?;
+            }
+            if opening != Opening::Ranges {
+                self.define(atom, key, opening == Opening::All)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn give(&mut self, literal: Literal, reaches: bool) {
+        self.problem.given.push(Given { literal, reaches });
+    }
+
+    fn range(&mut self, atom: AtomId, key: AtomKey) -> Result<(), StateFailure> {
+        let (low, high) = match key {
+            AtomKey::Value(value) => match self.state.type_of(value) {
+                Some(CheckedType::Integer(ty)) => integer_range(ty),
+                _ => return Ok(()),
+            },
+            AtomKey::Tag(value) => match self.state.type_of(value).and_then(|ty| self.state.variants(ty)) {
+                Some(count) => (Num::ZERO, Num::from(i128::from(count) - 1)),
+                None => return Ok(()),
+            },
+            AtomKey::Selector(join) => {
+                let arms = self.state.arm_sources(join).len() as i128;
+                // A join that dominates the point was reached on the way.
+                let bypassed = !self.state.dominates(join, self.point.block);
+                (Num::ZERO, Num::from(if bypassed { arms } else { arms - 1 }))
+            }
+        };
+        let value = Lin::atom(atom);
+        self.give(Literal::at_most(&Lin::constant(low), &value), false);
+        self.give(Literal::at_most(&value, &Lin::constant(high)), false);
+        Ok(())
+    }
+
+    fn sub_key(key: AtomKey, value: ValueId) -> AtomKey {
+        match key {
+            AtomKey::Tag(_) => AtomKey::Tag(value),
+            _ => AtomKey::Value(value),
+        }
+    }
+
+    fn condition(&mut self, condition: &Condition, holds: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
+        let value = |former: &mut Self, value: ValueId| former.atom(AtomKey::Value(value)).map(Lin::atom);
+        Ok(match *condition {
+            Condition::Equal(left, right) => {
+                let (left, right) = (value(self, left)?, value(self, right)?);
+                if holds {
+                    vec![vec![Literal::equal(&left, &right)]]
+                } else {
+                    vec![vec![Literal::unequal(&left, &right)]]
+                }
+            }
+            Condition::Less(left, right) => {
+                let (left, right) = (value(self, left)?, value(self, right)?);
+                if holds {
+                    vec![vec![Literal::below(&left, &right)]]
+                } else {
+                    vec![vec![Literal::at_most(&right, &left)]]
+                }
+            }
+            Condition::Within { index, start, end } => {
+                let (index, start, end) = (value(self, index)?, value(self, start)?, value(self, end)?);
+                if holds {
+                    vec![vec![Literal::at_most(&start, &index), Literal::below(&index, &end)]]
+                } else {
+                    vec![vec![Literal::below(&index, &start)], vec![Literal::at_most(&end, &index)]]
+                }
+            }
+            Condition::RangesMeet { left, right } => {
+                let (a, b) = (value(self, left.0)?, value(self, left.1)?);
+                let (c, d) = (value(self, right.0)?, value(self, right.1)?);
+                if holds {
+                    vec![vec![
+                        Literal::below(&a, &d),
+                        Literal::below(&c, &b),
+                        Literal::below(&a, &b),
+                        Literal::below(&c, &d),
+                    ]]
+                } else {
+                    vec![
+                        vec![Literal::at_most(&d, &a)],
+                        vec![Literal::at_most(&b, &c)],
+                        vec![Literal::at_most(&b, &a)],
+                        vec![Literal::at_most(&d, &c)],
+                    ]
+                }
+            }
+            Condition::AtOrPast { index, length } => {
+                let (index, length) = (value(self, index)?, value(self, length)?);
+                if holds {
+                    vec![vec![Literal::at_most(&length, &index)]]
+                } else {
+                    vec![vec![Literal::below(&index, &length)]]
+                }
+            }
+            Condition::RangePast { start, end, length } => {
+                let (start, end, length) = (value(self, start)?, value(self, end)?, value(self, length)?);
+                if holds {
+                    vec![vec![Literal::below(&length, &end), Literal::below(&start, &end)]]
+                } else {
+                    vec![vec![Literal::at_most(&end, &length)], vec![Literal::at_most(&end, &start)]]
+                }
+            }
+        })
+    }
+
+    /// Step 2 for one atom: the definition of the value it stands for; a
+    /// definition by cases only where `cases`.
+    fn define(&mut self, atom: AtomId, key: AtomKey, cases: bool) -> Result<(), StateFailure> {
+        let value = match key {
+            AtomKey::Value(value) | AtomKey::Tag(value) => value,
+            AtomKey::Selector(_) => return Ok(()),
+        };
+        let this = Lin::atom(atom);
+        match self.state.node(value).clone() {
+            Node::Cond {
+                conditions,
+                then,
+                otherwise,
+            } if cases => {
+                let then = Lin::atom(self.atom(Self::sub_key(key, then))?);
+                let otherwise = Lin::atom(self.atom(Self::sub_key(key, otherwise))?);
+                let mut held = vec![vec![Literal::equal(&this, &then)]];
+                let mut alternatives = Vec::new();
+                for condition in &conditions {
+                    let holds = self.condition(condition, true)?;
+                    held = held
+                        .iter()
+                        .flat_map(|left| {
+                            holds.iter().map(move |right| {
+                                let mut both = left.clone();
+                                both.extend(right.iter().cloned());
+                                both
+                            })
+                        })
+                        .collect();
+                    for mut failed in self.condition(condition, false)? {
+                        failed.push(Literal::equal(&this, &otherwise));
+                        alternatives.push(failed);
+                    }
+                }
+                held.extend(alternatives);
+                self.problem.choices.push(Choice {
+                    alternatives: held,
+                    join: None,
+                });
+            }
+            Node::Select { join, arms } if cases => {
+                let selector = Lin::atom(self.atom(AtomKey::Selector(join))?);
+                let mut alternatives = Vec::with_capacity(arms.len() + 1);
+                for (arm, input) in arms.iter().enumerate() {
+                    let input = Lin::atom(self.atom(Self::sub_key(key, *input))?);
+                    alternatives.push(vec![
+                        Literal::equal(&selector, &Lin::constant(Num::from(arm as i128))),
+                        Literal::equal(&this, &input),
+                    ]);
+                }
+                alternatives.push(vec![Literal::equal(
+                    &selector,
+                    &Lin::constant(Num::from(arms.len() as i128)),
+                )]);
+                self.join_names.entry(join).or_default().push(atom);
+                self.problem.choices.push(Choice {
+                    alternatives,
+                    join: Some(JoinChoice {
+                        join: join.0,
+                        order: self.state.rank(join),
+                        names: Vec::new(),
+                    }),
+                });
+            }
+            Node::Offset { value: base, by } => {
+                if matches!(key, AtomKey::Value(_)) {
+                    let base = Lin::atom(self.atom(AtomKey::Value(base))?);
+                    self.give(Literal::equal(&this, &base.plus_constant(&Num::from(i128::from(by)))), true);
+                }
+            }
+            Node::Constant(constant) => {
+                if matches!(key, AtomKey::Value(_)) {
+                    self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
+                }
+            }
+            Node::Operation { row, operands } if operands.is_empty() => {
+                let constant = match (self.state.operation_row(row), key) {
+                    (Some(IrOperation::Constant(IrConstant::Integer { ty, bits })), AtomKey::Value(_)) => {
+                        constant_value(ty, *bits)
+                    }
+                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_)) => {
+                        Some(Num::from(i128::from(*truth)))
+                    }
+                    _ => None,
+                };
+                if let Some(constant) = constant {
+                    self.give(Literal::equal(&this, &Lin::constant(constant)), true);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Each join's choice names the values its guarded facts name, and a
+    /// join some of whose inputs did not pass an earlier join, taking one of
+    /// those inputs or itself bypassed, bypassed that earlier join.
+    fn bypasses(&mut self) -> Result<(), StateFailure> {
+        for choice in &mut self.problem.choices {
+            if let Some(join) = &mut choice.join {
+                join.names = self
+                    .join_names
+                    .get(&IrBlockId(join.join))
+                    .cloned()
+                    .unwrap_or_default();
+            }
+        }
+        let selectors = self
+            .atom_keys
+            .iter()
+            .filter_map(|key| match key {
+                AtomKey::Selector(join) => Some(*join),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        for later in &selectors {
+            let sources = self.state.arm_sources(*later);
+            for earlier in &selectors {
+                if earlier == later {
+                    continue;
+                }
+                let passed = sources
+                    .iter()
+                    .map(|source| self.state.dominates(*earlier, *source))
+                    .collect::<Vec<_>>();
+                if !passed.contains(&true) || !passed.contains(&false) {
+                    continue;
+                }
+                let mut bypassing = passed
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, passed)| !**passed)
+                    .map(|(arm, _)| arm)
+                    .collect::<Vec<_>>();
+                bypassing.push(sources.len());
+                let guard = self.selector_is(*later, bypassing)?;
+                let earlier_arms = self.state.arm_sources(*earlier).len();
+                let conclusion = self.selector_is(*earlier, [earlier_arms])?;
+                self.problem.rules.push(Rule {
+                    guards: vec![guard],
+                    conclusions: vec![conclusion],
+                });
+            }
+        }
+        Ok(())
+    }
+}

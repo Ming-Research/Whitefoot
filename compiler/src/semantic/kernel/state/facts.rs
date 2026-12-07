@@ -4,10 +4,14 @@
 //! holds where the loop is entered, so no fact of a value one iteration
 //! computed reaches the next.
 
+use std::collections::HashMap;
+
+use super::super::derive::{self, search::Work};
 use super::super::relation::Relation;
 use super::values::ValueId;
 use super::{Point, State, StateFailure};
-use crate::ir::IrBlockId;
+use crate::ir::{IrBlockId, IrRootId, IrRootKey};
+use crate::semantic::CheckedPlaceRoot;
 
 /// What a match edge selects of its scrutinee.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -34,6 +38,10 @@ pub(crate) enum Fact {
         excluded: Vec<usize>,
         fact: Box<Fact>,
     },
+    /// A bound a join records, with no condition [STATE-4]. `offered` where
+    /// a later join takes it as a state form: a state form's bound no weaker
+    /// than the fact it came from.
+    Bound { relation: Relation<ValueId>, offered: bool },
 }
 
 impl Fact {
@@ -41,7 +49,7 @@ impl Fact {
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match self {
             Self::Selection { value, .. } => vec![*value],
-            Self::Relation(relation) => {
+            Self::Relation(relation) | Self::Bound { relation, .. } => {
                 let mut values = Vec::new();
                 relation_values(relation, &mut values);
                 values
@@ -102,17 +110,24 @@ fn join(block: usize, arms: &[Vec<Fact>]) -> Result<Vec<Fact>, StateFailure> {
     Ok(joined)
 }
 
+/// The facts at the start and end of each block computed so far, in
+/// reverse postorder, and the bounds each join recorded with the facts of
+/// the inputs they were computed from.
+#[derive(Default)]
+pub(crate) struct Cache {
+    entries: Vec<Vec<Fact>>,
+    ends: Vec<Vec<Fact>>,
+    bounds: HashMap<usize, (Vec<Vec<Fact>>, Vec<Fact>)>,
+    /// The derivation's work on every join's bounds so far.
+    pub(crate) work: Work,
+}
+
 impl State<'_> {
     /// The facts that hold before instruction `point.index` of its block.
     pub(crate) fn facts(&mut self, point: Point) -> Result<Vec<Fact>, StateFailure> {
-        self.entry_facts()?;
-        let block = point.block.index();
-        let mut facts = self
-            .fact_entries
-            .as_ref()
-            .and_then(|entries| entries.get(block))
-            .cloned()
-            .unwrap_or_default();
+        let position = self.graph.rank_of(point.block.index());
+        self.facts_through(position)?;
+        let mut facts = self.cache.entries.get(position).cloned().unwrap_or_default();
         for (at, fact) in &self.added {
             if at.block == point.block && at.index <= point.index && !facts.contains(fact) {
                 facts.push(fact.clone());
@@ -121,26 +136,41 @@ impl State<'_> {
         Ok(facts)
     }
 
-    /// Adds a fact that holds from `point` on, as a later fact source does.
+    /// Adds a fact that holds from `point` on, as a later fact source does:
+    /// the facts of the blocks before its block stay as they are.
     pub(crate) fn add(&mut self, point: Point, fact: Fact) {
         self.added.push((point, fact));
-        self.fact_entries = None;
+        let position = self.graph.rank_of(point.block.index());
+        self.cache.entries.truncate(position);
+        self.cache.ends.truncate(position);
     }
 
-    /// The facts at the start of every block, in reverse postorder.
-    pub(super) fn entry_facts(&mut self) -> Result<(), StateFailure> {
-        if self.fact_entries.is_some() {
-            return Ok(());
+    /// The derivation's work on the bounds of every join so far [STATE-4].
+    pub(crate) fn join_work(&self) -> Work {
+        self.cache.work
+    }
+
+    /// The facts at the start of every reachable block, by block.
+    pub(super) fn entry_facts(&mut self) -> Result<Vec<Vec<Fact>>, StateFailure> {
+        self.facts_through(usize::MAX)?;
+        let mut entries = vec![Vec::new(); self.form.blocks.len()];
+        for (position, block) in self.graph.order.iter().enumerate() {
+            entries[*block].clone_from(&self.cache.entries[position]);
         }
-        let count = self.form.blocks.len();
-        let mut entries: Vec<Vec<Fact>> = vec![Vec::new(); count];
-        let mut ends: Vec<Vec<Fact>> = vec![Vec::new(); count];
-        for position in 0..self.graph.order.len() {
+        Ok(entries)
+    }
+
+    /// Computes the facts at the start and end of each block in reverse
+    /// postorder, through the block at `last`.
+    fn facts_through(&mut self, last: usize) -> Result<(), StateFailure> {
+        while self.cache.entries.len() <= last && self.cache.entries.len() < self.graph.order.len() {
+            let position = self.cache.entries.len();
             let block = self.graph.order[position];
             let edges = self.graph.arms(block);
             let mut arms = Vec::with_capacity(edges.len());
             for edge in &edges {
-                let mut facts = ends[edge.from].clone();
+                let from = self.graph.rank_of(edge.from);
+                let mut facts = self.cache.ends.get(from).cloned().unwrap_or_default();
                 if let Some((scrutinee, selected)) = &edge.selects {
                     let value = self.class(*scrutinee)?;
                     let fact = Fact::Selection {
@@ -156,7 +186,13 @@ impl State<'_> {
             let here = match arms.len() {
                 0 => Vec::new(),
                 1 => arms.pop().unwrap_or_default(),
-                _ => join(block, &arms)?,
+                _ => {
+                    let mut here = join(block, &arms)?;
+                    if !self.graph.is_header(block) {
+                        here.extend(self.bounds_of(block, arms)?);
+                    }
+                    here
+                }
             };
             let mut end = here.clone();
             for (at, fact) in &self.added {
@@ -164,10 +200,44 @@ impl State<'_> {
                     end.push(fact.clone());
                 }
             }
-            entries[block] = here;
-            ends[block] = end;
+            self.cache.entries.push(here);
+            self.cache.ends.push(end);
         }
-        self.fact_entries = Some(entries);
         Ok(())
+    }
+
+    /// The bounds the join at `block` records [STATE-4], computed again only
+    /// where its inputs' facts changed.
+    fn bounds_of(&mut self, block: usize, arms: Vec<Vec<Fact>>) -> Result<Vec<Fact>, StateFailure> {
+        if let Some((inputs, bounds)) = self.cache.bounds.get(&block)
+            && *inputs == arms
+        {
+            return Ok(bounds.clone());
+        }
+        let join = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
+        let (bounds, work) = derive::join::bounds(self, join, &arms)?;
+        self.cache.work = derive::add(self.cache.work, work);
+        self.cache.bounds.insert(block, (arms, bounds.clone()));
+        Ok(bounds)
+    }
+
+    /// The point before the terminator of `block`.
+    pub(crate) fn end(&self, block: IrBlockId) -> Point {
+        Point {
+            block,
+            index: self.form.blocks.get(block.index()).map_or(0, |body| body.instructions.len()),
+        }
+    }
+
+    /// The roots that hold a binding's storage.
+    pub(crate) fn binding_roots(&self) -> Vec<IrRootId> {
+        self.form
+            .analysis
+            .roots
+            .iter()
+            .enumerate()
+            .filter(|(_, root)| matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_))))
+            .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
+            .collect()
     }
 }

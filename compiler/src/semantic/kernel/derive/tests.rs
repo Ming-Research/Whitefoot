@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use super::instances::{ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Template, TemplateLiteral};
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::number::Num;
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
@@ -661,4 +662,171 @@ fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
     }
     assert!(compared > 2900, "the range solver judged {compared} of 3000");
     assert!(refuted > 100 && refuted + 100 < compared, "{refuted} of {compared} refuted");
+}
+
+/// A problem of `count` plain atoms, each at least zero: consistent.
+fn wide(count: usize) -> Problem {
+    Problem {
+        atoms: plain(count),
+        given: given(
+            (0..count)
+                .map(|atom| Literal::at_most(&c(0), &x(AtomId::try_from(atom).expect("an atom"))))
+                .collect(),
+        ),
+        ..Problem::default()
+    }
+}
+
+/// Reads of the version 0 at the subscripts 0, 2, 4, and so on, then
+/// `extra` plain atoms.
+fn reads(count: usize, extra: usize) -> Problem {
+    let mut atoms = (0..count)
+        .map(|index| AtomKind::Read {
+            base: 0,
+            subscripts: vec![c(2 * i128::try_from(index).expect("an index"))],
+        })
+        .collect::<Vec<_>>();
+    atoms.extend(plain(extra));
+    Problem {
+        atoms,
+        ..Problem::default()
+    }
+}
+
+/// A read of the version 0 at the bound variable plus `offset`.
+fn read_at_bound(offset: i128) -> Key {
+    let mut subscript = Template::key(Key::Bound(0));
+    subscript.constant = n(offset);
+    Key::Read {
+        base: 0,
+        subscripts: vec![subscript],
+    }
+}
+
+/// `forall j in 0..1000: conclusions`.
+fn clause(conclusions: Vec<Conclusion>) -> Clause {
+    Clause {
+        ranges: vec![(Template::constant(n(0)), Template::constant(n(1000)))],
+        guards: Vec::new(),
+        conclusions,
+    }
+}
+
+/// `-a[j + offset] <= 0`, defined where `defined` holds.
+fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
+    Conclusion {
+        literal: TemplateLiteral {
+            lin: Template {
+                terms: vec![(read_at_bound(offset), n(-1))],
+                constant: n(0),
+            },
+            rel: Rel::Le,
+        },
+        defined,
+    }
+}
+
+/// [DER-2] 4096 atoms are judged and 4097 are over the atoms' ceiling, an
+/// exclusion counting one atom for each distinct member of its set.
+#[test]
+fn a_problem_over_4096_atoms_is_over_the_atoms_ceiling() {
+    let mut at = wide(ATOMS);
+    assert_eq!(at.ceiling(&[]), None);
+    assert!(matches!(verdict(&at), Verdict::Open { .. }));
+    let mut over = wide(ATOMS + 1);
+    assert_eq!(over.ceiling(&[]), Some(Ceiling::Atoms));
+    let mut excluded = wide(ATOMS - 3);
+    excluded.given.push(Given {
+        literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
+        reaches: true,
+    });
+    assert_eq!(excluded.ceiling(&[]), None);
+    excluded.given.push(Given {
+        literal: Literal::excluded(x(1), [n(5)]),
+        reaches: true,
+    });
+    assert_eq!(excluded.ceiling(&[]), Some(Ceiling::Atoms));
+}
+
+/// [DER-2] step 1 forms at most 256 instances of one fact: 256 are formed,
+/// 257 are over the instances' ceiling, and a problem over both ceilings
+/// names the atoms'.
+#[test]
+fn a_fact_with_257_instances_is_over_the_instances_ceiling() {
+    let fact = clause(vec![nonnegative(0, Vec::new())]);
+    let mut at = reads(INSTANCES, 0);
+    assert_eq!(at.ceiling(std::slice::from_ref(&fact)), None);
+    assert_eq!(at.rules.len(), INSTANCES);
+    let mut over = reads(INSTANCES + 1, 0);
+    assert_eq!(over.ceiling(std::slice::from_ref(&fact)), Some(Ceiling::Instances));
+    let mut both = reads(INSTANCES + 1, ATOMS);
+    assert_eq!(both.ceiling(&[fact]), Some(Ceiling::Atoms));
+}
+
+/// [DER-1] step 1 instantiates a fact at the reads already in the problem,
+/// then once more at the reads those instances name, and no third time:
+/// `a[j] <= a[j + 1]` from a read of `a[0]` reaches `a[2]` and not `a[3]`.
+#[test]
+fn instances_are_formed_in_two_rounds_and_no_third() {
+    let ascending = clause(vec![Conclusion {
+        literal: TemplateLiteral {
+            lin: Template {
+                terms: vec![(read_at_bound(0), n(1)), (read_at_bound(1), n(-1))],
+                constant: n(0),
+            },
+            rel: Rel::Le,
+        },
+        defined: Vec::new(),
+    }]);
+    let mut problem = reads(1, 0);
+    assert_eq!(problem.instantiate(&[ascending]), Ok(2));
+    let read = |at: i128| AtomKind::Read {
+        base: 0,
+        subscripts: vec![c(at)],
+    };
+    assert!(problem.atoms.contains(&read(1)) && problem.atoms.contains(&read(2)));
+    assert!(!problem.atoms.contains(&read(3)));
+    assert_eq!(problem.rules.len(), 2);
+}
+
+/// [DER-1, REL-4] an instance asserts each conclusion only where the reads
+/// that conclusion depends on are defined: `a[j] >= 0` defined where
+/// `j < len`, with `a[0] < 0`, contradicts the problem where `len == 1` and
+/// not where `len == 0`.
+#[test]
+fn each_conclusion_holds_only_where_its_reads_are_defined() {
+    let live = TemplateLiteral {
+        lin: Template {
+            terms: vec![(Key::Bound(0), n(1)), (Key::Atom(1), n(-1))],
+            constant: n(1),
+        },
+        rel: Rel::Le,
+    };
+    let fact = clause(vec![nonnegative(0, vec![live])]);
+    for (length, refuted) in [(0, false), (1, true)] {
+        let mut problem = reads(1, 1);
+        problem.given = given(vec![
+            Literal::at_most(&x(0), &c(-1)),
+            Literal::equal(&x(1), &c(length)),
+        ]);
+        assert_eq!(problem.ceiling(std::slice::from_ref(&fact)), None);
+        assert_eq!(contradictory(&problem), refuted, "len == {length}");
+    }
+}
+
+/// [DER-2] a join's bound is subject to no ceiling: the theory step bounds a
+/// form under a chain of 5000 atoms.
+#[test]
+fn a_bound_over_more_than_4096_atoms_is_computed() {
+    let count: AtomId = 5000;
+    let mut units = vec![Unit::given(Literal::at_most(&x(0), &c(1)))];
+    for atom in 1..count {
+        units.push(Unit::given(Literal::at_most(&x(atom), &x(atom - 1))));
+    }
+    let atoms = plain(count as usize);
+    let theory = Theory { atoms: &atoms };
+    assert_eq!(
+        theory.bounds(&units, &x(count - 1), &mut TheoryWork::default()),
+        Some((None, Some(n(1))))
+    );
 }

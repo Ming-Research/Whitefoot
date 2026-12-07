@@ -1,0 +1,287 @@
+//! DER-1 step 1, the instances of a problem's range facts, and DER-2's two
+//! ceilings.
+//!
+//! A clause is a range fact over the problem's atoms, its bound variables
+//! and reads of versions at affine subscripts. It is instantiated once at
+//! each tuple whose every bound variable takes a value that a read already
+//! in the problem selects through one of the clause's own reads whose
+//! subscript is that bare bound variable, and then once more at each tuple
+//! the reads of those instances select; an instance of the second round
+//! forms no further instance. An instance asserts each conclusion where its
+//! ranges and guards hold and every read that conclusion depends on is
+//! defined, so each conclusion is one rule of the problem.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::literal::{AtomId, Lin, Literal, Rel};
+use super::number::Num;
+use super::search::{Problem, Rule};
+use super::theory::AtomKind;
+
+/// The most atoms a problem holds [DER-2].
+pub(crate) const ATOMS: usize = 4096;
+/// The most instances step 1 forms of one fact [DER-2].
+pub(crate) const INSTANCES: usize = 256;
+
+/// One of DER-2's ceilings; the atoms' is named where both are exceeded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Ceiling {
+    Atoms,
+    Instances,
+}
+
+/// A term of a clause.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Key {
+    Atom(AtomId),
+    /// A bound variable, by position.
+    Bound(u32),
+    /// A read of the version `base` names at the subscripts.
+    Read { base: u32, subscripts: Vec<Template> },
+}
+
+/// An affine expression over a clause's terms.
+#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Template {
+    pub(crate) terms: Vec<(Key, Num)>,
+    pub(crate) constant: Num,
+}
+
+impl Template {
+    pub(crate) fn key(key: Key) -> Self {
+        Self {
+            terms: vec![(key, Num::ONE)],
+            constant: Num::ZERO,
+        }
+    }
+
+    pub(crate) fn constant(value: Num) -> Self {
+        Self {
+            terms: Vec::new(),
+            constant: value,
+        }
+    }
+
+    /// The bound variable this expression is, bare.
+    fn bare(&self) -> Option<u32> {
+        match self.terms.as_slice() {
+            [(Key::Bound(bound), coefficient)] if *coefficient == Num::ONE && self.constant.is_zero() => Some(*bound),
+            _ => None,
+        }
+    }
+
+    fn reads<'a>(&'a self, out: &mut Vec<(u32, &'a [Template])>) {
+        for (key, _) in &self.terms {
+            if let Key::Read { base, subscripts } = key {
+                out.push((*base, subscripts));
+                for subscript in subscripts {
+                    subscript.reads(out);
+                }
+            }
+        }
+    }
+}
+
+/// A comparison of a clause: `lin <= 0`, `lin == 0` or `lin != 0`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct TemplateLiteral {
+    pub(crate) lin: Template,
+    pub(crate) rel: Rel,
+}
+
+/// One conclusion of a clause, with the literals that state where the reads
+/// it depends on are defined.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Conclusion {
+    pub(crate) literal: TemplateLiteral,
+    pub(crate) defined: Vec<TemplateLiteral>,
+}
+
+/// One range fact of the problem: `forall` bound variables in their ranges,
+/// each `lower <= v < upper`, the conclusions where the guards hold.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Clause {
+    pub(crate) ranges: Vec<(Template, Template)>,
+    pub(crate) guards: Vec<TemplateLiteral>,
+    pub(crate) conclusions: Vec<Conclusion>,
+}
+
+impl Clause {
+    fn literals(&self) -> impl Iterator<Item = &TemplateLiteral> {
+        self.guards
+            .iter()
+            .chain(self.conclusions.iter().flat_map(|conclusion| std::iter::once(&conclusion.literal).chain(&conclusion.defined)))
+    }
+
+    /// For each bound variable, the (base, position) of each of the
+    /// clause's own reads whose subscript there is that variable, bare.
+    fn selectors(&self) -> BTreeMap<u32, Vec<(u32, usize)>> {
+        let mut reads = Vec::new();
+        for (lower, upper) in &self.ranges {
+            lower.reads(&mut reads);
+            upper.reads(&mut reads);
+        }
+        for literal in self.literals() {
+            literal.lin.reads(&mut reads);
+        }
+        let mut selectors: BTreeMap<u32, Vec<(u32, usize)>> = BTreeMap::new();
+        for (base, subscripts) in reads {
+            for (position, subscript) in subscripts.iter().enumerate() {
+                if let Some(bound) = subscript.bare() {
+                    let entry = selectors.entry(bound).or_default();
+                    if !entry.contains(&(base, position)) {
+                        entry.push((base, position));
+                    }
+                }
+            }
+        }
+        selectors
+    }
+}
+
+impl Problem {
+    /// The atom of a read of `base` at `subscripts`, added where the problem
+    /// has none.
+    fn read_atom(&mut self, base: u32, subscripts: Vec<Lin>) -> AtomId {
+        let kind = AtomKind::Read { base, subscripts };
+        if let Some(position) = self.atoms.iter().position(|known| *known == kind) {
+            return AtomId::try_from(position).unwrap_or(AtomId::MAX);
+        }
+        self.atoms.push(kind);
+        AtomId::try_from(self.atoms.len() - 1).unwrap_or(AtomId::MAX)
+    }
+
+    fn instance_lin(&mut self, template: &Template, values: &[Lin]) -> Lin {
+        let mut out = Lin::constant(template.constant.clone());
+        for (key, coefficient) in &template.terms {
+            let term = match key {
+                Key::Atom(atom) => Lin::atom(*atom),
+                Key::Bound(bound) => values.get(*bound as usize).cloned().unwrap_or_default(),
+                Key::Read { base, subscripts } => {
+                    let subscripts = subscripts
+                        .iter()
+                        .map(|subscript| self.instance_lin(subscript, values))
+                        .collect();
+                    Lin::atom(self.read_atom(*base, subscripts))
+                }
+            };
+            out = out.plus(&term.scaled(coefficient));
+        }
+        out
+    }
+
+    fn instance_literal(&mut self, template: &TemplateLiteral, values: &[Lin]) -> Literal {
+        Literal {
+            lin: self.instance_lin(&template.lin, values),
+            rel: template.rel.clone(),
+        }
+    }
+
+    /// The values a read of the problem selects for each bound variable.
+    fn selected(&self, selectors: &BTreeMap<u32, Vec<(u32, usize)>>, bound: u32) -> BTreeSet<Lin> {
+        let mut values = BTreeSet::new();
+        for (base, position) in selectors.get(&bound).map(Vec::as_slice).unwrap_or_default() {
+            for kind in &self.atoms {
+                if let AtomKind::Read { base: read, subscripts } = kind
+                    && read == base
+                    && let Some(subscript) = subscripts.get(*position)
+                {
+                    values.insert(subscript.clone());
+                }
+            }
+        }
+        values
+    }
+
+    /// Step 1: the clauses' instances in two rounds, each a rule per
+    /// conclusion. `Err` where one clause has more than its ceiling.
+    pub(crate) fn instantiate(&mut self, clauses: &[Clause]) -> Result<usize, Ceiling> {
+        let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
+        let mut most = 0;
+        for _round in 0..2 {
+            let mut pending = Vec::new();
+            for (index, clause) in clauses.iter().enumerate() {
+                let selectors = clause.selectors();
+                let bound_count = u32::try_from(clause.ranges.len()).unwrap_or(u32::MAX);
+                let mut tuples: Vec<Vec<Lin>> = vec![Vec::new()];
+                for bound in 0..bound_count {
+                    let values = self.selected(&selectors, bound);
+                    tuples = tuples
+                        .into_iter()
+                        .flat_map(|tuple| {
+                            values.iter().map(move |value| {
+                                let mut tuple = tuple.clone();
+                                tuple.push(value.clone());
+                                tuple
+                            })
+                        })
+                        .collect();
+                }
+                for tuple in tuples {
+                    if formed[index].insert(tuple.clone()) {
+                        pending.push((index, tuple));
+                    }
+                }
+                most = most.max(formed[index].len());
+                if formed[index].len() > INSTANCES {
+                    return Err(Ceiling::Instances);
+                }
+            }
+            for (index, tuple) in pending {
+                let clause = &clauses[index];
+                let mut premises = Vec::new();
+                for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
+                    let value = tuple[bound].clone();
+                    let lower = self.instance_lin(lower, &tuple);
+                    let upper = self.instance_lin(upper, &tuple);
+                    premises.push(Literal::at_most(&lower, &value));
+                    premises.push(Literal::below(&value, &upper));
+                }
+                for guard in &clause.guards {
+                    let guard = self.instance_literal(guard, &tuple);
+                    premises.push(guard);
+                }
+                for conclusion in &clause.conclusions {
+                    let mut guards = premises.clone();
+                    for defined in &conclusion.defined {
+                        let defined = self.instance_literal(defined, &tuple);
+                        guards.push(defined);
+                    }
+                    let literal = self.instance_literal(&conclusion.literal, &tuple);
+                    self.rules.push(Rule {
+                        guards,
+                        conclusions: vec![literal],
+                    });
+                }
+            }
+        }
+        Ok(most)
+    }
+
+    /// Step 1 over the clauses, then the ceiling the problem exceeds, if
+    /// any: the atoms' where both are [DER-2].
+    pub(crate) fn ceiling(&mut self, clauses: &[Clause]) -> Option<Ceiling> {
+        let instances = self.instantiate(clauses);
+        if self.size() > ATOMS {
+            return Some(Ceiling::Atoms);
+        }
+        instances.err()
+    }
+
+    /// The problem's size against DER-2: its atoms, an exclusion counting
+    /// one atom for each distinct member of its set.
+    pub(crate) fn size(&self) -> usize {
+        let members: usize = self
+            .given
+            .iter()
+            .map(|given| &given.literal)
+            .chain(self.choices.iter().flat_map(|choice| choice.alternatives.iter().flatten()))
+            .chain(self.rules.iter().flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)))
+            .map(|literal| match &literal.rel {
+                Rel::Excluded(set) | Rel::Included(set) => set.len(),
+                _ => 0,
+            })
+            .sum();
+        self.atoms.len() + members
+    }
+}
