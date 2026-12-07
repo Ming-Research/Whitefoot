@@ -38,12 +38,12 @@ inductive Derived where
 -- spec PAR-4 fa3119702ff83fab
 /-- How one access of a member's footprint touches its place.
 
-`opWrite cell row fromOld pure` writes cell number `cell` with the result of
+`opWrite cell row fromOld clean` writes cell number `cell` with the result of
 the operation-table row `row`, applied in either operand order to a value
 read from the cell (`fromOld`: read with no write of that cell between that
 read and this write) and to a value whose definition reads no cell the
-members accumulate (`pure`). `markWrite cell value pure` writes the one value
-`value`, whose definition reads no storage when `pure`; `value` is that
+members accumulate (`clean`). `markWrite cell value clean` writes the one
+value `value`, whose definition reads no storage when `clean`; `value` is that
 value's spelling as value equality [EXEC-1] decides it, with no proof.
 `cellRead cell onlyOld` reads the cell, `onlyOld` when its value reaches only
 the member's accumulating writes of the cell as their old value.
@@ -54,8 +54,8 @@ inductive Use where
   | read
   | write
   | consume
-  | opWrite (cell : Nat) (row : String) (fromOld pure : Bool)
-  | markWrite (cell : Nat) (value : String) (pure : Bool)
+  | opWrite (cell : Nat) (row : String) (fromOld clean : Bool)
+  | markWrite (cell : Nat) (value : String) (clean : Bool)
   | cellRead (cell : Nat) (onlyOld : Bool)
   | callWrite (cell : Nat) (callee : String)
   deriving DecidableEq, Repr
@@ -82,8 +82,8 @@ accumulation by a row, a mark, a read of the old value (`onlyOld` when it
 reaches only those writes), any other access, or a call that passes the
 referent on [PAR-4]. -/
 inductive BodyUse where
-  | op (row : String) (fromOld pure : Bool)
-  | mark (value : String) (pure : Bool)
+  | op (row : String) (fromOld clean : Bool)
+  | mark (value : String) (clean : Bool)
   | oldRead (onlyOld : Bool)
   | other
   | call (callee : String)
@@ -212,8 +212,8 @@ def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (L
       (fun acc u =>
         match acc, u with
         | none, _ => none
-        | some xs, .op row fromOld pure => if fromOld && pure then some (xs ++ [.op row]) else none
-        | some xs, .mark value pure => if pure then some (xs ++ [.mark value]) else none
+        | some xs, .op row fromOld clean => if fromOld && clean then some (xs ++ [.op row]) else none
+        | some xs, .mark value clean => if clean then some (xs ++ [.mark value]) else none
         | some xs, .oldRead onlyOld => if onlyOld then some xs else none
         | some _, .other => none
         | some xs, .call g => (J.bodyAcc fuel (f :: seen) g).map (xs ++ ·))
@@ -244,9 +244,9 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
       | some xs =>
         if u.cell? != some cell then some xs else
         match u with
-        | .opWrite _ row fromOld pure =>
-          if fromOld && pure && J.identity cell row then some (xs ++ [.op row]) else none
-        | .markWrite _ value pure => if pure then some (xs ++ [.mark value]) else none
+        | .opWrite _ row fromOld clean =>
+          if fromOld && clean && J.identity cell row then some (xs ++ [.op row]) else none
+        | .markWrite _ value clean => if clean then some (xs ++ [.mark value]) else none
         | .cellRead _ onlyOld => if onlyOld then some xs else none
         | .callWrite _ f =>
           if serves == .loop then

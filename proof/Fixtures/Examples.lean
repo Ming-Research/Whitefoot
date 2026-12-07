@@ -280,7 +280,7 @@ def reduction : Script := ⟨[
     fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
       (.finish (.goto (0, 2))),
     fun a =>
-      let args := [("c", .ref ⟨.binding a "C", [0]⟩), ("m", .ref ⟨.binding a "M", [0]⟩)]
+      let args : List (String × Held) := [("c", .ref ⟨.binding a "C", [0]⟩), ("m", .ref ⟨.binding a "M", [0]⟩)]
       .finish (.overlap [((1, 0), args), ((2, 0), args)]
         [{ cell := ⟨.binding a "C", [0]⟩, family := .op (u8 0) tens },
          { cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 3)),

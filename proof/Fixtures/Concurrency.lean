@@ -478,9 +478,9 @@ def wordReads (m : Machine Pt) : Nat :=
 #guard (finals (guardOnWord true) {} 60).map (·.ended) == [some (renderHeld (status 1))]
 -- With no claim the guard stays false and the root waits at its statement.
 #guard (match run (guardOnWord false) with
-  | .stopped ss _ => ss.any fun (s, x) => s == [] && match x with
+  | .stopped ss _ => ss.any fun (s, x) => s == [] && (match x with
     | .waits (.atomic _) => true
-    | _ => false
+    | _ => false)
   | _ => false)
 
 /-- The root starts context `[0]` as the right-hand side of a binding

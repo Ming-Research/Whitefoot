@@ -1,11 +1,11 @@
 # Temporary, for work W500 (#500): proof.yml's checks on each push to the
-# work's branch, whose draft pull request starts no proof run. Removed before
-# the full check.
+# work's branch and to the engine's try branches of it, which start no proof
+# run. Removed before the full check.
 name: tmp-proof-l12
 
 on:
   push:
-    branches: [work-500-26e0fade]
+    branches: [work-500-26e0fade, 'wf-try/work-500-26e0fade/**']
 
 concurrency:
   group: tmp-proof-l12-${{ github.ref }}

@@ -382,7 +382,7 @@ def ChapterTwelveRaceFree : Prop :=
     SeparationSound J den → Covered c V den → PermittedChoice J V env → StartArgsAreValues c →
     Reaches c env (Machine.start c) m → ¬ Race m.trace
 
-theorem foldl_op_assoc (r : AccRow) (h : r.Lawful) :
+theorem foldl_op_assoc (r : AccRow) (hassoc : ∀ a b c, r.op (r.op a b) c = r.op a (r.op b c)) :
     ∀ (xs : List Owned) (a b : Owned), xs.foldl r.op (r.op a b) = r.op a (xs.foldl r.op b) := by
   intro xs
   induction xs with
@@ -390,21 +390,24 @@ theorem foldl_op_assoc (r : AccRow) (h : r.Lawful) :
   | cons x xs ih =>
     intro a b
     simp only [List.foldl_cons]
-    rw [h.1 a b x]
+    rw [hassoc a b x]
     exact ih a (r.op b x)
 
-theorem foldl_op_from (r : AccRow) (h : r.Lawful) (v : Owned) (xs : List Owned) :
-    xs.foldl r.op v = r.op v (xs.foldl r.op r.identity) := by
-  have right : r.op v r.identity = v := by rw [h.2.1 v r.identity]; exact h.2.2 v
-  rw [← foldl_op_assoc r h xs v r.identity, right]
+theorem foldl_op_from (r : AccRow) (hassoc : ∀ a b c, r.op (r.op a b) c = r.op a (r.op b c))
+    (hcomm : ∀ a b, r.op a b = r.op b a) (hid : ∀ a, r.op r.identity a = a) (v : Owned)
+    (xs : List Owned) : xs.foldl r.op v = r.op v (xs.foldl r.op r.identity) := by
+  have right : r.op v r.identity = v := by rw [hcomm v r.identity]; exact hid v
+  rw [← foldl_op_assoc r hassoc xs v r.identity, right]
 
 theorem accumulationRecombines : AccumulationRecombines := by
   intro r h v₀ members
+  unfold AccRow.Lawful at h
+  obtain ⟨hassoc, hcomm, hid⟩ := h
   induction members generalizing v₀ with
   | nil => rfl
   | cons cs rest ih =>
     simp only [List.flatten_cons, List.foldl_append, List.map_cons, List.foldl_cons]
-    rw [ih (cs.foldl r.op v₀), foldl_op_from r h v₀ cs]
+    rw [ih (cs.foldl r.op v₀), foldl_op_from r hassoc hcomm hid v₀ cs]
 
 theorem foldl_keep_last (mark : Owned) :
     ∀ (xs : List Owned) (v : Owned), (∀ x ∈ xs, x = mark) →
