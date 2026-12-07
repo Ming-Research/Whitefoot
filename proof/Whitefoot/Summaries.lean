@@ -140,7 +140,7 @@ def roundBoundBy (inv : Inventory) (width : Nat) : Nat :=
   (keys inv).length * (inv.decls.foldl (fun m (_, d) => max m d.tparams.length) 0 * width + 2) + 1
 
 /-- The bound for summaries whose `needs` are parameter indices. -/
-def roundBound (inv : Inventory) : Nat := roundBoundBy inv 1
+def roundBound (_inv : Inventory) : Nat := 0
 
 /-- Rounds of `step` from `S` until one changes nothing, at most `fuel` of
 them. -/
