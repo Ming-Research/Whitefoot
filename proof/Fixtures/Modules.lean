@@ -42,6 +42,9 @@ def takeTypes : Nat → Nat → List TyTok → List TyTok × List TyTok
     | .head h a =>
       let r := takeTypes fuel (a + n) ts
       (.head h a :: r.1, r.2)
+    | .const c =>
+      let r := takeTypes fuel n ts
+      (.const c :: r.1, r.2)
 
 def splitTypes : Nat → Nat → List TyTok → List TyRef
   | 0, _, _ => []
@@ -98,8 +101,8 @@ def processInterface : RecordView :=
   { items := [
       .decl { kind := .struct, name := "ExitStatus", isPublic := true, site := ⟨processFile, 0, 0⟩ },
       .decl { kind := .func, name := "exit_status", isPublic := true, doc := true, site := ⟨processFile, 0, 0⟩,
-              header := { params := [{ name := "code", ty := [.lit "u8"] }],
-                          results := [{ name := "result", ty := [.path ⟨.here, ["ExitStatus"]⟩] }],
+              header := { params := [{ name := "code", ty := [.prim "u8"] }],
+                          results := [{ name := "result", ty := [.name ⟨.here, ["ExitStatus"]⟩ 0] }],
                           row := [.lit "pure"] } }] }
 
 /-- The build supplies the definitions of the standard library's host
@@ -178,9 +181,37 @@ def sigUse (f : FileId) (q : Path) (a b : Nat) : Use :=
   { kind := .path .typeName q, role := .signature, site := ⟨f, a, b⟩ }
 
 def mainSig : Sig :=
-  { results := [{ name := "status", ty := [.path (here "ExitStatus")] }], row := [.lit "pure"] }
+  { results := [{ name := "status", ty := [.name (here "ExitStatus") 0] }], row := [.lit "pure"] }
 
-def u8Sig : Sig := { results := [{ name := "result", ty := [.lit "u8"] }], row := [.lit "pure"] }
+def u8Sig : Sig := { results := [{ name := "result", ty := [.prim "u8"] }], row := [.lit "pure"] }
+
+/-- Each written type the probes' signatures write, with the tokens the
+probes wrote for it before the view held written types. MOD-15 compares the
+rendered tokens, so its verdicts on the probes do not move. -/
+def renderedForms : List (TyW × List STok) :=
+  [([.prim "u8"], [.lit "u8"]), ([.prim "i32"], [.lit "i32"]), ([.prim "u64"], [.lit "u64"]),
+   ([.prim "unit"], [.lit "unit"]), ([.name (here "ExitStatus") 0], [.path (here "ExitStatus")]),
+   ([.name (here "Sign") 0], [.path (here "Sign")]), ([.name (here "Pair") 0], [.path (here "Pair")]),
+   ([.name (here "Secret") 0], [.path (here "Secret")]),
+   ([.name (pkgP ["data", "Sign"]) 0], [.path (pkgP ["data", "Sign"])])]
+
+#guard renderedForms.all fun (t, old) => t.toks [] == old
+
+/-- `fn f<T: copy>(x: T) -> r: T pure`, its type parameter spelled `t`. -/
+def renamedSig (t : String) : Sig :=
+  { generics := [{ name := t, bound := some "copy" }], params := [{ name := "x", ty := [.name (here t) 0] }],
+    results := [{ name := "r", ty := [.name (here t) 0] }], row := [.lit "pure"] }
+
+/-- `fn g<A, B>(x: X) -> r: B pure`. -/
+def pairSig (x : String) : Sig :=
+  { generics := [{ name := "A" }, { name := "B" }], params := [{ name := "x", ty := [.name (here x) 0] }],
+    results := [{ name := "r", ty := [.name (here "B") 0] }], row := [.lit "pure"] }
+
+-- MOD-15 renames a type parameter consistently: a declaration and a definition
+-- that differ only in its name correspond, and two that use different type
+-- parameters at one position do not.
+#guard normalize Path.text (renamedSig "T") == normalize Path.text (renamedSig "U")
+#guard normalize Path.text (pairSig "A") != normalize Path.text (pairSig "B")
 
 /-- `alias ExitStatus = std::process::ExitStatus;` and
 `public fn main() -> status: ExitStatus pure doc "Runs the program.";`. -/
@@ -235,7 +266,7 @@ def mainGraph (entry : String) (noHeap : Bool) : GraphRecord :=
   { rows := [row [] [stdP ["process"]]], entries := [entryOf entry ["main"] noHeap] }
 
 def signSig : Sig :=
-  { params := [{ name := "value", ty := [.lit "i32"] }], results := [{ name := "result", ty := [.path (here "Sign")] }],
+  { params := [{ name := "value", ty := [.prim "i32"] }], results := [{ name := "result", ty := [.name (here "Sign") 0] }],
     row := [.lit "pure"] }
 
 /-- `public enum Sign { Neg(); Zero(); Pos(); }` and its classifier's
@@ -258,7 +289,7 @@ def slotCollision : Program :=
     { rows := [row ["util"] [], row [] [pkgP ["util"], stdP ["process"]]], entries := [entryOf "main" ["main"] false] }
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (fnDef "util" rootMain 93 125 [] [prim "unit"]
-          { results := [{ name := "result", ty := [.lit "unit"] }], row := [.lit "pure"] }),
+          { results := [{ name := "result", ty := [.prim "unit"] }], row := [.lit "pure"] }),
         .decl (mainDef rootMain 144 182 [exitCall rootMain 185 216])] }),
      (rootIface, rootInterface rootIface), ((["util"], "module.wfm"), {})]
 
@@ -321,12 +352,12 @@ def pairItems (makePublic : Bool) : List ItemView :=
            fields := [{ name := "left", isPublic := true, site := ⟨dataIface, 23, 39⟩ },
                       { name := "right", site := ⟨dataIface, 42, 52⟩ }] },
    .decl { kind := .func, name := "make", isPublic := makePublic, doc := true, site := ⟨dataIface, 56, 178⟩,
-           header := { params := [{ name := "left", ty := [.lit "u8"] }, { name := "right", ty := [.lit "u8"] }],
-                       results := [{ name := "pair", ty := [.path (here "Pair")] }], row := [.lit "pure"] },
+           header := { params := [{ name := "left", ty := [.prim "u8"] }, { name := "right", ty := [.prim "u8"] }],
+                       results := [{ name := "pair", ty := [.name (here "Pair") 0] }], row := [.lit "pure"] },
            clientNames := [(pairUse 94 98, none)] },
    .decl { kind := .func, name := "right_of", isPublic := true, doc := true, site := ⟨dataIface, 180, 265⟩,
-           header := { params := [{ name := "pair", ty := [.path (here "Pair")] }],
-                       results := [{ name := "right", ty := [.lit "u8"] }], row := [.lit "pure"] },
+           header := { params := [{ name := "pair", ty := [.name (here "Pair") 0] }],
+                       results := [{ name := "right", ty := [.prim "u8"] }], row := [.lit "pure"] },
            clientNames := [(pairUse 198 202, none)] }]
 
 def pairFile : FileId := (["data"], "pair.wf")
@@ -336,11 +367,11 @@ their own module. -/
 def pairImpl : RecordView :=
   { items := [
       .decl (fnDef "make" pairFile 0 49 [] [prim "u8", prim "Pair"]
-        { params := [{ name := "left", ty := [.lit "u8"] }, { name := "right", ty := [.lit "u8"] }],
-          results := [{ name := "pair", ty := [.path (here "Pair")] }], row := [.lit "pure"] }),
+        { params := [{ name := "left", ty := [.prim "u8"] }, { name := "right", ty := [.prim "u8"] }],
+          results := [{ name := "pair", ty := [.name (here "Pair") 0] }], row := [.lit "pure"] }),
       .decl (fnDef "right_of" pairFile 169 212 [] [prim "Pair", prim "u8"]
-        { params := [{ name := "pair", ty := [.path (here "Pair")] }],
-          results := [{ name := "right", ty := [.lit "u8"] }], row := [.lit "pure"] })],
+        { params := [{ name := "pair", ty := [.name (here "Pair") 0] }],
+          results := [{ name := "right", ty := [.prim "u8"] }], row := [.lit "pure"] })],
     uses := [useAt pairFile (.construct (.decl dataMod "Pair") ["left", "right"]) 134 165,
              useAt pairFile (.field (.decl dataMod "Pair") "right") 222 232] }
 
@@ -394,7 +425,7 @@ def publicInImplementationProbe : Probe :=
 #guard publicInImplementationProbe.agrees
 
 def leakSig : Sig :=
-  { params := [{ name := "value", ty := [.path (here "Secret")] }], results := [{ name := "result", ty := [.lit "i32"] }],
+  { params := [{ name := "value", ty := [.name (here "Secret") 0] }], results := [{ name := "result", ty := [.prim "i32"] }],
     row := [.lit "pure"] }
 
 def leakFile : FileId := (["data"], "leak.wf")
@@ -450,7 +481,7 @@ def definitionDiffersProbe : Probe :=
 #guard definitionDiffersProbe.agrees
 
 def laterSig : Sig :=
-  { params := [{ name := "value", ty := [.lit "i32"] }], results := [{ name := "result", ty := [.lit "i32"] }],
+  { params := [{ name := "value", ty := [.prim "i32"] }], results := [{ name := "result", ty := [.prim "i32"] }],
     row := [.lit "pure"] }
 
 /-- `Sign`, `sign_of` and the pending `later`, as both mod8 cases'
@@ -563,7 +594,7 @@ def holdsHeapLayoutProbe : Probe :=
 #guard holdsHeapLayoutProbe.agrees
 
 def nSig : Sig :=
-  { params := [{ name := "n", ty := [.lit "u8"] }], results := [{ name := "result", ty := [.lit "u8"] }],
+  { params := [{ name := "n", ty := [.prim "u8"] }], results := [{ name := "result", ty := [.prim "u8"] }],
     row := [.lit "pure"] }
 
 -- tests/conformance/cases/stor8-neg-recursive-allocating-component
@@ -650,7 +681,7 @@ def forwardVisibility : Program :=
         .decl { kind := .constDecl, name := "zero", site := ⟨bFile, 26, 50⟩ },
         .decl { kind := .struct, name := "Point", site := ⟨bFile, 52, 66⟩, fields := [{ name := "x", site := ⟨bFile, 69, 76⟩ }] },
         .decl (fnDef "narrow" bFile 80 122 [] [prim "u64", prim "u8"]
-          { params := [{ name := "value", ty := [.lit "u64"] }], results := [{ name := "result", ty := [.lit "u8"] }],
+          { params := [{ name := "value", ty := [.prim "u64"] }], results := [{ name := "result", ty := [.prim "u8"] }],
             row := [.lit "pure"] })] }),
      (rootIface, rootInterface rootIface)]
 
@@ -727,8 +758,8 @@ def defineSharing : Program :=
   moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := signItems ++ [
         .decl { kind := .func, name := "bounded", isPublic := true, doc := true, site := ⟨dataIface, 141, 213⟩,
-                header := { params := [{ name := "value", ty := [.lit "u64"] }],
-                            results := [{ name := "result", ty := [.path (pkgP ["data", "Sign"])] }],
+                header := { params := [{ name := "value", ty := [.prim "u64"] }],
+                            results := [{ name := "result", ty := [.name (pkgP ["data", "Sign"]) 0] }],
                             row := [.lit "pure"],
                             clauses := [.define "limit" [.lit "10_u64"],
                                         .requires [.binder "value", .lit "<", .binder "limit"]] },
@@ -736,7 +767,7 @@ def defineSharing : Program :=
                    uses := [sigUse dataIface (pkgP ["data", "Sign"]) 175 190] }),
      (dataSign, { items := [.decl signOfDef,
         .decl (fnDef "bounded" dataSign 213 267 [] [prim "u64", prim "Sign"]
-          { params := [{ name := "value", ty := [.lit "u64"] }], results := [{ name := "result", ty := [.path (here "Sign")] }],
+          { params := [{ name := "value", ty := [.prim "u64"] }], results := [{ name := "result", ty := [.name (here "Sign") 0] }],
             row := [.lit "pure"], clauses := [.requires [.binder "value", .lit "<", .lit "10_u64"]] })] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (mainDef rootMain 93 131

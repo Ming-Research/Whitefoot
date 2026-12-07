@@ -1,3 +1,5 @@
+import Whitefoot.Modules.View
+
 /-!
 # Types and declarations (part L3)
 
@@ -54,14 +56,6 @@ def grantsEq : Bound → Bool
   | _ => false
 
 end Bound
-
-/-- A declaration's capability modifier: none, `nocopy` or `nodrop`, at most
-one of them. -/
-inductive Modifier where
-  | none
-  | nocopy
-  | nodrop
-  deriving DecidableEq, Repr
 
 /-- A declaration's identity: one of the prelude, one of a host module, by its
 full path, or one of the program's own. The three never compete, so a
