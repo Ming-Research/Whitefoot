@@ -650,42 +650,6 @@ fn writes_a_relation(path: &Path) -> bool {
         && std::fs::read(path).is_ok_and(|text| relation(&text))
 }
 
-/// Every relation the active checker reaches in one case.
-fn case_records(path: &Path) -> Vec<FormationRecord> {
-    let limits = CompilerLimits::default();
-    let recording = Recording::start();
-    if path.is_dir() {
-        if let Ok(graph) = crate::form_module_program_graph(&path.join("modules.wfg"), limits)
-            && let Ok(sources) = crate::discover_module_sources(path, &graph)
-        {
-            let inputs = sources
-                .iter()
-                .map(|source| {
-                    SourceInput::new(&source.logical_path, &source.bytes)
-                        .in_module(source.module, source.role)
-                })
-                .collect::<Vec<_>>();
-            let _ = crate::check_module_program(&graph, &inputs, limits);
-            for entry in graph.entries() {
-                let _ = crate::check_module_entry(
-                    &graph,
-                    &inputs,
-                    crate::ModuleEntry::Named(entry.name()),
-                    limits,
-                );
-            }
-        }
-    } else {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("case.wf");
-        let bytes = std::fs::read(path).expect("a case reads");
-        let _ = check(&[SourceInput::new(name, &bytes)], limits);
-    }
-    recording.finish()
-}
-
 /// A formation's outcome in a few words.
 fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
     match formed {
@@ -745,29 +709,12 @@ const EXPECTED_LIMITS: [(&str, &str, Limit); 3] = [
 fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let cases = relation_cases();
     assert!(cases.len() > 1000, "the corpus is read: {} cases", cases.len());
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    let chunk = cases.len().div_ceil(threads);
-    let results = std::thread::scope(|scope| {
-        cases
-            .chunks(chunk)
-            .map(|chunk| {
-                // As deep as the compiler driver's own stack: each thread
-                // runs the same recursive checks.
-                std::thread::Builder::new()
-                    .stack_size(crate::WORKER_STACK_BYTES)
-                    .spawn_scoped(scope, move || {
-                        chunk
-                            .iter()
-                            .map(|case| (case.clone(), case_records(case)))
-                            .collect::<Vec<_>>()
-                    })
-                    .expect("the host starts a checking thread")
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .flat_map(|handle| handle.join().expect("a case's check does not panic"))
-            .collect::<Vec<_>>()
-    });
+    // The one shared check of every case; a case that writes no relation
+    // records none.
+    let results = super::kernel_corpus::corpus()
+        .iter()
+        .map(|case| (&case.case, &case.relations))
+        .collect::<Vec<_>>();
     let mut lost = Vec::new();
     let mut widened = Vec::new();
     let mut both_refuse = Vec::new();
@@ -776,7 +723,7 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut limits_met = [false; EXPECTED_LIMITS.len()];
     let mut unlike = Vec::new();
     let mut formed = 0_usize;
-    for (case, records) in &results {
+    for &(case, records) in &results {
         for record in records {
             if let Ok(here) = &record.new {
                 for (site, elsewhere) in &record.elsewhere {

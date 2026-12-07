@@ -39,7 +39,8 @@ pub(crate) struct AnalysisInputs<'a> {
 
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
 /// checks it against the phase's invariants. The form is dropped here: until
-/// the analysis reads it, building and checking it is all this does.
+/// the analysis reads it, building and checking it is all this does, and,
+/// where a compiler test records, forming its state.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
@@ -56,6 +57,8 @@ pub(crate) fn check_form(
             }
         })?;
     }
+    #[cfg(test)]
+    super::kernel::state::recording::observe(function, &form, inputs.callees);
     Ok(())
 }
 

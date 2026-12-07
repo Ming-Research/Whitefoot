@@ -1,0 +1,108 @@
+//! C2, the state [STATE-1]: the value each place holds at each point of a
+//! function's analysis phase, and the facts that hold there, about values.
+//!
+//! The analysis phase gives each root (a binding, the storage an incoming
+//! reference names, the path a reference variable holds) one content value
+//! per definition: entry, a write, a call's write effect, a rebinding, an
+//! atomic hold or a join's parameter. The state adds the layer below: the
+//! value a content holds at a path, looked up on demand from how the content
+//! was defined (`table`), every rule that asks whether two paths overlap
+//! reading one comparison (`compare`). Facts name values, never places, so
+//! a write changes the table and no fact. A value the rules cannot relate to
+//! another is a new value, which is always sound, so the state answers every
+//! form.
+//!
+//! The new checker is built beside the active one; until it reads the state,
+//! the compiler's tests are its only consumer.
+
+pub(crate) mod compare;
+pub(crate) mod facts;
+mod graph;
+mod point;
+#[cfg(test)]
+pub(crate) mod recording;
+pub(crate) mod rows;
+mod table;
+mod validate;
+pub(crate) mod values;
+
+use std::collections::{HashMap, HashSet};
+
+pub(crate) use rows::StorageRow;
+
+use facts::Fact;
+use values::{Node, Path, ValueId};
+
+use super::super::entailment::EntailmentCallee;
+use crate::ir::{IrBlockId, IrFunction, IrRootId, IrValueId};
+
+/// Why a state cannot be formed or fails its own checks: a defect of the
+/// analysis phase or of the state, never a property of the program.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StateFailure(pub(crate) String);
+
+/// A point of a function: before instruction `index` of `block`, or before
+/// its terminator where `index` is the block's length.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Point {
+    pub(crate) block: IrBlockId,
+    pub(crate) index: usize,
+}
+
+impl Point {
+    pub(super) fn at(block: usize, index: usize) -> Result<Self, StateFailure> {
+        let block = u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?;
+        Ok(Self {
+            block: IrBlockId(block),
+            index,
+        })
+    }
+}
+
+/// The state of one analysis-phase function under its program's callee
+/// rows.
+pub(crate) struct State<'f> {
+    form: &'f IrFunction,
+    callees: &'f [EntailmentCallee],
+    graph: graph::Graph,
+    values: values::Values,
+    classes: HashMap<IrValueId, ValueId>,
+    leaves: HashMap<(IrValueId, Path), ValueId>,
+    /// The paths each loop header's loop writes of a root.
+    loop_written: HashMap<(usize, IrRootId), Option<Vec<Path>>>,
+    /// Classes and lookups under way, to stop a cycle.
+    classing: HashSet<IrValueId>,
+    looking: HashSet<(IrValueId, Path)>,
+    fact_entries: Option<Vec<Vec<Fact>>>,
+    added: Vec<(Point, Fact)>,
+}
+
+impl<'f> State<'f> {
+    pub(crate) fn new(form: &'f IrFunction, callees: &'f [EntailmentCallee]) -> Result<Self, StateFailure> {
+        if form.phase != crate::ir::IrPhase::Analysis {
+            return Err(StateFailure(format!("{} is not in the analysis phase", form.name)));
+        }
+        Ok(Self {
+            form,
+            callees,
+            graph: graph::Graph::new(form)?,
+            values: values::Values::default(),
+            classes: HashMap::new(),
+            leaves: HashMap::new(),
+            loop_written: HashMap::new(),
+            classing: HashSet::new(),
+            looking: HashSet::new(),
+            fact_entries: None,
+            added: Vec::new(),
+        })
+    }
+
+    pub(crate) fn node(&self, value: ValueId) -> &Node {
+        self.values.node(value)
+    }
+
+    /// Whether `block` is reached from the function's entry.
+    pub(crate) fn reachable(&self, block: IrBlockId) -> bool {
+        self.graph.reachable(block.index())
+    }
+}

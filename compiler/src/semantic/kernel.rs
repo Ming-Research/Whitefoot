@@ -13,3 +13,29 @@
 )]
 
 pub(crate) mod relation;
+pub(crate) mod state;
+
+/// The recordings a test started on this thread, for a worker it starts.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct Recordings {
+    relation: Option<relation::recording::Sink>,
+    state: Option<state::recording::Sink>,
+}
+
+/// This thread's recordings.
+#[cfg(test)]
+pub(crate) fn recordings() -> Recordings {
+    Recordings {
+        relation: relation::recording::current(),
+        state: state::recording::current(),
+    }
+}
+
+/// Records on this thread into `recordings` from now on: a worker joins the
+/// recordings of the thread that started it.
+#[cfg(test)]
+pub(crate) fn join(recordings: Recordings) {
+    relation::recording::join(recordings.relation);
+    state::recording::join(recordings.state);
+}
