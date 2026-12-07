@@ -396,7 +396,7 @@ impl Representation<'_, '_> {
                         arguments: call
                             .arguments
                             .iter()
-                            .map(|argument| argument.source.clone())
+                            .map(|argument| argument.source)
                             .collect(),
                         returned_borrow_argument: call.returned_borrow_argument,
                     });
