@@ -1,166 +1,75 @@
-//! Temporary, for work 475 only, removed before its full check: judges
-//! each target the redesign handed to the redundancy block and fails with
-//! one line per case, so that the work's research record can quote them.
+//! Temporary, for work 475 only, removed before its full check: for each
+//! case whose verdict only the new checker changes to a redundant
+//! rejection, carries out its repairs as their words direct until nothing
+//! redundant is left, judges the result by both checkers, and fails with
+//! each result, from which the work writes the ready lines' pairs.
 
 use std::path::PathBuf;
 
-use super::conformance_walk::check_case;
+use super::redundant_deletion::{checker_unit, span_of};
+use crate::driver::redundant_deletion::{Carried, apply};
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
+use crate::syntax::views::SyntaxView;
+use crate::{CompilerLimits, SourceInput, check};
 
-const TARGETS: &[(&str, &str)] = &[
-    ("prf1-neg-fact-killed-by-write", "cases"),
-    ("prf1-pos-active-scaled-header-reference", "cases"),
-    ("prf1-pos-scaled-invariant-in-header-body", "next"),
-    ("prf1-pos-chained-weighted-certificates", "cases"),
-    ("prf1-pos-chained-weighted-premises-without-certificate", "next"),
-    ("prf1-pos-explicit-affine-proof", "cases"),
-    ("prf1-pos-explicit-factor", "cases"),
-    ("prf1-pos-explicit-factor-without-certificate", "next"),
-    ("prf1-pos-full-use-capacity", "cases"),
-    ("prf1-pos-measure-named-field-factor", "cases"),
-    ("prf1-pos-mixed-named-and-relation", "cases"),
-    ("prf1-pos-mixed-named-and-relation-without-certificate", "next"),
-    ("prf1-pos-multiplied-relation-use", "cases"),
-    ("prf1-pos-multiplied-relation-use-without-certificate", "next"),
-    ("prf1-pos-one-proof-many-consumers", "cases"),
-    ("prf1-pos-proof-to-postcondition", "cases"),
-    ("prf1-pos-reprove-replacement-image", "cases"),
-    ("prf1-pos-scaled-certificate-after-exhaustion", "cases"),
-    ("prf1-pos-scaled-invariant-after-exhaustion", "next"),
-    ("prf1-pos-three-weighted-premises", "cases"),
-    ("prf1-pos-three-weighted-premises-without-certificate", "next"),
-    ("prf1-pos-write-after-certificate", "cases"),
-    ("prf1-pos-write-after-scaled-invariant", "next"),
-    ("prf1-neg-box-content-field-factor", "cases"),
-    ("op5-neg-redundant-boolean-origin", "cases"),
-    ("op5-neg-redundant-else-if", "cases"),
-    ("op5-neg-redundant-explicit-use-published", "cases"),
-    ("op5-neg-redundant-generic-redundant", "cases"),
-    ("op5-neg-redundant-literal", "cases"),
-    ("op5-neg-redundant-origin-transport", "cases"),
-    ("op5-neg-redundant-proved", "cases"),
-    ("op5-neg-redundant-refuted", "cases"),
-    ("op5-neg-redundant-refuted-domain-guard", "cases"),
-    ("op5-neg-redundant-value-if", "cases"),
-    ("op5-neg-unused-formal-formation-3", "cases"),
-    ("op5-pos-different-masks-test-undecided", "next"),
-    ("op5-pos-redundant-call-unknown", "cases"),
-    ("op5-pos-redundant-generic-instance", "cases"),
-    ("op5-pos-redundant-join-unknown", "cases"),
-    ("op5-pos-redundant-loop-carried-flag", "cases"),
-    ("op5-pos-redundant-no-origin", "cases"),
-    ("op5-pos-redundant-same-value-test-deleted", "next"),
-    ("op5-pos-redundant-uninhabited", "cases"),
-    ("op5-pos-redundant-explicit-use-needed-test-deleted", "next"),
-    ("op5-pos-redundant-explicit-use-needed", "cases"),
-    ("msr4-pos-shift-quotient-digit-stored-as-byte", "cases"),
-    ("ent5-neg-header-frozen-flat", "cases"),
-    ("ent5-neg-header-frozen-nested", "cases"),
-    ("ent5-pos-header-real-boundary", "cases"),
-    ("ent5-neg-header-frozen-nested-release", "cases"),
-    ("range2-pos-fill-contents", "cases"),
-    ("range3-pos-ordinary-loop-invariant", "cases"),
-    ("range4-pos-written-instances", "cases"),
-    ("range5-pos-scatter-through-left-inverse", "cases"),
-    ("range5-pos-level-cascade", "cases"),
-    ("range5-pos-children-fresh-values", "cases"),
-    ("range3-pos-second-round-instance", "cases"),
-    ("range5-pos-stored-inverse-field", "cases"),
-    ("range5-pos-shared-store-across-variants", "cases"),
-    ("range2-pos-fill-segments", "cases"),
-    ("range3-pos-postcondition-producer", "cases"),
-    ("range3-pos-routed-postcondition", "cases"),
-    ("range3-pos-result-list-postcondition", "cases"),
-    ("range2-pos-reference-postcondition", "cases"),
-    ("range2-pos-match-deref-scalar-read", "cases"),
-    ("range2-pos-match-deref-struct-read", "cases"),
-    ("range2-pos-match-borrow-scalar-read", "cases"),
-    ("range2-pos-match-borrow-struct-read", "cases"),
-    ("range2-pos-match-deref-field-read", "cases"),
-    ("range1-pos-generic-instance", "cases"),
-    ("range1-pos-aggregate-entry-value", "cases"),
-    ("range1-pos-aggregate-filled-bool", "cases"),
-    ("range3-pos-ok-routed-postcondition", "cases"),
-    ("range4-pos-generic-use", "cases"),
-    ("range1-pos-generic-unformed-postcondition", "cases"),
-    ("range3-pos-reads-apart-at-two-positions", "cases"),
-    ("range3-pos-sibling-field-write-keeps-fact", "cases"),
-    ("range5-pos-paged-certified-scatter", "cases"),
-    ("range5-pos-slots-window-scatter", "cases"),
-    ("range5-pos-scatter-through-slots-reference", "cases"),
-    ("range5-pos-scatter-through-paged-reference", "cases"),
-    ("range3-pos-ordinary-conjunction", "cases"),
-    ("range1-pos-equality-nongeneric", "cases"),
-    ("range2-pos-boxed-header-inline-subscript", "cases"),
-    ("range2-pos-boxed-dispatch-loop", "cases"),
-    ("range1-pos-variant-bool-operand", "cases"),
-    ("range2-pos-callee-length-unchanged-keeps-loop-bound", "cases"),
-    ("range2-pos-joined-reference-write-keeps-unrelated-facts", "cases"),
-    ("range2-pos-joined-reference-call-keeps-unrelated-facts", "cases"),
-    ("range2-pos-joined-reference-index-inside-every-member", "cases"),
-    ("range2-pos-joined-value-bypassed-join-in-range", "cases"),
-    ("range2-pos-call-nested-segment-slice-keeps-sibling-field", "cases"),
-    ("range4-pos-use-in-local-invariant", "cases"),
+const CASES: &[&str] = &[
+    "const2-pos-whole-array-copy-patch",
+    "const2-pos-whole-struct-copy",
+    "ent2-pos-array-length-survives-root-replace",
+    "op4-pos-nested-run-places",
+    "op4-pos-paged-page-place",
+    "own1-pos-explicit-consumers",
+    "own1-pos-structural-copy-aggregates",
+    "prov6-pos-copy-destructuring-nested-array",
+    "ref2-pos-content-write-keeps-validity",
+    "ref4-pos-range-reference-and-reslice",
+    "set1-pos-a-run-element-is-a-set-target",
+    "set2-pos-a-run-element-is-a-replace-target",
+    "set2-pos-affine-field-replace",
+    "type5-pos-measure-named-source-fields",
+    "view2-pos-a-view-over-a-run",
+    "share2-pos-binding-named-only-in-inactive-range-use",
+    "share2-pos-binding-named-only-in-use-step",
 ];
 
 #[test]
-fn tmp_redundancy_targets() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance");
-    let mut lines = Vec::new();
-    for (id, place) in TARGETS {
-        let directory = if *place == "next" { root.join("next/cases") } else { root.join("cases") };
-        let path = if directory.join(id).is_dir() { directory.join(id) } else { directory.join(format!("{id}.wf")) };
-        let mut refusal = None;
-        let judged = judge_unit(|| refusal = check_case(&path));
-        let active = refusal
-            .as_deref()
-            .and_then(|text| {
-                let start = text.find("error[")? + 6;
-                Some(text[start..start + text[start..].find(']')?].to_owned())
+fn tmp_redundancy_pairs() {
+    let limits = CompilerLimits::default();
+    let mut report = Vec::new();
+    for id in CASES {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../tests/conformance/cases/{id}.wf"));
+        let mut bytes = std::fs::read(&path).expect("the case reads");
+        let mut rounds = 0;
+        loop {
+            let inputs = [SourceInput::new("case.wf", &bytes)];
+            let judged = judge_unit(|| {
+                let _ = check(&inputs, limits);
             })
-            .unwrap_or_else(|| "accept".to_owned());
-        let line = match judged {
-            Ok(judged) => format!(
-                "{id}|{active}|R={}|A={}|N={}|S={}|U={}",
-                judged
-                    .redundant
-                    .iter()
-                    .map(|(function, found)| format!("{function}:{}:{:?}:{}", found.rule, found.decided, found.deciding_facts.join(" & ")))
-                    .collect::<Vec<_>>()
-                    .join(";"),
-                judged.admitted,
-                judged.not_posed.iter().map(|(_, reason)| format!("{reason:?}")).collect::<Vec<_>>().join(","),
-                judged.stopped.join(";"),
-                judged.unproved.len()
-            ),
-            Err(failure) => format!("{id}|{active}|stop {}", failure.0),
-        };
-        lines.push(line);
-    }
-    lines.push("DIFFERENCES".to_owned());
-    let cases = super::conformance_walk::conformance_cases(|path| {
-        path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
-    });
-    for (case, (active, judged)) in super::conformance_walk::over_cases(&cases, |path| {
-        let mut refusal = None;
-        let judged = judge_unit(|| refusal = check_case(path));
-        (refusal.unwrap_or_default(), judged)
-    }) {
-        let Ok(judged) = judged else {
-            continue;
-        };
-        let redundant_active = active.contains("error[OP-5]: RedundantCondition") || active.contains("RedundantUseBlock");
-        let found = judged
-            .redundant
-            .iter()
-            .map(|(function, found)| format!("{function}:{}:{:?}", found.rule, found.decided))
-            .collect::<Vec<_>>()
-            .join(";");
-        if redundant_active != !judged.redundant.is_empty() {
-            let name = case.file_name().and_then(|name| name.to_str()).unwrap_or("?").to_owned();
-            let rule = active.find("error[").map_or("accept".to_owned(), |start| active[start + 6..].split(']').next().unwrap_or("").to_owned());
-            lines.push(format!("{name}|{rule}|{found}|N={}", judged.not_posed.len()));
+            .expect("the states form");
+            if judged.redundant.is_empty() {
+                let active = check(&inputs, limits).err().map(|failure| failure.to_string());
+                report.push(format!(
+                    "== {id} rounds={rounds} active={} stopped={} unproved={} contradictory={}",
+                    active.as_deref().unwrap_or("accept").lines().next().unwrap_or(""),
+                    judged.stopped.len(),
+                    judged.unproved.len(),
+                    judged.contradictory_successes.len()
+                ));
+                report.push(String::from_utf8_lossy(&bytes).into_owned());
+                break;
+            }
+            let unit = checker_unit(&inputs);
+            let view = SyntaxView::new(&unit).expect("a view");
+            let repairs = judged
+                .redundant
+                .into_iter()
+                .map(|(_, found)| found.repair.map(|site| span_of(&view, &site)))
+                .collect::<Vec<_>>();
+            let (written, _) = apply(&inputs, &repairs, Carried::Whole, limits).expect("the repairs apply");
+            bytes = written[0].clone();
+            rounds += 1;
+            assert!(rounds < 6, "{id} keeps finding redundancy");
         }
     }
-    panic!("TARGETS\n{}", lines.join("\n"));
+    panic!("PAIRS\n{}", report.join("\n"));
 }

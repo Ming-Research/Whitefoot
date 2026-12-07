@@ -41,12 +41,12 @@ fn program(inputs: &[SourceInput<'_>]) -> Result<(), CompilationFailure> {
 
 /// The unit the active checker checks `inputs` as, whose node paths the
 /// kernel's records name.
-fn checker_unit(inputs: &[SourceInput<'_>]) -> CanonicalSyntaxUnit {
+pub(super) fn checker_unit(inputs: &[SourceInput<'_>]) -> CanonicalSyntaxUnit {
     let bundle = SourceBundle::with_prelude_under(inputs, limits().source, RuleSet::Active).expect("a bundle");
     canonical_syntax(&bundle, limits(), false).expect("canonical syntax")
 }
 
-fn span_of(view: &SyntaxView<'_>, path: &NodePath) -> Span {
+pub(super) fn span_of(view: &SyntaxView<'_>, path: &NodePath) -> Span {
     let node = view.node_with_path(path).expect("a node at the path");
     let coordinate = view.coordinate(node).expect("an extent");
     Span {
