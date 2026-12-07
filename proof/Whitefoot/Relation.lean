@@ -549,6 +549,7 @@ replaced and captures no name of a replacing term. -/
 def substMany (m : List (String × Term)) : Stated → Stated
   | .rel r => .rel (r.substMany m)
   | .range c =>
+    let c := c.renameApart (m.map (·.1) ++ m.flatMap fun (_, u) => u.names)
     .range { c with
       binders := c.binders.map fun b => { b with lo := b.lo.substMany m, hi := b.hi.substMany m },
       guards := c.guards.map (·.substMany m),
