@@ -49,11 +49,11 @@ pub(super) fn guards(
             .analysis
             .nodes
             .get(node.index())
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let Some(statement) = statements.get(path).copied() else {
             continue;
         };
-        let id = IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?;
+        let id = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
         let Some(conditional) = guarded_call(statement, overlap, in_atomic(function, id), permissions) else {
             continue;
         };
@@ -137,7 +137,7 @@ fn guard(
         .instructions
         .iter()
         .position(is_call)
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     if at + 1 != arm.instructions.len() || !function.blocks[other.index()].instructions.is_empty() {
         return Err(RewriteFailure::Unsupported("a guarded call's arm"));
     }
@@ -160,7 +160,7 @@ fn guard(
             .iter()
             .any(|role| !matches!(role.of, IrParameterOf::Content(_)))
     {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let substitute = joined
         .parameters
@@ -173,11 +173,11 @@ fn guard(
     let mut joined = std::mem::replace(&mut function.blocks[join.index()], emptied());
     function.blocks[other.index()] = emptied();
     let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) =
-        arm.instructions.pop().ok_or(RewriteFailure::Malformed)?
+        arm.instructions.pop().ok_or(RewriteFailure::malformed())?
     else {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     };
-    let call_origin = arm.origins.pop().ok_or(RewriteFailure::Malformed)?;
+    let call_origin = arm.origins.pop().ok_or(RewriteFailure::malformed())?;
     let body = &mut function.blocks[entry.index()];
     body.instructions.append(&mut arm.instructions);
     body.origins.append(&mut arm.origins);

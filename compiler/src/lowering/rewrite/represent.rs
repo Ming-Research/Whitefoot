@@ -23,7 +23,7 @@ use super::super::builder::{
 };
 use super::super::lower_type;
 use super::RewriteFailure;
-use super::expand::{Callback, Layout};
+use super::expand::{Callback, HeldEntries, Layout};
 use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
@@ -199,10 +199,10 @@ pub(crate) fn represent<'c>(
     for (index, (root, storage)) in function.analysis.roots.iter().zip(&storage).enumerate() {
         if *storage == Storage::Address {
             let ty = lowered(IrType::Checked(root.ty), &function.analysis.types, context)?;
-            let referent = IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?;
-            let address = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            let referent = IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?;
+            let address = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
             function.values.push(IrType::Address(referent));
-            addresses.insert(IrRootId::from_index(index).ok_or(RewriteFailure::Malformed)?, address);
+            addresses.insert(IrRootId::from_index(index).ok_or(RewriteFailure::malformed())?, address);
         }
     }
 
@@ -218,7 +218,7 @@ pub(crate) fn represent<'c>(
             parameters.push((*value, ty));
         }
         for capture in &chunk.captures {
-            let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
             function.values.push(capture.ty);
             parameters.push((value, capture.ty));
             if capture.readonly {
@@ -226,7 +226,7 @@ pub(crate) fn represent<'c>(
             }
             captured.insert(capture.root, (value, capture.source));
             if chunk.by_value {
-                *storage.get_mut(capture.root.index()).ok_or(RewriteFailure::Malformed)? = Storage::Value;
+                *storage.get_mut(capture.root.index()).ok_or(RewriteFailure::malformed())? = Storage::Value;
                 addresses.remove(&capture.root);
             }
         }
@@ -234,7 +234,7 @@ pub(crate) fn represent<'c>(
     for parameter in checked.parameters.iter().filter(|_| chunk.is_none()) {
         let ty = lower_parameter_type(context.erasure, parameter, context.nominals)
             .map_err(RewriteFailure::Lowering)?;
-        let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+        let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
         function.values.push(ty);
         parameters.push((value, ty));
         let facts = ParameterFacts::of(checked, parameter);
@@ -261,13 +261,13 @@ pub(crate) fn represent<'c>(
     if layout.tail_entry.is_some() {
         let mut renamed = HashMap::new();
         for (value, ty) in &parameters {
-            let parameter = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+            let parameter = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
             function.values.push(*ty);
             tail_parameters.push((parameter, *ty));
             renamed.insert(*value, parameter);
         }
         for value in entry_values.values_mut() {
-            *value = *renamed.get(value).ok_or(RewriteFailure::Malformed)?;
+            *value = *renamed.get(value).ok_or(RewriteFailure::malformed())?;
         }
     }
 
@@ -305,6 +305,7 @@ pub(crate) fn represent<'c>(
         tail_jumps: HashMap::new(),
         callbacks,
         guards: Vec::new(),
+        held_entries: std::mem::take(&mut layout.held_entries),
     };
     representation.awaited_types()?;
     let mut entry_states = representation.entry_states()?;
@@ -384,7 +385,7 @@ pub(crate) fn represent<'c>(
     function.result = *context
         .function_results
         .get(index)
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     function.name = symbol.to_owned();
     function.waits = checked.waiting.waits;
     function.source_signature = Some(IrSourceSignature {
@@ -406,7 +407,7 @@ fn lowered(
 ) -> Result<IrType, RewriteFailure> {
     match ty {
         IrType::Checked(checked) => {
-            let checked = types.get(checked.index()).ok_or(RewriteFailure::Malformed)?;
+            let checked = types.get(checked.index()).ok_or(RewriteFailure::malformed())?;
             lower_type(context.erasure, *checked).map_err(RewriteFailure::Lowering)
         }
         other => Ok(other),
@@ -470,6 +471,9 @@ struct Representation<'f, 'c> {
     callbacks: Vec<Option<Callback>>,
     /// Each guarded call met, until its guard function is filed.
     guards: Vec<PendingGuard>,
+    /// The records of each borrow of the entries a key set names in a held
+    /// map, by the key set's value.
+    held_entries: HashMap<IrValueId, HeldEntries>,
 }
 
 /// A guarded call whose guard function is not synthesized yet: its call
@@ -654,7 +658,7 @@ impl Representation<'_, '_> {
             .analysis
             .nodes
             .get(node.index())
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// The physical function the call occurrence `site` selects.
@@ -664,7 +668,7 @@ impl Representation<'_, '_> {
             .physical_calls
             .iter()
             .find_map(|(path, target)| (path == site).then_some(*target))
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// The declared result of physical function `callee`.
@@ -673,7 +677,7 @@ impl Representation<'_, '_> {
             .function_results
             .get(callee as usize)
             .copied()
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// Notes the result type each bound context start's await defines,
@@ -700,7 +704,7 @@ impl Representation<'_, '_> {
         self.storage
             .get(root.index())
             .copied()
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// The contents reaching each block's entry, by reverse postorder: a
@@ -716,7 +720,7 @@ impl Representation<'_, '_> {
             for successor in successors(&body.terminator) {
                 predecessors
                     .get_mut(successor.index())
-                    .ok_or(RewriteFailure::Malformed)?
+                    .ok_or(RewriteFailure::malformed())?
                     .push(block);
             }
         }
@@ -731,7 +735,7 @@ impl Representation<'_, '_> {
             let body = &blocks[block];
             for ((value, _), role) in body.parameters.iter().zip(&body.parameter_roles) {
                 if let IrParameterOf::Content(root) = role.of {
-                    *state.get_mut(root.index()).ok_or(RewriteFailure::Malformed)? = Some(*value);
+                    *state.get_mut(root.index()).ok_or(RewriteFailure::malformed())? = Some(*value);
                 }
             }
             entries[block] = Some(state.clone());
@@ -740,7 +744,7 @@ impl Representation<'_, '_> {
                     for write in analysis.new_contents() {
                         *state
                             .get_mut(write.root.index())
-                            .ok_or(RewriteFailure::Malformed)? = Some(write.content);
+                            .ok_or(RewriteFailure::malformed())? = Some(write.content);
                     }
                 }
             }
@@ -755,7 +759,7 @@ impl Representation<'_, '_> {
             .analysis
             .places
             .get(place.index())
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// The run-phase type of `value`, as far as it is known here.
@@ -765,7 +769,7 @@ impl Representation<'_, '_> {
             .function
             .values
             .get(value.index())
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         lowered(ty, &self.function.analysis.types, self.context)
     }
 
@@ -778,7 +782,7 @@ impl Representation<'_, '_> {
 
     /// A new run-phase value of type `ty`.
     fn fresh(&mut self, ty: IrType) -> Result<IrValueId, RewriteFailure> {
-        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
+        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
         self.function.values.push(ty);
         Ok(value)
     }
@@ -812,7 +816,7 @@ impl Representation<'_, '_> {
             .function
             .values
             .get_mut(result.index())
-            .ok_or(RewriteFailure::Malformed)? = ty;
+            .ok_or(RewriteFailure::malformed())? = ty;
         out.push(IrInstruction::Define {
             result,
             ty,
@@ -823,10 +827,10 @@ impl Representation<'_, '_> {
 
     /// The address and its referent of an addressed root.
     fn address(&self, root: IrRootId) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
-        let address = *self.addresses.get(&root).ok_or(RewriteFailure::Malformed)?;
+        let address = *self.addresses.get(&root).ok_or(RewriteFailure::malformed())?;
         match self.function.values.get(address.index()) {
             Some(IrType::Address(referent)) => Ok((address, *referent)),
-            _ => Err(RewriteFailure::Malformed),
+            _ => Err(RewriteFailure::malformed()),
         }
     }
 
@@ -840,7 +844,7 @@ impl Representation<'_, '_> {
             .get(root.index())
             .copied()
             .flatten()
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         match self.value_type(content)? {
             IrType::Address(referent) => Ok((content, referent)),
             _ => Err(RewriteFailure::Unsupported("a holder whose path is not an address")),
@@ -849,7 +853,7 @@ impl Representation<'_, '_> {
 
     /// The object and nominal of the atomic target held at `root`.
     fn object(&self, root: IrRootId) -> Result<(IrValueId, crate::IrNominalId), RewriteFailure> {
-        self.objects.get(&root).copied().ok_or(RewriteFailure::Malformed)
+        self.objects.get(&root).copied().ok_or(RewriteFailure::malformed())
     }
 
     /// The release of `place`, a binding's root or a field path below it,
@@ -880,7 +884,7 @@ impl Representation<'_, '_> {
                     .get(root.index())
                     .copied()
                     .flatten()
-                    .ok_or(RewriteFailure::Malformed)?;
+                    .ok_or(RewriteFailure::malformed())?;
                 for field in fields {
                     let (ty, projection) = self.field_projection(value, field, false)?;
                     value = self.define(out, ty, projection)?;
@@ -915,7 +919,7 @@ impl Representation<'_, '_> {
         }
         let ty = lower_type(self.context.erasure, ty).map_err(RewriteFailure::Lowering)?;
         if self.value_type(value)? != ty {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         Ok(IrDrop {
             subject: IrDropSubject::Value(value),
@@ -935,7 +939,7 @@ impl Representation<'_, '_> {
     ) -> Result<Vec<IrDrop>, RewriteFailure> {
         let (nominals, elements) = (self.context.nominals, self.context.elements);
         let derives = |ty| {
-            crate::type_derives_release(nominals, elements, ty).ok_or(RewriteFailure::Malformed)
+            crate::type_derives_release(nominals, elements, ty).ok_or(RewriteFailure::malformed())
         };
         let mut drops = Vec::new();
         let mut pending = vec![(Vec::<u32>::new(), self.value_type(previous)?)];
@@ -946,13 +950,13 @@ impl Representation<'_, '_> {
             if let IrType::Nominal(nominal) = ty
                 && let IrNominalKind::Struct { fields } = &nominals
                     .get(nominal.index())
-                    .ok_or(RewriteFailure::Malformed)?
+                    .ok_or(RewriteFailure::malformed())?
                     .kind
             {
                 // The stack is last in, first out.
                 for (index, field) in fields.iter().enumerate().rev() {
                     let mut child = path.clone();
-                    child.push(u32::try_from(index).map_err(|_| RewriteFailure::Malformed)?);
+                    child.push(u32::try_from(index).map_err(|_| RewriteFailure::malformed())?);
                     pending.push((child, field.ty));
                 }
                 continue;
@@ -992,18 +996,18 @@ impl Representation<'_, '_> {
         consume_root: bool,
     ) -> Result<(IrType, IrOperation), RewriteFailure> {
         let IrType::Nominal(nominal) = self.value_type(value)? else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let IrNominalKind::Struct { fields } = &self
             .context
             .nominals
             .get(nominal.index())
-            .ok_or(RewriteFailure::Malformed)?
+            .ok_or(RewriteFailure::malformed())?
             .kind
         else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
-        let ty = fields.get(field as usize).ok_or(RewriteFailure::Malformed)?.ty;
+        let ty = fields.get(field as usize).ok_or(RewriteFailure::malformed())?.ty;
         Ok((
             ty,
             IrOperation::ProjectStruct {
@@ -1040,7 +1044,7 @@ impl Representation<'_, '_> {
         consume_root: bool,
     ) -> Result<(), RewriteFailure> {
         let Some((last, prefix)) = fields.split_last() else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let mut value = root;
         for field in prefix {
@@ -1049,7 +1053,7 @@ impl Representation<'_, '_> {
         }
         let (ty, projection) = self.field_projection(value, *last, consume_root)?;
         if self.value_type(result)? != ty {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         self.define_as(out, result, ty, projection)
     }
@@ -1075,7 +1079,7 @@ impl Representation<'_, '_> {
                 .get(place.base.index())
                 .copied()
                 .flatten()
-                .ok_or(RewriteFailure::Malformed)?,
+                .ok_or(RewriteFailure::malformed())?,
             Storage::Address => {
                 let (address, referent) = self.address(place.base)?;
                 self.define(out, referent.ty(), IrOperation::Load { address, referent })?
@@ -1117,7 +1121,7 @@ impl Representation<'_, '_> {
                     let (address, referent) = self.project_steps(out, root, base, &steps, &mut deferred)?;
                     let ty = lower_type(self.context.erasure, *ty).map_err(RewriteFailure::Lowering)?;
                     if referent.ty() != ty {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     }
                     out.push(IrInstruction::Drops(vec![IrDrop {
                         subject: IrDropSubject::Place(address),
@@ -1167,15 +1171,15 @@ impl Representation<'_, '_> {
         into: Option<IrValueId>,
     ) -> Result<IrValueId, RewriteFailure> {
         let Some((field, remaining)) = fields.split_first() else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let IrType::Nominal(nominal) = self.value_type(aggregate)? else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let (field_type, projection) = self.field_projection(aggregate, *field, false)?;
         let value = if remaining.is_empty() {
             if self.value_type(replacement)? != field_type {
-                return Err(RewriteFailure::Malformed);
+                return Err(RewriteFailure::malformed());
             }
             replacement
         } else {
@@ -1212,15 +1216,15 @@ impl Representation<'_, '_> {
             .context
             .nominals
             .get(nominal.index())
-            .ok_or(RewriteFailure::Malformed)?
+            .ok_or(RewriteFailure::malformed())?
             .kind
         else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let ty = variants
             .get(variant as usize)
             .and_then(|declared| declared.fields.get(field as usize))
-            .ok_or(RewriteFailure::Malformed)?
+            .ok_or(RewriteFailure::malformed())?
             .ty;
         // A match through a reference binds the payload's address.
         if let IrType::Address(referent) = self.value_type(value)? {
@@ -1335,11 +1339,11 @@ impl Representation<'_, '_> {
                         .map_err(RewriteFailure::Lowering)?
                 }
                 crate::IrEnumType::Nominal(nominal) => nominal,
-                crate::IrEnumType::Bool => return Err(RewriteFailure::Malformed),
+                crate::IrEnumType::Bool => return Err(RewriteFailure::malformed()),
             };
             return Ok((nominal, target.tag));
         }
-        Err(RewriteFailure::Malformed)
+        Err(RewriteFailure::malformed())
     }
 
     /// Rewrites one block's instructions from the contents at its entry.
@@ -1423,7 +1427,7 @@ impl Representation<'_, '_> {
                                 },
                             });
                         }
-                        _ => return Err(RewriteFailure::Malformed),
+                        _ => return Err(RewriteFailure::malformed()),
                     }
                 }
                 IrAnalysisInstruction::EntryContent { result, root } => {
@@ -1433,14 +1437,14 @@ impl Representation<'_, '_> {
                             let value = *self
                                 .entry_values
                                 .get(&key)
-                                .ok_or(RewriteFailure::Malformed)?;
+                                .ok_or(RewriteFailure::malformed())?;
                             self.substitute.insert(result, value);
                         }
                         Storage::Address => {
                             let value = *self
                                 .entry_values
                                 .get(&key)
-                                .ok_or(RewriteFailure::Malformed)?;
+                                .ok_or(RewriteFailure::malformed())?;
                             self.substitute.insert(result, value);
                             let (address, referent) = self.address(root)?;
                             rewritten.push(IrInstruction::Define {
@@ -1463,7 +1467,7 @@ impl Representation<'_, '_> {
                     if let Some((aggregate, field)) = self.destructured.remove(&value) {
                         let (ty, projection) = self.field_projection(aggregate, field, true)?;
                         if self.value_type(value)? != ty {
-                            return Err(RewriteFailure::Malformed);
+                            return Err(RewriteFailure::malformed());
                         }
                         self.define_as(&mut rewritten, value, ty, projection)?;
                     }
@@ -1477,20 +1481,20 @@ impl Representation<'_, '_> {
                             self.context.elements,
                             self.value_type(value)?,
                         )
-                        .ok_or(RewriteFailure::Malformed)?;
+                        .ok_or(RewriteFailure::malformed())?;
                     let mut displaced = Vec::new();
                     match written.steps.as_slice() {
                         [] => match self.storage(written.base)? {
                             Storage::Value => {
                                 let [content] = new_contents.as_slice() else {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 };
                                 if releases {
                                     let previous = state
                                         .get(written.base.index())
                                         .copied()
                                         .flatten()
-                                        .ok_or(RewriteFailure::Malformed)?;
+                                        .ok_or(RewriteFailure::malformed())?;
                                     displaced = self.displaced_drops(&mut rewritten, previous)?;
                                 }
                                 self.substitute.insert(content.content, value);
@@ -1543,7 +1547,7 @@ impl Representation<'_, '_> {
                                     Self::put_offset(&mut rewritten, taken, *offset);
                                 }
                                 if taken.is_some_and(|taken| !Self::all_put(&taken)) {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 }
                                 if releases {
                                     let previous = self.define(
@@ -1573,7 +1577,7 @@ impl Representation<'_, '_> {
                                 let (address, referent) =
                                     self.range_address(&mut rewritten, slice, steps, &mut deferred)?;
                                 if !Self::all_put(&deferred) || self.value_type(value)? != referent.ty() {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 }
                                 if releases {
                                     displaced = self.displaced_at(&mut rewritten, address, referent)?;
@@ -1590,17 +1594,17 @@ impl Representation<'_, '_> {
                                 && self.storage(written.base)? == Storage::Value =>
                             {
                                 let [content] = new_contents.as_slice() else {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 };
                                 if content.root != written.base {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 }
                                 let fields = Self::field_path(&written)?;
                                 let root = state
                                     .get(written.base.index())
                                     .copied()
                                     .flatten()
-                                    .ok_or(RewriteFailure::Malformed)?;
+                                    .ok_or(RewriteFailure::malformed())?;
                                 if releases {
                                     let mut previous = root;
                                     for field in &fields {
@@ -1617,7 +1621,7 @@ impl Representation<'_, '_> {
                             None => {
                                 let (address, referent) = self.place_access(&mut rewritten, &written, &state, true)?;
                                 if self.value_type(value)? != referent.ty() {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 }
                                 if releases {
                                     displaced = self.displaced_at(&mut rewritten, address, referent)?;
@@ -1639,12 +1643,12 @@ impl Representation<'_, '_> {
                 // project each payload they borrow from that address, as
                 // today's lowering does.
                 IrAnalysisInstruction::Read { result, place } if borrowing.is_some() => {
-                    let region = borrowing.ok_or(RewriteFailure::Malformed)?;
+                    let region = borrowing.ok_or(RewriteFailure::malformed())?;
                     let read = self.place(place)?.clone();
                     let address = self.fresh(IrType::Unit)?;
                     self.borrow(&mut rewritten, address, &read, &state, false)?;
                     let IrType::Address(referent) = self.value_type(address)? else {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     };
                     self.define_as(
                         &mut rewritten,
@@ -1664,7 +1668,7 @@ impl Representation<'_, '_> {
                                     .get(read.base.index())
                                     .copied()
                                     .flatten()
-                                    .ok_or(RewriteFailure::Malformed)?;
+                                    .ok_or(RewriteFailure::malformed())?;
                                 self.substitute.insert(result, content);
                             }
                             Storage::Address => {
@@ -1693,7 +1697,7 @@ impl Representation<'_, '_> {
                                         .constants
                                         .iter()
                                         .find(|candidate| candidate.id() == constant)
-                                        .ok_or(RewriteFailure::Malformed)?
+                                        .ok_or(RewriteFailure::malformed())?
                                         .value;
                                     if let crate::IrGlobalValue::Scalar(scalar) = value {
                                         let scalar = *scalar;
@@ -1740,13 +1744,13 @@ impl Representation<'_, '_> {
                     let taken = self.place(place)?.clone();
                     if !cleanup.is_empty() {
                         if !residual_drops.is_empty() {
-                            return Err(RewriteFailure::Malformed);
+                            return Err(RewriteFailure::malformed());
                         }
                         self.box_take(&mut rewritten, result, &taken, &cleanup, &state)?;
                     } else if !taken.steps.is_empty() {
                         self.take_fields(&mut rewritten, result, &taken, &residual_drops, &state)?;
                     } else if !residual_drops.is_empty() {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     } else {
                         match self.storage(taken.base)? {
                             Storage::Value => {
@@ -1754,7 +1758,7 @@ impl Representation<'_, '_> {
                                     .get(taken.base.index())
                                     .copied()
                                     .flatten()
-                                    .ok_or(RewriteFailure::Malformed)?;
+                                    .ok_or(RewriteFailure::malformed())?;
                                 self.substitute.insert(result, content);
                             }
                             Storage::Address => {
@@ -1779,7 +1783,7 @@ impl Representation<'_, '_> {
                     let borrowed = self.place(place)?.clone();
                     // An arm's payload binder borrows below its match's
                     // scrutinee, from the address that scrutinee was read at.
-                    let arm = at.ok_or(RewriteFailure::Malformed)?;
+                    let arm = at.ok_or(RewriteFailure::malformed())?;
                     let matched = self.function.analysis.regions[arm.index()]
                         .parent
                         .filter(|_| {
@@ -1792,7 +1796,7 @@ impl Representation<'_, '_> {
                         {
                             let address = *address;
                             let IrType::Address(referent) = self.value_type(address)? else {
-                                return Err(RewriteFailure::Malformed);
+                                return Err(RewriteFailure::malformed());
                             };
                             let (projection, next) = self.projection(referent, *payload)?;
                             self.define_as(
@@ -1827,7 +1831,7 @@ impl Representation<'_, '_> {
                                 && self.binds_held_payload(arm, result)
                             {
                                 let IrType::Address(referent) = self.value_type(result)? else {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 };
                                 let loaded = self.define(
                                     &mut rewritten,
@@ -1854,7 +1858,7 @@ impl Representation<'_, '_> {
                     let region = origins
                         .get(position)
                         .map(|origin| origin.statement)
-                        .ok_or(RewriteFailure::Malformed)?;
+                        .ok_or(RewriteFailure::malformed())?;
                     if matches!(
                         self.function.analysis.regions[region.index()].kind,
                         IrRegionKind::Atomic
@@ -1897,7 +1901,7 @@ impl Representation<'_, '_> {
                         .function
                         .values
                         .get_mut(result.index())
-                        .ok_or(RewriteFailure::Malformed)? = ty;
+                        .ok_or(RewriteFailure::malformed())? = ty;
                     rewritten.push(IrInstruction::Define {
                         result,
                         ty,
@@ -2030,7 +2034,7 @@ impl Representation<'_, '_> {
                     let nominal = super::super::erased_nominal(self.context.erasure, nominal)
                         .map_err(RewriteFailure::Lowering)?;
                     if self.value_type(value)? != IrType::Nominal(nominal) {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     }
                     let mut released = Vec::with_capacity(covered.len());
                     for drop in &covered {
@@ -2044,17 +2048,17 @@ impl Representation<'_, '_> {
                     }
                 }
                 IrAnalysisInstruction::Destructure { .. } => {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 }
                 IrAnalysisInstruction::Project { result, value, step } => {
                     let IrType::Nominal(nominal) = self.value_type(value)? else {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     };
                     match step {
                         IrStep::Field(field) => {
                             let (ty, projection) = self.field_projection(value, field, false)?;
                             if self.value_type(result)? != ty {
-                                return Err(RewriteFailure::Malformed);
+                                return Err(RewriteFailure::malformed());
                             }
                             self.define_as(&mut rewritten, result, ty, projection)?;
                         }
@@ -2063,10 +2067,10 @@ impl Representation<'_, '_> {
                                 .context
                                 .nominals
                                 .get(nominal.index())
-                                .ok_or(RewriteFailure::Malformed)?
+                                .ok_or(RewriteFailure::malformed())?
                                 .kind
                             else {
-                                return Err(RewriteFailure::Malformed);
+                                return Err(RewriteFailure::malformed());
                             };
                             self.define_as(
                                 &mut rewritten,
@@ -2078,19 +2082,19 @@ impl Representation<'_, '_> {
                         _ => return Err(RewriteFailure::Unsupported("a projection of a value by a payload, index or measure")),
                     }
                 }
-                IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::Malformed),
+                IrAnalysisInstruction::Await { .. } => return Err(RewriteFailure::malformed()),
                 IrAnalysisInstruction::Discard { value, drops } => {
                     let region = origins
                         .get(position)
                         .map(|origin| origin.statement)
-                        .ok_or(RewriteFailure::Malformed)?;
+                        .ok_or(RewriteFailure::malformed())?;
                     let (kind, entry) = self
                         .function
                         .analysis
                         .regions
                         .get(region.index())
                         .map(|region| (region.kind, region.entry))
-                        .ok_or(RewriteFailure::Malformed)?;
+                        .ok_or(RewriteFailure::malformed())?;
                     let mut released = Vec::with_capacity(drops.len());
                     match kind {
                         IrRegionKind::Statement => {
@@ -2105,7 +2109,7 @@ impl Representation<'_, '_> {
                             let (nominal, variant) = self.arm_variant(entry)?;
                             for drop in &drops {
                                 let [field] = drop.fields.as_slice() else {
-                                    return Err(RewriteFailure::Malformed);
+                                    return Err(RewriteFailure::malformed());
                                 };
                                 let (_, projection) = self.variant_projection(value, nominal, variant, *field)?;
                                 let ty = lower_type(self.context.erasure, drop.ty).map_err(RewriteFailure::Lowering)?;
@@ -2116,7 +2120,7 @@ impl Representation<'_, '_> {
                                 });
                             }
                         }
-                        _ => return Err(RewriteFailure::Malformed),
+                        _ => return Err(RewriteFailure::malformed()),
                     }
                     if !released.is_empty() {
                         rewritten.push(IrInstruction::Drops(released));
@@ -2131,7 +2135,7 @@ impl Representation<'_, '_> {
                     if !call.new_contents.is_empty()
                         || call.arguments.iter().any(|argument| argument.reference.is_some())
                     {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     }
                     let callee = self.callee(call.site)?;
                     let arguments = call
@@ -2170,7 +2174,7 @@ impl Representation<'_, '_> {
                     start,
                     statement,
                 } => {
-                    let ty = *self.awaited.get(&start).ok_or(RewriteFailure::Malformed)?;
+                    let ty = *self.awaited.get(&start).ok_or(RewriteFailure::malformed())?;
                     let site = await_site(self.context.wait_report_sources, self.node(statement)?);
                     self.define_as(&mut rewritten, result, ty, IrOperation::ContextAwait { start, site })?;
                 }
@@ -2206,9 +2210,9 @@ impl Representation<'_, '_> {
                                 .get(run.base.index())
                                 .copied()
                                 .flatten()
-                                .ok_or(RewriteFailure::Malformed)?,
+                                .ok_or(RewriteFailure::malformed())?,
                             Storage::Address => self.address(run.base)?.0,
-                            Storage::Memory => return Err(RewriteFailure::Malformed),
+                            Storage::Memory => return Err(RewriteFailure::malformed()),
                         }
                     } else {
                         self.place_address(&mut rewritten, &run, &state)?.0
@@ -2258,7 +2262,7 @@ impl Representation<'_, '_> {
                                 .get(root.index())
                                 .copied()
                                 .flatten()
-                                .ok_or(RewriteFailure::Malformed)?,
+                                .ok_or(RewriteFailure::malformed())?,
                         ),
                         None => None,
                     };
@@ -2288,18 +2292,18 @@ impl Representation<'_, '_> {
                         calls: self.source_calls.len(),
                     });
                 }
-                IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::Malformed),
+                IrAnalysisInstruction::Proof(_) => return Err(RewriteFailure::malformed()),
             }
             for write in new_contents {
                 *state
                     .get_mut(write.root.index())
-                    .ok_or(RewriteFailure::Malformed)? = Some(write.content);
+                    .ok_or(RewriteFailure::malformed())? = Some(write.content);
             }
         }
         flush(&mut rewritten, &mut block_drops);
         // Every field a destructuring projects is bound in its block.
         if !self.destructured.is_empty() {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         self.function.blocks[block].instructions = rewritten;
         if !edge_drops.is_empty() {
@@ -2307,7 +2311,7 @@ impl Representation<'_, '_> {
                 IrTerminator::Jump { drops, .. } | IrTerminator::Return { drops, .. } => {
                     drops.extend(edge_drops);
                 }
-                _ => return Err(RewriteFailure::Malformed),
+                _ => return Err(RewriteFailure::malformed()),
             }
         }
         if let IrTerminator::Match {
@@ -2316,7 +2320,7 @@ impl Representation<'_, '_> {
         } = &mut self.function.blocks[block].terminator
         {
             let crate::IrEnumType::Source(nominal) = *enum_type else {
-                return Err(RewriteFailure::Malformed);
+                return Err(RewriteFailure::malformed());
             };
             *enum_type = crate::IrEnumType::Nominal(
                 super::super::erased_nominal(self.context.erasure, nominal)
@@ -2327,7 +2331,7 @@ impl Representation<'_, '_> {
         if let IrTerminator::Return { value, drops } = terminator
             && let Some(arguments) = self.tail_calls.remove(&*value)
         {
-            let target = self.tail_entry.ok_or(RewriteFailure::Malformed)?;
+            let target = self.tail_entry.ok_or(RewriteFailure::malformed())?;
             *terminator = IrTerminator::Jump {
                 target,
                 arguments: Vec::new(),
@@ -2366,7 +2370,7 @@ impl Representation<'_, '_> {
                     } if *result == guard.result => Some(function),
                     _ => None,
                 })
-                .ok_or(RewriteFailure::Malformed)?;
+                .ok_or(RewriteFailure::malformed())?;
             *call = ordinal;
         }
         Ok(())
@@ -2389,14 +2393,14 @@ impl Representation<'_, '_> {
                 *arguments = if index == 0 {
                     parameters.iter().map(|(value, _)| *value).collect()
                 } else {
-                    self.tail_jumps.remove(&index).ok_or(RewriteFailure::Malformed)?
+                    self.tail_jumps.remove(&index).ok_or(RewriteFailure::malformed())?
                 };
             }
         }
         if self.tail_jumps.is_empty() && self.tail_calls.is_empty() {
             Ok(())
         } else {
-            Err(RewriteFailure::Malformed)
+            Err(RewriteFailure::malformed())
         }
     }
 
@@ -2489,7 +2493,7 @@ impl Representation<'_, '_> {
                 }
             }
             if taken.is_some_and(|taken| !Self::all_put(&taken)) {
-                return Err(RewriteFailure::Malformed);
+                return Err(RewriteFailure::malformed());
             }
             return Ok(());
         }
@@ -2536,10 +2540,10 @@ impl Representation<'_, '_> {
                 .get(place.base.index())
                 .copied()
                 .flatten()
-                .ok_or(RewriteFailure::Malformed)?;
+                .ok_or(RewriteFailure::malformed())?;
             self.value_path(out, root, &place.steps, &mut deferred, Some(result))?;
             if !Self::all_put(&deferred) {
-                return Err(RewriteFailure::Malformed);
+                return Err(RewriteFailure::malformed());
             }
             return Ok(());
         }
@@ -2579,13 +2583,13 @@ impl Representation<'_, '_> {
                     // A range of a range: the descriptor itself.
                     Some((slice, [_])) => (slice, self.value_type(slice)?),
                     Some((slice, steps)) => {
-                        let element_steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::Malformed)?;
+                        let element_steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::malformed())?;
                         let (address, referent) = self.range_address(out, slice, element_steps, &mut deferred)?;
                         self.run_slice(out, address, referent)?
                     }
                     None => {
                         let (address, referent, steps) = self.place_base(out, place, state)?;
-                        let steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::Malformed)?;
+                        let steps = steps.get(..steps.len() - 1).ok_or(RewriteFailure::malformed())?;
                         let (address, referent) = self.project_steps(out, address, referent, steps, &mut deferred)?;
                         self.run_slice(out, address, referent)?
                     }
@@ -2615,7 +2619,7 @@ impl Representation<'_, '_> {
                 };
                 let element = match referent {
                     IrAddressed::Segments { element } | IrAddressed::Window { element, .. } => element,
-                    _ => return Err(RewriteFailure::Malformed),
+                    _ => return Err(RewriteFailure::malformed()),
                 };
                 let ty = IrType::Range { element };
                 let operation = match *last {
@@ -2648,7 +2652,7 @@ impl Representation<'_, '_> {
             }
         }
         if !Self::all_put(&deferred) {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         Ok(())
     }
@@ -2665,7 +2669,7 @@ impl Representation<'_, '_> {
             IrAddressed::Buffer { element } => (element, false, true),
             IrAddressed::Array { element, .. } => (element, false, false),
             IrAddressed::Window { element, shape, .. } => (element, shape == IrWindowShape::Paged, false),
-            _ => return Err(RewriteFailure::Malformed),
+            _ => return Err(RewriteFailure::malformed()),
         };
         let ty = if paged {
             IrType::Run { element }
@@ -2703,9 +2707,9 @@ impl Representation<'_, '_> {
                 .get(run.base.index())
                 .copied()
                 .flatten()
-                .ok_or(RewriteFailure::Malformed)?;
+                .ok_or(RewriteFailure::malformed())?;
             let ty = self.value_path_type(self.value_type(root)?, &run.steps)?;
-            IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?
+            IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?
         } else {
             self.place_referent(run, state)?
         };
@@ -2727,10 +2731,10 @@ impl Representation<'_, '_> {
                 .get(run.base.index())
                 .copied()
                 .flatten()
-                .ok_or(RewriteFailure::Malformed)?;
+                .ok_or(RewriteFailure::malformed())?;
             let value = self.value_path(out, root, &run.steps, &mut deferred, None)?;
             if !Self::all_put(&deferred) {
-                return Err(RewriteFailure::Malformed);
+                return Err(RewriteFailure::malformed());
             }
             value
         };
@@ -2777,16 +2781,16 @@ impl Representation<'_, '_> {
                 shape: IrWindowShape::Paged,
                 ..
             } => (MeasuredKind::Paged, None),
-            _ => return Err(RewriteFailure::Malformed),
+            _ => return Err(RewriteFailure::malformed()),
         };
         Ok(match measure.cell(measured) {
             MeasureCell::ExactConstant(bits) => Some(bits),
-            MeasureCell::ExactTypeConstant => Some(constant.ok_or(RewriteFailure::Malformed)?),
+            MeasureCell::ExactTypeConstant => Some(constant.ok_or(RewriteFailure::malformed())?),
             MeasureCell::ExactExtent if measured == MeasuredKind::ConstantArray => {
-                Some(constant.ok_or(RewriteFailure::Malformed)?)
+                Some(constant.ok_or(RewriteFailure::malformed())?)
             }
             MeasureCell::ExactExtent | MeasureCell::ExactRuntime | MeasureCell::Bounded => None,
-            MeasureCell::Absent => return Err(RewriteFailure::Malformed),
+            MeasureCell::Absent => return Err(RewriteFailure::malformed()),
         })
     }
 
@@ -2811,7 +2815,7 @@ impl Representation<'_, '_> {
     /// The type the value path `steps` reaches from a value of type `ty`.
     fn value_path_type(&self, mut ty: IrType, steps: &[IrStep]) -> Result<IrType, RewriteFailure> {
         for step in steps {
-            let referent = IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?;
+            let referent = IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?;
             ty = match (step, referent) {
                 (
                     IrStep::Field(_) | IrStep::Payload { .. } | IrStep::Deref,
@@ -2846,22 +2850,22 @@ impl Representation<'_, '_> {
                 IrStep::Field(field) => self.field_projection(value, *field, false)?,
                 IrStep::Payload { variant, field } => {
                     let IrType::Nominal(nominal) = self.value_type(value)? else {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     };
                     self.variant_projection(value, nominal, *variant, *field)?
                 }
                 IrStep::Deref => {
                     let IrType::Nominal(nominal) = self.value_type(value)? else {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     };
                     let IrNominalKind::Box { referent, .. } = self
                         .context
                         .nominals
                         .get(nominal.index())
-                        .ok_or(RewriteFailure::Malformed)?
+                        .ok_or(RewriteFailure::malformed())?
                         .kind
                     else {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     };
                     (referent, IrOperation::BoxDeref { nominal, value })
                 }
@@ -2875,7 +2879,7 @@ impl Representation<'_, '_> {
                             .elements
                             .get(element.index())
                             .copied()
-                            .ok_or(RewriteFailure::Malformed)
+                            .ok_or(RewriteFailure::malformed())
                     };
                     match self.value_type(value)? {
                         IrType::Array { element: inner, .. } => (
@@ -2894,7 +2898,7 @@ impl Representation<'_, '_> {
                                 target_domain: (*domain).into(),
                             },
                         ),
-                        _ => return Err(RewriteFailure::Malformed),
+                        _ => return Err(RewriteFailure::malformed()),
                     }
                 }
                 _ => return Err(RewriteFailure::Unsupported("a path below a root held as a value")),
@@ -2902,7 +2906,7 @@ impl Representation<'_, '_> {
             value = match result {
                 Some(result) if position + 1 == steps.len() => {
                     if self.value_type(result)? != ty {
-                        return Err(RewriteFailure::Malformed);
+                        return Err(RewriteFailure::malformed());
                     }
                     self.define_as(out, result, ty, operation)?;
                     result
@@ -2927,7 +2931,7 @@ impl Representation<'_, '_> {
             .get(place.base.index())
             .copied()
             .flatten()
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         Ok(matches!(self.value_type(slice)?, IrType::Range { .. } | IrType::Run { .. })
             .then_some((slice, rest)))
     }
@@ -2974,15 +2978,15 @@ impl Representation<'_, '_> {
             possible_roots: place.possible_roots.clone(),
         };
         let IrAddressed::Segments { element } = self.place_referent(&run, state)? else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let ty = self
             .context
             .elements
             .get(element.index())
             .copied()
-            .ok_or(RewriteFailure::Malformed)?;
-        let mut referent = IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
+        let mut referent = IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?;
         for step in below {
             referent = self.projection(referent, *step)?.1;
         }
@@ -3029,7 +3033,7 @@ impl Representation<'_, '_> {
         let (address, referent, steps) = self.place_base(out, &run, state)?;
         let (segments, referent) = self.project_steps(out, address, referent, steps, deferred)?;
         let IrAddressed::Segments { element } = referent else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let operation = match place.steps[position] {
             IrStep::Index { offset, .. } => {
@@ -3118,11 +3122,11 @@ impl Representation<'_, '_> {
                     .context
                     .constants
                     .get(constant.0 as usize)
-                    .ok_or(RewriteFailure::Malformed)?;
-                let referent = IrAddressed::of(constant.ty()).ok_or(RewriteFailure::Malformed)?;
+                    .ok_or(RewriteFailure::malformed())?;
+                let referent = IrAddressed::of(constant.ty()).ok_or(RewriteFailure::malformed())?;
                 Ok(MemoryBase::Constant(constant.id(), referent))
             }
-            IrRootKey::Holder(_) => Err(RewriteFailure::Malformed),
+            IrRootKey::Holder(_) => Err(RewriteFailure::malformed()),
         }
     }
 
@@ -3138,37 +3142,37 @@ impl Representation<'_, '_> {
                 .nominals
                 .get(nominal.index())
                 .map(|nominal| &nominal.kind)
-                .ok_or(RewriteFailure::Malformed)
+                .ok_or(RewriteFailure::malformed())
         };
         let element = |element: crate::IrElement| {
             self.context
                 .elements
                 .get(element.index())
                 .copied()
-                .ok_or(RewriteFailure::Malformed)
+                .ok_or(RewriteFailure::malformed())
         };
         let (projection, ty) = match (step, referent) {
             (IrStep::Deref, IrAddressed::Nominal(nominal)) => {
                 let IrNominalKind::Box { referent, .. } = kind(nominal)? else {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 };
                 (IrPlaceStep::BoxReferent { nominal }, *referent)
             }
             (IrStep::Field(field), IrAddressed::Nominal(nominal)) => {
                 let IrNominalKind::Struct { fields } = kind(nominal)? else {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 };
-                let ty = fields.get(field as usize).ok_or(RewriteFailure::Malformed)?.ty;
+                let ty = fields.get(field as usize).ok_or(RewriteFailure::malformed())?.ty;
                 (IrPlaceStep::Field { nominal, field }, ty)
             }
             (IrStep::Payload { variant, field }, IrAddressed::Nominal(nominal)) => {
                 let IrNominalKind::Enum { variants } = kind(nominal)? else {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 };
                 let ty = variants
                     .get(variant as usize)
                     .and_then(|variant| variant.fields.get(field as usize))
-                    .ok_or(RewriteFailure::Malformed)?
+                    .ok_or(RewriteFailure::malformed())?
                     .ty;
                 (
                     IrPlaceStep::EnumVariant {
@@ -3224,7 +3228,7 @@ impl Representation<'_, '_> {
             }
             _ => return Err(RewriteFailure::Unsupported("a place step")),
         };
-        Ok((projection, IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?))
+        Ok((projection, IrAddressed::of(ty).ok_or(RewriteFailure::malformed())?))
     }
 
     /// What the storage `place` names holds, without projecting to it.
@@ -3232,13 +3236,30 @@ impl Representation<'_, '_> {
         let (mut referent, steps) = self.base_referent(place, state)?;
         for step in steps {
             referent = match (step, referent) {
+                (IrStep::Index { offset, .. }, IrAddressed::Nominal(map))
+                    if self.map_entry(map).is_some() && self.held_entries.contains_key(offset) =>
+                {
+                    let held = *self.held_entries.get(offset).ok_or(RewriteFailure::malformed())?;
+                    self.entries_referent(held)?.0
+                }
                 (IrStep::Index { .. }, IrAddressed::Nominal(map)) if self.map_entry(map).is_some() => {
-                    self.map_entry(map).and_then(IrAddressed::of).ok_or(RewriteFailure::Malformed)?
+                    self.map_entry(map).and_then(IrAddressed::of).ok_or(RewriteFailure::malformed())?
                 }
                 _ => self.projection(referent, *step)?.1,
             };
         }
         Ok(referent)
+    }
+
+    /// What a borrow of held entries addresses, and their element.
+    fn entries_referent(&self, held: HeldEntries) -> Result<(IrAddressed, crate::IrElement), RewriteFailure> {
+        match lowered(held.ty, &self.function.analysis.types, self.context)? {
+            IrType::Entries { element } => Ok((
+                IrAddressed::of(IrType::Entries { element }).ok_or(RewriteFailure::malformed())?,
+                element,
+            )),
+            _ => Err(RewriteFailure::Unsupported("the entries of a key set a map holds")),
+        }
     }
 
     /// The instructions that evaluate `place`'s subscript offsets and range
@@ -3339,11 +3360,29 @@ impl Representation<'_, '_> {
                 Self::put_offset(out, deferred, *offset);
             }
             // [SHARE-2] an entry of a map a statement holds whole: the
-            // table read from the map's state, then the entry of the key.
+            // table read from the map's state, then the entry of the key, or
+            // the entries of the key set.
             if let (IrStep::Index { offset, .. }, IrAddressed::Nominal(map)) = (step, referent)
                 && let Some(entry) = self.map_entry(map)
             {
-                let entry = IrAddressed::of(entry).ok_or(RewriteFailure::Malformed)?;
+                if let Some(held) = self.held_entries.get(offset).copied() {
+                    let (entries, element) = self.entries_referent(held)?;
+                    let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
+                    address = self.define(
+                        out,
+                        IrType::Address(entries),
+                        IrOperation::TableHeldEntries {
+                            table,
+                            set: *offset,
+                            record: held.record,
+                            read_record: held.read_record,
+                            element,
+                        },
+                    )?;
+                    referent = entries;
+                    continue;
+                }
+                let entry = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
                 if matches!(entry, IrAddressed::Entries { .. }) {
                     return Err(RewriteFailure::Unsupported("the entries of a key set a map holds"));
                 }
@@ -3399,7 +3438,7 @@ impl Representation<'_, '_> {
         let (address, referent, steps) = self.place_base(out, place, state)?;
         let projected = self.project_access(out, address, referent, steps, &mut deferred, write)?;
         if !Self::all_put(&deferred) {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         Ok(projected)
     }
@@ -3441,15 +3480,15 @@ impl Representation<'_, '_> {
     /// What one element of the run `slice` describes holds.
     fn range_element(&self, slice: IrValueId) -> Result<IrAddressed, RewriteFailure> {
         let (IrType::Range { element } | IrType::Run { element }) = self.value_type(slice)? else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         let ty = self
             .context
             .elements
             .get(element.index())
             .copied()
-            .ok_or(RewriteFailure::Malformed)?;
-        IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())?;
+        IrAddressed::of(ty).ok_or(RewriteFailure::malformed())
     }
 
     /// How root `root`, whose content at a split is in `state`, is captured,
@@ -3462,7 +3501,7 @@ impl Representation<'_, '_> {
                         .get(root.index())
                         .copied()
                         .flatten()
-                        .ok_or(RewriteFailure::Malformed)?,
+                        .ok_or(RewriteFailure::malformed())?,
                 );
                 // A read-only reference parameter stays one only while the
                 // binding still holds the function's own parameter.
@@ -3496,7 +3535,7 @@ impl Representation<'_, '_> {
                     None => (CaptureSource::Direct(address), IrType::Address(referent), false),
                 }
             }
-            Storage::Memory => return Err(RewriteFailure::Malformed),
+            Storage::Memory => return Err(RewriteFailure::malformed()),
         };
         Ok(Capture {
             root,
@@ -3553,7 +3592,7 @@ impl Representation<'_, '_> {
                                 IrRootKey::Holder(binding)
                                 | IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)),
                             ) => Ok((1, binding.0)),
-                            _ => Err(RewriteFailure::Malformed),
+                            _ => Err(RewriteFailure::malformed()),
                         },
                     })
                     .collect::<Result<Vec<_>, _>>()
@@ -3616,7 +3655,7 @@ impl Representation<'_, '_> {
                         .function
                         .values
                         .get_mut(value.index())
-                        .ok_or(RewriteFailure::Malformed)? = typed;
+                        .ok_or(RewriteFailure::malformed())? = typed;
                     changed = true;
                 }
             }
@@ -3638,12 +3677,12 @@ impl Representation<'_, '_> {
             {
                 let selection = selections
                     .get(target.index())
-                    .ok_or(RewriteFailure::Malformed)?;
+                    .ok_or(RewriteFailure::malformed())?;
                 *arguments = selection
                     .iter()
                     .map(|position| arguments.get(*position).copied())
                     .collect::<Option<Vec<_>>>()
-                    .ok_or(RewriteFailure::Malformed)?;
+                    .ok_or(RewriteFailure::malformed())?;
             }
         }
         for (block, selection) in self.function.blocks.iter_mut().zip(&selections) {
@@ -3651,12 +3690,12 @@ impl Representation<'_, '_> {
                 .iter()
                 .map(|position| block.parameters.get(*position).copied())
                 .collect::<Option<Vec<_>>>()
-                .ok_or(RewriteFailure::Malformed)?;
+                .ok_or(RewriteFailure::malformed())?;
             block.parameter_roles = selection
                 .iter()
                 .map(|position| block.parameter_roles.get(*position).copied())
                 .collect::<Option<Vec<_>>>()
-                .ok_or(RewriteFailure::Malformed)?;
+                .ok_or(RewriteFailure::malformed())?;
         }
         Ok(())
     }

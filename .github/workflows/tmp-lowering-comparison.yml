@@ -93,6 +93,22 @@ jobs:
               elif os.path.isfile(os.path.join(base, "modules.wfg")):
                   jobs += graph_jobs("conformance", case["id"], os.path.join(base, "modules.wfg"), root)
           programs = os.path.join(root, "tests/programs")
+          # The programs compiler/tests/programs compiles as several files.
+          groups = [
+              ["raw_deflate.wf", "raw_deflate_dynamic.wf", "raw_deflate_dynamic_decode.wf", last]
+              for last in ["raw_deflate_boundary.wf", "raw_deflate_vectors.wf", "raw_deflate_probe.wf"]
+          ] + [
+              ["containers/slab-membership-program.wf", "containers/slab-program.wf"],
+              ["containers/indexed-store.wf", "containers/indexed-membership-program.wf"],
+          ]
+          grouped = {name for group in groups for name in group}
+          for group in groups:
+              paths = [os.path.join(programs, name) for name in group]
+              missing = [path for path in paths if not os.path.isfile(path)]
+              if missing:
+                  errors.append(f"programs: no source at {missing}")
+                  continue
+              jobs.append(("programs", "+".join(group), paths, root))
           for directory, subdirectories, files in os.walk(programs):
               subdirectories.sort()
               if "modules.wfg" in files:
@@ -103,6 +119,8 @@ jobs:
               for name in sorted(files):
                   if name.endswith(".wf"):
                       path = os.path.join(directory, name)
+                      if os.path.relpath(path, programs) in grouped:
+                          continue
                       jobs.append(("programs", os.path.relpath(path, programs), [path], root))
           jobs += graph_jobs("firn", "firn", os.path.join(root, "apps/firn/modules.wfg"), root)
           jobs += graph_jobs("halo", "halo", os.path.join(halo, "tests/halo-e2e/modules.wfg"), halo)
@@ -123,7 +141,8 @@ jobs:
           summary = collections.defaultdict(lambda: {
               "programs": 0, "refused": collections.Counter(), "refused_example": {},
               "kinds": collections.Counter(), "reasons": collections.Counter(),
-              "reason_functions": collections.defaultdict(set), "reason_example": {},
+              "reason_functions": collections.defaultdict(set),
+              "reason_example": collections.defaultdict(list),
               "places": collections.Counter(),
               "place_example": {}, "program_tables": collections.Counter()})
           with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
@@ -154,7 +173,9 @@ jobs:
                           reason = "a helper" if rest.startswith("a helper of ") else rest
                           entry["reasons"][reason] += 1
                           entry["reason_functions"][reason].add(name)
-                          entry["reason_example"].setdefault(reason, f"{label} {name}")
+                          examples = entry["reason_example"][reason]
+                          if len(examples) < 6 and f"{label} {name}" not in examples:
+                              examples.append(f"{label} {name}")
                       elif kind == "failed":
                           place = re.sub(r"\d+", "#", rest.split(": lowering gives")[0])[:120]
                           entry["places"][place] += 1
@@ -168,7 +189,7 @@ jobs:
                   "program tables: " + "; ".join(f"{count}x {line}" for line, count in entry["program_tables"].most_common(5)),
               ])))
               report.append((f"reasons {corpus} {mode}", "\n".join(
-                  f"{count} ({len(entry['reason_functions'][reason])} distinct) {reason} | {entry['reason_example'][reason]}"
+                  f"{count} ({len(entry['reason_functions'][reason])} distinct) {reason} | {'; '.join(entry['reason_example'][reason])}"
                   for reason, count in entry["reasons"].most_common(40))))
               report.append((f"failed {corpus} {mode}", "\n".join(
                   f"{count} {place} | {entry['place_example'][place]}"

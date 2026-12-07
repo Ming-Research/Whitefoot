@@ -78,11 +78,11 @@ impl Representation<'_, '_> {
         };
         let Some(state_type) = map_state else {
             if taken.iter().any(|(_, group)| !group.is_empty()) {
-                return Err(RewriteFailure::Malformed);
+                return Err(RewriteFailure::malformed());
             }
             let checked = self.function.analysis.roots[root.index()].ty;
             let state_type = lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?;
-            let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
+            let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::malformed())?;
             return self.define_as(
                 out,
                 new_content,
@@ -90,7 +90,7 @@ impl Representation<'_, '_> {
                 IrOperation::SharedState { nominal, object },
             );
         };
-        let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::Malformed)?;
+        let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::malformed())?;
         let state = if key.is_none() {
             self.define_as(
                 out,
@@ -157,7 +157,7 @@ impl Representation<'_, '_> {
         }
         if let Some((set, _)) = set {
             let set = self.resolve(*set);
-            let entries = table.entries.ok_or(RewriteFailure::Malformed)?;
+            let entries = table.entries.ok_or(RewriteFailure::malformed())?;
             let position = self.define(out, U64, IrOperation::TableHoldKeys { record, set })?;
             self.define(
                 out,
@@ -278,7 +278,7 @@ impl Representation<'_, '_> {
                             self.prepare_hold(out, &table)?;
                             match table.take {
                                 IrTableTake::Hold { record, .. } => Some(record),
-                                IrTableTake::Entry { .. } => return Err(RewriteFailure::Malformed),
+                                IrTableTake::Entry { .. } => return Err(RewriteFailure::malformed()),
                             }
                         }
                         None => None,
@@ -288,7 +288,7 @@ impl Representation<'_, '_> {
                         IrType::Unit,
                         IrOperation::AtomicGroupTarget {
                             record,
-                            index: u32::try_from(index).map_err(|_| RewriteFailure::Malformed)?,
+                            index: u32::try_from(index).map_err(|_| RewriteFailure::malformed())?,
                             object,
                             hold,
                             wrote: *wrote,
@@ -304,7 +304,7 @@ impl Representation<'_, '_> {
             }
             IrAtomicStep::Take { group, first } => {
                 let [(root, _)] = group.targets.as_slice() else {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 };
                 if let Some(table) = self.table(*root).cloned() {
                     match table.take {
@@ -361,7 +361,7 @@ impl Representation<'_, '_> {
             }
             IrAtomicStep::Release { group, watched } => {
                 let [(root, wrote)] = group.targets.as_slice() else {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 };
                 if let Some(table) = self.table(*root) {
                     let nominal = table.map;
@@ -391,7 +391,7 @@ impl Representation<'_, '_> {
                 // A map is watched whole, with no test of its own.
                 if let Some(table) = self.table(target) {
                     let table = table.table;
-                    let record = record.ok_or(RewriteFailure::Malformed)?;
+                    let record = record.ok_or(RewriteFailure::malformed())?;
                     self.define(out, IrType::Unit, IrOperation::WatchTable { record, table })?;
                     return Ok(());
                 }
@@ -424,9 +424,9 @@ impl Representation<'_, '_> {
             // A map target's table, read from its state, and a key set's
             // entries record, its binding's content.
             IrAtomicStep::Table { root, take } => {
-                let mut map_state = self.map_states.remove(&root).ok_or(RewriteFailure::Malformed)?;
+                let mut map_state = self.map_states.remove(&root).ok_or(RewriteFailure::malformed())?;
                 let IrType::Address(referent @ IrAddressed::Nominal(map)) = self.value_type(map_state.state)? else {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 };
                 let table = self.define(
                     out,
@@ -444,7 +444,7 @@ impl Representation<'_, '_> {
                     Self::put_offset(out, &mut map_state.key, key);
                 }
                 if !Self::all_put(&map_state.key) {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 }
                 let entries = match &take {
                     IrTableTake::Hold {
@@ -455,7 +455,7 @@ impl Representation<'_, '_> {
                         let IrType::Entries { element } =
                             lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?
                         else {
-                            return Err(RewriteFailure::Malformed);
+                            return Err(RewriteFailure::malformed());
                         };
                         self.define_as(
                             out,
@@ -484,9 +484,9 @@ impl Representation<'_, '_> {
             // statement reaches it: through its lock, or through its hold's
             // only key.
             IrAtomicStep::Entry { root, result } => {
-                let table = self.table(root).cloned().ok_or(RewriteFailure::Malformed)?;
-                let entry = self.map_entry(table.map).ok_or(RewriteFailure::Malformed)?;
-                let referent = IrAddressed::of(entry).ok_or(RewriteFailure::Malformed)?;
+                let table = self.table(root).cloned().ok_or(RewriteFailure::malformed())?;
+                let entry = self.map_entry(table.map).ok_or(RewriteFailure::malformed())?;
+                let referent = IrAddressed::of(entry).ok_or(RewriteFailure::malformed())?;
                 let nominal = table.map;
                 let record = Self::take_record(&table.take);
                 let operation = match table.take {
@@ -503,7 +503,7 @@ impl Representation<'_, '_> {
                             position,
                         }
                     }
-                    IrTableTake::Hold { .. } => return Err(RewriteFailure::Malformed),
+                    IrTableTake::Hold { .. } => return Err(RewriteFailure::malformed()),
                 };
                 self.define_as(out, result, IrType::Address(referent), operation)?;
             }
@@ -524,10 +524,10 @@ impl Representation<'_, '_> {
             .callbacks
             .get_mut(number as usize)
             .and_then(Option::take)
-            .ok_or(RewriteFailure::Malformed)?;
-        let (state, locals) = test.values.split_first().ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
+        let (state, locals) = test.values.split_first().ok_or(RewriteFailure::malformed())?;
         if locals.len() != callback.captures.len() {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         let mut captures = vec![Capture {
             root: callback.target,
@@ -561,7 +561,7 @@ impl Representation<'_, '_> {
             Some(&signature),
         )?;
         if !splits.is_empty() {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         crate::lowering::rewrite::validated(&function)?;
         let mut synthesis = self.context.synthesis.borrow_mut();

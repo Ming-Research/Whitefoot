@@ -34,7 +34,7 @@ pub(super) fn probes(
         .iter()
         .enumerate()
         .filter(|(_, region)| matches!(region.kind, IrRegionKind::Loop(_)))
-        .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed))
+        .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
     for region in loops {
         if let Some(heads) = probe(function, statements, &addressed, region)? {
@@ -98,12 +98,12 @@ fn value_root(function: &IrFunction, binding: BindingId) -> Result<Option<IrRoot
     roots
         .iter()
         .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
-        .map(|index| IrRootId::from_index(index).ok_or(RewriteFailure::Malformed))
+        .map(|index| IrRootId::from_index(index).ok_or(RewriteFailure::malformed()))
         .transpose()
 }
 
 fn new_block(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
-    let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+    let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     function.blocks.push(IrBlock {
         parameters: Vec::new(),
         instructions: Vec::new(),
@@ -115,7 +115,7 @@ fn new_block(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
 }
 
 fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFailure> {
-    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
     function.values.push(ty);
     Ok(value)
 }
@@ -134,7 +134,7 @@ fn run_place(function: &mut IrFunction, load: &NodePath) -> Result<IrPlaceId, Re
                     .and_then(|node| analysis.nodes.get(node.index()))
                     .is_some_and(|path| path == load)
         })
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let read = function
         .blocks
         .iter()
@@ -147,14 +147,14 @@ fn run_place(function: &mut IrFunction, load: &NodePath) -> Result<IrPlaceId, Re
                 .filter(|place| matches!(place.steps.last(), Some(IrStep::Index { .. }))),
             _ => None,
         })
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let run = IrPlace {
         base: read.base,
         steps: read.steps[..read.steps.len() - 1].to_vec(),
         possible_roots: read.possible_roots.clone(),
     };
     function.analysis.places.push(run);
-    IrPlaceId::from_index(function.analysis.places.len() - 1).ok_or(RewriteFailure::Malformed)
+    IrPlaceId::from_index(function.analysis.places.len() - 1).ok_or(RewriteFailure::malformed())
 }
 
 /// Gives the loop region `region` its probe if today's lowering gives it
@@ -168,12 +168,12 @@ fn probe(
 ) -> Result<Option<Vec<IrBlockId>>, RewriteFailure> {
     let node = function.analysis.regions[region.index()]
         .node
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let path = function
         .analysis
         .nodes
         .get(node.index())
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let Some(CheckedStatement::Loop {
         id,
         body,
@@ -181,7 +181,7 @@ fn probe(
         ..
     }) = statements.get(path).copied()
     else {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     };
     // Today's lowering probes only a loop whose backedge releases nothing.
     if !backedge_drops.is_empty() {
@@ -230,7 +230,7 @@ fn probe(
     let load = body
         .get(2)
         .and_then(CheckedStatement::ledger_path)
-        .ok_or(RewriteFailure::Malformed)?
+        .ok_or(RewriteFailure::malformed())?
         .clone();
     let run = run_place(function, &load)?;
 
@@ -345,7 +345,7 @@ fn probe(
         .iter()
         .any(|role| role.of == IrParameterOf::Content(induction))
     {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let step = &mut function.blocks[advance.index()];
     step.instructions = vec![

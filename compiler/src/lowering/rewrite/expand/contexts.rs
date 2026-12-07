@@ -37,9 +37,9 @@ pub(super) fn contexts(
                 .analysis
                 .nodes
                 .get(node.index())
-                .ok_or(RewriteFailure::Malformed)?
+                .ok_or(RewriteFailure::malformed())?
                 .clone();
-            by_path.insert(path, IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?);
+            by_path.insert(path, IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?);
         }
     }
     let mut expansion = Expansion {
@@ -48,7 +48,7 @@ pub(super) fn contexts(
         statements,
     };
     for start in &waiting.context_starts {
-        let region = *by_path.get(start).ok_or(RewriteFailure::Malformed)?;
+        let region = *by_path.get(start).ok_or(RewriteFailure::malformed())?;
         let before = waiting
             .context_awaits
             .iter()
@@ -59,7 +59,7 @@ pub(super) fn contexts(
         }
     }
     for (index, region) in expansion.function.analysis.regions.clone().iter().enumerate() {
-        let id = IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?;
+        let id = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
         if !matches!(region.kind, IrRegionKind::Statement | IrRegionKind::Branch) {
             continue;
         }
@@ -73,7 +73,7 @@ pub(super) fn contexts(
             (IrRegionKind::Branch, CheckedStatement::PropagateLet { context, .. }) => {
                 let error = match expansion.regions.own[index].as_slice() {
                     [_, error] => *error,
-                    _ => return Err(RewriteFailure::Malformed),
+                    _ => return Err(RewriteFailure::malformed()),
                 };
                 let exit = expansion.node_of(&context.node_path)?;
                 expansion.join(id, error, exit)?;
@@ -94,23 +94,23 @@ impl<'a> Expansion<'a> {
     fn statement(&self, region: IrRegionId) -> Result<&'a CheckedStatement, RewriteFailure> {
         let node = self.function.analysis.regions[region.index()]
             .node
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let path = self
             .function
             .analysis
             .nodes
             .get(node.index())
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         self.statements
             .get(path)
             .copied()
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// A new value of the unit type.
     fn fresh_unit(&mut self) -> Result<IrValueId, RewriteFailure> {
         let ty = IrType::Checked(intern(self.function, CheckedType::Unit)?);
-        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::Malformed)?;
+        let value = IrValueId::from_index(self.function.values.len()).ok_or(RewriteFailure::malformed())?;
         self.function.values.push(ty);
         Ok(value)
     }
@@ -120,7 +120,7 @@ impl<'a> Expansion<'a> {
         Ok(IrOrigin {
             node: self.function.analysis.regions[region.index()]
                 .node
-                .ok_or(RewriteFailure::Malformed)?,
+                .ok_or(RewriteFailure::malformed())?,
             statement: region,
         })
     }
@@ -148,7 +148,7 @@ impl<'a> Expansion<'a> {
                 value: CheckedExpression::UserCall { call, .. },
                 ..
             } => (call, false),
-            _ => return Err(RewriteFailure::Malformed),
+            _ => return Err(RewriteFailure::malformed()),
         };
         let block = self.function.analysis.regions[region.index()].entry.index();
         let nodes = &self.function.analysis.nodes;
@@ -162,13 +162,13 @@ impl<'a> Expansion<'a> {
                         if nodes.get(call.site.index()) == Some(call_path)
                 )
             })
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let start = self.fresh_unit()?;
         let instructions = &mut self.function.blocks[block].instructions;
         let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) =
             instructions[position].clone()
         else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         // The statement's own use of the result: the binding's write, or the
         // release of what it discards.
@@ -194,7 +194,7 @@ impl<'a> Expansion<'a> {
                     declares: true,
                     ..
                 }) if bound => write = Some((instruction, origin)),
-                _ => return Err(RewriteFailure::Malformed),
+                _ => return Err(RewriteFailure::malformed()),
             }
         }
         self.function.blocks[block].instructions[position] =
@@ -207,8 +207,8 @@ impl<'a> Expansion<'a> {
         if !bound {
             return Ok(None);
         }
-        let (write, write_origin) = write.ok_or(RewriteFailure::Malformed)?;
-        let before = before.ok_or(RewriteFailure::Malformed)?;
+        let (write, write_origin) = write.ok_or(RewriteFailure::malformed())?;
+        let before = before.ok_or(RewriteFailure::malformed())?;
         let (at_block, at, awaited) = self.await_point(region, before)?;
         let origin = self.origin(region)?;
         let at_block = &mut self.function.blocks[at_block.index()];
@@ -237,17 +237,17 @@ impl<'a> Expansion<'a> {
     ) -> Result<(IrBlockId, usize, Option<&'a NodePath>), RewriteFailure> {
         let parent = self.function.analysis.regions[region.index()]
             .parent
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let siblings = &self.regions.children[parent.index()];
         let index = siblings
             .iter()
             .position(|sibling| *sibling == region)
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         match before {
             Some(before) => {
                 let target = *siblings
                     .get(index + before as usize)
-                    .ok_or(RewriteFailure::Malformed)?;
+                    .ok_or(RewriteFailure::malformed())?;
                 let block = self.function.analysis.regions[target.index()].entry;
                 let body = &self.function.blocks[block.index()];
                 let at = body
@@ -258,7 +258,7 @@ impl<'a> Expansion<'a> {
                 Ok((block, at, permission_site(self.statement(target)?)))
             }
             None => {
-                let last = *siblings.last().ok_or(RewriteFailure::Malformed)?;
+                let last = *siblings.last().ok_or(RewriteFailure::malformed())?;
                 let block = self
                     .end(last)?
                     .ok_or(RewriteFailure::Unsupported("a block-end await after an exit"))?;
@@ -306,7 +306,7 @@ impl<'a> Expansion<'a> {
                 }
                 // A propagation goes on in its `Ok` block.
                 CheckedStatement::PropagateLet { .. } => Ok(own.first().copied()),
-                _ => Err(RewriteFailure::Malformed),
+                _ => Err(RewriteFailure::malformed()),
             },
             IrRegionKind::Loop(_) => Ok(own.get(1).copied()),
             IrRegionKind::CountedLoop(_) => Ok(own.last().copied()),
@@ -316,7 +316,7 @@ impl<'a> Expansion<'a> {
                 Some(last) => self.end(*last),
                 None => Ok(Some(entry)),
             },
-            IrRegionKind::Body | IrRegionKind::Arm => Err(RewriteFailure::Malformed),
+            IrRegionKind::Body | IrRegionKind::Arm => Err(RewriteFailure::malformed()),
         }
     }
 
@@ -325,7 +325,7 @@ impl<'a> Expansion<'a> {
     fn join(&mut self, region: IrRegionId, block: IrBlockId, exit: IrNodeId) -> Result<(), RewriteFailure> {
         let block = block.index();
         if !matches!(self.function.blocks[block].terminator, IrTerminator::Return { .. }) {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         let result = self.fresh_unit()?;
         let origin = self.origin(region)?;
@@ -347,6 +347,6 @@ impl<'a> Expansion<'a> {
                 nodes.len() - 1
             }
         };
-        IrNodeId::from_index(index).ok_or(RewriteFailure::Malformed)
+        IrNodeId::from_index(index).ok_or(RewriteFailure::malformed())
     }
 }

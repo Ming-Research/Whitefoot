@@ -51,9 +51,9 @@ pub(super) fn outline(
             .analysis
             .roots
             .get(root.index())
-            .ok_or(RewriteFailure::Malformed)?
+            .ok_or(RewriteFailure::malformed())?
             .ty;
-        let result = IrValueId::from_index(outlined.values.len()).ok_or(RewriteFailure::Malformed)?;
+        let result = IrValueId::from_index(outlined.values.len()).ok_or(RewriteFailure::malformed())?;
         outlined.values.push(IrType::Checked(ty));
         instructions.push(IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { result, root }));
         origins.push(origin);

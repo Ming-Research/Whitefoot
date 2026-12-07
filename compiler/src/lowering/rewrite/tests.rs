@@ -2265,3 +2265,23 @@ const EXITS: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-p
 fn exits_that_leave_an_atomic_statement_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(EXITS, OverlapLowering::Off, &["early", "looped", "given", "tried", "main"]);
 }
+
+/// A `continue` that leaves an atomic statement: today's lowering allocates
+/// the loop's update block before the blocks that give up the statement's
+/// object.
+const CONTINUES: &[u8] = include_bytes!("../../../../tests/conformance/cases/continue-pos-atomic-exit.wf");
+
+#[test]
+fn a_continue_that_leaves_an_atomic_statement_compares_equal_with_todays_lowering() {
+    assert_rewritten_equal(CONTINUES, OverlapLowering::Off, &["main"]);
+}
+
+/// The entries a key set names, borrowed in a statement that holds the
+/// whole map [SHARE-2], with the records today's lowering numbers for them.
+const HELD_ENTRIES: &[u8] =
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf");
+
+#[test]
+fn entries_of_a_key_set_in_a_held_map_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(HELD_ENTRIES, OverlapLowering::Off, &["main"]);
+}

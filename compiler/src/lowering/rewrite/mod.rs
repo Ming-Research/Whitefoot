@@ -179,12 +179,22 @@ pub(crate) enum RewriteFailure {
     },
     /// A function's analysis phase could not be built.
     Build,
-    /// A step met a shape its input phase does not have.
-    Malformed,
+    /// A step met a shape its input phase does not have, at the place in
+    /// the rewrites that met it.
+    Malformed(&'static std::panic::Location<'static>),
     /// A step met a construct the rewrites do not handle yet.
     Unsupported(&'static str),
     /// A lowering the rewrite shares with today's lowering refused.
     Lowering(crate::LoweringFailure),
+}
+
+impl RewriteFailure {
+    /// The failure of a step that met a shape its input phase does not
+    /// have, where it is called.
+    #[track_caller]
+    pub(crate) fn malformed() -> Self {
+        Self::Malformed(std::panic::Location::caller())
+    }
 }
 
 impl std::fmt::Display for RewriteFailure {
@@ -197,7 +207,12 @@ impl std::fmt::Display for RewriteFailure {
                 write!(formatter, "the {phase:?} phase breaks {violation:?}")
             }
             Self::Build => formatter.write_str("the analysis phase was not built"),
-            Self::Malformed => formatter.write_str("a step met a shape its phase does not have"),
+            Self::Malformed(at) => write!(
+                formatter,
+                "a step met a shape its phase does not have at {}:{}",
+                at.file(),
+                at.line()
+            ),
             Self::Unsupported(construct) => write!(formatter, "unsupported: {construct}"),
             Self::Lowering(failure) => write!(formatter, "a shared lowering refused: {failure:?}"),
         }

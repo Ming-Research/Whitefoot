@@ -29,7 +29,7 @@ const U64: IrType = IrType::Integer {
 
 /// A new value of `ty` in `function`.
 fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFailure> {
-    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
     function.values.push(ty);
     Ok(value)
 }
@@ -103,7 +103,7 @@ pub(crate) fn complete<'c>(
     symbol: &'c str,
 ) -> Result<(), RewriteFailure> {
     if splits.len() != chunks.len() {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let mut splits = splits.into_iter().map(Some).collect::<Vec<_>>();
     let mut completions = Vec::with_capacity(chunks.len());
@@ -113,7 +113,7 @@ pub(crate) fn complete<'c>(
             .iter_mut()
             .find(|split| split.as_ref().is_some_and(|split| split.chunk as usize == number))
             .and_then(Option::take)
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let Outlined {
             function: mut chunk,
             layout: mut chunk_layout,
@@ -272,7 +272,7 @@ pub(crate) fn complete<'c>(
         *function
             .values
             .get_mut(split.result.index())
-            .ok_or(RewriteFailure::Malformed)? = result_type;
+            .ok_or(RewriteFailure::malformed())? = result_type;
         out.push(IrInstruction::Define {
             result: split.result,
             ty: result_type,
@@ -322,10 +322,10 @@ pub(crate) fn complete<'c>(
                 let instructions = &mut function
                     .blocks
                     .get_mut(split.block)
-                    .ok_or(RewriteFailure::Malformed)?
+                    .ok_or(RewriteFailure::malformed())?
                     .instructions;
                 if split.at > instructions.len() {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 }
                 instructions.splice(split.at..split.at, out);
             }
@@ -393,12 +393,12 @@ fn splice(
         .map(|(value, _)| *value)
         .collect::<Vec<_>>();
     if parameters.len() != 3 + captures.len() {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     for (parameter, actual) in parameters.iter().zip([seed, split.lower, split.upper]) {
         values[parameter.index()] = actual;
     }
-    let entry = chunk.blocks.first_mut().ok_or(RewriteFailure::Malformed)?;
+    let entry = chunk.blocks.first_mut().ok_or(RewriteFailure::malformed())?;
     let mut rebuilt = 0;
     for (parameter, capture) in parameters[3..].iter().zip(&captures) {
         let address = match capture.source {
@@ -410,7 +410,7 @@ fn splice(
         };
         rebuilt += reconstruction_count(capture.source);
         let Some(IrInstruction::Define { result, .. }) = entry.instructions.get(rebuilt - 1) else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         values[result.index()] = address;
     }
@@ -421,22 +421,22 @@ fn splice(
         .map(|(site, result)| (site, values[result.index()]))
         .collect();
 
-    let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+    let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     let first = continuation.index() + 1;
     let block = |original: IrBlockId| {
-        IrBlockId::from_index(first + original.index()).ok_or(RewriteFailure::Malformed)
+        IrBlockId::from_index(first + original.index()).ok_or(RewriteFailure::malformed())
     };
     let result_type = split.signature.result;
     *function
         .values
         .get_mut(split.result.index())
-        .ok_or(RewriteFailure::Malformed)? = result_type;
+        .ok_or(RewriteFailure::malformed())? = result_type;
     let entered = function
         .blocks
         .get_mut(split.block)
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     if split.at > entered.instructions.len() {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let after = entered.instructions.split_off(split.at);
     entered.instructions.extend(out);
@@ -471,7 +471,7 @@ fn splice(
         function.blocks.push(original);
     }
     if split.calls > function.source_calls.len() {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     function
         .source_calls
@@ -489,7 +489,7 @@ fn splice(
         })
         .collect::<Result<Vec<_>, RewriteFailure>>()?;
     let blocks = (continuation.index()..first + count)
-        .map(|index| IrBlockId::from_index(index).ok_or(RewriteFailure::Malformed))
+        .map(|index| IrBlockId::from_index(index).ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Placed {
         position,
@@ -516,7 +516,7 @@ fn place(layout: &mut Layout, placed: Placed) -> Result<(), RewriteFailure> {
     } = placed;
     layout.guards.extend(guards);
     if position > layout.order.len() || counted_at > layout.counted.len() {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let added = blocks.len();
     layout.order.splice(position..position, blocks);

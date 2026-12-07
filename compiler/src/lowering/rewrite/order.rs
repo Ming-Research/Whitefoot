@@ -22,21 +22,21 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
     super::expect_phase(function, IrPhase::Run)?;
     let count = function.blocks.len();
     if layout.order.len() != count {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let mut position = vec![None; count];
     for (new, old) in layout.order.iter().enumerate() {
         let slot = position
             .get_mut(old.index())
-            .ok_or(RewriteFailure::Malformed)?;
-        if slot.replace(IrBlockId::from_index(new).ok_or(RewriteFailure::Malformed)?).is_some() {
-            return Err(RewriteFailure::Malformed);
+            .ok_or(RewriteFailure::malformed())?;
+        if slot.replace(IrBlockId::from_index(new).ok_or(RewriteFailure::malformed())?).is_some() {
+            return Err(RewriteFailure::malformed());
         }
     }
     let position = position
         .into_iter()
         .collect::<Option<Vec<_>>>()
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let renumber = |block: IrBlockId| position[block.index()];
     let mut blocks = std::mem::take(&mut function.blocks)
         .into_iter()
@@ -45,7 +45,7 @@ pub(crate) fn order(function: &mut IrFunction, layout: &Layout) -> Result<(), Re
     function.blocks = layout
         .order
         .iter()
-        .map(|old| blocks[old.index()].take().ok_or(RewriteFailure::Malformed))
+        .map(|old| blocks[old.index()].take().ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
     for block in &mut function.blocks {
         match &mut block.terminator {

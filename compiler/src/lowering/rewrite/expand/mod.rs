@@ -49,7 +49,7 @@ pub(super) fn intern(function: &mut IrFunction, ty: CheckedType) -> Result<IrChe
             types.len() - 1
         }
     };
-    IrCheckedType::from_index(index).ok_or(RewriteFailure::Malformed)
+    IrCheckedType::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
 /// The place that names the whole of `root`, added if the function has
@@ -60,14 +60,14 @@ pub(super) fn whole_place(function: &mut IrFunction, root: IrRootId) -> Result<I
         .iter()
         .position(|place| place.base == root && place.steps.is_empty())
     {
-        return IrPlaceId::from_index(index).ok_or(RewriteFailure::Malformed);
+        return IrPlaceId::from_index(index).ok_or(RewriteFailure::malformed());
     }
     places.push(IrPlace {
         base: root,
         steps: Vec::new(),
         possible_roots: vec![root],
     });
-    IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::Malformed)
+    IrPlaceId::from_index(places.len() - 1).ok_or(RewriteFailure::malformed())
 }
 
 /// Where the blocks an expansion adds go in today's allocation order,
@@ -109,6 +109,19 @@ pub(crate) struct Layout {
     /// Each guarded call's occurrence and the result of its guard's call,
     /// which the representing step gives.
     pub(crate) guards: Vec<(NodePath, IrValueId)>,
+    /// The records of each borrow of the entries a key set names in a map
+    /// an atomic statement holds whole, by the key set's value.
+    pub(crate) held_entries: HashMap<IrValueId, HeldEntries>,
+}
+
+/// The records today's lowering numbers for one borrow of the entries a key
+/// set names in a held map [SHARE-2], and the entries' type.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HeldEntries {
+    pub(crate) record: crate::IrRecord,
+    /// A hold's record, for a borrow that only reads.
+    pub(crate) read_record: Option<crate::IrRecord>,
+    pub(crate) ty: crate::IrType,
 }
 
 /// One counted loop's range: its blocks by their place in [`Layout::order`],
@@ -134,11 +147,11 @@ impl Regions {
         let mut children = vec![Vec::new(); regions.len()];
         let mut owner = vec![None; function.blocks.len()];
         for (index, region) in regions.iter().enumerate() {
-            let id = IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?;
+            let id = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
             if let Some(parent) = region.parent {
                 children
                     .get_mut(parent.index())
-                    .ok_or(RewriteFailure::Malformed)?
+                    .ok_or(RewriteFailure::malformed())?
                     .push(id);
             }
             // A child is built after its parent and inside its range, so the
@@ -146,14 +159,14 @@ impl Regions {
             for block in region.blocks.clone() {
                 *owner
                     .get_mut(block as usize)
-                    .ok_or(RewriteFailure::Malformed)? = Some(id);
+                    .ok_or(RewriteFailure::malformed())? = Some(id);
             }
         }
         let mut own = vec![Vec::new(); regions.len()];
         for (block, region) in owner.into_iter().enumerate() {
             if let Some(region) = region {
                 own[region.index()]
-                    .push(IrBlockId::from_index(block).ok_or(RewriteFailure::Malformed)?);
+                    .push(IrBlockId::from_index(block).ok_or(RewriteFailure::malformed())?);
             }
         }
         Ok(Self { children, own })
@@ -227,6 +240,7 @@ pub(crate) fn expand(
     let mut placement = Placement::default();
     let mut ledgers = Vec::new();
     let mut callbacks = Vec::new();
+    let mut held_entries = HashMap::new();
     atomic::atomics(
         function,
         context,
@@ -235,6 +249,7 @@ pub(crate) fn expand(
         &mut placement,
         &mut ledgers,
         &mut callbacks,
+        &mut held_entries,
     )?;
     probe::probes(function, checked, &statements, &mut placement)?;
     let mut walk = Walk {
@@ -253,6 +268,7 @@ pub(crate) fn expand(
             tail_entry,
             awaited,
             guards: Vec::new(),
+            held_entries,
         },
         updates: Vec::new(),
     };
@@ -261,18 +277,18 @@ pub(crate) fn expand(
     // Every block is placed once, but a guarded call's, which go.
     let mut placed = vec![false; function.blocks.len()];
     for block in &guards.removed {
-        *placed.get_mut(block.index()).ok_or(RewriteFailure::Malformed)? = true;
+        *placed.get_mut(block.index()).ok_or(RewriteFailure::malformed())? = true;
     }
     for block in &layout.order {
         let slot = placed
             .get_mut(block.index())
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         if std::mem::replace(slot, true) {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
     }
     if placed.iter().any(|placed| !placed) {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     function.phase = IrPhase::Expanded;
     let mut removed = chunks::outline(
@@ -294,8 +310,8 @@ pub(crate) fn expand(
 /// entry a jump to it. The representing step gives the tail entry one
 /// parameter for each of the function's, which the entry passes.
 fn tail_entry(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
-    let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
-    let entry = function.blocks.first_mut().ok_or(RewriteFailure::Malformed)?;
+    let block = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
+    let entry = function.blocks.first_mut().ok_or(RewriteFailure::malformed())?;
     let moved = IrBlock {
         parameters: std::mem::take(&mut entry.parameters),
         instructions: std::mem::take(&mut entry.instructions),
@@ -311,7 +327,7 @@ fn tail_entry(function: &mut IrFunction) -> Result<IrBlockId, RewriteFailure> {
         parameter_roles: std::mem::take(&mut entry.parameter_roles),
     };
     if !moved.parameters.is_empty() {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     function.blocks.push(moved);
     for region in &mut function.analysis.regions {
@@ -340,17 +356,17 @@ impl<'a> Walk<'a> {
     fn statement(&self, region: IrRegionId) -> Result<&'a CheckedStatement, RewriteFailure> {
         let node = self.function.analysis.regions[region.index()]
             .node
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let path = self
             .function
             .analysis
             .nodes
             .get(node.index())
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         self.statements
             .get(path)
             .copied()
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     fn children(&mut self, region: IrRegionId) -> Result<(), RewriteFailure> {
@@ -405,7 +421,7 @@ impl<'a> Walk<'a> {
                     | CheckedStatement::ValueMatchLet { arms, .. } => {
                         let count = arms.len();
                         if own.len() < count || own.len() > count + 1 {
-                            return Err(RewriteFailure::Malformed);
+                            return Err(RewriteFailure::malformed());
                         }
                         (own[..count].to_vec(), own.get(count).copied())
                     }
@@ -413,9 +429,9 @@ impl<'a> Walk<'a> {
                     // block, which returns; nothing joins them.
                     CheckedStatement::PropagateLet { .. } => match own.as_slice() {
                         [ok, error] => (vec![*ok, *error], None),
-                        _ => return Err(RewriteFailure::Malformed),
+                        _ => return Err(RewriteFailure::malformed()),
                     },
-                    _ => return Err(RewriteFailure::Malformed),
+                    _ => return Err(RewriteFailure::malformed()),
                 };
                 // Today's lowering allocates a match's join before its arms.
                 self.layout.order.extend(join);
@@ -426,7 +442,7 @@ impl<'a> Walk<'a> {
                 let (header, exit) = match own.as_slice() {
                     [header] => (*header, self.unreachable_exit()?),
                     [header, exit] => (*header, *exit),
-                    _ => return Err(RewriteFailure::Malformed),
+                    _ => return Err(RewriteFailure::malformed()),
                 };
                 // Today's lowering allocates the exit with the header.
                 self.layout.order.extend([header, exit]);
@@ -438,7 +454,7 @@ impl<'a> Walk<'a> {
             IrRegionKind::CountedLoop(id) => self.counted_loop(region, id, &own),
             IrRegionKind::Atomic => {
                 if !own.is_empty() {
-                    return Err(RewriteFailure::Malformed);
+                    return Err(RewriteFailure::malformed());
                 }
                 self.children(region)
             }
@@ -448,7 +464,7 @@ impl<'a> Walk<'a> {
     /// The exit today's lowering gives an ordinary loop that no `break`
     /// leaves: a block no edge reaches, ending in `Unreachable`.
     fn unreachable_exit(&mut self) -> Result<IrBlockId, RewriteFailure> {
-        let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::Malformed)?;
+        let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
             parameters: Vec::new(),
             instructions: Vec::new(),
@@ -474,7 +490,7 @@ impl<'a> Walk<'a> {
             [header, body, exhaustion, update, exit] => {
                 (header, body, exhaustion, Some(update), exit)
             }
-            _ => return Err(RewriteFailure::Malformed),
+            _ => return Err(RewriteFailure::malformed()),
         };
         // The header's test takes the body first, as today's lowering
         // writes it.
@@ -488,7 +504,7 @@ impl<'a> Walk<'a> {
                     },
                 ];
             }
-            _ => return Err(RewriteFailure::Malformed),
+            _ => return Err(RewriteFailure::malformed()),
         }
         let upper = self.header_upper(header)?;
         let lower = self.entry_lower(region, header)?;
@@ -499,7 +515,7 @@ impl<'a> Walk<'a> {
         self.layout.order.extend([header, body, exhaustion, exit]);
         self.updates.push((id, update));
         self.children(region)?;
-        let (_, unplaced) = self.updates.pop().ok_or(RewriteFailure::Malformed)?;
+        let (_, unplaced) = self.updates.pop().ok_or(RewriteFailure::malformed())?;
         self.layout.order.extend(unplaced);
         if update.is_some() {
             self.layout.counted.push(CountedLoop {
@@ -516,7 +532,7 @@ impl<'a> Walk<'a> {
     fn header_upper(&self, header: IrBlockId) -> Result<IrValueId, RewriteFailure> {
         let IrTerminator::Match { scrutinee, .. } = &self.function.blocks[header.index()].terminator
         else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         self.function.blocks[header.index()]
             .instructions
@@ -534,7 +550,7 @@ impl<'a> Walk<'a> {
                 } if result == scrutinee => arguments.get(1).copied(),
                 _ => None,
             })
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// The lower endpoint: the value the binder's declaring write commits
@@ -543,7 +559,7 @@ impl<'a> Walk<'a> {
         let entry = self.function.analysis.regions[region.index()].entry;
         let block = &self.function.blocks[entry.index()];
         if !matches!(&block.terminator, IrTerminator::Jump { target, .. } if *target == header) {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         }
         block
             .instructions
@@ -558,7 +574,7 @@ impl<'a> Walk<'a> {
                 }) if origin.statement == region => Some(*value),
                 _ => None,
             })
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     }
 
     /// [FN-1] the update's unit increment follows the true test
@@ -583,7 +599,7 @@ impl<'a> Walk<'a> {
         if found == 1 {
             Ok(())
         } else {
-            Err(RewriteFailure::Malformed)
+            Err(RewriteFailure::malformed())
         }
     }
 }

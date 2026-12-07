@@ -100,8 +100,8 @@ fn capture_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, R
                 .iter()
                 .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
         })
-        .ok_or(RewriteFailure::Malformed)?;
-    IrRootId::from_index(index).ok_or(RewriteFailure::Malformed)
+        .ok_or(RewriteFailure::malformed())?;
+    IrRootId::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
 fn storage_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, RewriteFailure> {
@@ -111,11 +111,11 @@ fn storage_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, R
         .iter()
         .position(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)))
         .and_then(IrRootId::from_index)
-        .ok_or(RewriteFailure::Malformed)
+        .ok_or(RewriteFailure::malformed())
 }
 
 fn fresh(function: &mut IrFunction, ty: IrType) -> Result<IrValueId, RewriteFailure> {
-    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::Malformed)?;
+    let value = IrValueId::from_index(function.values.len()).ok_or(RewriteFailure::malformed())?;
     function.values.push(ty);
     Ok(value)
 }
@@ -167,12 +167,12 @@ pub(super) fn outline(
         let IrRegionKind::CountedLoop(_) = region.kind else {
             continue;
         };
-        let node = region.node.ok_or(RewriteFailure::Malformed)?;
+        let node = region.node.ok_or(RewriteFailure::malformed())?;
         let path = function
             .analysis
             .nodes
             .get(node.index())
-            .ok_or(RewriteFailure::Malformed)?;
+            .ok_or(RewriteFailure::malformed())?;
         let Some(permission) = permissions
             .loops
             .iter()
@@ -186,7 +186,7 @@ pub(super) fn outline(
         if !permission.indexed.is_empty() {
             return Err(RewriteFailure::Unsupported("a split with indexed families"));
         }
-        candidates.push((IrRegionId::from_index(index).ok_or(RewriteFailure::Malformed)?, actualization));
+        candidates.push((IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?, actualization));
     }
     // A candidate inside another is outlined with it, into its chunk.
     for (region, _) in &candidates {
@@ -200,7 +200,7 @@ pub(super) fn outline(
     }
     let mut outlined = Vec::with_capacity(candidates.len());
     for (chunk, (region, actualization)) in candidates.into_iter().enumerate() {
-        let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::Malformed)?;
+        let chunk = u32::try_from(chunk).map_err(|_| RewriteFailure::malformed())?;
         outlined.push(outline_one(
             function,
             checked,
@@ -233,15 +233,15 @@ fn outline_one(
 ) -> Result<Outlined, RewriteFailure> {
     let node = function.analysis.regions[region.index()]
         .node
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let path = function
         .analysis
         .nodes
         .get(node.index())
-        .ok_or(RewriteFailure::Malformed)?
+        .ok_or(RewriteFailure::malformed())?
         .clone();
     let Some(CheckedStatement::CountedRange { binder, .. }) = statements.get(&path).copied() else {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     };
     let origin = IrOrigin {
         node,
@@ -249,7 +249,7 @@ fn outline_one(
     };
     let exit = *regions.own[region.index()]
         .last()
-        .ok_or(RewriteFailure::Malformed)?;
+        .ok_or(RewriteFailure::malformed())?;
     let counted_index = layout
         .counted
         .iter()
@@ -262,7 +262,7 @@ fn outline_one(
         ..
     } = layout.counted[counted_index].clone();
     let taken = layout.order[range.clone()].to_vec();
-    let header = *taken.first().ok_or(RewriteFailure::Malformed)?;
+    let header = *taken.first().ok_or(RewriteFailure::malformed())?;
     let entry = function.analysis.regions[region.index()].entry;
 
     // The captures: every binding in scope at the loop, by binding id, but
@@ -273,7 +273,7 @@ fn outline_one(
         .map(|parameter| parameter.binding)
         .collect::<Vec<_>>();
     if !scope_at(checked.body.as_deref().unwrap_or_default(), &path, &mut scope) {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     let accumulator = match actualization {
         LoopActualization::IndependentMap => None,
@@ -363,8 +363,8 @@ fn outline_one(
         .map(|role| match role.of {
             IrParameterOf::Content(root) if root == binder => Ok(binder_content),
             IrParameterOf::Content(root) if Some(root) == accumulator => Ok(seed),
-            IrParameterOf::Content(root) => contents.get(&root).copied().ok_or(RewriteFailure::Malformed),
-            IrParameterOf::Delivered => Err(RewriteFailure::Malformed),
+            IrParameterOf::Content(root) => contents.get(&root).copied().ok_or(RewriteFailure::malformed()),
+            IrParameterOf::Delivered => Err(RewriteFailure::malformed()),
         })
         .collect::<Result<Vec<_>, _>>()?;
     let entry_count = entry_instructions.len();
@@ -450,7 +450,7 @@ fn outline_one(
     let offset = range.start;
     let mut chunk_layout = Layout {
         order: (0..outlined.blocks.len())
-            .map(|block| IrBlockId::from_index(block).ok_or(RewriteFailure::Malformed))
+            .map(|block| IrBlockId::from_index(block).ok_or(RewriteFailure::malformed()))
             .collect::<Result<Vec<_>, _>>()?,
         ..Layout::default()
     };
@@ -482,7 +482,7 @@ fn outline_one(
     let mut replaced = HashMap::new();
     for ((value, _), role) in header_parameters.iter().zip(&header_roles) {
         let IrParameterOf::Content(root) = role.of else {
-            return Err(RewriteFailure::Malformed);
+            return Err(RewriteFailure::malformed());
         };
         if root == binder {
             continue;
@@ -512,7 +512,7 @@ fn outline_one(
     );
     let entry_block = &mut function.blocks[entry.index()];
     if !matches!(entry_block.terminator, IrTerminator::Jump { target, .. } if target == header) {
-        return Err(RewriteFailure::Malformed);
+        return Err(RewriteFailure::malformed());
     }
     entry_block.instructions.push(split);
     entry_block.origins.push(origin);
@@ -524,7 +524,7 @@ fn outline_one(
     }
     let remap = |value: IrValueId| replaced.get(&value).copied().unwrap_or(value);
     for (index, block) in function.blocks.iter_mut().enumerate() {
-        if removed.contains(&IrBlockId::from_index(index).ok_or(RewriteFailure::Malformed)?) {
+        if removed.contains(&IrBlockId::from_index(index).ok_or(RewriteFailure::malformed())?) {
             continue;
         }
         for instruction in &mut block.instructions {
@@ -552,7 +552,7 @@ fn outline_one(
     }
     layout.counted = counted;
     Ok(Outlined {
-        counted_at: counted_at.ok_or(RewriteFailure::Malformed)?,
+        counted_at: counted_at.ok_or(RewriteFailure::malformed())?,
         function: outlined,
         layout: chunk_layout,
         captures,
@@ -602,11 +602,11 @@ pub(super) fn remove_blocks(
     let mut numbers = Vec::with_capacity(function.blocks.len());
     let mut next = 0_usize;
     for index in 0..function.blocks.len() {
-        let block = IrBlockId::from_index(index).ok_or(RewriteFailure::Malformed)?;
+        let block = IrBlockId::from_index(index).ok_or(RewriteFailure::malformed())?;
         if removed.contains(&block) {
             numbers.push(None);
         } else {
-            numbers.push(Some(IrBlockId::from_index(next).ok_or(RewriteFailure::Malformed)?));
+            numbers.push(Some(IrBlockId::from_index(next).ok_or(RewriteFailure::malformed())?));
             next += 1;
         }
     }
@@ -615,7 +615,7 @@ pub(super) fn remove_blocks(
             .get(block.index())
             .copied()
             .flatten()
-            .ok_or(RewriteFailure::Malformed)
+            .ok_or(RewriteFailure::malformed())
     };
     let blocks = std::mem::take(&mut function.blocks);
     for (index, mut block) in blocks.into_iter().enumerate() {
