@@ -79,7 +79,9 @@ Rejection: [FAM-N] at <location>, payload <fields>.
 ```
 
 or, for a rule that rejects nothing, `Rejection: none.` A rule owns at most one
-rejection, so the line names the rule's own id. Outside the three tables and
+rejection, so the line names the rule's own id. Its location and payload use
+the designators and fields that DIAG-1 defines, and a rule that rejects states
+in its text the stage that judges it (DIAG-4). Outside the three tables and
 the grammar, a rule's text names no construct, type or host declaration.
 
 The check holds that naming condition for constructs and types. Its

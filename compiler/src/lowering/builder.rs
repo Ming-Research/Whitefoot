@@ -9,6 +9,7 @@ mod contexts;
 mod indexed;
 mod lock_ledger;
 mod loops;
+mod map_values;
 mod parameters;
 mod prelude;
 pub(crate) use prelude::layout_ceiling;
@@ -115,6 +116,10 @@ pub(crate) fn lower_checked_from(
     let base_nominals = lower_nominals(base_types, &checked.data)?;
     let constants = lower_constants(base_types, &checked.data)?;
     let physical = specialize::PhysicalFunctions::build_from(&checked.data, roots)?;
+    map_values::refuse_map_values(
+        &checked.data,
+        physical.variants.iter().map(|variant| variant.source),
+    )?;
     let mut types = physical_types::PhysicalTypes::new(
         &checked.data,
         base_nominals,
@@ -661,7 +666,7 @@ const fn lower_source_mode(mode: CheckedMode) -> IrSourceMode {
     }
 }
 
-fn lower_source_argument(argument: &CheckedExpression) -> IrSourceArgument {
+pub(crate) fn lower_source_argument(argument: &CheckedExpression) -> IrSourceArgument {
     match argument {
         CheckedExpression::Binding { consume_root, .. } => IrSourceArgument::Binding {
             consume_root: *consume_root,
@@ -972,6 +977,8 @@ impl<'program> IrBuilder<'program> {
             return Err(LoweringFailure::InvalidCheckedProgram);
         }
         Ok(IrFunction {
+            phase: crate::IrPhase::Run,
+            analysis: crate::IrAnalysisTables::default(),
             name,
             parameters: self.parameters,
             readonly_reference_parameters: self.readonly_reference_parameters,
@@ -988,6 +995,8 @@ impl<'program> IrBuilder<'program> {
                 .into_iter()
                 .map(|block| {
                     Ok(IrBlock {
+                        origins: Vec::new(),
+                        parameter_roles: Vec::new(),
                         parameters: block.parameters,
                         instructions: block.instructions,
                         terminator: block

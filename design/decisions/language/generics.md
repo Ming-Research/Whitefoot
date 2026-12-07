@@ -3,7 +3,7 @@
 Type, const and function parameters: how they are instantiated, bounded, grouped and checked.
 
 ### decision monomorphization-only-generics
-Generics are expanded before IR from explicit type, const and function arguments, and each inhabited instance is checked as concrete code.
+Generics are expanded before the IR's run phase from explicit type, const and function arguments, and each inhabited instance is checked as concrete code.
 - rejected: an agent proposed inferred instantiation; the owner rejected it, because inference and bound solving add complexity and unpredictability to the trust path.
 - rejected: an agent proposed runtime bodies that take dictionaries; the owner rejected it, because selected behavior needs direct calls.
 

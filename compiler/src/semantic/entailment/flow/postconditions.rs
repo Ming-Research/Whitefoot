@@ -3639,30 +3639,7 @@ pub(super) fn entry_datum_kind(
 }
 
 /// Whether some `set` among `statements`, nested blocks included, rebinds
-/// the reference variable `binding` [REF-1]: a whole-place `set` of a
-/// reference variable rebinds it.
+/// the reference variable `binding` [REF-1].
 fn body_rebinds(statements: &[CheckedStatement], binding: BindingId) -> bool {
-    statements.iter().any(|statement| match statement {
-        CheckedStatement::Set {
-            target: CheckedSetTarget::Place(place),
-            ..
-        } => place.binding == binding && place.fields.is_empty(),
-        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
-            arms.iter().any(|arm| body_rebinds(&arm.body, binding))
-        }
-        CheckedStatement::Loop { body, .. }
-        | CheckedStatement::CountedRange { body, .. }
-        | CheckedStatement::Atomic { body, .. } => body_rebinds(body, binding),
-        CheckedStatement::Let { .. }
-        | CheckedStatement::DestructuringLet { .. }
-        | CheckedStatement::PropagateLet { .. }
-        | CheckedStatement::Set { .. }
-        | CheckedStatement::Evaluate { .. }
-        | CheckedStatement::DropExpression { .. }
-        | CheckedStatement::Proof(_)
-        | CheckedStatement::Return { .. }
-        | CheckedStatement::Give { .. }
-        | CheckedStatement::Break { .. }
-        | CheckedStatement::Continue { .. } => false,
-    })
+    crate::semantic::model::first_rebinding(statements, binding).is_some()
 }

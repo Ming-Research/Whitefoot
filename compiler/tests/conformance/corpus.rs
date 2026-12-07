@@ -356,7 +356,9 @@ fn case(value: &Value) -> Result<Case, String> {
     })
 }
 
-fn expectation(value: &Value) -> Result<Expectation, String> {
+/// Reads one EXPECT of the manifest's grammar, which the verdict ledger's
+/// targets also use (`spec/next/README.md`).
+pub fn expectation(value: &Value) -> Result<Expectation, String> {
     match value.get("kind").and_then(Value::string) {
         Some("accept") => Ok(Expectation::Accept),
         Some("reject") if value.get("diagnostics").is_some() => {
