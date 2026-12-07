@@ -1,0 +1,420 @@
+//! [DER-1, STATE-4] the probes of the derivation study (#450), each
+//! written again here at its size, with every call's requirement over its
+//! arguments stated as a local invariant just before the call, judged with
+//! the facts the test-only stand-in gives; and three of them as chains of
+//! growing length, whose work in the derivation and the joins grows at most
+//! five-fold when the length doubles.
+
+use std::fmt::Write as _;
+
+use crate::semantic::kernel::derive::Outcome;
+use crate::semantic::kernel::derive::search::Work;
+
+use super::checked;
+use super::stand_in::{Walked, walk};
+
+const CALLEES: &str = "fn at_most(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\nfn at_least(value: u64, limit: u64) -> result: unit pure contract {\n  requires value >= limit;\n} {\n  return unit;\n}\n\nfn below(value: u64, limit: u64) -> result: unit pure contract {\n  requires value < limit;\n} {\n  return unit;\n}\n\nfn coin(seed: u64) -> result: Bool pure {\n  return True();\n}\n\n";
+
+/// A probe's source: its signature, contract and body, each call to a
+/// callee above preceded by the call's requirement as `invariant goalN`.
+struct Probe {
+    text: String,
+    goals: usize,
+}
+
+impl Probe {
+    fn new(parameters: &str, requirements: &[String]) -> Self {
+        let mut text = format!("fn probe({parameters}) -> result: unit pure");
+        if requirements.is_empty() {
+            text.push_str(" {\n");
+        } else {
+            text.push_str(" contract {\n");
+            for requirement in requirements {
+                let _ = writeln!(text, "  requires {requirement};");
+            }
+            text.push_str("} {\n");
+        }
+        Self { text, goals: 0 }
+    }
+
+    fn line(&mut self, depth: usize, line: &str) {
+        let _ = writeln!(self.text, "{}{line}", "  ".repeat(depth));
+    }
+
+    /// A call of `callee`, after its requirement as a local invariant.
+    fn call(&mut self, depth: usize, callee: &str, value: &str, limit: &str) {
+        let op = match callee {
+            "at_most" => "<=",
+            "at_least" => ">=",
+            _ => "<",
+        };
+        self.goals += 1;
+        let goal = format!("invariant goal{}: {value} {op} {limit};", self.goals);
+        self.line(depth, &goal);
+        self.line(depth, &format!("{callee}(value: {value}, limit: {limit});"));
+    }
+
+    fn flag(&mut self, name: &str, condition: &str) {
+        self.line(1, &format!("let {name} = if {condition} {{"));
+        self.line(2, "give 1_u64;");
+        self.line(1, "} else {");
+        self.line(2, "give 0_u64;");
+        self.line(1, "}");
+    }
+
+    fn finish(mut self) -> (String, usize) {
+        self.line(1, "return unit;");
+        self.text.push_str("}\n");
+        (format!("{CALLEES}{}", self.text), self.goals)
+    }
+}
+
+fn swaps(k: usize, invariants: bool) -> (String, usize) {
+    let mut probe = Probe::new("", &[]);
+    for i in 1..=k {
+        probe.line(1, &format!("let y{i} = 0_u64;"));
+        probe.line(1, &format!("let z{i} = 0_u64;"));
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("set y{i} = 0_u64;"));
+        probe.line(2, &format!("set z{i} = 1_u64;"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("set y{i} = 1_u64;"));
+        probe.line(2, &format!("set z{i} = 0_u64;"));
+        probe.line(1, "}");
+        if invariants {
+            probe.line(1, &format!("invariant pair{i}: y{i} + z{i} <= 1_u64;"));
+        }
+    }
+    match k {
+        1 => probe.line(1, "let sum = y1 + z1;"),
+        2 => {
+            probe.line(1, "let p1 = y1 + z1;");
+            probe.line(1, "let p2 = y2 + z2;");
+            probe.line(1, "let sum = p1 + p2;");
+        }
+        _ => {
+            for i in 1..=4 {
+                probe.line(1, &format!("let p{i} = y{i} + z{i};"));
+            }
+            probe.line(1, "let half1 = p1 + p2;");
+            probe.line(1, "let half2 = p3 + p4;");
+            probe.line(1, "let sum = half1 + half2;");
+        }
+    }
+    probe.call(1, "at_most", "sum", &format!("{k}_u64"));
+    probe.finish()
+}
+
+fn samecond(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("c: Bool", &[]);
+    probe.line(1, "let a = 0_u64;");
+    probe.line(1, "let b = 0_u64;");
+    for _ in 0..k {
+        for name in ["a", "b"] {
+            probe.line(1, "if c {");
+            probe.line(2, &format!("set {name} = {name} + 1_u64;"));
+            probe.line(1, "}");
+        }
+    }
+    probe.call(1, "at_most", "a", "b");
+    probe.finish()
+}
+
+fn chainsym(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("x0: u64, n: u64", &["x0 <= n".to_owned(), "n <= 1000_u64".to_owned()]);
+    probe.line(1, "let x = x0;");
+    for i in 1..=k {
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, "set x = x + 1_u64;");
+        probe.line(1, "}");
+    }
+    probe.line(1, &format!("let bound = n + {k}_u64;"));
+    probe.call(1, "at_most", "x", "bound");
+    probe.finish()
+}
+
+fn flagchain(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("y: u64", &[]);
+    probe.flag("ok1", "y >= 5_u64");
+    for i in 2..=k {
+        probe.flag(&format!("ok{i}"), &format!("ok{} >= 1_u64", i - 1));
+    }
+    probe.line(1, &format!("if ok{k} >= 1_u64 {{"));
+    probe.call(2, "at_least", "y", "5_u64");
+    probe.line(1, "}");
+    probe.finish()
+}
+
+fn guarded(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("i0: u64, n: u64", &["i0 < n".to_owned()]);
+    probe.line(1, "let i = i0;");
+    for j in 1..=k {
+        probe.line(1, &format!("let next{j} = i + 1_u64;"));
+        probe.line(1, &format!("if next{j} < n {{"));
+        probe.line(2, &format!("set i = next{j};"));
+        probe.line(1, "}");
+    }
+    probe.call(1, "below", "i", "n");
+    probe.finish()
+}
+
+fn order(k: usize, y_first: bool) -> (String, usize) {
+    let parameters = (1..=k)
+        .map(|i| format!("y{i}: u64"))
+        .chain((1..=k).map(|i| format!("w{i}: u64")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let requirements = (1..=k).map(|i| format!("y{i} == w{i}")).collect::<Vec<_>>();
+    let mut probe = Probe::new(&parameters, &requirements);
+    let groups = if y_first { [("okx", "y"), ("oky", "w")] } else { [("oky", "w"), ("okx", "y")] };
+    for (flag, value) in groups {
+        for i in 1..=k {
+            probe.flag(&format!("{flag}{i}"), &format!("{value}{i} >= 5_u64"));
+        }
+    }
+    for i in 1..=k {
+        probe.line(i, &format!("if okx{i} >= 1_u64 {{"));
+    }
+    for i in 1..=k {
+        probe.call(k + 1, "at_least", &format!("oky{i}"), "1_u64");
+    }
+    for i in (1..=k).rev() {
+        probe.line(i, "}");
+    }
+    probe.finish()
+}
+
+fn armfact(k: usize) -> (String, usize) {
+    let parameters = (1..=k).map(|j| format!("i{j}: u64, len{j}: u64")).collect::<Vec<_>>().join(", ");
+    let requirements = (1..=k).map(|j| format!("i{j} <= 1000_u64")).collect::<Vec<_>>();
+    let mut probe = Probe::new(&parameters, &requirements);
+    for j in 1..=k {
+        probe.line(1, &format!("if coin(seed: {j}_u64) {{"));
+        probe.line(2, &format!("if i{j} >= len{j} {{"));
+        probe.line(3, "return unit;");
+        probe.line(2, "}");
+        probe.line(1, "} else {");
+        probe.line(2, &format!("let far{j} = i{j} + 3_u64;"));
+        probe.line(2, &format!("if far{j} >= len{j} {{"));
+        probe.line(3, "return unit;");
+        probe.line(2, "}");
+        probe.line(1, "}");
+    }
+    for j in 1..=k {
+        probe.call(1, "below", &format!("i{j}"), &format!("len{j}"));
+    }
+    probe.finish()
+}
+
+fn armcorr(k: usize) -> (String, usize) {
+    let parameters = (1..=k).map(|j| format!("y{j}: u64, z{j}: u64")).collect::<Vec<_>>().join(", ");
+    let requirements = (1..=k)
+        .flat_map(|j| [format!("y{j} <= 1000_u64"), format!("z{j} <= 1000_u64")])
+        .collect::<Vec<_>>();
+    let mut probe = Probe::new(&parameters, &requirements);
+    for j in 1..=k {
+        probe.line(1, &format!("if coin(seed: {j}_u64) {{"));
+        probe.line(2, &format!("if y{j} < 5_u64 {{"));
+        probe.line(3, "return unit;");
+        probe.line(2, "}");
+        probe.line(1, &format!("}} else if z{j} < 5_u64 {{"));
+        probe.line(2, "return unit;");
+        probe.line(1, "}");
+    }
+    if k == 1 {
+        probe.line(1, "let sum = y1 + z1;");
+    } else {
+        probe.line(1, "let sum1 = y1 + z1;");
+        probe.line(1, "let sum2 = y2 + z2;");
+        probe.line(1, "let sum = sum1 + sum2;");
+    }
+    probe.call(1, "at_least", "sum", &format!("{}_u64", 5 * k));
+    probe.finish()
+}
+
+fn tie(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("lo0: u64, hi0: u64", &["lo0 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()]);
+    probe.line(1, "let lo = lo0;");
+    probe.line(1, "let hi = hi0;");
+    probe.line(1, "if coin(seed: 0_u64) {");
+    probe.line(2, "set lo = hi;");
+    probe.line(1, "}");
+    for i in 1..=k {
+        probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
+        probe.line(2, "set lo = lo + 1_u64;");
+        probe.line(2, "set hi = hi + 1_u64;");
+        probe.line(1, "}");
+    }
+    probe.call(1, "at_most", "lo", "hi");
+    probe.finish()
+}
+
+fn matchshapes(m: usize) -> (String, usize) {
+    let parameters = std::iter::once("t: u64".to_owned())
+        .chain((0..m).map(|i| format!("a{i}: u64")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let requirements = (0..m).map(|i| format!("a{i} <= 100_u64")).collect::<Vec<_>>();
+    let mut probe = Probe::new(&parameters, &requirements);
+    probe.line(1, "let x = 0_u64;");
+    probe.line(1, "match t {");
+    for i in 0..m - 1 {
+        probe.line(2, &format!("{i}_u64 => {{"));
+        probe.line(3, &format!("set x = a{i};"));
+        probe.line(2, "}");
+    }
+    probe.line(2, "else => {");
+    probe.line(3, &format!("set x = a{};", m - 1));
+    probe.line(2, "}");
+    probe.line(1, "}");
+    probe.call(1, "at_most", "x", "100_u64");
+    probe.finish()
+}
+
+fn minsel(k: usize, invariant: bool) -> (String, usize) {
+    let parameters = std::iter::once("m0: u64".to_owned())
+        .chain((1..=k).map(|i| format!("a{i}: u64")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut probe = Probe::new(&parameters, &[]);
+    probe.line(1, "let m = m0;");
+    for i in 1..=k {
+        probe.line(1, &format!("if a{i} < m {{"));
+        probe.line(2, &format!("set m = a{i};"));
+        probe.line(1, "}");
+        if invariant && i == 4 {
+            probe.line(1, "invariant least: m <= a4;");
+        }
+    }
+    probe.call(1, "at_most", "m", if invariant { "a4" } else { "a1" });
+    probe.finish()
+}
+
+fn flagscut() -> (String, usize) {
+    let mut probe = Probe::new("y1: u64, y2: u64, other: u64", &["other <= 10_u64".to_owned()]);
+    probe.flag("ok1", "y1 >= 5_u64");
+    probe.flag("ok2", "y2 >= 5_u64");
+    probe.line(1, "invariant other_bound: other <= 10_u64;");
+    probe.line(1, "if ok1 >= 1_u64 {");
+    probe.line(2, "if ok2 >= 1_u64 {");
+    probe.call(3, "at_least", "y1", "5_u64");
+    probe.call(3, "at_least", "y2", "5_u64");
+    probe.line(2, "}");
+    probe.line(1, "}");
+    probe.finish()
+}
+
+/// The stand-in's walk over the probe.
+fn judged(source: &str) -> Walked {
+    let (kept, records) = checked(source, "probe");
+    let mut state = kept.state().expect("the state forms");
+    walk(&kept.form, &kept.function, &records, &mut state)
+}
+
+/// Whether every goal of the probe is proved, and the walk's outcomes.
+fn goals_proved(source: &str, goals: usize) -> (bool, Vec<(String, Outcome)>) {
+    let walked = judged(source);
+    let reached = walked
+        .invariants
+        .iter()
+        .filter(|(name, _)| name.starts_with("goal"))
+        .count();
+    assert_eq!(reached, goals, "every goal is judged: {:?}\n{source}", walked.invariants);
+    let proved = walked
+        .invariants
+        .iter()
+        .filter(|(name, _)| name.starts_with("goal"))
+        .all(|(_, outcome)| *outcome == Outcome::Proved);
+    (proved, walked.invariants)
+}
+
+/// [DER-1, STATE-4] each probe of the derivation study gets the verdict the
+/// study records for the chosen rule: proved where its cases are told apart
+/// by a join's recorded bounds or by probing one join's choice at a time, and
+/// unproved where they are told apart only by two joins' choices together;
+/// a probe's own invariants are each proved.
+#[test]
+fn the_derivation_study_s_probes_get_their_recorded_verdicts() {
+    let probes: Vec<(&str, (String, usize), bool)> = vec![
+        ("q-swaps-k1", swaps(1, false), true),
+        ("q-swaps-k2", swaps(2, false), false),
+        ("q-swaps-k4", swaps(4, false), false),
+        ("q-swaps-inv-k4", swaps(4, true), true),
+        ("q-samecond-k1", samecond(1), true),
+        ("q-samecond-k2", samecond(2), false),
+        ("q-flagscut-m2", flagscut(), true),
+        ("q-chainsym-k8", chainsym(8), true),
+        ("q-flagchain-k8", flagchain(8), true),
+        ("q-order-xy-k4", order(4, true), true),
+        ("q-order-yx-k4", order(4, false), true),
+        ("q-guarded-k8", guarded(8), true),
+        ("q-armfact-k2", armfact(2), true),
+        ("q-armcorr-k1", armcorr(1), true),
+        ("q-armcorr-k2", armcorr(2), false),
+        ("q-tie-k4", tie(4), true),
+        ("q-matchshapes-m16", matchshapes(16), true),
+        ("q-minsel-k1", minsel(1, false), true),
+        ("q-minsel-k2", minsel(2, false), false),
+        ("q-minsel-k8", minsel(8, false), false),
+        ("q-minsel-inv-k8", minsel(8, true), true),
+    ];
+    let mut differ = Vec::new();
+    for (name, (source, goals), expected) in &probes {
+        let (proved, outcomes) = goals_proved(source, *goals);
+        let own = outcomes
+            .iter()
+            .filter(|(invariant, outcome)| !invariant.starts_with("goal") && *outcome != Outcome::Proved)
+            .collect::<Vec<_>>();
+        if proved != *expected || !own.is_empty() {
+            differ.push(format!("{name}: proved {proved}, expected {expected}; {outcomes:?}"));
+        }
+    }
+    assert!(differ.is_empty(), "{} probes differ:\n{}", differ.len(), differ.join("\n"));
+}
+
+/// Probes, theory-step calls and literals handed to the theory step, the
+/// joins' included.
+fn counts(work: &Work) -> [usize; 3] {
+    [
+        work.probes_root + work.probes_below,
+        work.theory.calls,
+        work.theory.literals,
+    ]
+}
+
+/// The lengths each chain is judged at.
+const LENGTHS: [usize; 3] = [16, 32, 64];
+
+/// [DER-1, STATE-4] with facts added in program order, the derivation's
+/// work on a chain of joins, its joins' bounds included, grows at most
+/// five-fold each time the chain's length doubles, and the chain's goal is
+/// proved at every length.
+#[test]
+fn a_chain_s_work_grows_at_most_five_fold_when_its_length_doubles() {
+    let chains: [(&str, fn(usize) -> (String, usize)); 3] =
+        [("q-chainsym", chainsym), ("q-flagchain", flagchain), ("q-guarded", guarded)];
+    let mut report = Vec::new();
+    let mut over = Vec::new();
+    for (name, chain) in chains {
+        let mut previous: Option<[usize; 3]> = None;
+        for k in LENGTHS {
+            let (source, goals) = chain(k);
+            let walked = judged(&source);
+            let proved = walked
+                .invariants
+                .iter()
+                .filter(|(invariant, _)| invariant.starts_with("goal"))
+                .all(|(_, outcome)| *outcome == Outcome::Proved);
+            assert!(proved && goals == 1, "{name} at {k}: {:?}", walked.invariants);
+            let now = counts(&walked.work);
+            report.push(format!("{name}\t{k}\t{now:?}"));
+            if let Some(before) = previous
+                && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
+            {
+                over.push(format!("{name} at {k}: {now:?} after {before:?}"));
+            }
+            previous = Some(now);
+        }
+    }
+    assert!(over.is_empty(), "{}\nprobes, theory calls, literals:\n{}", over.join("\n"), report.join("\n"));
+}

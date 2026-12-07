@@ -8,21 +8,81 @@
 //! acceptance path; a recording keeps the function's analysis-phase form and
 //! the relations the new formation formed, and the test asks the state.
 
+mod probes;
+mod stand_in;
+
 use std::collections::BTreeMap;
 
+use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrProof};
 use crate::semantic::kernel::derive::number::Num;
 use crate::semantic::kernel::derive::{Outcome, basis, interval, judge};
-use crate::semantic::kernel::relation::recording::{Recording as Relations, Site};
-use crate::semantic::kernel::relation::{Atom, Formed, Linear, Relation};
+use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
+use crate::semantic::kernel::relation::{Atom, Formed, Linear, Read, Relation};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
-use crate::semantic::kernel::state::recording::Recording;
+use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
 
 use super::with_semantics;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+
+/// The analysis-phase form of the function `name` of `items`, and every
+/// relation the new formation formed in checking them.
+fn checked(items: &str, name: &str) -> (KeptForm, Vec<FormationRecord>) {
+    let source = format!("{items}{MAIN}");
+    let states = Recording::keeping(&[name]);
+    let relations = Relations::start();
+    with_semantics(source.as_bytes(), |_| ());
+    let records = relations.finish();
+    let (_, kept) = states.finish();
+    let kept = kept
+        .into_iter()
+        .find(|form| form.function.name == name)
+        .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
+    (kept, records)
+}
+
+/// The plain relation the new formation last formed at `site` at a node at
+/// or below `node`.
+fn formed<'r>(records: &'r [FormationRecord], site: Site, node: &NodePath) -> &'r Relation<Read> {
+    let record = records
+        .iter()
+        .rev()
+        .find(|record| {
+            record.site == site
+                && record
+                    .node
+                    .as_ref()
+                    .is_some_and(|formed| formed.components.starts_with(&node.components))
+        })
+        .unwrap_or_else(|| panic!("a {site:?} relation is formed at {node:?}"));
+    let Ok(Formed::Plain(relation)) = &record.new else {
+        panic!("{} forms a plain relation: {:?}", record.spelling, record.new);
+    };
+    relation
+}
+
+/// A relation over the values its reads name at `point`.
+fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Relation<ValueId> {
+    relation
+        .map_keys(&mut |read| Linear {
+            terms: vec![(
+                state
+                    .value_of(point, read)
+                    .expect("a read")
+                    .unwrap_or_else(|| panic!("the state names {read:?}")),
+                1,
+            )],
+            constant: 0,
+        })
+        .expect("within i128")
+}
+
+fn block_id(block: usize) -> IrBlockId {
+    IrBlockId(u32::try_from(block).expect("a block id"))
+}
 
 /// Runs `run` on the state of the function `name` of `items`, once for each
 /// of its local invariants, with the invariant's point, name and relation
@@ -32,16 +92,7 @@ fn each_invariant(
     name: &str,
     mut run: impl FnMut(&IrFunction, &mut State<'_>, Point, &str, &Relation<ValueId>),
 ) {
-    let source = format!("{items}{MAIN}");
-    let states = Recording::keeping(&[name]);
-    let relations = Relations::start();
-    with_semantics(source.as_bytes(), |_| ());
-    let records = relations.finish();
-    let (_, kept) = states.finish();
-    let kept = kept
-        .iter()
-        .find(|form| form.function.name == name)
-        .unwrap_or_else(|| panic!("{name} builds an analysis phase"));
+    let (kept, records) = checked(items, name);
     let mut state = kept.state().expect("the state forms");
     let mut posed = 0;
     for (block, body) in kept.form.blocks.iter().enumerate() {
@@ -50,29 +101,10 @@ fn each_invariant(
                 continue;
             };
             let point = Point {
-                block: IrBlockId(u32::try_from(block).expect("a block id")),
+                block: block_id(block),
                 index,
             };
-            let record = records
-                .iter()
-                .rev()
-                .find(|record| record.site == Site::LocalInvariant && record.node.as_ref() == Some(&proof.node_path))
-                .unwrap_or_else(|| panic!("{} is formed", proof.name));
-            let Ok(Formed::Plain(relation)) = &record.new else {
-                panic!("{} forms a plain relation: {:?}", proof.name, record.new);
-            };
-            let goal = relation
-                .map_keys(&mut |read| Linear {
-                    terms: vec![(
-                        state
-                            .value_of(point, read)
-                            .expect("a read")
-                            .unwrap_or_else(|| panic!("the state names {read:?}")),
-                        1,
-                    )],
-                    constant: 0,
-                })
-                .expect("within i128");
+            let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &proof.node_path));
             run(&kept.form, &mut state, point, &proof.name, &goal);
             posed += 1;
         }
@@ -213,7 +245,7 @@ fn an_add_after_a_join_does_not_recompute_it() {
         state.facts(point).expect("facts");
         assert_eq!(state.join_work(), before);
         let join = (0..form.blocks.len())
-            .map(|block| IrBlockId(u32::try_from(block).expect("a block id")))
+            .map(block_id)
             .find(|block| state.arm_sources(*block).len() >= 2)
             .expect("a join");
         let input = state.end(state.arm_sources(join)[0]);

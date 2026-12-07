@@ -1,7 +1,9 @@
 //! The bounds a join records as facts with no condition [STATE-4].
 //!
 //! The bounded places are the bindings whose remaining inputs pass
-//! different integer or truth values. Each candidate form F is bounded
+//! different integer or truth values, and the values the inputs pass along
+//! their edges; a comparison an input states over values that exist at the
+//! fork is a form with no bounded place. Each candidate form F is bounded
 //! above by the greatest of its suprema over the remaining inputs, each the
 //! least c for which the theory step finds F >= c + 1 contradictory with
 //! the input's facts connected to F, the input's values in place of the
@@ -108,9 +110,6 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
             Some(place) => place.x0 = place.x0.or(x0),
             None => places.push(Place { value, arms, x0, truth }),
         }
-    }
-    if places.is_empty() {
-        return Ok((Vec::new(), work));
     }
     let candidates = candidates(state, &places, &fork_facts, inputs, &remaining, &at_fork);
     let mut suprema: Vec<Option<Num>> = vec![None; candidates.len()];

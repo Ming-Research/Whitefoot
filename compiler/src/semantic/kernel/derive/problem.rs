@@ -12,7 +12,7 @@
 //! subscripts is a read atom, so reads whose subscripts the equalities make
 //! equal are one value.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::super::relation::{Atom, CompareOp, DomainAtom, Linear, Relation, SelectedRow};
 use super::super::state::facts::{Fact, Selected};
@@ -99,6 +99,14 @@ pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reach
     }
 }
 
+/// What a join's choice gathers: each joined value with the value each
+/// input passes, and each guarded fact with the inputs it excludes.
+#[derive(Default)]
+struct JoinCases {
+    values: Vec<(Lin, Vec<Lin>)>,
+    facts: Vec<(Vec<usize>, Vec<Literal>)>,
+}
+
 /// Which definitions a walk over the atoms opens.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Opening {
@@ -119,6 +127,9 @@ pub(crate) struct Former<'s, 'f> {
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines.
     join_names: HashMap<IrBlockId, Vec<AtomId>>,
+    /// The cases of each join's choice, gathered as its values are defined
+    /// and its guarded facts are read.
+    joins: BTreeMap<u32, JoinCases>,
     opened: usize,
 }
 
@@ -133,6 +144,7 @@ impl<'s, 'f> Former<'s, 'f> {
             bases: HashMap::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
+            joins: BTreeMap::new(),
             opened: 0,
         }
     }
@@ -325,6 +337,13 @@ impl<'s, 'f> Former<'s, 'f> {
         let named = alternatives.iter().flatten().flat_map(Literal::atoms).collect::<Vec<_>>();
         for (join, _) in &guards {
             self.join_names.entry(*join).or_default().extend(named.iter().copied());
+        }
+        if let ([(join, excluded)], [conclusions]) = (guards.as_slice(), alternatives.as_slice()) {
+            self.joins
+                .entry(join.0)
+                .or_default()
+                .facts
+                .push((excluded.clone(), conclusions.clone()));
         }
         if let [conclusions] = alternatives.as_slice() {
             self.problem.rules.push(Rule {
@@ -522,28 +541,13 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
             Node::Select { join, arms } if cases => {
-                let selector = Lin::atom(self.atom(AtomKey::Selector(join))?);
-                let mut alternatives = Vec::with_capacity(arms.len() + 1);
-                for (arm, input) in arms.iter().enumerate() {
-                    let input = Lin::atom(self.atom(Self::sub_key(key, *input))?);
-                    alternatives.push(vec![
-                        Literal::equal(&selector, &Lin::constant(Num::from(arm as i128))),
-                        Literal::equal(&this, &input),
-                    ]);
+                self.atom(AtomKey::Selector(join))?;
+                let mut inputs = Vec::with_capacity(arms.len());
+                for input in &arms {
+                    inputs.push(Lin::atom(self.atom(Self::sub_key(key, *input))?));
                 }
-                alternatives.push(vec![Literal::equal(
-                    &selector,
-                    &Lin::constant(Num::from(arms.len() as i128)),
-                )]);
                 self.join_names.entry(join).or_default().push(atom);
-                self.problem.choices.push(Choice {
-                    alternatives,
-                    join: Some(JoinChoice {
-                        join: join.0,
-                        order: self.state.rank(join),
-                        names: Vec::new(),
-                    }),
-                });
+                self.joins.entry(join.0).or_default().values.push((this, inputs));
             }
             Node::Offset { value: base, by } => {
                 if matches!(key, AtomKey::Value(_)) {
@@ -579,18 +583,42 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// Each join's choice names the values its guarded facts name, and a
-    /// join some of whose inputs did not pass an earlier join, taking one of
-    /// those inputs or itself bypassed, bypassed that earlier join.
+    /// Each join's one choice [DER-1]: for each input, the selector at that
+    /// input, each joined value the one that input passes, and the facts that
+    /// input's conditions give; or the join bypassed. It names the values it
+    /// defines and those its inputs' facts name. A join some of whose inputs
+    /// did not pass an earlier join, taking one of those inputs or itself
+    /// bypassed, bypassed that earlier join.
     fn bypasses(&mut self) -> Result<(), StateFailure> {
-        for choice in &mut self.problem.choices {
-            if let Some(join) = &mut choice.join {
-                join.names = self
-                    .join_names
-                    .get(&IrBlockId(join.join))
-                    .cloned()
-                    .unwrap_or_default();
+        for (join, cases) in std::mem::take(&mut self.joins) {
+            let join = IrBlockId(join);
+            let arms = self.state.arm_sources(join).len();
+            let selector = Lin::atom(self.atom(AtomKey::Selector(join))?);
+            let mut alternatives = Vec::with_capacity(arms + 1);
+            for arm in 0..=arms {
+                let mut case = vec![Literal::equal(&selector, &Lin::constant(Num::from(arm as i128)))];
+                if arm < arms {
+                    for (value, inputs) in &cases.values {
+                        if let Some(input) = inputs.get(arm) {
+                            case.push(Literal::equal(value, input));
+                        }
+                    }
+                    for (excluded, conclusions) in &cases.facts {
+                        if !excluded.contains(&arm) {
+                            case.extend(conclusions.iter().cloned());
+                        }
+                    }
+                }
+                alternatives.push(case);
             }
+            self.problem.choices.push(Choice {
+                alternatives,
+                join: Some(JoinChoice {
+                    join: join.0,
+                    order: self.state.rank(join),
+                    names: self.join_names.get(&join).cloned().unwrap_or_default(),
+                }),
+            });
         }
         let selectors = self
             .atom_keys
