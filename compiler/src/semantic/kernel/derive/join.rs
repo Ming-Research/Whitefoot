@@ -462,7 +462,7 @@ fn kept(inputs: &[Vec<Fact>], bound: &Fact) -> bool {
     };
     inputs.first().is_some_and(|first| {
         first.iter().any(|held| {
-            matches!(held, Fact::Relation(stated) | Fact::Bound { relation: stated, .. } if stated == relation)
+            matches!(held, Fact::Relation(held) | Fact::Bound { relation: held, .. } if held == relation)
                 && inputs.iter().all(|facts| facts.contains(held))
         })
     })
