@@ -84,8 +84,8 @@ def valP (n : String) (t : Ty := .u64) : Param Ty := { name := n, mode := .owned
 
 /-- A boundary. -/
 def bnd (params : List (Param Ty)) (row : EffRow) (waits : Bool := false)
-    (requires : List Clause := []) (results : List Ty := []) : Boundary Ty Clause :=
-  { params, results, row, waits, requires, ensures := [], supplied := false }
+    (reqs : List Clause := []) (results : List Ty := []) : Boundary Ty Clause :=
+  ⟨params, results, row, waits, reqs, [], false⟩
 
 /-- A place of the caller's own storage. -/
 def loc (n : String) (steps : List RStep := []) : SPath := { root := .binding n, steps }
@@ -164,7 +164,7 @@ def twoIndicesCall : CallSite :=
 /-- `h(a, b)` writes `a.value` and requires a fact of `b.value`. -/
 def contractAlias : Boundary Ty Clause :=
   bnd [refP "a", refP "b"] [ent .writes "a" [.field "value"]]
-    (requires := [⟨[⟨"b", [.plain (.field "value")]⟩]⟩])
+    (reqs := [⟨[⟨"b", [.plain (.field "value")]⟩]⟩])
 
 -- EFF-5: eff5-neg-contract-field-alias, the contract read of `b.value` joins
 -- the comparison against the write through `a`.
@@ -213,7 +213,7 @@ def selfCall (r : SPath) : CallSite := { callee := "walk", args := [.ref [r], .b
   { callee := "close", args := [] } == none
 
 /-- Every value of `u8` as a labeled arm. -/
-def allU8 : List (List Label) := (List.range 256).map fun k => [Label.int k]
+def allU8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int k]
 
 -- ERR-2: err2-pos-integer-full-u8-run.
 #guard err2Check Ty.u8 allU8 false == none

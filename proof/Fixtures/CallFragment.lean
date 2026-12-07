@@ -164,11 +164,25 @@ def progOf (p : Whitefoot.Program) : Prog Whitefoot.Ty Unit :=
                     requires := [], ensures := [], supplied := false },
       body := some (bodyOf p f) }
 
+/-- Whether every `break` and `continue` of a function names a loop around
+it. Where one does not, the construct table gives the statement no Control
+cell and the body no structural graph [GRAM-13]: another part's rule rejects
+the program, and chapter 9 has no body to judge. -/
+def loopControlsResolve (p : Whitefoot.Program) (f : Whitefoot.FnDecl) : Bool :=
+  (preorder p 100000 [] [] 0 f.body).all fun (pos, s, _) =>
+    match s with
+    | .brk l => (Fixture.enclosingLoop f.body pos l).isSome
+    | .cont l => (Fixture.enclosingLoop f.body pos l).isSome
+    | _ => true
+
 /-- Chapter 9's verdict on a program of the fragment: the first function a
-judgment rejects, and the rejection's rule. -/
+judgment rejects, and the rejection's rule. A function whose body has no
+structural graph (`loopControlsResolve`) is not judged. -/
 def verdict (p : Whitefoot.Program) : Option (String × String) :=
   let prog := progOf p
-  (prog.filterMap fun f =>
+  let judged := (p.fns.zip prog).filterMap fun (d, f) =>
+    if loopControlsResolve p d then some f else none
+  (judged.filterMap fun f =>
     (fnCheck prog (fun _ => ()) f).map fun x =>
       (f.name, match x with
         | .fn1 _ => "FN-1"
