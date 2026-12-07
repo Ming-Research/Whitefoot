@@ -86,7 +86,7 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
         places,
         fork_facts,
         at_fork,
-    } = bounded(state, join, &remaining)?;
+    } = bounded(state, join, inputs, &remaining)?;
     let candidates = candidates(state, &places, &fork_facts, inputs, &remaining, &at_fork);
     let mut suprema: Vec<Option<Num>> = vec![None; candidates.len()];
     let mut bounded = vec![true; candidates.len()];
@@ -153,8 +153,13 @@ pub(crate) fn bounds(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>
 /// taken as remaining.
 #[cfg(test)]
 pub(crate) fn bounded_places(state: &mut State<'_>, join: IrBlockId) -> Result<Vec<ValueId>, StateFailure> {
-    let remaining = (0..state.arm_sources(join).len()).collect::<Vec<_>>();
-    Ok(bounded(state, join, &remaining)?
+    let mut inputs = Vec::new();
+    for source in state.arm_sources(join) {
+        let end = state.end(source);
+        inputs.push(state.facts(end)?);
+    }
+    let remaining = (0..inputs.len()).collect::<Vec<_>>();
+    Ok(bounded(state, join, &inputs, &remaining)?
         .places
         .into_iter()
         .map(|place| place.value)
@@ -170,7 +175,12 @@ struct Bounded {
 }
 
 /// The join's bounded places over its remaining inputs [STATE-4].
-fn bounded(state: &mut State<'_>, join: IrBlockId, remaining: &[usize]) -> Result<Bounded, StateFailure> {
+fn bounded(
+    state: &mut State<'_>,
+    join: IrBlockId,
+    inputs: &[Vec<Fact>],
+    remaining: &[usize],
+) -> Result<Bounded, StateFailure> {
     let fork_end = state.fork(join).map(|fork| state.end(fork));
     let fork_facts = match fork_end {
         Some(end) => state.facts(end)?,
@@ -212,15 +222,21 @@ fn bounded(state: &mut State<'_>, join: IrBlockId, remaining: &[usize]) -> Resul
         let Node::Select { join: selected, arms } = state.node(value).clone() else {
             continue;
         };
-        // A measure is a place where some input reads it: its type is noted
-        // at a value an input passes, and a read after the join forms no
-        // place [STATE-4].
-        let passed = || arms.iter().find_map(|arm| state.type_of(*arm));
-        let ty = if measure {
-            passed()
-        } else {
-            state.type_of(value).or_else(passed)
-        };
+        // A measure is a place where some input reads it [STATE-4]: where
+        // a fact of a remaining input names the value that input passes. The
+        // state forms a value, its type noted, wherever one is asked for, a
+        // read after the join included, so a type tells no read apart.
+        if measure
+            && !remaining.iter().any(|arm| {
+                arms.get(*arm)
+                    .is_some_and(|passed| inputs[*arm].iter().any(|fact| fact.values().contains(passed)))
+            })
+        {
+            continue;
+        }
+        let ty = state
+            .type_of(value)
+            .or_else(|| arms.iter().find_map(|arm| state.type_of(*arm)));
         let truth = match ty {
             Some(CheckedType::Integer(_)) => false,
             Some(CheckedType::Bool) => true,

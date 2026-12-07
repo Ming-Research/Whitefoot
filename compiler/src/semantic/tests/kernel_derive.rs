@@ -348,7 +348,8 @@ fn a_join_bounds_a_measure_its_inputs_change() {
     assert!(bounded_places(&mut state, join).expect("places").contains(&only_value(&goal)));
 }
 
-/// [STATE-4] a measure is a bounded place only where some input reads it:
+/// [STATE-4] a measure is a bounded place only where some input reads it,
+/// a fact of a remaining input naming the value that input passes:
 /// `first.len`, read only after the join, is a joined value and no place.
 #[test]
 fn a_measure_read_only_after_a_join_is_no_place_of_it() {
