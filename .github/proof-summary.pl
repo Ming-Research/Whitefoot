@@ -1,0 +1,300 @@
+#!/usr/bin/env perl
+# The summary that .github/proof-check.sh prints last when a stage of the Lean
+# check failed. The wf-agents engine shows an agent only the end of a failed
+# step's output (the last 4000 bytes before GitHub's error line), and the six
+# stages print Lake's progress lines and, from the stages after `lake build`,
+# the same errors again. This prints, within 3500 bytes, each failed stage and
+# each distinct Lean error once, with its file, line and column and the start
+# of its message, so that the agent sees which proof failed and where.
+#
+#   proof-summary.pl LOGDIR   LOGDIR holds `stages`, a line `LABEL EXIT` for
+#                             each stage in the order it ran, and LABEL.log,
+#                             each stage's output. Prints nothing when every
+#                             stage exited 0.
+#   proof-summary.pl --self-test
+#
+# A Lean error is a line `error: FILE.lean:LINE:COL: TEXT` (Lake) or
+# `FILE.lean:LINE:COL: error: TEXT` (Lean), and the lines after it up to the
+# next message, Lake's progress line or a line of another kind are its text.
+# A failed stage with no such error, such as a `lake exe` stage that reports
+# its own message, is shown by the end of its output.
+use strict;
+use warnings;
+use Encode ();
+use File::Temp qw(tempdir);
+
+# The most bytes of the summary, besides the line that counts what is left out.
+use constant LIMIT => 3500;
+# The most bytes of a stage's output shown where no Lean error was found.
+use constant TAIL => 1500;
+# The most bytes of one line shown, and the most lines of one message.
+use constant LINE => 200;
+use constant LINES => 3;
+
+sub bytes { return length Encode::encode('UTF-8', $_[0]); }
+
+sub cut_bytes {
+    my ($text, $most) = @_;
+    return $text if bytes($text) <= $most;
+    $text = substr($text, 0, $most);
+    chop $text while bytes($text) > $most - 3;
+    return $text . '...';
+}
+
+sub log_lines {
+    my ($path) = @_;
+    open my $file, '<:raw', $path or return ();
+    local $/;
+    my $raw = <$file> // '';
+    close $file;
+    my $text = Encode::decode('UTF-8', $raw);
+    $text =~ s/\e\[[0-9;]*[A-Za-z]//g;
+    $text =~ s/\r\n?/\n/g;
+    return split /\n/, $text, -1;
+}
+
+# What run-check.pl and Lake print about the work and not about a failure.
+sub progress {
+    my ($line) = @_;
+    return 1 if $line =~ /^== /;
+    return 1 if $line =~ /^(?:real|user|sys) [\d.]+$/;
+    return 1 if $line =~ /^\s*[\x{2714}\x{2716}\x{26A0}\x{28FF}]/;
+    return 1 if $line =~ /^\s*\[\d+\/\d+\]/;
+    return 0;
+}
+
+sub errors {
+    my (@lines) = @_;
+    my (@found, $current);
+    my $end = sub {
+        push @found, $current if $current && $current->{severity} eq 'error';
+        undef $current;
+    };
+    for my $line (@lines) {
+        if ($line =~ /^(?:(error|warning|info): )?(\S+?\.lean):(\d+):(\d+): (?:(error|warning|info): )?(.*)$/) {
+            $end->();
+            my ($before, $file, $row, $column, $after, $text) = ($1, $2, $3, $4, $5, $6);
+            $file =~ s{^(?:\./)+}{};
+            $current = { severity => $before // $after // 'error', where => "$file:$row:$column", lines => [$text] };
+        } elsif (progress($line) || $line =~ /^(?:error|warning|info|trace): / || $line =~ /^Some required /) {
+            $end->();
+        } elsif ($current && @{ $current->{lines} } < LINES) {
+            push @{ $current->{lines} }, $line;
+        }
+    }
+    $end->();
+    return @found;
+}
+
+sub shown {
+    my ($error) = @_;
+    my @lines = @{ $error->{lines} };
+    pop @lines while @lines > 1 && $lines[-1] =~ /^\s*$/;
+    my $first = shift @lines;
+    return join "\n", cut_bytes("$error->{where}: $first", LINE), map { cut_bytes("  $_", LINE) } @lines;
+}
+
+sub tail_of {
+    my (@lines) = @_;
+    my @kept = grep { !progress($_) } @lines;
+    pop @kept while @kept && $kept[-1] =~ /^\s*$/;
+    my (@tail, $size);
+    $size = 0;
+    for my $line (reverse @kept) {
+        my $text = cut_bytes($line, 2 * LINE);
+        last if $size + bytes($text) + 1 > TAIL;
+        unshift @tail, $text;
+        $size += bytes($text) + 1;
+    }
+    return join "\n", map { "  $_" } @tail;
+}
+
+sub summary {
+    my ($dir) = @_;
+    open my $stages, '<', "$dir/stages" or die "proof-summary: no $dir/stages: $!\n";
+    my @failed;
+    while (my $line = <$stages>) {
+        my ($label, $code) = split ' ', $line;
+        push @failed, [ $label, $code ] if defined $code && $code != 0;
+    }
+    close $stages;
+    return '' unless @failed;
+    my @blocks = ([ 'head', 'proof check failed in: ' . join(', ', map { "$_->[0] (exit $_->[1])" } @failed) ]);
+    my %seen;
+    for my $stage (@failed) {
+        my ($label) = @$stage;
+        my @lines = log_lines("$dir/$label.log");
+        my @all = errors(@lines);
+        if (@all) {
+            my @new = grep { !$seen{"$_->{where}\n$_->{lines}[0]"}++ } @all;
+            push @blocks, [ 'stage', "$label:" ];
+            push @blocks, [ 'error', shown($_) ] for @new;
+            push @blocks, [ 'note', '  the errors of the stages before' ] unless @new;
+        } else {
+            push @blocks, [ 'tail', "$label, the end of its output:\n" . tail_of(@lines) ];
+        }
+    }
+    my ($used, $left, @out) = (0, 0);
+    for my $block (@blocks) {
+        my $need = bytes($block->[1]) + 1;
+        if ($block->[0] eq 'head' || $used + $need <= LIMIT) {
+            push @out, $block->[1];
+            $used += $need;
+        } else {
+            $left++ unless $block->[0] eq 'stage' || $block->[0] eq 'note';
+        }
+    }
+    push @out, "and $left more not shown" if $left;
+    return join("\n", @out) . "\n";
+}
+
+sub self_test {
+    my $failed = 0;
+    # The condition is the last argument, as a scalar: a failed match in list
+    # context is an empty list, which would shift the description into its place.
+    my $check = sub {
+        my ($what, $ok) = @_;
+        return if $ok;
+        $failed++;
+        print STDERR "proof-summary self-test failed: $what\n";
+    };
+    my $run = sub {
+        my ($dir) = @_;
+        open my $out, '-|', $^X, $0, $dir or die "run: $!";
+        local $/;
+        my $text = <$out> // '';
+        close $out;
+        return Encode::decode('UTF-8', $text);
+    };
+    my $stages = sub {
+        my ($dir, @rows) = @_;
+        open my $file, '>', "$dir/stages" or die;
+        print {$file} "$_\n" for @rows;
+        close $file;
+    };
+    my $log = sub {
+        my ($dir, $label, $text) = @_;
+        open my $file, '>:utf8', "$dir/$label.log" or die;
+        print {$file} $text;
+        close $file;
+    };
+    my $progress = sub { join '', map { "\x{2714} [$_/400] Built WhitefootProof.Module$_ (0.${_}s)\n" } 1 .. 200 };
+    my $run_lines = "== START proof-build (limit 1800s): lake build ==\n== RUNNING proof-build: 30 s, child 7, group 7 ==\n";
+    my $first = "error: ././././WhitefootProof/Sealing.lean:12:3: unsolved goals\nx : Nat\n\x{22A2} x + 0 = x\nmore of the goal\nand more\n";
+    my $second = "error: ./WhitefootProof/Facts.lean:40:7: type mismatch\n  " . ('long ' x 80) . "\n";
+
+    # Two errors, the same two again from a later stage, progress lines between and more than 4000 bytes of output.
+    my $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-coverage 0', 'proof-build 1', 'proof-theorems 1', 'proof-runs 0');
+    $log->($dir, 'proof-coverage', "coverage ok\n");
+    $log->($dir, 'proof-build', $run_lines . $progress->() . $first . $progress->() . $second
+        . "error: build failed\nSome required targets logged failures:\n- WhitefootProof.Sealing\n== END proof-build: 90.00 s, exit 1 ==\n");
+    $log->($dir, 'proof-theorems', $run_lines . $progress->() . $first . $second . "error: build failed\n== END proof-theorems: 5.00 s, exit 1 ==\n");
+    my $text = $run->($dir);
+    my $step_output = join '', map { 'x' x 100 . "\n" } 1 .. 60;
+    for my $label (qw(proof-coverage proof-build proof-theorems)) {
+        open my $file, '<:raw', "$dir/$label.log" or die;
+        local $/;
+        $step_output .= <$file>;
+    }
+    $step_output .= Encode::encode('UTF-8', $text);
+    my $tail = substr $step_output, -4000;
+    $check->('the sample step output is longer than the engine reads', scalar(length($step_output) > 5000));
+    $check->('the summary is within its limit: ' . bytes($text), scalar(bytes($text) <= LIMIT + 60));
+    $check->('the whole summary is in the last 4000 bytes', scalar(index($tail, Encode::encode('UTF-8', $text)) >= 0));
+    for my $where ('WhitefootProof/Sealing.lean:12:3: unsolved goals', 'WhitefootProof/Facts.lean:40:7: type mismatch') {
+        my $count = () = $text =~ /\Q$where\E/g;
+        $check->("$where is in the summary once, not $count times", scalar($count == 1));
+    }
+    $check->('the message lines follow the error', scalar($text =~ /^  \x{22A2} x \+ 0 = x$/m));
+    $check->('no progress line is in the summary', scalar($text !~ /Built WhitefootProof/ && $text !~ /^==/m));
+    $check->('the failed stages are named, and only them',
+        scalar($text =~ /proof-build \(exit 1\), proof-theorems \(exit 1\)/ && $text !~ /proof-runs \(exit/));
+    $check->('a long line is cut', scalar(!grep { bytes($_) > LINE } split /\n/, $text));
+
+    # A failed stage with no Lean error is shown by the end of its output.
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 0', 'proof-runs 1');
+    $log->($dir, 'proof-build', $progress->());
+    $log->($dir, 'proof-runs', $run_lines . ("a line of the run\n" x 300) . "the case stuck at its step 7\n\x{2714} [1/2] Built Fixtures (0.1s)\n== END proof-runs: 3.00 s, exit 1 ==\n");
+    $text = $run->($dir);
+    $check->('the end of an output without errors is shown',
+        scalar($text =~ /proof-runs, the end of its output:\n/ && $text =~ /the case stuck at its step 7\n\z/));
+    $check->('the end of the output is cut: ' . bytes($text), scalar(bytes($text) <= TAIL + 400));
+
+    # Nothing failed: nothing printed.
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 0', 'proof-runs 0');
+    $log->($dir, 'proof-build', $progress->() . $first);
+    $check->('a check whose stages all passed prints nothing', scalar($run->($dir) eq ''));
+
+    # Lean's own form of a message, and a warning that is no error.
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 1');
+    $log->($dir, 'proof-build', "warning: WhitefootProof/A.lean:1:1: declaration uses 'sorry'\nWhitefootProof/B.lean:2:5: error: unknown identifier 'foo'\n");
+    $text = $run->($dir);
+    $check->("an error in Lean's own form is shown and a warning is not",
+        scalar($text =~ m{^WhitefootProof/B\.lean:2:5: unknown identifier 'foo'$}m && $text !~ /A\.lean/));
+
+    # A message ends at a progress line and at the line run-check.pl prints after the stage.
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 1');
+    $log->($dir, 'proof-build', "error: A.lean:1:2: boom\n\x{2714} [1/2] Built X (0.1s)\n== END proof-build: 1.00 s, exit 1 ==\n");
+    $text = $run->($dir);
+    $check->('a message ends at a progress line', scalar($text =~ /A\.lean:1:2: boom/ && $text !~ /Built/));
+    $log->($dir, 'proof-build', "error: A.lean:1:2: boom\n== END proof-build: 1.00 s, exit 1 ==\n");
+    $text = $run->($dir);
+    $check->('a message ends at the line run-check prints after the stage', scalar($text =~ /A\.lean:1:2: boom/ && $text !~ /== END/));
+
+    # Lake's own output of a failed build, as the fast workflow's check showed it
+    # for a false theorem (Lean v4.35.0): the trace line of the failed command
+    # before the error, and after it Lake's list of the failed targets, which is
+    # no part of the message.
+    my $lake_head = "== START proof-build (limit 1800s): lake build ==\n\x{2716} [82/91] Building WhitefootProof.TmpBroken (195ms)\n"
+        . "trace: .> LEAN_PATH=/proof/.lake/build/lib/lean lean /proof/WhitefootProof/TmpBroken.lean -o /proof/.lake/build/lib/lean/WhitefootProof/TmpBroken.olean --json\n";
+    my $lake_tail = "Some required targets logged failures:\n- WhitefootProof.TmpBroken\nerror: build failed\nreal 0.70\n== END proof-build: 0.70 s, exit 1 ==\n";
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 1');
+    $log->($dir, 'proof-build', $lake_head . "error: WhitefootProof/TmpBroken.lean:1:41: Tactic `decide` proved that the proposition\n  1 = 2\nis false\n" . $lake_tail);
+    $text = $run->($dir);
+    $check->('a multi-line Lake error is shown with its lines',
+        scalar($text =~ /^WhitefootProof\/TmpBroken\.lean:1:41: Tactic `decide` proved that the proposition\n    1 = 2\n  is false\n\z/m));
+    $check->('Lake\'s trace line is not shown', scalar($text !~ /LEAN_PATH/));
+    $log->($dir, 'proof-build', $lake_head . "error: WhitefootProof/TmpBroken.lean:1:41: unknown identifier 'foo'\n" . $lake_tail);
+    $text = $run->($dir);
+    $check->('a one-line Lake error is shown', scalar($text =~ /^WhitefootProof\/TmpBroken\.lean:1:41: unknown identifier 'foo'$/m));
+    $check->('Lake\'s list of the failed targets is no part of the message',
+        scalar($text !~ /Some required targets/ && $text !~ /- WhitefootProof\.TmpBroken/ && $text !~ /build failed/));
+    $log->($dir, 'proof-build', $lake_head . "error: WhitefootProof/TmpBroken.lean:1:41: unknown identifier 'foo'\n" . "trace: .> a later command\n" . $lake_tail);
+    $check->('a trace line ends a message', scalar($run->($dir) !~ /later command/));
+
+    # Many errors: the summary keeps its limit and counts what it leaves out.
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 1');
+    $log->($dir, 'proof-build', join '', map { "error: WhitefootProof/Many.lean:$_:1: failure number $_\nthe goal $_\n" } 1 .. 100);
+    $text = $run->($dir);
+    my $shown = () = $text =~ /^WhitefootProof\/Many\.lean:\d+:1: /mg;
+    my ($more) = $text =~ /^and (\d+) more not shown$/m;
+    $check->('a summary of many errors is within its limit: ' . bytes($text), scalar(bytes($text) <= LIMIT + 60));
+    $check->("the count of errors left out is exact ($shown shown)",
+        scalar($shown > 0 && $shown < 100 && defined $more && $more + $shown == 100));
+
+    # A byte that is no UTF-8 does not stop the summary.
+    $dir = tempdir(CLEANUP => 1);
+    $stages->($dir, 'proof-build 1');
+    open my $raw, '>:raw', "$dir/proof-build.log" or die;
+    print {$raw} "error: A.lean:1:2: bad \xff byte\n";
+    close $raw;
+    $check->('a byte that is no UTF-8 is read', scalar($run->($dir) =~ /A\.lean:1:2: bad /));
+    exit 1 if $failed;
+    print "proof-summary self-test: ok\n";
+}
+
+if (@ARGV == 1 && $ARGV[0] eq '--self-test') {
+    self_test();
+} elsif (@ARGV == 1) {
+    print Encode::encode('UTF-8', summary($ARGV[0]));
+} else {
+    print STDERR "usage: proof-summary.pl LOGDIR | --self-test\n";
+    exit 2;
+}

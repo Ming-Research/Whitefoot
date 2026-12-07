@@ -3,7 +3,7 @@ import Whitefoot.Delivery
 import Whitefoot.Example
 
 /-!
-`lake exe syntax OVERLAY`, run from this directory, checks the model of the
+`lake exe syntax`, run from this directory, checks the model of the
 lexical structure and the grammar of `spec/next/` (part L2) three ways.
 
 1. It reads the `wf-ebnf` fences of `../spec/next/kernel-spec.md` and
@@ -13,9 +13,9 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    `../spec/next/kernel-appendix.md` with `Whitefoot/Example.lean` too.
 2. It checks that the grammar data is strong LL(2) (`strongLL2`), and prints
    each decision whose arms share a `SELECT_2` row.
-3. It judges every conformance case of the overlay file, which
-   `.github/check-spec-next.py --overlay` writes from the manifest and the
-   draft's verdict ledger and `Overlay.lean` reads, by the syntactic stages,
+3. It judges every conformance case of the overlay, which `Overlay.load`
+   has `.github/check-spec-next.py --overlay` write from the manifest and the
+   draft's verdict ledger and reads, by the syntactic stages,
    and compares the result with the case's expected verdict. An accept or run case, and a reject case
    whose rule a later stage judges, passes every syntactic stage. A reject
    case whose rule is a lexical or grammar rule fails, in some segment or
@@ -322,7 +322,7 @@ def compareCase (expect : String) (rejections : List (List String)) (j : CaseJud
     if eachMet && eachUnit && (!giveOnly || !j.give.isEmpty) then none
     else some s!"expected a rejection by {rejections}, the model {shown}"
 
-def main (args : List String) : IO UInt32 := do
+def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
   let doc ← IO.FS.readFile "../spec/next/kernel-spec.md"
@@ -359,15 +359,13 @@ def main (args : List String) : IO UInt32 := do
     | [id, rule] => waiting := waiting ++ [(id, rule)]
     | _ => problems := problems.push s!"waiting: not `CASE RULE`: {line}"
   let mut waitingSeen : List String := []
-  match args with
-  | [overlay] =>
+  match ← Overlay.load with
+  | .error why => problems := problems.push s!"overlay: {why}"
+  | .ok cases =>
     let mut compared := 0
     let mut uncompared : Array String := #[]
     let mut differences : Array String := #[]
     let mut byKind : Array (String × Nat × Nat) := #[]
-    let cases ← match ← Overlay.readFile (System.FilePath.mk overlay) with
-      | .ok cs => pure cs
-      | .error why => throw (IO.userError why)
     for c in cases do
       let id := c.id
       let source := c.source
@@ -404,8 +402,6 @@ def main (args : List String) : IO UInt32 := do
     for (id, _) in waiting do
       if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
     IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
-  | _ =>
-    problems := problems.push "usage: lake exe syntax OVERLAY, the file check-spec-next.py --overlay writes"
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0

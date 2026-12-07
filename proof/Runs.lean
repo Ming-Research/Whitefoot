@@ -42,9 +42,6 @@ def casesDir : System.FilePath := "../tests/conformance/cases"
 
 def stdRootPath : System.FilePath := "../lib/std"
 
-/-- The script that writes the overlay. -/
-def overlayScript : String := "../.github/check-spec-next.py"
-
 def fileKey (f : FileId) : String := "/".intercalate (f.1 ++ [f.2])
 
 def dirKey (d : DirId) : String := "/".intercalate d
@@ -129,17 +126,6 @@ def sectionA (manifest : String) : IO SectionA := do
     | .input why => a := { a with problems := a.problems.push s!"lib/std: an input failure: {why}" }
   return a
 
-/-- The overlay `check-spec-next.py --overlay` writes, or why there is none. -/
-def readOverlay : IO (Except String (List Overlay.Case)) := do
-  let (_, path) ← IO.FS.createTempFile
-  let out ← IO.Process.output { cmd := "python3", args := #["-B", overlayScript, "--overlay", path.toString] }
-  if out.exitCode != 0 then
-    IO.FS.removeFile path
-    return .error s!"{overlayScript} --overlay exited with {out.exitCode}: {out.stderr}"
-  let cases ← Overlay.readFile path
-  IO.FS.removeFile path
-  return cases
-
 /-- Whether `xs` occurs in `ys` in order. -/
 def isSubsequence : List String → List String → Bool
   | [], _ => true
@@ -215,7 +201,7 @@ def sectionC : IO SectionC := do
   let draft := (parseSpec (← IO.FS.readFile "../spec/next/kernel-spec.md")).toList.map (·.id)
   unless isSubsequence Fixtures.ruleOrder draft do
     c := { c with problems := c.problems.push "the fixture choice's rule order is not the draft's" }
-  match ← readOverlay with
+  match ← Overlay.load with
   | .error why => c := { c with problems := c.problems.push why }
   | .ok cases =>
     for pr in Fixtures.probes do

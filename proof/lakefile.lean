@@ -39,8 +39,8 @@ lean_lib StandardAxioms
 -- share.
 lean_lib SpecText
 
--- The reader of the overlaid verdict table, which `.github/check-spec-next.py
--- --overlay` writes, that `syntax` and `runs` share.
+-- The overlaid verdict table, which `.github/check-spec-next.py --overlay`
+-- writes, as `syntax` and `runs` both have it written and read it.
 lean_lib Overlay
 
 -- `lake exe coverage` checks both models' sentence coverage of their
@@ -69,7 +69,7 @@ lean_exe theorems where
 lean_exe runs where
   root := `Runs
 
--- `lake exe syntax OVERLAY` compares the grammar data of the model of
+-- `lake exe syntax` compares the grammar data of the model of
 -- `spec/next/` with the draft's fences, checks that it is strong LL(2), and
 -- judges the conformance cases by the syntactic stages; `Syntax.lean`
 -- describes it.

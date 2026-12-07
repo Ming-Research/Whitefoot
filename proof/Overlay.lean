@@ -6,8 +6,9 @@ import Lean.Data.Json
 The table `.github/check-spec-next.py --overlay FILE` writes: one JSON line
 for each case of the redesigned language's verdict table, the manifest with
 the draft's ledger laid over it (`spec/next/README.md`, "The overlay"). The
-script defines the table; `lake exe syntax` and `lake exe runs` read it here
-and keep no map or ledger logic of their own.
+script defines the table; `lake exe syntax` and `lake exe runs` have it
+written and read it here (`load`), and keep no map or ledger logic of their
+own.
 -/
 
 namespace Overlay
@@ -46,5 +47,20 @@ def parse (text : String) : Except String (List Case) :=
 /-- The table in the file at `path`. -/
 def readFile (path : System.FilePath) : IO (Except String (List Case)) := do
   return parse (← IO.FS.readFile path)
+
+/-- The script that writes the table, from `proof/`, where the programs run. -/
+def writer : String := "../.github/check-spec-next.py"
+
+/-- The table as the checkout's script writes it now, from the checkout's
+manifest and ledger, or why there is none. -/
+def load : IO (Except String (List Case)) := do
+  let (_, path) ← IO.FS.createTempFile
+  let out ← IO.Process.output { cmd := "python3", args := #["-B", writer, "--overlay", path.toString] }
+  if out.exitCode != 0 then
+    IO.FS.removeFile path
+    return .error s!"{writer} --overlay exited with {out.exitCode}: {out.stderr}"
+  let cases ← readFile path
+  IO.FS.removeFile path
+  return cases
 
 end Overlay

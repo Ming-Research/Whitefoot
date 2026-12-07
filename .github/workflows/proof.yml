@@ -15,12 +15,14 @@
 # model's grammar data differs from the draft's fences or is not strong
 # LL(2), or when its judgment of a conformance case by the lexical and
 # grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
-# that .github/check-spec-next.py writes. A pull request that changes the
-# specification, its draft, the models, the conformance cases, the script
-# that writes the overlay or this workflow runs it on every push, drafts
-# included, so a covered rule or a compared case cannot change without the
-# model changing in the same work; a push to main with such a change runs it
-# again.
+# that .github/check-spec-next.py writes. The stages are in
+# .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
+# agent names it to `run_tests` while it writes). A pull request that changes
+# the specification, its draft, the models, the conformance cases, the script
+# that writes the overlay, this workflow or its two scripts runs it on every
+# push, drafts included, so a covered rule or a compared case cannot change
+# without the model changing in the same work; a push to main with such a
+# change runs it again.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -47,6 +49,8 @@ on:
       - tests/conformance/**
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
+      - .github/proof-check.sh
+      - .github/proof-summary.pl
   pull_request:
     paths:
       - spec/kernel-spec.md
@@ -56,6 +60,8 @@ on:
       - tests/conformance/**
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
+      - .github/proof-check.sh
+      - .github/proof-summary.pl
   workflow_dispatch:
     inputs:
       commit:
@@ -101,7 +107,7 @@ jobs:
         id: scope
         run: |
           base=$(git merge-base refs/remotes/origin/main HEAD)
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/check-spec-next.py .github/workflows/proof.yml; then
+          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh .github/proof-summary.pl; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -136,35 +142,14 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: Sentence coverage
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-coverage lake exe coverage
-
-      - name: Proofs
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-build lake build
-
-      - name: Theorem table of the draft's model
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-theorems lake exe theorems
-
-      - name: Conformance cases in the fragment
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-conformance lake exe conformance
-
-      - name: The draft's machine on the fragment's cases
-        working-directory: proof
-        run: perl ../.github/run-check.pl proof-runs lake exe runs
-
-      # The overlay is the manifest's verdicts with the draft's ledger applied
-      # (spec/next/README.md, "The overlay"); `lake exe syntax` compares the
-      # draft's grammar data with its fences and judges every case by the
-      # syntactic stages and GIVE-1 (proof/Syntax.lean).
-      - name: The draft's lexical structure and grammar on the cases
-        working-directory: proof
-        run: |
-          python3 ../.github/check-spec-next.py --overlay "$RUNNER_TEMP/overlay.jsonl"
-          perl ../.github/run-check.pl proof-syntax lake exe syntax "$RUNNER_TEMP/overlay.jsonl"
+      # The six stages, in .github/proof-check.sh: the sentence coverage check,
+      # the proofs, the draft model's theorem table, the conformance comparison,
+      # the run of the draft's machine and the draft's syntax check. Each runs
+      # under run-check.pl with its own label, a failed one does not stop the
+      # others, and the step ends with a summary of the failures. The fast
+      # workflow's check `proof` runs the same script.
+      - name: Lean models and proofs
+        run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.

@@ -300,12 +300,13 @@ program execution.
   ThreadSanitizer, on the PR's head),
   `proof.yml` on every push to a PR that changes the specification, its draft
   in `spec/next/`, `proof/`, the conformance cases, the overlay's script
-  `.github/check-spec-next.py` or that workflow, drafts included, and on such
-  a push to `main` (both Lean models' sentence coverage, their proofs, the
-  draft model's theorem table, each model's run over the conformance cases in
-  its fragment, and the draft model's grammar data against the draft's fences
-  and its lexical, grammar and GIVE-1 judgment of every case against the
-  overlay, on the PR's head),
+  `.github/check-spec-next.py`, that workflow or its two scripts
+  (`.github/proof-check.sh`, `.github/proof-summary.pl`), drafts included,
+  and on such a push to `main` (both Lean models' sentence coverage, their
+  proofs, the draft model's theorem table, each model's run over the
+  conformance cases in its fragment, and the draft model's grammar data
+  against the draft's fences and its lexical, grammar and GIVE-1 judgment of
+  every case against the overlay, on the PR's head),
   the measurements `[ci.measure.<name>]` of `wf-agents.toml`
   (`compiler-compare`, `compare-firn`, `compute-placement`,
   `compute-regression`, `firn-build`, `firn-bytes`, `firn-check-time`,
@@ -320,7 +321,11 @@ program execution.
   whole machine and start only with the owner's nod.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
-  `runtime` groups when named; it keeps each work's build on the 14900K, and
+  `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
+  on GitHub's machine and, where one fails, listing each Lean error's file,
+  line and column) when named; a request names the commit to check, so an
+  earlier commit of a branch is checked by a request of its own. It keeps each
+  work's build on the 14900K, and
   `fast-state.yml` keeps main's build there after each push to `main`. Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -347,7 +352,8 @@ file named `tmp-<name>.yml` that a push triggers, removed before the full
 check, which fails while one exists; such a step runs its command under
 `perl .github/run-check.pl`, for
 example `perl .github/run-check.pl <label> cargo test --manifest-path
-compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`.
+compiler/Cargo.toml --profile gate --locked --offline --lib <filter>`. The
+Lean models' proofs need none: the check `proof` of `run_tests` runs them.
 
 CI runs heavy commands under `perl .github/run-check.pl <label> <command> ...`,
 as the `make` targets do. It holds one host-wide lock,
