@@ -3,11 +3,17 @@
 //! chunk, addressed in the leaf's range and private storage and marked
 //! there, as today's lowering addresses them.
 
-use super::{Capture, CaptureSource, Deferred, Representation, RewriteFailure, State, U64};
-use crate::ir::IrIndexedProjection;
-use crate::semantic::{CheckedPlaceRoot, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation};
+use std::collections::HashMap;
+
+use super::{Capture, CaptureSource, ChunkSignature, Deferred, Representation, RewriteFailure, State, Storage, U64};
+use crate::ir::{IrIndexedProjection, IrIndexedRootReference};
+use crate::semantic::{
+    CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace, CheckedResolvedStep, CheckedTargetDomainObligation,
+    IndexedCall,
+};
 use crate::{
-    IrAddressed, IrConstant, IrInstruction, IrOperation, IrPlace, IrPlaceId, IrRootKey, IrStep, IrType, IrValueId,
+    IrAddressed, IrConstant, IrIndexedRun, IrInstruction, IrNominalKind, IrOperation, IrPlace, IrPlaceId,
+    IrPlaceStep, IrRootKey, IrStep, IrType, IrValueId, NodePath,
 };
 
 /// One indexed family as a chunk reaches it [PAR-2]: an element of the run
@@ -24,6 +30,22 @@ pub(crate) struct ChunkFamily {
     pub(crate) private_type: IrType,
     /// The constant a mark family writes.
     pub(crate) mark: Option<IrConstant>,
+    /// The block the family's run lies in, where calls update the families
+    /// of the run's owner, which each leaf is given a copy of.
+    pub(crate) block: Option<ChunkBlock>,
+    /// The calls that update the family, with what each argument passes.
+    pub(crate) calls: Vec<IndexedCall>,
+}
+
+/// A block a chunk's leaves are each given a copy of [PAR-2]: the capture
+/// that gives the copies, what the block holds, the storage it resolves to,
+/// and the steps from it to a family's run.
+#[derive(Clone, Debug)]
+pub(crate) struct ChunkBlock {
+    pub(crate) capture: usize,
+    pub(crate) referent: IrAddressed,
+    pub(crate) resolved: CheckedResolvedPlace,
+    pub(crate) steps: Vec<IrStep>,
 }
 
 /// The instructions that define a capture an indexed family gives, where
@@ -38,6 +60,9 @@ pub(crate) struct FamilyCaptures {
     pub(crate) range: usize,
     pub(crate) private: usize,
     pub(crate) count: usize,
+    /// What the block that owns the run holds, where `range` gives the
+    /// leaves' copies of it.
+    pub(crate) block: Option<IrAddressed>,
 }
 
 /// One indexed family a chunk reaches [PAR-2]: the storage its run resolves
@@ -51,6 +76,28 @@ pub(super) struct Family {
     pub(super) projection: IrIndexedProjection,
     pub(super) private_type: IrType,
     pub(super) mark: Option<IrConstant>,
+}
+
+/// The leaf's copy of a block in a chunk [PAR-2]: the capture that gives
+/// it, the storage the block resolves to, the copy's address and what it
+/// holds.
+pub(super) struct Block {
+    capture: usize,
+    resolved: CheckedResolvedPlace,
+    address: IrValueId,
+    referent: IrAddressed,
+}
+
+/// An argument of a call that updates a family a leaf's block owns
+/// [PAR-2]: the call, the argument, the block, the storage the argument
+/// passes, and the path from the callee's parameter to its family.
+#[derive(Clone)]
+pub(super) struct BlockCall {
+    call: NodePath,
+    argument: usize,
+    block: usize,
+    actual: CheckedResolvedPlace,
+    callee: Vec<CheckedPlaceStep>,
 }
 
 impl Representation<'_, '_> {
@@ -137,25 +184,24 @@ impl Representation<'_, '_> {
     }
 
     /// The captures each indexed family of a split adds after the bindings'
-    /// [PAR-2]: its run's range, a flag that the range is not a private one,
-    /// and, once for each run, the run's length; each defined where the split
-    /// stands, the run's address projected anew for each, as today's lowering
-    /// defines them.
+    /// [PAR-2]: its run's range, or the leaf's copies of the block that owns
+    /// the run, once for each block; a flag that the range or the copy is
+    /// not a private one; and, once for each run, the run's length. Each is
+    /// defined where the split stands, the address projected anew for each,
+    /// as today's lowering defines them.
     pub(super) fn indexed_captures(
         &mut self,
-        runs: &[IrPlaceId],
+        runs: &[IrIndexedRun],
         state: &State,
         captures: &mut Vec<Capture>,
     ) -> Result<(Vec<Built>, Vec<FamilyCaptures>), RewriteFailure> {
         let mut built = Vec::new();
         let mut families = Vec::new();
-        let mut counts: Vec<(IrPlace, usize)> = Vec::new();
-        for run in runs {
+        let mut counts: Vec<(IrPlaceId, usize)> = Vec::new();
+        let mut blocks: Vec<(IrPlaceId, usize, usize, IrAddressed)> = Vec::new();
+        for IrIndexedRun { run, owner } in runs {
             let place = self.place(*run)?.clone();
-            let push = |captures: &mut Vec<Capture>,
-                        built: &mut Vec<Built>,
-                        defined: Built,
-                        ty: IrType| {
+            let push = |captures: &mut Vec<Capture>, built: &mut Vec<Built>, defined: Built, ty: IrType| {
                 built.push(defined);
                 captures.push(Capture {
                     root: place.base,
@@ -165,20 +211,42 @@ impl Representation<'_, '_> {
                 });
                 captures.len() - 1
             };
-            let mut out = Vec::new();
-            let (range, ty) = self.run_range(&mut out, &place, state)?;
-            let range_at = push(captures, &mut built, (out, range), ty);
-            let mut out = Vec::new();
-            let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
-            let private_at = push(captures, &mut built, (out, flag), IrType::Bool);
-            let count_at = match counts.iter().find(|(seen, _)| seen.base == place.base && seen.steps == place.steps) {
+            let (range_at, private_at, block) = match owner {
+                Some(owner) => match blocks.iter().find(|(seen, ..)| seen == owner) {
+                    Some((_, range, private, referent)) => (*range, *private, Some(*referent)),
+                    None => {
+                        let element = Self::run_element(self.place_referent(&place, state)?)?;
+                        let owner_place = self.place(*owner)?.clone();
+                        let mut out = Vec::new();
+                        let (address, referent) = self.owner_address(&mut out, &owner_place, state)?;
+                        let ty = IrType::Range { element };
+                        let copies = self.define(&mut out, ty, IrOperation::IndexedBlocks { address })?;
+                        let range_at = push(captures, &mut built, (out, copies), ty);
+                        let mut out = Vec::new();
+                        let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+                        let private_at = push(captures, &mut built, (out, flag), IrType::Bool);
+                        blocks.push((*owner, range_at, private_at, referent));
+                        (range_at, private_at, Some(referent))
+                    }
+                },
+                None => {
+                    let mut out = Vec::new();
+                    let (range, ty) = self.run_range(&mut out, &place, state)?;
+                    let range_at = push(captures, &mut built, (out, range), ty);
+                    let mut out = Vec::new();
+                    let flag = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+                    let private_at = push(captures, &mut built, (out, flag), IrType::Bool);
+                    (range_at, private_at, None)
+                }
+            };
+            let count_at = match counts.iter().find(|(seen, _)| seen == run) {
                 Some((_, at)) => *at,
                 None => {
                     let mut out = Vec::new();
                     let (slice, _) = self.run_range(&mut out, &place, state)?;
                     let count = self.define(&mut out, U64, IrOperation::SliceMeasure { slice })?;
                     let at = push(captures, &mut built, (out, count), U64);
-                    counts.push((place.clone(), at));
+                    counts.push((*run, at));
                     at
                 }
             };
@@ -186,9 +254,303 @@ impl Representation<'_, '_> {
                 range: range_at,
                 private: private_at,
                 count: count_at,
+                block,
             });
         }
         Ok((built, families))
+    }
+
+    /// The element of a run that holds `referent`.
+    fn run_element(referent: IrAddressed) -> Result<crate::IrElement, RewriteFailure> {
+        match referent {
+            IrAddressed::Buffer { element } | IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
+                Ok(element)
+            }
+            _ => Err(RewriteFailure::Unsupported("an indexed family's run")),
+        }
+    }
+
+    /// The address of the block an indexed family's owner place names and
+    /// what it holds: from the binding's slot, the address its reference
+    /// holds, or the address of the value it holds, then the steps to the
+    /// block, as today's lowering finds the block its leaves copy [PAR-2].
+    fn owner_address(
+        &mut self,
+        out: &mut Vec<IrInstruction>,
+        place: &IrPlace,
+        state: &State,
+    ) -> Result<(IrValueId, IrAddressed), RewriteFailure> {
+        if place.steps.first() != Some(&IrStep::Referent) && self.storage(place.base)? == Storage::Value {
+            let value = state
+                .get(place.base.index())
+                .copied()
+                .flatten()
+                .ok_or(RewriteFailure::malformed())?;
+            let referent = IrAddressed::of(self.value_type(value)?).ok_or(RewriteFailure::malformed())?;
+            let address = self.define(out, IrType::Address(referent), IrOperation::AddressOf { value, referent })?;
+            let mut deferred = Vec::new();
+            return self.project_access(out, address, referent, &place.steps, &mut deferred, true);
+        }
+        self.place_access(out, place, state, true)
+    }
+
+    /// The leaf's copies of the blocks a chunk's families lie in [PAR-2],
+    /// each taken from the capture that gives them, then each such family's
+    /// range in its copy and a flag that the range is not a private one: the
+    /// instructions that define them, which go after the captures are rebuilt
+    /// at the chunk's entry, as today's lowering enters a chunk.
+    pub(super) fn enter_blocks(
+        &mut self,
+        chunk: &ChunkSignature,
+        parameters: &[IrValueId],
+    ) -> Result<Vec<IrInstruction>, RewriteFailure> {
+        let mut out = Vec::new();
+        let mut copies = chunk
+            .families
+            .iter()
+            .filter_map(|family| family.block.as_ref())
+            .collect::<Vec<_>>();
+        copies.sort_by_key(|block| block.capture);
+        copies.dedup_by_key(|block| block.capture);
+        for block in copies {
+            let blocks = *parameters.get(block.capture).ok_or(RewriteFailure::malformed())?;
+            let address = self.define(&mut out, IrType::Address(block.referent), IrOperation::IndexedBlock { blocks })?;
+            self.blocks.push(Block {
+                capture: block.capture,
+                resolved: block.resolved.clone(),
+                address,
+                referent: block.referent,
+            });
+        }
+        for family in &chunk.families {
+            let Some(block) = &family.block else {
+                continue;
+            };
+            let index = self
+                .blocks
+                .iter()
+                .position(|seen| seen.capture == block.capture)
+                .ok_or(RewriteFailure::malformed())?;
+            let (address, referent) = (self.blocks[index].address, self.blocks[index].referent);
+            let mut deferred = Vec::new();
+            let (run, held) = self.project_access(&mut out, address, referent, &block.steps, &mut deferred, true)?;
+            let (element, operation) = match held {
+                IrAddressed::Buffer { element } => (element, IrOperation::SliceFromBuffer { buffer: run }),
+                IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
+                    (element, IrOperation::SliceFromRun { run })
+                }
+                _ => return Err(RewriteFailure::Unsupported("an indexed family's run")),
+            };
+            let slice = self.define(&mut out, IrType::Range { element }, operation)?;
+            let private = self.define(&mut out, IrType::Bool, IrOperation::Constant(IrConstant::Bool(false)))?;
+            self.families.push(Family {
+                resolved: family.resolved.clone(),
+                fields: family.fields.clone(),
+                slice,
+                private,
+                projection: family.projection.clone(),
+                private_type: family.private_type,
+                mark: family.mark,
+            });
+            for call in &family.calls {
+                self.block_calls.push(BlockCall {
+                    call: call.call.clone(),
+                    argument: call.argument,
+                    block: index,
+                    actual: call.actual.clone(),
+                    callee: call.callee_root.path.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The leaf's copy of the block `place` lies in, in a chunk, and the
+    /// steps below it [PAR-2]: the storage a block owns is reached in the
+    /// leaf's copy, as today's lowering reaches it.
+    pub(super) fn block_base<'p>(
+        &self,
+        place: &'p IrPlace,
+    ) -> Result<Option<(IrValueId, IrAddressed, &'p [IrStep])>, RewriteFailure> {
+        let Some(places) = self.places.as_ref().filter(|_| !self.blocks.is_empty()) else {
+            return Ok(None);
+        };
+        let (binding, steps) = match self.function.analysis.roots[place.base.index()].key {
+            IrRootKey::Holder(binding) => match place.steps.strip_prefix(&[IrStep::Referent]) {
+                Some(steps) => (binding, steps),
+                None => return Ok(None),
+            },
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => (binding, place.steps.as_slice()),
+            IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => return Ok(None),
+        };
+        let prefix = steps
+            .iter()
+            .map_while(|step| match step {
+                IrStep::Field(field) => Some(CheckedResolvedStep::Field(*field)),
+                IrStep::Deref => Some(CheckedResolvedStep::Deref),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let root = CheckedPlaceRoot::Binding(binding);
+        let (base, resolved) = (places.resolve(root, &[]), places.resolve(root, &prefix));
+        let ([base], [resolved]) = (base.as_slice(), resolved.as_slice()) else {
+            return Ok(None);
+        };
+        let Some(block) = self.blocks.iter().rev().find(|block| block.resolved.contains(resolved)) else {
+            return Ok(None);
+        };
+        if block.resolved.path.len() < base.path.len() {
+            return Err(RewriteFailure::Unsupported("a reference into a block a leaf copies"));
+        }
+        let skip = block.resolved.path.len() - base.path.len();
+        Ok(Some((block.address, block.referent, &steps[skip..])))
+    }
+
+    /// The arguments of the call at `site` that pass storage a leaf's block
+    /// copy holds or owns [PAR-2]: the address in the copy, or the argument
+    /// with the copies put around it, each defined in `rewritten` after the
+    /// argument it stands for is evaluated, as today's lowering defines it;
+    /// `spans` gives where each value's evaluation stands in the block.
+    pub(super) fn block_arguments(
+        &mut self,
+        rewritten: &mut Vec<IrInstruction>,
+        spans: &HashMap<IrValueId, (usize, usize)>,
+        site: &NodePath,
+        given: Vec<IrValueId>,
+    ) -> Result<Vec<IrValueId>, RewriteFailure> {
+        if self.block_calls.is_empty() {
+            return Ok(given);
+        }
+        let start = self.statement_start;
+        let span = |value: &IrValueId| spans.get(value).copied().filter(|(from, _)| *from >= start);
+        let mut arguments = given.clone();
+        let mut inserts = Vec::new();
+        for (argument, original) in given.iter().enumerate() {
+            let calls = self
+                .block_calls
+                .iter()
+                .filter(|call| call.call == *site && call.argument == argument)
+                .cloned()
+                .collect::<Vec<_>>();
+            if calls.is_empty() {
+                continue;
+            }
+            let mut out = Vec::new();
+            let mut roots = Vec::new();
+            let mut replaced = None;
+            for call in calls {
+                let block = &self.blocks[call.block];
+                let (copy, holds, owner) = (block.address, block.referent, block.resolved.clone());
+                if owner.contains(&call.actual) {
+                    let steps = call.actual.path[owner.path.len()..]
+                        .iter()
+                        .map(|step| match step {
+                            CheckedResolvedStep::Field(field) => Ok(IrStep::Field(*field)),
+                            CheckedResolvedStep::Deref => Ok(IrStep::Deref),
+                            _ => Err(RewriteFailure::Unsupported("an argument below a payload of a leaf's block")),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let mut deferred = Vec::new();
+                    replaced = Some(self.project_access(&mut out, copy, holds, &steps, &mut deferred, false)?.0);
+                    break;
+                }
+                if !call.actual.contains(&owner) {
+                    return Err(RewriteFailure::malformed());
+                }
+                let depth = owner.path.len() - call.actual.path.len();
+                let IrType::Address(referent) = self.value_type(*original)? else {
+                    return Err(RewriteFailure::malformed());
+                };
+                let mut ty = referent.ty();
+                let mut path = Vec::new();
+                for step in call.callee.get(..depth).ok_or(RewriteFailure::malformed())? {
+                    let (projection, next) = self.block_step(ty, step)?;
+                    path.push(projection);
+                    ty = next;
+                }
+                if ty != holds.ty() {
+                    return Err(RewriteFailure::malformed());
+                }
+                let reference = IrIndexedRootReference { block: copy, path };
+                if !roots.contains(&reference) {
+                    roots.push(reference);
+                }
+            }
+            let value = match replaced {
+                Some(address) => address,
+                None if roots.is_empty() => continue,
+                None => {
+                    let ty = self.value_type(*original)?;
+                    self.define(
+                        &mut out,
+                        ty,
+                        IrOperation::IndexedReference {
+                            original: *original,
+                            roots,
+                        },
+                    )?
+                }
+            };
+            arguments[argument] = value;
+            let position = given[..=argument]
+                .iter()
+                .filter_map(span)
+                .map(|(_, end)| end)
+                .max()
+                .or_else(|| given[argument + 1..].iter().filter_map(span).map(|(from, _)| from).min())
+                .unwrap_or(rewritten.len());
+            inserts.push((position, argument, out));
+        }
+        inserts.sort_by_key(|(position, argument, _)| std::cmp::Reverse((*position, *argument)));
+        for (position, _, out) in inserts {
+            rewritten.splice(position..position, out);
+        }
+        Ok(arguments)
+    }
+
+    /// The step `step` makes from storage of type `ty` in a leaf's block,
+    /// and the type it reaches, as today's lowering types the path to a
+    /// block a call is given [PAR-2].
+    fn block_step(&self, ty: IrType, step: &CheckedPlaceStep) -> Result<(IrPlaceStep, IrType), RewriteFailure> {
+        let IrType::Nominal(nominal) = ty else {
+            return Err(RewriteFailure::malformed());
+        };
+        let erased = |checked| crate::lowering::erased_nominal(self.context.erasure, checked).map_err(RewriteFailure::Lowering);
+        let kind = &self
+            .context
+            .nominals
+            .get(nominal.index())
+            .ok_or(RewriteFailure::malformed())?
+            .kind;
+        match (step, kind) {
+            (CheckedPlaceStep::Field(field), IrNominalKind::Struct { fields }) => Ok((
+                IrPlaceStep::Field { nominal, field: *field },
+                fields.get(*field as usize).ok_or(RewriteFailure::malformed())?.ty,
+            )),
+            (
+                CheckedPlaceStep::Payload {
+                    nominal: checked,
+                    variant,
+                    field,
+                },
+                IrNominalKind::Enum { variants },
+            ) if erased(*checked)? == nominal => Ok((
+                IrPlaceStep::EnumVariant {
+                    nominal,
+                    variant: *variant,
+                    field: *field,
+                },
+                variants
+                    .get(*variant as usize)
+                    .and_then(|variant| variant.fields.get(*field as usize))
+                    .ok_or(RewriteFailure::malformed())?
+                    .ty,
+            )),
+            (CheckedPlaceStep::BoxReferent(checked), IrNominalKind::Box { referent, .. }) if erased(*checked)? == nominal => {
+                Ok((IrPlaceStep::BoxReferent { nominal }, *referent))
+            }
+            _ => Err(RewriteFailure::malformed()),
+        }
     }
 
     /// The range of the whole run at `place`, from its address, and its

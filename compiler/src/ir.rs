@@ -20,7 +20,7 @@ pub(crate) mod validate;
 
 pub(crate) use analysis::{
     IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
-    IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
+    IrIndexedRun, IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
     IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
     IrRootKey, IrStep, IrTableTake,
 };

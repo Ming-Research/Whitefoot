@@ -18,8 +18,8 @@ mod atomic;
 mod indexed;
 
 use self::atomic::{MapState, Table};
-use self::indexed::Family;
-pub(crate) use self::indexed::{Built, ChunkFamily, FamilyCaptures};
+use self::indexed::{Block, BlockCall, Family};
+pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
 use super::super::builder::{
     LoweringContext, ParameterFacts, await_site, collect_addressed_bindings, context_wrapper,
     guard_function, join_description, lower_borrow_mode_type, lower_measure, lower_parameter_type, lower_source_mode,
@@ -259,7 +259,8 @@ pub(crate) fn represent<'c>(
                 .map(|(value, _)| *value)
                 .ok_or(RewriteFailure::malformed())
         };
-        for family in &chunk.families {
+        // The families a leaf's block copy holds are entered with it.
+        for family in chunk.families.iter().filter(|family| family.block.is_none()) {
             families.push(Family {
                 resolved: family.resolved.clone(),
                 fields: family.fields.clone(),
@@ -346,8 +347,19 @@ pub(crate) fn represent<'c>(
         callbacks,
         guards: Vec::new(),
         held_entries: std::mem::take(&mut layout.held_entries),
-        places: (!families.is_empty()).then(|| CheckedPlaceMap::for_function(checked)),
+        places: chunk
+            .is_some_and(|chunk| !chunk.families.is_empty())
+            .then(|| CheckedPlaceMap::for_function(checked)),
         families,
+        blocks: Vec::new(),
+        block_calls: Vec::new(),
+    };
+    let entered = match chunk {
+        Some(chunk) => {
+            let given = parameters.iter().skip(3).map(|(value, _)| *value).collect::<Vec<_>>();
+            representation.enter_blocks(chunk, &given)?
+        }
+        None => Vec::new(),
     };
     representation.awaited_types()?;
     let mut entry_states = representation.entry_states()?;
@@ -358,6 +370,28 @@ pub(crate) fn represent<'c>(
         representation.type_holder_parameters(Some(block))?;
         let state = entry_states[block].take().unwrap_or_default();
         representation.block(block, state)?;
+    }
+    // [PAR-2] the leaf's block copies, after the captures are rebuilt.
+    if let Some(chunk) = chunk.filter(|_| !entered.is_empty()) {
+        let rebuilt = chunk
+            .captures
+            .iter()
+            .map(|capture| match capture.source {
+                CaptureSource::BoxSlot { .. } => 1,
+                CaptureSource::Payload { .. } => 2,
+                CaptureSource::Direct(_) | CaptureSource::Built(_) => 0,
+            })
+            .sum::<usize>();
+        let entry = &mut representation
+            .function
+            .blocks
+            .first_mut()
+            .ok_or(RewriteFailure::malformed())?
+            .instructions;
+        if rebuilt > entry.len() {
+            return Err(RewriteFailure::malformed());
+        }
+        entry.splice(rebuilt..rebuilt, entered);
     }
     representation.guards.sort_by(|first, second| first.site.cmp(&second.site));
     representation.remove_memory_parameters()?;
@@ -528,6 +562,10 @@ struct Representation<'f, 'c> {
     /// The function's place map, where it has families, which resolves
     /// their cells' runs [OWN-7].
     places: Option<CheckedPlaceMap>,
+    /// The leaf's copies of the blocks a chunk's families lie in.
+    blocks: Vec<Block>,
+    /// The call arguments that pass storage a leaf's block holds or owns.
+    block_calls: Vec<BlockCall>,
 }
 
 /// A guarded call whose guard function is not synthesized yet: its call
@@ -1443,7 +1481,16 @@ impl Representation<'_, '_> {
         let mut block_drops: Vec<IrDrop> = Vec::new();
         self.statement_start = 0;
         let mut statement = None;
+        // Where the evaluation of each value stands, for a call argument a
+        // leaf's block copy is put around.
+        let mut spans: HashMap<IrValueId, (usize, usize)> = HashMap::new();
+        let mut evaluated: Option<(Vec<IrValueId>, usize)> = None;
         for (position, instruction) in instructions.into_iter().enumerate() {
+            if let Some((results, from)) = evaluated.take() {
+                for result in results {
+                    spans.insert(result, (from, rewritten.len()));
+                }
+            }
             let at = origins.get(position).map(|origin| origin.statement);
             if at != statement {
                 statement = at;
@@ -1465,6 +1512,9 @@ impl Representation<'_, '_> {
                 IrAnalysisInstruction::Read { result, place } => self.borrowing_match(block, at, *result, *place)?,
                 _ => None,
             };
+            if !self.block_calls.is_empty() {
+                evaluated = Some((analysis.results(), rewritten.len()));
+            }
             match analysis {
                 IrAnalysisInstruction::EntryContent { result, root }
                     if self.captured.contains_key(&root) =>
@@ -1999,12 +2049,14 @@ impl Representation<'_, '_> {
                         .values
                         .get_mut(result.index())
                         .ok_or(RewriteFailure::malformed())? = ty;
+                    let arguments = call.arguments.iter().map(|argument| argument.value).collect();
+                    let arguments = self.block_arguments(&mut rewritten, &spans, &site, arguments)?;
                     rewritten.push(IrInstruction::Define {
                         result,
                         ty,
                         operation: IrOperation::Call {
                             function: callee,
-                            arguments: call.arguments.iter().map(|argument| argument.value).collect(),
+                            arguments,
                         },
                     });
                     self.source_calls.push(IrSourceCall {
@@ -2033,9 +2085,9 @@ impl Representation<'_, '_> {
                     }
                     let site = self.node(call.site)?.clone();
                     let callee = self.callee(call.site)?;
-                    let arguments = std::iter::once(condition)
-                        .chain(call.arguments.iter().map(|argument| argument.value))
-                        .collect::<Vec<_>>();
+                    let given = call.arguments.iter().map(|argument| argument.value).collect();
+                    let given = self.block_arguments(&mut rewritten, &spans, &site, given)?;
+                    let arguments = std::iter::once(condition).chain(given).collect::<Vec<_>>();
                     let types = arguments
                         .iter()
                         .map(|value| self.value_type(*value))
@@ -3181,6 +3233,9 @@ impl Representation<'_, '_> {
         place: &'p IrPlace,
         state: &State,
     ) -> Result<(IrValueId, IrAddressed, &'p [IrStep]), RewriteFailure> {
+        if let Some(block) = self.block_base(place)? {
+            return Ok(block);
+        }
         if let Some((IrStep::Referent, rest)) = place.steps.split_first() {
             let (address, referent) = self.held_address(place.base, state)?;
             return Ok((address, referent, rest));
@@ -3212,6 +3267,9 @@ impl Representation<'_, '_> {
         place: &'p IrPlace,
         state: &State,
     ) -> Result<(IrAddressed, &'p [IrStep]), RewriteFailure> {
+        if let Some((_, referent, steps)) = self.block_base(place)? {
+            return Ok((referent, steps));
+        }
         if let Some((IrStep::Referent, rest)) = place.steps.split_first() {
             return Ok((self.held_address(place.base, state)?.1, rest));
         }

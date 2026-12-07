@@ -13,12 +13,12 @@ use super::{CountedLoop, Layout, Regions, RewriteFailure, intern, whole_place};
 use crate::semantic::model::IntegerType;
 use crate::semantic::{
     BindingId, CheckedFunction, CheckedPlaceMap, CheckedPlaceRoot, CheckedPlaceStep, CheckedResolvedPlace,
-    CheckedStatement, CheckedType,
+    CheckedResolvedStep, CheckedStatement, CheckedType,
     FunctionPermissions, IndexedReduction, LoopActualization, LoopPermission,
 };
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrFunction, IrInstruction, IrNewContent, IrOrigin,
-    IrParameterOf, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
+    IrIndexedRun, IrParameterOf, IrPlace, IrPlaceId, IrRegionId, IrRegionKind, IrRootId, IrRootKey, IrStep,
     IrSynthesis, IrTerminator, IrType, IrValueId, NodePath, OverlapLowering,
 };
 
@@ -56,6 +56,22 @@ pub(crate) struct OutlinedFamily {
     pub(crate) run: IrPlaceId,
     pub(crate) family: IndexedReduction,
     pub(crate) resolved: CheckedResolvedPlace,
+    /// The block each leaf is given a copy of, where calls update this
+    /// family or another family of the run's owner.
+    pub(crate) owner: Option<FamilyOwner>,
+}
+
+/// The block that owns an indexed family's run where calls update the
+/// owner's families [PAR-2]: a `Box`'s content, or the binding with no `Box`
+/// on the path, as today's lowering finds it.
+#[derive(Clone, Debug)]
+pub(crate) struct FamilyOwner {
+    /// The owner's place, which the families of one owner share.
+    pub(crate) place: IrPlaceId,
+    /// The storage the owner resolves to [OWN-7].
+    pub(crate) resolved: CheckedResolvedPlace,
+    /// The fields from the owner to the family's run.
+    pub(crate) fields: Vec<u32>,
 }
 
 /// One counted loop a range split outlines: its region, the permission
@@ -129,20 +145,44 @@ fn capture_root(function: &IrFunction, binding: BindingId) -> Result<IrRootId, R
     IrRootId::from_index(index).ok_or(RewriteFailure::malformed())
 }
 
-/// The storage the run of an indexed family resolves to through `places`
-/// [OWN-7], which today's lowering compares the family's cells by.
-fn family_resolved(family: &IndexedReduction, places: &CheckedPlaceMap) -> Result<CheckedResolvedPlace, RewriteFailure> {
-    let steps = family.root.path.iter().map(CheckedPlaceStep::place_step).collect::<Vec<_>>();
-    match places.resolve(family.root.root, &steps).as_slice() {
+/// The steps from an indexed family's root to the block that owns its run:
+/// to the last `Box` content on the way, or none [PAR-2].
+fn owner_path(family: &IndexedReduction) -> &[CheckedPlaceStep] {
+    let prefix = family
+        .root
+        .path
+        .iter()
+        .rposition(|step| matches!(step, CheckedPlaceStep::BoxReferent(_)))
+        .map_or(0, |index| index + 1);
+    &family.root.path[..prefix]
+}
+
+/// The storage `path` from `root` resolves to through `places` [OWN-7].
+fn resolved_place(
+    root: CheckedPlaceRoot,
+    path: &[CheckedPlaceStep],
+    places: &CheckedPlaceMap,
+) -> Result<CheckedResolvedPlace, RewriteFailure> {
+    let steps = path.iter().map(CheckedPlaceStep::place_step).collect::<Vec<_>>();
+    match places.resolve(root, &steps).as_slice() {
         [place] => Ok(place.clone()),
         _ => Err(RewriteFailure::Unsupported("an indexed family's run that resolves to several places")),
     }
 }
 
-/// The place of the run an indexed family's cells are in, as the analysis
-/// form roots it: a reference's referent or a binding's storage, then the
-/// fields and `Box` contents to the run [PAR-2].
-fn family_run(function: &mut IrFunction, family: &IndexedReduction) -> Result<IrPlaceId, RewriteFailure> {
+/// Whether `outer` and `inner` resolve to the same storage.
+fn same_place(outer: &CheckedResolvedPlace, inner: &CheckedResolvedPlace) -> bool {
+    outer.path.len() == inner.path.len() && outer.contains(inner)
+}
+
+/// The place of the storage `path` names from an indexed family's root, as
+/// the analysis form roots it: a reference's referent or a binding's
+/// storage, then the fields and `Box` contents [PAR-2].
+fn family_place(
+    function: &mut IrFunction,
+    family: &IndexedReduction,
+    path: &[CheckedPlaceStep],
+) -> Result<IrPlaceId, RewriteFailure> {
     let CheckedPlaceRoot::Binding(binding) = family.root.root else {
         return Err(RewriteFailure::malformed());
     };
@@ -167,7 +207,7 @@ fn family_run(function: &mut IrFunction, family: &IndexedReduction) -> Result<Ir
             (base, Vec::new(), vec![base])
         }
     };
-    for step in &family.root.path {
+    for step in path {
         steps.push(match step {
             CheckedPlaceStep::Field(field) => IrStep::Field(*field),
             CheckedPlaceStep::BoxReferent(_) => IrStep::Deref,
@@ -256,13 +296,8 @@ pub(super) fn candidates<'p>(
         let Some(actualization) = permission.actualization else {
             continue;
         };
-        // A family that calls update reaches its cells through the blocks
-        // its calls are given; one below an enum payload today's lowering
-        // declines to split.
+        // A family below an enum payload today's lowering declines to split.
         for family in &permission.indexed {
-            if !family.calls.is_empty() {
-                return Err(RewriteFailure::Unsupported("a split whose indexed families calls update"));
-            }
             if family.root.path.iter().any(|step| matches!(step, CheckedPlaceStep::Payload { .. })) {
                 return Err(RewriteFailure::Unsupported("a split with an indexed family below a payload"));
             }
@@ -356,6 +391,90 @@ fn outline_tree(
         nested,
         removed,
     )
+}
+
+/// The indexed families of a split loop as today's lowering lays them out
+/// [PAR-2]: each family's run, which the families of one run share, and
+/// the block it is given where the run lies in one: the smallest of the
+/// blocks that own a family calls update, reached from it by fields.
+fn outline_families(
+    function: &mut IrFunction,
+    checked: &CheckedFunction,
+    permission: &LoopPermission,
+) -> Result<Vec<OutlinedFamily>, RewriteFailure> {
+    if permission.indexed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let places = CheckedPlaceMap::for_function(checked);
+    let mut owns = Vec::with_capacity(permission.indexed.len());
+    let mut owners: Vec<CheckedResolvedPlace> = Vec::new();
+    for family in &permission.indexed {
+        let owner = resolved_place(family.root.root, owner_path(family), &places)?;
+        if !family.calls.is_empty() && !owners.iter().any(|seen| same_place(seen, &owner)) {
+            owners.push(owner.clone());
+        }
+        owns.push(owner);
+    }
+    let mut indexed: Vec<OutlinedFamily> = Vec::with_capacity(permission.indexed.len());
+    for family in &permission.indexed {
+        let resolved = resolved_place(family.root.root, &family.root.path, &places)?;
+        // The families of one run share its length, as today's lowering
+        // shares it among the families whose runs resolve alike.
+        let run = match indexed.iter().find(|seen| same_place(&seen.resolved, &resolved)) {
+            Some(seen) => seen.run,
+            None => family_place(function, family, &family.root.path)?,
+        };
+        let block = owners
+            .iter()
+            .filter(|owner| {
+                owner.contains(&resolved)
+                    && resolved.path[owner.path.len()..]
+                        .iter()
+                        .all(|step| matches!(step, CheckedResolvedStep::Field(_) | CheckedResolvedStep::Payload { .. }))
+            })
+            .min_by_key(|owner| owner.path.len());
+        let owner = match block {
+            None => None,
+            Some(block) => {
+                let fields = resolved.path[block.path.len()..]
+                    .iter()
+                    .map(|step| match step {
+                        CheckedResolvedStep::Field(field) => Ok(*field),
+                        _ => Err(RewriteFailure::Unsupported("an indexed family below a payload of its block")),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                // The owner's place, rooted as the first family it owns is.
+                let place = match indexed
+                    .iter()
+                    .find_map(|seen| seen.owner.as_ref().filter(|seen| same_place(&seen.resolved, block)))
+                {
+                    Some(seen) => seen.place,
+                    None => {
+                        let first = permission
+                            .indexed
+                            .iter()
+                            .zip(&owns)
+                            .find(|(_, own)| same_place(own, block))
+                            .map(|(first, _)| first)
+                            .ok_or(RewriteFailure::malformed())?;
+                        family_place(function, first, owner_path(first))?
+                    }
+                };
+                Some(FamilyOwner {
+                    place,
+                    resolved: block.clone(),
+                    fields,
+                })
+            }
+        };
+        indexed.push(OutlinedFamily {
+            run,
+            family: family.clone(),
+            resolved,
+            owner,
+        });
+    }
+    Ok(indexed)
 }
 
 /// [PAR-2] a chunk writes through a borrow of a place in scope at its loop,
@@ -489,25 +608,7 @@ fn outline_one(
 
     // Each indexed family's run, by a place the function and the chunk
     // share.
-    let places = (!permission.indexed.is_empty()).then(|| CheckedPlaceMap::for_function(checked));
-    let mut indexed: Vec<OutlinedFamily> = Vec::with_capacity(permission.indexed.len());
-    for family in &permission.indexed {
-        let resolved = family_resolved(family, places.as_ref().ok_or(RewriteFailure::malformed())?)?;
-        // The families of one run share its length, as today's lowering
-        // shares it among the families whose runs resolve alike.
-        let run = match indexed
-            .iter()
-            .find(|seen| seen.resolved.path.len() == resolved.path.len() && seen.resolved.contains(&resolved))
-        {
-            Some(seen) => seen.run,
-            None => family_run(function, family)?,
-        };
-        indexed.push(OutlinedFamily {
-            run,
-            family: family.clone(),
-            resolved,
-        });
-    }
+    let indexed = outline_families(function, checked, permission)?;
 
     // The chunk: a copy of the function's tables and values, with the
     // loop's blocks after an entry that takes the captures' contents.
@@ -734,7 +835,13 @@ fn outline_one(
         captures: captures.clone(),
         accumulator,
         new_contents,
-        indexed: indexed.iter().map(|family| family.run).collect(),
+        indexed: indexed
+            .iter()
+            .map(|family| IrIndexedRun {
+                run: family.run,
+                owner: family.owner.as_ref().map(|owner| owner.place),
+            })
+            .collect(),
     });
     let after = std::mem::replace(
         &mut function.blocks[exit.index()],

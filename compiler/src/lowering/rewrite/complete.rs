@@ -10,10 +10,10 @@ use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
-    Capture, CaptureSource, ChunkFamily, FamilyCaptures, PendingGuard, PendingSplit, represent,
+    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingGuard, PendingSplit, represent,
 };
 use super::{Groups, RewriteFailure, order, validated};
-use crate::ir::{IrIndexedFamilyKind, IrIndexedProjection, IrIndexedReduction};
+use crate::ir::{IrIndexedFamilyKind, IrIndexedProjection, IrIndexedReduction, IrIndexedRoot};
 use crate::lowering::builder::{
     LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
     lower_scalar_constant, operation, prune_capture_parameters, split_detail, split_line, splitter,
@@ -22,7 +22,7 @@ use crate::lowering::lower_type;
 use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
-    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrTerminator, IrType,
+    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrStep, IrTerminator, IrType,
     IrValueId, NodePath, OverlapLowering,
 };
 
@@ -424,7 +424,7 @@ fn families(
     }
     let mut families = Vec::with_capacity(indexed.len());
     let mut reductions = Vec::with_capacity(indexed.len());
-    for (OutlinedFamily { family, resolved, .. }, at) in indexed.iter().zip(captures) {
+    for (OutlinedFamily { family, resolved, owner, .. }, at) in indexed.iter().zip(captures) {
         let element = match lower_type(context.erasure, family.root.ty).map_err(RewriteFailure::Lowering)? {
             IrType::Array { element, .. } | IrType::Buffer { element } | IrType::Window { element, .. } => {
                 element
@@ -455,6 +455,20 @@ fn families(
                 (IrIndexedFamilyKind::Mark { constant }, IrType::Bool, Some(constant))
             }
         };
+        let block = match (owner, at.block) {
+            (Some(owner), Some(referent)) => Some(ChunkBlock {
+                capture: at.range,
+                referent,
+                resolved: owner.resolved.clone(),
+                steps: owner.fields.iter().copied().map(IrStep::Field).collect(),
+            }),
+            (None, None) => None,
+            _ => return Err(RewriteFailure::malformed()),
+        };
+        let root = block.as_ref().map(|block| IrIndexedRoot {
+            block_type: block.referent.ty(),
+            fields: owner.as_ref().map(|owner| owner.fields.clone()).unwrap_or_default(),
+        });
         families.push(ChunkFamily {
             resolved: resolved.clone(),
             fields: family.fields.clone(),
@@ -463,6 +477,8 @@ fn families(
             projection: projection.clone(),
             private_type,
             mark,
+            block,
+            calls: family.calls.clone(),
         });
         reductions.push(IrIndexedReduction {
             capture: at.range,
@@ -470,7 +486,7 @@ fn families(
             count: at.count,
             projection,
             kind,
-            root: None,
+            root,
         });
     }
     Ok((families, reductions))

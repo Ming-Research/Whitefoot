@@ -363,6 +363,16 @@ pub enum IrProof {
     Obligation { record: u32 },
 }
 
+/// The cells of one indexed family a range split keeps private to each leaf
+/// [PAR-2]: the place of the run they are in, and the place of the `Box`'s
+/// block or the binding that owns the run where calls update the cells,
+/// whose copy each leaf is given.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IrIndexedRun {
+    pub(crate) run: IrPlaceId,
+    pub(crate) owner: Option<IrPlaceId>,
+}
+
 /// The analysis-only instruction kinds.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IrAnalysisInstruction {
@@ -511,7 +521,7 @@ pub enum IrAnalysisInstruction {
         captures: Vec<IrRootId>,
         accumulator: Option<IrRootId>,
         new_contents: Vec<IrNewContent>,
-        indexed: Vec<IrPlaceId>,
+        indexed: Vec<IrIndexedRun>,
     },
     /// A call that a conditional statement makes only where `condition` has
     /// the tag `tag`, handed beside its group's other calls as a call of a

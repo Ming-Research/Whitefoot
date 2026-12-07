@@ -59,7 +59,7 @@ pub(crate) use permission::FunctionPermissions;
 /// eligible, the two identities actualizing it needs. Lowering reads these; it
 /// never derives a verdict of its own from them.
 pub(crate) use loop_permission::{
-    IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
+    IndexedCall, IndexedFamilyKind, IndexedReduction, LoopActualization, LoopCombine, LoopPermission,
 };
 
 pub(crate) use model::{

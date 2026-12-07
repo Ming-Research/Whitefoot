@@ -651,6 +651,39 @@ fn indexed_families_behind_references_compare_equal_with_todays_lowering() {
     assert_rewritten_equal(REFERENCED_FAMILIES, OverlapLowering::On, &["mark"]);
 }
 
+/// Indexed families that calls update [PAR-2]: each leaf is given a copy of
+/// the block that owns their runs, which the chunk takes at its entry and
+/// addresses every place the block holds in, and a call is passed the copy
+/// around its argument, or the place in the copy, as today's lowering
+/// passes it.
+#[test]
+fn indexed_families_updated_through_calls_compare_equal_with_todays_lowering() {
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf"),
+        OverlapLowering::On,
+        &["reduce", "composed", "nested_owner", "two_roots"],
+    );
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf"),
+        OverlapLowering::On,
+        &["calls", "fields", "fields_reversed", "mixed"],
+    );
+    assert_rewritten_equal(
+        include_bytes!("../../../../tests/programs/parallel/indexed_calls.wf"),
+        OverlapLowering::On,
+        &[
+            "call_histogram",
+            "slots_histogram",
+            "call_marks",
+            "shared_call_fields",
+            "nested_helper_fields",
+            "measure_guarded_calls",
+            "empty_call_fields",
+            "nested_alias_blocks",
+        ],
+    );
+}
+
 /// A reduction whose loop sums an inner reduction's loop: both loops are
 /// split, the inner one in the outer one's chunk [PAR-2].
 const NESTED_SPLITS: &[u8] = br#"fn nested(count: u64) -> result: u64 pure {
