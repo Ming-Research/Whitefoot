@@ -1,0 +1,10 @@
+fn ends_without_a_value() -> result: u8 pure {
+  doc "The semantic stage judges that this body never returns, at a position before the unresolved name below.";
+  let value = 1_u8;
+}
+
+fn names_nothing() -> result: u8 pure {
+  doc "The resolution stage runs before the semantic stage and rejects this name first, whatever the positions.";
+  let value = std::time::no_such_function();
+  return value;
+}
