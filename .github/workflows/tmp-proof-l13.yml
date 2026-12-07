@@ -67,6 +67,11 @@ jobs:
               status=1
             fi
           done
+          # The build's slowest targets, for the stage's time.
+          grep -E 'Built [^ ]+ \([0-9.]+s\)' "$RUNNER_TEMP/proof-build.txt" \
+            | sed -E 's/.*Built ([^ ]+) \(([0-9.]+)s\).*/\2 \1/' | sort -rn | head -40 > "$RUNNER_TEMP/times.txt" || true
+          body=$(encode < "$RUNNER_TEMP/times.txt")
+          echo "::notice title=proof-build times::$body"
           exit $status
 
       - name: The fault commits
