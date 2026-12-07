@@ -298,6 +298,9 @@ def main : IO UInt32 := do
   problems := problems ++ a.problems ++ c.problems
   if problems.isEmpty then
     return 0
+  -- Piped standard output is buffered and standard error is not: flushing
+  -- first keeps the problems last, where .github/proof-summary.pl reads.
+  (← IO.getStdout).flush
   for p in problems do
     IO.eprintln p
   IO.eprintln s!"runs: {problems.size} problems"

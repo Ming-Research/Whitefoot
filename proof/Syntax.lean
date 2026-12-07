@@ -405,6 +405,9 @@ def main : IO UInt32 := do
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0
+  -- Piped standard output is buffered and standard error is not: flushing
+  -- first keeps the problems last, where .github/proof-summary.pl reads.
+  (← IO.getStdout).flush
   IO.eprintln s!"syntax: {problems.size} problems"
   for p in problems.toList.take 40 do
     IO.eprintln p
