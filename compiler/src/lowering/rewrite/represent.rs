@@ -2300,6 +2300,14 @@ impl Representation<'_, '_> {
         place: &IrPlace,
         state: &State,
     ) -> Result<(), RewriteFailure> {
+        // [MSR-1] a measure an element's type fixes, of an element of a
+        // segment: today's lowering forms no segment for it.
+        if let Some((IrStep::Measure(measure), _)) = place.steps.split_last()
+            && let Some(referent) = self.segment_element_measured(place, state)?
+            && let Some(bits) = Self::fixed_measure(*measure, referent)?
+        {
+            return self.define_as(out, result, U64, IrOperation::Constant(IrConstant::Integer { ty: U64, bits }));
+        }
         if let Some((slice, steps, mut taken)) = self.range_through(out, place, state)? {
             match steps {
                 // [REF-4] a range's one measure: its descriptor's length,
@@ -2831,6 +2839,42 @@ impl Representation<'_, '_> {
         let mut deferred = self.take_offsets(out, place);
         let formed = self.formed_below(out, place, state, &mut deferred)?;
         Ok(formed.map(|(slice, steps)| (slice, steps, Some(deferred))))
+    }
+
+    /// What the run holds whose measure ends `place`, where `place` selects
+    /// a segment, then an element of it, before that measure: found without
+    /// forming the segment.
+    fn segment_element_measured(&self, place: &IrPlace, state: &State) -> Result<Option<IrAddressed>, RewriteFailure> {
+        if self.range_base(place, state)?.is_some() {
+            return Ok(None);
+        }
+        let Some(position) = Self::segment_position(place) else {
+            return Ok(None);
+        };
+        // The element of the segment, then the steps below it, before the
+        // measure.
+        let Some([_, below @ ..]) = place.steps.get(position + 1..place.steps.len() - 1) else {
+            return Ok(None);
+        };
+        let run = IrPlace {
+            base: place.base,
+            steps: place.steps[..position].to_vec(),
+            possible_roots: place.possible_roots.clone(),
+        };
+        let IrAddressed::Segments { element } = self.place_referent(&run, state)? else {
+            return Err(RewriteFailure::Malformed);
+        };
+        let ty = self
+            .context
+            .elements
+            .get(element.index())
+            .copied()
+            .ok_or(RewriteFailure::Malformed)?;
+        let mut referent = IrAddressed::of(ty).ok_or(RewriteFailure::Malformed)?;
+        for step in below {
+            referent = self.projection(referent, *step)?.1;
+        }
+        Ok(Some(referent))
     }
 
     /// Where `place` selects a segment of a `Segments` run before its last
