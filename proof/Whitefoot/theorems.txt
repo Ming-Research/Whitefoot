@@ -18,3 +18,17 @@ CreationFresh L1 open
 EndOfLifeOnce L1 open
 EndedTakesNoStep L1 proved endedTakesNoStep
 AllocationTotal L1 open
+PermissionSeparates L12 open
+PermissionKeepsInOrder L12 open
+HostEffectsFollowSharedState L12 open
+AccumulationRecombines L12 proved accumulationRecombines
+AccumulationAnyTree L12 open
+MarkRecombines L12 proved markRecombines
+CertificateGivesDisjointness L12 open
+StartedStrandIsolated L12 open
+AtomicExclusive L12 open
+GuardHoldsAtEffect L12 open
+GuardChangesOnlyByWrites L12 open
+ReadOnlyNeverWrites L12 open
+FrozenNeverChanges L12 open
+ChapterTwelveRaceFree L12 open

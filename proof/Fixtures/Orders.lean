@@ -50,22 +50,22 @@ root reads the state in a third statement after the join. -/
 def twoStatements : Script := ⟨[
   [ fun a => .finish (.create .shared (u8 0) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
-    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] (0, 3)),
-    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 4))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 4))),
     fun a => .read (v a "a") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
       match x with
       | .owned (.int _ _ c) =>
         .write ⟨.state o, []⟩ (.owned (u8 (c * 10 + 1))) (.finish (.atomicEnd (0, 5)))
       | _ => .outside "not a u8"),
     fun _ => .finish (.join (0, 6)),
-    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 7))),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 7))),
     fun a => .read (v a "a") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
       .write (v a "seen") x (.finish (.atomicEnd (0, 8)))),
     fun a => .read (v a "seen") fun x =>
       match x with
       | .owned (.int _ _ c) => .finish (.ret (some (status c)))
       | _ => .outside "not a u8" ],
-  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin [o] (1, 1))),
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
     fun a => .read (v a "h") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
       match x with
       | .owned (.int _ _ c) =>
@@ -101,8 +101,8 @@ def claimInsideStatement : Script := ⟨[
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 4))),
     fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 5))),
     fun a => .consume (v a "b") fun b => .consume (v a "w2") fun w =>
-      .finish (.start (1, 0) [("h", b), ("w", w), ("r", .ref (v a "x"))] (0, 6)),
-    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 7))),
+      .finish (.start (1, 0) [("h", b), ("w", w), ("r", .ref (v a "x"))] none (0, 6)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 7))),
     fun _ => .finish (.atomicEnd (0, 8)),
     fun a => .read (v a "x") fun _ => .finish (.goto (0, 9)),
     fun _ => .finish (.join (0, 10)),
@@ -145,8 +145,8 @@ def statementFromItsBegin : Script := ⟨[
     fun a => .finish (.create .shared (u8 7) (v a "a") (0, 2)),
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
     fun a => .consume (v a "w2") fun h =>
-      .finish (.start (1, 0) [("w", h), ("r", .ref (v a "a"))] (0, 4)),
-    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin [o] (0, 5))),
+      .finish (.start (1, 0) [("w", h), ("r", .ref (v a "a"))] none (0, 4)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.atomicBegin o {} (0, 5))),
     fun _ => .finish (.atomicEnd (0, 6)),
     fun _ => .finish (.join (0, 7)),
     fun _ => .finish (.ret (some (status 0))) ],
@@ -178,7 +178,7 @@ def closeIsShared : Script := ⟨[
     fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
     fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 4))),
     fun a => .consume (v a "w2") fun h =>
-      .finish (.start (1, 0) [("w", h), ("r", .ref (v a "x"))] (0, 5)),
+      .finish (.start (1, 0) [("w", h), ("r", .ref (v a "x"))] none (0, 5)),
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 6))),
     fun a => .finish (.close (v a "o") (v a "got") (0, 7)),
     fun _ => .finish (.join (0, 8)),
@@ -209,7 +209,7 @@ in each strand between the two writes: the root creates one after its write,
 and `[0]` creates one before its write. -/
 def createIsNotShared : Script := ⟨[
   [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (0, 1))),
-    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] (0, 2)),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "x"))] none (0, 2)),
     fun a => .write (v a "x") (.owned (u8 1)) (.finish (.goto (0, 3))),
     fun a => .finish (.create .word (u8 0) (v a "w") (0, 4)),
     fun _ => .finish (.join (0, 5)),
@@ -232,7 +232,7 @@ def createIsNotShared : Script := ⟨[
 /-- The root context starts context `[0]`, and both end the execution, with
 statuses 3 and 4. -/
 def twoEnds : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
     fun _ => .finish (.endExecution (status 3)) ],
   [ fun _ => .finish (.endExecution (status 4)) ]
 ]⟩

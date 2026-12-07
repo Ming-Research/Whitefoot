@@ -7,11 +7,16 @@ import Whitefoot.Heap
 import Whitefoot.Objects
 import Whitefoot.Interpreter
 import Whitefoot.Statements
+import Whitefoot.Permission
+import Whitefoot.Sharing
+import Whitefoot.Concurrency
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
-model"). Part L1 is the machine of chapter 2 and its interpreter.
+model"). Part L1 is the machine of chapter 2 and its interpreter; part L12
+the judgments and statements of chapter 12, concurrency and overlap
+permission.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

@@ -20,6 +20,9 @@ structure Obj where
   handles : Nat
   ended : Nat := 0
   live : Bool := true
+  /-- How many claims of its word a one-word cell has had: a guard that read
+  the word before a later claim reads it again [SHARE-3]. -/
+  claims : Nat := 0
   deriving DecidableEq, Repr
 
 /-- The machine's state.
@@ -39,6 +42,11 @@ structure Machine (P : Type) where
   hostDone : Nat := 0
   /-- The ends of the execution so far. -/
   ends : Nat := 0
+  /-- What each origin has used so far; an origin with no entry has used
+  nothing but its first activation. -/
+  origins : List (StrandId × Counts) := []
+  /-- Each member of an overlap site reached so far, by its origin. -/
+  members : List (StrandId × MemberKey) := []
 
 namespace Machine
 
@@ -60,9 +68,38 @@ def obj? (m : Machine P) (o : ObjId) : Option Obj :=
 def setObj (m : Machine P) (o : ObjId) (ob : Obj) : Machine P :=
   { m with objects := m.objects.map fun (i, x) => if i == o then (i, ob) else (i, x) }
 
-/-- The machine with events of a strand appended to its trace. -/
+/-- What an origin has used so far. -/
+def counts (m : Machine P) (o : StrandId) : Counts :=
+  ((m.origins.find? (·.1 == o)).map (·.2)).getD {}
+
+/-- The machine with an origin's counts replaced. -/
+def setCounts (m : Machine P) (o : StrandId) (c : Counts) : Machine P :=
+  { m with origins := (o, c) :: m.origins.filter (·.1 != o) }
+
+/-- The origin of strand `s`'s running activation. -/
+def originOf (m : Machine P) (s : StrandId) : StrandId :=
+  match m.strand? s with
+  | some st => st.origin
+  | none => s
+
+/-- The machine with events of a strand appended to its trace, each with the
+origin of the strand's running activation. -/
 def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
-  if m.record then { m with trace := m.trace ++ (ks.map fun k => (⟨s, k⟩ : Event)).toArray } else m
+  if m.record then
+    let o := m.originOf s
+    { m with trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray }
+  else m
+
+/-- The machine with the claims of each one-word cell an access claims
+counted. -/
+def noteClaims (m : Machine P) (accs : List Access) : Machine P :=
+  accs.foldl (fun m a =>
+    match a.claim, a.place.root with
+    | true, .word w =>
+      match m.obj? w with
+      | some ob => m.setObj w { ob with claims := ob.claims + 1 }
+      | none => m
+    | _, _ => m) m
 
 end Machine
 
@@ -79,8 +116,8 @@ def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest :
 
 -- spec EXEC-2 90d389c0876859d6
 /-- The creation of an object, a step of its own: it makes an object distinct
-from every object that exists, its identity `o` being the creating strand and
-the count of the objects that strand created before (`applyControl`); moves
+from every object that exists, its identity `o` being the creating origin and
+the count of the objects that origin created before (`applyControl`); moves
 the value it receives into the object's root; and gives one handle to the
 object, written to `dest`. -/
 def create (m : Machine P) (s : StrandId) (holding : List ObjId) (o : ObjId) (kind : ObjKind)
@@ -195,6 +232,7 @@ def close (m : Machine P) (s : StrandId) (holding : List ObjId) (handle dest : P
     endHandle (({ m with store } : Machine P).emit s [.access a, .close o]) s o (some dest)
   | _, _, _ => .error "a close of a place that holds no handle"
 
+-- spec SHARE-2 1e6eadba342a1a2b
 /-- An atomic statement begins, having read its handle: from this step it
 counts as one handle of each object its targets name, once however many
 targets name it, until it completes [EXEC-2]; it takes effect at a later

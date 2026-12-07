@@ -1,0 +1,60 @@
+# Temporary, for work W500 (#500): proof.yml's checks on each push to the
+# work's branch, whose draft pull request starts no proof run. Removed before
+# the full check.
+name: tmp-proof-l12
+
+on:
+  push:
+    branches: [work-500-26e0fade]
+
+concurrency:
+  group: tmp-proof-l12-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Lean model and proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Sentence coverage
+        if: always()
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-coverage lake exe coverage
+
+      - name: Proofs
+        if: always()
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-build lake build
+
+      - name: Theorem table of the draft's model
+        if: always()
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-theorems lake exe theorems
+
+      - name: Conformance cases in the fragment
+        if: always()
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-conformance lake exe conformance
+
+      - name: The draft's machine on the fragment's cases
+        if: always()
+        working-directory: proof
+        run: perl ../.github/run-check.pl proof-runs lake exe runs
+
+      - name: Hold every stage to its time budget
+        if: always()
+        run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"

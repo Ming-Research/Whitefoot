@@ -1,0 +1,500 @@
+import Fixtures.Examples
+
+/-!
+# Scripts that drive the machine through chapter 12
+
+Each overlap instance runs under the choice that overlaps nothing and under a
+choice that takes its sites, through every interleaving of its strands
+(`explore`), and each `#guard` fails the build when the machine or a
+judgment of `Permission.lean` gives another outcome. The judgments read
+views over constant paths (`Path'`), with a derivation that proves two
+paths disjoint exactly when neither is a prefix of the other (`pathJudges`),
+which is sound for such paths.
+-/
+
+namespace Probe.Concurrency
+
+open Kernel Probe
+
+/-! ## The explorer -/
+
+mutual
+/-- A value written out, to compare stores. -/
+partial def renderOwned : Owned → String
+  | .int b s n => s!"i{b}{if s then "s" else "u"}:{n}"
+  | .unit => "()"
+  | .handle (s, n) => s!"h{s}.{n}"
+  | .agg h t ps => s!"[{if h then "heap " else ""}{t}|{renderParts ps}]"
+
+/-- An aggregate's parts written out. -/
+partial def renderParts : Parts → String
+  | .nil => ""
+  | .vacant r => "_," ++ renderParts r
+  | .full x r => renderOwned x ++ "," ++ renderParts r
+end
+
+/-- What a root holds, written out. -/
+def renderHeld : Held → String
+  | .owned x => renderOwned x
+  | .ref p => s!"ref {reprStr p}"
+
+/-- What a final machine shows: its end, every root's value in one order,
+and its history as an execution that overlaps nothing gives it. -/
+structure Seen where
+  ended : Option String
+  store : List String
+  history : List String
+  deriving BEq, Repr
+
+/-- What a machine shows. -/
+def seen (m : Machine Pt) : Seen :=
+  { ended := m.ended.map renderHeld,
+    store := (m.store.roots.map fun (r, h) => s!"{reprStr r}={renderHeld h}").toArray.qsort
+      (fun a b => decide (a < b)) |>.toList,
+    history := (history m.trace).map fun e => reprStr e.proj }
+
+/-- The final machines of every interleaving from `m`: each strand's step the
+inputs allow is tried, and a machine where none is allowed is final. `none`
+when some interleaving is longer than `fuel` steps. -/
+def explore (c : Script) (env : Env) : Nat → Machine Pt → Option (List (Machine Pt))
+  | 0, _ => none
+  | fuel + 1, m =>
+    let next := m.strands.filterMap fun st => stepBy c env m st.id
+    if next.isEmpty then some [m]
+    else
+      next.foldl
+        (fun acc m' =>
+          match acc, explore c env fuel m' with
+          | some xs, some ys => some (xs ++ ys)
+          | _, _ => none)
+        (some [])
+
+/-- What the finals of every interleaving show, each once; `[]` when the
+search ran out of fuel. -/
+def finals (c : Script) (env : Env) (fuel : Nat := 80) : List Seen :=
+  match explore c env fuel (Machine.start c) with
+  | some ms => (ms.map seen).eraseDups
+  | none => []
+
+/-- Whether the trace of every interleaving's final is free of races; `false`
+when the search ran out of fuel. -/
+def raceFree (c : Script) (env : Env) (fuel : Nat := 80) : Bool :=
+  match explore c env fuel (Machine.start c) with
+  | some ms => ms.all fun m => !races m.trace
+  | none => false
+
+/-- Every interleaving of both choices ends alike, with one final, and the
+choice that takes the sites has no race. -/
+def sameUnderBoth (c : Script) (taken : Env) (base : Env := {}) : Bool :=
+  let a := finals c base
+  a.length == 1 && a == finals c taken && raceFree c taken
+
+/-- The choice that takes every overlap site. -/
+def takeAll : Env := { overlap := fun _ _ => true }
+
+/-- The final machine of one run. -/
+def machineOf : Outcome Pt → Machine Pt
+  | .ended _ m => m
+  | .stopped _ m => m
+  | .outOfFuel m => m
+
+/-! ## Judgment views over constant paths -/
+
+/-- A constant path of the views: a root's name, then its steps. -/
+abbrev Path' := List String
+
+/-- The derivation of the fixtures: two constant paths are proved disjoint
+when neither is a prefix of the other, and the listed pairs, which a loop's
+binder separates, are proved too. -/
+def pathJudges (separated : List (Path' × Path') := []) (identities : List String := ["tens"]) :
+    Judges Path' :=
+  let sep : Path' → Path' → Derived := fun p q =>
+    if separated.contains (p, q) then .proved
+    else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
+  { separate := sep, separateWith := fun _ => sep,
+    identity := fun _ row => identities.contains row,
+    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+
+/-- A write of a path. -/
+def wr (p : Path') : FootAccess Path' := { use := .write, place := some p }
+
+/-- A read of a path. -/
+def rd (p : Path') : FootAccess Path' := { use := .read, place := some p }
+
+/-- Two `u8` codes as an aggregate of two parts. -/
+def pair (p q : Int) : Owned := Owned.agg false 0 (.full (u8 p) (.full (u8 q) .nil))
+
+/-- A part of a binding of the root's first activation. -/
+def at' (a : ActId) (name : String) (i : Nat) : Place := ⟨.binding a name, [i]⟩
+
+/-- Exit with the two codes of `A` as tens and units. -/
+def exitTens (a : ActId) : Row Pt :=
+  .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y =>
+    match x, y with
+    | .owned (.int _ _ p), .owned (.int _ _ q) => .finish (.ret (some (status (p * 10 + q))))
+    | _, _ => .outside "not a code"
+
+/-- Write `x` through the reference `r` of the activation. -/
+def writeThrough (a : ActId) (x : Held) (next : Pt) : Row Pt :=
+  .read (v a "r") fun r =>
+    match r with
+    | .ref p => .write p x (.finish (.goto next))
+    | _ => .outside "not a reference"
+
+/-! ## The instances -/
+
+/-- Two members each write their own part of `A`, through a reference. -/
+def localWrite : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0)), ("x", .owned (u8 1))]),
+       ((1, 0), [("r", .ref (at' a "A" 1)), ("x", .owned (u8 2))])] [] (0, 2)),
+    exitTens ],
+  [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
+#guard sameUnderBoth localWrite takeAll
+#guard (finals localWrite takeAll).map (·.ended) == [some (renderHeld (status 12))]
+
+/-- Two members both read `X` and write what they read to their own part of
+`A`. -/
+def readRead : Script := ⟨[
+  [ fun a => .write (v a "X") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 2))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0)), ("x", .ref (v a "X"))]),
+       ((1, 0), [("r", .ref (at' a "A" 1)), ("x", .ref (v a "X"))])] [] (0, 3)),
+    exitTens ],
+  [ fun a => .read (v a "x") fun x =>
+      match x with
+      | .ref p => .read p fun y => writeThrough a y (1, 1)
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard (pathJudges).runPermits
+  [{ accesses := [rd ["X"], wr ["A", "0"]] }, { accesses := [rd ["X"], wr ["A", "1"]] }]
+#guard sameUnderBoth readRead takeAll
+#guard (finals readRead takeAll).map (·.ended) == [some (renderHeld (status 55))]
+
+/-- The views of `reduction` (`Examples.lean`): each member reads `C[0]` only
+as the old value of its accumulation through `tens`, and the first marks
+`M[0]`. -/
+def reductionViews : List (Member Path') :=
+  [ { accesses := [{ use := .cellRead 0 true, place := some ["C", "0"] },
+                   { use := .opWrite 0 "tens" true true, place := some ["C", "0"] },
+                   { use := .markWrite 1 "true" true, place := some ["M", "0"] }] },
+    { accesses := [{ use := .cellRead 0 true, place := some ["C", "0"] },
+                   { use := .opWrite 0 "tens" true true, place := some ["C", "0"] }] } ]
+
+#guard (pathJudges).runPermits reductionViews
+#guard sameUnderBoth reduction takeAll
+#guard (finals reduction takeAll).map (·.ended) == [some (renderHeld (status 134))]
+
+/-- Without the row's accumulation identity the members only write `C[0]`, a
+pair of writes of one place, and the judgment refuses them. -/
+#guard !(pathJudges (identities := [])).runPermits reductionViews
+
+/-- Two members each take an input value, keyed by the member's origin, and
+write it to their own part of `A`. -/
+def memberInput : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1))])] [] (0, 2)),
+    exitTens ],
+  [ fun a => .finish (.input (v a "x") (1, 1)),
+    fun a => .read (v a "x") fun x => writeThrough a x (1, 2),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Input values that tell origins apart: an origin's digits, each plus one,
+in base 4, plus the count. -/
+def byOrigin : StrandId → Nat → Held :=
+  fun o n => .owned (u8 (Int.ofNat (o.foldl (fun acc d => acc * 4 + d + 1) 0 + n)))
+
+#guard sameUnderBoth memberInput { takeAll with inputs := { inputValue := byOrigin } }
+  { inputs := { inputValue := byOrigin } }
+-- Member `[0]` takes 1 and member `[1]` takes 2 under both choices.
+#guard (finals memberInput { inputs := { inputValue := byOrigin } }).map (·.ended) ==
+  [some (renderHeld (status 12))]
+
+/-- Two members each create a frozen object and store its handle in their own
+part of `A`; the object's identity is the member origin's. -/
+def memberCreate : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1))])] [] (0, 2)),
+    fun a => .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y =>
+      match x, y with
+      | .owned (.handle (p, _)), .owned (.handle (q, _)) =>
+        .finish (.ret (some (status (Int.ofNat (p.headD 9 * 10 + q.headD 9)))))
+      | _, _ => .outside "not a handle" ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .finish (.create .frozen (u8 7) p (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard sameUnderBoth memberCreate takeAll
+-- The objects are `([0], 0)` and `([1], 0)` under both choices.
+#guard (finals memberCreate takeAll).map (·.ended) == [some (renderHeld (status 1))]
+
+/-- An outer site of two members, the first of which reaches an inner site of
+two members; every innermost member takes an input value. -/
+def nested : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (Owned.agg false 0 (.full (u8 0) (.full (u8 0) (.full (u8 0) .nil)))))
+      (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r0", .ref (at' a "A" 0)), ("r1", .ref (at' a "A" 1))]),
+       ((2, 0), [("r", .ref (at' a "A" 2))])] [] (0, 2)),
+    fun a => .read (at' a "A" 0) fun x => .read (at' a "A" 1) fun y => .read (at' a "A" 2) fun z =>
+      match x, y, z with
+      | .owned (.int _ _ p), .owned (.int _ _ q), .owned (.int _ _ r) =>
+        .finish (.ret (some (status (p * 100 + q * 10 + r))))
+      | _, _, _ => .outside "not a code" ],
+  [ fun a => .read (v a "r0") fun r0 => .read (v a "r1") fun r1 =>
+      .finish (.overlap [((2, 0), [("r", r0)]), ((2, 0), [("r", r1)])] [] (1, 1)),
+    fun _ => .finish (.ret none) ],
+  [ fun a => .finish (.input (v a "x") (2, 1)),
+    fun a => .read (v a "x") fun x => writeThrough a x (2, 2),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- The inner site, reached by origin `[0]`, taken; the outer site, reached by
+the root, not. -/
+def innerOnly : Env := { overlap := fun o _ => !o.isEmpty, inputs := { inputValue := byOrigin } }
+
+-- The inner members are `[0, 0]` and `[0, 1]` and take 5 and 6 whether or not
+-- the outer site is taken, and the outer second member `[1]` takes 2.
+#guard sameUnderBoth nested { takeAll with inputs := { inputValue := byOrigin } } innerOnly
+#guard sameUnderBoth nested innerOnly { inputs := { inputValue := byOrigin } }
+#guard (finals nested innerOnly).map (·.ended) == [some (renderHeld (status 562))]
+
+/-! ## Host effects of independent members -/
+
+/-- Two members each make a host call that does not wait and write its
+outcome to their own part of `A`. -/
+def twoHosts : Script := ⟨[
+  [ fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0))]), ((1, 0), [("r", .ref (at' a "A" 1))])] [] (0, 2)),
+    exitTens ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .finish (.hostNow p (1, 1))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- Host outcomes by origin: member `[k]` is given `k + 1`. -/
+def outcomes : StrandId → Nat → Held := fun o _ => .owned (u8 (Int.ofNat (o.headD 8 + 1)))
+
+/-- The host effects in member order, and member 2's first. -/
+def memberOrder : Env := { inputs := { hostOutcome := outcomes, hostOrder := [[0], [1]] } }
+def secondFirst : Env := { inputs := { hostOutcome := outcomes, hostOrder := [[1], [0]] } }
+
+#guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
+-- In member order both choices end with one store and one history.
+#guard sameUnderBoth twoHosts { memberOrder with overlap := fun _ _ => true } memberOrder
+-- With member 2's host effect first, the choice that overlaps nothing does
+-- not end: member 1 executes first, in order, and its host effect is not in
+-- turn.
+#guard (finals twoHosts secondFirst).map (·.ended) == [none]
+
+/-- Whether origins `x` and `y` execute for different members of one site
+`m` took (`Apart`). -/
+def apartB (m : Machine Pt) (x y : StrandId) : Bool :=
+  let keys := fun z => m.members.filterMap fun (o, k) => if o.isPrefixOf z then some k else none
+  (keys x).any fun k => (keys y).any fun k' =>
+    k.taken && k'.taken && k.origin == k'.origin && k.site == k'.site && k.index != k'.index
+
+/-- Whether two host events' accesses overlap with a write (`HostConflict`). -/
+def hostConflictB (a b : EvKind) : Bool :=
+  a.hostAccesses.any fun x => b.hostAccesses.any fun y => x.overlaps y && (x.writes || y.writes)
+
+/-- Whether `h` comes from `h₀` by at most `fuel` exchanges of adjacent
+events that `HostOrderAdmits` allows. -/
+def admitsB (m : Machine Pt) : Nat → List (StrandId × EvKind) → List (StrandId × EvKind) → Bool
+  | 0, h₀, h => h₀ == h
+  | fuel + 1, h₀, h =>
+    h₀ == h ||
+      (List.range (h₀.length - 1)).any fun i =>
+        match h₀[i]?, h₀[i + 1]? with
+        | some a, some b =>
+          apartB m a.1 b.1 && !hostConflictB a.2 b.2 &&
+            admitsB m fuel (h₀.take i ++ b :: a :: h₀.drop (i + 2)) h
+        | _, _ => false
+
+/-- `HostOrderAdmits` decided for the fixtures' short histories. -/
+def admits (m : Machine Pt) (h₀ h : List Event) : Bool :=
+  admitsB m (h₀.length * h₀.length) (h₀.map Event.proj) (h.map Event.proj)
+
+/-- The run of the taken choice with member 2's host effect first. -/
+def swappedRun : Machine Pt := machineOf (run twoHosts { secondFirst with overlap := fun _ _ => true })
+/-- The run that overlaps nothing in member order. -/
+def inOrderRun : Machine Pt := machineOf (run twoHosts memberOrder)
+
+-- The taken choice ends with member 2's host effect first: its history comes
+-- from the in-order run's by one exchange of independent members' host
+-- effects, and its store is that run's.
+#guard swappedRun.ended.isSome
+#guard (history swappedRun.trace).map Event.proj != (history inOrderRun.trace).map Event.proj
+#guard admits swappedRun (history inOrderRun.trace) (history swappedRun.trace)
+#guard (seen swappedRun).store == (seen inOrderRun).store
+
+/-! ## Controls -/
+
+/-- Two members write one cell `C`. -/
+def twoWriters : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (v a "C")), ("x", .owned (u8 1))]),
+       ((1, 0), [("r", .ref (v a "C")), ("x", .owned (u8 2))])] [] (0, 2)),
+    fun a => .read (v a "C") fun x => .finish (.ret (some (match x with
+      | .owned (.int _ _ c) => status c
+      | _ => status 0))) ],
+  [ fun a => .read (v a "x") fun x => writeThrough a x (1, 1),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard !(pathJudges).runPermits [{ accesses := [wr ["C"]] }, { accesses := [wr ["C"]] }]
+-- Forced to overlap, the writes race and the end depends on the interleaving.
+#guard (finals twoWriters takeAll).length == 2
+#guard !raceFree twoWriters takeAll
+#guard (finals twoWriters {}).length == 1
+
+/-- Two members' host effects through one state `S`: the first writes it in
+the step of its host call, the second reads it in its own. -/
+def sharedHosts : Script := ⟨[
+  [ fun a => .write (v a "S") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .write (v a "A") (.owned (pair 0 0)) (.finish (.goto (0, 2))),
+    fun a => .finish (.overlap
+      [((1, 0), [("r", .ref (at' a "A" 0)), ("s", .ref (v a "S"))]),
+       ((2, 0), [("r", .ref (at' a "A" 1)), ("s", .ref (v a "S"))])] [] (0, 3)),
+    exitTens ],
+  [ fun a => .read (v a "s") fun s => .read (v a "r") fun r =>
+      match s, r with
+      | .ref sp, .ref p => .write sp (.owned (u8 1)) (.finish (.hostNow p (1, 1)))
+      | _, _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ],
+  [ fun a => .read (v a "s") fun s => .read (v a "r") fun r =>
+      match s, r with
+      | .ref sp, .ref p => .read sp fun _ => .finish (.hostNow p (2, 1))
+      | _, _ => .outside "not a reference",
+    fun _ => .finish (.ret none) ]
+]⟩
+
+#guard !(pathJudges).runPermits
+  [{ accesses := [wr ["S"], wr ["A", "0"]] }, { accesses := [rd ["S"], wr ["A", "1"]] }]
+/-- Forced to overlap with member 2's host effect first. -/
+def sharedSwapped : Machine Pt :=
+  machineOf (run sharedHosts { secondFirst with overlap := fun _ _ => true })
+-- Its history exchanges two host effects whose accesses overlap with a write,
+-- which `HostOrderAdmits` refuses.
+#guard sharedSwapped.ended.isSome
+#guard !admits sharedSwapped (history (machineOf (run sharedHosts memberOrder)).trace)
+  (history sharedSwapped.trace)
+
+/-! ## Guards and joins -/
+
+/-- Whether a guard's test reads a nonzero `u8` from the object's state. -/
+def nonzero (o : ObjId) : Atomic :=
+  { test := fun _ => .read ⟨.state o, []⟩ fun x =>
+      .result (match x with
+        | .owned (.int _ _ n) => n != 0
+        | _ => false) }
+
+/-- The root waits in a guarded statement until context `[0]`'s statement has
+stored 9 in the shared object, then exits with what it reads. -/
+def consumer : Script := ⟨[
+  [ fun a => .finish (.create .shared (u8 0) (v a "s") (0, 1)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 2))),
+    fun a => .consume (v a "s2") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o (nonzero o) (0, 4))),
+    fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, []⟩ fun x =>
+      .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
+    fun _ => .finish (.join (0, 6)),
+    fun a => .read (v a "seen") fun x => .finish (.ret (some (match x with
+      | .owned (.int _ _ c) => status c
+      | _ => status 0))) ],
+  [ fun a => .read (v a "h") (handleOf fun o => .finish (.atomicBegin o {} (1, 1))),
+    fun a => .read (v a "h") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 9)) (.finish (.atomicEnd (1, 2)))),
+    fun a => .finish (.release [v a "h"] (1, 3)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+-- In every interleaving the guard holds where the statement takes effect, so
+-- the root reads 9.
+#guard (finals consumer {} 60).map (·.ended) == [some (renderHeld (status 9))]
+
+/-- A guard that reads a one-word cell `w` and holds when the value read is 1;
+context `[0]` claims the cell from 0 to 1, or, when `claims` is false, does
+nothing with it. -/
+def guardOnWord (claims : Bool) : Script := ⟨[
+  [ fun a => .finish (.create .word (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
+    fun a => .consume (v a "w2") fun h => .finish (.start (1, 0) [("w", h)] none (0, 4)),
+    fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
+      .finish (.atomicBegin o
+        { words := [⟨.word wo, []⟩],
+          test := fun vs => .result (match vs with
+            | [.owned (.int _ _ 1)] => true
+            | _ => false) } (0, 5)))),
+    fun _ => .finish (.atomicEnd (0, 6)),
+    fun _ => .finish (.join (0, 7)),
+    fun _ => .finish (.ret (some (status 1))) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      if claims then .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))
+      else .finish (.goto (1, 1))),
+    fun a => .finish (.release [v a "w"] (1, 2)),
+    fun _ => .finish (.ret none) ]
+]⟩
+
+/-- The root's read of the word is a shared effect, the claim the next, and
+then the root's point. -/
+def claimBetween : Env := { inputs := { sharedOrder := [[], [0], [], []] } }
+
+/-- The root's reads of the one-word cell. -/
+def wordReads (m : Machine Pt) : Nat :=
+  (m.trace.toList.filter fun e =>
+    e.strand == [] &&
+      match e.kind with
+      | .access a => a.kind == .read && (match a.place.root with
+        | .word _ => true
+        | _ => false)
+      | _ => false).length
+
+-- The guard reads 0, the claim makes the word 1 before the point, and the
+-- test is false with the value read; the claim changed the word, so the
+-- guard reads it again, sees 1, and the statement takes effect.
+#guard exitOf (run (guardOnWord true) claimBetween) == some 1
+#guard wordReads (machineOf (run (guardOnWord true) claimBetween)) == 2
+-- In every interleaving the statement takes effect, after the claim.
+#guard (finals (guardOnWord true) {} 60).map (·.ended) == [some (renderHeld (status 1))]
+-- With no claim the guard stays false and the root waits at its statement.
+#guard (match run (guardOnWord false) with
+  | .stopped ss _ => ss.any fun (s, x) => s == [] && match x with
+    | .waits (.atomic _) => true
+    | _ => false
+  | _ => false)
+
+/-- The root starts context `[0]` as the right-hand side of a binding
+statement whose binding is `x`, and joins it at the statement that names
+`x`. -/
+def bindingJoin : Script := ⟨[
+  [ fun a => .finish (.start (1, 0) [] (some (v a "x")) (0, 1)),
+    fun a => .finish (.joinOne (v a "x") (0, 2)),
+    fun a => .read (v a "x") fun x => .finish (.ret (some (match x with
+      | .owned (.int _ _ c) => status c
+      | _ => status 0))) ],
+  [ fun _ => .finish (.ret (some (.owned (u8 5)))) ]
+]⟩
+
+#guard (finals bindingJoin {}).map (·.ended) == [some (renderHeld (status 5))]
+
+end Probe.Concurrency
