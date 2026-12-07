@@ -90,6 +90,8 @@ pub(crate) fn check_form(
 pub(crate) struct ProgramAnalysis<'a> {
     callees: Vec<EntailmentCallee>,
     constants: &'a [CheckedConstant],
+    nominals: &'a [CheckedNominal],
+    elements: &'a [CheckedType],
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
@@ -115,6 +117,8 @@ impl<'a> ProgramAnalysis<'a> {
         Self {
             callees,
             constants: &data.constants,
+            nominals: &data.nominals,
+            elements: &data.elements,
         }
     }
 
@@ -126,6 +130,8 @@ impl<'a> ProgramAnalysis<'a> {
             &AnalysisInputs {
                 callees: &self.callees,
                 constants: self.constants,
+                nominals: self.nominals,
+                elements: self.elements,
             },
         )
     }
