@@ -156,6 +156,16 @@ pins, against the library built at that commit.
    `Commuting` and `Ending` and nothing else of the machine. `Statement.lean`
    checked at the same commit.
 
+9. **Check times.** At 07e567275 on a GitHub-hosted `ubuntu-24.04` runner
+   (run 47807371364 of the temporary workflow): `Scripts.lean` 2.60 s,
+   `Confluence.lean` 1.10 s, `Shape.lean` 1.10 s, `Statement.lean` 0.60 s;
+   `lake build Whitefoot MachineFixtures` 21.03 s and, after it, the rest of
+   `lake build` 62.34 s; `lake exe coverage` 3.00 s, `lake exe theorems`
+   0.70 s, `lake exe runs` 16.42 s. The two build times are of one build
+   taken in two parts, so the run does not give what the one cold
+   `lake build` of `proof.yml` takes, whose stage `proof-build` has a budget
+   of 95 s.
+
 ## What follows
 
 ### The statement
@@ -250,8 +260,34 @@ these, and each is closed at a good machine by one step of look-ahead.
 The other five statements of the part divide from this one. `Shape.lean`
 proves `StopsPartition` and `AllocationTotal`. `HappensBeforeStrict` needs
 the loop of `reachFrom` characterized as the closure of `direct`, which the
-first item above uses too. `CreationFresh` and `EndOfLifeOnce` are invariants
-of every reachable machine, of the kind `diamond` uses.
+first item above uses too. It speaks of a trace alone: its proof depends on no
+step of the machine, and of `direct` only on each order running forward, so
+it can be written beside every other part, and a new kind of event does not
+reach it (the plans of items 492, 494 and 500, read on 2026-12-07, name none
+of `reachFrom`, `direct` and `HappensBefore`). `CreationFresh` and
+`EndOfLifeOnce` are invariants of every reachable machine, of the kind
+`diamond` uses.
+
+### An alternative for the equivalence, not tried
+
+The equivalence `eqv` and the lemmas of the row `bisim` exist because the
+machine keeps its roots, activations, objects and strands in lists whose order
+follows the interleaving: `setRoot` puts a root at the front, and `create` and
+a start append. No rule gives that order a meaning. No step reads the trace,
+which `emit` alone changes, and every read of those lists in the step function
+is a `find?`, an `any`, a `contains` or a `filter`. A state kept in a
+canonical form, in which equal lookups mean equal states, would make `eqv`
+equality apart from the trace: `bisim` would need no proof, a later change of
+a function of the machine would owe no lemma beside it, and `refl` and `bisim`
+would need no `good`.
+
+It was not tried. Its costs, read from the code: it rewrites the functions of
+`Store.lean`, `Objects.lean` and `Interpreter.lean` that hold these lists; the
+interpreter's `pick` takes the first strand in the order of the list, so a
+fixture that guards an exact trace may change; and `CreationFresh` is stated
+of the list of objects, where it would have to be stated of the step that
+creates one. It is to be weighed before `bisim` is proved function by
+function.
 
 ### What is not shown
 
