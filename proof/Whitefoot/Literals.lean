@@ -144,7 +144,7 @@ def splitSuffix (cs : List Char) : Option (List Char × String) :=
   let rev := cs.reverse
   let suf := rev.takeWhile (· != '_')
   if suf.length == cs.length then none
-  else some ((rev.drop (suf.length + 1)).reverse, String.mk suf.reverse)
+  else some ((rev.drop (suf.length + 1)).reverse, charsText suf.reverse)
 
 -- spec FORM-5 1a691a116701924b
 -- spec FORM-5 29930012a4d0a6f2
@@ -196,7 +196,7 @@ def charShape (text : String) : Option LiteralShape :=
     let after := rest.drop (interior.length + 1)
     match after, textItems 0x27 (interior.length + 1) interior with
     | '_' :: suf, some [item] =>
-      let suffix := String.mk suf
+      let suffix := charsText suf
       if suffix == "u8" || suffix == "u32" then some (.char item suffix) else none
     | _, _ => none
   | _ => none

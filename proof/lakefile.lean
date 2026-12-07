@@ -53,3 +53,11 @@ lean_exe theorems where
 @[default_target]
 lean_exe runs where
   root := `Runs
+
+-- `lake exe syntax OVERLAY` compares the grammar data of the model of
+-- `spec/next/` with the draft's fences, checks that it is strong LL(2), and
+-- judges the conformance cases by the syntactic stages; `Syntax.lean`
+-- describes it.
+@[default_target]
+lean_exe syntax where
+  root := `Syntax

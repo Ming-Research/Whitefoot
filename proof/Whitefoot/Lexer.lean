@@ -106,6 +106,9 @@ structure Tok where
   stop : Nat
   deriving Repr, Inhabited
 
+/-- The string of a list of characters. -/
+def charsText (cs : List Char) : String := cs.foldl String.push ""
+
 /-- ASCII text of bytes. -/
 def asciiText (bs : Bytes) : String :=
   bs.foldl (fun s b => s.push (Char.ofNat b)) ""
@@ -262,7 +265,7 @@ def formAt (pos : Nat) (bs : Bytes) : Formed :=
         match rest with
         | c :: more => if isLowerByte c then .token .label (spanWhile isLowerCont more + 2)
                        else .defect "FORM-3" pos (pos + 1) "a label sigil not followed by a lowercase letter"
-        | [] => .defect "FORM-3" pos (pos + 1) "a label sigil pos the end of its segment"
+        | [] => .defect "FORM-3" pos (pos + 1) "a label sigil at the end of its segment"
       else if isDigitByte b then .token .num (numericRun b rest + 1)
       else if b == 0x2D && (rest.head?.map isDigitByte |>.getD false) then
         match rest with

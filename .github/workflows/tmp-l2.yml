@@ -1,0 +1,97 @@
+# Temporary, for work 490 only, removed before its full check: on each push of
+# the work's branch, or of a branch the wf-agents engine pushes for it, it runs
+# the steps of proof.yml's job as the branch has them, the overlay of the
+# conformance cases and `lake exe syntax` on it, then each reverted fault
+# commit of the branch (subject `Fault <n> [<tool>]:`) with the tool the fault
+# is for, and reports each output as check annotations, which the work reads
+# without the job's log.
+name: tmp-l2
+
+on:
+  push:
+    branches:
+      - work-490-26e0fade
+      - 'wf-try/work-490-26e0fade/**'
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: The proof job's steps
+        working-directory: proof
+        run: |
+          report() {
+            n=0
+            split -C 12000 "$3" "$RUNNER_TEMP/chunk-$2-"
+            for f in "$RUNNER_TEMP"/chunk-"$2"-*; do
+              n=$((n + 1))
+              if [ "$n" -gt "$4" ]; then break; fi
+              body=$(sed -e 's/%/%25/g' "$f" | awk 'BEGIN { ORS = "%0A" } { print }')
+              echo "::$1 title=$2 ($n)::$body"
+            done
+          }
+          python3 ../.github/check-spec-next.py --overlay "$RUNNER_TEMP/overlay.jsonl" > "$RUNNER_TEMP/overlay.txt" 2>&1 || true
+          status=0
+          for step in "proof-coverage lake exe coverage" "proof-build lake build" \
+              "proof-theorems lake exe theorems" "proof-syntax lake exe syntax $RUNNER_TEMP/overlay.jsonl" \
+              "proof-runs lake exe runs"; do
+            set -- $step
+            label=$1
+            shift
+            if perl ../.github/run-check.pl "$label" "$@" > "$RUNNER_TEMP/$label.txt" 2>&1; then
+              tail -c 1500 "$RUNNER_TEMP/$label.txt" > "$RUNNER_TEMP/$label.tail"
+              report notice "$label" "$RUNNER_TEMP/$label.tail" 1
+            else
+              report error "$label" "$RUNNER_TEMP/$label.txt" 6
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: The fault commits
+        if: always()
+        working-directory: proof
+        run: |
+          report() {
+            body=$(tail -c 12000 "$3" | sed -e 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print }')
+            echo "::$1 title=$2::$body"
+          }
+          head=$(git rev-parse HEAD)
+          status=0
+          git log --format='%H %s' origin/main..HEAD | grep -E '^[0-9a-f]+ Fault [0-9a-z]+ \[[a-z]+\]:' > "$RUNNER_TEMP/faults.txt" || true
+          while read -r sha word n tool rest; do
+            tool=${tool#[}
+            tool=${tool%]:}
+            git checkout -q "$sha"
+            out="$RUNNER_TEMP/fault-$n.txt"
+            python3 ../.github/check-spec-next.py --overlay "$RUNNER_TEMP/overlay-$n.jsonl" > /dev/null 2>&1 || true
+            case "$tool" in
+              coverage) cmd="lake exe coverage" ;;
+              guards) cmd="lake build MachineFixtures" ;;
+              syntax) cmd="lake exe syntax $RUNNER_TEMP/overlay-$n.jsonl" ;;
+              runs) cmd="lake exe runs" ;;
+              theorems) cmd="lake build Whitefoot && lake exe theorems" ;;
+              *) cmd="false" ;;
+            esac
+            if perl ../.github/run-check.pl "fault-$n" sh -c "$cmd" > "$out" 2>&1; then
+              report error "Fault $n [$tool] was not detected" "$out"
+              status=1
+            else
+              report warning "Fault $n [$tool] detected" "$out"
+            fi
+            git checkout -q "$head"
+          done < "$RUNNER_TEMP/faults.txt"
+          exit $status
