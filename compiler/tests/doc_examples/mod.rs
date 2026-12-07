@@ -938,6 +938,7 @@ fn group_attributes_are_closed() {
     assert!(example.over_previous);
     let example = parse_example("whitefoot part=data/module.wfm").expect("a member fence");
     assert!(!example.explicit_outcome);
+    let mut accepted = Vec::new();
     for info in [
         "whitefoot part=",
         "whitefoot part=/modules.wfg",
@@ -958,8 +959,11 @@ fn group_attributes_are_closed() {
         "whitefoot part=a.wf root=a root=b",
         "whitefoot part=a.wf over=first reject MOD-5",
     ] {
-        assert!(parse_example(info).is_err(), "{info} must fail");
+        if parse_example(info).is_ok() {
+            accepted.push(info);
+        }
     }
+    assert!(accepted.is_empty(), "these must fail: {accepted:?}");
 }
 
 fn fenced(fences: &[(&str, &str)]) -> String {
@@ -1040,6 +1044,7 @@ fn a_malformed_group_is_refused_before_any_compiler_run() {
         None,
     )
     .expect("a base group");
+    let mut problems = Vec::new();
     for (name, text, base, expected) in [
         (
             "no accepted group to replace",
@@ -1090,9 +1095,13 @@ fn a_malformed_group_is_refused_before_any_compiler_run() {
             "only the first fence of a group states the outcome",
         ),
     ] {
-        let error = resolve(&text, base).expect_err(name);
-        assert!(error.contains(expected), "{name}: {error}");
+        match resolve(&text, base) {
+            Ok(_) => problems.push(format!("{name}: accepted")),
+            Err(error) if !error.contains(expected) => problems.push(format!("{name}: {error}")),
+            Err(_) => {}
+        }
     }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 const GRAPH: &str = "pkg::data: [];\npkg::app: [pkg::data];\n";
@@ -1117,66 +1126,83 @@ fn module_program(outcome: &str, graph: &str) -> String {
 /// wrong base, must fail. The parse tests above never reach the compiler and
 /// `documentation_examples` only shows that the manual's own examples hold, so
 /// a check that stopped comparing a group's verdict or first rule, or that took
-/// a rejected group for the base of the next, would pass both. This test
-/// checks the accepted program and three groups that replace one file of it,
-/// then one program the compiler rejects though it is declared accepted: five
-/// module-program source checks, with no lowering, link or run. The last
-/// document fails while its files are read, so it compiles nothing.
+/// a rejected group for the base of the next, would pass both. Each row is one
+/// document, a note that says what a wrong check would do instead and how many
+/// module-program source checks it adds, and the failures it must give, each
+/// holding every text of its entry. No row lowers, links or runs, and the five
+/// source checks of the table are its whole cost.
 #[test]
 fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
     let path = Path::new("fixture.md");
-    let text = format!(
+    let missing_edge = "pkg::data: [];\npkg::app: [];\n";
+    // The accepted program and three groups that replace one file of it. The
+    // first lists no edge, so `pkg::app` may not name `pkg::data` and its first
+    // rule is MOD-5, not the MOD-7 it declares. The second changes only a body
+    // and holds only against the accepted program: on the first one's graph it
+    // would be rejected for the missing edge and its declared MOD-5 would hold.
+    // The third's MOD-7 holds only if the graph and the other files are the
+    // accepted program's.
+    let overlays = format!(
         "{}\nprose\n\n{}\nprose\n\n{}\nprose\n\n{}",
         module_program("", GRAPH),
-        // A: the graph lists no edge, so `pkg::app` may not name `pkg::data`
-        // and the first rule is MOD-5, not the MOD-7 the group declares.
-        fenced(&[(
-            "part=modules.wfg over=previous reject MOD-7",
-            "pkg::data: [];\npkg::app: [];\n"
-        )]),
-        // B: only a body changes, and it is the accepted program's base, not
-        // A's, that it changes: on A's graph this group would be rejected for
-        // the missing edge and the declared MOD-5 would hold, so a rejected
-        // group taken for a base shows as one failure fewer here.
+        fenced(&[("part=modules.wfg over=previous reject MOD-7", missing_edge)]),
         fenced(&[(
             "part=data/answer.wf over=previous reject MOD-5",
             "fn answer() -> result: u8 pure {\n  return 4_u8;\n}\n"
         )]),
-        // C: the definition returns another type than its declaration, a MOD-7
-        // that holds only if the graph and the other files are the accepted
-        // program's.
         fenced(&[(
             "part=data/answer.wf over=previous reject MOD-7",
             "fn answer() -> result: u16 pure {\n  return 3_u16;\n}\n"
         )]),
     );
-    let failures = check_document(path, &text);
-    assert_eq!(failures.len(), 2, "{}", failures.join("\n\n"));
-    assert!(
-        failures[0].contains("expected reject MOD-7; actual first rule Some(\"MOD-5\")"),
-        "{}",
-        failures[0]
-    );
-    assert!(
-        failures[1].contains("expected reject MOD-5; actual accepted"),
-        "{}",
-        failures[1]
-    );
-
-    // An accepted program that the compiler rejects.
-    let text = module_program("", "pkg::data: [];\npkg::app: [];\n");
-    let failures = check_document(path, &text);
-    assert_eq!(failures.len(), 1, "{}", failures.join("\n\n"));
-    assert!(failures[0].contains("expected Accept; actual compilation failure"));
-    assert!(failures[0].contains("MOD-5"));
-
-    // A graph that lists a module whose directory is not written is an input
-    // failure, and a source verdict is not compared with it.
-    let text = fenced(&[
+    let input_failure = fenced(&[
         ("part=modules.wfg reject MOD-5", "pkg::data: [];\n"),
         ("part=app/module.wfm", APP_INTERFACE),
     ]);
-    let failures = check_document(path, &text);
-    assert_eq!(failures.len(), 1, "{}", failures.join("\n\n"));
-    assert!(failures[0].contains("actual input failure"));
+    let rows: [(&str, String, &[&[&str]]); 3] = [
+        (
+            "A group declared rejected for the wrong rule and one declared rejected that is \
+             accepted fail, and a rejected group is no base for the next: a check that compared \
+             no first rule, no acceptance or took the nearest group for the base would give \
+             other failures; four source checks",
+            overlays,
+            &[
+                &["expected reject MOD-7; actual first rule Some(\"MOD-5\")"],
+                &["expected reject MOD-5; actual accepted"],
+            ],
+        ),
+        (
+            "A program declared accepted that the compiler rejects fails: a check that compared \
+             nothing for an accepted program would pass it; one source check",
+            module_program("", missing_edge),
+            &[&["expected Accept; actual compilation failure", "MOD-5"]],
+        ),
+        (
+            "A graph that lists a module whose files are not written is an input failure, which \
+             no declared source verdict meets: a check that took it for a rejection would pass \
+             the declared MOD-5; no source check",
+            input_failure,
+            &[&["actual input failure"]],
+        ),
+    ];
+    let mut problems = Vec::new();
+    for (note, text, expected) in rows {
+        let failures = check_document(path, &text);
+        if failures.len() != expected.len() {
+            let shown = failures.join("\n\n");
+            problems.push(format!(
+                "{note}\nexpected {} failures; actual:\n{shown}",
+                expected.len()
+            ));
+            continue;
+        }
+        for (failure, wanted) in failures.iter().zip(expected) {
+            for part in *wanted {
+                if !failure.contains(part) {
+                    problems.push(format!("{note}: {part:?} is not in\n{failure}"));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n\n"));
 }

@@ -20,5 +20,5 @@ A `whitefoot-output` block after a rejected example holds the full default diagn
 
 ### decision module-program-examples-are-one-fence-per-file
 A module program's example writes each file in one `whitefoot part=PATH` fence, and a rejected program may replace files of the nearest accepted one before it with `over=previous`.
-- rejected: an agent proposed showing module graphs and interfaces in unchecked `text` fences, with the name of the conformance case beside each; the owner rejected it, because about two thirds of the module chapter's boundaries would then have no checked accepted and rejected program, and a change moving one would not prompt a manual edit.
+- rejected: an agent proposed unchecked `text` fences for module graphs and interfaces, with the conformance case's name beside each; the owner rejected it, because about two thirds of the module chapter's boundaries would then have no checked accepted and rejected program.
 - rejected: an agent proposed writing only the single-file boundaries now and the module boundaries after the gate supports them; the owner rejected it, because the chapter would stay incomplete and the same file would change twice.
