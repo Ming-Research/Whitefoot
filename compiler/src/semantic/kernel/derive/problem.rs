@@ -567,32 +567,41 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
     /// `guard` and the conditions of the joins in `guards` are entailed, one
-    /// rule for each alternative of `guard`, as step 4 fires an instance
-    /// whose premises the literals entail. A conclusion with several
-    /// alternatives is no rule's conclusion, and forms no instance.
+    /// instance for each alternative of `guard`. A conclusion of one
+    /// alternative is a rule, as step 4 fires an instance whose premises the
+    /// literals entail; any other is a guarded disjunction, as
+    /// [`Former::fact`] adds one: some premise fails, or some alternative of
+    /// the conclusion holds.
     fn when(&mut self, guards: &[(IrBlockId, Vec<usize>)], guard: &Fact, fact: &Fact) -> Result<(), StateFailure> {
         let (Some((premises, _)), Some((conclusions, _))) = (self.plain(guard)?, self.plain(fact)?) else {
-            return Ok(());
-        };
-        let [conclusions] = conclusions.as_slice() else {
             return Ok(());
         };
         let joined = self.join_premises(guards)?;
         let named = premises
             .iter()
+            .chain(&conclusions)
             .flatten()
-            .chain(conclusions)
             .flat_map(Literal::atoms)
             .collect::<Vec<_>>();
         self.name_at_joins(guards, &named);
         for premise in premises {
             let mut all = joined.clone();
             all.extend(premise);
-            self.problem.rules.push(Rule {
-                guards: all,
-                conclusions: conclusions.clone(),
-                reaches: guards.is_empty(),
-            });
+            if let [conclusion] = conclusions.as_slice() {
+                self.problem.rules.push(Rule {
+                    guards: all,
+                    conclusions: conclusion.clone(),
+                    reaches: guards.is_empty(),
+                });
+            } else {
+                let mut cases = all
+                    .iter()
+                    .flat_map(Literal::negation)
+                    .map(|negated| vec![negated])
+                    .collect::<Vec<_>>();
+                cases.extend(conclusions.iter().cloned());
+                self.hold(cases, guards.is_empty());
+            }
         }
         Ok(())
     }
