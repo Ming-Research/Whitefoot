@@ -19,6 +19,10 @@ pub(crate) mod invariant;
 )]
 pub(crate) mod permission;
 pub(crate) mod property;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the redundancy judgments and the request that deletes redundant source are reached only by the compiler's tests until the new checker reports redundant rejections")
+)]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
 pub(crate) mod sources;
