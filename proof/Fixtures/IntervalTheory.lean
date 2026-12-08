@@ -18,8 +18,9 @@ of none, cannot hold anywhere in the box those intervals make. Its least
 bound of a form is the least `c` for which `F >= c + 1` is so contradictory,
 which `TheorySup` asks of it, found by halving between the form's least and
 greatest value over the box. Its derivation derives an obligation when the
-state's facts with no condition, with the obligation's premises, are
-contradictory with the obligation's negation, or contradictory alone; it
+state's facts with no condition and its literal values' equalities with
+their constants, with the obligation's premises, are contradictory with the
+obligation's negation, or contradictory alone; it
 derives no `defined` obligation but that of a measure of a name whose type
 has that measure. It is sound and finds less than DER-1's derivation; what
 that leaves unchecked is in `research/investigations/spec-redesign/LEAN-L8.md`.
@@ -144,11 +145,20 @@ def relsOf (m : ReadMap) (ss : List Stated) : List Rel :=
     | .rel r => some r
     | _ => none
 
+/-- Each integer literal value of a state as an equality with its literal:
+the derivation reads a literal value as the constant it is
+(`State.termOf`). -/
+def litRels {σ : StateSetting} (st : State σ) : List Rel :=
+  st.nodes.filterMap fun n =>
+    match n.kind with
+    | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
+    | _ => none
+
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
   let (st', m) := st.valuesFor names
-  let facts := st'.plainRels ++ relsOf m ps
+  let facts := litRels st' ++ st'.plainRels ++ relsOf m ps
   σ.theoryContra facts ||
     match g.toValues m with
     | .rel r =>

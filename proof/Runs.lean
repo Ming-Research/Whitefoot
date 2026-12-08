@@ -409,6 +409,21 @@ def prepare (p : Whitefoot.Program) (index : Nat) (w : Fixture.Written) : Owed :
   { index, written := w, key := w.key, rel, reads,
     owed := (rel.map fun r => (Stated.rel r).owedReads).getD [] }
 
+/-- A point the state monitor decides STATE-1 at: its number among the
+case's points with a state, its state, and the roots the state gives a
+version. -/
+structure Target where
+  index : Nat
+  state : Fixture.SO
+  roots : List String
+
+/-- An edge as the state monitor reads it: how an arrival over it may set
+the witness, each with the values of its own a header it passes gives and
+the root each is read from, and the point it arrives at. -/
+structure Hop where
+  cands : List (Fixture.Arrive × List (String × String))
+  target : Option Target
+
 /-- What the monitor knows of a case before it runs: each function's
 relations, and part L8's state at each point of its symbolic code with how
 an arrival over each edge sets the activation's valuation
@@ -417,19 +432,30 @@ structure Case where
   program : Whitefoot.Program
   rels : List (String × List Owed)
   count : Nat
-  states : Std.HashMap Fixture.SPt Fixture.SO
-  arrivals : Std.HashMap (Fixture.Pt × Fixture.Pt) (List Fixture.Arrive)
+  targets : Std.HashMap Fixture.SPt Target
+  hops : Std.HashMap (Fixture.Pt × Fixture.Pt) Hop
+
+/-- The values of its own a header an arrival passes gives, each with the
+root it is read from in the iteration the arrival begins. -/
+def ownsOf (x : Fixture.Arrive) : List (String × String) :=
+  match x.header with
+  | some h => (h.writes.map (·.1)).eraseDups.map fun r => (h.name ++ " " ++ r, r)
+  | none => []
 
 /-- Prepare a case's relations and states. -/
 def Case.of (p : Whitefoot.Program) : Case :=
   let written := p.fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare p i w
   let code := Fixture.oldCode p
+  let targets : Std.HashMap Fixture.SPt Target :=
+    (Fixture.oldStates code).toList.zipIdx.foldl (fun m ((q, st), i) =>
+      m.insert q { index := i, state := st, roots := st.roots.map (·.1) }) {}
   { program := p,
     rels := p.fns.map fun f => (f.name, owed.filter (·.written.fn.name == f.name)),
     count := owed.length,
-    states := Fixture.oldStates code,
-    arrivals := code.arrivals.foldl (fun m (k, v) => m.insert k v) {} }
+    targets,
+    hops := code.arrivals.foldl (fun m ((src, dst), xs) =>
+      m.insert (src, dst) { cands := xs.map fun x => (x, ownsOf x), target := targets[Fixture.SPt.of dst]? }) {} }
 
 /-- A case's program as the monitor runs it: the rows of `Fixture.Prog`, each
 point a row goes to carrying what the walk to it passed
@@ -453,14 +479,14 @@ instance : Code Watched WPt where
 point it last arrived at, the value of each value of its own (each call
 result, and each header version's content in the current iteration), the
 input each join took most recently, a generation that changes with them,
-and, for each point, the contents and generation of the last arrival
-decided there. -/
+and, for each point by its number, the roots' contents and generation of the
+last arrival decided there. -/
 structure Witness where
   last : Fixture.Pt
   own : List (String × Held) := []
   took : List (String × Nat) := []
   gen : Nat := 0
-  seen : Std.HashMap Fixture.Pt (List (Option Held) × Nat) := {}
+  seen : Std.HashMap Nat (List (Option Held) × Nat) := {}
 
 /-- What the state monitor of one run keeps: each activation's witness, how
 many arrivals it decided, how many repeated an arrival decided before, the
@@ -498,6 +524,17 @@ def Witness.setTook (w : Witness) (j : String) (i : Nat) : Witness :=
   if w.took.lookup j == some i then w
   else { w with took := (j, i) :: w.took.filter (·.1 != j), gen := w.gen + 1 }
 
+/-- An activation's witness taken out of the list, and the others. -/
+def takeWitness (act : ActId) : List (ActId × Witness) → Option Witness × List (ActId × Witness)
+  | [] => (none, [])
+  | (a, w) :: rest => if a == act then (some w, rest) else (rest.lookup act, (a, w) :: rest.filter (·.1 != act))
+
+/-- Whether the roots of an activation hold these contents. -/
+def sameRoots (store : Store) (act : ActId) : List String → List (Option Held) → Bool
+  | [], [] => true
+  | r :: rs, k :: ks => sameHeld (store.get? (Place.binding act r)) k && sameRoots store act rs ks
+  | _, _ => false
+
 /-- The truth an `if` at a point selects, read from the store its step
 reads: its condition's value, or at the point after a call the call's
 result. -/
@@ -520,20 +557,21 @@ def branchTruth (p : Whitefoot.Program) (reach : StrandReach) (act : ActId) (pt 
     | _, _ => none
   | none => none
 
+/-- A failure of the state monitor, kept while fewer than 20 are. -/
+def Cover.fail (cv : Cover) (why : String) : Cover :=
+  if cv.failures.size ≥ 20 then cv else { cv with failures := cv.failures.push why }
+
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
 roots' contents and the same witness. -/
-def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : Fixture.Pt) (w : Witness) (store entry : Store) :
-    Cover × Witness :=
+def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : Fixture.Pt) (target : Option Target) (w : Witness)
+    (store entry : Store) : Cover × Witness :=
   let cv := { cv with arrivals := cv.arrivals + 1 }
-  match c.states[Fixture.SPt.of dst]? with
-  | none =>
-    let why := s!"{dst.fn} at {dst.pos}, phase {dst.phase}: the machine arrives at a point with no state"
-    ({ cv with failures := if cv.failures.size ≥ 20 then cv.failures else cv.failures.push why }, w)
-  | some st =>
-    let key := st.roots.map fun (r, _) => store.get? (Place.binding act r)
-    let again := match w.seen[dst]? with
-      | some (k, g) => g == w.gen && k.length == key.length && (k.zip key).all fun (x, y) => sameHeld x y
+  match target with
+  | none => (cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: the machine arrives at a point with no state", w)
+  | some t =>
+    let again := match w.seen[t.index]? with
+      | some (k, g) => g == w.gen && sameRoots store act t.roots k
       | none => false
     if again then ({ cv with again := cv.again + 1 }, w)
     else
@@ -548,12 +586,11 @@ def coverAt (c : Case) (cv : Cover) (act : ActId) (dst : Fixture.Pt) (w : Witnes
       let a : Arrival Fixture.oldStateSetting :=
         { store, entry, history := (), place := fun r => some (Place.binding act r), took := fun j => w.took.lookup j }
       let v : Valuation := { base, own := fun x => w.own.lookup x, took := a.took, place := a.place }
-      let r := checkCovers Fixture.oldStateSetting st a v (Fixture.kindOf st)
+      let r := checkCovers Fixture.oldStateSetting t.state a v (Fixture.kindOf t.state)
       let cv := { cv with contents := r.contents.foldl bump cv.contents, facts := r.facts.foldl bump cv.facts }
-      let cv := r.problems.foldl (fun cv why =>
-        if cv.failures.size ≥ 20 then cv
-        else { cv with failures := cv.failures.push s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}" }) cv
-      (cv, { w with seen := w.seen.insert dst (key, w.gen) })
+      let cv := r.problems.foldl (fun cv why => cv.fail s!"{dst.fn} at {dst.pos}, phase {dst.phase}: {why}") cv
+      let key := t.roots.map fun r => store.get? (Place.binding act r)
+      (cv, { w with seen := w.seen.insert t.index (key, w.gen) })
 
 /-- An arrival of an activation at a point: from its function's entry
 (`src` none), over a transfer from `src`, or at the continuation of the
@@ -562,36 +599,38 @@ witness: the join input it is, the header versions' contents in this
 iteration, and the call's result. -/
 def arriveAt (c : Case) (cv : Cover) (act : ActId) (src : Option Fixture.Pt) (dst : Fixture.Pt)
     (truth : Unit → Option Bool) (result : Option Held) (store entry : Store) : Cover :=
-  let prior := cv.acts.lookup act
+  let (prior, others) := takeWitness act cv.acts
+  let cv := { cv with acts := others }
   let w : Witness := match src, prior with
     | some _, some w => w
     | _, _ => { last := dst }
-  let (cv, w) : Cover × Witness :=
+  let (cv, w, target) : Cover × Witness × Option Target :=
     match src with
-    | none => (cv, w)
+    | none => (cv, w, c.targets[Fixture.SPt.of dst]?)
     | some p =>
-      let cands := (c.arrivals[(p, dst)]?).getD []
-      let chosen := match cands with
-        | [x] => some x
-        | _ => cands.find? fun x => x.branch == truth ()
-      match chosen with
+      match c.hops[(p, dst)]? with
       | none =>
-        let why := s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}"
-        ({ cv with failures := if cv.failures.size ≥ 20 then cv.failures else cv.failures.push why }, w)
-      | some x =>
-        let w := match x.join with
-          | some (j, i) => w.setTook j i
-          | none => w
-        let w := match x.header with
-          | some h => (h.writes.map (·.1)).eraseDups.foldl (fun w r =>
-              w.setOwn (h.name ++ " " ++ r) (store.get? (Place.binding act r))) w
-          | none => w
-        let w := match x.result with
-          | some n => w.setOwn n result
-          | none => w
-        (cv, w)
-  let (cv, w) := coverAt c cv act dst w store entry
-  { cv with acts := (act, { w with last := dst }) :: cv.acts.filter (·.1 != act) }
+        (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
+          c.targets[Fixture.SPt.of dst]?)
+      | some hop =>
+        let chosen := match hop.cands with
+          | [x] => some x
+          | cands => cands.find? fun (x, _) => x.branch == truth ()
+        match chosen with
+        | none =>
+          (cv.fail s!"{dst.fn} at {dst.pos}: no edge of the symbolic code from {p.pos}, phase {p.phase}", w,
+            hop.target)
+        | some (x, owns) =>
+          let w := match x.join with
+            | some (j, i) => w.setTook j i
+            | none => w
+          let w := owns.foldl (fun w (n, r) => w.setOwn n (store.get? (Place.binding act r))) w
+          let w := match x.result with
+            | some n => w.setOwn n result
+            | none => w
+          (cv, w, hop.target)
+  let (cv, w) := coverAt c cv act dst target w store entry
+  { cv with acts := (act, { w with last := dst }) :: cv.acts }
 
 /-- What the monitor of one run keeps. -/
 structure Watch where

@@ -286,12 +286,12 @@ def edgesOf (p : Whitefoot.Program) (f : Whitefoot.FnDecl) (pt : Pt) : List Edge
       | none =>
         match exprActs p scope tys (nm "value") e with
         | some (acts, v) =>
-          match targetActs scope (nm "version") v t with
+          match targetActs scope (nm "written") v t with
           | some ws => edge 0 next (acts ++ ws) none none
           | none => []
         | none => []
     | .set t _, 1 =>
-      match targetActs scope (nm "version") (nm0 "result") t with
+      match targetActs scope (nm "written") (nm0 "result") t with
       | some ws => edge 0 next ws none none
       | none => []
     | .call e, 0 =>
@@ -557,7 +557,10 @@ def oldStates (c : OldCode) : Std.HashMap SPt SO :=
 
 /-- The transfer that made a version, as the report names it: a function's
 entry, a binding's coming to exist, a write, a write through a reference, a
-join, a loop's header, or a call, whose result a binding or a write takes. -/
+join, a loop's header, or a call, whose result a binding or a write takes.
+A write of a whole root gives the version whose content is the value written,
+as a binding does [STATE-3], so `edgesOf` names a `set`'s versions `written`
+and a `let`'s `version`. -/
 def kindOf (st : SO) (ver : String) : String :=
   match st.node? ver with
   | some ⟨_, .ver k, _⟩ =>
@@ -566,7 +569,7 @@ def kindOf (st : SO) (ver : String) : String :=
     | .value x =>
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
-      | _ => "binding"
+      | _ => if ver.endsWith " written" then "write" else "binding"
     | .write _ _ (.value x) =>
       match st.node? x with
       | some ⟨_, .val .own, _⟩ => "call"
