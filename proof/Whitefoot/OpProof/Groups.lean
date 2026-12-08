@@ -5,10 +5,11 @@ import Whitefoot.OpProof.Common
 
 `ResultFactsSound` split by the rows it speaks of, so that the exact integer
 rows, the other integer rows and the rows of `OpRowsFloat.lean` can be
-proved in separate files at once. `ResultFactsSoundRest` is proved in
-`FactsOther.lean`; `ResultFactsSoundExact` and `ResultFactsSoundIntOther`
-are open, each to be proved by item 857 or 858, and
-`resultFactsSound_of_groups` gives `ResultFactsSound` from the three.
+proved in separate files at once. `FactsOther.lean` proves
+`ResultFactsSoundRest` and gives `ResultFactsSoundIntOther` from
+`CornerHullExact`, an implication item 855 joins; `ResultFactsSoundExact` is
+open, item 857's. `resultFactsSound_of_groups` gives `ResultFactsSound` from
+the three.
 `RowFactsSound`, `ResultFactsSound` at one row, is in `Common.lean`.
 `research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs", names each group's item.
