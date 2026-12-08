@@ -1257,4 +1257,98 @@ def walkOnShell : Lowered :=
   ["function 0 node 3"]
 #guard ((checkRun walkOnShell).of "RowsKeepHandles").isEmpty
 
+/-! ## Owners a graph's scopes lose
+
+`ReleasedExactlyOnce` with its premises. The judgment agrees liveness at a
+join only for the bindings in scope in every predecessor (`joinLive`), at a
+loop head only for those in scope where the loop is entered
+(`loopAgreement`), and judges nothing at a transfer; the construct table
+closes a binding's scope before the edge that leaves it. In `joinScope` the
+box `x` is in scope on one arm of a branch only, so it is out of scope after
+the join and its scope exit does not release it; in `backedgeScope` the box
+`b`, bound in a loop's body, is live on the backedge and out of scope after
+the loop; in `transferLocal` the box `spare` is live at a self transfer and
+out of scope in the next iteration. In `argAtReturn` a self-tail call's
+argument temporary, which only its transfer consumes, holds a box at a
+return in the same node. Every step realizes its node and every premise
+holds; a scope exit ends a box it does not release, or a return leaves one
+in its activation. -/
+
+/-- `x` initialized on the branch's first arm only, then the arms join. -/
+def joinScope : Lowered :=
+  { prog := [{
+      locals := [("cond", "bool", .own), ("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "cond" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "cond")] [2, 3],
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [4],
+        nd [] [4],
+        nd [.scopeExit [["cond", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+/-- `b` initialized in a loop's body and live on its backedge; the body
+clears `more`, so the run takes one iteration. -/
+def backedgeScope : Lowered :=
+  { prog := [{
+      locals := [("more", "bool", .own), ("b", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "more" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "more")] [2, 4],
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [3],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 1),
+        nd [.scopeExit [["more", "b"]]] [5],
+        nd [retStatus 0] []] }] }
+
+/-- `step(true)`, whose first iteration binds the box `spare` and transfers
+to `step(false)` with `spare` live. -/
+def transferLocal : Lowered :=
+  { prog := [{
+      locals := [("seen", "u64", .own)],
+      nodes := [
+        nd [.call 1 [.own (lit (bool true))] [] (some "seen") false] [1],
+        nd [.scopeExit [["seen"]]] [2],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own)], locals := [("spare", "Box<u64>", .own), ("high", "u64", .own)],
+      result := some "u64",
+      nodes := [
+        nd [.branch (B "more")] [1, 4],
+        nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
+        nd [.call 1 [.own (lit (bool false))] [] none true, .scopeExit [["more"]]] [3],
+        nd [.transfer 1 1] [],
+        nd [.init "high" (.leaf (lit (u 7)))] [5],
+        nd [.scopeExit [["more", "high"]]] [6],
+        nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
+
+/-- `take(b)`, whose one node passes its parameter to a self-tail call and
+returns in place of the transfer. -/
+def argAtReturn : Lowered :=
+  { prog := [{
+      locals := [("b", "Box<u64>", .own), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.call 1 [.own (mv (B "b"))] [] (some "seen") false] [2],
+        nd [.scopeExit [["b", "seen"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("x", "Box<u64>", .own)], result := some "u64",
+      nodes := [
+        nd [.call 1 [.own (mv (B "x"))] [] none true, .ret (some (.leaf (lit (u 7)))) none] []] }] }
+
+/-- Whether a run's steps all realize their nodes and meet the step premises
+of `ReleasedExactlyOnce`, and its graph meets the graph premise. -/
+def statementPremisesHold (L : Lowered) : Bool :=
+  premisesHold L && programReleasesOwners cells L.pr L.prog && realizedThroughout (checkRun L) &&
+    ((checkRun L).of "RowsKeepHandles").isEmpty && ((checkRun L).of "ExitsWalkTheirType").isEmpty
+
+#guard [joinScope, backedgeScope, transferLocal, argAtReturn].all statementPremisesHold
+#eval expectEq "joinScope's owners lost" ((checkRun joinScope).of "ReleasedExactlyOnce")
+  ["function 0 node 4: a scope exit ends an owner it does not release",
+   "function 0 node 5: a return leaves an owner in its activation"]
+#eval expectEq "backedgeScope's owners lost" ((checkRun backedgeScope).of "ReleasedExactlyOnce")
+  ["function 0 node 4: a scope exit ends an owner it does not release",
+   "function 0 node 5: a return leaves an owner in its activation"]
+#eval expectEq "transferLocal's owners lost" ((checkRun transferLocal).of "ReleasedExactlyOnce")
+  ["function 1 node 6: a return leaves an owner in its activation"]
+#eval expectEq "argAtReturn's owners lost" ((checkRun argAtReturn).of "ReleasedExactlyOnce")
+  ["function 1 node 0: a return leaves an owner in its activation"]
+
 end OwnCounter
