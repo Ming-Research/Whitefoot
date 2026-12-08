@@ -366,13 +366,7 @@ impl Reasoning<'_, '_, '_> {
                         )),
                     });
                 }
-                if let Some(event) =
-                    self.establish_invariant_l0(&invariant.relation, &mut state.facts)
-                {
-                    self.vocabulary
-                        .invariant_events
-                        .push((event, reliance::InvariantSource::Loop(loop_id)));
-                }
+                self.establish_invariant_l0(&invariant.relation, &mut state.facts);
             }
         }
     }
@@ -384,16 +378,16 @@ impl Reasoning<'_, '_, '_> {
         &mut self,
         relation: &CheckedAffineRelation,
         facts: &mut FactState,
-    ) -> Option<FlowEventId> {
+    ) {
         let Some(Relation::Bound { left, right, bound }) =
             self.checked_affine_relation_l0(relation)
         else {
-            return None;
+            return;
         };
         let projected = if relation.equality {
             // Both directions must be representable before either is added.
             if bound.checked_neg().is_none() {
-                return None;
+                return;
             }
             Relation::Equal {
                 left,
@@ -407,7 +401,6 @@ impl Reasoning<'_, '_, '_> {
             .vocabulary
             .proof_event(FlowEventKind::S16, Some(&relation.node_path));
         facts.establish(&projected, &mut self.vocabulary.derivations, event);
-        Some(event)
     }
 
     pub(super) fn checked_affine_relation_inequality(

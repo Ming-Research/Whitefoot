@@ -86,24 +86,10 @@
 //! proofs nor models a proof failure path, and a proof statement carries an
 //! empty footprint.
 //!
-//! # Proofs that rest on an earlier member
-//!
-//! A member's obligations, and a pair's separation, are proved in the state
-//! the flow reaches at that member, which holds every fact the members
-//! before it established. Overlapped, a member may run before an earlier one
-//! completes, or while it never completes [HOST-1], so neither may rest on a
-//! fact a member before it in the run establishes [PAR-1]. The flow records,
-//! from the derivations it retains, the latest earlier statement each
-//! statement's proofs and each planned separation's proof rest on; this
-//! judgment reads only that record, through [`BlockReliance`].
-//!
 //! **Invariant.** This judgment consults typing, declared effect rows,
 //! resolved places [REF-1, OWN-7], and statement-graph exit edges. It cannot
 //! turn an accepted program into a rejected one or move a required check.
 
-use std::collections::{BTreeMap, HashMap};
-
-use super::entailment::Reliance;
 use super::loop_permission::LoopPermission;
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction, CheckedLoopId,
@@ -275,15 +261,6 @@ pub(crate) enum Denial {
     WaitingCall { side: PairSide, call: NodePath },
     /// A call can observe or decide an independently ordered cell [SHARE-3].
     DecisionCell { side: PairSide, call: NodePath },
-    /// A proof the second statement needs rests on a fact the first
-    /// establishes, which holds only once the first has completed [PAR-1].
-    RestsOnFirst {
-        /// The obligation's node, inside the second statement.
-        obligation: NodePath,
-        /// The node inside the first statement that establishes the fact,
-        /// where the flow names one.
-        fact: Option<NodePath>,
-    },
 }
 
 impl Denial {
@@ -296,7 +273,6 @@ impl Denial {
             | Self::UnclassifiedForm { .. } => 1,
             Self::SkippingExit { .. } => 2,
             Self::WaitingCall { .. } | Self::DecisionCell { .. } => 3,
-            Self::RestsOnFirst { .. } => 4,
         }
     }
 }
@@ -786,24 +762,12 @@ impl<'check> Program<'check> {
             loops: Vec::new(),
             context_awaits: Vec::new(),
         };
-        // [PAR-1] the planned pair range separations the analysis proved,
-        // each with what its proof rests on.
-        let evidence = &function.entailment.permission_evidence;
+        // [PAR-1] the planned pair range separations the analysis proved.
         let proved = function
             .permission_separation_queries
             .iter()
-            .zip(&evidence.separations)
-            .enumerate()
-            .filter_map(|(index, (query, proved))| {
-                proved.then(|| ProvedSeparation {
-                    query,
-                    rests_on: match evidence.separation_reliance.get(index) {
-                        Some(Some(reliance)) => Rests::On(reliance),
-                        Some(None) => Rests::Nothing,
-                        None => Rests::Unknown,
-                    },
-                })
-            })
+            .zip(&function.entailment.permission_evidence.separations)
+            .filter_map(|(query, proved)| proved.then_some(query))
             .collect::<Vec<_>>();
         let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
         while let Some(block) = blocks.pop() {
@@ -811,7 +775,6 @@ impl<'check> Program<'check> {
                 &places,
                 &function.waiting.calls,
                 block,
-                &evidence.members,
                 &proved,
                 &mut permissions,
             );
@@ -866,8 +829,7 @@ impl<'check> Program<'check> {
         places: &PlaceMap,
         waiting: &[NodePath],
         block: &'check [CheckedStatement],
-        members: &BTreeMap<NodePath, Reliance>,
-        proved: &[ProvedSeparation<'_>],
+        proved: &[&PermissionSeparationQuery],
         permissions: &mut FunctionPermissions,
     ) {
         if block.len() < 2 {
@@ -877,28 +839,6 @@ impl<'check> Program<'check> {
             .iter()
             .map(|statement| self.classify_waiting(places, waiting, statement))
             .collect::<Vec<_>>();
-        let reliance = BlockReliance::of(block, &classified, members);
-        for (index, window) in classified.windows(2).enumerate() {
-            let [first, second] = window else {
-                continue;
-            };
-            // The ledger reports adjacencies a writer can act on. A pair of
-            // two statements neither of which holds a call has no hand-out to
-            // gain and would bury the lines that do, so it is judged for the
-            // run walk below and not reported.
-            let (Some(first_site), Some(second_site)) = (&first.site, &second.site) else {
-                continue;
-            };
-            if first_site.call.is_none() && second_site.call.is_none() {
-                continue;
-            }
-            permissions.pairs.push(PermissionPair {
-                first: first_site.clone(),
-                second: second_site.clone(),
-                verdict: self.judge(&reliance, index, first, second, proved),
-            });
-        }
-        let starts = self.collect_runs(&reliance, &classified, proved, permissions);
         // Group calls need not be adjacent. Retain an answer for each call
         // and every later statement: non-call statements run on the owning
         // thread inside the window and can also form borrowed arguments.
@@ -918,20 +858,11 @@ impl<'check> Program<'check> {
                     .iter()
                     .map(|member| member.footprint.as_ref().ok())
                     .collect::<Option<Vec<_>>>();
-                // Lowering groups two calls only inside one run, whose
-                // separations rest on nothing from the run's start on.
-                let start = if starts[later] == starts[index] {
-                    starts[index]
-                } else {
-                    index
-                };
                 let conflict = if let Some(before_second) = before_second {
                     let oracle = PairSeparationOracle {
                         first: &first_site.statement,
                         second: &second_site.statement,
                         proved,
-                        reliance: &reliance,
-                        start,
                         before_second,
                     };
                     first_site
@@ -952,6 +883,27 @@ impl<'check> Program<'check> {
                 });
             }
         }
+        for window in classified.windows(2) {
+            let [first, second] = window else {
+                continue;
+            };
+            // The ledger reports adjacencies a writer can act on. A pair of
+            // two statements neither of which holds a call has no hand-out to
+            // gain and would bury the lines that do, so it is judged for the
+            // run walk below and not reported.
+            let (Some(first_site), Some(second_site)) = (&first.site, &second.site) else {
+                continue;
+            };
+            if first_site.call.is_none() && second_site.call.is_none() {
+                continue;
+            }
+            permissions.pairs.push(PermissionPair {
+                first: first_site.clone(),
+                second: second_site.clone(),
+                verdict: self.judge(first, second, proved),
+            });
+        }
+        self.collect_runs(&classified, proved, permissions);
     }
 
     /// [WAIT-3] where each bound spawn of one block is joined: before the
@@ -1093,15 +1045,12 @@ impl<'check> Program<'check> {
         }
     }
 
-    /// The verdict of the adjacency of the statements at `index` and
-    /// `index + 1`.
+    /// The verdict of one ordered adjacency.
     fn judge(
         &self,
-        reliance: &BlockReliance<'_>,
-        index: usize,
         first: &Classified,
         second: &Classified,
-        proved: &[ProvedSeparation<'_>],
+        proved: &[&PermissionSeparationQuery],
     ) -> PermissionVerdict {
         for (side, classified) in [(PairSide::First, first), (PairSide::Second, second)] {
             match &classified.footprint {
@@ -1155,18 +1104,10 @@ impl<'check> Program<'check> {
             first: &first_site.statement,
             second: &second_site.statement,
             proved,
-            reliance,
-            start: index,
             before_second: vec![left],
         };
-        if let Some(denial) = footprint_conflict(&oracle, left, right) {
-            return PermissionVerdict::Denied(denial);
-        }
-        match reliance.member(index + 1, index) {
-            Some(rests) => PermissionVerdict::Denied(Denial::RestsOnFirst {
-                obligation: rests.obligation.clone(),
-                fact: rests.fact.clone(),
-            }),
+        match footprint_conflict(&oracle, left, right) {
+            Some(denial) => PermissionVerdict::Denied(denial),
             None => PermissionVerdict::PermittedEligible,
         }
     }
@@ -1177,19 +1118,12 @@ impl<'check> Program<'check> {
     /// separates it from every earlier member. This is the literal [PAR-1]
     /// composition rule and preserves the first-statement proof context that
     /// an origin-free union would erase.
-    ///
-    /// A statement whose proofs rest on a fact a member of the run
-    /// establishes does not join it, and a separation joins a pair only when
-    /// its proof rests on no member of the run [PAR-1]. The answer is, for
-    /// each statement, the index of the first member of its run.
     fn collect_runs(
         &self,
-        reliance: &BlockReliance<'_>,
         classified: &[Classified],
-        proved: &[ProvedSeparation<'_>],
+        proved: &[&PermissionSeparationQuery],
         permissions: &mut FunctionPermissions,
-    ) -> Vec<usize> {
-        let mut starts = (0..classified.len()).collect::<Vec<_>>();
+    ) {
         let mut run: Vec<usize> = Vec::new();
         let mut flush = |run: &mut Vec<usize>| {
             let sites = run
@@ -1221,39 +1155,34 @@ impl<'check> Program<'check> {
                 run.push(index);
                 continue;
             }
-            let start = run[0];
-            let conflicts = reliance.member(index, start).is_some()
-                || run.iter().any(|earlier| {
-                    let first = &classified[*earlier];
-                    let (Some(first_site), Some(second_site), Ok(first_footprint)) =
-                        (&first.site, &statement.site, &first.footprint)
-                    else {
-                        return true;
-                    };
-                    // A run is contiguous, so the statements between this pair
-                    // are the run members between them, each with a footprint.
-                    let oracle = PairSeparationOracle {
-                        first: &first_site.statement,
-                        second: &second_site.statement,
-                        proved,
-                        reliance,
-                        start,
-                        before_second: classified[*earlier..index]
-                            .iter()
-                            .filter_map(|member| member.footprint.as_ref().ok())
-                            .collect(),
-                    };
-                    footprint_conflict(&oracle, first_footprint, footprint).is_some()
-                });
+            let conflicts = run.iter().any(|earlier| {
+                let first = &classified[*earlier];
+                let (Some(first_site), Some(second_site), Ok(first_footprint)) =
+                    (&first.site, &statement.site, &first.footprint)
+                else {
+                    return true;
+                };
+                // A run is contiguous, so the statements between this pair
+                // are the run members between them, each with a footprint.
+                let oracle = PairSeparationOracle {
+                    first: &first_site.statement,
+                    second: &second_site.statement,
+                    proved,
+                    before_second: classified[*earlier..index]
+                        .iter()
+                        .filter_map(|member| member.footprint.as_ref().ok())
+                        .collect(),
+                };
+                footprint_conflict(&oracle, first_footprint, footprint).is_some()
+            });
             if conflicts {
                 flush(&mut run);
+                run.push(index);
             } else {
-                starts[index] = start;
+                run.push(index);
             }
-            run.push(index);
         }
         flush(&mut run);
-        starts
     }
 
     /// [PAR-1] one statement as [`Self::classify`] reduces it, refused
@@ -2121,99 +2050,11 @@ fn formations_before_first<'formation>(
         .collect()
 }
 
-/// What one proved separation's proof rests on before the pair's first
-/// statement [PAR-1].
-#[derive(Clone, Copy)]
-enum Rests<'proof> {
-    Nothing,
-    On(&'proof Reliance),
-    /// The evidence records nothing for this query: it may rest on any
-    /// statement before the pair.
-    Unknown,
-}
-
-/// One planned pair range separation the flow proved [PAR-1].
-#[derive(Clone, Copy)]
-struct ProvedSeparation<'proof> {
-    query: &'proof PermissionSeparationQuery,
-    rests_on: Rests<'proof>,
-}
-
-/// [PAR-1] where, in one block, the statements' proofs and the proved
-/// separations rest: each statement's index by its node and by the site the
-/// planned queries name it by.
-struct BlockReliance<'block> {
-    block: &'block [CheckedStatement],
-    members: &'block BTreeMap<NodePath, Reliance>,
-    statements: HashMap<&'block NodePath, usize>,
-    sites: HashMap<&'block NodePath, usize>,
-}
-
-impl<'block> BlockReliance<'block> {
-    fn of(
-        block: &'block [CheckedStatement],
-        classified: &'block [Classified],
-        members: &'block BTreeMap<NodePath, Reliance>,
-    ) -> Self {
-        Self {
-            block,
-            members,
-            statements: block
-                .iter()
-                .enumerate()
-                .map(|(index, statement)| (statement.statement_path(), index))
-                .collect(),
-            sites: classified
-                .iter()
-                .enumerate()
-                .filter_map(|(index, member)| Some((&member.site.as_ref()?.statement, index)))
-                .collect(),
-        }
-    }
-
-    /// What the proofs of the statement at `member` use that a statement at
-    /// or after `start` establishes, so that it may not join a run that
-    /// begins at `start`. The one function every pair and run asks.
-    fn member(&self, member: usize, start: usize) -> Option<&'block Reliance> {
-        let reliance = self.members.get(self.block.get(member)?.statement_path())?;
-        let latest = member.checked_sub(1)?;
-        let earlier = self
-            .statements
-            .get(&reliance.statement)
-            .map_or(latest, |earlier| (*earlier).min(latest));
-        (earlier >= start).then_some(reliance)
-    }
-
-    /// Whether `proof` may separate a pair inside a run that begins at
-    /// `start`: its proof rests on no statement of the run.
-    fn usable(&self, proof: &ProvedSeparation<'_>, start: usize) -> bool {
-        let latest = || {
-            self.sites
-                .get(&proof.query.first)
-                .and_then(|first| first.checked_sub(1))
-        };
-        let earlier = match proof.rests_on {
-            Rests::Nothing => return true,
-            Rests::On(reliance) => match self.statements.get(&reliance.statement) {
-                Some(earlier) => Some(*earlier),
-                None => latest(),
-            },
-            Rests::Unknown => latest(),
-        };
-        earlier.is_none_or(|earlier| earlier < start)
-    }
-}
-
 struct PairSeparationOracle<'proof> {
     first: &'proof NodePath,
     second: &'proof NodePath,
     /// The pair range separations the flow proved [PAR-1].
-    proved: &'proof [ProvedSeparation<'proof>],
-    reliance: &'proof BlockReliance<'proof>,
-    /// The index of the first member of the run the pair is judged in: a
-    /// separation whose proof rests on a statement from there on does not
-    /// separate the pair [PAR-1].
-    start: usize,
+    proved: &'proof [&'proof PermissionSeparationQuery],
     /// The footprints of the first statement and of every statement between
     /// the two: what runs from the state both paths are interpreted in up to
     /// the second statement's own entry [PAR-1].
@@ -2248,13 +2089,11 @@ impl SeparationOracle for PairSeparationOracle<'_> {
 
     fn ranges_disjoint(&self, left: CapturedRange, right: CapturedRange) -> bool {
         let (left, right) = canonical_range_pair(left, right);
-        self.proved.iter().any(|proof| {
-            let query = proof.query;
+        self.proved.iter().any(|query| {
             query.first == *self.first
                 && query.second == *self.second
                 && query.left == left
                 && query.right == right
-                && self.reliance.usable(proof, self.start)
         })
     }
 
