@@ -583,7 +583,7 @@ def rowIshr : ScalarRow where
     match c.intTy? with
     | some t => .rel (rLe (tOpd 1) (tK ((t.bits : Int) - 1)))
     | none => .atomOnly
-  value := .fixed fun _ d => d.1.val (ishrValue d.2.1 d.2.2)
+  value := .fixed fun _ d => d.1.val (if d.1.signed then ofTwos d.1 (twos d.1 d.2.1 / 2 ^ d.2.2) else ishrValue d.2.1 d.2.2)
   facts _ c := shrFacts c
   pred _ := some .ishrDefined
   identity := noIdentity
