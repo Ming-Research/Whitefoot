@@ -149,7 +149,7 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
         read -r rebuilt changed modules <<< "$counted"
         build_label=proof-build-cached
         # A wide build keeps its own label and the row of a build from nothing.
-        if [ $((4 * rebuilt)) -gt "$modules" ]; then
+        if [ $((3 * rebuilt)) -gt "$modules" ]; then
             build_label=proof-build-cached-wide
             build_row=proof-build
         fi
