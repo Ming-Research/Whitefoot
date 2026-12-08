@@ -18,9 +18,10 @@ use super::super::derive::recording::{Summary, exercise as derivation_of};
 use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
 use super::super::sources::audit::Audit;
 use super::super::sources::contracts::ContractTable;
-use super::super::derive::Outcome;
+use super::super::derive::search::Work;
+use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::{Derivation, TypeRanges};
-use super::super::sources::{self, Context, Names, Sources};
+use super::super::sources::{self, Context, LocalInvariants, Names, NoLocalInvariants, Sources};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
@@ -29,7 +30,6 @@ use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{BindingId, CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, FunctionId};
-use crate::semantic::obligations::ObligationSubject;
 
 /// One function's state as the hook formed and checked it.
 #[derive(Clone, Debug)]
@@ -60,29 +60,43 @@ pub(crate) struct KeptForm {
     pub(crate) nominals: Vec<CheckedNominal>,
     pub(crate) elements: Vec<CheckedType>,
     pub(crate) constants: Vec<CheckedConstant>,
-    /// The program's contracts, as the relation formation recorded them
+    /// The program's contracts, as the relation formation formed them
     /// before this function was built.
     pub(crate) contracts: ContractTable,
     pub(crate) names: Names,
 }
 
 impl KeptForm {
-    /// The function's fact sources over `state` under `derivation`.
+    /// What the function's fact sources read beside its state.
+    pub(crate) fn context(&self) -> Context<'_> {
+        Context {
+            function: &self.function,
+            contracts: &self.contracts,
+            constants: &self.constants,
+            names: &self.names,
+        }
+    }
+
+    /// The function's fact sources over `state` under `derivation`, with no
+    /// local invariant's relation.
     pub(crate) fn sources(
         &self,
         state: &mut State<'_>,
         derivation: &mut dyn Derivation,
     ) -> Result<Sources, StateFailure> {
-        sources::form(
-            state,
-            derivation,
-            &Context {
-                function: &self.function,
-                contracts: &self.contracts,
-                constants: &self.constants,
-                names: &self.names,
-            },
-        )
+        sources::form(state, derivation, &self.context(), &mut NoLocalInvariants)
+    }
+
+    /// The function's fact sources over `state`, judged by the one
+    /// derivation with the shortcut as `shortcuts` says, with C7's local
+    /// invariants as `invariants` gives them, and the derivation's work.
+    pub(crate) fn judged(
+        &self,
+        state: &mut State<'_>,
+        shortcuts: Shortcuts,
+        invariants: &mut dyn LocalInvariants,
+    ) -> Result<(Sources, Work), StateFailure> {
+        sources::judge_state(state, &self.context(), shortcuts, invariants)
     }
 
     /// The function's state.
@@ -183,10 +197,10 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     let outcome = exercise(form, function.id, inputs.callees, types);
     let derivation = derivation_of(form, function, inputs.callees, types);
-    let (contracts, names) = if keep || with_sources {
-        source_inputs(function, form, inputs)
+    let names = if keep || with_sources {
+        Names::of(function, form, inputs)
     } else {
-        (ContractTable::default(), Names::default())
+        Names::default()
     };
     let runs = if with_sources {
         [
@@ -195,7 +209,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         ]
         .into_iter()
         .map(|outcome| SourcesRun {
-            audit: audit_sources(function, form, inputs, &contracts, &names, outcome.clone()),
+            audit: audit_sources(function, form, inputs, &names, outcome.clone()),
             outcome,
         })
         .collect()
@@ -211,7 +225,7 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             nominals: types.nominals.to_vec(),
             elements: types.elements.to_vec(),
             constants: inputs.constants.to_vec(),
-            contracts,
+            contracts: inputs.contracts.clone(),
             names,
         });
     }
@@ -223,48 +237,12 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     });
 }
 
-/// The contracts the relation formation recorded so far, and the source
-/// text the function's keys and payloads name things by.
-fn source_inputs(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> (ContractTable, Names) {
-    let contracts = super::super::relation::recording::current()
-        .map(|sink| sink.read(ContractTable::from_records))
-        .unwrap_or_default();
-    let mut callees = function
-        .obligations
-        .iter()
-        .filter_map(|record| match record.subject {
-            ObligationSubject::CallRequirement { callee, .. } => Some(callee),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    callees.extend(
-        form.blocks
-            .iter()
-            .flat_map(|block| &block.instructions)
-            .filter_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
-                _ => None,
-            }),
-    );
-    let names = Names {
-        module: (inputs.names.module)(function.module).unwrap_or_default(),
-        function: function.name.clone(),
-        functions: callees
-            .into_iter()
-            .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
-            .collect(),
-        nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
-    };
-    (contracts, names)
-}
-
 /// Forms the function's fact sources under the corpus derivation whose
 /// goals all have `outcome`, and audits them.
 fn audit_sources(
     function: &CheckedFunction,
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
-    contracts: &ContractTable,
     names: &Names,
     outcome: Outcome,
 ) -> Result<Audit, StateFailure> {
@@ -275,11 +253,11 @@ fn audit_sources(
     let mut state = State::new(form, function.id, inputs.callees, types)?;
     let context = Context {
         function,
-        contracts,
+        contracts: inputs.contracts,
         constants: inputs.constants,
         names,
     };
-    let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context)?;
+    let formed = sources::form(&mut state, &mut TypeRanges { outcome }, &context, &mut NoLocalInvariants)?;
     sources::audit::audit(&mut state, function, &formed)
 }
 

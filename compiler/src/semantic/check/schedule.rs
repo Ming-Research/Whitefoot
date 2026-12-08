@@ -62,6 +62,15 @@ impl Checker<'_, '_> {
             })
             .collect::<Vec<_>>();
         let mut renamed_analyses: HashMap<RenamingClass, (usize, usize)> = HashMap::new();
+        // Every contract the inventory's calls read was formed before its
+        // first analysis: the signatures' in their own pass, the bodies' in
+        // their checks.
+        let contracts = self
+            .types
+            .contracts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         self.analysis.renamed_summaries = vec![false; functions.len()];
         let contract_queries = self.analysis.contract_queries.clone();
         // [MOD-8] the concrete inventory's analyses may stand on receipts;
@@ -118,6 +127,7 @@ impl Checker<'_, '_> {
                 let module = |id: crate::ModuleId| names.module(id);
                 let inputs = AnalysisInputs {
                     callees,
+                    contracts: &contracts,
                     constants: &types.checked_constants,
                     nominals: &types.nominals,
                     elements: &types.elements,
@@ -371,6 +381,7 @@ impl Checker<'_, '_> {
                     let module = |id: crate::ModuleId| names.module(id);
                     let inputs = AnalysisInputs {
                         callees,
+                        contracts: &contracts,
                         constants: &types.checked_constants,
                         nominals: &types.nominals,
                         elements: &types.elements,

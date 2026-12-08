@@ -38,12 +38,16 @@ use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrProof, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrValueId,
 };
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedType, FunctionId};
+use crate::semantic::analysis_form::AnalysisInputs;
+use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedSourceProof, CheckedType, FunctionId};
+use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
-use super::derive::Outcome;
-use derivation::Derivation;
+use super::derive::search::Work;
+use super::derive::{Outcome, Shortcuts, add};
+use super::state::Types;
+use derivation::{Derivation, One};
 use obligations::{DraftKind, ObligationKey, RecordKind};
 use operations::{IntegerStep, Mode};
 use payloads::{Origin, Payload};
@@ -187,6 +191,39 @@ pub(crate) struct Names {
     pub(crate) nodes: Vec<Option<String>>,
 }
 
+impl Names {
+    /// The names `function`'s keys and payloads read: its module's and its
+    /// own, each callee's, and each node's of its analysis phase `form`.
+    pub(crate) fn of(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Self {
+        let mut callees = function
+            .obligations
+            .iter()
+            .filter_map(|record| match record.subject {
+                ObligationSubject::CallRequirement { callee, .. } => Some(callee),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        callees.extend(
+            form.blocks
+                .iter()
+                .flat_map(|block| &block.instructions)
+                .filter_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => Some(call.callee),
+                    _ => None,
+                }),
+        );
+        Self {
+            module: (inputs.names.module)(function.module).unwrap_or_default(),
+            function: function.name.clone(),
+            functions: callees
+                .into_iter()
+                .filter_map(|callee| Some((callee, (inputs.names.function)(callee)?)))
+                .collect(),
+            nodes: form.analysis.nodes.iter().map(inputs.names.node).collect(),
+        }
+    }
+}
+
 /// What the walk reads beside the state.
 pub(crate) struct Context<'c> {
     pub(crate) function: &'c CheckedFunction,
@@ -195,17 +232,86 @@ pub(crate) struct Context<'c> {
     pub(crate) names: &'c Names,
 }
 
-/// The fact sources of one function, judged under `derivation`.
+/// C7's local invariants [INV-1], which #474 owns: the walk hands each
+/// local invariant's proof instruction to them at its point, and they judge
+/// it and publish its relation after it where they prove it. Until then a
+/// local invariant's record is another block's ([`Slot::Other`]).
+pub(crate) trait LocalInvariants {
+    fn invariant(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        proof: &CheckedSourceProof,
+    ) -> Result<(), StateFailure>;
+}
+
+/// No local invariant's relation, as the walk runs before #474.
+pub(crate) struct NoLocalInvariants;
+
+impl LocalInvariants for NoLocalInvariants {
+    fn invariant(
+        &mut self,
+        _: &mut State<'_>,
+        _: &mut dyn Derivation,
+        _: Point,
+        _: &CheckedSourceProof,
+    ) -> Result<(), StateFailure> {
+        Ok(())
+    }
+}
+
+/// The fact sources of one function, judged under `derivation`, with
+/// C7's local invariants as `invariants` gives them.
 pub(crate) fn form(
     state: &mut State<'_>,
     derivation: &mut dyn Derivation,
     context: &Context<'_>,
+    invariants: &mut dyn LocalInvariants,
 ) -> Result<Sources, StateFailure> {
     let mut walk = Walk::new(state, context)?;
     for block in state.order().to_vec() {
-        walk.block(state, derivation, block)?;
+        walk.block(state, derivation, invariants, block)?;
     }
     walk.finish(state)
+}
+
+/// The fact sources of one function over its state, judged by the one
+/// derivation [DER-1] with the shortcut as `shortcuts` says, and the
+/// derivation's work, its joins' included.
+pub(crate) fn judge_state(
+    state: &mut State<'_>,
+    context: &Context<'_>,
+    shortcuts: Shortcuts,
+    invariants: &mut dyn LocalInvariants,
+) -> Result<(Sources, Work), StateFailure> {
+    let mut one = One::new(shortcuts);
+    let sources = form(state, &mut one, context, invariants)?;
+    Ok((sources, add(one.work, state.join_work())))
+}
+
+/// The fact sources of the function whose analysis phase is `form`, judged
+/// by the one derivation: the one path by which the new checker answers a
+/// function's records, under the draft's rules and in the corpus test alike.
+pub(crate) fn judged(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+    shortcuts: Shortcuts,
+) -> Result<Sources, StateFailure> {
+    let names = Names::of(function, form, inputs);
+    let types = Types {
+        nominals: inputs.nominals,
+        elements: inputs.elements,
+    };
+    let mut state = State::new(form, function.id, inputs.callees, types)?;
+    let context = Context {
+        function,
+        contracts: inputs.contracts,
+        constants: inputs.constants,
+        names: &names,
+    };
+    judge_state(&mut state, &context, shortcuts, &mut NoLocalInvariants).map(|(sources, _)| sources)
 }
 
 /// The spelling of `value` at `point` once the walk has gone over the
@@ -245,7 +351,7 @@ fn walked<'c>(
 ) -> Result<Walk<'c>, StateFailure> {
     let mut walk = Walk::new(state, context)?;
     for block in state.order().to_vec() {
-        walk.block(state, derivation, block)?;
+        walk.block(state, derivation, &mut NoLocalInvariants, block)?;
     }
     Ok(walk)
 }
@@ -316,7 +422,13 @@ impl<'c> Walk<'c> {
         })
     }
 
-    fn block(&mut self, state: &mut State<'_>, derivation: &mut dyn Derivation, block: usize) -> Result<(), StateFailure> {
+    fn block(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        invariants: &mut dyn LocalInvariants,
+        block: usize,
+    ) -> Result<(), StateFailure> {
         let form = state.form();
         let Some(ir) = form.blocks.get(block) else {
             return Ok(());
@@ -334,6 +446,9 @@ impl<'c> Walk<'c> {
                         self.note_origin(state, point, *result, None)?;
                     }
                     self.define(state, derivation, point, *result, operation)?;
+                }
+                IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
+                    invariants.invariant(state, derivation, point, proof)?;
                 }
                 IrInstruction::Analysis(instruction) => self.instruction(state, derivation, point, instruction)?,
                 _ => {}

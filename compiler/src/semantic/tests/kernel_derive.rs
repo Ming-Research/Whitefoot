@@ -9,8 +9,8 @@
 //! the relations the new formation formed, and the test asks the state.
 
 mod adversarial;
+mod invariants;
 mod probes;
-mod stand_in;
 
 use std::collections::BTreeMap;
 
@@ -320,13 +320,13 @@ fn invariant_point(form: &IrFunction, name: &str) -> (Point, NodePath) {
 /// form gives it; the join records `v - x - y <= 1`, the other input's `-y`
 /// bounded by the requirement `y >= 1`, and the basis decides
 /// `v - y <= x + 1` with no join probed.
-/// The `+` rows' results are the stand-in's facts.
+/// The `+` rows' results are the operation table's facts.
 #[test]
 fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     let items = "fn step(x: u64, y: u64, flag: Bool) -> r: u64 pure contract {\n  requires x <= 100_u64;\n  requires y >= 1_u64;\n  requires y <= 10_u64;\n} {\n  let v = x;\n  if flag {\n    let t = v + y;\n    set v = t + 1_u64;\n  }\n  invariant sum: v - y <= x + 1_u64;\n  return v;\n}\n";
     let (kept, records) = checked(items, "step");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "sum");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -336,13 +336,13 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
 /// container its inputs leave at different values: after `swap` in one arm
 /// `first.len` is `second`'s old length, each at most 3 by a branch, so the
 /// join records `first.len <= 3` and the basis decides it with no join
-/// probed. The branch conditions are the stand-in's facts.
+/// probed. The branch conditions are the fact sources'.
 #[test]
 fn a_join_bounds_a_measure_its_inputs_change() {
     let items = "fn trade(flag: Bool) -> r: u64 pure {\n  let first = ring_new::<u64, 4>();\n  let second = ring_new::<u64, 4>();\n  let a = first.len;\n  let b = second.len;\n  if a <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if b <= 3_u64 {\n  } else {\n    return 0_u64;\n  }\n  if flag {\n    swap(first: &first, second: &second);\n  }\n  invariant small: first.len <= 3_u64;\n  return a;\n}\n";
     let (kept, records) = checked(items, "trade");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "small");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
@@ -398,13 +398,13 @@ fn constant(value: i128) -> Sum<ValueId> {
 /// one input passes `m` gives the form `m - n`, which the other input does
 /// not bound, and no form over the joined `x`, so the basis does not decide
 /// `x <= n`. Probing the join's choice proves it. The branch conditions are
-/// the stand-in's facts.
+/// the fact sources'.
 #[test]
 fn an_arm_form_is_over_fork_values_as_the_input_states_it() {
     let items = "fn chosen(m: u64, n: u64, flag: Bool) -> r: u64 pure {\n  let x = 0_u64;\n  if flag {\n    if m <= n {\n      set x = m;\n    } else {\n      return 0_u64;\n    }\n  } else {\n    set x = n;\n  }\n  invariant below: x <= n;\n  return x;\n}\n";
     let (kept, records) = checked(items, "chosen");
     let mut state = kept.state().expect("the state forms");
-    stand_in::walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
+    invariants::walk(&kept, &records, &mut state, Shortcuts::On);
     let (point, node) = invariant_point(&kept.form, "below");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(!basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));

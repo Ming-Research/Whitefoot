@@ -1,0 +1,58 @@
+# Temporary, for #796: the tests the fast check refuses by name that this
+# work changes (decision fast-checks-never-run-a-whole-walk): the three
+# growth probes of the derivation over the real fact sources, and the corpus
+# tests of the new checker's recordings with the relation formation and type
+# property tests, which read one corpus walk in one process. Deleted before the full check.
+name: tmp w796
+
+on:
+  push:
+    branches: [work-796-26e0fade]
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_GATE_LTO: "off"
+
+jobs:
+  walks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up the machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          cargo --version
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_LOCK_DIR=$RUNNER_TEMP/check-lock" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=7200" >> "$GITHUB_ENV"
+
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Build the library tests
+        run: |
+          perl .github/run-check.pl tmp/build cargo test --manifest-path compiler/Cargo.toml \
+            --profile gate --locked --offline --lib --no-run
+          sh .github/host-toolchain.sh wait
+
+      - name: The growth probes
+        if: ${{ !cancelled() }}
+        run: |
+          perl .github/run-check.pl tmp/probes cargo test --manifest-path compiler/Cargo.toml \
+            --profile gate --locked --offline --lib -- --nocapture \
+            semantic::tests::kernel_derive::probes::a_
+
+      - name: The corpus walk
+        if: ${{ !cancelled() }}
+        run: |
+          perl .github/run-check.pl tmp/corpus cargo test --manifest-path compiler/Cargo.toml \
+            --profile gate --locked --offline --lib -- --nocapture \
+            driver::tests::kernel_corpus:: \
+            driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms \
+            driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed

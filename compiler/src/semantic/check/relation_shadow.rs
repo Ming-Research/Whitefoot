@@ -1,11 +1,14 @@
 //! The active checker's environment for the relation formation of
-//! `kernel::relation` [REL-1], the recording a compiler test reads, and the
-//! rejection the draft's rules give where that formation refuses [REL-5].
+//! `kernel::relation` [REL-1], the recording a compiler test reads, the
+//! unit's contract table the new checker's sources read, and the rejection
+//! the draft's rules give where that formation refuses [REL-5].
 //!
 //! While a test records, or while the unit is judged under the draft's rules
 //! [`crate::RuleSet::Draft`], each site of the active checker forms its
 //! relation a second time through [`kernel::relation::form`] just before its
-//! own formation. A test's recording keeps both outcomes. Under the draft's
+//! own formation. A test's recording keeps both outcomes, and each
+//! requirement and postcondition formed is kept in the unit's contract
+//! table, its clause's first formation. Under the draft's
 //! rules a refused form stops the site with the draft's [REL-5] rejection in
 //! place of the active outcome, unless the active checker rejects the same
 //! node, or one containing it, by a rule the draft defines before REL-5 that
@@ -16,6 +19,7 @@
 //! changes.
 
 use std::collections::HashMap;
+use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, is_generic_numeric_literal};
@@ -26,7 +30,8 @@ use crate::{
 
 use super::super::entailment::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
-use super::super::kernel::relation::recording::{self, ContractOrigin, FormationRecord, OldOutcome, Site};
+use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
+use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::relation::{
     CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version, form,
@@ -39,7 +44,7 @@ use super::super::model::{
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::GenericParameter;
-use super::super::postcondition::CheckedPostconditionSelector;
+use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -87,7 +92,6 @@ impl DraftStop {
 /// One relation as a test's recording keeps it, but the active outcome.
 struct Recorded {
     site: Site,
-    origin: Option<ContractOrigin>,
     home: Option<(String, String)>,
     range: bool,
     spelling: String,
@@ -105,7 +109,6 @@ impl Shadow {
         if let Some(recorded) = self.record {
             recording::record(FormationRecord {
                 site: recorded.site,
-                origin: recorded.origin,
                 home: recorded.home,
                 range: recorded.range,
                 spelling: recorded.spelling,
@@ -174,6 +177,19 @@ impl Checker<'_, '_> {
     /// The new formation of the relation at `node`, where a test records or
     /// the unit is judged under the draft's rules.
     pub(super) fn shadow_relation(&self, site: RelationSite<'_>, node: NodeId) -> Option<Shadow> {
+        self.shadow_contract(site, node, None)
+    }
+
+    /// [`Self::shadow_relation`], where a contract's relation is kept in the
+    /// unit's contract table for the new checker's sources: keyed by `key`,
+    /// a postcondition's block, route and result ordinal, or else by the
+    /// node it is formed at.
+    fn shadow_contract(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+    ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         let recording = recording::active();
         if !draft && !recording {
@@ -189,6 +205,7 @@ impl Checker<'_, '_> {
             )
         };
         let new = formed_at(&site);
+        self.keep_contract(&site, node, key, &new);
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -207,6 +224,40 @@ impl Checker<'_, '_> {
             None
         };
         Some(Shadow { record, draft })
+    }
+
+    /// Keeps a contract's relation `new`, formed at `node`, in the unit's
+    /// contract table, keyed by `key` where it is given.
+    fn keep_contract(
+        &self,
+        site: &RelationSite<'_>,
+        node: NodeId,
+        key: Option<(crate::NodePath, Option<PayloadRoute>, u32)>,
+        new: &Result<Formed<Read>, FormationFailure>,
+    ) {
+        let clause = match site.site {
+            Site::Requires => ClauseKind::Requires,
+            Site::Ensures => ClauseKind::Ensures,
+            Site::TypeInvariant | Site::HeaderInvariant | Site::LocalInvariant => return,
+        };
+        let tree = &self.types.declarations.tree;
+        let (Some(function), Ok(path)) = (site.function, tree.path(node)) else {
+            return;
+        };
+        let (node_path, route, ordinal) = key.unwrap_or_else(|| (path.clone(), None, 0));
+        let contract = Contract {
+            node: node_path,
+            route,
+            ordinal,
+            result_list: function.result_list.is_some(),
+            spelling: tree.source_spelling(node).unwrap_or_default(),
+            formed: new.clone().map_err(|failure| format!("{failure:?}")),
+        };
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .add(function.id, clause, contract);
     }
 
     /// What a test's recording keeps of the relation at `node`, formed `new`
@@ -237,19 +288,8 @@ impl Checker<'_, '_> {
                 _ => None,
             }
         });
-        let origin = match (site.function, tree.path(node)) {
-            (Some(function), Ok(path)) => Some(ContractOrigin {
-                function: function.id,
-                node: path.clone(),
-                route: None,
-                ordinal: 0,
-                result_list: function.result_list.is_some(),
-            }),
-            _ => None,
-        };
         Recorded {
             site: site.site,
-            origin,
             home,
             range,
             spelling: tree.source_spelling(node).unwrap_or_default(),
@@ -408,7 +448,8 @@ impl Checker<'_, '_> {
         let tree = &self.types.declarations.tree;
         let clause = tree.node_with_path(&selector.block)?;
         let expression = tree.first_child_with(clause, Production::ClauseExpr).ok()??;
-        let mut shadow = self.shadow_relation(
+        // A postcondition is keyed by its block and carries its route.
+        self.shadow_contract(
             RelationSite {
                 site: Site::Ensures,
                 check_context: &check_context,
@@ -417,18 +458,8 @@ impl Checker<'_, '_> {
                 binder: None,
             },
             expression,
-        )?;
-        // A postcondition is keyed by its block and carries its route.
-        if let Some(recorded) = shadow.record.as_mut() {
-            recorded.origin = Some(ContractOrigin {
-                function: selector.function,
-                node: selector.block.clone(),
-                route: selector.route,
-                ordinal: selector.ordinal,
-                result_list: context.function.result_list.is_some(),
-            });
-        }
-        Some(shadow)
+            Some((selector.block.clone(), selector.route, selector.ordinal)),
+        )
     }
 }
 

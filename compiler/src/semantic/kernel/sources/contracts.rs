@@ -17,7 +17,6 @@ use super::{Claim, Goal, Unsupported, Walk};
 use crate::NodePath;
 use crate::ir::IrAnalysisCall;
 use crate::ir::IrValueId;
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{
     Formed as FormedRelation, Linear, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
@@ -47,8 +46,16 @@ pub(crate) struct Contract {
     pub(crate) formed: Result<FormedRelation<Read>, String>,
 }
 
+/// Which clause of a contract a relation is formed from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ClauseKind {
+    Requires,
+    Ensures,
+}
+
 /// Every function's formed requirements and postconditions, each in source
-/// order.
+/// order: one table per checked unit, which the relation formation fills as
+/// it forms each clause, before any body's sources read it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ContractTable {
     requires: HashMap<FunctionId, Vec<Contract>>,
@@ -56,35 +63,19 @@ pub(crate) struct ContractTable {
 }
 
 impl ContractTable {
-    /// The table of what the relation formation formed for each contract,
-    /// the first formation of a clause kept.
-    pub(crate) fn from_records(records: &[FormationRecord]) -> Self {
-        let mut table = Self::default();
-        for record in records {
-            let Some(origin) = &record.origin else {
-                continue;
-            };
-            let contracts = match record.site {
-                Site::Requires => table.requires.entry(origin.function).or_default(),
-                Site::Ensures => table.ensures.entry(origin.function).or_default(),
-                Site::TypeInvariant | Site::HeaderInvariant | Site::LocalInvariant => continue,
-            };
-            if contracts.iter().any(|contract| contract.node == origin.node) {
-                continue;
-            }
-            contracts.push(Contract {
-                node: origin.node.clone(),
-                route: origin.route,
-                ordinal: origin.ordinal,
-                result_list: origin.result_list,
-                spelling: record.spelling.clone(),
-                formed: record.new.clone().map_err(|failure| format!("{failure:?}")),
-            });
+    /// Adds the relation the formation formed for one clause of
+    /// `function`'s contract, unless the clause has one already: the first
+    /// formation of a clause is kept, each function's in source order.
+    pub(crate) fn add(&mut self, function: FunctionId, clause: ClauseKind, contract: Contract) {
+        let contracts = match clause {
+            ClauseKind::Requires => self.requires.entry(function).or_default(),
+            ClauseKind::Ensures => self.ensures.entry(function).or_default(),
+        };
+        if contracts.iter().any(|kept| kept.node == contract.node) {
+            return;
         }
-        for contracts in table.requires.values_mut().chain(table.ensures.values_mut()) {
-            contracts.sort_by(|left, right| left.node.components().cmp(right.node.components()));
-        }
-        table
+        let at = contracts.partition_point(|kept| kept.node.components() <= contract.node.components());
+        contracts.insert(at, contract);
     }
 
     /// The requirements of `function`, in source order.

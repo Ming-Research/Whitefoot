@@ -15,7 +15,7 @@ use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::values::{Node, ValueId};
 
-use super::stand_in::walk;
+use super::invariants::walk;
 use super::{SPREAD, at_most, checked, constant, each_invariant, the_join, values_of};
 
 /// One deterministic stream of small numbers.
@@ -243,11 +243,11 @@ fn a_remaining_input_with_no_supremum_leaves_its_forms_unbounded() {
     assert!(checked_join);
 }
 
-/// Each local invariant's outcome in `probe`, the stand-in's facts given.
+/// Each local invariant's outcome in `probe`, the fact sources' facts given.
 fn outcomes(items: &str) -> BTreeMap<String, Outcome> {
     let (kept, records) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On)
+    walk(&kept, &records, &mut state, Shortcuts::On)
         .invariants
         .into_iter()
         .collect()

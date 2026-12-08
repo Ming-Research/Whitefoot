@@ -660,6 +660,10 @@ struct TypeContext<'unit> {
     exhibited_rows: HashMap<FunctionId, String>,
     /// Diagnostic replay is entered only after an ordinary EFF-2 rejection.
     effect_repairs: effect_repairs::RepairMode,
+    /// The relations the new formation formed for each function's contract,
+    /// where it forms them: under the draft's rules, or while a test records
+    /// (`relation_shadow`). The new checker's sources read them.
+    contracts: std::sync::Mutex<super::kernel::sources::contracts::ContractTable>,
 }
 
 /// Scratch of one structural body attempt. Only finite loop summaries survive
@@ -928,10 +932,6 @@ fn check_semantics_attempt(
     receipts: Option<&dyn receipts::ProofReceipts>,
     repair_mode: effect_repairs::RepairMode,
 ) -> Result<CheckedProgramData, CheckStop> {
-    // The new checker's contract table a compiler test forms reads only the
-    // relations this attempt forms: its function ids are this unit's.
-    #[cfg(test)]
-    super::kernel::relation::recording::begin_check();
     DeclarationInventory::new(resolved).and_then(|declarations| {
         declarations.check_entry_positions()?;
         let mut types = TypeContext::new(&declarations);
@@ -3648,6 +3648,7 @@ impl<'unit> TypeContext<'unit> {
             exhibited_writes: Default::default(),
             exhibited_rows: Default::default(),
             effect_repairs: effect_repairs::RepairMode::Ordinary,
+            contracts: Default::default(),
             functions_by_declaration: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),

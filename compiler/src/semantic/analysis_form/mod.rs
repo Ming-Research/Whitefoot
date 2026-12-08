@@ -33,6 +33,13 @@ use crate::ir::{
 pub(crate) struct AnalysisInputs<'a> {
     /// Each function's parameter modes and declared writes, by function id.
     pub(crate) callees: &'a [EntailmentCallee],
+    /// The relations the new formation formed for each function's contract,
+    /// which the new checker's sources read.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the new checker's sources read it, and only compiler tests form them")
+    )]
+    pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
     /// The program's nominal declarations, by nominal id, and element types,
