@@ -120,6 +120,17 @@ under the row; the laws hold on `T`; no value of `T` has release work.
 `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` take
 their values in `T`; the two proofs adapt.
 
+**A premise is added only where a rule gives it.** The model states the
+rules' own sentences, so each premise above names the rule sentence that
+gives it, and where none does the machine is corrected to the rule's words
+instead. `markRelease` is the case to settle: PAR-4 and WAIT-2 line 4 put no
+condition on the type of a mark ("the copy records whether the member marked
+the cell"), so either a rule gives that a mark's value has no release work (a
+value that reads no storage, by the rules of constants), or the machine's
+copy of a mark holds a flag and not the mark. A premise neither a rule nor a
+correction of the machine supports is a gap of the rule, reported for an item
+of its own.
+
 ## 4. A gap in PAR-1 itself
 
 Read from the rule, not run. A later member's domain obligations are proved
@@ -145,6 +156,20 @@ hold in the state before the first member without the earlier members'
 postconditions. This is reported as an observation for an item of its own;
 block A adds the statement (`TakenMemberStepsDefined`, open) with its premise
 named, so the gap stays visible in the table.
+
+The active specification reads the same way (read on 2026-12-07, not run).
+Its PAR-1 permits two adjacent statements by their paths alone and then says
+"every partial operation in the window has already been discharged by its
+owning static Goal"; its HOST-1 lets an overlapped statement run "while an
+earlier independent statement has not completed or never completes". With two
+calls, `call check(n); call use(A, n);`, where `use` requires `n < 10` and
+that requirement is proved from `check`'s postcondition, the second call
+would run with its requirement false.
+
+The gap and `coverGap` are one fact seen twice: a premise or a proof that
+holds of a member only after the members before it returned says nothing of
+that member when the site is taken. `CoveredIn` (section 3) is therefore a
+premise part L14 can give of a late member only under the corrected rule.
 
 ## 5. Each statement
 
@@ -226,15 +251,45 @@ premises, as items 798 to 803 take item 511's.
 | Block | Does | Starts |
 | --- | --- | --- |
 | A | corrects the statements of section 1 and 2, each with its instance first; restates and re-proves the two recombination theorems over a carrier and proves `AccumulationAnyTree`; states the frame lemmas, the invariants, the exchange lemma and the two halves of section 6 as open statements, each tested on the fixtures; updates `LEAN-L12.md`'s hand-off table | now |
-| S | proves `CertificateGivesDisjointness` and `NoLinearSelfHandle` | now, beside A |
-| F1, F2, F3 | prove the frame lemmas of the step function: rows, calls and returns; objects, releases and atomic statements; sites, starts and joins | after A |
-| I | proves the invariants: well-formed identities, members and their starters, references | after A |
-| G | proves the five statements of shared objects from F and I | after A |
-| R | proves `StartedStrandIsolated`, `PermissionSeparates` and `ChapterTwelveRaceFree` from F and I | after A |
-| X | proves the exchange lemma from F | after A |
-| M1 | proves the serial half | after A |
-| M2 | proves the reordering half and the three simulation statements from X, M1 and R | after A |
+| S | proves `CertificateGivesDisjointness` and `NoLinearSelfHandle`, neither of which reads the step function | now, beside A |
+| F1, F2, F3 | prove the frame lemmas of the step function: rows, calls and returns; objects, releases and atomic statements; sites, starts and joins | after A and part L6's model |
+| I | proves this part's invariants: members and their starters, references, what a statement holds; the identities are `ReachableWellFormed`, which item 777 proves and this block takes as a premise | after A and part L6's model |
+| G1 | proves `GuardHoldsAtEffect` and `GuardChangesOnlyByWrites` from F | after A and part L6's model |
+| G2 | proves `ReadOnlyNeverWrites`, `FrozenNeverChanges` and `AtomicExclusive` from F and I | after A and part L6's model |
+| R1 | proves `StartedStrandIsolated` and `PermissionSeparates` from F and I | after A and part L6's model |
+| R2 | proves `ChapterTwelveRaceFree` from R1, G2 and I | after A and part L6's model |
+| X | proves the exchange lemma from F and I | after A and part L6's model |
+| M1 | proves the serial half | after A and part L6's model |
+| M2 | proves the reordering half and the three simulation statements from X, M1, R1 and R2 | after A and part L6's model |
 | Z | fills the table: each statement's theorem from the theorems above, once the statements of part L1 they rest on are proved | last |
+
+**Part L6's model.** Item 494 (part L6, calls and effects) has not merged on
+2026-12-07: `theorems.txt` has no row of part L6. It changes the step
+function (`LEAN-L12.md`, "The interface the other parts meet"; item 777's
+background names host steps and host events), which is why items 777 to 779
+of part L1 wait for it. A proof that splits the step function by cases would
+be redone by that change, so every block but A and S waits for it as well.
+That item 494 changes the step function is read from those two texts, not
+from its branch; block A confirms it before the blocks open.
+
+**So that the change leaves A's statements standing**, A states a frame
+lemma over a step's footprint and not per control: what a step changes lies
+under the places of its write accesses, the bindings of an activation it
+begins or ends, and the roots of an object it creates or whose life it ends;
+and a step is defined, with the same events, at every machine that agrees
+with this one on the places its accesses name and on what it reads of its
+strand and its objects. F1 to F3 prove them by cases over the controls.
+
+**Shared with part L1.** Items 777, 778 and 779 have not started (no run on
+2026-12-07) and each splits the step function by cases. The frame lemmas are
+the ones `StepsCommute` (item 779) needs, and `StepsCommute` follows from the
+exchange lemma of block X once `SafeRuns` gives that the two steps do not
+conflict. A states the exchange lemma so that it does: two steps of different
+strands, whose footprints are independent, both allowed at one machine, can
+be taken in either order to machines that hold the same state; and the second
+of two such steps taken one after the other is allowed before the first. The
+items of part L1 then take these statements as premises instead of proving
+their own.
 
 ## 8. The table
 
@@ -245,5 +300,5 @@ does; block Z writes `theorem x : X := x_of s₁ …` when the premises are
 proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. The rows of
 part L12 are therefore filled only after part L1's `ReachableWellFormed` is
-proved, by this part's block I or by part L1's own item, whichever the items
-assign.
+proved, which is item 777's. Item 514's own completion condition, every row
+of part L12 filled, is block Z's.
