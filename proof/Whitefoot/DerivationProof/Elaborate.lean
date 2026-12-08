@@ -308,4 +308,495 @@ theorem path_congr {v w : Atom → Int} {path : List Step} (h : ∀ a ∈ pathAt
     path.map (Step.val v) = path.map (Step.val w) :=
   List.map_congr_left (fun s hs => step_congr (fun a ha => h a (mem_pathAtoms hs ha)))
 
+/-- A literal's truth reads only its atoms, the domains and the contents. -/
+theorem holds_congr {J J' : Interp} (hd : J'.dom = J.dom) (hm : J'.mem = J.mem) (l : Lit)
+    (h : ∀ a ∈ l.atoms, J'.val a = J.val a) : l.holds J' ↔ l.holds J := by
+  induction l with
+  | le e =>
+    show e.eval J'.val ≤ 0 ↔ e.eval J.val ≤ 0
+    rw [eval_congr h]
+  | eq e =>
+    show e.eval J'.val = 0 ↔ e.eval J.val = 0
+    rw [eval_congr h]
+  | ne e =>
+    show e.eval J'.val ≠ 0 ↔ e.eval J.val ≠ 0
+    rw [eval_congr h]
+  | excl e s =>
+    show e.eval J'.val ∉ s ↔ e.eval J.val ∉ s
+    rw [eval_congr h]
+  | inSet e s =>
+    show e.eval J'.val ∈ s ↔ e.eval J.val ∈ s
+    rw [eval_congr h]
+  | dom q c b =>
+    have hc : c.map (Affine.eval J'.val) = c.map (Affine.eval J.val) :=
+      List.map_congr_left (fun e he =>
+        eval_congr (fun a ha => h a (List.mem_flatMap.mpr ⟨e, he, ha⟩)))
+    show J'.dom q (c.map (Affine.eval J'.val)) = b ↔ J.dom q (c.map (Affine.eval J.val)) = b
+    rw [hc, hd]
+  | same v q v' q' b =>
+    have h1 : q.map (Step.val J'.val) = q.map (Step.val J.val) :=
+      path_congr (fun a ha => h a (List.mem_append_left _ ha))
+    have h2 : q'.map (Step.val J'.val) = q'.map (Step.val J.val) :=
+      path_congr (fun a ha => h a (List.mem_append_right _ ha))
+    show ((∀ r, J'.mem v (q.map (Step.val J'.val) ++ r) = J'.mem v' (q'.map (Step.val J'.val) ++ r)) ↔
+        b = true) ↔
+      ((∀ r, J.mem v (q.map (Step.val J.val) ++ r) = J.mem v' (q'.map (Step.val J.val) ++ r)) ↔ b = true)
+    rw [h1, h2, hm]
+  | band a b iha ihb =>
+    show (a.holds J' ∧ b.holds J') ↔ (a.holds J ∧ b.holds J)
+    rw [iha (fun x hx => h x (List.mem_append_left _ hx)),
+      ihb (fun x hx => h x (List.mem_append_right _ hx))]
+  | bor a b iha ihb =>
+    show (a.holds J' ∨ b.holds J') ↔ (a.holds J ∨ b.holds J)
+    rw [iha (fun x hx => h x (List.mem_append_left _ hx)),
+      ihb (fun x hx => h x (List.mem_append_right _ hx))]
+  | bxor a b iha ihb =>
+    show (a.holds J' ↔ ¬ b.holds J') ↔ (a.holds J ↔ ¬ b.holds J)
+    rw [iha (fun x hx => h x (List.mem_append_left _ hx)),
+      ihb (fun x hx => h x (List.mem_append_right _ hx))]
+  | bnot a iha =>
+    show ¬ a.holds J' ↔ ¬ a.holds J
+    rw [iha h]
+
+/-! ## Fresh atoms -/
+
+/-- Two valuations agree below `n`, and on the domains and the contents. -/
+structure Agree (n : Nat) (J J' : Interp) : Prop where
+  val : ∀ a, a < n → J'.val a = J.val a
+  dom : J'.dom = J.dom
+  mem : J'.mem = J.mem
+
+theorem Agree.refl (n : Nat) (J : Interp) : Agree n J J := ⟨fun _ _ => rfl, rfl, rfl⟩
+
+theorem Agree.mono {n m : Nat} {J J' : Interp} (h : Agree n J J') (hm : m ≤ n) : Agree m J J' :=
+  ⟨fun a ha => h.val a (Nat.lt_of_lt_of_le ha hm), h.dom, h.mem⟩
+
+theorem Agree.trans {n : Nat} {J J' J'' : Interp} (h : Agree n J J') (h' : Agree n J' J'') :
+    Agree n J J'' :=
+  ⟨fun a ha => (h'.val a ha).trans (h.val a ha), h'.dom.trans h.dom, h'.mem.trans h.mem⟩
+
+/-- The valuation with the atom `n` given the value `x`. -/
+def upd (J : Interp) (n : Atom) (x : Int) : Interp :=
+  { J with val := fun a => if a = n then x else J.val a }
+
+theorem upd_at (J : Interp) (n : Atom) (x : Int) : (upd J n x).val n = x := by
+  simp [upd]
+
+theorem agree_upd (J : Interp) (n : Atom) (x : Int) : Agree n J (upd J n x) := by
+  refine ⟨fun a ha => ?_, rfl, rfl⟩
+  have hne : a ≠ n := Nat.ne_of_lt ha
+  simp [upd, hne]
+
+/-- Every atom of each literal is below `n`. -/
+def LB (n : Nat) (ls : List Lit) : Prop := ∀ l ∈ ls, ∀ a ∈ l.atoms, a < n
+
+theorem LB.mono {n m : Nat} {ls : List Lit} (h : LB n ls) (hm : n ≤ m) : LB m ls :=
+  fun l hl a ha => Nat.lt_of_lt_of_le (h l hl a ha) hm
+
+theorem LB.append {n : Nat} {ls ms : List Lit} (h : LB n ls) (h' : LB n ms) : LB n (ls ++ ms) := by
+  intro l hl
+  rcases List.mem_append.mp hl with hl | hl
+  · exact h l hl
+  · exact h' l hl
+
+/-- Every atom the completed problem names lies below `n`: its reads, its
+literals, its facts and instances, and the cases of its definitions and join
+choices. -/
+structure Bnd (n : Nat) (st : St) : Prop where
+  reads : ∀ r ∈ st.reads, r.atom < n ∧ ∀ a ∈ pathAtoms r.path, a < n
+  lits : LB n (st.lits ++ st.bounds)
+  impls : ∀ i ∈ st.facts ++ st.insts, LB n i.prem ∧ ∀ a ∈ i.concl.atoms, a < n
+  defs : ∀ d ∈ st.defs, ∀ cs ∈ d.cases, LB n cs
+  choices : ∀ c ∈ st.choices, ∀ cs ∈ c.cases, LB n cs
+
+theorem Bnd.mono {n m : Nat} {st : St} (h : Bnd n st) (hm : n ≤ m) : Bnd m st where
+  reads r hr := ⟨Nat.lt_of_lt_of_le (h.reads r hr).1 hm,
+    fun a ha => Nat.lt_of_lt_of_le ((h.reads r hr).2 a ha) hm⟩
+  lits := h.lits.mono hm
+  impls i hi := ⟨(h.impls i hi).1.mono hm, fun a ha => Nat.lt_of_lt_of_le ((h.impls i hi).2 a ha) hm⟩
+  defs d hd cs hcs := (h.defs d hd cs hcs).mono hm
+  choices c hc cs hcs := (h.choices c hc cs hcs).mono hm
+
+/-- The completed problem so far is fresh below its next atom and true. -/
+structure Good (st : St) (J : Interp) : Prop where
+  bnd : Bnd st.next st
+  holds : st.Holds J
+
+/-- A valuation that agrees below `n` with one that makes a state whose atoms
+lie below `n` true makes it true. -/
+theorem holds_of_agree {n : Nat} {st : St} {J J' : Interp} (hB : Bnd n st) (hA : Agree n J J')
+    (hH : st.Holds J) : st.Holds J' := by
+  obtain ⟨hr, hl, hi, hd, hc⟩ := hH
+  have hlit : ∀ l : Lit, (∀ a ∈ l.atoms, a < n) → (l.holds J' ↔ l.holds J) :=
+    fun l hb => holds_congr hA.dom hA.mem l (fun a ha => hA.val a (hb a ha))
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro r hrm
+    have hp : r.path.map (Step.val J'.val) = r.path.map (Step.val J.val) :=
+      path_congr (fun a ha => hA.val a ((hB.reads r hrm).2 a ha))
+    rw [hA.val r.atom (hB.reads r hrm).1, hp, hA.mem]
+    exact hr r hrm
+  · intro l hlm
+    exact (hlit l (hB.lits l hlm)).mpr (hl l hlm)
+  · intro i him hprem
+    have hb := hB.impls i him
+    refine (hlit i.concl hb.2).mpr (hi i him ?_)
+    intro q hq
+    exact (hlit q (hb.1 q hq)).mp (hprem q hq)
+  · intro d hdm
+    obtain ⟨cs, hcs, hall⟩ := hd d hdm
+    exact ⟨cs, hcs, fun l hlm => (hlit l (hB.defs d hdm cs hcs l hlm)).mpr (hall l hlm)⟩
+  · intro c hcm
+    obtain ⟨cs, hcs, hall⟩ := hc c hcm
+    exact ⟨cs, hcs, fun l hlm => (hlit l (hB.choices c hcm cs hcs l hlm)).mpr (hall l hlm)⟩
+
+/-- A step of steps 1 and 2: the new state is fresh and true at the new
+valuation, which agrees with the old below the old state's next atom. -/
+structure Ext (st : St) (J : Interp) (st' : St) (J' : Interp) : Prop where
+  good : Good st' J'
+  agree : Agree st.next J J'
+  le : st.next ≤ st'.next
+
+theorem Ext.refl {st : St} {J : Interp} (h : Good st J) : Ext st J st J :=
+  ⟨h, Agree.refl _ _, Nat.le_refl _⟩
+
+theorem Ext.trans {st st' st'' : St} {J J' J'' : Interp} (h : Ext st J st' J')
+    (h' : Ext st' J' st'' J'') : Ext st J st'' J'' :=
+  ⟨h'.good, h.agree.trans (h'.agree.mono h.le), Nat.le_trans h.le h'.le⟩
+
+/-- A state that differs only in the atoms opened and the instances formed
+is as fresh and as true. -/
+theorem Good.seen {st : St} {J : Interp} (h : Good st J) (s : List Atom) :
+    Good { st with seen := s } J :=
+  ⟨⟨h.bnd.reads, h.bnd.lits, h.bnd.impls, h.bnd.defs, h.bnd.choices⟩, h.holds⟩
+
+/-- Adding a definition whose cases lie below the next atom and one of which
+holds keeps the state fresh and true. -/
+theorem Good.addDef {st : St} {J : Interp} (h : Good st J) (d : Def)
+    (hb : ∀ cs ∈ d.cases, LB st.next cs) (hh : ∃ cs ∈ d.cases, ∀ l ∈ cs, l.holds J) :
+    Good { st with defs := st.defs ++ [d] } J := by
+  obtain ⟨⟨br, bl, bi, bd, bc⟩, ⟨hr, hl, hi, hd, hc⟩⟩ := h
+  refine ⟨⟨br, bl, bi, ?_, bc⟩, ⟨hr, hl, hi, ?_, hc⟩⟩
+  · intro d' hd' cs hcs
+    rcases List.mem_append.mp hd' with hd' | hd'
+    · exact bd d' hd' cs hcs
+    · rw [List.mem_singleton] at hd'
+      subst hd'
+      exact hb cs hcs
+  · intro d' hd'
+    rcases List.mem_append.mp hd' with hd' | hd'
+    · exact hd d' hd'
+    · rw [List.mem_singleton] at hd'
+      subst hd'
+      exact hh
+
+/-- Adding a join choice whose cases lie below the next atom and one of
+which holds keeps the state fresh and true. -/
+theorem Good.addChoice {st : St} {J : Interp} (h : Good st J) (c : Choice)
+    (hb : ∀ cs ∈ c.cases, LB st.next cs) (hh : ∃ cs ∈ c.cases, ∀ l ∈ cs, l.holds J) :
+    Good { st with choices := st.choices ++ [c] } J := by
+  obtain ⟨⟨br, bl, bi, bd, bc⟩, ⟨hr, hl, hi, hd, hc⟩⟩ := h
+  refine ⟨⟨br, bl, bi, bd, ?_⟩, ⟨hr, hl, hi, hd, ?_⟩⟩
+  · intro c' hc' cs hcs
+    rcases List.mem_append.mp hc' with hc' | hc'
+    · exact bc c' hc' cs hcs
+    · rw [List.mem_singleton] at hc'
+      subst hc'
+      exact hb cs hcs
+  · intro c' hc'
+    rcases List.mem_append.mp hc' with hc' | hc'
+    · exact hc c' hc'
+    · rw [List.mem_singleton] at hc'
+      subst hc'
+      exact hh
+
+/-! ## Registering a read -/
+
+/-- Registering the read of `ver` along a path whose atoms lie below the next
+atom gives an atom whose value, at the extended valuation, is the content of
+`ver` along the path. -/
+theorem register_ext {st st' : St} {J : Interp} {ver : Nat} {path : List Step} {a : Atom}
+    (hG : Good st J) (hp : ∀ x ∈ pathAtoms path, x < st.next)
+    (he : st.register ver path = (a, st')) :
+    ∃ J', Ext st J st' J' ∧ a < st'.next ∧ J'.val a = J'.mem ver (path.map (Step.val J'.val)) := by
+  cases hf : st.reads.find? (fun r => r.ver == ver && r.path == path) with
+  | some r =>
+    simp only [St.register, hf, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    have hr : r ∈ st.reads := List.mem_of_find?_eq_some hf
+    have hpr := List.find?_some hf
+    simp only [Bool.and_eq_true, beq_iff_eq] at hpr
+    obtain ⟨hv, hpth⟩ := hpr
+    refine ⟨J, Ext.refl hG, (hG.bnd.reads r hr).1, ?_⟩
+    rw [← hv, ← hpth]
+    exact hG.holds.1 r hr
+  | none =>
+    simp only [St.register, hf, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    let x := J.mem ver (path.map (Step.val J.val))
+    have hA : Agree st.next J (upd J st.next x) := agree_upd J st.next x
+    have hpath : path.map (Step.val (upd J st.next x).val) = path.map (Step.val J.val) :=
+      path_congr (fun b hb => hA.val b (hp b hb))
+    have hnew : (upd J st.next x).val st.next =
+        (upd J st.next x).mem ver (path.map (Step.val (upd J st.next x).val)) :=
+      (upd_at J st.next x).trans (congrArg (J.mem ver) hpath.symm)
+    have hB' : Bnd (st.next + 1) st := hG.bnd.mono (Nat.le_succ _)
+    have hH' : st.Holds (upd J st.next x) := holds_of_agree hG.bnd hA hG.holds
+    obtain ⟨br, bl, bi, bd, bc⟩ := hB'
+    obtain ⟨hr, hl, hi, hd, hc⟩ := hH'
+    refine ⟨upd J st.next x, ⟨⟨⟨?_, bl, bi, bd, bc⟩, ⟨?_, hl, hi, hd, hc⟩⟩, hA, Nat.le_succ _⟩,
+      Nat.lt_succ_self _, hnew⟩
+    · intro r hr'
+      rcases List.mem_append.mp hr' with hr' | hr'
+      · exact br r hr'
+      · rw [List.mem_singleton] at hr'
+        subst hr'
+        exact ⟨Nat.lt_succ_self _, fun b hb => Nat.lt_succ_of_lt (hp b hb)⟩
+    · intro r hr'
+      rcases List.mem_append.mp hr' with hr' | hr'
+      · exact hr r hr'
+      · rw [List.mem_singleton] at hr'
+        subst hr'
+        exact hnew
+
+/-! ## Concrete paths -/
+
+theorem mem_zip_map {f : Step → PathVal} {s t : Step} :
+    ∀ {A B : List Step}, (s, t) ∈ A.zip B → (f s, f t) ∈ (A.map f).zip (B.map f)
+  | [], _, h => by simp at h
+  | _ :: _, [], h => by simp at h
+  | a :: A, b :: B, h => by
+    rw [List.zip_cons_cons] at h
+    rw [List.map_cons, List.map_cons, List.zip_cons_cons]
+    rcases List.mem_cons.mp h with h | h
+    · obtain ⟨h1, h2⟩ := Prod.mk.inj h
+      rw [h1, h2]
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_zip_map h)
+
+/-- Two concrete paths with different steps at a common position are
+prefixes of each other neither way. -/
+theorem not_prefix_of_zip : ∀ (A B : List PathVal) (x y : PathVal), (x, y) ∈ A.zip B → x ≠ y →
+    isPrefix A B = false ∧ isPrefix B A = false
+  | [], _, _, _, h, _ => by simp at h
+  | _ :: _, [], _, _, h, _ => by simp at h
+  | a :: A, b :: B, x, y, h, hxy => by
+    rw [List.zip_cons_cons] at h
+    rcases List.mem_cons.mp h with h | h
+    · obtain ⟨hx, hy⟩ := Prod.mk.inj h
+      have hab : a ≠ b := by rw [← hx, ← hy]; exact hxy
+      have h1 : (a == b) = false := by simpa using hab
+      have h2 : (b == a) = false := by simpa using (Ne.symm hab)
+      simp [isPrefix, h1, h2]
+    · obtain ⟨h1, h2⟩ := not_prefix_of_zip A B x y h hxy
+      simp [isPrefix, h1, h2]
+
+/-- A path whose steps agree, at every position it shares with a place, with
+the place's steps is the place followed by the rest of the path. -/
+theorem path_split (v : Atom → Int) :
+    ∀ (path place : List Step), (∀ s t, (s, t) ∈ path.zip place → Step.val v s = Step.val v t) →
+      place.length ≤ path.length →
+      path.map (Step.val v) = place.map (Step.val v) ++ (path.drop place.length).map (Step.val v)
+  | path, [], _, _ => by simp
+  | [], _ :: _, _, h => by simp at h
+  | s :: path, t :: place, hs, hl => by
+    have h1 : Step.val v s = Step.val v t :=
+      hs s t (by rw [List.zip_cons_cons]; exact List.mem_cons_self)
+    have h2 := path_split v path place
+      (fun s' t' h => hs s' t' (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ h))
+      (by simp at hl; omega)
+    rw [List.map_cons, List.map_cons, List.length_cons, List.drop_succ_cons, List.cons_append, h1, h2]
+
+/-! ## The problem's atoms lie below its next atom -/
+
+theorem mem_atoms_value {p : Problem} {a : Atom} (h : a ∈ p.valueAtoms) : a ∈ p.atoms := by
+  unfold Problem.atoms
+  exact List.mem_append_left _ (List.mem_append_left _ h)
+
+theorem lt_value {p : Problem} (hW : p.WellFormed) {a : Atom} (h : a ∈ p.valueAtoms) :
+    a < p.next :=
+  hW.1 a (mem_atoms_value h)
+
+theorem facts_concl_lt {p : Problem} (hW : p.WellFormed) {f : List Lit × Lit} (hf : f ∈ p.facts) :
+    ∀ a ∈ f.2.atoms, a < p.next := by
+  intro a ha
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+  apply List.mem_append_left
+  exact mem_foldl_app (fun f : List Lit × Lit => f.2.atoms) [] hf ha
+
+theorem facts_cond_lt {p : Problem} (hW : p.WellFormed) {f : List Lit × Lit} (hf : f ∈ p.facts) :
+    LB p.next f.1 := by
+  intro l hl a ha
+  apply hW.1
+  unfold Problem.atoms
+  apply List.mem_append_left; apply List.mem_append_right
+  refine mem_foldl_app _ [] hf ?_
+  exact mem_foldl_app (fun l : Lit => l.atoms) [] hl ha
+
+theorem bounds_lt {p : Problem} (hW : p.WellFormed) : LB p.next p.bounds := by
+  intro l hl a ha
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+  apply List.mem_append_right
+  exact mem_foldl_app (fun l : Lit => l.atoms) [] hl ha
+
+theorem ranges_lt {p : Problem} (hW : p.WellFormed) {r : Atom × Int × Int} (hr : r ∈ p.ranges) :
+    r.1 < p.next := by
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_right
+  exact List.mem_map_of_mem hr
+
+theorem reads_lt {p : Problem} (hW : p.WellFormed) {r : Read} (hr : r ∈ p.reads) :
+    r.atom < p.next ∧ ∀ a ∈ pathAtoms r.path, a < p.next := by
+  have h : ∀ a ∈ r.atoms, a < p.next := by
+    intro a ha
+    apply lt_value hW
+    unfold Problem.valueAtoms
+    apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+    apply List.mem_append_right
+    exact mem_foldl_app (fun r : Read => r.atoms) [] hr ha
+  exact ⟨h r.atom List.mem_cons_self, fun a ha => h a (List.mem_cons_of_mem _ ha)⟩
+
+theorem vers_lt {p : Problem} (hW : p.WellFormed) {d : Nat × VerDef} (hd : d ∈ p.vers) :
+    ∀ a ∈ d.2.atoms, a < p.next := by
+  intro a ha
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_right
+  exact mem_foldl_app (fun d : Nat × VerDef => d.2.atoms) [] hd ha
+
+theorem join_sel_lt {p : Problem} (hW : p.WellFormed) {jn : Join} (hj : jn ∈ p.joins) :
+    jn.sel < p.next := by
+  apply hW.1
+  unfold Problem.atoms
+  apply List.mem_append_right
+  refine mem_foldl_app _ [] hj ?_
+  exact List.mem_cons_self
+
+theorem join_cases_lt {p : Problem} (hW : p.WellFormed) {jn : Join} (hj : jn ∈ p.joins)
+    {c : List Lit} (hc : c ∈ jn.cases) : LB p.next c := by
+  intro l hl a ha
+  apply hW.1
+  unfold Problem.atoms
+  apply List.mem_append_right
+  refine mem_foldl_app _ [] hj ?_
+  apply List.mem_cons_of_mem
+  refine mem_foldl_app _ [] hc ?_
+  exact mem_foldl_app (fun l : Lit => l.atoms) [] hl ha
+
+theorem join_values_lt {p : Problem} (hW : p.WellFormed) {jn : Join} (hj : jn ∈ p.joins)
+    {v : Atom × List (Option Affine)} (hv : v ∈ jn.values) :
+    v.1 < p.next ∧ ∀ x, some x ∈ v.2 → ∀ a ∈ x.atoms, a < p.next := by
+  have h : ∀ a ∈ v.1 :: v.2.foldl (fun b x => b ++ (x.map Affine.atoms).getD []) [], a < p.next := by
+    intro a ha
+    apply lt_value hW
+    unfold Problem.valueAtoms
+    apply List.mem_append_left; apply List.mem_append_right
+    refine mem_foldl_of ?_ ?_ _ _ hj
+    · intro acc
+      apply List.mem_append_right
+      exact mem_foldl_app _ [] hv ha
+    · intro acc y c hc
+      exact List.mem_append_left _ (List.mem_append_left _ hc)
+  refine ⟨h v.1 List.mem_cons_self, fun x hx a ha => h a (List.mem_cons_of_mem _ ?_)⟩
+  exact mem_foldl_app (fun x : Option Affine => (x.map Affine.atoms).getD []) [] hx ha
+
+/-- Every atom a range fact names lies below `n`. -/
+structure SB (n : Nat) (s : Schema) : Prop where
+  vars : ∀ v ∈ s.vars, v.atom < n ∧ (∀ a ∈ v.lo.atoms, a < n) ∧
+    ∀ h, v.hi = some h → ∀ a ∈ h.atoms, a < n
+  guards : LB n s.guards
+  concls : ∀ c ∈ s.concls, (∀ a ∈ c.1.atoms, a < n) ∧ LB n c.2
+  reads : ∀ r ∈ s.reads, r.atom < n ∧ ∀ a ∈ pathAtoms r.path, a < n
+  family : ∀ a, s.family = some a → a < n
+
+theorem SB.mono {n m : Nat} {s : Schema} (h : SB n s) (hm : n ≤ m) : SB m s where
+  vars v hv := ⟨Nat.lt_of_lt_of_le (h.vars v hv).1 hm,
+    fun a ha => Nat.lt_of_lt_of_le ((h.vars v hv).2.1 a ha) hm,
+    fun e he a ha => Nat.lt_of_lt_of_le ((h.vars v hv).2.2 e he a ha) hm⟩
+  guards := h.guards.mono hm
+  concls c hc := ⟨fun a ha => Nat.lt_of_lt_of_le ((h.concls c hc).1 a ha) hm, (h.concls c hc).2.mono hm⟩
+  reads r hr := ⟨Nat.lt_of_lt_of_le (h.reads r hr).1 hm,
+    fun a ha => Nat.lt_of_lt_of_le ((h.reads r hr).2 a ha) hm⟩
+  family a ha := Nat.lt_of_lt_of_le (h.family a ha) hm
+
+theorem sb_of {n : Nat} {s : Schema} (h : ∀ a ∈ s.atoms, a < n) : SB n s := by
+  unfold Schema.atoms at h
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro v hv
+    have hV : ∀ a, a ∈ s.vars.foldl
+        (fun acc v => acc ++ v.atom :: v.lo.atoms ++ (v.hi.map Affine.atoms).getD []) [] → a < n :=
+      fun a ha => h a (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_left _ ha))))
+    have hm : ∀ (acc : List Atom) (y : BVar) (c : Atom), c ∈ acc →
+        c ∈ acc ++ y.atom :: y.lo.atoms ++ (y.hi.map Affine.atoms).getD [] :=
+      fun acc y c hc => List.mem_append_left _ (List.mem_append_left _ hc)
+    refine ⟨hV _ (mem_foldl_of (fun acc => ?_) hm _ _ hv),
+      fun a ha => hV a (mem_foldl_of (fun acc => ?_) hm _ _ hv),
+      fun e he a ha => hV a (mem_foldl_of (fun acc => ?_) hm _ _ hv)⟩
+    · exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+    · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_cons_of_mem _ ha))
+    · apply List.mem_append_right
+      rw [he]
+      exact ha
+  · intro l hl a ha
+    exact h a (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ (mem_foldl_app (fun l : Lit => l.atoms) [] hl ha)))))
+  · intro c hc
+    have hC : ∀ a, a ∈ s.concls.foldl
+        (fun acc c => acc ++ c.1.atoms ++ c.2.foldl (fun a l => a ++ l.atoms) []) [] → a < n :=
+      fun a ha => h a (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ha)))
+    have hm : ∀ (acc : List Atom) (y : Lit × List Lit) (b : Atom), b ∈ acc →
+        b ∈ acc ++ y.1.atoms ++ y.2.foldl (fun a l => a ++ l.atoms) [] :=
+      fun acc y b hb => List.mem_append_left _ (List.mem_append_left _ hb)
+    refine ⟨fun a ha => hC a (mem_foldl_of (fun acc => ?_) hm _ _ hc),
+      fun l hl a ha => hC a (mem_foldl_of (fun acc => ?_) hm _ _ hc)⟩
+    · exact List.mem_append_left _ (List.mem_append_right _ ha)
+    · exact List.mem_append_right _ (mem_foldl_app (fun l : Lit => l.atoms) [] hl ha)
+  · intro r hr
+    have hR : ∀ a ∈ r.atoms, a < n := fun a ha =>
+      h a (List.mem_append_left _ (List.mem_append_right _
+        (mem_foldl_app (fun r : Read => r.atoms) [] hr ha)))
+    exact ⟨hR r.atom List.mem_cons_self, fun a ha => hR a (List.mem_cons_of_mem _ ha)⟩
+  · intro a ha
+    apply h a
+    apply List.mem_append_right
+    rw [ha]
+    exact List.mem_singleton_self a
+
+theorem schemas_sb {p : Problem} (hW : p.WellFormed) {s : Schema} (hs : s ∈ p.schemas) :
+    SB p.next s := by
+  apply sb_of
+  intro a ha
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_left
+  apply List.mem_append_left; apply List.mem_append_right
+  exact mem_foldl_app (fun s : Schema => s.atoms) [] hs ha
+
+theorem goal_clause_sb {p : Problem} (hW : p.WellFormed) {s : Schema} (hg : p.goal = .clause s) :
+    SB p.next s := by
+  apply sb_of
+  intro a ha
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_right
+  rw [hg]
+  exact ha
+
+theorem goal_rel_lt {p : Problem} (hW : p.WellFormed) {l : Lit} (hg : p.goal = .rel l) :
+    ∀ a ∈ l.atoms, a < p.next := by
+  intro a ha
+  apply lt_value hW
+  unfold Problem.valueAtoms
+  apply List.mem_append_right
+  rw [hg]
+  exact ha
+
 end Kernel.Der.Elaborate
