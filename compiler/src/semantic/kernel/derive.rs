@@ -21,6 +21,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+pub(crate) mod domain;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
@@ -73,24 +74,29 @@ pub(crate) struct Judgment {
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
 pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
-    judge_with(state, point, goal, Shortcuts::On)
+    judge_with(state, point, &[], goal, Shortcuts::On)
 }
 
-/// Derives `goal` at `point` [DER-1], the shortcut tried first where
-/// `shortcuts` is on.
+/// Derives `goal` at `point` with `extra` among the facts there [DER-1], the
+/// shortcut tried first where `shortcuts` is on. A certificate adds its
+/// steps to its target's problem this way [PRF-1]: the extra facts enter
+/// this problem alone, and the state keeps none of them.
 pub(crate) fn judge_with(
     state: &mut State<'_>,
     point: Point,
+    extra: &[Fact],
     goal: &Relation<ValueId>,
     shortcuts: Shortcuts,
 ) -> Result<Judgment, StateFailure> {
-    let (outcome, work) = decide(state, point, Some(goal), shortcuts)?;
+    let mut facts = state.facts(point)?;
+    facts.extend(extra.iter().cloned());
+    let (outcome, work) = decide_with(state, point, &facts, Some(goal), shortcuts)?;
     let residual = match (&outcome, goal) {
         (Outcome::Proved, _) => Vec::new(),
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                if decide(state, point, Some(part), shortcuts)?.0 != Outcome::Proved {
+                if decide_with(state, point, &facts, Some(part), shortcuts)?.0 != Outcome::Proved {
                     left.push(part.clone());
                 }
             }
@@ -188,20 +194,9 @@ fn close(mut former: Former<'_, '_>, sides: Option<Sides>) -> Result<Formed, Sta
     })))
 }
 
-/// The problem of `goal` at `point`, or of none, decided: proved where the
-/// problem with the goal's negation is contradictory, refuted where the one
-/// with the goal is.
-fn decide(
-    state: &mut State<'_>,
-    point: Point,
-    goal: Option<&Relation<ValueId>>,
-    shortcuts: Shortcuts,
-) -> Result<(Outcome, Work), StateFailure> {
-    let facts = state.facts(point)?;
-    decide_with(state, point, &facts, goal, shortcuts)
-}
-
-/// `decide` over the given facts of the state at `point`. Within the
+/// The problem of `goal`, or of none, over the given facts of the state at
+/// `point`, decided: proved where the problem with the goal's negation is
+/// contradictory, refuted where the one with the goal is. Within the
 /// ceilings, with a goal and the shortcut on, the part of the negation's
 /// problem connected to the goal is decided first, and proved where it is
 /// contradictory; a build with debug assertions then decides the whole

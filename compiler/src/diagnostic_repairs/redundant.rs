@@ -1,7 +1,9 @@
 //! The words of the repairs of redundant rejections [DIAG-1, DIAG-5]: each
 //! names the one deletion the request that deletes redundant source makes
 //! [DIAG-3], and then the statements that deletion leaves unreachable
-//! [FN-11], which the writer deletes too.
+//! [FN-11], which the writer deletes too. A redundant certificate's words
+//! are its rejection's, with every other certificate repair's
+//! (`semantic::kernel::certificate::rejection::Alternative::words`).
 #![cfg_attr(
     not(test),
     expect(
@@ -19,8 +21,6 @@ pub(crate) enum RedundantWords<'a> {
     Test { condition: &'a str, keep: bool, later: bool },
     /// The test of a value `if` link decided `keep`.
     ValueIf { condition: &'a str, keep: bool },
-    /// A local invariant's certificate, whose target is derived without it.
-    UseBlock { invariant: &'a str },
     /// An effect-row entry, covered by `covering` or exhibited by no access.
     RowEntry { entry: &'a str, covering: Option<&'a str> },
 }
@@ -62,9 +62,6 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
                 if keep { "always holds" } else { "never holds" }
             )
         }
-        RedundantWords::UseBlock { invariant } => format!(
-            "the invariant `{invariant}` is derived without its certificate: delete its `use` steps and their braces and end the invariant with `;`"
-        ),
         RedundantWords::RowEntry {
             entry,
             covering: Some(covering),
@@ -80,7 +77,7 @@ pub(crate) fn redundant_fix(words: RedundantWords<'_>, unreachable: &[String]) -
         RedundantWords::Test { .. } | RedundantWords::ValueIf { .. } => format!(
             "{deletion}; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`"
         ),
-        RedundantWords::UseBlock { .. } | RedundantWords::RowEntry { .. } => deletion,
+        RedundantWords::RowEntry { .. } => deletion,
     };
     if unreachable.is_empty() {
         deletion

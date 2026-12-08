@@ -21,6 +21,7 @@ use super::{CompilationFailureKind, CompilerLimits, check};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::driver::redundant_deletion::{Carried, Judgment, Outcome, Span, apply, delete_redundant};
 use crate::driver::{CompilationFailure, canonical_syntax};
+use crate::semantic::kernel::certificate::rejection::Alternative;
 use crate::semantic::kernel::redundancy::{self, Deletion, Repair, entry_deletion};
 use crate::semantic::kernel::state::recording::Recording;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
@@ -680,10 +681,9 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
             },
             &unreachable,
         ),
-        Deletion::RemoveUseBlock { .. } => {
-            let name = condition.split(':').next().unwrap_or_default().trim_start_matches("invariant ").to_owned();
-            redundant_fix(RedundantWords::UseBlock { invariant: &name }, &unreachable)
-        }
+        // A redundant certificate's repair is its rejection's one
+        // alternative [PRF-1].
+        Deletion::RemoveUseBlock { .. } => Alternative::DeleteSteps.words(),
         Deletion::RemoveRowEntry { .. } => panic!("the kernel judges no row entry"),
     };
     assert_eq!(rendered, words, "{name}");
@@ -774,7 +774,7 @@ fn the_redundant_certificate_repair_is_pinned() {
     let applied = pin(
         "prf1-neg-redundant-use-block.wf",
         &case("prf1-neg-redundant-use-block"),
-        "the invariant `upper_bound` is derived without its certificate: delete its `use` steps and their braces and end the invariant with `;`",
+        "delete the certificate's steps, and a local invariant's braces with them, ending the invariant with `;`: the entering state decides the target without them",
     );
     assert!(text(&applied).contains("  invariant upper_bound: value <= limit;\n"));
 }

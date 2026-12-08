@@ -1,9 +1,9 @@
 //! [OP-5, PRF-1, EFF-1, EFF-2, DER-3] the new checker's redundancy
-//! judgments on the stand-in's facts: a condition or a certificate is
-//! redundant when its basis decides it, never because a join probe does; a
-//! contradictory state admits its condition; a condition whose edges no
-//! fact source states is not posed; and the repair names the statements its
-//! deletion leaves unreachable.
+//! judgments on the stand-in's facts: a condition is redundant when its
+//! basis decides it, never because a join probe does, and a certificate when
+//! the certificate check finds it so; a contradictory state admits its
+//! condition; a condition whose edges no fact source states is not posed;
+//! and the repair names the statements its deletion leaves unreachable.
 //!
 //! [`judge_unit`] judges every function a check builds, for the deletion
 //! request's tests; [`judge_forms`] judges the forms a check kept, for the
@@ -12,18 +12,20 @@
 
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
+use crate::semantic::kernel::certificate::Outcome as Certificate;
+use crate::semantic::kernel::certificate::recording::{Records as CertificateRecords, Recording as Certificates};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts, contradictory, judge};
 use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
 };
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{Exact, Relation, Sum, Written, compare};
+use crate::semantic::kernel::stand_in::{Edges, Mode, Sources, relation_at, try_walk_with, walk};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::CheckedType;
 
-use super::stand_in::{Edges, posed, try_walk, walk};
 use super::{MAIN, block_id, checked, with_semantics};
 use crate::semantic::kernel::derive::basis;
 use crate::semantic::kernel::redundancy::EdgeRelations;
@@ -38,11 +40,14 @@ pub(crate) struct Judged {
     pub(crate) admitted: usize,
     /// Each judgment not posed, with why.
     pub(crate) not_posed: Vec<(String, NotPosed)>,
-    /// Local invariants the derivation did not prove, by name.
+    /// Local invariants whose relation does not enter the state, by name:
+    /// one with no certificate that the derivation does not prove, and one
+    /// whose certificate neither holds nor is redundant.
     pub(crate) unproved: Vec<String>,
     /// Local invariants proved at a point whose state is contradictory.
     pub(crate) contradictory_successes: Vec<String>,
-    /// Requirements and invariants the stand-in could not pose.
+    /// Requirements and invariants the stand-in could not pose, which its
+    /// walk skipped.
     pub(crate) unposed: usize,
     /// Each function whose state stopped, with the stop.
     pub(crate) stopped: Vec<String>,
@@ -52,17 +57,27 @@ pub(crate) struct Judged {
 pub(crate) fn judge_unit(check: impl FnOnce()) -> Result<Judged, StateFailure> {
     let states = Recording::keeping_all();
     let relations = Relations::start();
+    let certificates = Certificates::start();
     check();
-    let records = relations.finish();
+    let (records, certificates) = (relations.finish(), certificates.finish());
     let (_, kept) = states.finish();
-    judge_forms(&kept, &records, 1)
+    judge_forms(&kept, &records, &certificates, 1)
 }
 
 /// Judges each function of the forms one check `kept`, over the relations
-/// it formed, `times` times, each on a state formed again: a judgment that
-/// differs is a failure. A function a check built more than once is judged
-/// once.
-pub(crate) fn judge_forms(kept: &[KeptForm], records: &[FormationRecord], times: usize) -> Result<Judged, StateFailure> {
+/// it formed and the certificates it recorded, `times` times, each on a
+/// state formed again: a judgment that differs is a failure. A function a
+/// check built more than once is judged once.
+pub(crate) fn judge_forms(
+    kept: &[KeptForm],
+    records: &[FormationRecord],
+    certificates: &CertificateRecords,
+    times: usize,
+) -> Result<Judged, StateFailure> {
+    let sources = Sources {
+        relations: records,
+        certificates,
+    };
     let mut forms: Vec<&KeptForm> = Vec::new();
     for form in kept {
         if !forms.iter().any(|known| known.function.id == form.function.id) {
@@ -73,7 +88,7 @@ pub(crate) fn judge_forms(kept: &[KeptForm], records: &[FormationRecord], times:
     for round in 0..times {
         let mut judged = Judged::default();
         for form in &forms {
-            if let Err(stop) = judge_form(form, instance(&forms, form), records, &mut judged) {
+            if let Err(stop) = judge_form(form, instance(&forms, form), sources, &mut judged) {
                 judged.stopped.push(format!("{}: {}", form.function.name, stop.0));
             }
         }
@@ -107,16 +122,11 @@ pub(crate) fn instance(forms: &[&KeptForm], form: &KeptForm) -> Instance {
     }
 }
 
-fn judge_form(
-    kept: &KeptForm,
-    instance: Instance,
-    records: &[FormationRecord],
-    judged: &mut Judged,
-) -> Result<(), StateFailure> {
+fn judge_form(kept: &KeptForm, instance: Instance, sources: Sources<'_>, judged: &mut Judged) -> Result<(), StateFailure> {
     let name = &kept.function.name;
     let mut state = kept.state()?;
-    let walked = try_walk(&kept.form, &kept.function, records, &mut state, Shortcuts::On)?;
-    judged.unposed += walked.unposed;
+    let walked = try_walk_with(&kept.form, &kept.function, sources, &mut state, Mode::Lenient, Shortcuts::On)?;
+    judged.unposed += walked.skipped;
     for (invariant, outcome) in &walked.invariants {
         if *outcome != Outcome::Proved {
             judged.unproved.push(format!("{name}: {invariant}"));
@@ -143,7 +153,9 @@ fn judge_form(
                 continue;
             };
             let point = Point { block, index };
-            let Some(goal) = posed(&mut state, point, records, Site::LocalInvariant, &proof.node_path) else {
+            let Some(goal) =
+                relation_at(sources.relations, Site::LocalInvariant, &proof.node_path, &mut state, point, Mode::Lenient)?
+            else {
                 if !proof.uses.is_empty() {
                     judged.not_posed.push((name.clone(), NotPosed::NoTarget));
                 }
@@ -155,16 +167,27 @@ fn judge_form(
             if proof.uses.is_empty() {
                 continue;
             }
+            // The walk judged the certificate in its entering state with
+            // the certificate check [PRF-1].
+            let Some(certified) = walked.certified.iter().find(|certified| certified.node == proof.node_path) else {
+                return Err(StateFailure(format!(
+                    "the certificate of `{}` was not recorded",
+                    proof.name
+                )));
+            };
+            let judgment = redundancy::certificate(&proof.node_path, &certified.verdict);
+            // A redundant certificate's target is derived without it.
+            if !matches!(certified.verdict, Ok(Certificate::Holds)) && !matches!(judgment, Posed::Judged(Some(_))) {
+                judged.unproved.push(format!("{name}: {}", proof.name));
+            }
             if instance == Instance::Concrete {
                 judged.not_posed.push((name.clone(), NotPosed::ConcreteInstance));
                 continue;
             }
-            match redundancy::certificate(&mut state, point, &goal)? {
-                Some(deciding) => judged.redundant.push((
-                    name.clone(),
-                    redundancy::redundant_certificate(&state, &kept.form, &kept.function, proof.node_path.clone(), &deciding),
-                )),
-                None => judged.admitted += 1,
+            match judgment {
+                Posed::NotPosed(reason) => judged.not_posed.push((name.clone(), reason)),
+                Posed::Judged(None) => judged.admitted += 1,
+                Posed::Judged(Some(found)) => judged.redundant.push((name.clone(), found)),
             }
         }
     }
@@ -345,7 +368,8 @@ fn deciding_facts_are_spelled_as_source() {
 
 /// [PRF-1, DER-3] a certificate whose target the basis decides in its
 /// entering state is redundant, and one whose target it does not decide is
-/// not.
+/// not. The redundant one deletes its certificate and names no deciding
+/// facts: PRF-1's payload names the target and the disposition instead.
 #[test]
 fn a_certificate_is_redundant_where_its_basis_decides_the_target() {
     let found = judged(
@@ -354,13 +378,54 @@ fn a_certificate_is_redundant_where_its_basis_decides_the_target() {
     let found = only(&found);
     assert_eq!(found.rule, "PRF-1");
     assert_eq!(found.decided, Decided::Target);
-    assert_eq!(found.deciding_facts, vec!["value <= limit".to_owned()]);
+    assert!(found.deciding_facts.is_empty(), "{found:?}");
     assert!(matches!(found.repair.deletion, Deletion::RemoveUseBlock { .. }));
     let kept = judged(
         "fn retain(value: u64) -> result: unit pure contract {\n  requires value <= 10_u64;\n} {\n  invariant small: value <= 5_u64 {\n    use (value <= 10_u64);\n  }\n  return unit;\n}\n",
     );
     assert!(kept.redundant.is_empty(), "{kept:?}");
     assert_eq!(kept.admitted, 1, "{kept:?}");
+}
+
+/// [PRF-1] a certificate's redundancy is read from the certificate check in
+/// PRF-1's order: a certificate the check rejects at a step's formation,
+/// before its redundancy, is not judged redundant though its basis decides
+/// the target; so is one with a step the draft retires; one rejected after
+/// its redundancy, at a repeated step, is admitted by it.
+#[test]
+fn a_certificate_s_redundancy_is_read_in_prf1_order() {
+    use crate::semantic::kernel::certificate::rejection::{Condition, Prf1, Rejection};
+    let node = NodePath { components: vec![0] };
+    let rejected = |condition: Condition| {
+        Ok(Certificate::Rejected(Rejection::Prf1(Prf1 {
+            node: node.clone(),
+            step: None,
+            condition,
+            derivation: None,
+            repair: Vec::new(),
+        })))
+    };
+    let judgment = |verdict| match redundancy::certificate(&node, &verdict) {
+        Posed::Judged(found) => Ok(found.map(|found| found.rule)),
+        Posed::NotPosed(reason) => Err(reason),
+    };
+    assert_eq!(judgment(rejected(Condition::Redundant)), Ok(Some("PRF-1")));
+    assert_eq!(judgment(rejected(Condition::Formation)), Err(NotPosed::EarlierRejection));
+    assert_eq!(
+        judgment(rejected(Condition::Multiplicity { reason: "a decimal multiplicity" })),
+        Err(NotPosed::EarlierRejection)
+    );
+    assert_eq!(judgment(rejected(Condition::Repeated { earlier: "(j < n)".to_owned() })), Ok(None));
+    assert_eq!(judgment(rejected(Condition::Count { steps: 4097 })), Ok(None));
+    assert_eq!(judgment(Ok(Certificate::Holds)), Ok(None));
+    assert_eq!(judgment(Ok(Certificate::Unsupported("a gap".to_owned()))), Err(NotPosed::Unsupported));
+    // A decimal multiplicity is a spelling the draft retires, so the
+    // certificate is not posed, where the basis would decide its target.
+    let retired = judged(
+        "fn retain(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  invariant upper_bound: value <= limit {\n    use 2 times (value <= limit);\n  }\n  return unit;\n}\n",
+    );
+    assert!(retired.redundant.is_empty(), "{retired:?}");
+    assert_eq!(retired.not_posed, vec![("retain".to_owned(), NotPosed::RetiredStep)]);
 }
 
 /// [OP-5, STATE-2] a condition whose edges no fact source states, a `Bool`

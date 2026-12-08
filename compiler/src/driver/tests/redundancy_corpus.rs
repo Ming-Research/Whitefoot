@@ -29,6 +29,7 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     let mut rows = vec!["case\tactive\tredundant\tadmitted\tnot_posed\tstopped\tfound".to_owned()];
     let (mut redundant, mut admitted, mut stopped) = (0, 0, 0);
     let (mut no_edge, mut concrete, mut no_target) = (0, 0, 0);
+    let (mut retired, mut earlier, mut unsupported) = (0, 0, 0);
     for case in corpus() {
         let (refusal, judged) = (&case.refusal, &case.redundancy);
         let name = case
@@ -53,6 +54,9 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
                 NotPosed::NoEdgeRelation => no_edge += 1,
                 NotPosed::ConcreteInstance => concrete += 1,
                 NotPosed::NoTarget => no_target += 1,
+                NotPosed::RetiredStep => retired += 1,
+                NotPosed::EarlierRejection => earlier += 1,
+                NotPosed::Unsupported => unsupported += 1,
             }
         }
         let found = judged
@@ -71,7 +75,7 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     }
     if let Some(path) = std::env::var_os("WHITEFOOT_REDUNDANCY_RECORD") {
         rows.push(format!(
-            "# totals\tredundant {redundant}\tadmitted {admitted}\tnot posed: no edge relation {no_edge}, concrete instance {concrete}, no target {no_target}\tstopped {stopped}"
+            "# totals\tredundant {redundant}\tadmitted {admitted}\tnot posed: no edge relation {no_edge}, concrete instance {concrete}, no target {no_target}, retired step {retired}, rejected earlier {earlier}, unsupported {unsupported}\tstopped {stopped}"
         ));
         std::fs::write(path, rows.join("\n") + "\n").expect("the record is written");
     }

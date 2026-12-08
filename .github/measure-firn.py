@@ -6,6 +6,7 @@
     measure-firn.py pieces MEASURE         the pieces the request names, one a line (the pieces phase)
     measure-firn.py prepare MEASURE        the untimed step in one side's checkout (the prepare phase)
     measure-firn.py time MEASURE           one run of one piece in one side's checkout (the time phase)
+    measure-firn.py source PROGRAM         the directory of the pinned source of a downstream program, one line
 
 `measure/firn-build` and `measure/firn-bytes` call it, as the measure workflow runs them in the three checkouts
 (`.github/workflows/measure.yml`, `ci/measure.py`); the environment is what that harness gives a measurement. What a
@@ -14,7 +15,10 @@ script gives it besides is the compiler of the side: `$MEASURE_SCRATCH/compiler-
 
 The programs are a table below: Firn's `firn-test` and Halo's end-to-end program, which live in their own repositories and
 are fetched at the commits `.github/measure-programs.pin` names. Every side builds the same source, read at one path, with
-the compiler of its own commit.
+the compiler of its own commit. The `source` command gives that path to the scripts that are not of this file's two
+measurements and build or check `firn-test` all the same: `measure/compare-firn`, `measure/firn-check-time` and the
+manual workflow `.github/workflows/io-bench.yml`; it reads the pin file of the checkout `$MEASURE_CANDIDATE` names and
+keeps the fetched copy where `firn-build` keeps it.
 
 `firn-build` times the compiler. A piece is a scenario: a build from nothing (`cold-build`), a check from nothing
 (`cold-check`), a rebuild with no edit (`none`) and a rebuild after one edit of a constant (`edit-line`), of the `doc`
@@ -32,14 +36,23 @@ quantities are worked out in the prepare phase and the time phase gives them bac
 numbers. The differences are those of the side's build from the base's, by places: the base's own are 0, the twin's are
 the compiler's own uncertainty, the candidate's are what its change did.
 
+Every step a phase takes is timed (`Account`): each line it prints on standard error says what the step was, and its
+seconds by the clock and, for a run of the compiler, the processor seconds of the compiler's process tree; the same rows
+are added to `steps.tsv` in the directory the sides of a slice share, and the rows of a prepare call are appended to the
+run's step summary (`$GITHUB_STEP_SUMMARY`) where the harness gives one. The harness prints a measurement's output only
+when the measurement fails, so a successful run shows these seconds on the run page's summary only.
+
 An argument the request gives and this file does not know is refused with the words it knows.
 """
 
 import argparse
 import contextlib
+import functools
+import io
 import json
 import os
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -59,9 +72,14 @@ BUILD_SCENARIOS = (
     "edit-doc-body",
     "edit-function-body",
 )
-# What a request that names no scenario of `firn-build` gets: a build from nothing builds the whole program in each side
-# and each round, and is asked for by name.
-DEFAULT_BUILD_SCENARIOS = BUILD_SCENARIOS[1:]
+# What a request that names no scenario of `firn-build` gets: the check from a fresh cache, on the CPUs 0 to 3. The first
+# slice of a request is six rounds of every scenario on three sides, and on the NUC the job of the first slice of
+# `cold-check` took 15 minutes with the compilers kept and 18 with both built, that of `edit-function-body` 34 with both
+# compilers and the kept builds built; a default is held to a first slice of at most 40 minutes, so a default that held
+# both would pass it. Every other scenario is asked for by name, one to a request
+# (`research/experiments/measure-firn-first-run/`).
+DEFAULT_BUILD_SCENARIOS = ("cold-check",)
+DEFAULT_BUILD_CPUS = 4
 BYTES_SCENARIOS = (
     "cold-build",
     "none",
@@ -71,6 +89,11 @@ BYTES_SCENARIOS = (
     "edit-function-body",
     "ten-builds",
 )
+# What a request that names no scenario of `firn-bytes` gets: every scenario but `ten-builds`, which ten more builds of
+# each side make; it is asked for by name. On the NUC the job of a request of this set, whose time is its preparation,
+# took 20 minutes with the candidate's compiler built, and one of `ten-builds` 46
+# (`research/experiments/measure-firn-first-run/`).
+DEFAULT_BYTES_SCENARIOS = tuple(scenario for scenario in BYTES_SCENARIOS if scenario != "ten-builds")
 # The quantities of a scenario of `firn-bytes`, which are its pieces.
 COLD_QUANTITIES = ("llvm_bytes", "program_bytes", "fragment_text", "cache_written", "llvm_differs", "program_differs")
 REBUILD_QUANTITIES = ("fragment_text", "cache_written", "program_bytes")
@@ -199,8 +222,8 @@ def parse_arguments(text: str, measure: str) -> Arguments:
     scenarios_of = BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
     allowed = ("program=", "fragments=", "scenarios=") + (("cpus=",) if measure == "firn-build" else ())
     known = "; ".join(f"{word}..." for word in allowed)
-    program, fragments, cpus = DEFAULT_PROGRAM, None, 1
-    scenarios = DEFAULT_BUILD_SCENARIOS if measure == "firn-build" else BYTES_SCENARIOS
+    program, fragments, cpus = DEFAULT_PROGRAM, None, DEFAULT_BUILD_CPUS
+    scenarios = DEFAULT_BUILD_SCENARIOS if measure == "firn-build" else DEFAULT_BYTES_SCENARIOS
     seen = set()
     for word in text.split():
         key, equals, value = word.partition("=")
@@ -393,13 +416,143 @@ def clean_environment() -> dict:
     return env
 
 
+class Step(NamedTuple):
+    """One thing a call of a phase did: what it was, its seconds by the clock, the processor seconds of the compiler's
+    process tree where it ran the compiler (else None), and the seconds the compiler's report gives for the parts of a
+    build (else empty)."""
+
+    what: str
+    wall: float
+    cpu: object
+    parts: dict
+
+
+class Account:
+    """The seconds of the steps of one call of a phase, in the order they ended. Each step is printed on standard error
+    and added to `steps.tsv` in `shared`, the directory the sides of one slice share, as a row of tab-separated side,
+    phase, call (the round and piece of a time call, else empty), step, wall seconds, processor seconds (empty for none)
+    and the parts as `name=seconds` words."""
+
+    def __init__(self, measure: str, side: str, phase: str, call: str, shared: Path):
+        self.measure, self.side, self.phase, self.call, self.shared = measure, side, phase, call, shared
+        self.steps = []
+
+    def record(self, what: str, wall: float, cpu=None, parts=None) -> None:
+        step = Step(what, wall, cpu, dict(parts or {}))
+        self.steps.append(step)
+        shown = what[len(self.side) + 2 :] if what.startswith(self.side + ", ") else what
+        words = f"{wall:.2f} s wall" + ("" if cpu is None else f", {cpu:.2f} s cpu")
+        print(f"measure-firn: {self.side}, {self.phase}{self.named()}: {shown}: {words}", file=sys.stderr, flush=True)
+        cells = [self.side, self.phase, self.call, what, f"{wall:.3f}", "" if cpu is None else f"{cpu:.3f}",
+                 " ".join(f"{name}={seconds:.3f}" for name, seconds in step.parts.items())]
+        with open(self.shared / "steps.tsv", "a", encoding="utf-8") as handle:
+            handle.write("\t".join(cell.replace("\t", " ").replace("\n", " ") for cell in cells) + "\n")
+
+    def named(self) -> str:
+        return f", {self.call}" if self.call else ""
+
+    def summary(self) -> str:
+        """The steps as a markdown table under a heading naming the measurement, side and phase."""
+        lines = [f"### {self.measure}, {self.side}, {self.phase}{self.named()}", "", "| step | wall s | cpu s | parts s |", "| --- | ---: | ---: | --- |"]
+        for step in self.steps:
+            cpu = "" if step.cpu is None else f"{step.cpu:.2f}"
+            parts = " ".join(f"{name} {seconds:.2f}" for name, seconds in step.parts.items())
+            lines.append(f"| {step.what.replace('|', '/')} | {step.wall:.2f} | {cpu} | {parts} |")
+        return "\n".join(lines) + "\n\n"
+
+
+# The account of the call of a phase that is running, if any: the helpers below that no call owns (the fetch of a source,
+# a run of the compiler) record into it.
+ACCOUNT = None
+
+
+def note_step(what: str, wall: float, cpu=None, parts=None) -> None:
+    if ACCOUNT is not None:
+        ACCOUNT.record(what, wall, cpu, parts)
+
+
+@contextlib.contextmanager
+def step(what: str):
+    """The seconds of the block, noted on the account, a block that raised included."""
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        note_step(what, time.monotonic() - started)
+
+
+def write_summary(env: dict, account: Account) -> None:
+    """Appends the account to the run's step summary where the harness gives one."""
+    target = env.get("GITHUB_STEP_SUMMARY")
+    if not target:
+        return
+    try:
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(account.summary())
+    except OSError as why:
+        print(f"measure-firn: the step summary could not be written: {why}", file=sys.stderr)
+
+
+def accounted(measure: str, phase: str):
+    """Runs a phase function, `function(env, ...)`, under an account: the call's own seconds from entry to return are its
+    last step, and a prepare call's steps go to the step summary, a call that raised included."""
+
+    def decorate(function):
+        @functools.wraps(function)
+        def call(env, *rest, **named):
+            global ACCOUNT
+            call_of = f"round {env['MEASURE_ROUND']}, {env['MEASURE_PIECE']}" if phase == "time" and "MEASURE_PIECE" in env and "MEASURE_ROUND" in env else ""
+            account = Account(measure, env["MEASURE_SIDE"], phase, call_of, Path(env["MEASURE_SCRATCH"]).parent)
+            earlier, ACCOUNT = ACCOUNT, account
+            started = time.monotonic()
+            try:
+                return function(env, *rest, **named)
+            finally:
+                account.record("the whole call", time.monotonic() - started)
+                ACCOUNT = earlier
+                if phase == "prepare":
+                    write_summary(env, account)
+
+        return call
+
+    return decorate
+
+
+def children_cpu() -> float:
+    """The user and system seconds of the children this process has waited for."""
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
+
+
+def note_compiler_build(env: dict) -> None:
+    """The seconds the wrapper took to find or build the side's compiler (`MEASURE_FIRN_COMPILER_SECONDS`), as a step."""
+    text = env.get("MEASURE_FIRN_COMPILER_SECONDS")
+    if text is None:
+        return
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = -1.0
+    if not 0 <= seconds < 1e6:
+        raise Failure(f"MEASURE_FIRN_COMPILER_SECONDS is {text!r}, not a number of seconds")
+    note_step(f"{env['MEASURE_SIDE']}, the compiler of the side: build, or the finding of the kept one", seconds)
+
+
 def run(argv: list, where: str, cwd=None) -> tuple:
     """Runs the compiler and returns its seconds and standard output; fails, with the end of its output, when it does
-    not exit with 0. `where` says which side, program and scenario it was."""
+    not exit with 0. `where` says which side, program and scenario it was. The run is a step of the account, with the
+    processor seconds of the compiler's process tree (the children's total before and after, exact because one child runs
+    at a time) and, for a build, the seconds its report gives for its parts."""
+    cpu_before = children_cpu()
     started = time.monotonic()
     done = subprocess.run(argv, cwd=cwd, env=clean_environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     seconds = time.monotonic() - started
     out = done.stdout.decode("utf-8", "replace")
+    parts = {}
+    with contextlib.suppress(Failure, ValueError, KeyError, TypeError):
+        report = parse_report(out)
+        parts = {part: report[key] / 1000.0 for part, key in REPORT_PARTS}
+    note_step(where, seconds, children_cpu() - cpu_before, parts)
     if done.returncode != 0:
         tail = "\n".join((out + done.stderr.decode("utf-8", "replace")).splitlines()[-TAIL:])
         raise Failure(f"{where}: the compiler exited with {done.returncode}; the end of its output:\n{tail}")
@@ -453,7 +606,8 @@ def fetch_program(name: str, dest: Path, pins: dict) -> None:
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
 
     def git(*args):
-        done = subprocess.run(["git", *args], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True)
+        with step(f"{name}: git {' '.join(args[:2])}"):
+            done = subprocess.run(["git", *args], cwd=dest, env=env, stdin=subprocess.DEVNULL, capture_output=True)
         if done.returncode != 0:
             tail = "\n".join(done.stderr.decode("utf-8", "replace").splitlines()[-TAIL:])
             raise Failure(f"{name}: git {' '.join(args[:2])} failed with {done.returncode}:\n{tail}")
@@ -494,6 +648,16 @@ def program_source(name: str, pins: dict, root: Path) -> Source:
     (entry / "done").touch()
     trim(kept, KEEP)
     return Source(entry / "source", commit)
+
+
+def source_of(name: str, candidate: str) -> Source:
+    """The pinned source of the program `name`, fetched into the machine's kept copies if it is not there: the pin file
+    is the one of the checkout `candidate` names."""
+    if name not in PROGRAMS:
+        raise Failure(f"source: {name} is no program: it takes {', '.join(PROGRAMS)}")
+    if not candidate:
+        raise Failure("source: MEASURE_CANDIDATE names no checkout, so there is no pin file to read")
+    return program_source(name, read_pins(Path(candidate)), cache_root())
 
 
 def compile_argv(compiler: Path, program: Program, src: Path, fragments, *, cache=None, check=False, llvm=None, out=None, report=True) -> list:
@@ -555,6 +719,7 @@ def warm_cache(place: Place, args: Arguments, source: Source, work_src: Path) ->
     entry = kept / warm_key(place, args, source)
     if (entry / "done").exists():
         (entry / "done").touch()
+        note_step(f"{place.side}, {args.program}, the build from nothing that the rebuilds start from: kept, not built", 0.0)
         return entry / "cache"
     shutil.rmtree(entry, ignore_errors=True)
     entry.mkdir(parents=True)
@@ -577,13 +742,16 @@ def warm_cache(place: Place, args: Arguments, source: Source, work_src: Path) ->
 def stage_source(place: Place, source: Source) -> Path:
     """A copy of the program's source at the one path every side and every build reads it at."""
     src = place.shared / "src"
-    copy_tree(source.root, src)
+    with step(f"{place.side}, the copy of the source"):
+        copy_tree(source.root, src)
     return src
 
 
+@accounted("firn-build", "prepare")
 def prepare_build(env: dict) -> None:
     args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-build")
     place = place_of(env)
+    note_compiler_build(env)
     pieces = (env.get("MEASURE_PIECES") or "").split() or pieces_of("firn-build", args)
     source = side_source(place, args)
     check_edits(source.root, args.program, pieces)
@@ -599,6 +767,7 @@ def prepare_build(env: dict) -> None:
         print(f"the compiler of the twin is {'the same tree as' if same else 'another tree than'} the base's", flush=True)
 
 
+@accounted("firn-build", "time")
 def time_build(env: dict) -> dict:
     """The metrics of one run of one scenario in one side."""
     args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-build")
@@ -619,7 +788,9 @@ def time_build(env: dict) -> dict:
             seconds, _ = run(pin + compile_argv(place.compiler, program, src, None, check=True), where)
             return {"wall": seconds, **{part: 0.0 for part, _ in REPORT_PARTS}}
         if scenario != "cold-build":
-            shutil.copytree(warm_cache(place, args, source, src), cache, symlinks=True)
+            kept = warm_cache(place, args, source, src)
+            with step(f"{place.side}, the copy of the kept build"):
+                shutil.copytree(kept, cache, symlinks=True)
         edits = edits_of(program, [scenario])
         context = Edited(src, edits[0], args.program) if edits else contextlib.nullcontext()
         with context:
@@ -653,9 +824,11 @@ def build_in_cache(place: Place, program: Program, src: Path, fragments, cache: 
     }
 
 
+@accounted("firn-bytes", "prepare")
 def prepare_bytes(env: dict, sandbox=in_own_pid_space) -> None:
     args = parse_arguments(env.get("MEASURE_ARGUMENTS", ""), "firn-bytes")
     place = place_of(env)
+    note_compiler_build(env)
     wanted = (env.get("MEASURE_PIECES") or "").split() or pieces_of("firn-bytes", args)
     scenarios = {piece.partition(":")[0] for piece in wanted}
     source = side_source(place, args)
@@ -707,7 +880,8 @@ def prepare_bytes(env: dict, sandbox=in_own_pid_space) -> None:
             if scenario in ("cold-build", "ten-builds") or scenario not in scenarios:
                 continue
             cache = work / f"cache-{scenario}"
-            shutil.copytree(cold_cache, cache, symlinks=True)
+            with step(f"{place.side}, the copy of the build from nothing's cache for {scenario}"):
+                shutil.copytree(cold_cache, cache, symlinks=True)
             edits = edits_of(program, [scenario])
             context = Edited(src, edits[0], args.program) if edits else contextlib.nullcontext()
             with context:
@@ -731,6 +905,7 @@ def prepare_bytes(env: dict, sandbox=in_own_pid_space) -> None:
     (place.scratch / "bytes.json").write_text(json.dumps(values), encoding="utf-8")
 
 
+@accounted("firn-bytes", "time")
 def time_bytes(env: dict) -> dict:
     values = json.loads((Path(env["MEASURE_SCRATCH"]) / "bytes.json").read_text(encoding="utf-8"))
     piece = env["MEASURE_PIECE"]
@@ -747,17 +922,22 @@ def command_line(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument("phase", nargs="?", choices=("pieces", "prepare", "time"))
-    parser.add_argument("measure", nargs="?", choices=MEASURES)
+    parser.add_argument("phase", nargs="?", choices=("pieces", "prepare", "time", "source"))
+    parser.add_argument("target", nargs="?", help="the measurement of a phase, or the program `source` names")
     options = parser.parse_args(argv)
     try:
         if options.self_test:
             return self_test()
-        if options.phase is None or options.measure is None:
+        if options.phase is None or options.target is None:
             parser.print_usage(sys.stderr)
             return 2
         env = dict(os.environ)
-        measure = options.measure
+        if options.phase == "source":
+            print(source_of(options.target, env.get("MEASURE_CANDIDATE", "")).root)
+            return 0
+        if options.target not in MEASURES:
+            parser.error(f"argument target: invalid choice: {options.target!r} (choose from {', '.join(MEASURES)})")
+        measure = options.target
         if options.phase == "pieces":
             for piece in pieces_of(measure, parse_arguments(env.get("MEASURE_ARGUMENTS", ""), measure)):
                 print(piece)
@@ -811,6 +991,23 @@ exit 0
 """
 
 
+def write_firn_fixture(root: Path) -> None:
+    """At `root`, the files of firn-test that the edits change, each holding the text its edits replace, once; and
+    its graph. It is the stand-in compiler's whole source: the fit of the edits to the real pinned source is checked
+    by `check_edits` against the fetched copy."""
+    program = PROGRAMS["firn-test"]
+    texts = {}
+    for edit in list(program.edits.values()) + [growth_edit(program, 1)]:
+        wanted = edit.file.removeprefix("firn/")
+        if edit.old not in texts.setdefault(wanted, []):
+            texts[wanted].append(edit.old)
+    shutil.rmtree(root, ignore_errors=True)
+    for file, olds in texts.items():
+        (root / file).parent.mkdir(parents=True, exist_ok=True)
+        (root / file).write_text("\n".join(olds) + "\n", encoding="utf-8")
+    (root / "modules.wfg").write_text("pkg: [];\n\nentry firn = pkg::main;\n", encoding="utf-8")
+
+
 class SelfTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -819,14 +1016,19 @@ class SelfTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"MEASURE_CACHE_ROOT": str(self.tmp / "kept")})
         patch.start()
         self.addCleanup(patch.stop)
+        # What the account prints on standard error is kept for the tests that read it.
+        self.err = io.StringIO()
+        quiet = mock.patch.object(sys, "stderr", self.err)
+        quiet.start()
+        self.addCleanup(quiet.stop)
         # The machine the tests run on may have no `taskset`.
         pin = mock.patch.object(sys.modules[__name__], "pinned", lambda cpus: [])
         pin.start()
         self.addCleanup(pin.stop)
-        # Firn's source is the repository's own apps/firn, laid out where Firn's repository has it (under firn/), so no
-        # test fetches. A test that changes the source changes this copy before the build reads it.
+        # Firn's source is a fixture holding the text of each of the edits, laid out where Firn's repository has it (under
+        # firn/), so no test fetches. A test that changes the source changes this copy before the build reads it.
         self.firn_src = self.tmp / "firn-source"
-        copy_tree(REPO / "apps" / "firn", self.firn_src)
+        write_firn_fixture(self.firn_src)
         real_fetch = fetch_program
         self.real_fetch = real_fetch
 
@@ -877,12 +1079,14 @@ class SelfTest(unittest.TestCase):
     # arguments and pieces
     def test_arguments_default_and_accepted(self):
         got = parse_arguments("", "firn-build")
-        self.assertEqual((got.program, got.cpus, got.scenarios), ("firn-test", 1, DEFAULT_BUILD_SCENARIOS))
-        self.assertNotIn("cold-build", got.scenarios)
+        self.assertEqual((got.program, got.cpus, got.scenarios), ("firn-test", 4, ("cold-check",)))
+        self.assertEqual(parse_arguments("cpus=1", "firn-build").cpus, 1)
         got = parse_arguments("program=halo-e2e fragments=function scenarios=edit-line,none cpus=4", "firn-build")
         self.assertEqual((got.program, got.fragments, got.scenarios, got.cpus), ("halo-e2e", "function", ("none", "edit-line"), 4))
         self.assertEqual(parse_arguments("program=firn-test", "firn-bytes").program, "firn-test")
-        self.assertEqual(parse_arguments("", "firn-bytes").scenarios, BYTES_SCENARIOS)
+        self.assertEqual(parse_arguments("", "firn-bytes").scenarios, DEFAULT_BYTES_SCENARIOS)
+        self.assertEqual(DEFAULT_BYTES_SCENARIOS, tuple(name for name in BYTES_SCENARIOS if name != "ten-builds"))
+        self.assertNotIn("ten-builds", DEFAULT_BYTES_SCENARIOS)
         self.assertEqual(parse_arguments("scenarios=ten-builds", "firn-bytes").scenarios, ("ten-builds",))
 
     def test_arguments_refused(self):
@@ -900,7 +1104,8 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(pieces_of("firn-build", parse_arguments("scenarios=cold-build,none", "firn-build")), ["cold-build", "none"])
 
     def test_pieces_of_firn_bytes_have_only_the_quantities_a_scenario_has(self):
-        pieces = pieces_of("firn-bytes", parse_arguments("", "firn-bytes"))
+        self.assertNotIn("ten-builds:cache_bytes", pieces_of("firn-bytes", parse_arguments("", "firn-bytes")))
+        pieces = pieces_of("firn-bytes", parse_arguments(self.ALL_BYTES, "firn-bytes"))
         self.assertEqual(len(pieces), len(set(pieces)))
         self.assertIn("cold-build:llvm_differs", pieces)
         self.assertIn("ten-builds:thinlto_bytes", pieces)
@@ -939,17 +1144,6 @@ class SelfTest(unittest.TestCase):
             self.assertEqual((root / "f").read_text(), "a c a")
         self.assertEqual((root / "f").read_text(), "a b a")
 
-    def test_the_edits_of_firn_test_match_once_and_change_the_file(self):
-        program = PROGRAMS["firn-test"]
-        edits = list(program.edits.values()) + [growth_edit(program, n) for n in (1, GROWTH_BUILDS)]
-        for edit in edits:
-            root = self.tmp / "firn"
-            copy_tree(REPO / "apps" / "firn", root / "firn")
-            before = (root / edit.file).read_text()
-            with Edited(root, edit, "firn-test"):
-                self.assertNotEqual((root / edit.file).read_text(), before, edit.file)
-            self.assertEqual((root / edit.file).read_text(), before)
-
     def test_the_growth_edit_gives_other_text_each_build(self):
         for name, program in PROGRAMS.items():
             texts = {growth_edit(program, n).new for n in range(1, GROWTH_BUILDS + 1)}
@@ -957,7 +1151,7 @@ class SelfTest(unittest.TestCase):
 
     def test_check_edits_refuses_a_source_the_edits_do_not_fit(self):
         root = self.tmp / "firn"
-        copy_tree(REPO / "apps" / "firn", root / "firn")
+        write_firn_fixture(root / "firn")
         check_edits(root, "firn-test", BUILD_SCENARIOS + ("ten-builds",))
         path = root / "firn" / "bytes" / "bytes.wf"
         path.write_text(path.read_text().replace("if length <= 24_u64 {", "if length <= 25_u64 {"))
@@ -1027,8 +1221,12 @@ class SelfTest(unittest.TestCase):
         dest = self.tmp / "program"
         # The sandbox of some machines allows no transport; a local path is the `file` one.
         with mock.patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}):
-            fetch_program("halo-e2e", dest, {"halo-e2e": (str(origin), first)})
+            account = Account("firn-build", "base", "prepare", "", self.tmp)
+            with mock.patch.object(sys.modules[__name__], "ACCOUNT", account):
+                fetch_program("halo-e2e", dest, {"halo-e2e": (str(origin), first)})
             self.assertEqual(sorted(path.name for path in dest.iterdir()), ["one"])
+            # Each git command of the fetch is a step of the account.
+            self.assertEqual([step_.what for step_ in account.steps], ["halo-e2e: git init -q", "halo-e2e: git fetch -q", "halo-e2e: git checkout -q"])
             with self.assertRaisesRegex(Failure, "halo-e2e: git fetch"):
                 fetch_program("halo-e2e", dest, {"halo-e2e": (str(origin), "0" * 40)})
             # The kept copy is fetched once for the machine and found again.
@@ -1041,7 +1239,7 @@ class SelfTest(unittest.TestCase):
             self.assertEqual((again.root / "one").read_text(), "changed in place")
 
     def test_fetch_program_fetches_firn_test_with_its_submodule_and_leaves_no_git(self):
-        # setUp replaces the fetch of firn-test with a copy of apps/firn, so this test calls the real fetch. Its
+        # setUp replaces the fetch of firn-test with the fixture, so this test calls the real fetch. Its
         # submodule's source is a local path, which git refuses unless the file protocol is allowed by configuration.
         allowed = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always",
                    "GIT_ALLOW_PROTOCOL": "file"}
@@ -1087,6 +1285,32 @@ class SelfTest(unittest.TestCase):
         # base and twin hold one compiler tree, so they share the kept build.
         self.assertEqual(key, warm_key(place._replace(side="twin"), args, Source(Path("."), "a" * 40)))
 
+    # the pinned source for the scripts that build or check firn-test themselves
+    def test_source_gives_the_directory_of_the_pinned_program_and_keeps_it(self):
+        candidate = self.candidate()
+        source = source_of("firn-test", str(candidate))
+        self.assertEqual(source.ident, read_pins(candidate)["firn-test"][1])
+        self.assertTrue((source.root / "firn" / "modules.wfg").is_file())
+        self.assertEqual(source_of("firn-test", str(candidate)).root, source.root)
+        with self.assertRaisesRegex(Failure, "other is no program"):
+            source_of("other", str(candidate))
+        with self.assertRaisesRegex(Failure, "MEASURE_CANDIDATE names no checkout"):
+            source_of("firn-test", "")
+
+    def test_the_command_line_prints_the_source_directory_and_nothing_else(self):
+        with mock.patch.dict(os.environ, {"MEASURE_CANDIDATE": str(self.candidate())}):
+            with open(self.tmp / "out", "w") as written, contextlib.redirect_stdout(written):
+                self.assertEqual(command_line(["source", "firn-test"]), 0)
+            printed = (self.tmp / "out").read_text()
+            self.assertEqual(printed, str(source_of("firn-test", str(self.candidate())).root) + "\n")
+            with open(self.tmp / "err", "w") as written, contextlib.redirect_stderr(written):
+                self.assertEqual(command_line(["source", "other"]), 1)
+                with self.assertRaises(SystemExit):
+                    command_line(["prepare", "other"])
+        with mock.patch.dict(os.environ, {"MEASURE_CANDIDATE": ""}):
+            with open(self.tmp / "err", "w") as written, contextlib.redirect_stderr(written):
+                self.assertEqual(command_line(["source", "firn-test"]), 1)
+
     def test_trim_keeps_the_newest_finished_entries(self):
         directory = self.tmp / "entries"
         for number in range(5):
@@ -1100,9 +1324,9 @@ class SelfTest(unittest.TestCase):
 
     # a whole firn-build, with the stand-in compiler
     def test_prepare_and_time_give_one_fixed_set_of_metrics(self):
-        env = self.side("base", "program=firn-test", pieces=" ".join(DEFAULT_BUILD_SCENARIOS))
+        env = self.side("base", "program=firn-test scenarios=" + ",".join(BUILD_SCENARIOS[1:]), pieces=" ".join(BUILD_SCENARIOS[1:]))
         prepare_build(env)
-        for scenario in DEFAULT_BUILD_SCENARIOS:
+        for scenario in BUILD_SCENARIOS[1:]:
             metrics = time_build(dict(env, MEASURE_PIECE=scenario))
             self.assertEqual(tuple(metrics), BUILD_METRICS, scenario)
             self.assertGreater(metrics["wall"], 0)
@@ -1120,7 +1344,7 @@ class SelfTest(unittest.TestCase):
             time_build(dict(env, MEASURE_PIECE="none"))
 
     def test_time_build_leaves_the_source_and_the_kept_build_as_it_found_them(self):
-        env = self.side("base", "program=firn-test", pieces="edit-line none")
+        env = self.side("base", "program=firn-test scenarios=none,edit-line", pieces="edit-line none")
         prepare_build(env)
         warm = next((self.tmp / "kept" / "warm").iterdir()) / "cache"
         before = tree_files(warm)
@@ -1131,7 +1355,7 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(tree_bytes(shared / "src"), tree_bytes(self.firn_src))
 
     def test_the_second_slice_uses_the_kept_build_and_builds_nothing_from_nothing(self):
-        env = self.side("base", "program=firn-test", pieces="none")
+        env = self.side("base", "program=firn-test scenarios=none", pieces="none")
         prepare_build(env)
         warm = next((self.tmp / "kept" / "warm").iterdir())
         stamp = (warm / "done").stat().st_mtime_ns
@@ -1172,8 +1396,133 @@ class SelfTest(unittest.TestCase):
         with self.assertRaisesRegex(Failure, "is gone"):
             time_build(dict(env, MEASURE_PIECE="none"))
 
+    # the account of the seconds
+    def account_rows(self, env: dict) -> list:
+        """The rows of `steps.tsv` of the slice the environment's side works in."""
+        rows = []
+        for line in (Path(env["MEASURE_SCRATCH"]).parent / "steps.tsv").read_text(encoding="utf-8").splitlines():
+            side, phase, call, what, wall, cpu, parts = line.split("\t")
+            rows.append({"side": side, "phase": phase, "call": call, "what": what, "wall": float(wall), "cpu": float(cpu) if cpu else None, "parts": parts})
+        return rows
+
+    def test_the_account_has_a_row_for_each_step_of_a_prepare_and_of_a_time_call(self):
+        env = dict(self.side("base", "program=firn-test scenarios=edit-doc-body", pieces="edit-doc-body"), MEASURE_FIRN_COMPILER_SECONDS="123")
+        prepare_build(env)
+        prepare = [row for row in self.account_rows(env) if row["phase"] == "prepare"]
+        self.assertEqual({row["side"] for row in prepare}, {"base"})
+        self.assertEqual(
+            [row["what"] for row in prepare],
+            ["base, the compiler of the side: build, or the finding of the kept one", "base, the copy of the source",
+             "base, firn-test, a trial check", "base, firn-test, the build from nothing that the rebuilds start from", "the whole call"],
+        )
+        self.assertEqual(prepare[0]["wall"], 123.0)
+        self.assertGreater(prepare[2]["wall"], 0)
+        self.assertGreater(prepare[3]["wall"], 0)
+        self.assertEqual(prepare[3]["parts"], "front_end=0.010 split=0.002 clang=0.020 link=0.005")
+        # The whole call holds every step before it.
+        self.assertGreaterEqual(prepare[-1]["wall"], sum(row["wall"] for row in prepare[1:-1]))
+        self.assertIn("measure-firn: base, prepare: base, firn-test, a trial check".replace("base, firn-test", "firn-test"), self.err.getvalue())
+
+        time_build(dict(env, MEASURE_ROUND="2", MEASURE_PIECE="edit-doc-body"))
+        called = [row for row in self.account_rows(env) if row["phase"] == "time"]
+        self.assertEqual({row["call"] for row in called}, {"round 2, edit-doc-body"})
+        self.assertEqual(
+            [row["what"] for row in called],
+            ["base, the copy of the source", "base, firn-test, the build from nothing that the rebuilds start from: kept, not built",
+             "base, the copy of the kept build", "base, firn-test, edit-doc-body", "the whole call"],
+        )
+        self.assertGreaterEqual(called[-1]["wall"], called[3]["wall"])
+        self.assertIn("measure-firn: base, time, round 2, edit-doc-body: the whole call: ", self.err.getvalue())
+
+    def test_the_account_notes_a_build_a_compiler_refused_and_the_call_that_raised(self):
+        env = self.side("candidate", "program=firn-test scenarios=none", pieces="none")
+        (self.firn_src / "bytes" / "bytes.wf").write_text("REJECTME")
+        with self.assertRaises(Failure):
+            prepare_build(env)
+        self.assertEqual([row["what"] for row in self.account_rows(env)][-2:], ["candidate, firn-test, a trial check", "the whole call"])
+
+    def test_the_account_of_firn_bytes_has_a_row_for_each_run_of_the_compiler(self):
+        arguments = "program=firn-test scenarios=cold-build,edit-line,ten-builds"
+        env = self.side("base", arguments, pieces=" ".join(pieces_of("firn-bytes", parse_arguments(arguments, "firn-bytes"))))
+        with mock.patch.object(sys.modules[__name__], "GROWTH_BUILDS", 3):
+            prepare_bytes(env, sandbox=lambda argv: argv)
+        runs = [row for row in self.account_rows(env) if row["cpu"] is not None]
+        # One build from nothing, one `--emit-llvm`, one rebuild and the three builds of the shortened growth series.
+        self.assertEqual(len(runs), 6)
+        self.assertEqual(len([row for row in runs if "of the cache growth" in row["what"]]), 3)
+        self.assertEqual(self.account_rows(env)[-1]["what"], "the whole call")
+        copies = [row["what"] for row in self.account_rows(env) if "the copy of the build from nothing's cache" in row["what"]]
+        self.assertEqual(len(copies), 1)
+        time_bytes(dict(env, MEASURE_ROUND="1", MEASURE_PIECE="edit-line:program_bytes"))
+        self.assertEqual([row["what"] for row in self.account_rows(env) if row["phase"] == "time"], ["the whole call"])
+
+    def test_a_run_notes_the_processor_seconds_of_the_compiler_and_not_its_waiting(self):
+        account = Account("firn-build", "base", "prepare", "", self.tmp)
+        busy = "import time\nstart = time.process_time()\nwhile time.process_time() - start < 0.1:\n    pass\n"
+        with mock.patch.object(sys.modules[__name__], "ACCOUNT", account):
+            run(["sleep", "0.1"], "base, a sleeper")
+            run([sys.executable, "-c", busy], "base, a busy one")
+            run(["bash", "-c", "sleep 0.1 & sleep 0.1 & wait"], "base, children")
+        sleeper, busy_one, children = account.steps
+        self.assertGreaterEqual(sleeper.wall, 0.1)
+        self.assertLess(sleeper.cpu, 0.05)
+        self.assertGreater(busy_one.cpu, 0.08)
+        self.assertLess(busy_one.cpu, busy_one.wall + 0.05)
+        # Children of the compiler count, and what they wait for does not.
+        self.assertLess(children.cpu, 0.05)
+
+    def test_the_compiler_seconds_the_wrapper_gives_are_a_number_of_seconds(self):
+        env = self.side("base", "program=firn-test scenarios=none", pieces="none")
+        for text in ("soon", "-1", "nan", ""):
+            with self.assertRaisesRegex(Failure, "not a number of seconds", msg=text):
+                prepare_build(dict(env, MEASURE_FIRN_COMPILER_SECONDS=text))
+        prepare_build(env)
+
+    def test_a_prepare_call_appends_its_steps_to_the_step_summary_and_a_time_call_does_not(self):
+        summary = self.tmp / "summary.md"
+        env = dict(self.side("base", "program=firn-test scenarios=none", pieces="none"), GITHUB_STEP_SUMMARY=str(summary))
+        prepare_build(env)
+        written = summary.read_text(encoding="utf-8")
+        self.assertIn("### firn-build, base, prepare\n", written)
+        self.assertIn("| step | wall s | cpu s | parts s |", written)
+        for what in ("base, firn-test, a trial check", "the whole call"):
+            self.assertIn(f"| {what} |", written)
+        prepare_build(env)
+        self.assertEqual(summary.read_text(encoding="utf-8").count("### firn-build, base, prepare"), 2)
+        time_build(dict(env, MEASURE_ROUND="1", MEASURE_PIECE="none"))
+        self.assertEqual(summary.read_text(encoding="utf-8").count("### "), 2)
+
+    def test_a_prepare_call_that_raised_still_writes_its_steps_to_the_step_summary(self):
+        summary = self.tmp / "summary.md"
+        env = dict(self.side("candidate", "program=firn-test scenarios=none", pieces="none"), GITHUB_STEP_SUMMARY=str(summary))
+        (self.firn_src / "bytes" / "bytes.wf").write_text("REJECTME")
+        with self.assertRaises(Failure):
+            prepare_build(env)
+        self.assertIn("| candidate, firn-test, a trial check |", summary.read_text(encoding="utf-8"))
+
+    def test_without_a_step_summary_nothing_is_written_and_an_unwritable_one_does_not_fail_the_call(self):
+        env = self.side("base", "program=firn-test scenarios=none", pieces="none")
+        self.assertNotIn("GITHUB_STEP_SUMMARY", env)
+        account = Account("firn-build", "base", "prepare", "", self.tmp)
+        account.steps.append(Step("a step", 1.0, None, {}))
+        empty = self.tmp / "empty"
+        empty.mkdir()
+        here = os.getcwd()
+        os.chdir(empty)
+        try:
+            for given in ({}, {"GITHUB_STEP_SUMMARY": ""}):
+                write_summary(given, account)
+                prepare_build(dict(env, **given))
+        finally:
+            os.chdir(here)
+        self.assertEqual(list(empty.iterdir()), [])
+        prepare_build(dict(env, GITHUB_STEP_SUMMARY=str(self.tmp / "missing" / "summary.md")))
+        self.assertIn("the step summary could not be written", self.err.getvalue())
+
     # a whole firn-bytes, with the stand-in compiler
-    def bytes_of(self, side: str, arguments: str = "program=firn-test", compiler_text: str = STAND_IN_COMPILER) -> dict:
+    ALL_BYTES = "program=firn-test scenarios=" + ",".join(BYTES_SCENARIOS)
+
+    def bytes_of(self, side: str, arguments: str = ALL_BYTES, compiler_text: str = STAND_IN_COMPILER) -> dict:
         args = parse_arguments(arguments, "firn-bytes")
         env = self.side(side, arguments, pieces=" ".join(pieces_of("firn-bytes", args)), compiler_text=compiler_text)
         prepare_bytes(env, sandbox=lambda argv: argv)
@@ -1184,7 +1533,7 @@ class SelfTest(unittest.TestCase):
 
     def test_bytes_of_one_side_are_the_pieces_and_nothing_else(self):
         values = self.bytes_of("base")
-        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments("program=firn-test", "firn-bytes"))))
+        self.assertEqual(sorted(values), sorted(pieces_of("firn-bytes", parse_arguments(self.ALL_BYTES, "firn-bytes"))))
         self.assertTrue(all(isinstance(value, int) and value >= 0 for value in values.values()))
         # The stand-in reports 7 bytes of fragment text for each build, which `none` too counts.
         self.assertEqual(values["none:fragment_text"], 7)
@@ -1196,20 +1545,24 @@ class SelfTest(unittest.TestCase):
         self.assertGreater(values["ten-builds:cache_bytes"], values["cold-build:cache_written"])
         self.assertGreater(values["ten-builds:thinlto_bytes"], 0)
 
+    # The two tests below read only the `cold-build` pieces, which no other scenario changes, so they build only that
+    # scenario: the other scenarios of a side are checked whole by the test above.
+    COLD_ONLY = "program=firn-test scenarios=cold-build"
+
     def test_bytes_a_side_with_the_same_compiler_does_not_differ_from_the_base(self):
-        self.bytes_of("base")
-        twin = self.bytes_of("twin")
+        self.bytes_of("base", self.COLD_ONLY)
+        twin = self.bytes_of("twin", self.COLD_ONLY)
         self.assertEqual(twin["cold-build:llvm_differs"], 0)
         self.assertEqual(twin["cold-build:program_differs"], 0)
 
     def test_bytes_a_side_with_another_compiler_differs_where_it_writes_other_bytes(self):
-        self.bytes_of("base")
+        self.bytes_of("base", self.COLD_ONLY)
         other = STAND_IN_COMPILER.replace('echo "program $sum $graph"', 'echo "program changed $sum $graph"')
-        candidate = self.bytes_of("candidate", compiler_text=other)
+        candidate = self.bytes_of("candidate", self.COLD_ONLY, compiler_text=other)
         self.assertEqual(candidate["cold-build:llvm_differs"], 0)
         self.assertGreater(candidate["cold-build:program_differs"], 0)
         other = STAND_IN_COMPILER.replace('echo "llvm $sum $graph"', 'echo "llvm other $sum $graph"')
-        candidate = self.bytes_of("candidate", compiler_text=other)
+        candidate = self.bytes_of("candidate", self.COLD_ONLY, compiler_text=other)
         self.assertGreater(candidate["cold-build:llvm_differs"], 0)
 
     def test_bytes_without_a_base_say_so(self):

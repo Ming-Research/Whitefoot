@@ -1,21 +1,24 @@
 //! The redundancy judgments of the new checker [OP-5, PRF-1, EFF-1, EFF-2]:
-//! a branch condition or a certificate is redundant when its basis
-//! [DER-3] decides it, and an effect-row entry another entry covers, or that
-//! no access exhibits, is redundant by the structural checker's judgment,
-//! which this module only turns into the same deletion.
+//! a branch condition is redundant when its basis [DER-3] decides it. A
+//! certificate's redundancy is the certificate check's judgment
+//! ([`super::certificate`]), made in PRF-1's order, and an effect-row
+//! entry's, covered by another entry or exhibited by no access, the
+//! structural checker's; this module only turns each into the same deletion.
 //!
 //! Each redundant form is one [`Redundant`] with the disposition redundant
-//! [DIAG-1], the facts that decide it spelled as source, and a [`Repair`]:
-//! the one structured deletion the request that deletes redundant source
-//! carries out [DIAG-3], and the statements the deletion leaves unreachable
-//! [FN-11], which the repair's words direct deleting too and the request
-//! lists for a person.
+//! [DIAG-1] and a [`Repair`]: the one structured deletion the request that
+//! deletes redundant source carries out [DIAG-3], and the statements the
+//! deletion leaves unreachable [FN-11], which the repair's words direct
+//! deleting too and the request lists for a person. A condition's carries
+//! the facts that decide it, spelled as source.
 //!
 //! The relation each branch edge publishes [STATE-2] comes from its fact
-//! source through [`EdgeRelations`]; a certificate's target and entering
-//! point come from relation formation and the invariant's site. Until the
-//! fact sources are built, only the compiler's tests supply them.
+//! source through [`EdgeRelations`]. Until the fact sources are built, only
+//! the compiler's tests supply them.
 
+use super::certificate::Outcome as Certificate;
+use super::certificate::recording::NotPosed as CertificateNotPosed;
+use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
 use super::derive::{basis, basis_with};
 use super::relation::{Atom, CompareOp, Relation};
 use super::state::facts::{Fact, Selected};
@@ -62,6 +65,16 @@ pub(crate) enum NotPosed {
     /// No certificate target over values: relation formation formed no
     /// plain relation, or the state names no value for one of its reads.
     NoTarget,
+    /// A certificate with a step in a spelling the draft's grammar does not
+    /// admit [PRF-1].
+    RetiredStep,
+    /// A certificate the certificate check rejects at a condition PRF-1
+    /// names before its redundancy: a step's formation or multiplicity, or
+    /// a named step's lookups [PRF-2].
+    EarlierRejection,
+    /// A certificate the certificate check stops on as unsupported, a
+    /// capability gap of the new checker, with no verdict.
+    Unsupported,
 }
 
 /// A judgment, or why it was not posed.
@@ -93,7 +106,8 @@ pub(crate) struct Condition {
 pub(crate) enum Decided {
     /// A condition decided to this truth.
     Truth(bool),
-    /// A certificate's target, which its basis decides.
+    /// A certificate's target, which its basis decides in the entering
+    /// state.
     Target,
     /// An effect-row entry, covered by the named entry or exhibited by no
     /// access.
@@ -106,8 +120,10 @@ pub(crate) struct Redundant<S> {
     pub(crate) rule: &'static str,
     pub(crate) site: S,
     pub(crate) decided: Decided,
-    /// The facts that decide it, spelled as source; empty where the types'
-    /// ranges alone decide it, and for an effect-row entry.
+    /// The facts that decide a condition, spelled as source [OP-5]; empty
+    /// where the types' ranges alone decide it, for a certificate, whose
+    /// payload names its target and disposition instead [PRF-1], and for an
+    /// effect-row entry.
     pub(crate) deciding_facts: Vec<String>,
     pub(crate) repair: Repair<S>,
 }
@@ -265,36 +281,46 @@ pub(crate) fn condition(
     Ok(Posed::Judged(None))
 }
 
-/// [PRF-1] a certificate with steps whose target its basis decides in the
-/// entering state is redundant: `Some` with the facts that decide it.
+/// [PRF-1] the redundancy of the certificate of the local invariant at
+/// `invariant`, read from the certificate check's `verdict`, which judges it
+/// in PRF-1's order: a redundant rejection deletes the certificate; a
+/// rejection at a condition the order names first, a step spelling the
+/// draft retires or a stop as unsupported leaves it unjudged; and any other
+/// verdict comes after it and admits the certificate. Not a second
+/// judgment.
 pub(crate) fn certificate(
-    state: &mut State<'_>,
-    entering: Point,
-    target: &Relation<ValueId>,
-) -> Result<Option<Vec<Fact>>, StateFailure> {
-    if !basis(state, entering, Some(target))? {
-        return Ok(None);
-    }
-    deciding(state, entering, target).map(Some)
-}
-
-/// [PRF-1] the redundant rejection of a local invariant's certificate.
-pub(crate) fn redundant_certificate(
-    state: &State<'_>,
-    form: &IrFunction,
-    function: &CheckedFunction,
-    invariant: NodePath,
-    deciding: &[Fact],
-) -> Redundant<NodePath> {
-    Redundant {
-        rule: "PRF-1",
-        site: invariant.clone(),
-        decided: Decided::Target,
-        deciding_facts: deciding.iter().map(|fact| spell_fact(state, form, function, fact)).collect(),
-        repair: Repair {
-            deletion: Deletion::RemoveUseBlock { invariant },
-            then_unreachable: Vec::new(),
-        },
+    invariant: &NodePath,
+    verdict: &Result<Certificate, CertificateNotPosed>,
+) -> Posed<Option<Redundant<NodePath>>> {
+    let certificate = match verdict {
+        Err(CertificateNotPosed::Retired(_)) => return Posed::NotPosed(NotPosed::RetiredStep),
+        Ok(certificate) => certificate,
+    };
+    match certificate {
+        Certificate::Rejected(Rejection::Prf1(Prf1 {
+            condition: CertificateCondition::Redundant,
+            ..
+        })) => Posed::Judged(Some(Redundant {
+            rule: "PRF-1",
+            site: invariant.clone(),
+            decided: Decided::Target,
+            deciding_facts: Vec::new(),
+            repair: Repair {
+                deletion: Deletion::RemoveUseBlock {
+                    invariant: invariant.clone(),
+                },
+                then_unreachable: Vec::new(),
+            },
+        })),
+        Certificate::Rejected(Rejection::Prf1(Prf1 {
+            condition: CertificateCondition::Formation | CertificateCondition::Multiplicity { .. },
+            ..
+        })
+        | Rejection::Prf2(_)) => Posed::NotPosed(NotPosed::EarlierRejection),
+        Certificate::Unsupported(_) => Posed::NotPosed(NotPosed::Unsupported),
+        Certificate::Holds | Certificate::TargetNotDerived(_) | Certificate::Rejected(Rejection::Prf1(_)) => {
+            Posed::Judged(None)
+        }
     }
 }
 

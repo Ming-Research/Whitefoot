@@ -58,6 +58,7 @@ mod integer_conversion;
 mod integer_extended;
 mod integer_matches;
 mod integer_negation;
+mod kernel_certificate;
 pub(crate) mod kernel_derive;
 mod kernel_permission;
 mod kernel_state;
