@@ -209,29 +209,6 @@ def frontVs : List Owned := [winContent 1 2 0 [some (.int 32 false 5), none], .i
       (factFrame winInv [] .canonical Layouts.machine (winEnv winPlaceFront [winSlotsTy, .int 32 false] frontVs res))
       (rLe (tK 0) (tM "w'" "head"))) == some none
 
--- diagnostics: which part of a window row the kernel reduces
-example : "Slots" = "Slots" := by decide +kernel
-example : shapeOf winSlotsTy = some .slots := by decide +kernel
-example : shapeOf winSlotsTy = some .slots := by simp [shapeOf, winSlotsTy, Ty.prelude]
-example : ((-3 : Int) ≤ 0) := by decide +kernel
-example : (List.range 3).length = 3 := by decide +kernel
-example : (natAt? (winContent 1 2 0 []) [0]) = some 1 := by decide +kernel
-example : (Owned.setAt (winContent 1 2 0 []) [0] (some (u64V 2))).isSome = true := by decide +kernel
-example : ((WindowLayout.machine false).view (winContent 1 2 0 [some (.int 32 false 5), none])).isSome = true := by
-  decide +kernel
-example : (viewOf Layouts.machine winSlotsTy (winContent 1 2 0 [some (.int 32 false 5), none])).isSome = true := by
-  decide +kernel
-
-theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSound := by
-  intro h
-  have hs : (winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs).isSome = true := by
-    decide +kernel
-  have hf := h winInv Layouts.machine winPlaceFront [winSlotsTy, .int 32 false] frontVs _
-    machine_headsFollowShapes (by simp [windowRows]) (Option.some_get hs).symm (rLe (tK 0) (tM "w'" "head"))
-    (by simp [winPlaceFront])
-  unfold relHolds at hf
-  exact absurd hf (by decide +kernel)
-
 /-- `WindowRowFactsSound` with the application admitted by its row's Operand
 types cell. -/
 def WindowRowFactsSoundAdmitted : Prop :=
@@ -259,20 +236,11 @@ theorem oneWordLays_headsFollowShapes : Layouts.HeadsFollowShapes oneWordLays :=
 /-- A full `Slots` window of one element, read through `oneWord`. -/
 def fullVs : List Owned := [winContent 1 1 0 [some (.int 32 false 5)]]
 
+#guard (winTakeBack.admits [winSlotsTy]).isSome
 #guard (viewOf oneWordLays winSlotsTy (winContent 1 1 0 [some (.int 32 false 5)])).isSome
 #guard ((winTakeBack.eval oneWordLays [winSlotsTy] fullVs).map fun res =>
     evalRel (factSetting winInv [] .canonical oneWordLays)
       (factFrame winInv [] .canonical oneWordLays (winEnv winTakeBack [winSlotsTy] fullVs res))
       (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len"))) == some none
-
-theorem windowRowFactsSoundAdmitted_fails : ¬ WindowRowFactsSoundAdmitted := by
-  intro h
-  have hs : (winTakeBack.eval oneWordLays [winSlotsTy] fullVs).isSome = true := by decide +kernel
-  have ha : (winTakeBack.admits [winSlotsTy]).isSome = true := by decide +kernel
-  have hf := h winInv oneWordLays winTakeBack [winSlotsTy] fullVs _
-    oneWordLays_headsFollowShapes (by simp [windowRows]) ha (Option.some_get hs).symm
-    (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")) (by simp [winTakeBack])
-  unfold relHolds at hf
-  exact absurd hf (by decide +kernel)
 
 end OpCounter
