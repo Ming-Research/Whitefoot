@@ -127,7 +127,7 @@ binder's spelling gives which (`Modules.groupBinder`), and FN-3's condition
 3 holds each binder to its header parameter's kind. -/
 def typeBinders (gs : List Generic) : List String :=
   gs.flatMap fun g =>
-    if g.kind == "interface" then g.binders
+    if g.kind == "interface" then g.binders.filter Modules.isTypeId
     else if g.kind == "" then [g.name] else []
 
 /-- The const parameters of a generic list after FN-3's expansion, in
