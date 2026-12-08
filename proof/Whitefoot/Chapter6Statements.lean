@@ -79,11 +79,11 @@ def NoReferenceStored : Prop :=
 /-- TYPE-2's condition 4 decides its definition: the walk finds a layout
 cycle exactly when the type has one. -/
 def LayoutCycleDecides : Prop :=
-  ∀ (inv : Inventory) (t : Ty), WellFormed inv → ((decideLayoutCycle inv t).isSome = true ↔ LayoutCycle inv t)
+  ∀ (inv : Inventory) (t : Ty), Inventory.WellFormed inv → ((decideLayoutCycle inv t).isSome = true ↔ LayoutCycle inv t)
 
 /-- TYPE-2: a type with no layout cycle has a layout ceiling. -/
 def LayoutAcyclicWellFormed : Prop :=
-  ∀ (own : List (String × Decl)) (t : Ty), WellFormed (Inventory.of own) → t.paramsIn = [] →
+  ∀ (own : List (String × Decl)) (t : Ty), Inventory.WellFormed (Inventory.of own) → t.paramsIn = [] →
     ¬ LayoutCycle (Inventory.of own) t → (layoutOf (Inventory.of own) t).isSome = true
 
 /-- FN-2: a bound that admits an argument grants the capability it names. -/
@@ -98,7 +98,7 @@ whose arguments are each admitted, at any depth. -/
 def InstantiationPreservesWellFormed : Prop :=
   ∀ (inv : Inventory) (ctx : List Bound) (site : Site) (t : Ty), instantiationFaults inv ctx site t = [] →
     ∀ x ∈ t.withArgs, ∀ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl), x.beq (.named d ts cs) = true →
-      inv.find? d = some decl → ∀ k (b : Bound) (a : Ty), decl.tparams[k]? = some b → ts[k]? = some a →
+      inv.find? d = some decl → ∀ (k : Nat) (b : Bound) (a : Ty), decl.tparams[k]? = some b → ts[k]? = some a →
         Bound.admits inv ctx b a = true
 
 /-! ## FN-6 -/

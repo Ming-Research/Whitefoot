@@ -1,4 +1,5 @@
 import Whitefoot.Declarations
+import Whitefoot.Judgments
 
 /-!
 # Typing and assignment (part L3)
@@ -79,6 +80,12 @@ def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
   | .host path =>
     let cs := (path.splitOn "::").drop 1
     .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
+
+/-- A verdict of `Judgments.lean` as a rejection at a site. -/
+def Verdict.toRejection (site : Site) : Verdict → Option Rejection
+  | .reject rule _ at_ payload repair =>
+    some { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr }
+  | _ => none
 
 /-- Records a use whose owner typing gives. -/
 def note (cx : Scope) (owner : DeclId) (k : DeclRef → Modules.UseKind) (site : Site) : TM Unit :=
@@ -393,6 +400,13 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
     | some pl => pure (some pl.mt)
     | none => pure none
   | .borrow p => do
+    -- MSR-1: a borrow whose complete place selects a measure no field declares.
+    if let some (.field name) := p.steps.getLast? then
+      let base : PlaceW := { p with steps := p.steps.dropLast }
+      match (Id.run ((placeTy cx pt base false).run {})).1 with
+      | some { mt := .owned t, .. } =>
+        if let some r := (judgeMsr1Borrow cx.inv t name).toRejection p.site then emit .semantic r
+      | _ => pure ()
     match ← placeTy cx pt p false with
     | some { mt := .owned (.run pg e), .. } =>
       if p.endsInRange then pure (some (.ref (.run pg e)))

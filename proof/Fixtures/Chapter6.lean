@@ -728,7 +728,7 @@ def type5Whole : Rejection :=
 -- tests/conformance/cases/type6-neg-shadow.wf
 def type6Whole : Rejection :=
   let f := caseFile "type6-neg-shadow"
-  { rule := "TYPE-6", site := ⟨f, 218, 232⟩, payload := ["condition 4", "a"] }
+  { rule := "TYPE-6", site := ⟨f, 218, 232⟩, payload := ["condition 4", "a", "lexical name", "value", "a"] }
 
 -- tests/conformance/cases/type7-neg-deref-nonref.wf
 def type7Whole : Rejection :=
@@ -743,23 +743,27 @@ def type8Whole : Rejection :=
 -- tests/conformance/cases/win2-neg-window-part-write-target.wf
 def type10Whole : Rejection :=
   let f := caseFile "win2-neg-window-part-write-target"
-  { rule := "TYPE-10", site := ⟨f, 364, 370⟩, payload := ["next", "a use other than its length or a page subscript"] }
+  { rule := "TYPE-10", site := ⟨f, 364, 370⟩, payload := ["next", "write"] }
 
 -- tests/conformance/cases/set1-neg-counted-binder-write.wf
 def set1Whole : Rejection :=
   let f := caseFile "set1-neg-counted-binder-write"
-  { rule := "SET-1", site := ⟨f, 273, 278⟩, payload := ["condition 1", "i"] }
+  { rule := "SET-1", site := ⟨f, 273, 278⟩,
+    payload := ["condition 1", "counted-loop binder", "owned value binding",
+      "referent of a reference parameter whose row writes it",
+      "referent of a local reference variable whose path is writable-rooted"] }
 
 -- tests/conformance/cases/const1-neg-eval-overflow.wf
 def const1Whole : Rejection :=
   let f := caseFile "const1-neg-eval-overflow"
-  { rule := "CONST-1", site := ⟨f, 557, 601⟩,
-    payload := ["condition 4", "9223372036854775808 * 2", "outside u64"] }
+  { rule := "CONST-1", site := ⟨f, 93, 163⟩,
+    payload := ["condition 4", "N0 * 2", "18446744073709551616 leaves the range of u64"] }
 
 -- tests/conformance/cases/fn2-neg-trailing-type-argument.wf
 def fn2Whole : Rejection :=
   let f := caseFile "fn2-neg-trailing-type-argument"
-  { rule := "FN-2", site := ⟨f, 253, 286⟩, payload := ["condition 1", "generic"] }
+  { rule := "FN-2", site := ⟨f, 253, 286⟩,
+    payload := ["condition 1", "generic", "[type]", "[type, type]"] }
 
 -- tests/conformance/cases/fn3-neg-missing-binding.wf
 def fn3Whole : Rejection :=
@@ -774,7 +778,7 @@ def fn4Whole : Rejection :=
 -- tests/conformance/cases/fn5-neg-ambiguous-formal-member.wf
 def fn5Whole : Rejection :=
   let f := caseFile "fn5-neg-ambiguous-formal-member"
-  { rule := "FN-5", site := ⟨f, 269, 295⟩, payload := ["condition 2", "Reader", "read"] }
+  { rule := "FN-5", site := ⟨f, 269, 295⟩, payload := ["condition 2", "Reader", "2 applications in scope"] }
 
 -- tests/conformance/cases/fn6-neg-growing-function-argument.wf
 def fn6Whole : Rejection :=

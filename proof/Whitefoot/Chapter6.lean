@@ -115,12 +115,6 @@ def layoutCycleFaults (inv : Inventory) (m : ModId) (decls : List DeclView) : Li
 
 /-! ## TYPE-9, MSR-1 and CONST-2 over the view -/
 
-/-- A verdict of `Judgments.lean` as a rejection at a site. -/
-def Verdict.toRejection (site : Site) : Verdict → Option Rejection
-  | .reject rule _ at_ payload repair =>
-    some { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr }
-  | _ => none
-
 -- spec TYPE-9 21ab60044be41602
 /-- The places a function's signature and typed body give values of types
 written with its type and const parameters: each value parameter, each
@@ -272,8 +266,10 @@ def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.Modul
 -- spec CONST-1 afec5bc5d48c3685
 /-- The conditions judged at a concrete instance of a function: each const
 argument of its body that names a const generic, evaluated with the
-instance's const arguments, under `const-reject` [CONST-1]. A const generic
-is fixed at instantiation, so the instance reads a mathematical constant. -/
+instance's const arguments, under `const-reject` [CONST-1]; a const generic
+is fixed at instantiation, so the instance reads a mathematical constant.
+And TYPE-9 at the instance: a type argument takes every place its parameter
+takes in the instantiated function's signature and typed body. -/
 def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i : Inst) : List Rejection :=
   match Modules.definitionOf p i.fn with
   | none => []
@@ -283,7 +279,7 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
     let ρ : List CArg := (i.tys.drop nt).map fun
       | [.const v] => CArg.lit v
       | _ => CArg.param 0
-    (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
+    let consts := (d.constArgs sc).filterMap fun (c, ty, pt, site) =>
       if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt site) && ρ.all (fun | .lit _ => true | _ => false) then
         match elabConst sc pt site c with
         | .ok a =>
@@ -292,6 +288,15 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (p : Program) (i
           | .error why => some (condRej "CONST-1" 4 site [a.text, why])
         | .error _ => none
       else none
+    -- TYPE-9 at the instance: each place the function's signature and typed
+    -- body give a value of a type written with its parameters, read at the
+    -- instance's arguments.
+    let inv := Inventory.ofProgram pr l3 p
+    let σ : List Ty := (i.tys.take nt).filterMap fun r => (Ty.ofTyRef inv 0 64 r).map (·.1)
+    let t9 : List Rejection :=
+      if i.tys.isEmpty then []
+      else ((judgeType9 inv (instQuestions (fnPlaces (typeDecl sc inv).2) σ ρ .targ)).toRejection d.site).toList
+    consts ++ t9
 
 /-! ## The view fields typing fills -/
 
