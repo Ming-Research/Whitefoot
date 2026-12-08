@@ -477,12 +477,12 @@ def judgeProofSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse
     if !steps.isEmpty && basisDecides then
       .error { rule := "PRF-1", node := .certificate, condition := .redundant,
                disposition := some .redundant, deletesSteps := true }
+    else if steps.length > maxSteps then
+      .error (.atStep maxSteps (.overCount steps.length))
     else
       match repeatedStep formed with
       | some (i, j) => .error (.atStep j (.repeated i))
-      | none =>
-        if steps.length > maxSteps then .error (.atStep maxSteps (.overCount steps.length))
-        else S.derive formed
+      | none => S.derive formed
 
 /-- The judgment of a local invariant's certificate in the entering state:
 `judgeProofSteps` at its place, its setting and that state, the setting's basis
