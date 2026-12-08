@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+mod refusals;
 mod sources;
 
 use super::{check_under, compile_under};
