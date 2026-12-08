@@ -1129,10 +1129,11 @@ first round; the inner head kept its first round's `a` alone. On the second
 arrival at the inner head `r` holds `b`, which no location of the head's
 description selects.
 
-A header now joins what its entering edges deliver into its description in
-every round (`enterHolders`), and keeps every description it held
-(`keepHolders`): `afterLoop` is refused at the read [REF-2], and
-`insideLoop`'s inner head holds both targets and its run is clean. -/
+A header's state now reads what its entering edges deliver in every round,
+and joins it with what its backedges added in the rounds before
+(`enterHolders`), which is all its summary keeps (`headerHolders`,
+`keepHolders`): `afterLoop` is refused at the read [REF-2], and `insideLoop`'s
+inner head holds both targets and its run is clean. -/
 
 /-- `r = &w[1]`; a loop that takes `w`'s last element once; a loop whose head
 reads `r^`. -/
@@ -1205,8 +1206,8 @@ the entry state alone, whatever returned to it: a backedge to node 0
 delivered its description of a reference variable to no state. `walk(p, q)`
 branches on `p^` at its entry node, and its body rebinds `p = &q^` and
 continues. On the second arrival `p` holds `q`'s target, and the state there
-gave `p` its own entry target alone. The entry state now joins the summary
-of a header at node 0 as any header's entering description does
+gave `p` its own entry target alone. The entry state is now joined with the
+summary of a header at node 0 as any header's entering description is
 (`enterHolders`): the state gives `p` both targets, and the run is clean. -/
 
 /-- `walk(&x, &y)`, where `walk(p, q)`'s entry node branches on `p^` and its

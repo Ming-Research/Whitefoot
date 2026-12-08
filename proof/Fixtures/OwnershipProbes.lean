@@ -11,7 +11,8 @@ cases do not reach: a payload selected before and carried around a loop, an
 end take beside a reference to the window itself, a call whose row may remove
 or insert elements of a window, a counted binder written through a reference to it, a
 write of an element through a range reference, a range formed through a
-summarized location, and a reference variable used as a value.
+summarized location, a reference below a cursor at a loop that rebinds
+neither, and a reference variable used as a value.
 -/
 
 namespace OwnProbe
@@ -333,14 +334,12 @@ def probeLaterKeeps : Lowered := { prog := [{
       nd [.scopeExit [["root", "go", "again", "r", "k"]]] [8],
       nd [retStatus 0] []] }] }
 
-/-- The model's rejections of a probe, each as its rule and node. -/
-def rejectionsOf (L : Lowered) : List String :=
-  (checkOwnership pcells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
-
-#eval expectEq "a reference below a cursor, at an inner loop that rebinds neither" (rejectionsOf probeInnerKeeps)
-  ["REF-2 at node 5"]
-#eval expectEq "a reference below a cursor, at a later loop that rebinds neither" (rejectionsOf probeLaterKeeps)
-  ["REF-2 at node 6"]
+/- A loop that rebinds neither `r` nor `k` has no description of its own for
+them [REF-1]: its head holds what enters it. Around the first loop both are
+that header's cover of `r`, `k` with the retained suffix `.key` beside the
+written `.val`, and the write ends nothing [REF-2]. -/
+#eval expectVerdict "a reference below a cursor, at an inner loop that rebinds neither" probeInnerKeeps none
+#eval expectVerdict "a reference below a cursor, at a later loop that rebinds neither" probeLaterKeeps none
 
 /-! ## A reference variable used as a value [REF-1, REF-3] -/
 
