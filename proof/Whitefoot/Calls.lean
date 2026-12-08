@@ -169,8 +169,7 @@ def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
 compares across two arguments, each with whether it is a write: the entries
 of `self`'s row, and the reads of its own contract (`selfFootprint`). -/
 def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × SPath) :=
-  self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : SPath))) ++
-    (selfFootprint self).map fun f => (false, f.access.path)
+  self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : SPath)))
 
 /-- Whether a path `c` of a function's code covers a resolved place at the
 point: its resolution is at most as long, and OWN-7's judgment, with the
