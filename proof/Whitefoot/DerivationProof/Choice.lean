@@ -2831,10 +2831,11 @@ theorem mem_insertSorted (n x : Nat) : ∀ l : List Nat, x ∈ insertSorted n l 
         constructor
         · rintro (h | h)
           · exact Or.inl h
-          · exact Or.inr (List.mem_cons_of_mem _ h)
-        · rintro (h | h)
+          · exact Or.inr (Or.inr h)
+        · rintro (h | h | h)
           · exact Or.inl h
-          · exact List.mem_cons.1 h
+          · exact Or.inl h
+          · exact Or.inr h
       · have e1 : insertSorted n (m :: rest) = m :: insertSorted n rest := by
           simp [insertSorted, h1, h2]
         rw [e1, List.mem_cons, mem_insertSorted n x rest, List.mem_cons]
