@@ -1816,3 +1816,32 @@ fn definition_rank_matches_the_active_specification() {
         );
     }
 }
+
+/// A rule only the draft's rules cite is a rule of the draft in `spec/next/`
+/// and of no active specification, outside the active definition order and
+/// ranked after every active rule; every rule of that order is a rule of the
+/// active specification, as the test above shows.
+#[test]
+fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
+    const DRAFT: &str = include_str!("../../../spec/next/kernel-spec.md");
+    let defines = |text: &str, rule: SemanticRule| {
+        let prefix = format!("[{}] ", rule.id());
+        text.lines().any(|line| line.starts_with(&prefix))
+    };
+    let mut active = Vec::new();
+    let mut rule = Some(SemanticRule::FIRST);
+    while let Some(current) = rule {
+        active.push(current);
+        rule = current.next_in_definition_order();
+    }
+    for rule in SemanticRule::DRAFT_ONLY {
+        assert!(defines(DRAFT, rule), "the draft defines {}", rule.id());
+        assert!(
+            !defines(ACTIVE_KERNEL_SPEC_TEXT, rule),
+            "the active specification defines {}",
+            rule.id()
+        );
+        assert!(!active.contains(&rule), "{} is in the active order", rule.id());
+        assert!(rule.definition_rank() >= active.len(), "{}", rule.id());
+    }
+}
