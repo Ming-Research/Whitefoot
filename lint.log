@@ -1,0 +1,54 @@
+== START tmp/lint (limit 1800s): cargo clippy --all-targets --locked --offline -- -D warnings ==
+    Checking typenum v1.20.1
+    Checking cpufeatures v0.3.0
+    Checking cfg-if v1.0.4
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+    Checking hybrid-array v0.4.14
+    Checking block-buffer v0.12.1
+    Checking crypto-common v0.2.2
+    Checking digest v0.11.3
+    Checking sha2 v0.11.0
+error: very complex type used. Consider factoring parts into `type` definitions
+   --> src/semantic/kernel/derive/problem.rs:131:15
+    |
+131 |     families: Vec<(Vec<(IrBlockId, Vec<usize>)>, FamilySum, FamilySum)>,
+    |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+    = note: `-D clippy::type-complexity` implied by `-D clippy::all`
+    = help: to override `-D clippy::all` add `#[allow(clippy::type_complexity)]`
+
+error: very complex type used. Consider factoring parts into `type` definitions
+   --> src/semantic/kernel/derive/problem.rs:405:41
+    |
+405 |     fn plain(&mut self, fact: &Fact) -> Result<Option<(Vec<Vec<Literal>>, bool)>, StateFailure> {
+    |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#type_complexity
+
+error: this lint expectation is unfulfilled
+ --> src/diagnostic_repairs.rs:6:12
+  |
+6 |     expect(dead_code, reason = "only the new checker's payloads read them, and only compiler tests form them")
+  |            ^^^^^^^^^
+  |
+  = note: only the new checker's payloads read them, and only compiler tests form them
+  = note: `-D unfulfilled-lint-expectations` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(unfulfilled_lint_expectations)]`
+
+error: this lint expectation is unfulfilled
+  --> src/semantic/check/draft_acceptance.rs:44:30
+   |
+44 | #[cfg_attr(not(test), expect(dead_code, reason = "only a test's log reads which record keeps it"))]
+   |                              ^^^^^^^^^
+   |
+   = note: only a test's log reads which record keeps it
+
+error: could not compile `whitefoot` (lib) due to 4 previous errors
+warning: build failed, waiting for other jobs to finish...
+== RUNNING tmp/lint: 30 s, child 2643, group 2643 ==
+error: could not compile `whitefoot` (lib test) due to 2 previous errors
+real 37.55
+user 45.22
+sys 2.14
+== END tmp/lint: 37.55 s, exit 101 ==
