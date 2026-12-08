@@ -81,10 +81,13 @@ active specification's meaning:
   parameters (`Params`; the owner's answer executable-construct-rows,
   option 1): an operation row's value (L5), a callee's resolution (L13), the
   places an edge releases with each one's walk and a field's path step (L4),
-  and a propagated value's outcome (L5). The provisional parameters compute
-  integers with the older model's operations, `==` and `!=` by part L3's
-  value equality (`eqValue`, OP-16), resolve the callees the fragment's cases
-  call, release nothing and give no field a step.
+  and a propagated value's outcome (L6, ERR-3). The provisional parameters
+  first computed integers with the older model's operations and `==` and
+  `!=` by part L3's value equality (`eqValue`, OP-16); part L5 (item 493),
+  which merged later, replaced the operations by its table's rows
+  (`tableOperation`). They still resolve the callees the fragment's cases
+  call, release nothing, give no field a step and read a propagated value's
+  outcome, until parts L13, L4 and L6 give theirs.
 - Part L4 (item 492) changed L1's machine in three places (decision
   machine-records-what-ownership-reads), and this work, which merged second,
   fitted the rows to them, as the owner directed. An edge that leaves scopes
@@ -219,8 +222,10 @@ and compares what `RelRead` gives with L7's tree written by hand.
 | `call` with `musttail` | part L6, the tail transfer |
 | `call` with `spawn` | part L12, the strand start |
 
-A float literal's value waits for part L5, `0_T` and `1_T` and an arm
-naming a const for part L3, and an entry place for part L4.
+A float literal's value waited for part L5, which now encodes the float
+FORM-5's `floatDenotes` gives (`floatLiteralValue?`), so the machine and
+L2's statements read one rounding (`roundBinary`); `0_T` and `1_T` and an arm naming a const wait for part L3,
+and an entry place for part L4.
 
 ## Density
 

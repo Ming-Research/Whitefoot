@@ -22,6 +22,7 @@ mutual
 /-- A value written out, to compare stores. -/
 partial def renderOwned : Owned → String
   | .int b s n => s!"i{b}{if s then "s" else "u"}:{n}"
+  | .float w b => s!"f{w}:{b}"
   | .unit => "()"
   | .handle (s, n) => s!"h{s}.{n}"
   | .agg h t ps => s!"[{if h then "heap " else ""}{t}|{renderParts ps}]"

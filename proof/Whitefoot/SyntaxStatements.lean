@@ -137,23 +137,6 @@ inside a quote. -/
 def TextItemSpellingUnique : Prop :=
   ∀ (q : Nat) (a b : TextItem), a.legal q = true → b.legal q = true → a.value = b.value → a = b
 
-/-- The float a float literal's shape denotes: its suffix, its sign, and its
-bits, none for a zero. -/
-def floatDenotes : LiteralShape → Option (String × Bool × Option FloatBits)
-  | .float neg whole frac exp suffix =>
-    match floatFormat? suffix with
-    | none => none
-    | some f =>
-      let c := (whole ++ frac).foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
-      let e : Int := match exp with
-        | none => 0
-        | some (eneg, ds) =>
-          let n : Int := ds.foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
-          if eneg then -n else n
-      if c == 0 then some (suffix, neg, none)
-      else (roundBinary f neg (Ratio.ofDecimal c (e - frac.length))).map fun b => (suffix, neg, some b)
-  | _ => none
-
 -- spec FORM-7 c4f0c6ad48296c42
 /-- FORM-7: a finite float of a type has one legal spelling. -/
 def FloatSpellingUnique : Prop :=
@@ -177,7 +160,7 @@ bytes. `canonicalFloat` compares only the candidates with the fewest
 significant digits and with one more, so this states that no candidate with
 still more digits comes first. -/
 def FloatCanonicalIsLeast : Prop :=
-  ∀ (suffix : String) (f : FloatFormat) (b : FloatBits) (s : List Char),
+  ∀ (suffix : String) (f : FloatFmt) (b : FloatBits) (s : List Char),
     floatFormat? suffix = some f → FloatCandidate suffix b s →
     FloatCandidate suffix b (canonicalFloat f b) ∧
     (s = canonicalFloat f b ∨ spellingBefore (canonicalFloat f b) s = true)

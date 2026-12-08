@@ -97,6 +97,7 @@ mutual
 as a relation reads every integer [REL-2]. -/
 def Owned.same : Owned → Owned → Bool
   | .int _ _ x, .int _ _ y => x == y
+  | .float w x, .float w' y => w == w' && x == y
   | .unit, .unit => true
   | .handle o, .handle o' => o == o'
   | .agg h t ps, .agg h' t' ps' => h == h' && t == t' && Parts.same ps ps'
@@ -238,6 +239,37 @@ def constRead (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) (x : String) 
     if (s.get? p).isSome then some (.place s p, ty, false) else none
   | none => none
 
+mutual
+/-- A term's type, read from the roots' types and the setting. A sum,
+difference or product of integers is a mathematical integer; its type is its
+left side's, which no rule reads beyond being an integer. -/
+def typeOf (σ : RelSetting) (tyOf : String → Option σ.Ty) : Term → Option σ.Ty
+  | .lit b s _ => some (σ.int b s)
+  | .name x => tyOf x
+  | .entry t => typeOf σ tyOf t
+  | .field t fl => (typeOf σ tyOf t).bind fun ty => (σ.field ty fl).map (·.2)
+  | .payload t v fl => (typeOf σ tyOf t).bind fun ty => (σ.payloadField ty v fl).map (·.2)
+  | .deref t => (typeOf σ tyOf t).bind σ.referent
+  | .index t _ => (typeOf σ tyOf t).bind σ.element
+  | .measure t m =>
+    (typeOf σ tyOf t).bind fun ty => if σ.hasMeasure ty m then some (σ.int 64 false) else none
+  | .row r tys args =>
+    match tys.mapM σ.named, typesOf σ tyOf args with
+    | some ts, some ats => σ.rowType r ts ats
+    | _, _ => none
+  | .add a _ => typeOf σ tyOf a
+  | .sub a _ => typeOf σ tyOf a
+  | .mul a _ => typeOf σ tyOf a
+
+/-- The types of operands, in order. -/
+def typesOf (σ : RelSetting) (tyOf : String → Option σ.Ty) : Terms → Option (List σ.Ty)
+  | .nil => some []
+  | .cons t r =>
+    match typeOf σ tyOf t, typesOf σ tyOf r with
+    | some ty, some tys => some (ty :: tys)
+    | _, _ => none
+end
+
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 dcf96ead427a1ba8
 -- spec REL-2 0ec33feae4a8f0c7
@@ -268,7 +300,8 @@ def readAt (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) : Term → Optio
     | none => none
   | _ => none
 
-/-- A term's value: a constant, a read, a row's Result value at values, or
+/-- A term's value: a constant, a read, a row's Result value at values of its
+operands' types, or
 an affine expression over values, whose `+`, `-` and `*` are the
 mathematical operations and owe no domain. Every integer value is its
 mathematical value. A named const is read at its place in the store, and an
@@ -315,9 +348,9 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
     | some (c, ty, _) => (c.measure σ ty m).map Val.int
     | none => none
   | .row r tys args =>
-    match tys.mapM σ.named, evalVals σ f args with
-    | some ts, some vs => σ.rowValue r ts vs
-    | _, _ => none
+    match tys.mapM σ.named, typesOf σ f.tyOf args, evalVals σ f args with
+    | some ts, some ats, some vs => σ.rowValue r ts ats vs
+    | _, _, _ => none
   | .add a b =>
     match (evalVal σ f a).bind Val.asInt, (evalVal σ f b).bind Val.asInt with
     | some x, some y => some (.int (x + y))
@@ -363,46 +396,16 @@ def Term.definedIn (σ : RelSetting) (f : RelFrame σ) (t : Term) : Bool :=
   else if t.endsInMeasure then (evalVal σ f t).isSome
   else (readAt σ f false t).isSome
 
-mutual
-/-- A term's type, read from the roots' types and the setting. A sum,
-difference or product of integers is a mathematical integer; its type is its
-left side's, which no rule reads beyond being an integer. -/
-def typeOf (σ : RelSetting) (tyOf : String → Option σ.Ty) : Term → Option σ.Ty
-  | .lit b s _ => some (σ.int b s)
-  | .name x => tyOf x
-  | .entry t => typeOf σ tyOf t
-  | .field t fl => (typeOf σ tyOf t).bind fun ty => (σ.field ty fl).map (·.2)
-  | .payload t v fl => (typeOf σ tyOf t).bind fun ty => (σ.payloadField ty v fl).map (·.2)
-  | .deref t => (typeOf σ tyOf t).bind σ.referent
-  | .index t _ => (typeOf σ tyOf t).bind σ.element
-  | .measure t m =>
-    (typeOf σ tyOf t).bind fun ty => if σ.hasMeasure ty m then some (σ.int 64 false) else none
-  | .row r tys args =>
-    match tys.mapM σ.named, typesOf σ tyOf args with
-    | some ts, some ats => σ.rowType r ts ats
-    | _, _ => none
-  | .add a _ => typeOf σ tyOf a
-  | .sub a _ => typeOf σ tyOf a
-  | .mul a _ => typeOf σ tyOf a
-
-/-- The types of operands, in order. -/
-def typesOf (σ : RelSetting) (tyOf : String → Option σ.Ty) : Terms → Option (List σ.Ty)
-  | .nil => some []
-  | .cons t r =>
-    match typeOf σ tyOf t, typesOf σ tyOf r with
-    | some ty, some tys => some (ty :: tys)
-    | _, _ => none
-end
 
 /-- A domain query row applied to values, as a truth value. -/
 def evalQuery (σ : RelSetting) (f : RelFrame σ) (q : String) (tys : List σ.Ty) (args : Terms) :
     Option Bool :=
-  match evalVals σ f args with
-  | some vs =>
-    match σ.rowValue q tys vs with
+  match typesOf σ f.tyOf args, evalVals σ f args with
+  | some ats, some vs =>
+    match σ.rowValue q tys ats vs with
     | some (.other w) => w.bool?
     | _ => none
-  | none => none
+  | _, _ => none
 
 -- spec REL-1 cea59ddd6f7fbd13
 -- spec REL-1 034d5d52dedbc631

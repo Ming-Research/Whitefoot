@@ -504,6 +504,31 @@ theorem rel_normRead_none {σ : RelSetting} {f : RelFrame σ} {a : Bool} {t : Te
   cases h
 
 mutual
+/-- A term has the same type in the form formation gives it: the form moves
+a former to its root, and a former leaves the type unchanged. -/
+theorem rel_typeOf_norm {σ : RelSetting} (ty : String → Option σ.Ty) :
+    ∀ (t : Term) (e : Bool), typeOf σ ty (t.normAt e) = typeOf σ ty t
+  | .lit _ _ _, _ => by simp only [Term.normAt]
+  | .name x, e => by cases e <;> simp [Term.normAt, typeOf]
+  | .entry t, _ => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t true]
+  | .field t _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t e]
+  | .payload t _ _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t e]
+  | .deref t, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t e]
+  | .index t _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t e]
+  | .measure t _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty t e]
+  | .row _ _ args, _ => by simp only [Term.normAt, typeOf, rel_typesOf_norm ty args]
+  | .add a _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty a e]
+  | .sub a _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty a e]
+  | .mul a _, e => by simp only [Term.normAt, typeOf, rel_typeOf_norm ty a e]
+
+/-- Operands have the same types in the form formation gives them. -/
+theorem rel_typesOf_norm {σ : RelSetting} (ty : String → Option σ.Ty) :
+    ∀ (ts : Terms), typesOf σ ty (Terms.normAt ts) = typesOf σ ty ts
+  | .nil => by simp only [Terms.normAt]
+  | .cons t r => by simp only [Terms.normAt, typesOf, rel_typeOf_norm ty t false, rel_typesOf_norm ty r]
+end
+
+mutual
 /-- A defined read is its form with the former moved to its root. -/
 theorem rel_normRead {σ : RelSetting} (f : RelFrame σ) :
     ∀ (t : Term) (a : Bool), RelNormRead σ f a t
@@ -589,13 +614,16 @@ theorem rel_evalVal_norm {σ : RelSetting} (f : RelFrame σ) :
     cases hts : tys.mapM σ.named with
     | none => simp [evalVal, hts] at h
     | some ts =>
-      cases hvs : evalVals σ f args with
-      | none => simp [evalVal, hts, hvs] at h
-      | some vs =>
-        simp only [evalVal, hts, hvs] at h
-        show evalVal σ f (.row r tys (Terms.normAt args)) = some v
-        simp only [evalVal, hts, rel_evalVals_norm f args vs hvs]
-        exact h
+      cases hats : typesOf σ f.tyOf args with
+      | none => simp [evalVal, hts, hats] at h
+      | some ats =>
+        cases hvs : evalVals σ f args with
+        | none => simp [evalVal, hts, hats, hvs] at h
+        | some vs =>
+          simp only [evalVal, hts, hats, hvs] at h
+          show evalVal σ f (.row r tys (Terms.normAt args)) = some v
+          simp only [evalVal, hts, rel_typesOf_norm f.tyOf args, hats, rel_evalVals_norm f args vs hvs]
+          exact h
   | .add x y, v, h => by
     cases hx : (evalVal σ f x).bind Val.asInt with
     | none => simp [evalVal, hx] at h

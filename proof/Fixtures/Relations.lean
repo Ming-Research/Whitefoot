@@ -119,12 +119,12 @@ def tRowQuery : String → Bool
   | "/defined" => true
   | _ => false
 
-def tRowValue : String → List T → List Val → Option Val
-  | "+defined", [t], [.int x, .int y] => some (.other (Owned.bool (fits t (x + y))))
-  | "/defined", [_], [.int _, .int y] => some (.other (Owned.bool (y != 0)))
-  | "/", [_], [.int x, .int y] => if y == 0 then none else some (.int (x / y))
-  | "widen", [t], [.int x] => if fits t x then some (.int x) else none
-  | _, _, _ => none
+def tRowValue : String → List T → List T → List Val → Option Val
+  | "+defined", [t], _, [.int x, .int y] => some (.other (Owned.bool (fits t (x + y))))
+  | "/defined", [_], _, [.int _, .int y] => some (.other (Owned.bool (y != 0)))
+  | "/", [_], _, [.int x, .int y] => if y == 0 then none else some (.int (x / y))
+  | "widen", [t], _, [.int x] => if fits t x then some (.int x) else none
+  | _, _, _, _ => none
 
 /-- The consts' types, and the integers the integer ones fold to. -/
 def tConstant : String → Option (T × Option Int)

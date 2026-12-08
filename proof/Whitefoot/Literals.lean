@@ -1,4 +1,5 @@
 import Whitefoot.Lexer
+import Whitefoot.Numeric
 
 /-!
 # Literals: their shapes and their values (FORM-5, FORM-7)
@@ -91,18 +92,11 @@ one spelling [FORM-7]. -/
 def TextItem.legal (q : Nat) (i : TextItem) : Bool :=
   isScalar i.value && i == canonicalItem q i.value
 
-/-- An IEEE 754 binary format: its precision in bits, the hidden bit
-included, and its least and greatest normal exponents. -/
-structure FloatFormat where
-  precision : Nat
-  emin : Int
-  emax : Int
-
 -- spec FORM-5 c7ac4918dc90d0e6
 /-- `f32`, IEEE 754 binary32, and `f64`, IEEE 754 binary64 [FORM-5]. -/
-def floatFormat? : String → Option FloatFormat
-  | "f32" => some ⟨24, -126, 127⟩
-  | "f64" => some ⟨53, -1022, 1023⟩
+def floatFormat? : String → Option FloatFmt
+  | "f32" => some .f32
+  | "f64" => some .f64
   | _ => none
 
 -- spec FORM-5 92734ae248c77ffc
@@ -245,7 +239,7 @@ def floorLog (pw : Int → Ratio) (x : Ratio) (guess : Int) : Int :=
   up (up (up (down (down (down guess)))))
 
 /-- A finite value of a binary format: zero, or `m * 2 ^ q` with `m` below
-`2 ^ precision` and `q` at least the format's least exponent of the last
+`2 ^ p`, p the format's precision, and `q` at least the format's least exponent of the last
 bit. -/
 structure FloatBits where
   neg : Bool
@@ -255,26 +249,46 @@ structure FloatBits where
 
 /-- The exponent of the last significand bit of the least normal and of every
 subnormal value. -/
-def FloatFormat.qmin (f : FloatFormat) : Int := f.emin - (f.precision - 1 : Nat)
+def FloatFmt.qmin (f : FloatFmt) : Int := f.emin - (f.prec - 1 : Nat)
 
 -- spec FORM-5 29930012a4d0a6f2
 -- spec FORM-7 24f0613ad10aaab1
 /-- The value of a format that a positive rational rounds to under IEEE 754
-round-to-nearest, ties-to-even, or `none` when it rounds to an infinity. -/
-def roundBinary (f : FloatFormat) (neg : Bool) (x : Ratio) : Option FloatBits :=
+round-to-nearest, ties-to-even, or `none` when it rounds to an infinity. This
+is the model's one rounding: a float literal's value [FORM-5] and every float
+row's result (`roundBits`, part L5) take it. -/
+def roundBinary (f : FloatFmt) (neg : Bool) (x : Ratio) : Option FloatBits :=
   let g0 : Int := (Nat.log2 x.num : Int) - (Nat.log2 x.den : Int)
   let lg := floorLog (fun g => Ratio.ofBinary 1 g) x g0
-  let q0 := max (lg - (f.precision - 1 : Nat)) f.qmin
+  let q0 := max (lg - (f.prec - 1 : Nat)) f.qmin
   let s := Ratio.ofBinary 1 (-q0)
   let sn := x.num * s.num
   let sd := x.den * s.den
   let d := sn / sd
   let r := sn % sd
   let m0 := if 2 * r > sd then d + 1 else if 2 * r < sd then d else d + d % 2
-  let (m, q) := if m0 == pow2 f.precision then (pow2 (f.precision - 1), q0 + 1) else (m0, q0)
+  let (m, q) := if m0 == pow2 f.prec then (pow2 (f.prec - 1), q0 + 1) else (m0, q0)
   if m == 0 then some ⟨neg, 0, 0⟩
-  else if q > f.emax - (f.precision - 1 : Nat) then none
+  else if q > f.emax - (f.prec - 1 : Nat) then none
   else some ⟨neg, m, q⟩
+
+/-- The float a float literal's shape denotes [FORM-5]: its suffix, its sign,
+and its bits, none for a zero; no float where its suffix names no format or
+its value rounds to an infinity. -/
+def floatDenotes : LiteralShape → Option (String × Bool × Option FloatBits)
+  | .float neg whole frac exp suffix =>
+    match floatFormat? suffix with
+    | none => none
+    | some f =>
+      let c := (whole ++ frac).foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
+      let e : Int := match exp with
+        | none => 0
+        | some (eneg, ds) =>
+          let n : Int := ds.foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
+          if eneg then -n else n
+      if c == 0 then some (suffix, neg, none)
+      else (roundBinary f neg (Ratio.ofDecimal c (e - frac.length))).map fun b => (suffix, neg, some b)
+  | _ => none
 
 /-- The decimal digits of a number. -/
 def decimalDigits (n : Nat) : List Char := Nat.toDigits 10 n
@@ -333,11 +347,11 @@ fewest bytes, then the lexicographically least. Zero is `0.0` or `-0.0`. A
 spelling of a value with more significant digits than the fewest any
 candidate has is never shorter, except where the interval meets a power of
 ten, so the candidates with the fewest digits and one more are compared. -/
-def canonicalFloat (f : FloatFormat) (b : FloatBits) : List Char :=
+def canonicalFloat (f : FloatFmt) (b : FloatBits) : List Char :=
   let sign := if b.neg then ['-'] else []
   if b.m == 0 then sign ++ ['0', '.', '0']
   else
-    let boundary := b.m == pow2 (f.precision - 1) && b.q > f.qmin
+    let boundary := b.m == pow2 (f.prec - 1) && b.q > f.qmin
     let lo := if boundary then Ratio.ofBinary (4 * b.m - 1) (b.q - 2) else Ratio.ofBinary (2 * b.m - 1) (b.q - 1)
     let hi := Ratio.ofBinary (2 * b.m + 1) (b.q - 1)
     let closed := b.m % 2 == 0
@@ -379,24 +393,14 @@ def LiteralShape.legal : LiteralShape → Bool
       noZero && !(neg && n == 0) && lo ≤ value && value ≤ hi
     | none => false
   | .float neg whole frac exp suffix =>
-    match floatFormat? suffix with
-    | none => false
-    | some f =>
-      let c := (whole ++ frac).foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
-      let e : Int := match exp with
-        | none => 0
-        | some (eneg, ds) =>
-          let n : Int := ds.foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
-          if eneg then -n else n
-      let spelled := (if neg then ['-'] else []) ++ whole ++ '.' :: frac ++
-        (match exp with
-         | none => []
-         | some (eneg, ds) => 'e' :: (if eneg then '-' :: ds else ds))
-      if c == 0 then spelled == (if neg then ['-', '0', '.', '0'] else ['0', '.', '0'])
-      else
-        match roundBinary f neg (Ratio.ofDecimal c (e - frac.length)) with
-        | none => false
-        | some b => spelled == canonicalFloat f b
+    let spelled := (if neg then ['-'] else []) ++ whole ++ '.' :: frac ++
+      (match exp with
+       | none => []
+       | some (eneg, ds) => 'e' :: (if eneg then '-' :: ds else ds))
+    match floatFormat? suffix, floatDenotes (.float neg whole frac exp suffix) with
+    | some _, some (_, _, none) => spelled == (if neg then ['-', '0', '.', '0'] else ['0', '.', '0'])
+    | some f, some (_, _, some b) => spelled == canonicalFloat f b
+    | _, _ => false
   | .char item suffix =>
     item.legal 0x27 && (suffix != "u8" || item.value ≤ 0x7F)
   | .generic _ _ => true

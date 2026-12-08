@@ -13,8 +13,8 @@ for every table L3 gives.
 The model lays out a storage value in one way, `Layout`: the descriptor words
 `len`, `cap` and `head` as parts 0, 1 and 2, and the slots as part 3, a node of
 `cap` parts. A storage type with no window stores `cap = len` and `head = 0`.
-The operation table (part L5) states how its operations change these words;
-whichever of the two parts merges second follows the other's layout.
+The operation table (part L5) states how its operations change these words,
+reading a window content through this layout (`WindowLayout.machine`).
 -/
 
 namespace Kernel

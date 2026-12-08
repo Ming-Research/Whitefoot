@@ -1,5 +1,6 @@
 import Whitefoot.Equality
 import Whitefoot.Layout
+import Whitefoot.Float
 
 /-!
 # Const items (CONST-2)
@@ -15,12 +16,10 @@ namespace Kernel
 -- spec CONST-2 2553b7d1ae37a189
 -- spec CONST-2 63d0058011aaf646
 /-- A `cvalue`: an integer literal with the type its suffix names [FORM-5], a
-float literal with its suffix's width, a unit literal, a STRING, an IDENT
-naming another const, a list `[cvalue, ...]`, or a construction naming its
-type, for an enum its variant, and each field's value in order. A float
-literal is kept as its text: the machine's values hold no float until part L5
-gives the float rows, so the value of a float type is outside this model
-(`CFault.float`). -/
+float literal with its text before the suffix and its suffix's width, a unit
+literal, a STRING, an IDENT naming another const, a list `[cvalue, ...]`, or a
+construction naming its type, for an enum its variant, and each field's value
+in order. -/
 inductive CValue where
   | num (n : Int) (suffix : Ty)
   | floatLit (text : String) (bits : Nat)
@@ -64,19 +63,17 @@ def stringBytes (text : String) : List Owned :=
   text.toUTF8.toList.map fun b => Owned.int 8 false b.toNat
 
 /-- Why a `cvalue` defines no value of a type: the innermost `cvalue` that
-defines none and the type it is judged at, or a float type, whose values the
-machine does not hold until part L5 gives the float rows, so the model gives
-no verdict on it. -/
+defines none and the type it is judged at. -/
 inductive CFault where
   | noValue (cv : CValue) (ty : Ty)
-  | float
   deriving Repr
 
 mutual
 -- spec CONST-2 1bb1cdecb03bdf0e
 /-- The value a `cvalue` defines at a type, or the fault where it defines none:
 a type whose Parts cell is `none` takes a literal whose suffix names exactly
-that type, its value in the type's range, or an IDENT naming a const of
+that type, an integer in the type's range or the float a float literal
+denotes (`floatLiteralValue?`), or an IDENT naming a const of
 exactly that type; a type whose Measures cell is `len
 constant` takes exactly `len` entries of its element type, or, for `u8`
 elements, a STRING whose UTF-8 byte length is `len`; a type whose Parts cell
@@ -85,7 +82,10 @@ every field in declared order; a type whose Parts cell is `payload fields
 owned`, the construction of one of its variants writing every payload field
 in declared order. -/
 def evalCV (inv : Inventory) (env : ConstEnv) : CValue → Ty → Except CFault Owned
-  | _, .float _ => .error .float
+  | .floatLit text bits, .float b =>
+    match (numericShape s!"{text}_f{bits}").bind floatLiteralValue? with
+    | some v => if bits == b then .ok v else .error (.noValue (.floatLit text bits) (.float b))
+    | none => .error (.noValue (.floatLit text bits) (.float b))
   | .num n suffix, .int b s =>
     if suffix == .int b s && inRange b s n then .ok (.int b s n) else .error (.noValue (.num n suffix) (.int b s))
   | .unitLit, .unit => .ok .unit

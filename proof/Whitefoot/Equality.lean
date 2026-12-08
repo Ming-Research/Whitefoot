@@ -17,13 +17,16 @@ def inRange (bits : Nat) (signed : Bool) (x : Int) : Bool :=
 
 mutual
 /-- The values of a type, over the machine's values [EXEC-1]: an integer in
-its range, `unit`, a struct's fields in order, an enum's variant tag and its
+its range, a float's encoding of its format's width, `unit`, a struct's fields
+in order, an enum's variant tag and its
 payload fields, a constant-capacity array's elements, a cell holding its
 content in one allocation, and a handle for a type whose release ends one. A
 fieldless opaque struct has one value, the empty node. -/
 inductive HasType (inv : Inventory) : Ty → Owned → Prop where
   | int (bits : Nat) (signed : Bool) (x : Int) :
       inRange bits signed x = true → HasType inv (.int bits signed) (.int bits signed x)
+  | float (bits : Nat) (x : Nat) :
+      (bits = 32 ∨ bits = 64) → x < 2 ^ bits → HasType inv (.float bits) (.float bits x)
   | unit : HasType inv .unit .unit
   | struct_ (d : DeclId) (ts : List Ty) (cs : List CArg) (decl : Decl) (ps : Parts) :
       inv.find? d = some decl → (rowOf inv (.named d ts cs)).parts = .fieldsOwned →
