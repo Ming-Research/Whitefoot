@@ -1,0 +1,224 @@
+import Whitefoot.Permission
+
+/-!
+# Starting calls and shared objects (WAIT-3, SHARE-1, SHARE-2)
+
+The static judgments of the section "Host effects, strands and shared
+objects" of chapter 12, each a function that gives no rejection or the
+rejection with its rule, location and payload [DIAG-1]. Like the judgments of
+`Permission.lean` they read a view of the program: the construct-table row
+that starts a strand (part L2), the type cells and owned parts (parts L3 and
+L4), and the paths a statement's guard and block reach (parts L4 and L6).
+What each step of an execution does is the machine's (`Interpreter.lean`).
+-/
+
+namespace Kernel
+
+/-- Where a starting call stands. -/
+inductive StartPlace where
+  | statement
+  | bindingRhs
+  /-- Any other place, such as a destructuring binding statement or a
+  contract clause, with its spelling. -/
+  | other (what : String)
+  deriving DecidableEq, Repr
+
+-- spec WAIT-3 b831ecc6b88c2509
+-- spec WAIT-3 73eea32c5c37cea6
+/-- A starting call as the judgment reads it: a call whose construct-table
+row starts a strand in its control column [GRAM-13], where it stands, whether
+its callee waits [WAIT-1], its callee's parameters that are not value
+parameters, and whether its callee's result type has the drop property
+[TYPE-12]. -/
+structure StartingCall where
+  location : String
+  place : StartPlace
+  calleeWaits : Bool
+  referenceParams : List String := []
+  resultDrops : Bool := true
+
+-- spec WAIT-3 73eea32c5c37cea6
+-- spec WAIT-3 36de9daca7ff374e
+/-- The judgment of a starting call [WAIT-3]: it stands as a whole statement
+or as the whole right-hand side of a binding statement; its callee may wait,
+read as a waiting function; every parameter of its callee is a value
+parameter; and, as a whole statement, its callee's result type has the drop
+property. A rejection's payload is the failed condition and its repair. -/
+def startingCall (c : StartingCall) : Option Rejection :=
+  let reject := fun (payload : String) =>
+    some ({ rule := "WAIT-3", location := c.location, payload := payload } : Rejection)
+  match c.place with
+  | .other what =>
+    reject s!"a starting call stands as {what}; write it as a whole statement or as the whole right-hand side of a binding statement"
+  | place =>
+    if !c.calleeWaits then
+      reject "its callee does not wait; call it without starting a strand"
+    else
+      match c.referenceParams with
+      | p :: _ => reject s!"its callee's parameter {p} is not a value parameter; pass a value"
+      | [] =>
+        if place == .statement && !c.resultDrops then
+          reject "as a whole statement its callee's result type has no drop property; bind the result"
+        else none
+
+/-- A type as the judgments of shared objects read it, by part L3's type
+property table and part L4's owned parts [OWN-15]. -/
+structure TypeFacts where
+  name : String
+  /-- Whether the type is linear [PROV-6]. -/
+  linear : Bool := false
+  /-- Whether its placement cell lets a value of it stand as an object's
+  state or a frozen object's value [TYPE-12]. -/
+  placesAsState : Bool := true
+  /-- Whether its shared-access cell is filled [TYPE-12]. -/
+  sharedAccess : Bool := false
+  /-- Whether its changes-by-itself cell holds `yes` [TYPE-12]. -/
+  changesByItself : Bool := false
+  /-- For a handle type, the type of the state its object holds. -/
+  handleTo : Option Nat := none
+
+/-- The types of a program: each type's facts, and its owned parts, the type
+itself among them, closed through fields, payloads, elements, `Box` content
+and, for a handle, the owned parts of the state it names [OWN-15, SHARE-1]. -/
+structure TypeTable where
+  facts : Nat → TypeFacts
+  parts : Nat → List Nat
+
+/-- Where a type argument of a shared object stands. -/
+inductive ShareRole where
+  | state
+  | frozen
+  deriving DecidableEq, Repr
+
+-- spec SHARE-1 8ebec56cdf30b927
+-- spec SHARE-1 6cfda82d76fa0f5f
+/-- What the judgment of [SHARE-1] reads: a type argument of a shared
+object's state or a frozen object's value, judged at each of its instances,
+a generic function's symbolic instance under the classes its type parameters
+have there and each concrete instance; or an access through a frozen
+handle's read-only projection. -/
+inductive ShareCase where
+  | typeArg (location : String) (role : ShareRole) (instances : List Nat)
+  | frozenPlace (location : String) (kind : AccessKind)
+
+-- spec SHARE-1 8ebec56cdf30b927
+-- spec SHARE-1 9b94a0e3a02b5344
+-- spec SHARE-1 dc9d6fe8647695ac
+-- spec SHARE-1 6cfda82d76fa0f5f
+-- spec SHARE-1 f4753f6f183ece5b
+/-- The judgment of [SHARE-1]. A type of a state or of a frozen value is any
+type its placement cell places there. A linear state type has no owned part
+that is a handle to a state of that type, such a handle keeping the object's
+last close from being reached. No owned part of a frozen value's type, the
+type itself among them, has a filled shared-access cell. A path through a
+frozen handle's read-only projection is only read, never written, moved or
+consumed. A rejection's payload is the failed condition and its repair. -/
+def shareTypes (T : TypeTable) : ShareCase → Option Rejection
+  | .typeArg location role instances =>
+    let reject := fun (payload : String) =>
+      some ({ rule := "SHARE-1", location := location, payload := payload } : Rejection)
+    instances.foldl (fun found t =>
+      match found with
+      | some r => some r
+      | none =>
+        let f := T.facts t
+        if !f.placesAsState then
+          reject s!"{f.name} cannot stand as an object's state or value; hold it by value"
+        else
+          match role with
+          | .state =>
+            match (T.parts t).find? (fun p => (T.facts p).handleTo == some t) with
+            | some p =>
+              if f.linear then
+                reject s!"the linear state {f.name} owns {(T.facts p).name}, a handle to a state of its own type; break the cycle"
+              else none
+            | none => none
+          | .frozen =>
+            match (T.parts t).find? (fun p => (T.facts p).sharedAccess) with
+            | some p =>
+              reject s!"the frozen value {f.name} owns {(T.facts p).name}, whose shared-access cell is filled; freeze a value without it"
+            | none => none) none
+  | .frozenPlace location kind =>
+    if kind == .read then none
+    else
+      some { rule := "SHARE-1", location := location,
+             payload := "a path through a frozen object's read-only projection is only read; copy the value out" }
+
+/-- The handle an atomic statement names, by its type. -/
+inductive HandleKind where
+  | shared
+  | sharedRead
+  /-- A place of another type, with its spelling. -/
+  | other (what : String)
+  deriving DecidableEq, Repr
+
+-- spec SHARE-2 5b0fd8b0eb1f6b0d
+-- spec SHARE-2 6789a85d3f7e292a
+-- spec SHARE-2 1e6eadba342a1a2b
+/-- An atomic statement as the judgment reads it: the handles it names, the
+kind of the one handle, and what its guard and block reach. Every place they
+reach in the object's state is a path from the one binding, which [OWN-7]
+tells apart. `readOnlyWrites` lists the paths formed through the binding
+that a statement on a read-only handle writes, replaces whole, exchanges or
+consumes, through aliases, projections and call substitution [EFF-5];
+`waitingCalls` the calls in its guard and block that may wait;
+`guardWrites` the paths its guard writes; `guardReaches` the types of the
+paths its guard reaches. -/
+structure AtomicStmt where
+  location : String
+  handles : Nat := 1
+  handle : HandleKind
+  readOnlyWrites : List String := []
+  waitingCalls : List String := []
+  nested : Bool := false
+  guardWrites : List String := []
+  guardReaches : List Nat := []
+  namesBinding : Bool := true
+
+-- spec SHARE-2 5b0fd8b0eb1f6b0d
+-- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 2b6245bdd58350e8
+-- spec SHARE-2 fbd7ae6ad7287e61
+-- spec SHARE-2 97b99b010a82d3e1
+-- spec SHARE-2 b61afc6c939bc439
+/-- The judgment of [SHARE-2]: the statement names one handle of a shared
+object; through a read-only handle every path formed through the binding is
+read-only; its guard and block contain no call that may wait and no atomic
+statement; its guard writes no path and reaches no path any owned part of
+whose type has a changes-by-itself cell that holds `yes`; and its guard and
+block together name the binding. A rejection's payload is the failed
+condition and its repair. -/
+def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option Rejection :=
+  let reject := fun (payload : String) =>
+    some ({ rule := "SHARE-2", location := a.location, payload := payload } : Rejection)
+  let changing := a.guardReaches.find? fun t => (T.parts t).any fun p => (T.facts p).changesByItself
+  if a.handles != 1 then reject "an atomic statement names one handle; write one statement per object"
+  else match a.handle with
+  | .other what => reject s!"{what} is no handle of a shared object; name a Shared or SharedRead handle"
+  | kind =>
+    if let p :: _ := a.waitingCalls then
+      reject s!"the call {p} may wait inside an atomic statement; make it after the statement"
+    else if a.nested then
+      reject "an atomic statement contains another; make them one after the other"
+    else if let p :: _ := a.guardWrites then
+      reject s!"the guard writes {p}; a guard only reads"
+    else if let some t := changing then
+      reject s!"the guard reaches {(T.facts t).name}, which has a part that changes by itself; read it outside the guard"
+    else if let p :: _ := (if kind == .sharedRead then a.readOnlyWrites else []) then
+      reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
+    else if !a.namesBinding then
+      reject "neither the guard nor the block names the binding; remove the statement or use its state"
+    else none
+
+-- spec SHARE-2 8272667501cb06ac
+/-- The accesses of an atomic statement as a member's: its handle, read, and
+the accesses of its guard and block from which every path that starts at its
+state is removed. -/
+def atomicAccesses {Q : Type} (handle : Q) (fromState : Q → Bool) (inner : List (FootAccess Q)) :
+    List (FootAccess Q) :=
+  { use := .read, place := some handle } :: inner.filter fun a =>
+    match a.place with
+    | some q => !fromState q
+    | none => true
+
+end Kernel

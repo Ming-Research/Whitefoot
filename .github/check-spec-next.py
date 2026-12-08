@@ -1144,9 +1144,11 @@ def overlay(root, known, routes):
     gives or else its own EXPECT and mapped rules, whether the ledger removes
     it, whether it still owes an entry, for each cited id with several
     destinations those destinations, and the ids a rejection's cited rule
-    may become: its destinations, or the rule an entry's target cites. The
-    Lean model's runs (proof/Runs.lean) read this and keep no map or ledger
-    logic of their own."""
+    may become: its destinations, or the rule an entry's target cites. Then
+    each case a new-case entry adds, which enters the table (README, "The
+    overlay"), with its source under NEXT_CASES and its entry's target and
+    rules. The Lean model's runs (proof/Runs.lean) read this and keep no map
+    or ledger logic of their own."""
     entries, _ = read_ledger(root)
     cases, _ = load_manifest(root / MANIFEST)
     sources = runner.case_source_names(root / CASES)
@@ -1173,6 +1175,16 @@ def overlay(root, known, routes):
                                                     sources, root / CASES):
             line["owed"] = True
         lines.append(line)
+    listed = {case["id"] for case in cases}
+    next_sources = runner.case_source_names(root / NEXT_CASES) if (root / NEXT_CASES).is_dir() else set()
+    for case_id, (_, entry) in entries.items():
+        if entry["class"] != "new-case" or case_id in listed:
+            continue
+        target = entry["target"]
+        source = (f"{NEXT_CASES}/{case_id}" if f"{case_id}/" in next_sources else f"{NEXT_CASES}/{case_id}.wf")
+        lines.append({"id": case_id, "source": source, "expect": target, "rules": entry.get("rules", []),
+                      "removed": False, "owed": False, "destinations": {},
+                      "rejection_rules": [target["rule"]] if "rule" in target else []})
     return lines
 
 
@@ -1719,6 +1731,10 @@ def self_test():
             failures.append(f"the overlay does not take a ledger entry's target: {merged}")
         if not gone.get("removed") or gone.get("expect") is not None:
             failures.append(f"the overlay does not mark a removed case: {gone}")
+        fresh = lines.get("fresh", {})
+        if (fresh.get("expect") != {"kind": "accept"} or fresh.get("rules") != ["OLD-6"]
+                or fresh.get("source") != f"{NEXT_CASES}/fresh.wf" or fresh.get("removed") or fresh.get("owed")):
+            failures.append(f"the overlay does not enter a new case: {fresh}")
         shutil.rmtree(scratch, ignore_errors=True)
     for failure in failures:
         print(f"spec-next self-test: {failure}", file=sys.stderr)
