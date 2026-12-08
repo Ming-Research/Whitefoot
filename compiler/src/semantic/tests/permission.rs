@@ -3364,79 +3364,97 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     });
 }
 
-/// [PAR-1, HOST-1] a later member's obligations rest on facts that hold only
-/// because the earlier member returned: `check` returns only when `n < 10`
-/// and spins forever otherwise, and after its return, or after a branch that
-/// never falls through, `n < v^.len` holds in the state the next statement
-/// is checked in. Overlapped, the next statement may run while the earlier
-/// one never completes, with `n` out of bounds, so an adjacency whose second
-/// member's obligations are proved only from the first member's
-/// postcondition or path condition is not permitted (#839).
-#[test]
-fn a_member_whose_obligations_rest_on_an_earlier_members_return_is_not_permitted() {
-    let source = br#"fn check(n: u64) -> result: unit pure contract {
-  ensures n < 10_u64;
-} {
-  loop @spin {
-    if n < 10_u64 {
-      return unit;
-    }
-  }
-}
-
-fn read_at(v: &[u64], n: u64) -> result: u64 reads(v) contract {
-  requires n < v^.len;
-} {
-  return v^[n];
-}
-
-fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {
-  requires v^.len == 10_u64;
-} {
-  check(n: n);
-  let x = read_at(v: v, n: n);
-  return x;
-}
-
-fn after_return_subscript(v: &[u64], n: u64) -> result: u64 reads(v) contract {
-  requires v^.len == 10_u64;
-} {
-  check(n: n);
-  let y = v^[n];
-  return y;
-}
-
-fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {
-  requires v^.len == 10_u64;
-} {
-  if n >= 10_u64 {
-    loop @spin {
-      let idle = 0_u64;
-    }
-  }
-  let x = read_at(v: v, n: n);
-  return x;
-}
-"#;
+/// The adjacencies of `functions` in `source` whose second member is not
+/// a return and whose first is not `read_at`, that the table permits.
+fn permitted_after_return(source: &[u8], functions: &[&str]) -> Vec<String> {
     let table = permission_of(source);
     let mut eligible = Vec::new();
-    for function in ["after_return", "after_return_subscript", "after_branch"] {
-        let pairs = &function_table(&table, function).pairs;
-        for pair in pairs.iter().filter(|pair| {
-            pair.first.callee_name != "read_at" && pair.second.callee_name != "a return statement"
-        }) {
-            if pair.verdict.is_eligible() {
+    for function in functions {
+        for pair in function_table(&table, function).pairs.iter() {
+            if pair.first.callee_name != "read_at" && pair.verdict.is_eligible() {
                 eligible.push(format!(
-                    "{function}: ({}, {})",
-                    pair.first.callee_name, pair.second.callee_name
+                    "{function}: ({}, {}) of {:?}",
+                    pair.first.callee_name,
+                    pair.second.callee_name,
+                    function_table(&table, function).pairs
                 ));
             }
         }
     }
-    assert!(
-        eligible.is_empty(),
-        "a member checked only after an earlier member returned is permitted: {eligible:?}\n{:?}",
-        ["after_return", "after_return_subscript", "after_branch"]
-            .map(|function| &function_table(&table, function).pairs)
+    eligible
+}
+
+const READ_AT: &str = r#"fn read_at(v: &[u64], n: u64) -> result: u64 reads(v) contract {
+  requires n < v^.len;
+} {
+  return v^[n];
+}
+"#;
+
+/// [PAR-1, HOST-1] a later member's obligations rest on a fact that holds
+/// only because the earlier member returned: `check` returns only when
+/// `n < 10` and spins forever otherwise, and after its return `n < v^.len`
+/// holds in the state the next statement is checked in. Overlapped, the next
+/// statement may run while `check` never completes, with `n` out of bounds,
+/// so the adjacency is not permitted (#839).
+#[test]
+fn a_member_whose_obligations_rest_on_an_earlier_calls_return_is_not_permitted() {
+    let source = format!(
+        "{READ_AT}
+fn check(n: u64) -> result: u64 pure contract {{
+  ensures result == n;
+  ensures result < 10_u64;
+}} {{
+  loop @spin {{
+    if n < 10_u64 {{
+      return n;
+    }}
+  }}
+}}
+
+fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+
+fn after_return_subscript(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  let y = v^[n];
+  return y;
+}}
+"
     );
+    let eligible = permitted_after_return(
+        source.as_bytes(),
+        &["after_return", "after_return_subscript"],
+    );
+    assert!(eligible.is_empty(), "{eligible:#?}");
+}
+
+/// [PAR-1, HOST-1] as above, with the fact a path condition after a branch
+/// that never falls through (#839).
+#[test]
+fn a_member_whose_obligations_rest_on_an_earlier_branchs_exit_is_not_permitted() {
+    let source = format!(
+        "{READ_AT}
+fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  if n >= 10_u64 {{
+    loop @spin {{
+      let idle = 0_u64;
+    }}
+  }}
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let eligible = permitted_after_return(source.as_bytes(), &["after_branch"]);
+    assert!(eligible.is_empty(), "{eligible:#?}");
 }

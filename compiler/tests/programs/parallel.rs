@@ -878,12 +878,13 @@ fn map_payload_updates_preserve_absence_on_one_driver_and_on_four() {
 /// requires `n < v^.len` and reads `v^[n]` many times. In source order
 /// `read_many` never runs when `n >= 10`. The entry makes `n` at least
 /// 2^40 - 1 from the argument count, so the source-order program spins.
-const RETURNED_MEMBER_PROGRAM: &str = r#"fn check(n: u64) -> result: unit pure contract {
-  ensures n < 10_u64;
+const RETURNED_MEMBER_PROGRAM: &str = r#"fn check(n: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures result < 10_u64;
 } {
   loop @spin {
     if n < 10_u64 {
-      return unit;
+      return n;
     }
   }
 }
@@ -902,7 +903,7 @@ fn read_many(v: &[u64], n: u64) -> result: u64 reads(v) contract {
 fn checked_read(v: &[u64], n: u64) -> result: u64 reads(v) contract {
   requires v^.len == 10_u64;
 } {
-  check(n: n);
+  let m = check(n: n);
   let x = read_many(v: v, n: n);
   return x;
 }
