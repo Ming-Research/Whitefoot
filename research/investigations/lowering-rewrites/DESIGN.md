@@ -176,6 +176,13 @@ measurements build firn-test, `--par --par-call-grain off`. Firn-wf joined
 the survey when a build of firn-test by a compiler with debug assertions
 stopped (below).
 
+After the survey below, main deleted apps/firn (the commit 4087f0449) and
+moved its users to Firn-wf's firn-test, so the gate no longer builds it. Its
+rows below are those of the survey's day; Firn is covered since by the
+Firn-wf rows and by every build of firn-test that a measurement makes with
+the candidate's compiler, which has debug assertions and so stops at a
+disagreement.
+
 ## Results
 
 ### The corpus survey
@@ -324,32 +331,47 @@ order of today's lowering, a few in a hundred of the front end. No criterion
 was fixed before the run below, so it is a measurement on a given day, not
 a test of a prediction.
 
-The measurement `firn-build`, `scenarios=edit-function-body cpus=4`, on the
-commit 975714f48 against its base 5d8c5eb7b, six rounds a side (run
-48016114906, 2026-12-08). The build is Firn-wf's firn-test rebuilt from the
-cache of a build from nothing, after an edit of the body of a function many
-others call. Medians in seconds, and the interval the engine gives for the
-ratio to the base, in hundredths off 1:
+The measurement `firn-build` on the commit 975714f48 against its base
+5d8c5eb7b, both compilers of the gate profile (`target/gate/whitefootc`,
+`.github/measure-build-cache.sh`), on four CPUs, six rounds a side. The
+program is Firn-wf's firn-test, built `--par --par-call-grain off`. Two
+scenarios, each its own request:
 
-| Metric | Base | Twin | Candidate | Candidate over base | Twin over base |
-| --- | ---: | ---: | ---: | --- | --- |
-| `wall` | 82.58 | 82.75 | 84.46 | +1.98 to +2.57, higher | -0.22 to +0.51 |
-| `front_end` | 28.44 | 28.55 | 30.39 | +5.71 to +7.23 | -0.27 to +1.17 |
-| `clang` | 53.85 | 53.87 | 53.71 | -0.51 to +0.26 | -0.30 to +0.33 |
-| `link` | 0.077 | 0.077 | 0.077 | -1.42 to +2.23 | -0.91 to +1.18 |
+- `cold-build` (run 48021429948, 2026-12-08): the whole program from
+  nothing;
+- `edit-function-body` (run 48016114906, 2026-12-08): the program rebuilt
+  from the cache of a build from nothing, after an edit of the body of a
+  function many others call.
 
-So the rewrites and the comparison add about 1.9 s to this build, all of it
-in the front end: 6.8 in a hundred of the front end and 2.3 of the whole
-build, at the medians. The generated code is the same (the fragments clang
-compiles take the same time).
+Medians in seconds, and the interval the engine gives for the ratio to the
+base, in hundredths off 1:
 
-That the added work is the same in a build from nothing is read from the
-code, not measured: `lower_selected` (`compiler/src/driver.rs`) gives
-`rewrite_checked` the same checked program and roots in every build whose
-module is not reused, and the rewrites build each function's analysis phase
-again (`ProgramAnalysis`, `compiler/src/lowering/rewrite/mod.rs`), reading
-no cache. Its share of a build from nothing is smaller, since that build
-checks every function, but was not measured: the first request,
+| Scenario | Metric | Base | Twin | Candidate | Candidate over base | Twin over base |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| `cold-build` | `wall` | 113.03 | 113.25 | 115.30 | +1.39 to +2.32, higher | -0.32 to +0.74 |
+| `cold-build` | `front_end` | 55.04 | 55.09 | 57.14 | +3.18 to +4.26 | -0.38 to +0.57 |
+| `cold-build` | `clang` | 57.69 | 57.74 | 57.74 | -0.32 to +0.46 | -0.27 to +1.40 |
+| `cold-build` | `link` | 0.077 | 0.077 | 0.077 | -1.68 to +2.78 | -1.56 to +0.93 |
+| `edit-function-body` | `wall` | 82.58 | 82.75 | 84.46 | +1.98 to +2.57, higher | -0.22 to +0.51 |
+| `edit-function-body` | `front_end` | 28.44 | 28.55 | 30.39 | +5.71 to +7.23 | -0.27 to +1.17 |
+| `edit-function-body` | `clang` | 53.85 | 53.87 | 53.71 | -0.51 to +0.26 | -0.30 to +0.33 |
+| `edit-function-body` | `link` | 0.077 | 0.077 | 0.077 | -1.42 to +2.23 | -0.91 to +1.18 |
+
+So, at the medians, the change adds 2.1 s to the front end of a build from
+nothing and 1.95 s to the rebuild's, and clang's time does not move: 3.8 in
+a hundred of the front end and 2.0 of the whole build from nothing, 6.9 of
+the front end and 2.3 of the whole rebuild. Why the rebuild's share of the
+front end is larger is a guess: it checks fewer functions again while it
+lowers as many. The generated code is the same (the fragments clang compiles take the same
+time). Every candidate build of firn-test was also a comparison with the
+stop on, so none of its functions disagreed.
+
+That the added time is the rewrites and the comparison is read from the
+diff, not measured apart: in a build the change adds them
+(`lower_selected`, `compiler/src/driver.rs`, which builds each function's
+analysis phase again through `ProgramAnalysis`,
+`compiler/src/lowering/rewrite/mod.rs`, reading no cache), the in-place mark
+the analysis phase's builder sets, and no other work. The first request,
 `scenarios=cold-build,edit-function-body` on one CPU (run 48000632393), did
 not finish its six rounds within the slice's hour and was cancelled.
 
