@@ -125,7 +125,7 @@ def parse_log(text):
     rows = []
     for m in END.finditer(text):
         ts, label, whole, frac, code = m.groups()
-        rows.append({"label": label, "cs": int(whole) * 100 + int(frac), "exit": int(code),
+        rows.append({"label": label.replace("-cached-wide", ""), "cs": int(whole) * 100 + int(frac), "exit": int(code),
                      "ts": ts, "budget": logged.get(label)})
     return (model.group(1) if model else None), rows
 
