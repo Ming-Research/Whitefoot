@@ -269,6 +269,9 @@ const fn suffix(ty: IntegerType) -> &'static str {
 /// holds what it held there; a nonnegative integer constant as its literal;
 /// any other value described in words.
 pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<String, StateFailure> {
+    if let Some(text) = walk.spelled.get(&(value, point)) {
+        return Ok(text.clone());
+    }
     if let Some(text) = current_text(walk, state, point, value, 0)? {
         return Ok(text);
     }

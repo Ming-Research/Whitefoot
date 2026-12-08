@@ -646,11 +646,20 @@ pub(crate) fn exit_goal(
             }
         }
     };
+    // The construct that owes the instance is the exit [REL-3], which the
+    // repair names; the rejection stays at the record's site.
+    let form = state.form();
+    let exit = form
+        .blocks
+        .get(point.block.index())
+        .and_then(|block| block.origins.get(point.index))
+        .and_then(|origin| form.analysis.nodes.get(origin.node.index()))
+        .cloned();
     Ok(Ok(Some(Formed {
         kind: RecordKind::Postcondition,
         goal: Goal { claim, assuming },
         guarded: None,
-        site: Some(selector.selector.clone()),
+        site: Some(exit.unwrap_or_else(|| selector.selector.clone())),
         clause: Some(contract.spelling.clone()),
         drafts: Vec::new(),
     })))

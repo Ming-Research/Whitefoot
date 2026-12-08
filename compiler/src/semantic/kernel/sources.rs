@@ -390,6 +390,10 @@ pub(crate) struct Walk<'c> {
     /// state before its step [OP-17], whose `Ok` edge reads them; the hull
     /// of each step's where several steps give the one value.
     pub(crate) checked: HashMap<ValueId, Vec<Option<(i128, i128)>>>,
+    /// The source spelling of a value no read of the body gave, at the one
+    /// point where the construct that names it is judged: the length of a
+    /// subscripted place, spelled from the subscript's read [OP-4].
+    pub(crate) spelled: HashMap<(ValueId, Point), String>,
 }
 
 impl<'c> Walk<'c> {
@@ -434,6 +438,7 @@ impl<'c> Walk<'c> {
             stops: HashMap::new(),
             origins: HashMap::new(),
             checked: HashMap::new(),
+            spelled: HashMap::new(),
         })
     }
 
