@@ -1256,6 +1256,13 @@ holds no value, pending: the strand's frames agree, and still agree with a
 value of another shape written at `o.0`, which the update's return
 overwrites; with one written at `o.1`, the frames of `bump` and `main`, which
 reach it, do not agree. -/
+#eval expectEq "updateThroughParam's frames in the update's callee" (stackAt updateThroughParam (2, 0) id) []
+#eval expectEq "updateThroughParam's frames with `o.0` rewritten"
+  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9))) []
+#eval expectEq "updateThroughParam's frames with `o.1` rewritten"
+  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])))
+  [("FrameAgrees", "function 1 node 1"), ("FrameAgrees", "function 0 node 2")]
+
 /- While the callee of `taken = take(move c)` runs in `loopRestores`, `main`
 waits with `taken`, live at the node it resumes at, as the place the return
 writes: its frame agrees with a `u64` written there, and does not with a
@@ -1266,13 +1273,6 @@ handle, which the return would overwrite (`ownersLive`). -/
 #eval expectEq "loopRestores's frames with `taken` holding a handle"
   (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (.handle ([], 0)))))
   [("FrameAgrees", "function 0 node 5")]
-
-#eval expectEq "updateThroughParam's frames in the update's callee" (stackAt updateThroughParam (2, 0) id) []
-#eval expectEq "updateThroughParam's frames with `o.0` rewritten"
-  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [0]⟩ (u 9))) []
-#eval expectEq "updateThroughParam's frames with `o.1` rewritten"
-  (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])))
-  [("FrameAgrees", "function 1 node 1"), ("FrameAgrees", "function 0 node 2")]
 
 /-- Case `c` with function `fn`'s effect row removed, which the analysis
 does not read. -/
