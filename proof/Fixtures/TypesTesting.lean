@@ -232,8 +232,8 @@ def pairValue (a b : Int) : Owned := .agg false 0 (Parts.ofList [some (Owned.int
       { name := "b", ty := u8, value := .ident "a" }], resolved := [("x", "a"), ("a", "b"), ("b", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
-#guard match judgeConst2 (Inventory.of []) { items := [{ name := "a", ty := u8, value := .ident "a" }],
-    resolved := [("a", "a")] } with
+#guard match judgeConst2 (Inventory.of [])
+    { items := [{ name := "a", ty := u8, value := .ident "a" }], resolved := [("a", "a")] } with
   | .reject "CONST-2" .semantic "const item" (.constCondition (.cycle "a")) _ => true
   | _ => false
 -- Consts are visible throughout their module [MOD-3]: a const may name a
