@@ -220,10 +220,11 @@ compiler/build                  130        130        100        130         130
 # no reading and take the row's largest. Each class is short of the rule's 20
 # runs by 18, 14, 18, 20 and 20 (epyc-9v74, epyc-9v45, xeon-6975p, epyc-7763,
 # xeon-8573c), and the readings are of main's proof/ at e27f3c7bb, which has
-# grown since; a build from nothing was not timed again. On earlier content
-# (research/investigations/test-economy/proof-build-cache.md) epyc-7763 was the
-# slowest class from nothing, 119.46 to 127.84 s where epyc-9v74 took at most
-# 116.78 s, so its 170 s may leave it little room. A build that restored the
+# grown since. Main alone at 7d2b357c2, built from nothing on one machine at a
+# time (LEAN-L2.md as above), took 220.9 s on epyc-7763, 156.8 and 160.4 s on
+# epyc-9v74, 117.4 to 141.5 s on epyc-9v45 and 135.2 to 139.4 s on
+# xeon-6975p, so main alone is over the epyc-7763 cell; the cells were set
+# before these readings and not again from them. A build that restored the
 # Lake build directory a run on
 # main kept runs as `proof-build-cached` (.github/proof-check.sh, proof.yml).
 # Its row was set once on 2026-12-08 by the rule above from 24 runs of a

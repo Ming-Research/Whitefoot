@@ -593,7 +593,7 @@ item 864 takes every piece's. Sizes are guesses in Lean lines.
 | 865 | `Lexer.lean` | `LexLossless`, `LexDeterministic`, `LexShaped`, `SegmentsPartition`, `SegmentLocal` | none | nothing: the probes ran them on 111,151 byte strings | induction along `formTokens`; a form reads only bytes from its cursor on | 1,800 to 2,400 |
 | 866 | `Spelling.lean` | `IntegerSpellingUnique`, `TextItemSpellingUnique`, `FloatSpellingUnique`, `IntegerMatchSelectsOne`, `ConstructTableTotal`; `AtomOnlyPositionsDeriveNoCall` as an implication | `GrammarUnambiguous`, `RecognitionExact` | nothing beyond item 504's run | a legal spelling is the canonical one of its value; `expr`'s arms `atom`, `call` and `truth_apply` give different trees of one token sequence | 1,200 to 1,800 |
 | 867 | `Rounding.lean` | `RoundBinaryExact` | none | the statement on a dense sample | `roundBinary` gives nonzero bits exactly on their rounding interval | 1,200 to 1,800 |
-| 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
+| 868 | `FloatLeast.lean` | `FloatCanonicalIsLeast` as an implication, after redefining `canonicalFloat`: the plain candidate is the least multiple of `10^-j` in the interval for the least `j ≥ 1` that has one, and the scientific candidates those with the fewest digits and one more; that edit of `Literals.lean` also moves `FloatBits.lower`, `upper` and `closed` there from `SyntaxProof/FloatInterval.lean` and has the new definition call them, so the interval is stated once; two conformance cases, `4503599627370509.5_f64` accepted and `4503599627370510.0_f64` rejected by FORM-7 (`l2-proof-probes/float-cases/`), which the active compiler gives (run 47989583779) | `RoundBinaryExact` | the new definition against an exhaustive candidate search on the families of `W1` to `W4` | every candidate is a decimal of the interval; plain and scientific candidates by length | 2,000 to 3,000 |
 | 869 | `GrammarData.lean` | `GrammarDataLiteral` | none | the kernel's time for the name comparisons (0.87 s for the left sides) | names compared once; a first-occurrence argument for `eraseDups` and `listIndex` | 600 to 900 |
 | 870 | `Tables.lean` | `GrammarTablesBounded`, `GrammarStrongLL2`, as implications | `GrammarDataLiteral` | the strict check with its helper fields derived, timed in the kernel (24.5 s as the prototype); a raise of `proof-build` or `proof-build-cached` goes to the owner with that time | "The route for GRAM-1's analysis"; `first2?` and `follow2?` settle by counting | 2,500 to 3,000 |
 | 871 | `Shape.lean` | `DerivationStepsBounded`, `GrammarFollowsInhabited`, as implications | `GrammarDataLiteral`, `GrammarTablesBounded`, `TablesClosed` | the rank and witness lists checked natively | a rank on left corners and the size of empty derivations; a witness of each `FOLLOW_2` in the order the start productions reach it | 1,000 to 1,400 |
@@ -664,10 +664,8 @@ The shared files are `Grammar.lean` to `Constructs.lean` of
 `Analysis`, `Derive`, `Segments`, `Front`, `Render`, `Delivery`) and
 `Example.lean`; `SyntaxStatements.lean`; `SyntaxProof/FloatInterval.lean`,
 the rounding interval of a float value (`FloatBits.lower`, `upper`,
-`closed`, `holds` and `valid`), kept out of `Literals.lean` because 106 of
-main's 234 modules import that file at e41e8aa0b, part L5's operation table
-among them, and a change to it rebuilds them ("The route for GRAM-1's
-analysis"); `SyntaxProof/Lowered.lean`, the definitions the joints share; `SyntaxProof/Embedded.lean`, the literals;
+`closed`, `holds` and `valid`); `SyntaxProof/Lowered.lean`, the definitions
+the joints share; `SyntaxProof/Embedded.lean`, the literals;
 `SyntaxProof/Shared.lean`, the lemmas more than one piece needs
 (`derives_iff_shapes`, `LTree.tokens_flatten`, `satisfies_of_shape_text`,
 `shaped_of_shape_text`) and the proof of `ConditionalFormsNeverCompete`;
@@ -677,6 +675,15 @@ analysis"); `SyntaxProof/Lowered.lean`, the definitions the joints share; `Synta
 interpreter): `Tree.all`, `Tree.subtrees`, `formBlocks` and `valueForm?`,
 which the statements read, are in `Delivery.lean`, so a change to the
 machine rebuilds no piece.
+
+The interval is kept out of `Literals.lean` because 106 of main's 234
+modules import that file at e41e8aa0b, part L5's operation table among them,
+and a change to it rebuilds them ("The route for GRAM-1's analysis"). Until
+item 868 redefines `canonicalFloat`, which computes the same ends in its own
+body, the interval is stated twice. That edit of `Literals.lean` rebuilds
+its importers whatever it holds, so it moves `FloatBits.lower`, `upper` and
+`closed` into `Literals.lean` and has the new definition call them, and the
+interval is stated once from then (item 868's row of the table).
 
 ### How a piece starts
 
@@ -697,6 +704,15 @@ machine rebuilds no piece.
   time is read from the build and a fix to a shared statement does not pay
   it again. The piece's own file imports that module and derives its
   statement.
+- A piece that edits `Literals.lean`, `Analysis.lean`, `Delivery.lean` or
+  another file under the statements rebuilds every merged piece's proofs as
+  well, so its build over main's kept directory grows as the pieces merge.
+  No agent reads the stage times of a passing check: the engine shows only
+  the end of a failed step's output, and its records hold a job's duration
+  with no stage and no CPU model. Before its full check, such a piece times
+  that build as item 504 did ("The route for GRAM-1's analysis"), from a
+  throwaway commit that builds main and then the piece over it on one
+  machine and prints the CPU model.
 
 ### The run over the conformance cases
 
