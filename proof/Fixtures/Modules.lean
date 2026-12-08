@@ -126,11 +126,14 @@ def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
 /-- The prelude's function signatures the probes call [PRE-1]. -/
 def prelSigs : List (String × Sig) :=
   let t : TyW := [.name ⟨.here, ["T"]⟩ 0]
-  [("box_new", { generics := [{ name := "T" }], params := [{ name := "value", ty := t }],
-      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: t }], row := [.lit "pure"] }),
-   ("slots_new", { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
+  let boxNewSig : Sig :=
+    { generics := [{ name := "T" }], params := [{ name := "value", ty := t }],
+      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: t }], row := [.lit "pure"] }
+  let slotsNewSig : Sig :=
+    { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
       results := [{ name := "result", ty := .name ⟨.here, ["Slots"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
-      row := [.lit "pure"] })]
+      row := [.lit "pure"] }
+  [("box_new", boxNewSig), ("slots_new", slotsNewSig)]
 
 /-- What chapter 6 reads from other parts, as the probes need it: the
 operation table's dotless names they meet, the prelude's constructors and
