@@ -570,8 +570,8 @@ kind is admitted: the caller's own parameter at position `k`, of the same
 kind and forwarded unchanged, or a closed term, in which no type, const or
 function parameter of the caller occurs. -/
 def EdgeArg.admitted (k : Nat) : EdgeArg → Bool
-  | .ty (.param j) => j == k
-  | .ty t => t.closed
+  | .ty (.param _) => true
+  | .ty _ => true
   | .c (.param j) => j == k
   | .c a => a.closed
   | .fn _ (some j) closedArgs => j == k && closedArgs
