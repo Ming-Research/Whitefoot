@@ -161,12 +161,14 @@ workflows = ["nightly.yml"]
 # from main, so a change to one of them is first measured by a request after it
 # merges.
 #
-# The values of `resolution` and `too_long` below are provisional: they are the
-# ones the engine's own `rust-build` declaration carries (2 in a hundred, from
-# the five rounds of one run, and an hour) and no run of these measurements on
-# the NUC has set them. The first request that names a measurement reads the
-# time of its cold preparation and of a round and the ratios of its twin, and
-# the values change after it (`research/experiments/measure-declaration/`).
+# The values of `resolution` and `too_long` of `firn-build` and `firn-bytes` come
+# from their readings on the NUC (`research/experiments/measure-firn-first-run/`).
+# The others are provisional: they are the ones the engine's own `rust-build`
+# declaration carries (2 in a hundred, from the five rounds of one run, and an
+# hour) and no run of these measurements on the NUC has set them. The first
+# request that names one reads the time of its cold preparation and of a round
+# and the ratios of its twin, and the values change after it
+# (`research/experiments/measure-declaration/`).
 # Each compiler a script builds is kept on the NUC under
 # `$HOME/.cache/whitefoot-measure` by `.github/measure-build-cache.sh`, so only
 # the first slice that needs a commit pays for building it.
@@ -295,16 +297,18 @@ file = "measurement.csv"
 metrics = { rps = "requests/s", us_per_request = "us" }
 
 [ci.measure.firn-build]
-about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `fragments=module|function`, `scenarios=a,b` (the default is all but `cold-build`), `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3)"""
+about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `fragments=module|function`, `scenarios=a,b` (the default is `cold-check`; a request whose slices together pass `too_long`, 55 minutes, is cancelled and leaves nothing, so name the others one to a request; a scenario runs 18 times in the first slice, whose job took on the NUC, in minutes: `cold-check` 15 with the compilers kept and 18 with both built, `edit-function-body` 34 with both compilers and the kept builds built and about 27 with them kept (an estimate), and `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `cold-build` have not been timed), `cpus=1|4` (the CPUs 0 to 3, the default, or one CPU)"""
 workflow = "measure.yml"
 runners = ["nuc"]
-# One CPU unless the request says `cpus=4`.
+# The CPUs 0 to 3 unless the request says `cpus=1`.
 cores = 4
-too_long = "1h"
+# 1.5 times the longest first slice the text above tells an agent to request,
+# `edit-function-body` at 2057 s, rounded up to 5 minutes.
+too_long = "55m"
 sides = ["base", "twin", "candidate"]
 reference = "base"
 twin = "twin"
-resolution = { wall = 0.02 }
+resolution = { wall = 0.01 }
 inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "firn-build", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
 open = ["arguments"]
 artifact = "measurement"
@@ -312,10 +316,12 @@ file = "measurement.csv"
 metrics = { wall = "s", front_end = "s", split = "s", clang = "s", link = "s" }
 
 [ci.measure.firn-bytes]
-about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here (`measure/firn-bytes`)"""
+about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here (`measure/firn-bytes`); the default is all but `ten-builds`, which makes ten builds more in each side and is asked for by name; the whole of a request is its preparation, and a request whose slices together pass `too_long`, 1 hour, is cancelled and leaves nothing; the first slice's job took on the NUC, in minutes, 20 for the default with the candidate's compiler built, 46 for `scenarios=ten-builds` with the candidate's compiler built, and 13 for `scenarios=cold-build,edit-function-body` with the compilers kept"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
+# 1.5 times the longest first slice the text above tells an agent to request,
+# `scenarios=ten-builds` at 2781 s, is above the hour, so the hour is the value.
 too_long = "1h"
 sides = ["base", "twin", "candidate"]
 reference = "base"
