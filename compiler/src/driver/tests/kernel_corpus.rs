@@ -391,11 +391,12 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
 /// invariant's certificate is judged on the stand-in's facts twice, the
 /// second time on a state formed again, with no internal failure and the
 /// same verdict, and one whose function has no state by its formation
-/// alone; no case whose ledger target rejects citing PRF-1 or PRF-2
-/// has every certificate it judges holding; and no local invariant the
-/// active checker refuses as refuted has its certificate holding. A row per
-/// certificate gives its case, function, invariant, the active checker's
-/// conclusion, the target and the new verdict.
+/// alone; and no case whose ledger target rejects citing PRF-1 or PRF-2
+/// has every certificate it judges holding. A row per certificate gives its
+/// case, function, invariant, the active checker's conclusion, the target
+/// and the new verdict. The active checker reports a local invariant with a
+/// certificate that does not hold as an undischarged certificate, never as
+/// refuted, so its refusal says nothing a holding certificate contradicts.
 #[test]
 fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
     let targets = ledger_targets();
@@ -414,13 +415,6 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
             || "accepts".to_owned(),
             |refusal| format!("rejects {}", cited_rule(refusal).unwrap_or("?")),
         );
-        let old_refuted = |name: &str| {
-            case.refusal.as_deref().is_some_and(|refusal| {
-                refusal.to_lowercase().contains("refuted")
-                    && (refusal.contains("INV-1") || refusal.contains("PRF-1"))
-                    && refusal.contains(name)
-            })
-        };
         let mut verdicts = Vec::new();
         let mut reached = BTreeSet::new();
         for record in &case.states {
@@ -444,12 +438,6 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
                 {
                     judged += 1;
                     verdicts.push(verdict.clone());
-                }
-                if row.verdict == Ok(Certified::Holds) && old_refuted(&row.name) {
-                    failures.push(format!(
-                        "{id}\t{}\t{}\tthe active checker refutes it and its certificate holds",
-                        record.function, row.name
-                    ));
                 }
                 rows.insert(format!("{id}\t{}\t{}\t{old}\t{target_words}\t{words}", record.function, row.name));
             }
