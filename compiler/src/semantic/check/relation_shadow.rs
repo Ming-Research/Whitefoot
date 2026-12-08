@@ -29,7 +29,8 @@ use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, ContractOrigin, FormationRecord, OldOutcome, Site};
 use super::super::kernel::relation::{
     CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
-    Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version, form,
+    Operand, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
+    WrittenComparison, form, form_atoms, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -377,6 +378,53 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
             .get(from.saturating_sub(start)..to.saturating_sub(start))
             .map_or(whole.clone(), str::to_owned),
         _ => whole,
+    }
+}
+
+impl Checker<'_, '_> {
+    /// The new formation of the relation at `node` in `site`'s environment,
+    /// recorded nowhere: a certificate step's comparison [PRF-1].
+    pub(super) fn form_in(&self, site: RelationSite<'_>, node: NodeId) -> Result<Formed<Read>, FormationFailure> {
+        form(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// A certificate step's comparison at `node`, its operator as written
+    /// and, for integer sides, the comparison as DER-1 writes it, in
+    /// `site`'s environment [PRF-1].
+    pub(super) fn written_comparison_in(
+        &self,
+        site: RelationSite<'_>,
+        node: NodeId,
+    ) -> Result<WrittenComparison<Read>, FormationFailure> {
+        written_comparison(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// The new formation of the values a named certificate step writes, in
+    /// `site`'s environment [PRF-2].
+    pub(super) fn form_atoms_in(
+        &self,
+        site: RelationSite<'_>,
+        atoms: &[NodeId],
+    ) -> Result<Vec<Operand>, FormationFailure> {
+        form_atoms(
+            atoms,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
     }
 }
 
