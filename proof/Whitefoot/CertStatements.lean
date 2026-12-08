@@ -55,12 +55,16 @@ def StepRelHoldsWhereWritten : Prop :=
 
 /-- Every relation an accepted certificate's steps give holds in every frame
 the entering state describes, given a derivation sound without certificates,
-sound folds and typed values. -/
+sound folds and typed values. Stated over the steps' judgment both kinds of
+certificate reach, for any verdict `b` of the basis: a local invariant's,
+whose `b` is its target's basis (`checkCertificate`), and a separation
+certificate's, whose `b` is its obligation's (part L12's
+`Judges.certificate`). -/
 def StepsHoldInEnteringState : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (C : CertSetting σ D) (sc : D.State → Scope σ)
-    (st : D.State) (steps : List ProofUse) (target : Stated) (rels : List Stated) (f : RelFrame σ),
+    (st : D.State) (b : Bool) (steps : List ProofUse) (rels : List Stated) (f : RelFrame σ),
     BareSound σ D → FoldSound C → ValuesTyped D sc → D.models st f →
-    checkCertificate C (sc st) st steps target = .ok rels →
+    judgeSteps (StepJudge.at C (sc st) st) b steps = .ok rels →
     ∀ r ∈ rels, Holds σ f r
 
 /-- Folding a scaled step's products keeps its meaning: where the
