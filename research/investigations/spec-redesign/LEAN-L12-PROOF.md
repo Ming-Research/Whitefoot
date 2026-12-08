@@ -505,7 +505,7 @@ names and leaves `X` open (section 8).
 | Block | Item | File | Proves | May take as premises | Splits the step function |
 | --- | --- | --- | --- | --- | --- |
 | A | 514 | `Concurrency.lean`, `ConcurrencyLemmas.lean`, `Rearrange.lean`, `ConcurrencyProof/Observables.lean` | the corrected statements of sections 1 and 2, each with its instance first; `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` over a carrier; the shared statements below, each decided on the fixtures; `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`; `Confluence.Exchanges.rearrange` and `exchanges_of`; `permissionKeepsInOrder_of`, `hostEffectsFollowSharedState_of` and `nonCompletingIteration_of` | the three pieces and `ChapterTwelveRaceFree`, for the three simulation statements; the exchange statements, for `exchanges_of` | no |
-| S | 823 | `ConcurrencyProof/Static.lean` | `CertificateGivesDisjointness`, `NoLinearSelfHandle` | nothing | no |
+| S | 823 | `ConcurrencyProof/Judgments.lean` | `CertificateGivesDisjointness`, `NoLinearSelfHandle`, both proved (PR708) | nothing | no |
 | F1 | 824 | `ConcurrencyProof/FrameRows.lean` | `FrameWritesRows`, `FrameRecordsRows`, `FrameRepeatsRows`: the steps of the class of rows, a row that goes on, calls, returns, makes a host call, takes an input or ends the execution, and a strand at a host call | nothing | yes |
 | F2 | 825 | `ConcurrencyProof/FrameObjects.lean` | `FrameWritesObjects`, `FrameRecordsObjects`, `FrameRepeatsObjects`: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing | yes |
 | F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameWritesSites`, `FrameRecordsSites`, `FrameRepeatsSites`: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing | yes |
@@ -538,9 +538,9 @@ that the three parts give the whole statement (`frameWrites_of`,
 step function. The blocks that take a frame lemma as a premise take the
 whole statement: `FrameWrites`, `FrameRecords` or `FrameRepeats`.
 
-Item 835 is the delivery of F1 to F3 and proves nothing of its own. A, S
-start now; Z starts when the other blocks have merged and item 777 has
-proved `ReachableWellFormed`. A block whose proof splits the step function
+Item 835 is the delivery of F1 to F3 and proves nothing of its own. A
+starts now, and S has merged (PR708); Z starts when the other blocks have
+merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
 by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
 G2 and M1, by the routes of section 5. The column "Splits the step function"
 says which. With the shared statements written, X, R1, R2 and M2 take as

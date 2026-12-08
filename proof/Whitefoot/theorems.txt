@@ -54,6 +54,19 @@ RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 open
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
+ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
+UninhabitedBodyDerivesAll L8 open
+WriteKeepsCovered L8 open
+EntryCovered L8 open
+SourceFactsHold L8 open
+LocalInvariantHolds L8 open
+JoinKeepsCovered L8 open
+JoinBoundsHold L8 open
+HeaderCoversEveryIteration L8 open
+CallContinuationCovered L8 open
+ExitDerivedGivesReturn L8 open
+StepStaysCovered L8 open
+Call6RejectsContradictoryRoute L8 open
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 open
 FoldKeepsMeaning L10 open
@@ -139,9 +152,9 @@ AccumulationRecombines L12 proved accumulationRecombines
 AccumulationAnyTree L12 proved accumulationAnyTree
 MarkRecombines L12 proved markRecombines
 
-# #823 ConcurrencyProof/Static.lean
-CertificateGivesDisjointness L12 open
-NoLinearSelfHandle L12 open
+# #823 ConcurrencyProof/Judgments.lean
+CertificateGivesDisjointness L12 proved certificateGivesDisjointness
+NoLinearSelfHandle L12 proved noLinearSelfHandle
 
 # #824 ConcurrencyProof/FrameRows.lean
 FrameWritesRows L12 open

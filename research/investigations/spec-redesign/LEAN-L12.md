@@ -168,10 +168,12 @@ one exists.
 
 `Concurrency.lean` states sixteen, listed in `proof/Whitefoot/theorems.txt`
 as part L12, and `ConcurrencyLemmas.lean` twenty-four more, the lemmas the
-blocks of the proofs exchange. Three are proved, `AccumulationRecombines`,
-`AccumulationAnyTree` and `MarkRecombines`; `LEAN-L12-PROOF.md`, section 7,
-names the block that proves each of the rest, and `theorems.txt` groups the
-rows by block.
+blocks of the proofs exchange. Five are proved: `AccumulationRecombines`,
+`AccumulationAnyTree` and `MarkRecombines` in `Concurrency.lean`, and
+`CertificateGivesDisjointness` and `NoLinearSelfHandle`, which read no step,
+in `proof/Whitefoot/ConcurrencyProof/Judgments.lean` (item 823).
+`LEAN-L12-PROOF.md`, section 7, names the block that proves each of the
+rest, and `theorems.txt` groups the rows by block.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
@@ -301,7 +303,7 @@ sentence of it maps to these definitions:
 | Lean lines the part added to L1's machine files, net | 365 |
 | counted lines of chapter 12 (9 rules and the lead block) | 72, of which 5 are `Rejection: none.` and 4 the DIAG-4 stage line |
 | Lean lines per counted line, the machine's lines included | 22.9 (26.2 per line that states behavior or a verdict) |
-| statements | 16, 2 proved |
+| statements | 16, 5 proved |
 | fixture lines (`Fixtures/Concurrency.lean`, `Fixtures/ConcurrencyCases.lean`) | 1,310 |
 
 Lines are counted as `wc -l` gives them, comments included, as in
