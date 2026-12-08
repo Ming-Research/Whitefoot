@@ -152,6 +152,8 @@ def eff1Check {T : Type} [TypeSys T] (params : List (Param T)) (row : EffRow) : 
     | none => none
     | some e =>
       if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
+      else if let some k := (params.find? (·.name == e.root)).bind (fun p => firstUnsupplied p.type e.steps 0) then
+        some ⟨i, .stepNotSupplied k⟩
       else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
         some ⟨i, .repeated⟩
       else
