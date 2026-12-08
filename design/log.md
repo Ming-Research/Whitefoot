@@ -9,7 +9,8 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 Nodes: compiler/checker/invariants
 
-Summary: The new checker forms its loop header, local and type invariants beside the active checker. A new node records the owner's two answers for them: the invariant sources run only in the compiler's tests under derivations the tests script, waiting for the fact sources to reach the one derivation and wiring them in the same work both refused, so the check of their verdicts against the targets comes later; and an invariant's REL-6 rejection carries its payload and repair, unprinted until the switch and pinned by the compiler's tests, as the fact sources' rejections are, leaving them to the switch refused.
+Summary: The new checker forms its loop header, local and type invariants beside the active checker. A new node records the owner's answer for them: an invariant's REL-6 rejection carries its payload and repair, unprinted until the switch and pinned by the compiler's tests, as the fact sources' rejections are, leaving them to the switch refused.
+
 ## 2026-12-08 Main is checked whole each night, and the push of an engine merge is not checked again
 
 Nodes: development/verification
