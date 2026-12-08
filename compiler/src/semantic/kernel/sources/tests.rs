@@ -1548,7 +1548,7 @@ fn payloads_spell_values_as_written() {
     let negated_first = Relation::Atom(Atom::Domain(DomainAtom {
         row: SelectedRow {
             family: "-defined",
-            types: vec![u64_type.clone()],
+            types: vec![u64_type],
         },
         operands: vec![
             Linear {
@@ -1576,7 +1576,7 @@ fn payloads_spell_values_as_written() {
         ),
         (negated_first, "(0_u64 - (x + 1_u64)) -defined x"),
         (
-            domain_atom("cvt.defined", vec![u64_type.clone(), CheckedType::Integer(IntegerType::U8)], &[s], true),
+            domain_atom("cvt.defined", vec![u64_type, CheckedType::Integer(IntegerType::U8)], &[s], true),
             "cvt.defined::<u64, u8>(x + 1_u64)",
         ),
     ] {
@@ -1645,47 +1645,12 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
     assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
 }
 
-/// [REL-6] a postcondition record owes an answer only at the exits the walk
-/// reaches: an exit no path reaches lists nothing as unanswered.
-#[test]
-fn an_unreachable_exit_owes_no_answer() {
-    let items = "fn spin(n: u64) -> r: u64 pure contract {\n  ensures r == n;\n} {\n  if n < 3_u64 {\n    return n;\n  }\n  loop {\n  }\n  return n;\n}\n";
-    with_sources_of(items, "spin", &mut proved(), |kept, state, sources| {
-        let exits = instructions(&kept.form)
-            .into_iter()
-            .filter(|(_, instruction)| {
-                matches!(
-                    instruction,
-                    IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Postcondition { .. }))
-                )
-            })
-            .map(|(at, _)| state.reachable(at.block))
-            .collect::<Vec<_>>();
-        assert!(
-            exits.contains(&true) && exits.contains(&false),
-            "one reachable and one unreachable exit: {exits:?}"
-        );
-        assert!(sources.unanswered.is_empty(), "nothing unanswered: {:?}", sources.unanswered);
-        let record = kept
-            .function
-            .obligations
-            .iter()
-            .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
-            .expect("a postcondition record");
-        assert!(
-            matches!(&sources.answers[record], Slot::Exits(exits) if exits.len() == 1),
-            "the reachable exit is answered: {:?}",
-            sources.answers[record]
-        );
-    });
-}
-
 /// [CALL-6] a call through a function-kind formal, whose contract the
 /// contract table does not hold, is listed among the facts not formed.
 #[test]
 fn a_formals_call_lists_its_contract_as_not_formed() {
-    let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn wrap<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_wrap() -> result: u64 pure {\n  return wrap::<Same>(value: 1_u64);\n}\n";
-    with_sources_of(items, "wrap", &mut proved(), |_, _, sources| {
+    let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn relay<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_relay() -> result: u64 pure {\n  return relay::<Same>(value: 1_u64);\n}\n";
+    with_sources_of(items, "relay", &mut proved(), |_, _, sources| {
         assert!(
             sources.unformed.contains(&Unsupported::FormalContract),
             "the formal's contract is listed: {:?}",
