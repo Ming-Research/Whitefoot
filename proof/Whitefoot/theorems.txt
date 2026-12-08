@@ -287,12 +287,12 @@ AccumulationIdentityLaws L5 open
 WindowRowFactsSound L5 open
 
 # #862 OpProof/Windows.lean
-PagedReplacementCopiesBounded L5 open
-PageLengthBound L5 open
-SubscriptInBoundsSelectsFilled L5 open
-LayoutMeasuresAgree L5 open
-ClearReleasesInOrder L5 open
-FreeEmptyReleasesNoElement L5 open
+PagedReplacementCopiesBounded L5 proved pagedReplacementCopiesBounded
+PageLengthBound L5 proved pageLengthBound
+SubscriptInBoundsSelectsFilled L5 proved subscriptInBoundsSelectsFilled
+LayoutMeasuresAgree L5 proved layoutMeasuresAgree
+ClearReleasesInOrder L5 proved clearReleasesInOrder
+FreeEmptyReleasesNoElement L5 proved freeEmptyReleasesNoElement
 
 # #855 OpProof/Compose.lean
 ResultFactsSound L5 open
