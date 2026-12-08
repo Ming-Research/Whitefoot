@@ -612,7 +612,7 @@ impl Sources<'_, '_, '_> {
                 let (thens_end, last) = self.chain(source, inner)?;
                 match (after.is_empty(), last) {
                     (true, Some(_)) => Ok(Some(bytes.to_vec())),
-                    (false, None) => {
+                    (false, None) if thens_end && false => {
                         let mut text = bytes.to_vec();
                         text.extend_from_slice(b" else ");
                         text.extend(self.braced(source, after)?);
