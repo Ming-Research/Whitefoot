@@ -39,6 +39,10 @@ inductive EvKind where
   | endOfLife (o : ObjId) (received : Bool)
   /-- A host call starts, a host execution event [HOST-2]. -/
   | hostCall
+  /-- A host call that does not wait takes effect, with the accesses of the
+  step that makes it: its call, the outcome's production and the resumption
+  in one step [HOST-2]. -/
+  | hostNow (accesses : List Access)
   /-- The host produces a call's outcome and the context resumes with it. -/
   | hostOutcome
   /-- Allocations are freed by a release. -/
@@ -47,14 +51,17 @@ inductive EvKind where
   | ended
   deriving DecidableEq, Repr
 
-/-- An event, with the strand whose step made it. -/
+/-- An event, with the strand whose step made it and the origin of the
+activation that made it (`Frame.origin`). -/
 structure Event where
   strand : StrandId
   kind : EvKind
+  origin : StrandId
   deriving DecidableEq, Repr
 
 namespace Event
 
+-- spec SHARE-3 e1382698b0f57ea4
 /-- Whether the event is a shared effect [SHARE-3]: an atomic statement's
 point, a close, or a read or a claim of a one-word cell. -/
 def shared (e : Event) : Bool :=
@@ -68,6 +75,7 @@ def shared (e : Event) : Bool :=
 def host (e : Event) : Bool :=
   match e.kind with
   | .hostCall => true
+  | .hostNow _ => true
   | .hostOutcome => true
   | .ended => true
   | _ => false
@@ -131,7 +139,7 @@ def HappensBefore (t : Array Event) (i j : Nat) : Prop := hb t i j = true
 places overlap, and at least one of which writes or consumes. -/
 def conflict (t : Array Event) (i j : Nat) : Bool :=
   match t[i]?, t[j]? with
-  | some ⟨s, .access a⟩, some ⟨s', .access b⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
+  | some ⟨s, .access a, _⟩, some ⟨s', .access b, _⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
   | _, _ => false
 
 -- spec EXEC-4 71804e0a1cf91a2f
@@ -147,13 +155,15 @@ def Race (t : Array Event) : Prop := races t = true
 
 -- spec EXEC-7 2a11fc496c29c216
 /-- The inputs of an execution, exactly: the outcome the host produces for
-each host call, by strand and by the count of that strand's host calls; the
+each host call, by origin and by the count of that origin's host calls; the
 order in which outstanding host operations produce their outcomes, which also
 orders the host effects of different strands; the one total order of shared
 effects; the order in which the handles of each object end; which of several
 ends of the execution executes first; and each value a row of the operation
-table or a declaration of appendix A or B states to be an input, by strand
-and count. Each order lists the strands in turn. -/
+table or a declaration of appendix A or B states to be an input, by origin
+and count. Each order lists origins in turn: a context's origin is its
+strand, and a member of an overlap site has its own whether or not its
+site's permission is taken (`Frame.origin`). -/
 structure Inputs where
   hostOutcome : StrandId → Nat → Held := fun _ _ => .owned .unit
   hostOrder : List StrandId := []
