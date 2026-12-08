@@ -179,6 +179,26 @@ fn a_split_loop_inside_an_atomic_block_with_a_wake_callback_compiles_in_every_mo
     );
 }
 
+/// A loop whose indexed family lies below an enum payload, whose split
+/// today's lowering declines.
+#[test]
+fn a_split_whose_indexed_family_lies_below_a_payload_compiles_in_every_mode() {
+    compiles_in_every_mode(
+        "payload_family.wf",
+        include_bytes!("lowering_corners/payload_family.wf"),
+    );
+}
+
+/// A reduction whose accumulator a reference names after the loop, whose
+/// split today's lowering declines.
+#[test]
+fn a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mode() {
+    compiles_in_every_mode(
+        "addressed_accumulator.wf",
+        include_bytes!("lowering_corners/addressed_accumulator.wf"),
+    );
+}
+
 /// Programs of the corpus the survey compared plain and with `--par`, here
 /// also under the recursion-budget and sequential-refusal controls, which
 /// only the parallel program tests select.
