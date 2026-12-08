@@ -68,7 +68,8 @@ pub(crate) type DraftRun = Result<super::kernel::sources::Sources, super::kernel
 /// Builds `function`'s analysis phase and, in a build with debug assertions,
 /// checks it against the phase's invariants; under the draft's rules the new
 /// checker judges its records over it, and where a compiler test records,
-/// its state is formed. The form is dropped here.
+/// its state is formed and kept for the overlap permission. The form is
+/// dropped here.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
@@ -87,6 +88,8 @@ pub(crate) fn check_form(
     }
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
+    #[cfg(test)]
+    super::kernel::permission::recording::observe(function, &form);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
         super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On)
             .map(|(sources, _)| sources)
