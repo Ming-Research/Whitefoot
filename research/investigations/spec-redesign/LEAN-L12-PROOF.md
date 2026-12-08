@@ -280,11 +280,15 @@ The amended PAR-1 derives each obligation of a member with no fact a member
 before it establishes, and PAR-2 each obligation of an iteration with none
 another iteration establishes. The model's judgment reads that verdict
 (`Judges.obligations`, which `Member.barred` reads), and the premise is
-`ObligationsSound` (`Concurrency.lean`): a member whose obligations the
-derivation proves, run alone and overlapping nothing from the machine its
-site's step started it in, takes no step that is not defined and makes only
-accesses its view covers. It is a fact of the code and the derivation, as
-`CellsAccumulate` is, which parts L4 and L9 give. Both `lateStuck` and
+`ObligationsSound` (`Concurrency.lean`): at each site the execution reaching
+`m` passed, a member whose obligations the derivation proves, run alone and
+overlapping nothing from the machine its site's step started it in, takes no
+step that is not defined and makes only accesses its view covers. It is a
+fact of the code and the derivation at the sites the execution at hand
+passed, not of every machine the code may reach: the derivation's facts hold
+of a site's store only where the steps before it have no race, so parts L4
+and L9 give it at each step of part L14's induction, as section 3 asks of a
+premise another part gives. Both `lateStuck` and
 `nestedLateStuck` fail it under judges that prove their stuck member's
 obligations; under judges that do not, it holds and the amended judgment
 permits neither site.
@@ -295,9 +299,9 @@ member is taken, that is a simulation of the inner site by its in-order
 execution, which the three pieces of section 6 state only of whole
 executions; and the places the member reads must be shown unwritten by
 strands outside its site, which race freedom gives only of the accesses a
-trace holds, while a step that is not defined holds none. No block of section
-7 proves it, and item 822's condition, every row of the chapter filled,
-leaves this row out.
+trace holds, while a step that is not defined holds none. Item 917 is that
+block (section 7), and item 822's condition, every row of the chapter
+filled, leaves this row out.
 
 The active specification reads the same way (read on 2026-12-07, not run).
 Its PAR-1 permits two adjacent statements by their paths alone and then says
@@ -565,10 +569,11 @@ names and leaves `X` open (section 8).
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows but `TakenMemberStepsDefined`'s | every statement above, each proved by then | no |
 
-`TakenMemberStepsDefined` (section 4) is no block's: item 839 amended PAR-1
+`TakenMemberStepsDefined` (section 4) is item 917's: item 839 amended PAR-1
 and gave it its premise, `ObligationsSound`, and it stays open under its own
-comment line in `theorems.txt` until a block whose simulation follows a
-taken member's steps by the member run alone and in order proves it.
+comment line in `theorems.txt` until item 917's simulation, which follows a
+taken member's steps by the member run alone and in order, proves it. Item
+917 has no file under `ConcurrencyProof/` yet.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by

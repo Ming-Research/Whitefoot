@@ -21,7 +21,7 @@ join them:
   `TakenReordersToSerial`, `LateStepsLeave`), from which
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
-- `TakenMemberStepsDefined`, which no block proves yet: its premise
+- `TakenMemberStepsDefined`, which #917 is to prove: its premise
   `ObligationsSound` is what the amendment of PAR-1, #839, gives.
 
 #494, the model of calls and effects, adds two steps of the host: the
@@ -728,11 +728,11 @@ member that runs while an earlier one has not completed, or never completes,
 still has every obligation it rests on. Its proof follows a taken member's
 steps by the member's steps executed alone and in order, which a site inside
 the member and the strands outside the site make a simulation of its own
-(`LEAN-L12-PROOF.md`, section 4); no block of section 7 proves it yet. -/
+(`LEAN-L12-PROOF.md`, section 4), which #917 is to prove. -/
 def TakenMemberStepsDefined : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J V den → ObligationsSound c J V den env → PermittedChoice J V env →
+    SeparationSound J V den → ObligationsSound c J V den env m → PermittedChoice J V env →
     StartArgsAreValues c → NoExhaustion env →
     Reaches c env (Machine.start c) m → StepsFaithful c env J V den m →
     ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →

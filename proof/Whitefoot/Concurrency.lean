@@ -20,9 +20,10 @@ code may reach. Part L4 gives its facts of a step only where the trace before
 it has no race, so part L14 composes the parts by one induction on the
 execution: no race in the first n steps gives the facts of step n + 1, these
 give this part's premises of the first n + 1 steps, and those give no race in
-them. `CellsAccumulate` and `ObligationsSound` are the facts of the code:
-each runs a member alone, apart from the rest of the execution.
-`research/investigations/spec-redesign/LEAN-L12.md`
+them. `CellsAccumulate` is the one fact of the code: it runs a member alone,
+apart from any execution. `ObligationsSound` also runs a member alone, but
+only from a site the execution at hand passed, so it too is a premise of the
+first n steps. `research/investigations/spec-redesign/LEAN-L12.md`
 names the part that gives each premise, and `LEAN-L12-PROOF.md` the instance
 that showed each one needed.
 -/
@@ -362,23 +363,25 @@ inductive StepsAlone {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
 
 -- spec PAR-1 7c89a09ef20c9fc2
 -- spec PAR-2 3a4f062301d501c9
-/-- The one derivation is sound for a member's obligations: where it derives
-each obligation of a member of a site with no fact a member before it
-establishes [PAR-1], or of an iteration with no fact another iteration
-establishes [PAR-2], that member, executed alone and overlapping nothing from
-the machine the site's step started it in, takes no step that is not defined
-and makes only accesses its view covers. The obligations are the domains of
-the member's partial operations and its calls' requirements, derived from
-the facts of the state before the first member, which is that machine's, and
-those the member itself establishes, so none rests on a step of another
-member. It runs a member apart from the rest of the execution, as
-`CellsAccumulate` does, overlapping nothing inside it, so that a site inside
-the member is executed in order and the member's steps after it are run too;
-parts L4 and L9 give it. -/
+/-- The one derivation is sound for a member's obligations, at each site the
+execution under `env` reaching `m` passed: where it derives each obligation
+of a member with no fact a member before it establishes [PAR-1], or of an
+iteration with no fact another iteration establishes [PAR-2], that member,
+executed alone and overlapping nothing from the machine the site's step
+started it in, takes no step that is not defined and makes only accesses its
+view covers. The obligations are the domains of the member's partial
+operations and its calls' requirements, derived from the facts of the state
+before the first member, which is that machine's, and those the member itself
+establishes, so none rests on a step of another member. It is a fact of the
+code and the derivation at the sites the execution at hand passed, which
+parts L4 and L9 give at each step of part L14's induction: the derivation's
+facts hold of a site's store where the steps before it have no race. It runs
+the member overlapping nothing inside it, so that a site inside the member is
+executed in order and the member's steps after that site are run too. -/
 def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (env : Env) : Prop :=
+    (env : Env) (m : Machine P) : Prop :=
   ∀ (m₀ m₀' : Machine P) (s y : StrandId) (k : MemberKey),
-    Reaches c env (Machine.start c) m₀ → stepBy c env m₀ s = some m₀' →
+    Reaches c env (Machine.start c) m₀ → stepBy c env m₀ s = some m₀' → Reaches c env m₀' m →
     (y, k) ∉ m₀.members → (y, k) ∈ m₀'.members → k.taken = true →
     J.obligations ((V k.origin k.site).member k.index) = .proved →
     ∀ m₁, StepsAlone c env.inOrder y (fun _ => True) m₀' m₁ →

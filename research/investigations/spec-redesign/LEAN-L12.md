@@ -163,7 +163,7 @@ one exists.
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
-| `ObligationsSound`, the premise of `TakenMemberStepsDefined` | the code and the derivation: each member whose obligations the derivation proves, run alone and overlapping nothing from the machine at its site | L9 and L4, from PAR-1's sentence that derives a member's obligations with no fact a member before it establishes (#839; `LEAN-L12-PROOF.md`, section 4) | none; it cannot be of the execution at hand: a step that is not defined makes no event |
+| `ObligationsSound`, the premise of `TakenMemberStepsDefined` | each site step the execution at hand passed: each member it starts whose obligations the derivation proves, run alone and overlapping nothing from the machine after that step | L9 and L4, from PAR-1's sentence that derives a member's obligations with no fact a member before it establishes (#839; `LEAN-L12-PROOF.md`, section 4) | none; the member is run alone and not read from the trace, since a step that is not defined makes no event |
 
 ## The statements
 
