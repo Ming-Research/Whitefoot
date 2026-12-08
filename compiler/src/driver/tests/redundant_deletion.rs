@@ -788,3 +788,161 @@ fn the_redundant_row_entry_repairs_are_pinned() {
         assert!(text(&written).contains(row), "{id}: {}", text(&written));
     }
 }
+
+/// `source` in its canonical rendering [FORM-2], so that the hand-written
+/// sources below need not spell the canonical layout.
+fn canonical(source: &str) -> String {
+    let rendered = crate::driver::canonical_format(
+        &[SourceInput::new("canonical.wf", source.as_bytes())],
+        crate::driver::FormatGrammar::Program,
+        limits(),
+    )
+    .expect("the source renders");
+    String::from_utf8(rendered[0].bytes.clone()).expect("UTF-8")
+}
+
+/// Runs the request on the function items `items` with the active judge,
+/// after checking that the active checker rejects them first under `rule`
+/// and accepts `expected`, so a failure below is the request's: the request
+/// writes `expected` and stops with no rejection.
+fn deletes_to(name: &str, items: &str, rule: &str, expected: &str) -> Outcome {
+    let source = canonical(&with_main(items));
+    let expected = canonical(&with_main(expected));
+    let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
+    assert_eq!(first.rule_id(), Some(rule), "{name}: {first}");
+    if let Err(failure) = program(&[SourceInput::new(name, expected.as_bytes())]) {
+        panic!("{name}: the active checker rejects the expected source: {failure}");
+    }
+    let outcome = one(name, source.as_bytes());
+    assert!(
+        outcome.rejection.is_none(),
+        "{name}: {:?}\n{}",
+        outcome.rejection.as_ref().map(ToString::to_string),
+        text(&outcome.sources[0])
+    );
+    assert_eq!(text(&outcome.sources[0]), expected, "{name}");
+    outcome
+}
+
+/// [DIAG-3, DIAG-5, OP-5, GRAM-6] a later link decided true whose branch is
+/// exactly one `if` statement: the chain's final `else` would hold exactly
+/// that `if`, which GRAM-6 rejects wherever it is written (active
+/// specification, the `else` holding exactly one `if_stmt`), so the kept
+/// `if` continues the chain as its last link.
+#[test]
+fn a_kept_later_branch_that_is_one_if_continues_the_chain() {
+    deletes_to(
+        "one-if.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    if y < 4_u64 {\n      return 2_u64;\n    }\n  }\n  return 3_u64;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if y < 4_u64 {\n    return 2_u64;\n  }\n  return 3_u64;\n}\n",
+    );
+}
+
+/// [DIAG-3, DIAG-5, OP-5, GRAM-6] a later link decided true whose branch is
+/// empty: an empty `else` is rejected wherever it is written (active
+/// specification GRAM-6, the draft's `if_stmt` row), and the kept branch
+/// executes nothing, so the chain ends at the link before it.
+#[test]
+fn a_kept_empty_later_branch_ends_the_chain() {
+    deletes_to(
+        "empty.wf",
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n  }\n  return 3_u64;\n}\n",
+        "OP-5",
+        "fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  }\n  return 3_u64;\n}\n",
+    );
+}
+
+/// [DIAG-3, DIAG-5, OP-5, GRAM-6] a refuted test deleted from an `else`
+/// block that then holds exactly one `if` statement: GRAM-6 rejects that
+/// `else`, so the remaining `if` continues the chain.
+#[test]
+fn an_else_left_with_one_if_becomes_a_chain() {
+    deletes_to(
+        "else-one-if.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else {\n    if y < 4_u64 {\n      return 2_u64;\n    }\n    if x >= 9_u64 {\n      return 4_u64;\n    }\n  }\n  return 3_u64;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if y < 4_u64 {\n    return 2_u64;\n  }\n  return 3_u64;\n}\n",
+    );
+}
+
+/// [DIAG-3, OP-5, GIVE-1, FN-11] a decided value `if` whose kept branch
+/// delivers through an `if` statement both of whose branches `give` (active
+/// specification GIVE-1, the last-statement recursion): the repair keeps
+/// the branch's delivery [OP-5], so the `let` binds the inner `if`, now its
+/// value `if`, and no statement is left unreachable.
+#[test]
+fn a_kept_branch_that_delivers_through_an_inner_if_keeps_its_binding() {
+    let outcome = deletes_to(
+        "inner.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      give 1_u64;\n    } else {\n      give 2_u64;\n    }\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return selected;\n}\n",
+    );
+    assert!(outcome.unreachable.is_empty(), "{:?}", outcome.unreachable);
+}
+
+/// [DIAG-3, EFF-2, MOD-7] an unexhibited entry goes from the definition's
+/// row and from its own declaration's row, and not from the row of an
+/// interface member that shares the function's name: EFF-2's repair deletes
+/// the entry "from the row of the declaration that corresponds to the
+/// definition", and an interface member is a different declaration whose
+/// row the binding below must match.
+#[test]
+fn an_interface_member_of_the_same_name_keeps_its_row() {
+    let pairs_interface = |row: &str| {
+        format!(
+            "public struct Pair {{\n  public readonly first: u64;\n  public readonly second: u64;\n}}\n\ninterface Measure {{\n  fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q);\n}}\n\npublic fn span(p: &Pair, q: &Pair) -> result: u64 {row} doc \"The distance from first to second.\";\n"
+        )
+    };
+    let pairs_definition = |row: &str| {
+        format!(
+            "fn span(p: &Pair, q: &Pair) -> result: u64 {row} {{\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}}\n\nfn both(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {{\n  let a = p^.first;\n  let b = q^.second;\n  let d = b +wrap a;\n  return d;\n}}\n\nbinding Both : Measure {{\n  span = both;\n}}\n"
+        )
+    };
+    let program_with = |name: &str, row: &str| {
+        let interface = pairs_interface(row);
+        let definition = pairs_definition(row);
+        module_program(
+            name,
+            &[
+                ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
+                ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
+                ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
+                ("pairs/module.wfm", interface.as_str()),
+                ("pairs/pairs.wf", definition.as_str()),
+            ],
+        )
+    };
+    fn inputs_of(sources: &[crate::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
+        sources
+            .iter()
+            .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+            .collect()
+    }
+    // The program with the entry deleted where EFF-2 directs is accepted.
+    let (graph, sources) = program_with("member-expected", "reads(p)");
+    let inputs = inputs_of(&sources);
+    if let Err(failure) = crate::check_module_program(&graph, &inputs, limits()) {
+        panic!("the expected program is rejected: {failure}");
+    }
+    let (graph, sources) = program_with("member", "reads(p), reads(q)");
+    let inputs = inputs_of(&sources);
+    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
+    let first = check(&inputs).expect_err("the program is rejected");
+    assert_eq!(first.rule_id(), Some("EFF-2"), "{first}");
+    let outcome = request(&inputs, &check);
+    for (index, source) in sources.iter().enumerate() {
+        let path = &source.logical_path;
+        let written = text(&outcome.sources[index]);
+        if path.ends_with("pairs/module.wfm") {
+            assert!(written.contains("fn span(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q);\n"), "{written}");
+            assert!(written.contains("public fn span(p: &Pair, q: &Pair) -> result: u64 reads(p) doc"), "{written}");
+        } else if path.ends_with("pairs/pairs.wf") {
+            assert!(written.contains("fn span(p: &Pair, q: &Pair) -> result: u64 reads(p) {"), "{written}");
+            assert!(written.contains("fn both(p: &Pair, q: &Pair) -> result: u64 reads(p), reads(q) {"), "{written}");
+        }
+    }
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+}
