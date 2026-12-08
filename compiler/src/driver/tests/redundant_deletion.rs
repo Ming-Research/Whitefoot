@@ -882,6 +882,14 @@ fn a_kept_branch_that_delivers_through_an_inner_if_keeps_its_binding() {
     assert!(outcome.unreachable.is_empty(), "{:?}", outcome.unreachable);
 }
 
+/// The inputs of a module program's sources, each in its module and role.
+fn inputs_of(sources: &[crate::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
+    sources
+        .iter()
+        .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
+        .collect()
+}
+
 /// [DIAG-3, EFF-2, MOD-7] an unexhibited entry goes from the definition's
 /// row and from its own declaration's row, and not from the row of an
 /// interface member that shares the function's name: EFF-2's repair deletes
@@ -914,12 +922,6 @@ fn an_interface_member_of_the_same_name_keeps_its_row() {
             ],
         )
     };
-    fn inputs_of(sources: &[crate::ModuleSourceFile]) -> Vec<SourceInput<'_>> {
-        sources
-            .iter()
-            .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
-            .collect()
-    }
     // The program with the entry deleted where EFF-2 directs is accepted.
     let (graph, sources) = program_with("member-expected", "reads(p)");
     let inputs = inputs_of(&sources);
