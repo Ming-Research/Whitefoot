@@ -275,7 +275,8 @@ rule DER-3
 pending CALL-6 L8
 pending PRF-1 L10
 pending PRF-2 L10
-pending INV-2 L11
+rule INV-2
+outside INV-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Lines of DER-1, DER-2 and DER-3 that state nothing of the derivation's
 # behavior.
