@@ -94,7 +94,10 @@ impl TypeContext<'_> {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         };
         #[cfg(test)]
-        log::decided(function, failure.is_none());
+        {
+            log::decided(function, failure.is_none());
+            self.note_contradictions(function, sources);
+        }
         Some(match failure {
             None => Ok(()),
             Some(failure) => match self.draft_issue(function, &failure) {
@@ -102,6 +105,43 @@ impl TypeContext<'_> {
                 Err(stop) => Err(stop),
             },
         })
+    }
+
+    /// Keeps, for a test, each goal of `function` the new checker proved only
+    /// because the state at its point is contradictory [STATE-1].
+    #[cfg(test)]
+    fn note_contradictions(&self, function: &CheckedFunction, sources: &Sources) {
+        let mut found = Vec::new();
+        for (record, slot) in function.obligations.iter().zip(&sources.answers) {
+            let answers = match slot {
+                Slot::One(answer) => vec![answer.as_ref()],
+                Slot::Exits(exits) => exits
+                    .iter()
+                    .filter_map(|exit| match exit {
+                        ExitAnswer::Judged { answer, .. } => Some(answer.as_ref()),
+                        ExitAnswer::NotSelected { .. } => None,
+                    })
+                    .collect(),
+                Slot::Unanswered | Slot::Other => Vec::new(),
+            };
+            let kind = obligations::kind(function, record);
+            found.extend(
+                answers
+                    .into_iter()
+                    .filter(|answer| answer.outcome == Outcome::Proved && answer.contradictory)
+                    .map(|_| format!("a {kind:?} goal of the {} record", record.rule.id())),
+            );
+        }
+        found.extend(
+            sources
+                .draft_only
+                .iter()
+                .filter(|drafted| drafted.answer.outcome == Outcome::Proved && drafted.answer.contradictory)
+                .map(|drafted| format!("a {:?} goal", drafted.kind)),
+        );
+        if let Ok(mut kept) = self.draft_contradictions.lock() {
+            kept.extend(found.into_iter().map(|found| (function.id, found)));
+        }
     }
 
     /// [FN-9] the active rejection of the first return, in source order,

@@ -1923,6 +1923,15 @@ impl CheckedProgram {
                 }
             }
         }
+        // Under the draft's rules, the goals the new checker proved only in a
+        // contradictory state, in the functions it decided.
+        for (id, goal) in &self.data.draft_contradictions {
+            if let Some(function) = self.data.functions.iter().find(|function| function.id == *id)
+                && functions.contains(&function.name)
+            {
+                found.push(format!("{goal} in `{}`, by the new checker", function.name));
+            }
+        }
         found
     }
 
