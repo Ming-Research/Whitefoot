@@ -61,15 +61,20 @@ def FactSource.text : FactSource → String
 /-- A fact: a relation of chapter 10 over the names of the state's values,
 the condition over the branches taken under which it holds, and the row of
 STATE-2 it entered by. `id` is the fact's own name, by which a join tells a
-fact that every input holds from one that one input adds; `formsLater` is
-false for a bound a join records that gives no state form at a later join
-[STATE-4]. -/
+fact that every input holds from one that one input adds. -/
 structure Fact where
   id : String
   cond : Cond
   stated : Stated
   source : FactSource
-  formsLater : Bool := true
+
+/-- A form a join carries [STATE-4], `F <= k` over the state's values: no
+fact, which only a later join whose fork the carrying join dominates reads.
+`id` is the form's own name, by which a join tells a form that every input
+carries. -/
+structure CarriedForm where
+  id : String
+  rel : Rel
 
 /-- What a node is: a value or a version. -/
 inductive NodeKind where
@@ -92,9 +97,11 @@ another root; `aliases` names a value again where STATE-3 makes two values
 one, the second name standing for the first; `facts` are its facts, in the
 order they entered; `joins` says, for each join a fact's condition may
 name, the inputs that were not left out, under the condition its join is
-reached on [STATE-4]; and `known` gives each reference parameter's referent
+reached on [STATE-4]; `known` gives each reference parameter's referent
 the paths at or below it that its function's effect row and relations name
-[STATE-6]. Along one path facts are only added: no transfer removes one. -/
+[STATE-6]; and `carried` holds the forms that the joins dominating the point
+carry, which are no facts [STATE-4]. Along one path facts are only added: no
+transfer removes one. -/
 structure State (σ : StateSetting) where
   nodes : List (SNode σ) := []
   roots : List (String × String) := []
@@ -103,6 +110,7 @@ structure State (σ : StateSetting) where
   facts : List Fact := []
   joins : List (Cond × String × List Nat) := []
   known : List (String × List SPath) := []
+  carried : List CarriedForm := []
 
 namespace State
 
@@ -141,10 +149,15 @@ def setRoot (st : State σ) (r ver : String) : State σ :=
   { st with roots := (r, ver) :: st.roots.filter (·.1 != r) }
 
 /-- The state with a fact, unless a fact of that name is in it already. -/
-def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
-    (later : Bool := true) : State σ :=
+def addFact (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) : State σ :=
   if st.facts.any (·.id == id) then st
-  else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src, formsLater := later }] }
+  else { st with facts := st.facts ++ [{ id, cond := c, stated := s, source := src }] }
+
+/-- The state with a form a join carries, unless a form of that name is in
+it already. -/
+def carry (st : State σ) (id : String) (r : Rel) : State σ :=
+  if st.carried.any (·.id == id) then st
+  else { st with carried := st.carried ++ [{ id, rel := r }] }
 
 /-- The term a value is in a relation: an integer literal as itself, so that
 a fact over it reads the constant, and any other value by its name. -/
@@ -260,7 +273,7 @@ def overlay (σ : StateSetting) : Owned → Owned → σ.Ty → SPath → Owned
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 28ff4a67a73d3d95
 -- spec STATE-3 079f469e2396537b
--- spec STATE-4 442947b56ff186d9
+-- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 76fa11ce9f035fe6
 /-- A node's content under a valuation, given the contents of the older
 nodes (`memo`) and the nodes' types. A value's content is its value: a value
@@ -560,11 +573,11 @@ def targetsOf (st : State σ) : Nat → String → List RefTarget
         (st.targetsOf n y).map fun t => { t with cond := { join := j, input := i } :: t.cond }
     | _ => []
 
--- spec STATE-3 dd48f14f8c050343
+-- spec STATE-3 9527736e58931a98
 /-- STATE-3's first bullet: two values are one without a proof exactly when
 they are one name, the results of one row at operands that are one, the
 reads of one version along one path whose subscripts are one, or the value
-of a join whose every input not left out passes that value. The state names
+of a join whose every remaining input passes that value. The state names
 such values once (`aliases`), so a transfer that makes a value one with an
 older one gives it the older one's name; a call's result and a value of its
 own are one with no other value. -/
