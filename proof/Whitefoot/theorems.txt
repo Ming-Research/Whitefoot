@@ -27,24 +27,55 @@ OrdersStayCovered L1 open
 OpenOrdersAllowEveryStep L1 open
 StepsCommute L1 open
 EndIsKept L1 open
+
+# #504 SyntaxProof/Shared.lean
+ConditionalFormsNeverCompete L2 proved conditionalFormsNeverCompete
+
+# #865 SyntaxProof/Lexer.lean
 LexLossless L2 open
 LexDeterministic L2 open
+LexShaped L2 open
 SegmentsPartition L2 open
 SegmentLocal L2 open
-GrammarStrongLL2 L2 open
-GrammarUnambiguous L2 open
-RecognitionExact L2 open
-RenderParseInverse L2 open
+
+# #866 SyntaxProof/Spelling.lean
 IntegerSpellingUnique L2 open
 TextItemSpellingUnique L2 open
 FloatSpellingUnique L2 open
-FloatCanonicalIsLeast L2 open
-AtomOnlyPositionsDeriveNoCall L2 open
-ConditionalFormsNeverCompete L2 open
-DeliveryRecursionExact L2 open
 IntegerMatchSelectsOne L2 open
 ConstructTableTotal L2 open
+
+# #867 SyntaxProof/Rounding.lean
+RoundBinaryExact L2 open
+
+# #869 SyntaxProof/GrammarData.lean
+GrammarDataLiteral L2 open
+
+# #872 SyntaxProof/Select.lean
+TablesClosed L2 open
+
+# #873 SyntaxProof/Lowering.lean
+LoweringExact L2 open
+
+# #875 SyntaxProof/Delivery.lean
+DeliveryRecursionExact L2 open
+
+# #864 SyntaxProof/Compose.lean
+AtomOnlyPositionsDeriveNoCall L2 open
+FloatCanonicalIsLeast L2 open
+GrammarTablesBounded L2 open
+GrammarStrongLL2 L2 open
+DerivationStepsBounded L2 open
+GrammarFollowsInhabited L2 open
+FirstSound L2 open
+FollowSound L2 open
+ArmChoiceExact L2 open
+RecognitionExact L2 open
+GrammarUnambiguous L2 open
+RenderLexes L2 open
+RenderParseInverse L2 open
 WorkedExampleCanonical L2 open
+
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 proved instanceIsSubstitution
