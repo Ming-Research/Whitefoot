@@ -57,16 +57,6 @@ def rLe (x y : Term) : Rel := .cmp .le x y
 /-- `x == y`. -/
 def rEq (x y : Term) : Rel := .cmp .eq x y
 
-/-- A relation with each name the list maps replaced by its term. -/
-def Rel.substMany (m : List (String × Term)) : Rel → Rel
-  | .truth1 r a => .truth1 r (Rel.substMany m a)
-  | .truth2 r a b => .truth2 r (Rel.substMany m a) (Rel.substMany m b)
-  | .cmp op a b => .cmp op (Term.substMany m a) (Term.substMany m b)
-  | .defined q a b => .defined q (Term.substMany m a) (Term.substMany m b)
-  | .isV t neg v => .isV (Term.substMany m t) neg v
-  | .unchanged t => .unchanged (Term.substMany m t)
-  | .bare t => .bare (Term.substMany m t)
-
 /-- `p and q`. -/
 def rAnd (p q : Rel) : Rel := .truth2 .band p q
 

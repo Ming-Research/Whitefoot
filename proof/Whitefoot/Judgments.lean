@@ -61,7 +61,7 @@ not take, or agreeing operands with no row whose Operand types cell their
 types or the written pair meet. -/
 inductive ResolveFailure where
   | noFamily
-  | argCount (expected given : Nat)
+  | argCount (wanted written : Nat)
   | argKind
   | writtenArg
   | noRow (tys targs : List Ty)

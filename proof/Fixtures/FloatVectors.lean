@@ -284,7 +284,7 @@ def vecFails : List String :=
       | some b, some g => b == g
       | none, some g => isNaNBits v.fmt g
       | _, none => false
-    if ok then none else s!"{v.op.spelling} {v.args.map hex}: {got.map hex}" |> some
+    if ok then none else some s!"{v.op.spelling} {v.args.map hex}: {got.map hex}"
 
 #eval expect "ffma, frem, fmin, fmax and froundeven against fixed vectors" vecFails
 

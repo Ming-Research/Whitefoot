@@ -230,7 +230,7 @@ def SubscriptInBoundsSelectsFilled : Prop :=
 /-- The measures a window's layout reads are its view's [OP-15]. -/
 def LayoutMeasuresAgree : Prop :=
   ∀ (L : WindowLayout) (w : Owned) (v : View), L.view w = some v →
-    L.measure w "len" = some v.len ∧ L.measure w "cap" = some v.cap
+    L.measure w "len" = some (v.len : Int) ∧ L.measure w "cap" = some (v.cap : Int)
 
 /-- `clear` releases the window's elements from the front, in order [OP-10]. -/
 def ClearReleasesInOrder : Prop :=
