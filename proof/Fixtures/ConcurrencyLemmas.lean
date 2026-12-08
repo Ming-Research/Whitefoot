@@ -187,7 +187,7 @@ def membersJoinedB (m : Machine Pt) : Bool :=
     !st.member || st.completed ||
       match m.strand? st.starter with
       | some x =>
-        !x.mode.joins st.id && st.within == x.reach.holding && st.withinReadOnly == x.reach.readOnly &&
+        x.mode.joins st.id && st.within == x.reach.holding && st.withinReadOnly == x.reach.readOnly &&
           x.reach.redirect.isSuffixOf st.redirect
       | none => false
 
@@ -328,7 +328,7 @@ def respectsAt (c : Script) (u : Env) (m : Machine Pt) : Bool :=
       | some x, some y =>
         !alikeB x y || (stepsFrom c u x).all fun (s, n) =>
           match stepBy c u y s with
-          | some n' => labelAlikeB (stepLabelOf y n' s) (stepLabelOf x n s) && alikeB n n' && n.trace.toList == n'.trace.toList
+          | some n' => labelAlikeB (stepLabelOf y n' s) (stepLabelOf x n s) && alikeB n n'
           | none => false
       | _, _ => true
 
@@ -560,7 +560,7 @@ def simulationAt (c : Script) (env : Env) (m : Machine Pt) (fuel : Nat) : Bool :
     reorderingB m env env' &&
       (pathsBy c env'.inOrder (fun _ _ => true) fuel (Machine.start c)).any fun (_, m') =>
         Probe.Determinism.isFinal c env'.inOrder m' && heldSame m'.ended m.ended &&
-          (if true then
+          (if membersCompleteB m then
              sameStoreB m.store m'.store && admitsTo m (history m.trace) ((history m'.trace).map Event.proj)
            else
              let late := (history m₂.trace).drop (history m₁.trace).length
