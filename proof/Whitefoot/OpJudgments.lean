@@ -529,7 +529,7 @@ def measureEffect (root : MeasureRoot) (m : String) : List (List String) :=
 /-! ## OP-10 and OP-14: window rows at a call -/
 
 /-- A shape's name, as a payload names it. -/
-def Shape.text : Shape → String
+def WinShape.text : WinShape → String
   | .slotsConst => "Slots<T, n>"
   | .slots => "Slots<T>"
   | .ringConst => "Ring<T, n>"
@@ -553,8 +553,8 @@ def judgeOp10 (row : WindowRow) (arg : Ty) : Verdict :=
   let inner := if row.boxed then (boxContent arg).getD arg else arg
   match shapeOf inner with
   | some s => if row.shapes.contains s then .accept else
-      .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map Shape.text)) (some .given)
-  | none => .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map Shape.text)) (some .given)
+      .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
+  | none => .reject "OP-10" .semantic "call" (.shape arg (row.shapes.map WinShape.text)) (some .given)
 
 -- spec OP-14 328f28e234685d2f
 -- spec OP-14 2018d5a9fc31557f

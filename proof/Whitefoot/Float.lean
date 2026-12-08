@@ -358,28 +358,28 @@ def decimalBits (f : FloatFmt) (neg : Bool) (c fracDigits : Nat) (e : Int) : Nat
 /-! ## The rounding, stated -/
 
 /-- An exact rational `num / den`, `den` positive. -/
-structure Ratio where
+structure FRatio where
   num : Int
   den : Nat
   deriving Repr
 
-namespace Ratio
+namespace FRatio
 
 /-- (-1)^neg * n / d * 2^e. -/
-def ofScaled (neg : Bool) (n d : Nat) (e : Int) : Ratio :=
+def ofScaled (neg : Bool) (n d : Nat) (e : Int) : FRatio :=
   if 0 ≤ e then ⟨signed neg (n * 2 ^ e.toNat), d⟩ else ⟨signed neg n, d * 2 ^ (-e).toNat⟩
 
 /-- |x - y|, as a ratio. -/
-def dist (x y : Ratio) : Ratio :=
+def dist (x y : FRatio) : FRatio :=
   ⟨(x.num * y.den - y.num * x.den).natAbs, x.den * y.den⟩
 
 /-- x <= y. -/
-def le (x y : Ratio) : Prop := x.num * y.den ≤ y.num * x.den
+def le (x y : FRatio) : Prop := x.num * y.den ≤ y.num * x.den
 
 /-- x = y as rationals. -/
-def same (x y : Ratio) : Prop := x.num * y.den = y.num * x.den
+def same (x y : FRatio) : Prop := x.num * y.den = y.num * x.den
 
-end Ratio
+end FRatio
 
 /-- A candidate of the rounding of a finite value to a format: a finite
 encoding, or -2^(E + 1) or 2^(E + 1). -/
@@ -395,12 +395,12 @@ def Valid (f : FloatFmt) : Candidate → Prop
   | .big _ => True
 
 /-- A candidate's value. -/
-def value (f : FloatFmt) : Candidate → Ratio
+def value (f : FloatFmt) : Candidate → FRatio
   | .enc b =>
     match decode f b with
-    | .fin s m e => Ratio.ofScaled s m 1 e
+    | .fin s m e => FRatio.ofScaled s m 1 e
     | _ => ⟨0, 1⟩
-  | .big neg => Ratio.ofScaled neg 1 1 ((f.bias : Int) + 1)
+  | .big neg => FRatio.ofScaled neg 1 1 ((f.bias : Int) + 1)
 
 -- spec OP-17 3d62be3aadcacb08
 /-- A candidate is even when the least significant bit of its encoding is
@@ -429,10 +429,10 @@ of different values equally near, the selected one is even
 (roundTiesToEven, with gradual underflow, since the subnormal encodings are
 candidates). `RoundIsRounding` states that `roundBits` computes it. -/
 def IsRounding (f : FloatFmt) (neg : Bool) (n d : Nat) (e : Int) (b : Nat) : Prop :=
-  let v := Ratio.ofScaled neg n d e
+  let v := FRatio.ofScaled neg n d e
   ∃ c : Candidate, c.Valid f ∧ c.result f neg = b ∧
-    (∀ c' : Candidate, c'.Valid f → (Ratio.dist v (c.value f)).le (Ratio.dist v (c'.value f))) ∧
-    (∀ c' : Candidate, c'.Valid f → (Ratio.dist v (c'.value f)).same (Ratio.dist v (c.value f)) →
+    (∀ c' : Candidate, c'.Valid f → (FRatio.dist v (c.value f)).le (FRatio.dist v (c'.value f))) ∧
+    (∀ c' : Candidate, c'.Valid f → (FRatio.dist v (c'.value f)).same (FRatio.dist v (c.value f)) →
       ¬ (c'.value f).same (c.value f) → c.even = true)
 
 /-- The rule that picks the bits of a NaN the specification leaves unstated:

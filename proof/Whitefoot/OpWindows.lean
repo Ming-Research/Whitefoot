@@ -19,7 +19,7 @@ operation [REF-2].
 namespace Kernel
 
 /-- The window shapes the window rows name. -/
-inductive Shape where
+inductive WinShape where
   | slotsConst
   | slots
   | ringConst
@@ -29,7 +29,7 @@ inductive Shape where
 
 /-- The shape of a window type: `Slots<T, n>`, `Slots<T>`, `Ring<T, n>`,
 `Ring<T>` or `Paged<T>`. -/
-def shapeOf : Ty → Option Shape
+def shapeOf : Ty → Option WinShape
   | .named (.prelude "Slots") [_] [_] => some .slotsConst
   | .named (.prelude "Slots") [_] [] => some .slots
   | .named (.prelude "Ring") [_] [_] => some .ringConst
@@ -38,7 +38,7 @@ def shapeOf : Ty → Option Shape
   | _ => none
 
 /-- Whether a shape is a ring, whose head the rows keep or move. -/
-def Shape.isRing : Shape → Bool
+def WinShape.isRing : WinShape → Bool
   | .ringConst | .ring => true
   | _ => false
 
@@ -80,7 +80,7 @@ dst and src are the windows' contents before the step and w', dst' and src'
 after it, the names the Result facts' relations give them. -/
 structure WindowRow where
   op : WinOp
-  shapes : List Shape
+  shapes : List WinShape
   boxed : Bool := false
   consumes : Bool := false
   admits : List Ty → Option Ty
@@ -109,7 +109,7 @@ def keptFacts (ring : Bool) (pairs : List (String × String)) : List Rel :=
     rEq (tM x' "cap") (tM x "cap") :: (if ring then [rEq (tM x' "head") (tM x "head")] else [])
 
 /-- Whether a window type's shape is a ring. -/
-def isRingTy (t : Ty) : Bool := ((shapeOf t).map Shape.isRing).getD false
+def isRingTy (t : Ty) : Bool := ((shapeOf t).map WinShape.isRing).getD false
 
 /-- Whether the shape of the first operand type is a ring. -/
 def firstIsRing (tys : List Ty) : Bool :=
@@ -119,7 +119,7 @@ def firstIsRing (tys : List Ty) : Bool :=
 
 /-- Whether a window operand type has one of a row's shapes, with element
 type `e`. -/
-def winAdmits (shapes : List Shape) (w : Ty) (e : Ty) : Bool :=
+def winAdmits (shapes : List WinShape) (w : Ty) (e : Ty) : Bool :=
   match shapeOf w, winElem w with
   | some s, some e' => shapes.contains s && e' == e
   | _, _ => false
@@ -130,13 +130,13 @@ def u64Of? : Owned → Option Nat
   | _ => none
 
 /-- The shapes of `place_back` and `clear`. -/
-def backShapes : List Shape := [.slotsConst, .slots, .ringConst, .ring, .paged]
+def backShapes : List WinShape := [.slotsConst, .slots, .ringConst, .ring, .paged]
 
 /-- The shapes of `insert_at`, `remove_at`, `append` and `split_off`. -/
-def indexShapes : List Shape := [.slotsConst, .slots, .ringConst, .ring]
+def indexShapes : List WinShape := [.slotsConst, .slots, .ringConst, .ring]
 
 /-- The shapes of `place_front` and `take_front`. -/
-def ringShapes : List Shape := [.ringConst, .ring]
+def ringShapes : List WinShape := [.ringConst, .ring]
 
 -- spec TABLE.operation 6fb9b3012afba2fc
 -- spec OP-10 45d5a3491381bf4a
@@ -506,10 +506,10 @@ def winClear : WindowRow where
 holding a runtime-capacity window or paged storage. -/
 def freeEmptyAdmits (t : Ty) : Bool :=
   match shapeOf t with
-  | some s => [Shape.slotsConst, .slots, .ringConst, .ring].contains s
+  | some s => [WinShape.slotsConst, .slots, .ringConst, .ring].contains s
   | none =>
     match boxContent t with
-    | some c => [some Shape.slots, some .ring, some .paged].contains (shapeOf c)
+    | some c => [some WinShape.slots, some .ring, some .paged].contains (shapeOf c)
     | none => false
 
 /-- The window a `free_empty` operand holds: the operand itself, or a box's

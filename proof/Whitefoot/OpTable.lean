@@ -58,8 +58,9 @@ def Op.select? (inv : Inventory) (ctx : List Bound) (o : Op) (targs tys : List T
 -- spec OP-17 63f0fb5d26fd7bdf
 /-- A family applied to operand values: the row whose Operand types the values
 have, applied with no test of its domain, so that outside the Domain there is
-no value and a step that applies it is not defined (`Op.step`): no runtime
-test, trap or fallback is added. -/
+no value and a step that applies it is not defined (`tableOperation`, which
+part L2's rows end in `outside` there): no runtime test, trap or fallback is
+added. -/
 def Op.apply (n : NanRule) (o : Op) (targs : List Ty) (vs : List Owned) : Option Owned :=
   match o.rows.find? (fun row => (row.decode o targs vs).isSome) with
   | some row => row.eval n o targs vs
@@ -83,15 +84,30 @@ def isErrValue : Owned → Bool
   | .agg false 1 (.full _ .nil) => true
   | _ => false
 
-/-- A step of a construct table row that applies a family to the values its
-accesses gave and goes on from the result: where the row's Domain does not
-hold at them, the step is not defined (`Row.outside`). The construct table's
-rows (part L2) take this. -/
-def Op.step {P : Type} (n : NanRule) (o : Op) (targs : List Ty) (vs : List Owned) (k : Owned → Row P) :
-    Row P :=
-  match o.apply n targs vs with
-  | some v => k v
-  | none => .outside s!"the domain of {o.spelling}'s row does not hold at its operands"
+/-! ## What the table gives the construct table (L2) -/
+
+/-- A numeric type by the name a call writes it with, such as `u8` or `f64`. -/
+def numTyNamed? (s : String) : Option Ty := (NumTy.all.find? fun t => tyName t.ty == s).map NumTy.ty
+
+/-- The operation table as the construct table's operation parameter (part
+L2's `Params.operation`): the value row a spelling names, applied at the type
+arguments a call writes to the operand values. It gives no value, and says
+why, for a spelling that names no value row, a written type argument that is
+no numeric type, operands no row of the family takes, or operands outside the
+row's Domain, where the step that applies it is not defined. -/
+def tableOperation (n : NanRule) (spelling : String) (targs : List String) (vs : List Owned) :
+    Except String Owned :=
+  match OpFamily.ofSpelling? spelling with
+  | some (.op o) =>
+    match targs.mapM numTyNamed? with
+    | none => .error s!"a type argument of {spelling} that is no numeric type"
+    | some ts =>
+      match o.apply n ts vs, o.domainAt ts vs with
+      | some v, _ => .ok v
+      | none, some false => .error s!"the domain of {spelling}'s row does not hold at its operands"
+      | none, _ => .error s!"no row of {spelling} takes these operands"
+  | some (.win _) => .error s!"{spelling} is called through its record"
+  | none => .error s!"{spelling} names no row of the operation table"
 
 /-! ## What the table gives the relation language (L7) -/
 
