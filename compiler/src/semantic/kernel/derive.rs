@@ -123,19 +123,10 @@ pub(crate) fn judge_with(
 
 /// Whether the state at `point` is contradictory to the derivation: its
 /// problem with no obligation is contradictory in every branch [DER-1].
+/// One whose problem is over a ceiling is not [DER-2].
 pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool, Work), StateFailure> {
     let facts = state.facts(point)?;
-    contradictory_with(state, point, &facts)
-}
-
-/// Whether a state with these facts at `point` is contradictory to the
-/// derivation [DER-1]; one whose problem is over a ceiling is not [DER-2].
-pub(crate) fn contradictory_with(
-    state: &mut State<'_>,
-    point: Point,
-    facts: &[Fact],
-) -> Result<(bool, Work), StateFailure> {
-    match form(state, point, facts, None)? {
+    match form(state, point, &facts, None)? {
         Formed::Over(_) => Ok((false, Work::default())),
         Formed::Problems(problems) => Ok(problems.negation.contradictory()),
     }
@@ -398,8 +389,20 @@ pub(crate) fn interval(
 #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the certificate comparison read the basis; the checker judges through the fact sources' adapter"))]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
+    Ok(basis_with(state, point, &facts, relation)?.0)
+}
+
+/// Whether the basis at `point`, these facts holding there, decides
+/// `relation` [DER-3], or with none finds the facts contradictory, with the
+/// theory step's work.
+pub(crate) fn basis_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    relation: Option<&Relation<ValueId>>,
+) -> Result<(bool, TheoryWork), StateFailure> {
     let mut former = Former::new(state, point);
-    for fact in &facts {
+    for fact in facts {
         former.fact(fact)?;
     }
     let negated = match relation {
@@ -412,11 +415,12 @@ pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relat
         atoms: &former.problem.atoms,
     };
     let mut work = TheoryWork::default();
-    Ok(negated.into_iter().all(|alternative| {
+    let decided = negated.into_iter().all(|alternative| {
         let mut set = given.clone();
         set.extend(alternative.into_iter().map(Unit::given));
         theory.contradiction(&set, &mut work).is_some()
-    }))
+    });
+    Ok((decided, work))
 }
 
 /// The literals a problem gives with no case.
