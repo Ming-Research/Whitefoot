@@ -1127,7 +1127,12 @@ accepted, and its run reads the slot the take emptied.
 reads `r^` and then rebinds `r = &b`. The outer summary gains `b` in the
 first round; the inner head kept its first round's `a` alone. On the second
 arrival at the inner head `r` holds `b`, which no location of the head's
-description selects. -/
+description selects.
+
+A header now joins what its entering edges deliver into its description in
+every round (`enterHolders`), and keeps every description it held
+(`keepHolders`): `afterLoop` is refused at the read [REF-2], and
+`insideLoop`'s inner head holds both targets and its run is clean. -/
 
 /-- `r = &w[1]`; a loop that takes `w`'s last element once; a loop whose head
 reads `r^`. -/
@@ -1185,17 +1190,18 @@ def validAt (L : Lowered) (pt : Pt) (x : String) : Bool :=
   | some b => staticValid (analyzeBody cells (L.pr pt.1) b) pt.2 x
   | none => false
 
-#guard premisesHold afterLoop
-#guard !validAt afterLoop (0, 2) "r" && validAt afterLoop (0, 4) "r"
-#eval expectEq "afterLoop: the references valid by the analysis and not by the trace"
-  ((checkRun afterLoop).of "StaticValidityIsRefValid") ["function 0 node 4: r"]
-#guard (let r := checkRun afterLoop; r.exit == none && r.stuck afterLoop)
+/-- The model's rejections of a program, each as its rule and node. -/
+def rejectionsOf (L : Lowered) : List String :=
+  (checkOwnership cells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
+
+#guard !validAt afterLoop (0, 2) "r" && !validAt afterLoop (0, 4) "r"
+#eval expectEq "afterLoop: the model's rejections" (rejectionsOf afterLoop) ["REF-2 at node 4"]
 
 #guard premisesHold insideLoop
 #eval expectEq "insideLoop: the roots of r at the outer head" (rootsAt insideLoop (0, 2) "r") ["a", "b"]
-#eval expectEq "insideLoop: the roots of r at the inner head" (rootsAt insideLoop (0, 3) "r") ["a"]
-#eval expectEq "insideLoop: the first frame that does not agree"
-  (((checkRun insideLoop).of "FrameAgrees").head?) (some "function 0 node 3")
+#eval expectEq "insideLoop: the roots of r at the inner head" (rootsAt insideLoop (0, 3) "r") ["a", "b"]
+#eval expectEq "insideLoop: its run's exit and findings"
+  (let r := checkRun insideLoop; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 
 /-! ## The remaining node of an owner whose type lacks drop
 
@@ -1204,7 +1210,9 @@ type that lacks drop. A consumption out of a field consumes the whole owner
 [WIN-3], and [PROV-7] refuses it only for a part it leaves that lacks drop;
 it leaves none here, so the program is accepted and its run is clean. The
 node's releases (`nodeReleases`) hold the owner's remaining node, of type
-`Guard`, which the statement as first written says has drop. -/
+`Guard`, which the statement as first written says has drop. The statement
+now excepts the remaining node of an owner a consumption out of a field
+consumes, the last of that consumption's releases (`siblingReleases`). -/
 
 /-- `g: Guard`, then `b = move g.0`. -/
 def shellOfLinear : Lowered :=
@@ -1231,5 +1239,25 @@ def releaseTypes (L : Lowered) (pt : Pt) : List T :=
   (let r := checkRun shellOfLinear; (r.exit, r.findings.take 3, r.releasedOnce)) (some 0, [], true)
 #eval expectEq "shellOfLinear: the types node 1 releases" (releaseTypes shellOfLinear (0, 1)) ["Guard"]
 #guard !cells.drop "Guard"
+
+/-- Whether each release node `pt` owes is of a type that has drop or is the
+remaining node of the owner of a consumption out of a field among its
+events' operands, the last of that consumption's releases
+(`siblingReleases`): `NodropNeverReleased`'s conclusion at the node. -/
+def dropOrOwner (L : Lowered) (pt : Pt) : Bool :=
+  match L.prog[pt.1]? with
+  | some b =>
+    match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id, b.nodes[pt.2]? with
+    | some a, some node =>
+      let c := ctxAt cells (L.pr pt.1) b pt.2
+      (nodeReleases c a node.evs).1.all fun lt =>
+        cells.drop lt.2 || node.evs.any fun e => e.operands.any fun l =>
+          match l with
+          | .use p .move => (siblingReleases c p).getLast? == some lt
+          | _ => false
+    | _, _ => false
+  | none => false
+
+#guard dropOrOwner shellOfLinear (0, 1)
 
 end OwnCounter
