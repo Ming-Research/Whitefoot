@@ -34,17 +34,18 @@ The cases the item owed an entry are those that cite a rule id with several dest
 
 ## 2. What the ledger holds
 
-`tests/conformance/next/ledger/t4.jsonl` has 274 entries: 269 manifest cases of the six families and five cases new to
+`tests/conformance/next/ledger/t4.jsonl` has 275 entries: 269 manifest cases of the six families and six cases new to
 the redesigned language (`type11-neg-atomic-rebound-binder` and `type11-neg-range-atomic-rebound-binder`, item 487's
-hand-off; `stor3-pos-release-cell-parts`; `type9-neg-ring-field`; `type9-neg-runtime-array-field`). The ledger test judged each entry under the draft's rules and found it at its
+hand-off; `stor3-pos-release-cell-parts`; `type9-neg-ring-field`; `type9-neg-runtime-array-field`; and item 490's
+`x-base64-rfc-vectors-exact-product-run`, which replaces `x-base64-rfc-vectors-run`). The ledger test judged each entry under the draft's rules and found it at its
 target. No entry belongs to another family: the `t4.jsonl` entries' first rules are all in the six.
 
 | Class | Entries | What they are |
 | --- | --- | --- |
-| `renumbered` | 244 | the case keeps its verdict; `rules` names the new ids it exercises, and a reject names the new rule that owns the failing condition (PROV-7, WIN-4, FN-2, OWN-16, REL-5, REL-6, PROG-5, MOD-17, SHARE-2 and the like) |
-| `tightened` | 23 | the atomic-alias cases of item 487's hand-off: the statement names a second target, which SHARE-2 refuses (11 accepted cases become rejected; 12 rejected ones keep their verdict at another rule) |
+| `renumbered` | 243 | the case keeps its verdict; `rules` names the new ids it exercises, and a reject names the new rule that owns the failing condition (PROV-7, WIN-4, FN-2, OWN-16, REL-5, REL-6, PROG-5, MOD-17, SHARE-2 and the like) |
+| `tightened` | 24 | the atomic-alias cases of item 487's hand-off: the statement names a second target, which SHARE-2 refuses (11 accepted cases become rejected; 12 rejected ones keep their verdict at another rule); and `x-base64-rfc-vectors-run`, removed by item 490: its contract definition writes the infix row `*wrap`, which no relation derives [REL-1, REL-2] |
 | `property-cell` | 2 | `type9-neg-map-field` (reject TYPE-9 becomes accept) and `type9-neg-map-box-content` (reject TYPE-9 becomes reject EFF-2): the map's Placement cell (section 7) |
-| `new-case` | 5 | the five new cases above |
+| `new-case` | 6 | the six new cases above |
 
 Twelve entries change a case's verdict kind: the eleven `type11-pos-range-atomic-alias-*` cases (accept to reject
 SHARE-2) and `type9-neg-map-field`. The rejected cases whose cited rule changes, as (active rule to rule the entry
@@ -63,12 +64,14 @@ the rejected rule id changes; and the conformance cases that pinned a lost fact 
 
 | Section 6 category (the `why`'s opening) | Class | Ledger | Ready lines |
 | --- | --- | --- | --- |
-| the rejected rule id changes (rule ids change, a rule's duplicate refusal has one owner) | `renumbered` | 244 | 6 |
+| the rejected rule id changes (rule ids change, a rule's duplicate refusal has one owner) | `renumbered` | 243 | 6 |
 | accepted programs change: a cell of the type property table | `property-cell` | 2 | 3 |
 | rejected programs become accepted: a contract or relation shape that could not be written | `relation-shape-widened` | 0 | 3 |
 | rejected programs become accepted: the one derivation proves what the fast steps did not | `derivation-stronger` | 0 | 1 |
 | outside the four accept-to-reject kinds: one shared object for each atomic statement (chapter 12) | `tightened` | 23 | 0 |
+| outside the four accept-to-reject kinds: a relation writes no infix operation row (chapter 10) | `tightened` | 1 | 0 |
 | new cases of the section 5 examples | `new-case` | 5 | 3 |
+| new case replacing a removed one: a relation writes no infix operation row (chapter 10) | `new-case` | 1 | 0 |
 
 No case of this family is `transfer-keeps-facts`, `now-redundant`, `over-ceiling`, `capability-retired` or
 `run-behavior`; the four accept-to-reject kinds of section 6 (redundant-rule fallout, the ceiling N, a fact left out of
