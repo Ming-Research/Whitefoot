@@ -165,6 +165,20 @@ Most of these decisions come from the values a write or a copy hands on,
 which the state keeps as values [STATE-3]. The active checker's origins lose
 them. This is the source of new redundancy that the plan expected.
 
+T4's record, merged after this comparison, says that no case of its family is
+`now-redundant` (`research/investigations/spec-redesign/T4-TARGETS.md`,
+section 3). Four of the cases above are T4's:
+`const2-pos-whole-array-copy-patch`, `const2-pos-whole-struct-copy`,
+`prov6-pos-copy-destructuring-nested-array` and
+`type5-pos-measure-named-source-fields`. t4 keeps them as `renumbered` run
+targets. The new checker decides a test in each from the values a write or a
+copy hands on, which a reading of the draft's text did not count.
+
+T4 also hands `inv1-neg-expired-operation-proof-name` to this block (section
+4), asking whether `use 3 times cvt;` still parses. That is a question of the
+draft front end's grammar [GRAM-4], which this work does not change. The new
+checker gives no redundant judgment in that case.
+
 What the pairs lose, for the families that own these cases:
 
 - `ent2-pos-array-length-survives-root-replace`: the deleted test read
