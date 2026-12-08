@@ -22,7 +22,7 @@
 use super::super::certificate::over_values;
 use super::super::certificate::recording::{self as certificates, Records};
 use super::super::relation::recording::{self as relations, FormationRecord, Site, formed_at, formed_below};
-use super::super::relation::{Formed, Root};
+use super::super::relation::{Formed, Relation, Root};
 use super::super::stand_in::{self, Certified, Mode, Sources};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
