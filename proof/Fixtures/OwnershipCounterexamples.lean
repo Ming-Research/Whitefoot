@@ -662,6 +662,38 @@ def paramMisfitAt (L : Lowered) (pt : Pt) (x : String) (t : T) : Bool :=
   (some "function 1 node 0")
 #guard !callsTyped cells wrongRefType.prog
 
+/-! ## A reference argument of another storage shape
+
+`FramesAgree`, through `CallEntryAgrees`. `main` holds `s: Slots<u64>` with
+one of its two slots filled and calls `f(&s)`, whose parameter is
+`a: &Array<u64>`. A reference agrees with a parameter in kind exactly when the
+two are of one kind with one referent or element type [TYPE-8]; only a range
+argument agrees by its element type. `callsTyped` as first written compared
+element types for every argument, so it admitted the call; the call's step
+realizes its node, and at `f`'s entry the place `a` selects holds a window
+whose length is not its capacity, which `Array<u64>` does not take. -/
+
+/-- `main` passes `&s`, a `Slots<u64>` of length 1 and capacity 2, to
+`f(a: &Array<u64>)`. -/
+def slotsAsArray : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (storage 1 2 0 [some (u 1), none])))] [1],
+        nd [.call 1 [.ref (B "s")] [] none false] [2],
+        nd [.scopeExit [["s"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("a", "Array<u64>", .ref)], row := [rowReads "a"],
+      nodes := [nd [retUnit] []] }] }
+
+#guard programPremisesHold slotsAsArray && tailArgsFromParams cells slotsAsArray.pr slotsAsArray.prog &&
+  (rowsMissed slotsAsArray).isEmpty
+#eval expectEq "slotsAsArray's first frame that does not agree" (((checkRun slotsAsArray).of "FrameAgrees").head?)
+  (some "function 1 node 0")
+#eval expectEq "slotsAsArray's first unrealized step" (firstUnrealized slotsAsArray)
+  (some "function 1 node 0: what it leaves")
+#guard callsTyped cells slotsAsArray.prog
+
 /-! ## A self-tail call that passes a reference to its own storage
 
 A check of a premise, not an instance. `f(more, r: &Box<u64>)` passes `&x`, a
