@@ -218,7 +218,9 @@ def reservedOf (l3 : L3Params) (s : String) : Option (String × Nat) :=
 
 /-! ## Declarations and where they are visible -/
 
-/-- The sorts of declaration TYPE-6's visibility table lists. -/
+/-- The sorts of declaration TYPE-6's visibility table lists, but a range
+clause's variables and name, whose scope REL-3 gives (part L7) and which
+the record view does not hold. -/
 inductive DeclSort where
   | topLevel
   | alias
@@ -238,7 +240,6 @@ inductive DeclSort where
   | label
   | headerInvariant
   | localInvariant
-  | rangeClause
   | field
   deriving DecidableEq, Repr, Inhabited
 
@@ -285,17 +286,16 @@ inductive Region where
 -- spec TYPE-6 26a04e6f45975836
 -- spec TYPE-6 59673336150ff86f
 -- spec TYPE-6 6ce5ad28899c404c
--- spec TYPE-6 aee264c37c7f7e3b
 -- spec TYPE-6 d9557f0efe0784a1
 /-- Where a declaration of each sort is visible, written at statement `i`
 of block `b` and opening block `inner` when it is a loop or an arm. A
 declaration's type parameters, parameters, fields, payload fields and
 variants are owner-local: the regions below lie in their owner. A
-contract definition and a range clause's names are visible in the contract
-alone, never in the body, and a result binder only in the postconditions,
-so a body binding may take a result binder's spelling; a header invariant
-is visible in its loop's body and a local invariant after its statement,
-and no label takes part in either. -/
+contract definition is visible in the contract alone, never in the body,
+and a result binder only in the postconditions, so a body binding may take
+a result binder's spelling; a header invariant is visible in its loop's body
+and a local invariant after its statement, and no label takes part in
+either. -/
 def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Region :=
   match s with
   | .topLevel | .prelude => .module
@@ -305,7 +305,7 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
   | .param => .body
   | .sigParam => .ownSig
   | .result => .postconditions
-  | .contractDef | .rangeClause => .contract
+  | .contractDef => .contract
   | .localBinding | .localInvariant => .afterStmt i b
   | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock (b ++ [inner])
 
@@ -538,7 +538,6 @@ def DeclSort.text : DeclSort → String
   | .label => "label"
   | .headerInvariant => "header invariant"
   | .localInvariant => "local invariant"
-  | .rangeClause => "range clause"
   | .field => "field"
 
 -- spec TYPE-6 b4453b9f9f8325f6

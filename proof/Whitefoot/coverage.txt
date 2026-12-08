@@ -255,6 +255,7 @@ outside TYPE-6 fd60ad8434522496 the domain table's header row states no behavior
 outside TYPE-6 953d76235c5d08e6 the domain table's separator row states no behavior
 outside TYPE-6 77783b0a66af64f1 the visibility table's header row states no behavior
 outside TYPE-6 af858b76a8c02f23 the visibility table's separator row states no behavior
+outside TYPE-6 aee264c37c7f7e3b a range clause's variables and name are visible as REL-3 gives, whose scope is part L7's; the record view holds no range clause
 outside FN-2 cd850362ce81f1a6 forming and judging each relation at an instance, its arguments substituted, is REL-5's and REL-6's judgment (part L7)
 outside FN-2 d8772834b9ec7243 whether an instance is uninhabited is STATE-1's judgment (part L8)
 outside FN-5 a55773cd6adbea3c what the checked program keeps of an instantiation is DIAG-2's record (part L14)
