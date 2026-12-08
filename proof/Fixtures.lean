@@ -33,4 +33,5 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.RelationSubstitution
+import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
