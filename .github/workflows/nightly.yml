@@ -24,6 +24,9 @@
 # A called workflow's `github.workflow` is this one's name, which the three
 # workflows' concurrency groups use to keep a nightly run apart from a push
 # run of the same commit and from a person's manual run of the workflow. The
+# event in a called workflow is this one's too, so a by-hand run of this
+# workflow also carries the `manual-` mark of `workflow_dispatch` in those
+# groups and does not cancel the scheduled run of the same commit. The
 # gate is given main's head as its `commit`, so that its static group takes
 # the repository's merge base as the review base (the same commit, so no
 # change), as in a run the engine asks for; the design tree's own script knows
