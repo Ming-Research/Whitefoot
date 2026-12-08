@@ -30,6 +30,10 @@ files, and each of the 84 entries missed its target there as `ledger/<id>`
 rejected at on fa5dc1339 in the same request (fast runs 48041729937 and
 48041826327). The removed entry `share-pos-map-callee-key-and-set` passed on
 both, and stays here with its replacement. The next commit moved all 85 lines
+back here. They were judged a third time on commit 50dade8b6, after main's
+revised join (07a60c36d) and the clause "when G:" whose conclusion is a
+disjunction formed as a case split: each of the 84 missed again at the same
+rule and source span (fast run 48047525202), and the next commit moved them
 back here.
 
 ## What the new checker does not derive
