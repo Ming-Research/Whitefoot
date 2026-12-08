@@ -356,7 +356,11 @@ def independentPairs (c : Script) (u : Env) (fuel : Nat) : Nat :=
 #guard exchangesHold twoHandlesInOne {} 20
 #guard exchangesHold (guardOnWord true) {} 20
 #guard exchangesHold localWrite takeAll 16
-#guard exchangesHold twoHosts takeAll 16
+-- `twoHosts` under its members' host outcomes: with `takeAll`'s, which are
+-- the unit value, its root's exit reads no code and is stuck, and no state is
+-- `Good`.
+#guard !Probe.Determinism.safe twoHosts takeAll.unordered 16
+#guard exchangesHold twoHosts { memberOrder with overlap := fun _ _ => true } 16
 #guard exchangesHold hostAccumulate takeAll 16
 -- The forms compare pairs: each script but the in-order `reduction` has
 -- independent steps of two strands at one state, and `FrameRepeats` some
@@ -365,7 +369,7 @@ def independentPairs (c : Script) (u : Env) (fuel : Nat) : Nat :=
 #guard [independentPairs reduction takeAll.unordered 16, independentPairs twoClaims (Env.unordered {}) 16,
   independentPairs closeDuringStatement (Env.unordered {}) 20,
   independentPairs (guardOnWord true) (Env.unordered {}) 20, independentPairs localWrite takeAll.unordered 16,
-  independentPairs twoHosts takeAll.unordered 16].all (· != 0)
+  independentPairs twoHosts (Env.unordered { memberOrder with overlap := fun _ _ => true }) 16].all (· != 0)
 #guard repeatPairs localWrite takeAll.unordered 16 != 0
 -- A guard that reads a word again after a claim makes no event: the claim and
 -- the step that reads the word again are not independent, and the step that
@@ -373,6 +377,24 @@ def independentPairs (c : Script) (u : Env) (fuel : Nat) : Nat :=
 #guard (statesOf (guardOnWord true) (Env.unordered {}) 20).any fun m =>
   (stepsFrom (guardOnWord true) (Env.unordered {}) m).any fun (s, m') =>
     (stepLabelOf m m' s).testsGuard && (stepEvents m m').isEmpty
+
+/-- Whether the step from `m` to `m'` ends a handle of object `o`. -/
+def endsHandle (m m' : Machine Pt) (o : ObjId) : Bool :=
+  (stepEvents m m').any (·.kind == .handleEnd o)
+
+-- The ends of two handles of one object by two strands do not exchange: the
+-- strand that ends the last one owes the end of life, so the two orders reach
+-- machines that are not alike. `StepLabel.Independent` makes two steps that
+-- name one object dependent unless each only adds a handle, so a
+-- rearrangement keeps the relative order of an object's handle ends.
+#guard (statesOf frozenLastHandle (Env.unordered {}) 16).any fun m =>
+  let u := Env.unordered {}
+  let steps := stepsFrom frozenLastHandle u m
+  steps.any fun (a, ma) => steps.any fun (b, mb) =>
+    a != b && endsHandle m ma firstObject && endsHandle m mb firstObject &&
+      match stepBy frozenLastHandle u ma b, stepBy frozenLastHandle u mb a with
+      | some x, some y => !alikeB x y
+      | _, _ => false
 
 /-- Every execution from `m` under `u` within `fuel` steps, each with its
 schedule. -/
@@ -391,7 +413,7 @@ def readBackHolds (c : Script) (env : Env) (fuel : Nat) : Bool :=
     | none => false
 
 #guard readBackHolds twoClaims {} 12
-#guard readBackHolds twoHosts takeAll 12
+#guard readBackHolds twoHosts { memberOrder with overlap := fun _ _ => true } 12
 #guard readBackHolds hostAccumulate takeAll 12
 #guard readBackHolds (guardOnWord true) {} 14
 #guard readBackHolds frozenLastHandle {} 12
@@ -627,6 +649,23 @@ def releaseSites : Sites :=
 #guard inOrderMatched reduction endsCovered
 #guard inOrderMatched twoHosts { memberOrderCovered with overlap := fun _ _ => true }
 #guard inOrderMatched hostAccumulate { hostsInOrder with overlap := fun _ _ => true }
+
+/-- The scope ends of a trace, each with its origin and the roots it names. -/
+def scopeEnds (m : Machine Pt) : List (StrandId × List Root) :=
+  m.trace.toList.filterMap fun e =>
+    match e.kind with
+    | .scopeEnd rs => some (e.origin, rs)
+    | _ => none
+
+-- The two choices differ in their scope ends, so piece 1 compares the two
+-- executions by their stores, ends and histories and not by every event: in
+-- order a member's bindings leave scope at its return, in an event of the
+-- member's origin; taken, they leave at the join, in an event of the
+-- starter's.
+#guard (explore localWrite {} 80 (Machine.start localWrite)).map (fun ms => !ms.isEmpty && ms.all fun m =>
+    (scopeEnds m).any (·.1 == [0]) && (scopeEnds m).any (·.1 == [1])) == some true
+#guard (explore localWrite takeAll 80 (Machine.start localWrite)).map (fun ms => !ms.isEmpty && ms.all fun m =>
+    !(scopeEnds m).isEmpty && (scopeEnds m).all (·.1 == [])) == some true
 
 /-! ## A member's steps that no premise makes defined -/
 

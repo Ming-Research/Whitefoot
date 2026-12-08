@@ -117,16 +117,16 @@ other parts give once they exist:
 
 | Parameter | What it gives | Part | Premise the statements take |
 | --- | --- | --- | --- |
-| `Member.accesses` | a member's footprint: each construct-table row's parallel-footprint column, its operand evaluations, each call's declared effect row with the actual paths substituted | L2, L6 | `Covered`: every access a member makes in an execution that overlaps nothing is under a place its view's access stands for (`Denotes`), and a write is covered by a write |
+| `Member.accesses` | a member's footprint: each construct-table row's parallel-footprint column, its operand evaluations, each call's declared effect row with the actual paths substituted | L2, L6 | `CoveredIn`: every access an origin under a member made in the execution at hand is to storage the member owns or under a place its view's access stands for (`Denotes`, `AccessCovered`), and a write is covered by a write |
 | `Judges.separate`, `Judges.separateWith` | the one derivation's verdict, without or with the relations of a certificate's steps, on two places not overlapping | L9, deciding L4's relation | `SeparationSound`: a proved obligation holds of the places its places stand for, at two distinct members of a site. Proved with steps' relations, it is taken only at a certified loop's site (`V o n = .certified l`) and for the relations `judgeProofSteps (J.steps l) b l.steps` gives, which a derivation sound with premises that hold meets (LEAN-L10.md, the L12 hand-off) |
 | `Judges.steps` | for each certified loop, the judgment of its certificate's steps at the names live at that loop and its state after its endpoints are evaluated: their formation, PRF-2's lookups, their derivation and fold (L10's `StepJudge.at` that place and state) | L10, at L8's state | none: `Judges.certificate` passes the steps to L10's `rejectCertificate`, which gives PRF-1's and PRF-2's rejections, and the steps' relations to `separateWith` |
 | `Judges.basis` | whether the basis of a separation obligation decides it, the theory step alone (DER-3) | L9 | none: only a certificate's redundancy [PRF-1], which L10's `rejectCertificate` judges, reads it |
-| `Judges.identity` | whether a row has an accumulation identity at a cell's type | L3 (OP-17) | `CellsLawful`: such a row is associative and commutative with its identity on both sides (`AccRow.Lawful`) |
+| `Judges.identity` | whether a row has an accumulation identity at a cell's type | L3 (OP-17) | `CellsLawfulIn`: at each site the execution at hand passes, such a row is associative and commutative with its identity on both sides at the cell's type, which holds the identity and is closed under the row (`AccRow.Lawful`), and the cell holds a value of that type |
 | `Judges.body`, `Judges.callees` | what a callee's body does with a reference parameter's referent | L2 | read only for a loop's permission, PAR-4 line 8 |
 | `Judges.next`, `Judges.oneWord`, `Judges.nodes` | the boundary graph of declared boundaries, and whether a type's shared-access cell is one-word cell | L6, L3 | none: the closure visits each node once |
 | `TypeTable` | each type's linearity, placement, shared-access and changes-by-itself cells, and its owned parts | L3, L4 (OWN-15) | `TypeTable.Closed`: the owned parts of the state a handle part names are owned parts of the type that owns the handle; `StatesTyped`: each object's state has a type whose owned parts include a handle to the type of every state its value holds a handle of. The cases state the cells their documentation gives |
 | `StartingCall`, `AtomicStmt` | where a starting call stands, what its callee is; what a statement's guard and block reach | L2, L6 | `StartArgsAreValues` for the machine's starts |
-| `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits; `SitesFaithful`: the code lists as a site's cells exactly those its view accumulates, at the places the view's cell uses stand for and with a family of the same kind, and a member whose step waits (a waiting host call, an atomic statement, a close, a starting call or a join) has a view that may wait |
+| `Views` | the view of each overlap site, by the origin that reaches it and its count | L2 | `PermittedChoice`: the choice takes only sites the judgment permits; `SitesFaithfulIn`: at every site the execution at hand passes, whatever the choice there, the code lists as a site's cells exactly those its view accumulates, at the places the view's cell uses stand for and with a family of the same kind, and a member whose step waits (a waiting host call, an atomic statement, a close, a starting call or a join) has a view that may wait |
 | the code of each listed cell | what a member does with a cell its site lists | L2, from the construct table's dataflow columns (PAR-4) | `CellsAccumulate`: in order, a member run alone from before its first event until it returns, once with the cell holding one value and once another, each a value its copy may start from, makes the same events, leaves every other place the same, and leaves the cell as its family says: an operation's row applied to each start and one contribution, or a mark's value in both, or each start unchanged |
 
 `CellsAccumulate` is the machine's form of PAR-4 lines 3 and 6: a write of
@@ -138,11 +138,40 @@ join give another value than the members executed in order (`putInto` with
 the cell's starting value, so one of them may start at the identity, or at
 no value for a mark, as a taken member's copy does.
 
+### The premises and the parts that give them
+
+A premise another part gives is a fact of the steps the execution at hand
+already took, of its trace or of a machine it passed and the step it took
+there: part L4 gives its facts of a run only where the trace so far has no
+race, and part L14 composes the two parts by induction on the execution
+(`LEAN-L12-PROOF.md`, section 3). Item 514 corrected the premises to that
+form; "on main" names the statement of the giving part that gives it, where
+one exists.
+
+| Premise | Of | Part that gives it | On main |
+| --- | --- | --- | --- |
+| `CoveredIn` (`AccessCovered`, `OwnRoot`) | the trace of the execution at hand | L4 and L6, the effect cover, from L2's footprints | none |
+| `SitesFaithfulIn` | each site the execution at hand passes | L2, the construct table's views | none |
+| `RowsStayLocalIn` (`LocalTo`) | each step the execution at hand took, and each guard it evaluated | L4: a static place selects as `rootSel` says, and a realized step accesses its node's places (`RealizesProgram`) | none |
+| `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | none; `ReleasedExactlyOnce` counts the ends over the trace, not the handles a store holds |
+| `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
+| `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
+| `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
+| `¬ Race m.trace` (`TakenFaithful.raceFree`), for the pieces of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
+| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement |
+| the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
+| `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
+| `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
+| `MembersRunAlone`, the premise of `TakenMemberStepsDefined` | the code: each member run alone from the machine at its site | no part: PAR-1 lacks the sentence that gives it (`LEAN-L12-PROOF.md`, section 4) | none; it cannot be of the execution at hand: a step that is not defined makes no event |
+
 ## The statements
 
 `Concurrency.lean` states sixteen, listed in `proof/Whitefoot/theorems.txt`
-as part L12. Two are proved, `AccumulationRecombines` and `MarkRecombines`;
-item 514 proves the rest.
+as part L12, and `ConcurrencyLemmas.lean` twenty-four more, the lemmas the
+blocks of the proofs exchange. Three are proved, `AccumulationRecombines`,
+`AccumulationAnyTree` and `MarkRecombines`; `LEAN-L12-PROOF.md`, section 7,
+names the block that proves each of the rest, and `theorems.txt` groups the
+rows by block.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
