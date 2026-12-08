@@ -65,7 +65,7 @@ def envAdd11 : FactEnv :=
 
 /-- Intervals of an operand of type t, each within t's range. -/
 def itvs (t : IntTy) : List Itv :=
-  ([⟨t.lo, t.hi⟩, ⟨0, 0⟩, ⟨-3, 5⟩, ⟨t.lo, t.lo + 2⟩, ⟨t.hi - 2, t.hi⟩, ⟨-8, -1⟩].filter
+  ([⟨t.lo, t.hi⟩, ⟨0, 0⟩, ⟨-1, 0⟩, ⟨-3, 5⟩, ⟨1, 7⟩, ⟨t.lo, t.lo + 2⟩, ⟨t.hi - 2, t.hi⟩, ⟨-8, -1⟩].filter
     fun i => i.within t.lo t.hi).eraseDups
 
 /-- Intervals of a shift amount, a `u32`, for a T of K bits: below K, at
