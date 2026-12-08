@@ -2153,7 +2153,9 @@ theorem pairOpen_eq {sol sol' : Sol} {A : List Atom} (hF : Finer sol sol' A) (hF
     by_cases h0 : sol.apply d = 0
     · rw [h0, hF.zero (hd d hdm) h0]
     · have h1 : ¬ sol'.apply d = 0 := fun h => h0 (hF'.zero (hd d hdm) h)
-      simp [h0, h1]
+      have e1 : (sol.apply d == 0) = false := by simpa using h0
+      have e2 : (sol'.apply d == 0) = false := by simpa using h1
+      rw [e1, e2]
   unfold pairOpen
   rw [hds, any_congr' (l := pairDiffs sol' r r')
     (fun d hdm => heldApart_eq hF hF' hA (hd d (mem_pairDiffs.1 hdm).1))]
@@ -2312,14 +2314,14 @@ theorem open_leaf (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : Roo
           rcases List.mem_append.1 hl with h1 | h1
           · exact Or.inl h1
           · exact Or.inr (hcsQ l h1))
-      obtain ⟨L, solL, hL, hsub, hx⟩ := open_leaf H hR hQ n rest _ (by omega)
+      obtain ⟨L, solL, hL, hsub, hrest⟩ := open_leaf H hR hQ n rest _ (by omega)
         (fun x hx => hU x ((hmem x).2 (Or.inr hx))) hb1 hd'
       refine ⟨L, solL, hL, fun l hl => hsub l (List.mem_append_left _ (settle_sub c b0 l hl)),
         fun x hx => ?_⟩
       rcases (hmem x).1 hx with rfl | hx'
       · exact Or.inr ⟨(c.settle b0).lits, sol, cs, fun l hl => hsub l (List.mem_append_left _ hl),
           hsol, hcs, fun l hl => hsub l (List.mem_append_right _ hl)⟩
-      · exact hx x hx'
+      · exact hrest x hx'
 
 theorem src_lits {st : St} {l : Lit} (h : l ∈ st.lits) : l ∈ srcLits st := by
   unfold srcLits
@@ -2350,7 +2352,7 @@ root reaches only disequalities that are items. -/
 theorem root_NO (st : St) :
     RootGood (fun l => NO (itemUniverse st) l true) ⟨st.lits, st.choices, st.facts ++ st.insts⟩ :=
   ⟨fun _ hch _ hcs l hl => src_NO st l (src_choice hch hcs hl),
-    fun i hi => src_NO st _ (src_concl hi)⟩
+    fun _ hi => src_NO st _ (src_concl hi)⟩
 
 /-- A case of an item of the problem open at a branch whose literals reach
 only items reaches only items. -/
