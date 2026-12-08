@@ -50,7 +50,7 @@ def UninhabitedBodyDerivesAll : Prop :=
       (∀ info : CallInfo σ, Contradictory σ (callContinuation σ st info)) ∧
       (∀ inv site, Contradictory σ (st.localInvariant derives inv site)) ∧
       ∀ (j : String) (fork : State σ) (inputs : List (State σ)),
-        (∀ i ∈ inputs, Contradictory σ i) → Contradictory σ (join σ derives j fork inputs)
+        (∀ i ∈ inputs, Contradictory σ i) → Contradictory σ (join σ j fork inputs)
 
 /-- STATE-3: a write keeps the arrival covered. A write of a place puts at
 the place its root's version names what the write leaves, and the state's
@@ -91,27 +91,44 @@ def LocalInvariantHolds : Prop :=
     DerivationSound σ.toRelSetting (stateDerivation σ derives) → Covers σ st a →
     Covers σ (st.localInvariant derives inv site) a
 
-/-- STATE-4: a join keeps covered an arrival that took one of its inputs and
-that the input's state covered: the input is not left out, each root holds
-the content of the version that input passes, and every bound holds. -/
-def JoinKeepsCovered : Prop :=
-  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
-    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : ArrivalAt σ),
-    DerivationSound σ.toRelSetting (stateDerivation σ derives) → StateLaws σ →
-    inputs[i]? = some st → a.took j = some i → Covers σ st a → Covers σ (join σ derives j fork inputs) a
+/-- The forms a state carries hold under a valuation, in the frame of the
+state's values: a carried form is no fact, so STATE-1's meaning leaves it
+out, but a later join reads it as a fact of each of its inputs [STATE-4]. -/
+def CarriedHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : Store)
+    (history : σ.History) : Prop :=
+  ∀ c ∈ st.carried, Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) (.rel c.rel)
 
-/-- STATE-4: each bound a join records holds under a valuation that covers
-the input taken, whose state is not contradictory: the theory step's
-supremum of each form bounds it in every remaining input. -/
+/-- STATE-4: a join keeps covered an arrival that took one of its inputs and
+that the input's state covered, where that state holds the fork's facts and
+carried forms and its own carried forms hold: the basis does not leave the
+input out, the theory step being sound, each root holds the content of the
+version that input passes, and every bound holds. -/
+def JoinKeepsCovered : Prop :=
+  ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
+    (a : ArrivalAt σ),
+    StateLaws σ → inputs[i]? = some st → a.took j = some i →
+    fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
+    (∃ v, CoversUnder σ st a v ∧ CarriedHold σ st v a.entry a.store a.history) →
+    Covers σ (join σ j fork inputs) a
+
+/-- STATE-4: each bound a join records holds, and so does each form it
+carries, under a valuation that covers the input taken, which the basis
+does not leave out, where that input's state holds the fork's facts and
+carried forms and its own carried forms hold: the theory step's supremum of
+a bounded form bounds it in every remaining input, and a state form whose
+margin is at most 0 is bounded by the fact or carried form it comes from
+and the bounds the join records of its places' moves. -/
 def JoinBoundsHold : Prop :=
-  ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
-    (inputs : List (State σ)) (i : Nat) (st : State σ) (a : ArrivalAt σ) (v : SValuation),
+  ∀ (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
+    (a : ArrivalAt σ) (v : SValuation),
     StateLaws σ → inputs[i]? = some st → a.took j = some i → CoversUnder σ st a v →
-    contradictoryIn derives st = false →
-    ∀ fact ∈ (join σ derives j fork inputs).facts, fact.source = .join →
+    fork.facts ⊆ st.facts → fork.carried ⊆ st.carried → CarriedHold σ st v a.entry a.store a.history →
+    basisContradictory σ st = false →
+    (∀ fact ∈ (join σ j fork inputs).facts, fact.source = .join →
       Holds σ.toRelSetting
-        (frameOf σ (join σ derives j fork inputs) (evalAll σ v (join σ derives j fork inputs)) a.entry a.store
-          a.history) fact.stated
+        (frameOf σ (join σ j fork inputs) (evalAll σ v (join σ j fork inputs)) a.entry a.store a.history)
+        fact.stated) ∧
+      CarriedHold σ (join σ j fork inputs) v a.entry a.store a.history
 
 /-- The arrivals at a loop's header, one per iteration: the arrival on
 entering the loop, which the entering state covers, and each arrival from a

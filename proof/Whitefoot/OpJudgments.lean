@@ -214,7 +214,8 @@ def IsIntervalHi (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (hi
 `facts`, searched over t's range [m, M]: the range is among the facts
 [STATE-2], so lo and hi lie in it. At a point whose facts are contradictory
 with no split no interval is read. `IntervalSound` states that this is the
-interval where `refutes` is monotone. -/
+interval where `refutes` is monotone and refutes a bound just outside the
+range but not one at its ends. -/
 def intervalOf (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (t : IntTy) : Option Itv :=
   if refutes facts then none
   else

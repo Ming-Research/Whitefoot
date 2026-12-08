@@ -3,12 +3,17 @@ import Whitefoot.StateSources
 /-!
 # Joins and loop headers (STATE-4, STATE-5)
 
-A join leaves out each input the one derivation finds contradictory, keeps a
-root's version where every remaining input passes it, and gives every other
-root a joined version; each input's own facts stay under that input's
-literal, and the join records bounds as facts with no condition, each the
+A join leaves out each input at whose end the basis decides `1 <= 0`, keeps
+a root's version where every remaining input passes it, and gives every
+other root a joined version; each input's own facts stay under that input's
+literal. The join records bounds as facts with no condition, each the
 greatest of the remaining inputs' suprema of a candidate form, which the
-theory step gives (`StateSetting.theorySup`, part L9). A loop's header gives
+theory step gives (`StateSetting.theorySup`, part L9), where it is below
+what the type ranges of the form's values give the form. A state form whose
+margin is at most 0 it carries instead, and records at its constant plus
+its margin where the form names only joined values. A carried form is no
+fact: it stays with the state, and a later join whose fork the carrying join
+dominates reads it as a state form. A loop's header gives
 each root one header version for every iteration, adds the counted binder's
 facts and, once the base batch is derived, the loop's invariants; no fact of
 a next-header input enters it.
@@ -94,16 +99,21 @@ def Rel.asBounds (σ : RelSetting) : Rel → List Lin
     | _, _ => []
   | _ => []
 
-/-- The facts of a list connected to a set of names: a fact is connected when
-it names one of them or a value that a connected fact names. -/
-def connected (facts : List Rel) (start : List String) : List Rel :=
-  let rec go : Nat → List String → List Nat → List Nat
-    | 0, _, taken => taken
-    | n + 1, names, taken =>
-      let more := (facts.zipIdx.filter fun (r, i) => !taken.contains i && r.names.any names.contains).map (·.2)
-      if more.isEmpty then taken
-      else go n (names ++ more.flatMap fun i => (facts[i]?.map Rel.names).getD []) (taken ++ more)
-  (go facts.length start []).filterMap fun i => facts[i]?
+/-- The values and the facts connected to a set of values: a value is
+connected when it is one of them or a value that a connected fact of `facts`
+names, and a fact of `facts` or of `bounds` when it names a connected value;
+a fact of `bounds`, a join's bound, connects no value further. Each round
+that adds a value connects a fact it had not, so `facts.length + 1` rounds
+reach the fixed point. -/
+def connected (facts bounds : List Rel) (start : List String) : List String × List Rel :=
+  let rec go : Nat → List String → List String
+    | 0, names => names
+    | n + 1, names =>
+      let more := ((facts.filter fun r => r.names.any names.contains).flatMap Rel.names).filter
+        fun x => !names.contains x
+      if more.isEmpty then names else go n (names ++ more.eraseDups)
+  let names := go (facts.length + 1) start.eraseDups
+  (names, (facts ++ bounds).filter fun r => r.names.any names.contains)
 
 /-- A place a join bounds: its value where the inputs fork, where the fork
 names it; its joined value; and each remaining input's value at its end. -/
@@ -113,11 +123,14 @@ structure Bounded where
   ends : List (Nat × String)
 
 /-- A candidate form of a join's bound: the form, whether it is a state form,
-and for a state form the constant of the fact it came from. -/
+and for a state form the least constant that the facts and carried forms it
+comes from state, and those carried forms, which its supremum reads as facts
+of each input. -/
 structure Form where
   F : Lin
   state : Bool
   const : Int := 0
+  sources : List Rel := []
 
 namespace State
 
@@ -148,6 +161,14 @@ def plainRels (st : State σ) : List Rel :=
     | .rel r => some r
     | _ => none
 
+/-- The facts of a state with no condition that `keep` admits, as
+relations. -/
+def plainRelsWhere (st : State σ) (keep : Fact → Bool) : List Rel :=
+  (st.facts.filter fun f => f.cond.isEmpty && keep f).filterMap fun f =>
+    match f.stated with
+    | .rel r => some r
+    | _ => none
+
 /-- The nodes of the inputs of a join, each input's after the fork's, so that
 each node still follows the older ones it names. -/
 def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
@@ -155,25 +176,27 @@ def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
 
 end State
 
--- spec STATE-4 569fb132586dd526
-/-- The state forms: each fact of the state at the fork that names `x0` of a
-bounded place with the coefficient 1 or -1, with the joined value `v` in
-place of `x0` for every bounded place; a fact that names `x0` of a bounded
-place with any other coefficient gives none, and a bound a join recorded
-that gives no state form later gives none. -/
+-- spec STATE-4 f133be9e0896d35d
+/-- The state forms: each fact of the state at the fork other than a join's
+bound, and each form carried by a join that dominates the fork, which are
+the forms the fork's state carries, that names `x0` of a bounded place with
+the coefficient 1 or -1, with the joined value `v` in place of `x0` for
+every bounded place; a fact or form that names `x0` of a bounded place with
+any other coefficient gives none. A carried form's state form reads it in
+its supremum. -/
 def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) : List Form :=
-  fork.facts.flatMap fun f =>
-    if !f.formsLater then []
-    else
-      match f.stated with
-      | .rel r =>
-        (r.asBounds σ.toRelSetting).filterMap fun l =>
-          let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
-          let hits := named.filter (·.2.2 != 0)
-          if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) then none
-          else some { F := (Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 }),
-                      state := true, const := -l.k }
-      | _ => []
+  let ofRel := fun (r : Rel) (sources : List Rel) =>
+    (r.asBounds σ.toRelSetting).filterMap fun l =>
+      let named := bs.filterMap fun b => b.x0.map fun x => (x, b.v, l.coeffOf x)
+      let hits := named.filter (·.2.2 != 0)
+      if hits.isEmpty || hits.any (fun (_, _, c) => c != 1 && c != -1) then none
+      else some ({ F := Lin.rename (hits.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
+                   state := true, const := -l.k, sources } : Form)
+  ((fork.facts.filter fun f => f.source != FactSource.join).flatMap fun f =>
+    match f.stated with
+    | .rel r => ofRel r []
+    | _ => []) ++
+  fork.carried.flatMap fun c => ofRel c.rel [c.rel]
 
 -- spec STATE-4 a1440d5a042acf24
 /-- The transition forms: `v - x0` and `x0 - v`, and `v - E` and `E - v` for
@@ -214,10 +237,11 @@ def intervalForms (bs : List Bounded) : List Form :=
   bs.flatMap fun b =>
     [{ F := { terms := [(.name b.v, 1)] }, state := false }, { F := { terms := [(.name b.v, -1)] }, state := false }]
 
--- spec STATE-4 d9112e58a57d2d2f
-/-- The arm forms: each comparison other than a disequality that a remaining
-input's facts state over values that all exist at the fork, the bounds of a
-join nested in that input among them. -/
+-- spec STATE-4 4afec7dd0c340f4f
+/-- The arm forms: each comparison other than a disequality that a fact
+which a remaining input holds and the state at the fork does not hold states
+over values that all exist at the fork, the bounds of a join nested in that
+input among them. -/
 def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) : List Form :=
   inputs.flatMap fun (_, st) =>
     (st.facts.filter fun f => f.cond.isEmpty && !fork.facts.any (·.id == f.id)).flatMap fun f =>
@@ -228,75 +252,159 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
         else []
       | _ => []
 
--- spec STATE-4 8e264b76cc74ac63
-/-- The candidate forms, a form that is both a state form and a transition
-form being a state form, each once. -/
+-- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 7982d9f9a850afe7
+/-- The candidate forms, each once: a form that is a state form and also a
+transition, interval or arm form is a state form, and a state form that
+several facts and carried forms give has the least constant they state and
+reads each of those carried forms. -/
 def joinForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) (bs : List Bounded) :
     List Form :=
-  let states := stateForms σ fork bs
+  let states := (stateForms σ fork bs).foldl (fun (acc : List Form) f =>
+    if acc.any (·.F.sameAtoms f.F) then
+      (acc.map fun g =>
+        if g.F.sameAtoms f.F then { g with const := min g.const f.const, sources := g.sources ++ f.sources }
+        else g)
+    else acc ++ [f]) []
   let others := (transitionForms σ fork inputs bs ++ intervalForms bs ++ armForms σ fork inputs).filter
     fun f => !states.any fun s => s.F.sameAtoms f.F
-  (states ++ others).foldl (fun acc f => if acc.any (·.F.sameAtoms f.F) then acc else acc ++ [f]) []
+  states ++ others.foldl (fun (acc : List Form) f => if acc.any (·.F.sameAtoms f.F) then acc else acc ++ [f]) []
 
--- spec STATE-4 8e264b76cc74ac63
-/-- An input's supremum of a form: the least integer `c` for which the theory
-step finds `F >= c + 1` contradictory with the input's facts connected to
-`F`'s values, with the input's values in place of the joined values, with no
-case split and no definition of a joined value opened. The ranges of the
-values' types are among the facts [STATE-2]. -/
-def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (F : Lin) : Option Int :=
-  let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, Term.name e)
-  let Fi := (Lin.rename m F).toTerm
-  let names := Fi.names
-  let ranges := names.flatMap fun x =>
+/-- The ranges of the types of values, as relations [STATE-2]. -/
+def rangeRels (σ : StateSetting) (st : State σ) (names : List String) : List Rel :=
+  names.flatMap fun x =>
     match st.tyOf x with
     | some ty => (typeFacts σ x ty).filterMap fun s =>
         match s with
         | .rel r => some r
         | _ => none
     | none => []
-  σ.theorySup (connected st.plainRels names ++ ranges) Fi
+
+-- spec STATE-4 04d72cf4449d7d6d
+/-- An input's supremum of a form: the least integer `c` for which the theory
+step finds `F >= c + 1` contradictory with the input's facts connected to
+`F`, the carried forms the form comes from among them, and the ranges of the
+types of the connected values, with the input's values in place of the
+joined values, with no case split and no definition of a joined value
+opened. A join's bound is connected where it names a connected value, and
+connects no value further. -/
+def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (f : Form) : Option Int :=
+  let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, Term.name e)
+  let Fi := (Lin.rename m f.F).toTerm
+  let (names, facts) := connected (st.plainRelsWhere (fun g => g.source != FactSource.join) ++ f.sources)
+    (st.plainRelsWhere fun g => g.source == FactSource.join) Fi.names
+  σ.theorySup (facts ++ rangeRels σ st names) Fi
+
+/-- The greatest of the remaining inputs' suprema of a form, where every
+remaining input has one. -/
+def greatestSup (σ : StateSetting) (inputs : List (Nat × State σ)) (bs : List Bounded) (f : Form) :
+    Option Int :=
+  match (inputs.map fun (i, s) => inputSup σ s i bs f).mapM id with
+  | some (c :: cs) => some (cs.foldl max c)
+  | _ => none
+
+/-- The greatest value the ranges of the types of a form's values give the
+form, where every value it names has an integer type. -/
+def rangeTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
+  F.terms.foldl (fun (acc : Option Int) (t, c) =>
+    acc.bind fun top =>
+      match t with
+      | .name x => ((st.tyOf x).bind σ.range).map fun (lo, hi) => top + c * (if c > 0 then hi else lo)
+      | _ => none) (some F.k)
+
+-- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 7982d9f9a850afe7
+/-- The bound a join records of a form at `c`: `c`, where it is below the
+greatest value the ranges of the types of the form's values give the
+form. -/
+def recordedBound (σ : StateSetting) (st : State σ) (F : Lin) (c : Int) : Option Int :=
+  match rangeTop σ st F with
+  | some top => if c < top then some c else none
+  | none => some c
+
+-- spec STATE-4 7982d9f9a850afe7
+/-- A state form's margin: the sum, over the bounded places it names, of the
+bound the join records of `v - x0` where the place's coefficient is 1 and of
+`x0 - v` where it is -1, which `recorded` gives; none where one of those is
+not recorded. -/
+def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Option Int :=
+  bs.foldl (fun (acc : Option Int) b =>
+    match b.x0 with
+    | none => acc
+    | some x =>
+      let c := f.F.coeffOf b.v
+      if c == 0 then acc
+      else
+        let moved : Lin :=
+          if c > 0 then { terms := [(.name b.v, 1), (.name x, -1)] } else { terms := [(.name x, 1), (.name b.v, -1)] }
+        acc.bind fun m => (recorded moved).map (m + ·)) (some 0)
 
 -- spec STATE-4 1e8d68e3d0b01f5f
--- spec STATE-4 8e264b76cc74ac63
--- spec STATE-4 fbc4f24eb154d3eb
+-- spec STATE-4 04d72cf4449d7d6d
+-- spec STATE-4 7982d9f9a850afe7
 -- spec STATE-2 2217806ccd090fbe
-/-- The bounds a join records, as facts with no condition: for each
-candidate form whose every remaining input has a supremum, `F <= c` with
-`c` the greatest of them. A bound of a state form whose `c` exceeds the
-constant of the fact it came from, and every bound of a transition, interval
-or arm form, gives no state form at a later join. -/
+/-- The bounds a join records, as facts with no condition, and the forms it
+carries. A transition, interval or arm form is bounded: where every
+remaining input has a supremum, the join records `F <= c`, with `c` the
+greatest of them, where `c` is below what the type ranges of `F`'s values
+give `F`. A state form `F <= k` whose margin `m` is at most 0 is not
+bounded: the join carries `F <= k`, and records `F <= k + m` where every
+value `F` names is one of the join's joined values and `k + m` is below what
+the type ranges give `F`. Every other state form is bounded, and the join
+also carries its `F <= c` where `c` is at most `k`. -/
 def joinBounds (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (Nat × State σ))
     (bs : List Bounded) (st : State σ) : State σ :=
-  (joinForms σ fork inputs bs).zipIdx.foldl (fun st (f, n) =>
-    let sups := inputs.map fun (i, s) => inputSup σ s i bs f.F
-    match sups.mapM id with
-    | some (c :: cs) =>
-      let c := cs.foldl max c
-      st.addFact s!"{j} bound {n}" [] (.rel (.cmp .le f.F.toTerm (.lit 128 true c))) .join
-        (f.state && decide (c ≤ f.const))
-    | _ => st) st
+  let forms := joinForms σ fork inputs bs
+  let atMost := fun (f : Form) (c : Int) => Rel.cmp .le f.F.toTerm (.lit 128 true c)
+  let bounded : Form → Option Int × Option Int := fun f =>
+    match greatestSup σ inputs bs f with
+    | some c => (recordedBound σ st f.F c, if f.state && decide (c ≤ f.const) then some c else none)
+    | none => (none, none)
+  let others := (forms.filter (!·.state)).map fun f => (f, (bounded f).1, (none : Option Int))
+  let recorded := fun (l : Lin) => (others.find? fun (g, _, _) => g.F.sameAtoms l).bind (·.2.1)
+  let joinedOnly := fun (f : Form) => f.F.terms.all fun (t, _) => bs.any fun b => t.beq (.name b.v)
+  let states : List (Form × Option Int × Option Int) := (forms.filter (·.state)).map fun f =>
+    match margin bs recorded f with
+    | some m =>
+      if m ≤ 0 then (f, (if joinedOnly f then recordedBound σ st f.F (f.const + m) else none), some f.const)
+      else (f, bounded f)
+    | none => (f, bounded f)
+  (states ++ others).zipIdx.foldl (fun (st : State σ) ((f, c, k), n) =>
+    let st := match c with
+      | some c => st.addFact s!"{j} bound {n}" [] (.rel (atMost f c)) .join
+      | none => st
+    match k with
+    | some k => st.carry s!"{j} carries {n}" (atMost f k)
+    | none => st) st
 
--- spec STATE-4 442947b56ff186d9
+/-- Whether the basis decides `1 <= 0` at a state [DER-3]: the theory step
+finds its negation, `1 > 0`, contradictory with the state's facts with no
+condition, the join bounds among them, and the ranges of the types of the
+values they name, which are among the facts [STATE-2]. -/
+def basisContradictory (σ : StateSetting) (st : State σ) : Bool :=
+  σ.theoryContra (.cmp .gt (.lit 128 true 1) (.lit 128 true 0) :: st.plainRels)
+
+-- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-4 1e8d68e3d0b01f5f
--- spec STATE-4 fbc4f24eb154d3eb
+-- spec STATE-4 7982d9f9a850afe7
 /-- The state at a join `j`, any point other than a loop header that two or
 more edges reach, from the state where its inputs fork and each input's
-state at its end. Each input the one derivation finds contradictory is left
-out (`joins` records the rest, so that a valuation takes one of them, and
-none where every input is left out). A root keeps its version where every
-remaining input passes that version, and every other root takes a joined
-version, whose read is the read of the version the input taken passes. A
-fact every remaining input holds stays as it is, and each other fact of a
-remaining input holds under that input's literal. The places the join
-bounds are each binding whose value is an integer or a truth value and
-whose remaining inputs pass different versions, and each measure an input
-reads of such a binding's value. A join splits no case, and its joined
-versions are opened only by the one derivation, which probes them. -/
-def join (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : String) (fork : State σ)
-    (inputs : List (State σ)) : State σ :=
+state at its end. Each input at whose end the basis decides `1 <= 0` is
+left out (`joins` records the rest, so that a valuation takes one of them,
+and none where every input is left out). A root keeps its version where
+every remaining input passes that version, and every other root takes a
+joined version, whose read is the read of the version the input taken
+passes. A fact every remaining input holds stays as it is, and each other
+fact of a remaining input holds under that input's literal. A form every
+input carries stays carried: the joins that carry it dominate every input,
+so they dominate this join. The places the join bounds are each binding
+whose value is an integer or a truth value and whose remaining inputs pass
+different versions, and each measure an input reads of such a binding's
+value. A join splits no case, and its joined versions are opened only by
+the one derivation, which probes them. -/
+def join (σ : StateSetting) (j : String) (fork : State σ) (inputs : List (State σ)) : State σ :=
   let all := inputs.zipIdx.map fun (st, i) => (i, st)
-  let remaining := all.filter fun (_, st) => !contradictoryIn derives st
+  let remaining := all.filter fun (_, st) => !basisContradictory σ st
   let live := if remaining.isEmpty then all else remaining
   match live with
   | [] => fork
@@ -317,7 +425,8 @@ def join (σ : StateSetting) (derives : State σ → Obligation → Bool) (j : S
         joins := ([], j, remaining.map (·.1)) :: first.joins.filter commonJoin ++
           live.flatMap fun (i, st) =>
             (st.joins.filter (!commonJoin ·)).map fun (c, j', ins) => ({ join := j, input := i } :: c, j', ins),
-        known := (live.flatMap fun (_, st) => st.known).eraseDups }
+        known := (live.flatMap fun (_, st) => st.known).eraseDups,
+        carried := first.carried.filter fun c => all.all fun (_, st) => st.carried.any (·.id == c.id) }
     let base := joined.foldl (fun (st : State σ) (r, ver) =>
       match st.tyOf ver with
       | some ty =>

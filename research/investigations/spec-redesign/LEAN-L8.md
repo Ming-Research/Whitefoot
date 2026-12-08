@@ -61,10 +61,14 @@ L7's `Derivation` has three fields. L8 fills two of them in
 parameter, which part L9 gives once the map `toProblem` from an L8 state and
 an L7 obligation to an L9 `Problem` exists, with the normalization from L7's
 relations to L9's literals (`LEAN-L9.md`, "What the other parts hand to this
-one"). Every place where STATE-4, STATE-5, CALL-6 or the local invariant row
-asks whether a state is contradictory or an obligation is derived asks
+one"). Every place where STATE-5, CALL-6 or the local invariant row asks
+whether a state is contradictory or an obligation is derived asks
 `derives`; `contradictoryIn derives st` is `derives st .falsum`. No second
-derivation interface is defined.
+derivation interface is defined. STATE-4 asks no derivation: it leaves out
+an input at whose end the basis decides `1 <= 0` [DER-3], which
+`basisContradictory` reads as the setting's theory step on the input's facts
+with no condition, the type ranges among them, and it bounds its forms by
+the theory step's suprema (`theorySup`).
 
 ### Hand-offs
 
@@ -150,13 +154,19 @@ component's calls return.
 
 Their premises on the derivation, statement by statement:
 - `DerivationSound` for `stateDerivation σ derives`:
-  `ContradictoryHasNoArrival`, `LocalInvariantHolds`, `JoinKeepsCovered`,
+  `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration` and `StepStaysCovered` (these two also that
   the header's obligations are derived, `headerRejection … = none` and
   `HeadersAccepted`), and `ExitDerivedGivesReturn` (also that each
   obligation of `owedAtExit c ex false variantOf` is derived in the state
   `exitState` gives it).
-- `JoinBoundsHold`: that the input taken is not found contradictory.
+- `JoinKeepsCovered` and `JoinBoundsHold`: none, the join asking only the
+  theory step, which `StateLaws` makes sound. Both take that the input's
+  state holds the fork's facts and carried forms, and that the forms it
+  carries hold (`CarriedHold`), since a state form's bound reads the fact or
+  carried form it comes from; `JoinBoundsHold` also takes that the basis
+  does not leave the input taken out, and concludes that the forms the join
+  carries hold as well as its bounds.
 - `UninhabitedBodyDerivesAll`, `Call6RejectsContradictoryRoute`,
   `WriteKeepsCovered`, `SourceFactsHold`: none; the first two hold for every
   `derives`.
@@ -299,9 +309,10 @@ less than DER-1. That leaves unchecked:
   runs check that each recorded bound holds, not that it is the supremum
   DER-1's theory step gives;
 - that a fact enters where only DER-1's stronger steps derive it, such as
-  the local invariant above: a header's or local invariant's fact, a
-  contradictory input dropped at a join and a contradictory route are
-  checked only where the stand-in derives them;
+  the local invariant above: a header's or local invariant's fact and a
+  contradictory route are checked only where the stand-in derives them, and
+  an input a join leaves out only where the stand-in's theory step finds
+  its facts contradictory;
 - conditional facts, which the stand-in does not read.
 
 ### Time
