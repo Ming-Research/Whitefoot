@@ -8,17 +8,20 @@
 //! literals and whole const items, which are values. Two marks are one where
 //! their values are equal [EXEC-1].
 //!
-//! A read accumulates where an accumulating write of its member takes the
-//! value it reads as its old value, and that value reaches nothing else of
-//! the member. What it reaches is followed by value: the results of the rows
-//! that take it, or a result of such a row, as their old value; the writes
-//! of those results into the cell; and copies of them into bindings the
-//! member itself declares, whose reads give the same values and are followed
-//! in turn. A copy into a binding the member does not declare, an operand of
-//! any other instruction, a subscript or a branch is something else.
-//! Two accesses of two members are a pair of accumulating accesses of one
-//! cell where both accumulate with the same row or the same mark, which the
-//! pair judgment asks only of accesses it does not find disjoint.
+//! A read accumulates the cell it reads where an accumulating write of its
+//! member into that cell takes the value it reads as its old value, and that
+//! value reaches nothing else of the member. What it reaches is followed by
+//! value: the results of the rows that take it, or a result of such a row,
+//! as their old value; the writes of those results into the cell; and copies
+//! of them into bindings the member itself declares, whose reads give the
+//! same values and are followed in turn. A write into another cell, a copy
+//! into a binding the member does not declare, an operand of any other
+//! instruction, a subscript or a branch is something else. A read of one
+//! place whose value equals another cell's old value accumulates neither.
+//! So every accumulating access accesses the cell it accumulates, and two
+//! accesses of two members are a pair of accumulating accesses of one cell
+//! where both accumulate with the same row or the same mark, which the pair
+//! judgment asks only of accesses it does not find disjoint.
 //!
 //! Through a call, a reference argument's accesses accumulate where the
 //! callee's body accesses that parameter's referent only by accesses that
@@ -57,6 +60,8 @@ pub(crate) type Tags = HashMap<(Point, usize), Accumulation>;
 /// A write that accumulates by an operation.
 struct Folding {
     point: Point,
+    /// The cell it writes.
+    cell: Accessed,
     written: ValueId,
     old: ValueId,
     row: &'static str,
@@ -174,7 +179,7 @@ pub(crate) fn accumulating(
                     if met.access.kind == AccessKind::Write =>
                 {
                     let written = state.class(*value)?;
-                    if let Some(folding) = folding(state, met.point, *place, written)? {
+                    if let Some(folding) = folding(state, met, *place, written)? {
                         tags.insert((met.point, met.index), Accumulation::Row(folding.row));
                         foldings.push(folding);
                     } else if storage_free(state, constants, written, &mut HashMap::new()) {
@@ -197,11 +202,20 @@ pub(crate) fn accumulating(
             let IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) = instruction else {
                 continue;
             };
+            // A read accumulates only the cell it reads, by that cell's
+            // accumulating writes [PAR-4].
+            if !matches!(met.access.place, Accessed::Path { .. }) {
+                continue;
+            }
+            let of_cell = foldings
+                .iter()
+                .filter(|folding| folding.cell == met.access.place)
+                .collect::<Vec<_>>();
             let read = state.class(*result)?;
-            let Some(row) = foldings.iter().find(|folding| folding.old == read).map(|folding| folding.row) else {
+            let Some(row) = of_cell.iter().find(|folding| folding.old == read).map(|folding| folding.row) else {
                 continue;
             };
-            if reaches_only_foldings(state, points, &own, read, &foldings)? {
+            if reaches_only_foldings(state, points, &own, read, &of_cell)? {
                 tags.insert((met.point, met.index), Accumulation::Row(row));
             }
         }
@@ -209,10 +223,11 @@ pub(crate) fn accumulating(
     Ok(tags)
 }
 
-/// The operation accumulation a write of `written` at `place` is, if it is
-/// one: a row with an accumulation identity at the written type, one operand
-/// the place's value before the write and the other not naming it.
-fn folding(state: &mut State<'_>, point: Point, place: IrPlaceId, written: ValueId) -> Result<Option<Folding>, StateFailure> {
+/// The operation accumulation the write `met` of `written` at `place` is, if
+/// it is one: a row with an accumulation identity at the written type, one
+/// operand the place's value before the write and the other not naming it.
+fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId) -> Result<Option<Folding>, StateFailure> {
+    let point = met.point;
     let Node::Operation { row, operands } = state.node(written).clone() else {
         return Ok(None);
     };
@@ -235,6 +250,7 @@ fn folding(state: &mut State<'_>, point: Point, place: IrPlaceId, written: Value
     }
     Ok(Some(Folding {
         point,
+        cell: met.access.place.clone(),
         written,
         old,
         row,
@@ -430,18 +446,18 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
     named
 }
 
-/// Whether the value `read` reaches, in the member at `points`, only foldings that take it
-/// as their old value. The values it reaches are `read` and each folding's
-/// result whose old value is one of them; the only uses that name `read` are
-/// those rows, the writes of those values by foldings, an earlier one's that
-/// `read` reads back included, and copies of them into a whole binding the
-/// member declares, one of `own`.
+/// Whether the value `read` reaches, in the member at `points`, only
+/// `foldings`, one cell's, that take it as their old value. The values it
+/// reaches are `read` and each folding's result whose old value is one of
+/// them; the only uses that name `read` are those rows, the writes of those
+/// values by foldings, an earlier one's that `read` reads back included, and
+/// copies of them into a whole binding the member declares, one of `own`.
 fn reaches_only_foldings(
     state: &mut State<'_>,
     points: &[Point],
     own: &HashSet<IrRootId>,
     read: ValueId,
-    foldings: &[Folding],
+    foldings: &[&Folding],
 ) -> Result<bool, StateFailure> {
     let mut chain = HashSet::from([read]);
     loop {

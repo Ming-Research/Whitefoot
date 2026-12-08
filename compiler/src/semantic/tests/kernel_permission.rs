@@ -496,3 +496,53 @@ fn a_certificate_on_a_loop_whose_body_never_completes_holds() {
     let counted = only_loop(&functions, "spin");
     assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&functions, "spin"));
 }
+
+const ENDLESS_SLOTS: &str = "fn own_slot(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (k in 0_u64..4_u64) {\n      set cells^.inner[k] = k;\n      loop {\n        continue;\n      }\n    }\n  }\n  return unit;\n}\n\nfn first_slot(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[0_u64] = k;\n      loop {\n        continue;\n      }\n    }\n  }\n  return unit;\n}\n";
+
+/// [PAR-2, PAR-3] two iterations of a loop no backedge returns to are judged
+/// with each iteration's binder its own, though in order the binder only
+/// ever holds the value it starts at: the iterations' writes at their own
+/// index are apart, so the loop is granted, while the writes at the constant
+/// the binder starts at are one place in both, so the loop is refused and
+/// its certificate rejects with that pair refuted.
+#[test]
+fn a_loop_whose_body_never_completes_names_its_binder_apart_from_the_value_it_starts_at() {
+    let (_, groups) = judged(&format!("{ENDLESS_SLOTS}{MAIN}"));
+    let functions = concrete_of(groups);
+    let own = only_loop(&functions, "own_slot");
+    assert_eq!(
+        (kind(&own.verdict), &own.apart),
+        ("granted".to_owned(), &None),
+        "{}",
+        report(&functions, "own_slot")
+    );
+    let first = only_loop(&functions, "first_slot");
+    assert_eq!(kind(&first.verdict), "Refuted", "{}", report(&functions, "first_slot"));
+    assert!(
+        matches!(
+            &first.apart,
+            Some(Apart::Rejects { overlapping, refuted: true, .. }) if overlapping.disposition == Disposition::Refuted
+        ),
+        "{}",
+        report(&functions, "first_slot")
+    );
+}
+
+const MARK_THEN_OVERWRITE_HELPER: &str = "fn mark(flags: &Array<u8, 4>, bits: u8) -> result: unit writes(flags) {\n  let old = flags^[0_u64];\n  let next = ior(old, bits);\n  set flags^[0_u64] = next;\n  let other = &flags^[1_u64];\n  set other^ = bits;\n  return unit;\n}\n";
+
+/// [PAR-4] a call's accumulation reads every access of the callee's body to
+/// the parameter's referent, one made through a reference variable the
+/// callee forms included: `mark` accumulates element 0 by `ior` and then
+/// overwrites element 1 through `other`, so it accumulates no cell, and the
+/// caller's iterations' calls, each writing `filters` by `mark`'s row, meet.
+#[test]
+fn a_callee_write_through_its_own_reference_variable_removes_the_calls_accumulation() {
+    let functions = concrete(&format!("{MARK_THEN_OVERWRITE_HELPER}{ROWS}"));
+    let counted = only_loop(&functions, "reduce");
+    assert_eq!(
+        (kind(&counted.verdict), counted.cells.len()),
+        ("Refuted".to_owned(), 0),
+        "{}",
+        report(&functions, "reduce")
+    );
+}

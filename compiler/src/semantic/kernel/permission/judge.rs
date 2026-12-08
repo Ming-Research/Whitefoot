@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::derive::{self, Outcome};
 use super::super::state::compare::{SidedOverlap, compare_sides};
-use super::super::state::loops::{CountedLoop, Iterations, no_two_iterations};
+use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::{Access, Accessed};
@@ -57,30 +57,42 @@ pub(crate) fn permissions(
         let Some(node) = tree.node(region) else {
             return Err(StateFailure(format!("the counted loop of region {} has no node", region.0)));
         };
+        // A loop no backedge returns to is judged in a state of its own that
+        // frees its binder, so each iteration's binder is its own [PAR-2].
+        let mut freed = None;
         let counted = match state.counted_loop(region)? {
             Iterations::Unreached => continue,
-            Iterations::Once => None,
-            Iterations::Counted(counted) => Some(counted),
-        };
-        let points = tree.iteration(region);
-        let member = mets(&mut state, &points)?;
-        let own = iteration_roots(&state, &points);
-        let tags = accumulating(&mut state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
-        let verdict = match (tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)), &counted) {
-            (Some(exclusion), _) => Verdict::Excluded(exclusion),
-            (None, Some(counted)) => {
-                pairs(&mut state, &tree, counted.entry, Some(counted), &own, (&member, &member), &tags)?.verdict
+            Iterations::Counted(counted) => counted,
+            Iterations::Once => {
+                let mut free = State::new(form, body.function.id, program.callees, program.types)?;
+                free.free_binder(region)?;
+                let Iterations::Counted(counted) = free.counted_loop(region)? else {
+                    return Err(StateFailure(format!(
+                        "the counted loop of region {} has no two iterations with its binder freed",
+                        region.0
+                    )));
+                };
+                freed = Some(free);
+                counted
             }
-            (None, None) => return Err(no_two_iterations(region)),
+        };
+        let state = freed.as_mut().unwrap_or(&mut state);
+        let points = tree.iteration(region);
+        let member = mets(state, &points)?;
+        let own = iteration_roots(state, &points);
+        let tags = accumulating(state, program.constants, &[(points.as_slice(), member.as_slice())], Some(&mut *summaries))?;
+        let verdict = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
+            Some(exclusion) => Verdict::Excluded(exclusion),
+            None => pairs(state, &tree, counted.entry, Some(&counted), &own, (&member, &member), &tags)?.verdict,
         };
         let cells = cells(&tree, &member, &own, &tags);
         let apart = super::apart::judge(
             program,
             body,
             &tree,
-            &mut state,
-            (region, id),
-            counted.as_ref(),
+            state,
+            id,
+            &counted,
             (&points, &member, &own),
         )?;
         permissions.loops.push(LoopPermission {
@@ -109,7 +121,9 @@ fn statements(
             return Ok(Verdict::Excluded(exclusion));
         }
     }
-    let Some(at) = first_points.first().or(second_points.first()).copied() else {
+    // Every access is an instruction's, so a first member with none has no
+    // pair to judge; otherwise the pairs are judged before its first one.
+    let Some(at) = first_points.first().copied() else {
         return Ok(Verdict::Granted);
     };
     let members = [mets(state, &first_points)?, mets(state, &second_points)?];

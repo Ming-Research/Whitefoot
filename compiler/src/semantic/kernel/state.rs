@@ -104,6 +104,9 @@ pub(crate) struct State<'f> {
     added: Vec<Vec<(usize, Fact)>>,
     /// The facts later sources added on each edge.
     edge_added: HashMap<EdgeId, Vec<Fact>>,
+    /// The binder content of a counted loop no backedge returns to, which
+    /// this state names as one iteration's value [`State::free_binder`].
+    freed_binder: Option<IrValueId>,
 }
 
 impl<'f> State<'f> {
@@ -133,6 +136,7 @@ impl<'f> State<'f> {
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
             edge_added: HashMap::new(),
+            freed_binder: None,
         };
         let modes = &callees
             .get(function.0 as usize)

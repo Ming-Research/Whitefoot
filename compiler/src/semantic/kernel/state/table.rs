@@ -377,6 +377,14 @@ impl State<'_> {
 
     /// What `content`'s definition says of `path`.
     fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
+        // A freed binder is one iteration's value, as a loop header's binder
+        // is, and not the value the entry binds [PAR-2].
+        if self.freed_binder == Some(content) {
+            return Ok(Looked::Value(self.values.intern(Node::Header {
+                content,
+                path: path.to_vec(),
+            })));
+        }
         let form = self.form;
         let root = self
             .graph

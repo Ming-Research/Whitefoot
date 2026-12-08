@@ -15,26 +15,25 @@
 use std::collections::HashSet;
 
 use super::super::super::check::repairs::apart_overlap_repair;
-use super::super::state::loops::{CountedLoop, no_two_iterations};
+use super::super::state::loops::CountedLoop;
 use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, accumulating};
 use super::judge::pairs;
 use super::members::Tree;
 use super::{AccessSite, Apart, Body, Disposition, Overlapping, Program, Verdict};
 use crate::NodePath;
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionId, IrRootId};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRootId};
 use crate::semantic::model::{CheckedLoopId, CheckedNominalKind, CheckedStatement, CheckedType};
 
-/// The verdict of the certificate `region`'s loop carries, if it carries one.
-/// `counted` is the loop's two iterations, none where its body runs at most
-/// once; a posed certificate on such a loop is a failure.
+/// The verdict of the certificate `id`'s loop carries, if it carries one,
+/// over `counted`, the loop's two iterations in `state`.
 pub(super) fn judge(
     program: &Program<'_>,
     body: &Body,
     tree: &Tree<'_>,
     state: &mut State<'_>,
-    (region, id): (IrRegionId, CheckedLoopId),
-    counted: Option<&CountedLoop>,
+    id: CheckedLoopId,
+    counted: &CountedLoop,
     (points, member, own): (&[Point], &[Met], &HashSet<IrRootId>),
 ) -> Result<Option<Apart>, StateFailure> {
     let Some(certificate) = body
@@ -55,9 +54,6 @@ pub(super) fn judge(
     if !posed(program, body) {
         return Ok(Some(Apart::NotPosed));
     }
-    let Some(counted) = counted else {
-        return Err(no_two_iterations(region));
-    };
     let tags = accumulating(state, program.constants, &[(points, member)], None)?;
     // The payload is the first pair left overlapping in the order the pairs
     // are judged, refuted or not [PAR-3]; its own disposition selects the
