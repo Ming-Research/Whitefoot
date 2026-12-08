@@ -226,4 +226,12 @@ them, directly or not, counted from the `import` lines; `built_modules` counts t
   (45%). Built over main's build, a623fb243 took 39.5% to 43.5% of the same run's build of main from nothing (LEAN-L2.md's
   third table: 39.5% to 39.6% on epyc-7763, 41.0% to 41.3% on epyc-9v74, 42.7% to 43.5% on epyc-9v45, 39.6% to 41.1% on
   xeon-6975p), more than 7d682ca08 above with a larger share of the modules. No change rebuilding just under a third and
-  changing compiled code was timed; that one would take a share near part L2's is a guess.
+  changing compiled code was timed; that one would take a share near part L2's is a guess. At 3912e4cc6 (253 modules) a
+  change to `Analysis.lean` alone rebuilds 87, over a third, and one to `Delivery.lean` alone 80, under it; the library
+  module with the most importers under a third is `Segments.lean` (83).
+- Building from nothing in every push to main, held to the cells the rule gives these builds from nothing (205, 170, 235
+  and 205 s on epyc-9v74, epyc-9v45, xeon-8573c and xeon-6975p, the last as an owner-added column), costs 107.9 to 166.5 s
+  more per push than the merges rebuilding at most a third (each class's builds from nothing against its replayed merges:
+  127.4 to 152.9 s on epyc-9v74, 116.8 to 127.8 s on epyc-9v45, 115.7 to 166.5 s on xeon-8573c, 107.9 to 123.4 s on
+  xeon-6975p), and a build from nothing trips its cell only 19.9 to 70.0 s later (24.7 and 34.8 s on epyc-9v74, 19.9 s on
+  epyc-9v45, 37.1 and 70.0 s on xeon-8573c, 58.0 to 59.8 s on xeon-6975p). epyc-7763 had no build from nothing.
