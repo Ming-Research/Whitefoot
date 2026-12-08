@@ -405,8 +405,7 @@ of that spelling not visible there or, where there is none, the classes of
 the visible declarations of that spelling. Whether an IDENT resolves is its
 lookup's alone, never whether the const it finds has a value. -/
 def unresolvedIdent (p : ConstProgram) : Option Payload :=
-  (p.items.findSome? fun c => c.value.idents.find? fun x =>
-    !(p.resolved.contains (c.name, x) && (p.items.any (·.name == x) || p.visible.any (·.1 == x)))).map fun x =>
+  (p.items.findSome? fun c => c.value.idents.find? fun x => !p.resolved.contains (c.name, x)).map fun x =>
     let origins := (p.hidden.filter (·.1 == x)).map (·.2)
     .lookup x "value" "const"
       (if origins.isEmpty then .classes ((p.declared.filter (·.1 == x)).map (·.2)) else .origins origins)
