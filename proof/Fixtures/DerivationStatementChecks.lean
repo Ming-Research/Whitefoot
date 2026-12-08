@@ -37,4 +37,51 @@ theorem repeatedAtomRow_infeasible :
   rw [repeatedAtomRow_scaled] at this
   omega
 
+/-! ## A range fact with two reads at one placeholder atom
+
+The fact's meaning (`Schema.readVals`, `Schema.atTuple`) gives the atom the
+first read's value, while its instance (`bindSchema`, `substGet`) puts the
+last read in its place. Here the fact says the read of version 1 at `x` is
+zero for `x` in `0..1`, and the instance says the read of version 2 at `0`,
+the problem's read `0`, is zero, which proves the obligation `r0 == 0`. -/
+
+def dupSchema : Schema :=
+  { vars := [⟨5, Affine.ofConst 0, some (Affine.ofConst 1)⟩],
+    concls := [(Lit.eq (Affine.var 10), [])],
+    reads := [⟨10, 1, [.sub (Affine.var 5)]⟩, ⟨10, 2, [.sub (Affine.var 5)]⟩] }
+
+def dupProblem : Problem :=
+  { facts := [], schemas := [dupSchema], reads := [⟨0, 2, [.sub (Affine.ofConst 0)]⟩],
+    goal := .rel (.eq (Affine.var 0)), next := 11 }
+
+#guard decide dupProblem.WellFormed
+#guard deriveCanon dupProblem == .proved
+
+/-- Version 1 holds zero everywhere, version 2 seven; the read `0` is seven. -/
+def dupI : Interp :=
+  { val := fun a => if a = 0 then 7 else 0, dom := fun _ _ => false,
+    mem := fun v _ => if v = 2 then 7 else 0 }
+
+theorem dupI_model : Model dupProblem dupI where
+  facts := by simp [dupProblem]
+  bounds := by simp [dupProblem]
+  ranges := by simp [dupProblem]
+  schemas := by
+    intro s hs xs _ _ _ c hc _
+    simp [dupProblem] at hs
+    subst hs
+    simp [dupSchema] at hc
+    subst hc
+    simp [Lit.holds, Affine.eval, Affine.var, Schema.atTuple, Schema.readVals, dupSchema, dupI]
+  reads := by
+    intro r hr
+    simp [dupProblem] at hr
+    subst hr
+    simp [dupI]
+  vers := by simp [dupProblem]
+  joins := by simp [dupProblem]
+
+theorem dup_goal_fails : ¬ dupProblem.goal.holds dupI := by
+  simp [dupProblem, Goal.holds, Lit.holds, Affine.eval, Affine.var, dupI]
+
 end DerStatementCheck
