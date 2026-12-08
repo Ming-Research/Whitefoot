@@ -284,15 +284,15 @@ library at eb2fa8316, LEAN-L1.md's figure.
 
 | Quantity | Value |
 | --- | --- |
-| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 420 |
+| Lean lines of part L10's definitions (`CertSetting`, `NamedStep`, `Certificate`) | 421 |
 | Lean lines of its statements and proofs (`CertStatements`) | 146 |
 | Lean lines added to part L7's files (`ProofUse`, `RelSetting.unsigned`) | 5 |
 | Lean lines added to part L12's `Permission.lean` by the wiring (net) | 2 |
 | Lean lines added to part L12's `Concurrency.lean` by the restated `SeparationSound` (net) | 4 |
 | counted lines of PRF-1 and PRF-2 | 17, none `Rejection: none.` |
-| Lean lines of definitions per counted line | 24.7 (33.3 with statements and proofs) |
+| Lean lines of definitions per counted line | 24.8 (33.4 with statements and proofs) |
 | statements of part L10 | 7, of which 2 proved |
-| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 98 |
+| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 103 |
 
 Per counted line the definitions are above chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, its multiplicity bullet alone carries the fold, the
