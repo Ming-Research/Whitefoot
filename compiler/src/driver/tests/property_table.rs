@@ -245,3 +245,9 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
         "the corpus forms types: {compared:?}"
     );
 }
+
+/// Temporary: the corpus test under a name the fast check runs.
+#[test]
+fn temporary_the_property_corpus_test() {
+    every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed();
+}

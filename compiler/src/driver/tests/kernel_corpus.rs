@@ -1196,3 +1196,17 @@ mod json {
         }
     }
 }
+
+/// Temporary: the shared corpus check's tests in one test the fast check
+/// runs.
+#[test]
+fn temporary_the_shared_corpus_tests() {
+    the_state_builds_for_every_form_of_the_corpus();
+    the_derivation_runs_over_every_function_of_the_corpus();
+    no_obligation_the_old_checker_refutes_is_proved_by_the_new();
+    the_sources_answer_every_record_of_the_corpus();
+    the_permission_judgment_runs_over_every_function_of_the_corpus();
+    no_permission_the_old_checker_grants_is_refused_by_the_new();
+    apart_certificates_keep_their_verdict();
+    the_named_cases_accumulate_as_par4_reads_them();
+}
