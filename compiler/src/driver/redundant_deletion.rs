@@ -319,7 +319,8 @@ impl Sources<'_, '_, '_> {
     fn deletion(&self, deletion: &Deletion<Span>) -> Result<Vec<(usize, Edit)>, CompilationFailure> {
         match deletion {
             Deletion::RemoveTest { link, keep } => {
-                let node = self.at(*link, &[Production::IfStmt])?;
+                // A later link of a value `if` chain is a `value_if` [GRAM-7].
+                let node = self.at(*link, &[Production::IfStmt, Production::ValueIf])?;
                 self.test(*link, node, *keep, false).map(|edit| vec![(link.source, edit)])
             }
             Deletion::ResolveValueIf { link, keep } => {
@@ -451,14 +452,20 @@ impl Sources<'_, '_, '_> {
     }
 
     /// The edits that delete an effect-row entry from its row, and the same
-    /// entry from the row of each declaration of the same name in another
-    /// source of the unit [MOD-7].
+    /// entry from the row of the declaration of the same name in a source of
+    /// the same module with the other role: a definition's interface
+    /// declaration, or an interface declaration's definition [MOD-7].
     fn row_entry(&self, entry: Span) -> Result<Vec<(usize, Edit)>, CompilationFailure> {
         let node = self.at(entry, &[Production::Effect])?;
         let spelling = self.bytes(entry.source, node)?.to_vec();
         let mut edits = vec![(entry.source, self.entry_edit(entry.source, node)?)];
         let name = self.function_name(entry.source, node)?;
-        for source in (0..self.inputs.len()).filter(|source| *source != entry.source) {
+        let own = &self.inputs[entry.source];
+        let counterparts = (0..self.inputs.len()).filter(|source| {
+            let input = &self.inputs[*source];
+            input.module() == own.module() && input.role() != own.role()
+        });
+        for source in counterparts {
             for signature in self.nodes(source)? {
                 if !matches!(self.production(source, signature)?, Production::FnDecl | Production::FnSig)
                     || self.signature_name(source, signature)? != name
