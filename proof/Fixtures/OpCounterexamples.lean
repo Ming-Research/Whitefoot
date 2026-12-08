@@ -169,4 +169,92 @@ theorem refutesOutside_interval :
     simp only [decide_eq_false_iff_not]
     omega
 
+/-! ## WindowRowFactsSound: a row applied where it is not admitted, and a
+layout that does not read back what it stores
+
+As first written, `WindowRowFactsSound` asked of an application only that the
+row give a value, and of the layout only that it give a head exactly to a
+ring. A row's `eval` does not read its Operand types cell, so `place_front`
+gives a value at a `Slots` window, which has no head, and its fact
+`0 <= head(w')` has no value. And a layout that keeps the length and the
+capacity in one word stores a window it cannot read back, so after
+`take_back`, an application its row admits, `len(w')` has no value. -/
+
+/-- The empty inventory. -/
+def winInv : Inventory := Inventory.of []
+
+def winSlotsTy : Ty := Ty.prelude "Slots" [.int 32 false]
+
+/-- A content in the machine's layout: `len`, `cap` and `head`, then the
+slots. -/
+def winContent (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
+  .agg false 0 (.full (u64V len) (.full (u64V cap) (.full (u64V head)
+    (.full (.agg false 0 (Parts.ofList slots)) .nil))))
+
+theorem machine_headsFollowShapes : Layouts.HeadsFollowShapes Layouts.machine := by
+  intro t L h
+  cases hs : shapeOf t with
+  | none => simp [Layouts.machine, hs] at h
+  | some s =>
+    simp [Layouts.machine, hs] at h
+    subst h
+    cases s <;> simp [WindowLayout.machine, isRingTy, hs, WinShape.isRing]
+
+/-- `place_front` at a `Slots` window of length 1 and capacity 2. -/
+def frontVs : List Owned := [winContent 1 2 0 [some (.int 32 false 5), none], .int 32 false 7]
+
+#guard (winPlaceFront.admits [winSlotsTy, .int 32 false]).isNone
+#guard ((winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 false] frontVs).map fun res =>
+    evalRel (factSetting winInv [] .canonical Layouts.machine)
+      (factFrame winInv [] .canonical Layouts.machine (winEnv winPlaceFront [winSlotsTy, .int 32 false] frontVs res))
+      (rLe (tK 0) (tM "w'" "head"))) == some none
+
+theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSound := by
+  intro h
+  have hf := h winInv Layouts.machine winPlaceFront [winSlotsTy, .int 32 false] frontVs _
+    machine_headsFollowShapes (by simp [windowRows]) rfl (rLe (tK 0) (tM "w'" "head")) (by simp [winPlaceFront])
+  unfold relHolds at hf
+  exact absurd hf (by decide +kernel)
+
+/-- `WindowRowFactsSound` with the application admitted by its row's Operand
+types cell. -/
+def WindowRowFactsSoundAdmitted : Prop :=
+  ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
+    Layouts.HeadsFollowShapes lay → row ∈ windowRows → (row.admits tys).isSome →
+      row.eval lay tys vs = some res →
+        ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+
+/-- A layout whose length and capacity are one word. -/
+def oneWord : WindowLayout := { len := [0], cap := .path [0], head := none, slots := [3] }
+
+/-- The machine's layout for a ring, `oneWord` for every other window. -/
+def oneWordLays : Layouts := fun t =>
+  (shapeOf t).map fun s => if s.isRing then WindowLayout.machine true else oneWord
+
+theorem oneWordLays_headsFollowShapes : Layouts.HeadsFollowShapes oneWordLays := by
+  intro t L h
+  cases hs : shapeOf t with
+  | none => simp [oneWordLays, hs] at h
+  | some s =>
+    simp [oneWordLays, hs] at h
+    subst h
+    cases s <;> simp [WindowLayout.machine, oneWord, isRingTy, hs, WinShape.isRing]
+
+/-- A full `Slots` window of one element, read through `oneWord`. -/
+def fullVs : List Owned := [winContent 1 1 0 [some (.int 32 false 5)]]
+
+#guard (viewOf oneWordLays winSlotsTy (winContent 1 1 0 [some (.int 32 false 5)])).isSome
+#guard ((winTakeBack.eval oneWordLays [winSlotsTy] fullVs).map fun res =>
+    evalRel (factSetting winInv [] .canonical oneWordLays)
+      (factFrame winInv [] .canonical oneWordLays (winEnv winTakeBack [winSlotsTy] fullVs res))
+      (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len"))) == some none
+
+theorem windowRowFactsSoundAdmitted_fails : ¬ WindowRowFactsSoundAdmitted := by
+  intro h
+  have hf := h winInv oneWordLays winTakeBack [winSlotsTy] fullVs _
+    oneWordLays_headsFollowShapes (by simp [windowRows]) rfl rfl
+    (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")) (by simp [winTakeBack])
+  unfold relHolds at hf
+  exact absurd hf (by decide +kernel)
+
 end OpCounter
