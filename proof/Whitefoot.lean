@@ -62,6 +62,18 @@ import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
 import Whitefoot.Interface.Constructs
 import Whitefoot.OwnStatements
+import Whitefoot.Numeric
+import Whitefoot.Float
+import Whitefoot.Ops
+import Whitefoot.OpLayout
+import Whitefoot.OpFacts
+import Whitefoot.OpRows
+import Whitefoot.OpRowsFloat
+import Whitefoot.OpWindows
+import Whitefoot.OpTable
+import Whitefoot.OpMeaning
+import Whitefoot.OpJudgments
+import Whitefoot.OpStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -89,14 +101,17 @@ the lexical structure, the grammar and the construct table of chapters 3
 and 4; part L3 the types of chapter 6, the type property table, layout
 ceilings, value equality and const items; part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
-and the relation language under `Interface/`; part L7 the relation language
-of chapter 10, read on L1's values and places, with what other chapters give
-it collected in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean`
-and `RelProofs.lean`, and `RelRead` reading it off L2's derivation tree;
-part L9 the one derivation of chapter 11, its ceilings and the redundancy
-basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of
-its statements under `DerivationProof/`; part L10 chapter 11's certificates,
-with what the state, the derivation and the types give them collected in
+and the relation language under `Interface/`; part L5 the operation table of
+chapter 8, its rows as functions of L1's values, their result facts read in
+L7's relations, and the judgments of operations, subscripts, conditions,
+measures and window operations; part L7 the relation language of chapter 10,
+read on L1's values and places, with what other chapters give it collected
+in `RelSetting` and `PlaceCtx`, its proofs in `RelReads.lean` and
+`RelProofs.lean`, and `RelRead` reading it off L2's derivation tree; part L9
+the one derivation of chapter 11, its ceilings and the redundancy basis
+(`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
+statements under `DerivationProof/`; part L10 chapter 11's certificates, with
+what the state, the derivation and the types give them collected in
 `CertSetting` and `Scope`; part L11 the invariants a type carries, which fill
 L7's `Carried` and `carries`; part L12 the judgments and statements of
 chapter 12, concurrency and overlap permission; part L13, under `Modules/`,
