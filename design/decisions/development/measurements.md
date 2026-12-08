@@ -1,6 +1,6 @@
 # Measurements
 
-How Whitefoot's timing workflows are run: which are measurements the engine runs on the NUC, which the owner starts on the whole 14900K, what each keeps of its own, and which programs the compiler's own build is measured on.
+How Whitefoot's timing workflows are run: which are measurements the engine runs on the NUC, which the owner starts on the whole 14900K, what each keeps of its own, which programs the compiler's own build is measured on, and how a request of the build measurements is sized.
 
 ### decision timing-workflows-are-declared-measurements-on-the-nuc
 The workflows that time a change against its base are measurements declared in `wf-agents.toml`, each a file `measure/<name>` run on the engine-only NUC, with the engine's rounds, stop and judgment.
@@ -25,3 +25,16 @@ A measurement does not record where a kernel's data is mapped or set a kernel as
 The compiler's build seconds and bytes are measured on Firn's `firn-test` and Halo's end-to-end program at commits this repository pins; `apps/firn` only checks that the output is unchanged.
 - rejected: the owner proposed measuring `apps/firn` alone; the owner rejected it, because it is enough only to check that the output is unchanged.
 - rejected: an agent proposed fetching the newest commit of each downstream's default branch on every run; the owner rejected it, because two runs then measure different sources and cannot be compared, and a downstream that breaks fails the whole measurement.
+
+### decision firn-measurements-stop-on-no-limit-of-their-own
+The firn-build and firn-bytes scripts time each step and note a prepare call's seconds in the run's step summary; they stop on no limit of their own, so the engine cancels a request past `too_long`.
+- rejected: an agent proposed a stop in the script at the limit less three minutes, failing with each step's seconds in the log's tail; the owner rejected it, because it is one more mechanism to keep and holds only in the first slice, as the script cannot know the slices' total.
+
+### decision firn-build-default-is-the-cold-check-on-four-cpus
+The firn-build default is `cold-check` on the CPUs 0 to 3, a first slice of at most 40 minutes within the workflow's hour for a job, and each rebuild scenario is named alone in a request.
+- rejected: an agent proposed a default of `cold-check` and `edit-function-body`, the 40-minute line moved to 50; the owner rejected it, because it takes an estimated 47 minutes on a new commit and one slow run cancels it (data: `research/experiments/measure-firn-first-run/README.md`).
+- rejected: an agent proposed raising the workflow's hour for a job and `too_long` to two or three hours, for a default of most scenarios; the owner rejected it, because the limit holds for every measurement, so a stuck one holds the NUC for hours, and a full default takes hours.
+
+### decision firn-too-long-is-one-and-a-half-times-the-longest-requested-slice
+The `too_long` of firn-build and firn-bytes is 1.5 times the longest first slice their texts tell an agent to request, rounded up to 5 minutes and at most the hour: 55 minutes and one hour.
+- rejected: an agent proposed 60 minutes for firn-build; the owner rejected it, because a request with kept compilers would hold the NUC nearly an hour, others waiting, and a third slice of the default would hang on 35 seconds (data: `research/experiments/measure-firn-first-run/README.md`).
