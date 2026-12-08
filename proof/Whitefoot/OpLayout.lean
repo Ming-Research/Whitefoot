@@ -45,7 +45,7 @@ runtime number stored as part 0, `cap` part 1 and the slots part 3; a ring's
 `head` is part 2, and a shape with no head stores 0 there, which no row reads
 or writes. -/
 def WindowLayout.machine (ring : Bool) : WindowLayout :=
-  { len := [Layout.cap], cap := .path [Layout.len], head := if ring then some [Layout.head] else none,
+  { len := [Layout.len], cap := .path [Layout.cap], head := if ring then some [Layout.head] else none,
     slots := [Layout.slots] }
 
 /-- A window as the window rows see it. -/
