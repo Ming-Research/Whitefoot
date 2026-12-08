@@ -1,0 +1,268 @@
+# Temporary: builds whitefootc with the gate profile and runs
+# `--lowering-comparison`, plain and with `--par`, over the conformance run
+# cases, tests/programs, Halo-wf at the commit
+# measure/compiler-compare pins, Snowghost-wf's main and Firn-wf's firn-test
+# at the commit .github/measure-programs.pin names and at its main, the
+# programs outside this repository also as the measurements build firn-test
+# (`--par --par-call-grain off`), for the commit
+# pushed to one of this work's wf-try branches or to its branch, on a hosted runner. Its
+# summaries are workflow annotations, which the check-runs API gives without
+# a login. Remove this file before the full check (the gate's `No temporary
+# workflow` job fails while it exists).
+name: tmp-lowering-comparison
+
+on:
+  push:
+    branches: ['wf-try/work-526-26e0fade/**', 'work-526-26e0fade']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_GATE_LTO: "off"
+
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the compiler
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          if ! perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc > "$RUNNER_TEMP/build.log" 2>&1; then
+            tail -n 40 "$RUNNER_TEMP/build.log"
+            body=$(tail -c 3500 "$RUNNER_TEMP/build.log" | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=build::$body"
+            exit 1
+          fi
+          tail -n 5 "$RUNNER_TEMP/build.log"
+          ls -l compiler/target/gate/whitefootc
+          sh .github/host-toolchain.sh wait
+
+      - name: Fetch Halo-wf, Snowghost-wf and Firn-wf
+        run: |
+          firn=$(awk '$1 == "firn-test" { print $3 }' .github/measure-programs.pin)
+          git clone --quiet https://github.com/Ming-Research/Firn-wf.git "$RUNNER_TEMP/firn-wf"
+          git -C "$RUNNER_TEMP/firn-wf" checkout --quiet "$firn"
+          git -C "$RUNNER_TEMP/firn-wf" submodule update --quiet --init --depth 1 deps/halo-wf
+          git clone --quiet --depth 1 https://github.com/Ming-Research/Firn-wf.git "$RUNNER_TEMP/firn-wf-main"
+          git -C "$RUNNER_TEMP/firn-wf-main" submodule update --quiet --init --depth 1 deps/halo-wf
+          echo "::notice title=firn-wf::Firn-wf $(git -C "$RUNNER_TEMP/firn-wf" rev-parse HEAD), its main $(git -C "$RUNNER_TEMP/firn-wf-main" rev-parse HEAD)"
+          halo=$(sed -n 's/^halo_revision=//p' measure/compiler-compare)
+          git clone --quiet https://github.com/Ming-Research/Halo-wf.git "$RUNNER_TEMP/halo"
+          git -C "$RUNNER_TEMP/halo" checkout --quiet "$halo"
+          git clone --quiet --depth 1 https://github.com/Ming-Research/Snowghost-wf.git "$RUNNER_TEMP/snowghost"
+          git -C "$RUNNER_TEMP/halo" log --oneline -1
+          git -C "$RUNNER_TEMP/snowghost" log --oneline -1
+          echo "::notice title=sources::Halo-wf $(git -C "$RUNNER_TEMP/halo" rev-parse HEAD), Snowghost-wf $(git -C "$RUNNER_TEMP/snowghost" rev-parse HEAD)"
+
+      - name: Compare every program
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: "6000"
+        run: |
+          cat > "$RUNNER_TEMP/survey.py" <<'PY'
+          import collections, concurrent.futures, json, os, re, subprocess, sys
+
+          root, compiler, halo, snowghost, out, firn_pin, firn_main = sys.argv[1:8]
+
+          def entries(graph):
+              text = open(graph).read()
+              return re.findall(r"^\s*entry\s+([A-Za-z_][\w-]*)\s*=", text, re.M)
+
+          errors = []
+          if not os.path.isfile(compiler):
+              errors.append(f"no compiler at {compiler}")
+
+          def graph_jobs(corpus, label, graph, cwd):
+              if not os.path.isfile(graph):
+                  errors.append(f"{corpus}: no graph at {graph}")
+                  return []
+              return [(corpus, f"{label}:{entry}", ["--graph", graph, "--entry", entry], cwd)
+                      for entry in entries(graph)]
+
+          jobs = []
+          for line in open(os.path.join(root, "tests/conformance/manifest.jsonl")):
+              line = line.strip()
+              if not line or line.startswith("#"):
+                  continue
+              case = json.loads(line)
+              # A rule covered elsewhere has a line with no case and no verdict.
+              if case.get("expect", {}).get("kind") != "run":
+                  continue
+              base = os.path.join(root, "tests/conformance/cases", case["id"])
+              if os.path.isfile(base + ".wf"):
+                  jobs.append(("conformance", case["id"], [base + ".wf"], root))
+              elif os.path.isfile(os.path.join(base, "modules.wfg")):
+                  jobs += graph_jobs("conformance", case["id"], os.path.join(base, "modules.wfg"), root)
+          programs = os.path.join(root, "tests/programs")
+          # The programs compiler/tests/programs compiles as several files.
+          groups = [
+              ["raw_deflate.wf", "raw_deflate_dynamic.wf", "raw_deflate_dynamic_decode.wf", last]
+              for last in ["raw_deflate_boundary.wf", "raw_deflate_vectors.wf", "raw_deflate_probe.wf"]
+          ] + [
+              ["containers/slab-membership-program.wf", "containers/slab-program.wf"],
+              ["containers/indexed-store.wf", "containers/indexed-membership-program.wf"],
+          ]
+          grouped = {name for group in groups for name in group}
+          for group in groups:
+              paths = [os.path.join(programs, name) for name in group]
+              missing = [path for path in paths if not os.path.isfile(path)]
+              if missing:
+                  errors.append(f"programs: no source at {missing}")
+                  continue
+              jobs.append(("programs", "+".join(group), paths, root))
+          for directory, subdirectories, files in os.walk(programs):
+              subdirectories.sort()
+              if "modules.wfg" in files:
+                  jobs += graph_jobs("programs", os.path.relpath(directory, programs),
+                                     os.path.join(directory, "modules.wfg"), root)
+                  subdirectories[:] = []
+                  continue
+              for name in sorted(files):
+                  if name.endswith(".wf"):
+                      path = os.path.join(directory, name)
+                      if os.path.relpath(path, programs) in grouped:
+                          continue
+                      jobs.append(("programs", os.path.relpath(path, programs), [path], root))
+          jobs += graph_jobs("halo", "halo", os.path.join(halo, "tests/halo-e2e/modules.wfg"), halo)
+          jobs += graph_jobs("snowghost", "snowghost", os.path.join(snowghost, "renderer/modules.wfg"), snowghost)
+          # Firn-wf's firn-test at the commit the measurements build, and its main.
+          jobs += graph_jobs("firn-wf", "firn-wf", os.path.join(firn_pin, "firn/modules.wfg"), firn_pin)
+          jobs += graph_jobs("firn-wf-main", "firn-wf-main", os.path.join(firn_main, "firn/modules.wfg"), firn_main)
+          MODES = {"plain": [], "par": ["--par"], "par-grain-off": ["--par", "--par-call-grain", "off"]}
+          # The mode the measurements build firn-test in, for the programs
+          # outside this repository.
+          DOWNSTREAM = {"halo", "snowghost", "firn-wf", "firn-wf-main"}
+
+          def run(index, job, mode):
+              corpus, label, arguments, cwd = job
+              command = [compiler, "--lowering-comparison"] + MODES[mode] + arguments
+              try:
+                  done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=1800)
+                  return index, job, mode, done.returncode, done.stdout, done.stderr
+              except subprocess.TimeoutExpired:
+                  return index, job, mode, -1, "", "timed out after 1800 s"
+              except Exception as error:
+                  return index, job, mode, -2, "", f"{type(error).__name__}: {error}"
+
+          LINE = re.compile(r"^(.*?): (equal under|equal|failed|not rewritten)(?:(?:: | )(.*))?$")
+          summary = collections.defaultdict(lambda: {
+              "programs": 0, "refused": collections.Counter(), "refused_example": {},
+              "kinds": collections.Counter(), "reasons": collections.Counter(),
+              "reason_functions": collections.defaultdict(set),
+              "reason_example": collections.defaultdict(list),
+              "places": collections.Counter(),
+              "place_example": {}, "program_tables": collections.Counter(),
+              "normalizations": collections.Counter(), "first_normalized": {}})
+          with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
+              futures = [pool.submit(run, index, job, label) for label in MODES for index, job in enumerate(jobs) if label != "par-grain-off" or job[0] in DOWNSTREAM]
+              for future in concurrent.futures.as_completed(futures):
+                  index, (corpus, label, _, _), mode, code, stdout, stderr = future.result()
+                  entry = summary[(corpus, mode)]
+                  entry["programs"] += 1
+                  if code != 0:
+                      first = next((line for line in stderr.splitlines() if line.strip()), f"exit {code}")
+                      key = re.sub(r"\d+", "#", first)[:160]
+                      entry["refused"][key] += 1
+                      entry["refused_example"].setdefault(key, label)
+                      continue
+                  for position, line in enumerate(stdout.splitlines()):
+                      if line.startswith("totals: "):
+                          continue
+                      if line.startswith("program: "):
+                          entry["program_tables"][line[:120]] += 1
+                          continue
+                      match = LINE.match(line)
+                      if not match:
+                          entry["kinds"]["unparsed"] += 1
+                          continue
+                      name, kind, rest = match.groups()
+                      entry["kinds"][kind] += 1
+                      if kind == "not rewritten":
+                          reason = "a helper" if rest.startswith("a helper of ") else rest
+                          entry["reasons"][reason] += 1
+                          entry["reason_functions"][reason].add(name)
+                          examples = entry["reason_example"][reason]
+                          if len(examples) < 6 and f"{label} {name}" not in examples:
+                              examples.append(f"{label} {name}")
+                      elif kind == "equal under":
+                          # The first function in corpus order that needed
+                          # each normalization: the program's place in the
+                          # list of programs, then the function's line.
+                          for normalization in re.findall(r"[A-Z][A-Za-z]+", rest or ""):
+                              entry["normalizations"][normalization] += 1
+                              seen = entry["first_normalized"].get(normalization)
+                              if seen is None or (index, position) < seen[0]:
+                                  entry["first_normalized"][normalization] = ((index, position), f"{label} {name}")
+                      elif kind == "failed":
+                          place = re.sub(r"\d+", "#", rest.split(": lowering gives")[0])[:120]
+                          entry["places"][place] += 1
+                          entry["place_example"].setdefault(place, f"{label} {name}: {rest[:600]}")
+          report = []
+          for (corpus, mode), entry in sorted(summary.items()):
+              kinds = entry["kinds"]
+              report.append((f"summary {corpus} {mode}", "\n".join([
+                  f"programs {entry['programs']}, refused {sum(entry['refused'].values())}",
+                  "functions: " + ", ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())),
+                  "program tables: " + "; ".join(f"{count}x {line}" for line, count in entry["program_tables"].most_common(5)),
+                  "normalizations: " + "; ".join(
+                      f"{normalization} {count} (first: {entry['first_normalized'][normalization][1]})"
+                      for normalization, count in sorted(entry["normalizations"].items())),
+              ])))
+              report.append((f"reasons {corpus} {mode}", "\n".join(
+                  f"{count} ({len(entry['reason_functions'][reason])} distinct) {reason} | {'; '.join(entry['reason_example'][reason])}"
+                  for reason, count in entry["reasons"].most_common(40))))
+              report.append((f"failed {corpus} {mode}", "\n".join(
+                  f"{count} {place} | {entry['place_example'][place]}"
+                  for place, count in entry["places"].most_common(8))))
+              report.append((f"refused {corpus} {mode}", "\n".join(
+                  f"{count} {line} | {entry['refused_example'][line]}"
+                  for line, count in entry["refused"].most_common(10))))
+          report.insert(0, ("errors", "\n".join(errors) or "none"))
+          json.dump(report, open(out, "w"))
+          for title, body in report:
+              print(f"== {title}\n{body}\n")
+          PY
+          cat > "$RUNNER_TEMP/emit.py" <<'PY'
+          import json, sys
+          # A job gives at most 50 annotations: only the summaries and the
+          # lists that are not empty.
+          report = [(title, body) for title, body in json.load(open(sys.argv[1]))
+                    if body or title.startswith(("summary", "errors", "survey"))]
+          group = int(sys.argv[2])
+          for title, body in report[10 * group : 10 * group + 10]:
+              title = title.replace("%", "%25").replace(":", "%3A").replace(",", "%2C")
+              body = (body or "none")[:3900].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::notice title={title}::{body}")
+          PY
+          if ! perl .github/run-check.pl tmp-lowering-comparison python3 "$RUNNER_TEMP/survey.py" "$PWD" "$PWD/compiler/target/gate/whitefootc" "$RUNNER_TEMP/halo" "$RUNNER_TEMP/snowghost" "$RUNNER_TEMP/report.json" "$RUNNER_TEMP/firn-wf" "$RUNNER_TEMP/firn-wf-main" > "$RUNNER_TEMP/survey.log" 2>&1; then
+            tail -n 60 "$RUNNER_TEMP/survey.log"
+            python3 -c 'import json, sys; json.dump([("survey failed", open(sys.argv[1]).read()[-3800:])], open(sys.argv[2], "w"))' "$RUNNER_TEMP/survey.log" "$RUNNER_TEMP/report.json"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/survey.log"
+
+      - name: Annotate group 0
+        if: ${{ !cancelled() }}
+        run: python3 "$RUNNER_TEMP/emit.py" "$RUNNER_TEMP/report.json" 0
+      - name: Annotate group 1
+        if: ${{ !cancelled() }}
+        run: python3 "$RUNNER_TEMP/emit.py" "$RUNNER_TEMP/report.json" 1
+      - name: Annotate group 2
+        if: ${{ !cancelled() }}
+        run: python3 "$RUNNER_TEMP/emit.py" "$RUNNER_TEMP/report.json" 2
+      - name: Annotate group 3
+        if: ${{ !cancelled() }}
+        run: python3 "$RUNNER_TEMP/emit.py" "$RUNNER_TEMP/report.json" 3
+      - name: Annotate group 4
+        if: ${{ !cancelled() }}
+        run: python3 "$RUNNER_TEMP/emit.py" "$RUNNER_TEMP/report.json" 4
