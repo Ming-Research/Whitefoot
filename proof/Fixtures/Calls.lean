@@ -548,10 +548,24 @@ def machineOf : Outcome Pt → Machine Pt
 #guard exitOf (run s3 s3Env) == some 1
 #guard (machineOf (run s3 s3Env)).store.get? (v ([], 0) "out") == some (.owned (u8 5))
 #guard history (traceOf (run s3 s3Env)) ==
-  [ Event.mk [] (.hostCall "write" [] 0) [], Event.mk [] (.hostProduce 0 (.owned (u8 4)) [.owned (u8 5)]) [],
-    Event.mk [] (.hostResume 0) [], Event.mk [0] (.hostCall "read" [] 0) [0],
-    Event.mk [] (.hostCall "exit_now" [u8 1] 1) [], Event.mk [] .ended [] ]
+  [ Event.mk [] (.hostCall "write" [] 0) [] false, Event.mk [] (.hostProduce 0 (.owned (u8 4)) [.owned (u8 5)]) [] true,
+    Event.mk [] (.hostResume 0) [] false, Event.mk [0] (.hostCall "read" [] 0) [0] false,
+    Event.mk [] (.hostCall "exit_now" [u8 1] 1) [] false, Event.mk [] .ended [] false ]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run s3 s3Env)))
+
+/-- The events of a list that write S3's `out`. -/
+def writesOfOut (es : List Event) : List Event :=
+  es.filter fun e =>
+    match e.kind with
+    | .access a => a.writes && a.place == v ([], 0) "out"
+    | _ => false
+
+-- HOST-3: the write the host's production makes through the call's argument
+-- is made by the host's step: its source is the host producing for the root
+-- context, and the root context's own events (`strandEvents`) hold no write
+-- of `out`, so a production adds no event of a strand's own [HOST-2].
+#guard (writesOfOut (traceOf (run s3 s3Env)).toList).map (·.source) == [.host []]
+#guard writesOfOut (strandEvents (traceOf (run s3 s3Env)) []) == []
 
 /-- The outcome a history produced for each call of `fn`, in order. -/
 def outcomesOf (fn : String) (h : List Event) : List Held :=
@@ -620,8 +634,8 @@ def sleepThenNow : Script := ⟨[[
 -- is produced, and the hand-written H2 is not well formed.
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps readGives9)))
 #guard !wellFormedFrom [] [] [] false
-  [ Event.mk [0] (.hostCall "read" [] 0) [0], Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []) [0],
-    Event.mk [0] (.hostProduce 0 (.owned (u8 0)) []) [0], Event.mk [0] (.hostResume 0) [0] ]
+  [ Event.mk [0] (.hostCall "read" [] 0) [0] false, Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []) [0] true,
+    Event.mk [0] (.hostProduce 0 (.owned (u8 0)) []) [0] true, Event.mk [0] (.hostResume 0) [0] false ]
 
 /-- A context's waiting `read`, then the root context's waiting `cancel`:
 the context writes what it read through its reference into the root's
@@ -654,9 +668,9 @@ def cancelLate : Env :=
 -- the cancel call and its outcome, and the read has one produced outcome.
 #guard exitOf (run cancelAfterOutcome cancelLate) == some 9
 #guard history (traceOf (run cancelAfterOutcome cancelLate)) ==
-  [ Event.mk [0] (.hostCall "read" [] 0) [0], Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []) [0],
-    Event.mk [] (.hostCall "cancel" [] 0) [], Event.mk [] (.hostProduce 0 (.owned (u8 0)) []) [],
-    Event.mk [] (.hostResume 0) [], Event.mk [0] (.hostResume 0) [0], Event.mk [] .ended [] ]
+  [ Event.mk [0] (.hostCall "read" [] 0) [0] false, Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []) [0] true,
+    Event.mk [] (.hostCall "cancel" [] 0) [] false, Event.mk [] (.hostProduce 0 (.owned (u8 0)) []) [] true,
+    Event.mk [] (.hostResume 0) [] false, Event.mk [0] (.hostResume 0) [0] false, Event.mk [] .ended [] false ]
 #guard outcomesOf "read" (history (traceOf (run cancelAfterOutcome cancelLate))) == [.owned (u8 9)]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run cancelAfterOutcome cancelLate)))
 
@@ -681,7 +695,7 @@ def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } 
 -- SKELETON H3, allowed: the execution ends with the host's status, and the
 -- history is the termination alone.
 #guard exitOf (run waitsThenSteps terminatesAtOnce) == some 2
-#guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2)) []]
+#guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2)) [] true]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps terminatesAtOnce)))
 -- HOST-2 and EXEC-7: the termination takes the first place of the order of
 -- host effects, so the root's host call, which would take that place, is no

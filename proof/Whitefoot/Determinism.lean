@@ -79,9 +79,11 @@ structure Machine.Same (m n : Machine P) : Prop where
   events : ∀ s, strandEvents m.trace s = strandEvents n.trace s
 
 /-- The events of a source's own steps that the argument compares: a
-strand's (`strandEvents`). The host's steps make only the events whose source
-is the host, which the external history holds, so they are compared through
-`observable`. -/
+strand's (`strandEvents`). The host's steps make only events whose source is
+the host (`Event.byHost`): a production or a termination, which the external
+history holds, so they are compared through `observable`; and the writes a
+production makes through the call's arguments, whose values its event holds
+and whose places the call fixes. -/
 def sourceEvents (t : Array Event) : StepSource → List Event
   | .strand s => strandEvents t s
   | _ => []

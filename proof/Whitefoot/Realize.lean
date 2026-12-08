@@ -497,9 +497,8 @@ part L4's release rules derive. -/
 def ReturnsLeaveNoReleaseWork [Code C P] (c : C) (env : Env) : Prop :=
   ∀ (m : Machine P) (s : StrandId),
     Reaches c env (Machine.start c) m →
-    stepStrand c env m s ≠ .stop (.stuck
-      "a return while a binding of the activation holds a value whose release does work") ∧
-    stepStrand c env m s ≠ .stop (.stuck "a return of a value whose release does work to no destination") ∧
+    stepStrand c env m s ≠ .stop (.stuck whyReturnReleaseWork) ∧
+    stepStrand c env m s ≠ .stop (.stuck whyResultReleaseWork) ∧
     stepStrand c env m s ≠ .stop (.stuck whyTailRelease)
 
 /-- Owed by part L4 [REF-1, OWN rules]: every destination a step writes
@@ -507,16 +506,15 @@ exists and admits the write. -/
 def DestinationsExist [Code C P] (c : C) (env : Env) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (why : String),
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.stuck why) →
-    why ≠ "a write of a place that does not exist or does not admit it"
+    why ≠ whyWriteUndefined
 
 /-- Owed by part L12 [WAIT-3]: an activation joins every context it started
 before it returns or transfers. -/
 def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
   ∀ (m : Machine P) (s : StrandId),
     Reaches c env (Machine.start c) m →
-    stepStrand c env m s ≠ .stop (.stuck "a return before the contexts its activation started are joined") ∧
-    stepStrand c env m s ≠ .stop (.stuck
-      "a tail transfer before the contexts its activation started are joined")
+    stepStrand c env m s ≠ .stop (.stuck whyReturnUnjoined) ∧
+    stepStrand c env m s ≠ .stop (.stuck whyTailUnjoined)
 
 /-- Owed by part L4 [OWN-7], read through chapter 9's view: where OWN-7's
 judgment (`judge`) proves two paths disjoint at a node over the state's own

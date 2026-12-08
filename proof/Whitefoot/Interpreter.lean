@@ -79,6 +79,23 @@ rules of overlap permission, part L12's, exclude it, and no rule of chapter 9
 does. -/
 def whyMemberHost : String := "an overlapped strand at a waiting host call"
 
+/-- Why a return is not defined while a binding of its activation holds a
+value whose release does work [STOR-3, LIV-1]. -/
+def whyReturnReleaseWork : String :=
+  "a return while a binding of the activation holds a value whose release does work"
+
+/-- Why a return is not defined when no destination receives a result whose
+release does work [STOR-3, LIV-1]. -/
+def whyResultReleaseWork : String := "a return of a value whose release does work to no destination"
+
+/-- Why a return is not defined before its activation has joined the
+contexts it started [WAIT-3]. -/
+def whyReturnUnjoined : String := "a return before the contexts its activation started are joined"
+
+/-- Why a self-tail transfer is not defined before its activation has joined
+the contexts it started [WAIT-3, FN-10]. -/
+def whyTailUnjoined : String := "a tail transfer before the contexts its activation started are joined"
+
 /-- Whether a held value's release does work. -/
 def Held.releaseWork : Held → Bool
   | .owned v => v.releaseWork
@@ -100,10 +117,12 @@ def writePairs (m : Machine P) (s : StrandId) (holding : List ObjId) :
 
 /-- The host produces the outcome `v` of a host call of strand `s`, its
 running activation's origin's `call`-th, and writes `writes` through its
-arguments [HOST-2, HOST-3]: the event that fixes them, then the writes. -/
+arguments [HOST-2, HOST-3]: the event that fixes them, then the writes,
+every event of which a step of the host makes (`Machine.markHost`). -/
 def produce (m : Machine P) (s : StrandId) (holding : List ObjId) (call : Nat) (v : Held)
     (writes : List (Place × Held)) : Except String (Machine P) :=
-  writePairs (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes
+  (writePairs (m.emit s [.hostProduce call v (writes.map Prod.snd)]) s holding writes).map
+    (·.markHost m.trace.size)
 
 /-- The events of binding an activation's parameters: for each reference
 argument, the places its parameter selects [REF-1]. -/
@@ -316,16 +335,16 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     let dests : List Place := if callers.isEmpty then st.resultTo.toList else f.dests
     let received := !dests.isEmpty
     if !f.children.isEmpty then
-      .stop (.stuck "a return before the contexts its activation started are joined")
+      .stop (.stuck whyReturnUnjoined)
     else if s.isEmpty && callers.isEmpty then
       .next (({ m with ended := some (results.head?.getD (.owned .unit)) } : Machine P).emit s
         [.ended]) (eff ++ [.host, .ending])
     else if received && results.length != dests.length then
       .stop (.stuck whyResults)
     else if (m.store.activation f.act).any Held.releaseWork then
-      .stop (.stuck "a return while a binding of the activation holds a value whose release does work")
+      .stop (.stuck whyReturnReleaseWork)
     else if !received && results.any Held.releaseWork then
-      .stop (.stuck "a return of a value whose release does work to no destination")
+      .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>
@@ -340,7 +359,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .tail entry args rel =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if !f.children.isEmpty then
-      .stop (.stuck "a tail transfer before the contexts its activation started are joined")
+      .stop (.stuck whyTailUnjoined)
     else if !(rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes) then
       .stop (.stuck "a release of a place whose root does not admit its consumption")
     else
@@ -704,7 +723,7 @@ def terminateStep (env : Env) (m : Machine P) : Option (Machine P) :=
   match env.inputs.termination with
   | some (k, status) =>
     if k ≤ m.hostDone then
-      let e : Event := { strand := [], kind := .hostTermination status, origin := [] }
+      let e : Event := { strand := [], kind := .hostTermination status, origin := [], byHost := true }
       some (commit { m with ended := some status, trace := if m.record then m.trace.push e else m.trace }
         [.host, .ending])
     else none

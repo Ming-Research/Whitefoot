@@ -17,8 +17,9 @@ def observable {P : Type} (m : Machine P) : List Event × Option Held :=
   (history m.trace, m.ended)
 
 /-- The events of one strand's own steps, in order: every event with its
-identity but the outcomes the host produced for it, which are the host's
-[HOST-2] (`Event.source`). -/
+identity but those a step of the host made for it, the production of a
+call's outcome and the writes the production makes through the call's
+arguments, which are the host's [HOST-2, HOST-3] (`Event.source`). -/
 def strandEvents (t : Array Event) (s : StrandId) : List Event :=
   t.toList.filter (·.source == .strand s)
 

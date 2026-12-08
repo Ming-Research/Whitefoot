@@ -127,17 +127,18 @@ def RowApartSound : Prop :=
 Given that OWN-7's `disjoint` verdicts over the state's answers are true
 (part L4, `ResolvedOverlapSound`) and that what the function's row and
 contract hold apart is (`RowApartHolds`, which `RowApartSound` gives), at
-every call step two compared effects of which one writes name places that do
-not overlap. -/
+every step of a call or of a self-tail transfer, which is judged as every call
+is [FN-10], two compared effects of which one writes name places that do not
+overlap. -/
 def ArgumentsDoNotInterfere : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
-    (b : BodyView T) (site : CallSite) (dests : Nat) (callee : Boundary T K) (x y : CallEffect),
+    (b : BodyView T) (site : CallSite) (callee : Boundary T K) (x y : CallEffect),
     Accepted prog r.states → RealizesCalls c env prog r → ResolvedOverlapSound c env r →
     RowApartHolds c env prog r →
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
-    f.body = some b → b.node i = .call site dests → boundaryOf prog site.callee = some callee →
+    f.body = some b → (b.node i).callSite? = some site → boundaryOf prog site.callee = some callee →
     (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) →
     (x.access.write || y.access.write) = true →
     ∀ p ∈ r.placesAt m fr fn i x.access.path, ∀ q ∈ r.placesAt m fr fn i y.access.path,
@@ -277,7 +278,7 @@ def HostDeterministic {T K : Type} (prog : Prog T K) (permits : HostPermits) : P
     (v v' : Held) (ws ws' : List Held) (xs xs' : List Access) (f : Fn T K),
     permits h → prog.fn? fn = some f → f.host = true → f.boundary.row = [] →
     f.boundary.waits = false →
-    Event.mk s (.hostNow fn args k v ws xs) o ∈ h → Event.mk s' (.hostNow fn args k' v' ws' xs') o' ∈ h →
+    Event.mk s (.hostNow fn args k v ws xs) o false ∈ h → Event.mk s' (.hostNow fn args k' v' ws' xs') o' false ∈ h →
     v = v'
 
 /-- A history with the events of the host calls of functions `fns` left

@@ -98,6 +98,12 @@ def emit (m : Machine P) (s : StrandId) (ks : List EvKind) : Machine P :=
     { m with trace := m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := o } : Event)).toArray }
   else m
 
+/-- The machine with the events of its trace from index `n` on marked as
+made by a step of the host (`Event.byHost`). -/
+def markHost (m : Machine P) (n : Nat) : Machine P :=
+  { m with trace := m.trace.extract 0 n ++
+      (m.trace.extract n m.trace.size).map fun e => { e with byHost := true } }
+
 /-- The machine with the claims of each one-word cell an access claims
 counted. -/
 def noteClaims (m : Machine P) (accs : List Access) : Machine P :=
@@ -120,7 +126,7 @@ def lifecycleWrite (m : Machine P) (s : StrandId) (holding : List ObjId) (dest :
   let a : Access := { kind := .write, place := dest }
   match a.defined m.store holding, m.store.put dest (some v) with
   | true, some store => .ok (({ m with store } : Machine P).emit s (EvKind.ofWrite a dest v))
-  | _, _ => .error "a write of a place that does not exist or does not admit it"
+  | _, _ => .error whyWriteUndefined
 
 -- spec EXEC-2 90d389c0876859d6
 /-- The creation of an object, a step of its own: it makes an object distinct

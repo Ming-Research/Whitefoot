@@ -201,6 +201,13 @@ inductive NodeView (T : Type) where
   /-- Any other node. -/
   | other
 
+/-- The call a node makes: a call's, or a self-tail transfer's, which is
+judged as every call is [FN-10, EFF-5]. -/
+def NodeView.callSite? {T : Type} : NodeView T → Option CallSite
+  | .call site _ => some site
+  | .tail site _ => some site
+  | _ => none
+
 -- spec FN-11 5e7986c55ecd9df1
 -- spec FN-11 75ae4118c91fcb74
 -- spec FN-11 f2326bf41c82611e

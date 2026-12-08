@@ -104,7 +104,7 @@ def contextEnds : Env := { inputs := { hostOrder := [[0], [0]], firstEnd := [[0]
 #guard (after hiddenStuck contextEnds [[], [], [0], [0]]).any fun m =>
   isFinal hiddenStuck contextEnds m && covers contextEnds m && !races m.trace &&
     endCode m == some 4 &&
-    history m.trace == [Event.mk [0] (.hostCall "exit_now" [] 0) [0], Event.mk [0] .ended [0]]
+    history m.trace == [Event.mk [0] (.hostCall "exit_now" [] 0) [0] false, Event.mk [0] .ended [0] false]
 -- The root consumes first: `[0]`'s read is stuck and makes no event, the root
 -- waits at its join, and the execution never ends.
 #guard (after hiddenStuck contextEnds [[], [], [], []]).any fun m =>
@@ -133,7 +133,7 @@ def exhaustsAtThird : Env :=
 #guard (after exhaustBesideEnd exhaustsAtThird [[], []]).any fun m =>
   isFinal exhaustBesideEnd exhaustsAtThird m && covers exhaustsAtThird m && !races m.trace &&
     endCode m == some 3 &&
-    history m.trace == [Event.mk [] (.hostCall "exit_now" [] 0) [], Event.mk [] .ended []]
+    history m.trace == [Event.mk [] (.hostCall "exit_now" [] 0) [] false, Event.mk [] .ended [] false]
 -- `[0]` takes two steps first: every strand stops for exhaustion.
 #guard (after exhaustBesideEnd exhaustsAtThird [[], [0], [0]]).any fun m =>
   isFinal exhaustBesideEnd exhaustsAtThird m && covers exhaustsAtThird m && !races m.trace &&
@@ -194,7 +194,7 @@ def namesAnAbsentStrand : Env :=
 #guard (after blockedByOrder namesAnAbsentStrand [[], [], [], [], [], [0], [0]]).any fun m =>
   isFinal blockedByOrder namesAnAbsentStrand m && covers namesAnAbsentStrand m &&
     endCode m == some 1 &&
-    history m.trace == [Event.mk [0] (.hostCall "exit_now" [] 0) [0], Event.mk [0] .ended [0]]
+    history m.trace == [Event.mk [0] (.hostCall "exit_now" [] 0) [0] false, Event.mk [0] .ended [0] false]
 -- `[1]` steps first and completes; `[0]` then has a step the order never
 -- allows, and the execution never ends.
 #guard (after blockedByOrder namesAnAbsentStrand [[], [], [], [], [], [1], [1], []]).any fun m =>

@@ -850,7 +850,7 @@ theorem rowsA' : ∀ n g, progA'.fn? n = some g → g.boundary.row = [] := rows_
 #guard exitOf (run twoH hGives7) == some 7
 #guard exitOf (run twoHDeduped hGives7) == some 7
 #guard normalizeHost (dropCalls (hostReach progA "h") [] (history (traceOf (run twoH hGives7)))) ==
-  [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [], Event.mk [] .ended []]
+  [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [] false, Event.mk [] .ended [] false]
 #guard sameUpToDedup progA "h" (run twoH hGives7) (run twoHDeduped hGives7)
 
 example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -1079,8 +1079,8 @@ theorem rowsB' : ∀ n g, progB'.fn? n = some g → g.boundary.row = [] := rows_
 #guard exitOf (run fTwice gAtFour) == some 5
 #guard exitOf (run fTwiceDeduped gAtTwo) == some 5
 #guard normalizeHost (dropCalls (hostReach progB "h") [] (history (traceOf (run fTwice gAtFour)))) ==
-  [ Event.mk [] (.hostNow "g" [] 0 (.owned (u8 5)) [] []) [], Event.mk [] (.hostCall "exit_now" [u8 5] 1) [],
-    Event.mk [] .ended [] ]
+  [ Event.mk [] (.hostNow "g" [] 0 (.owned (u8 5)) [] []) [] false, Event.mk [] (.hostCall "exit_now" [u8 5] 1) [] false,
+    Event.mk [] .ended [] false ]
 #guard sameUpToDedup progB "h" (run fTwice gAtFour) (run fTwiceDeduped gAtTwo)
 
 example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -1354,7 +1354,7 @@ theorem rowsC' : ∀ n g, progC'.fn? n = some g → g.boundary.row = [] := rows_
   | .stopped ss _ => ss == [([], Stop.exhausted)]
   | _ => false)
 #guard normalizeHost (dropCalls (hostReach progC "g") [] (history (traceOf (run gTwice envC)))) ==
-  [ Event.mk [] (.hostNow "k" [] 0 (.owned (u8 5)) [] []) [] ]
+  [ Event.mk [] (.hostNow "k" [] 0 (.owned (u8 5)) [] []) [] false ]
 #guard sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC')
 #guard exitOf (run gTwiceDeduped envC) == some 7
 #guard !sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC)

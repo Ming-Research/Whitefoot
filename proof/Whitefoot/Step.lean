@@ -207,6 +207,11 @@ whose handle is read-only holds its object's state for reads only. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
   if r.readOnly then [] else r.holding
 
+/-- Why a write is not defined: its place does not exist or does not admit
+it. A row's write and a lifecycle step's write (`lifecycleWrite`) give this
+one reason. -/
+def whyWriteUndefined : String := "a write of a place that does not exist or does not admit it"
+
 -- spec EXEC-2 e6ba3ed17929c4ce
 /-- Execute a row from a store, for a strand whose step reaches `r`. The
 admitted accesses are checked here, for the steps of rows only; the creation
@@ -228,7 +233,7 @@ def execRow {P : Type} (r : StrandReach) : Row P → Store → List RowEvent →
     let a : Access := { kind := .write, place := p.redirectBy r.redirect }
     match a.defined s r.writeHolding, s.put a.place (some v) with
     | true, some s' => execRow r next s' (acc ++ RowEvent.ofWrite a a.place v)
-    | _, _ => .stuck "a write of a place that does not exist or does not admit it"
+    | _, _ => .stuck whyWriteUndefined
   | .claim p update k, s, acc =>
     let a : Access := { kind := .write, place := p.redirectBy r.redirect, claim := true }
     match a.defined s r.writeHolding, s.get? a.place with

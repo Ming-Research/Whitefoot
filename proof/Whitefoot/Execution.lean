@@ -106,12 +106,16 @@ def EvKind.ofWrite (a : Access) (p : Place) (v : Held) : List EvKind :=
   (RowEvent.ofWrite a p v).map RowEvent.toEvKind
 
 /-- An event, with the context or strand whose step made it, or whose host
-call a host event concerns, and the origin of the activation that made it
-(`Frame.origin`). -/
+call a host event concerns, the origin of the activation that made it
+(`Frame.origin`), and whether a step of the host made it (`byHost`). -/
 structure Event where
   strand : StrandId
   kind : EvKind
   origin : StrandId
+  /-- Whether a step of the host made the event: a production of an outcome,
+  with the writes it makes through the call's arguments, or a termination
+  [HOST-2, HOST-3]. -/
+  byHost : Bool := false
   deriving BEq
 
 /-- What makes a step: a strand; the host, producing the outcome of a
@@ -128,14 +132,17 @@ inductive StepSource where
 
 namespace Event
 
-/-- The source of an event: for a produced outcome, the host producing for
-the event's strand; for a termination, the host terminating; the strand
-otherwise. -/
+/-- The source of an event, the source of the step that made it: for an
+event a step of the host made, the host terminating where it is a
+termination, and otherwise the host producing for the event's strand, its
+production and the writes the production makes through the call's arguments
+[HOST-2, HOST-3]; for every other event, its strand. -/
 def source (e : Event) : StepSource :=
-  match e.kind with
-  | .hostProduce .. => .host e.strand
-  | .hostTermination _ => .terminate
-  | _ => .strand e.strand
+  if e.byHost then
+    match e.kind with
+    | .hostTermination _ => .terminate
+    | _ => .host e.strand
+  else .strand e.strand
 
 -- spec SHARE-3 e1382698b0f57ea4
 /-- Whether the event is a shared effect [SHARE-3]: an atomic statement's
@@ -224,7 +231,7 @@ def HappensBefore (t : Array Event) (i j : Nat) : Prop := hb t i j = true
 places overlap, and at least one of which writes or consumes. -/
 def conflict (t : Array Event) (i j : Nat) : Bool :=
   match t[i]?, t[j]? with
-  | some ⟨s, .access a, _⟩, some ⟨s', .access b, _⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
+  | some ⟨s, .access a, _, _⟩, some ⟨s', .access b, _, _⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
   | _, _ => false
 
 -- spec EXEC-4 71804e0a1cf91a2f
