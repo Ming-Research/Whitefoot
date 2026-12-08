@@ -305,6 +305,26 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     assert!(!contradictory, "the certificate holds in a state that is not contradictory");
 }
 
+const STEPPED_APART: &str = "fn paint(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n        use (0_u64 <= i);\n      }\n    ) {\n      set cells^.inner[k] = k;\n    }\n  }\n  return unit;\n}\n";
+
+/// [PAR-3, PRF-1] a certificate with steps, in a function with no fact source
+/// the new checker does not read, is posed and not judged: the new checker
+/// does not check steps until #473, so it gives no verdict and the report says
+/// why. The same certificate without steps is judged by the one derivation
+/// alone (`a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds`).
+#[test]
+fn a_certificate_with_steps_is_not_yet_judged() {
+    let (_, groups) = judged(&format!("{STEPPED_APART}{MAIN}"));
+    let functions = concrete_of(groups);
+    let counted = only_loop(&functions, "paint");
+    assert_eq!(counted.apart, Some(Apart::NotYetJudgeable), "{}", report(&functions, "paint"));
+    assert!(
+        report(&functions, "paint").contains("not judged: the certificate has proof steps"),
+        "{}",
+        report(&functions, "paint")
+    );
+}
+
 /// The draft's new permission cases (`tests/conformance/next/cases`), with
 /// the permissions `research/investigations/spec-redesign/T7-TARGETS.md`
 /// states: each `par2-run-` loop granted or not, and each `par3-`

@@ -11,6 +11,10 @@ conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source
 driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::apart_certificates_keep_their_verdict	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them	-	checks every conformance case with the new checker's recordings
 driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
 driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings
 driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs	-	takes about 147 s on its own
