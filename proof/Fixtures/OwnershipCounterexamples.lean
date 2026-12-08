@@ -243,6 +243,20 @@ def coveredAt (L : Lowered) (fn j : Nat) (x : String) : Bool :=
 #guard realizedThroughout (checkRun rangeThroughCover)
 #guard rangeLenAfter rangeThroughCover (0, 4) "view" == some 0
 
+/-- `rangeThroughCover`'s formation writing a range of one place under
+`values` that does not exist, its slot 7 of four. -/
+def rangeOutsideCover : Lowered :=
+  { rangeThroughCover with
+    patch := [((0, 4), patchRow (fun _ v =>
+      match v with
+      | .range b _ => .range b [b.below [Layout.slots, 7]]
+      | v => v) id)] }
+
+#guard premisesHold rangeOutsideCover
+#eval expectEq "rangeOutsideCover's first unrealized step" (firstUnrealized rangeOutsideCover) none
+#eval expectEq "rangeOutsideCover's first frame that does not agree"
+  ((checkRun rangeOutsideCover).of "FrameAgrees").head? (some "function 0 node 5")
+
 /-! ## A reference that leaves its function
 
 `NoReferenceInValues`. The callee's assignment through its reference
