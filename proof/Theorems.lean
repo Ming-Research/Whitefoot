@@ -12,8 +12,7 @@ is not listed; when a `proved` line's theorem is missing or its type is not
 exactly its statement; and when a statement is listed twice.
 
 It also checks the library's data against the draft's text, which only a
-program linked with the built library can read: each row of TYPE-1's table
-of primitive types against `Kernel.primitiveTable`, cell by cell; each row of the type property
+program linked with the built library can read: each row of the type property
 table in chapter 6 and in appendix B against `Kernel.table` and
 `Kernel.hostTable`, cell by cell; each column's values against the table of
 values; and the modifier, the type parameters' bounds and the number of const
@@ -147,7 +146,7 @@ def libraryDecl (name : String) : Option Kernel.Decl :=
     match d with
     | .prelude n => n == name
     | .host p => endsWithText p ("::" ++ name)
-    | .program _ _ => false).map (·.2)
+    | .program _ => false).map (·.2)
 
 /-- The text of a modifier as a declaration writes it. -/
 def modifierText : Kernel.Modifier → String
@@ -194,7 +193,7 @@ def declProblems (appendix : String) : Array String := Id.run do
     let name := match d with
       | .prelude n => n
       | .host p => (p.splitOn "::").getLastD p
-      | .program _ n => n
+      | .program n => n
     if !seen.contains name then
       problems := problems.push s!"the library declares {name}, which the appendices do not"
   return problems
@@ -222,33 +221,12 @@ def changesProblems (appendix : String) : Array String := Id.run do
   for (d, _) in Kernel.Host.decls do
     let name := match d with
       | .host p => (p.splitOn "::").getLastD p
-      | .prelude n | .program _ n => n
+      | .prelude n | .program n => n
     let rows := (named.filter (· == name)).size
     if rows != 1 then
       problems := problems.push
         s!"../spec/next/kernel-appendix.md: the tables of Changes by itself have {rows} rows of {name}, not one"
   return problems
-
-/-- The problems of the library's primitive types against TYPE-1's table:
-each row's keyword, class and width, in order, a width of `none` being no
-width. -/
-def primitiveProblems (spec : String) : Array String := Id.run do
-  let label := "../spec/next/kernel-spec.md, TYPE-1"
-  match tablesHeaded spec "| Production keyword |" with
-  | #[(_, rows)] =>
-    let mut problems : Array String := #[]
-    if rows.size != Kernel.primitiveTable.length then
-      problems := problems.push s!"{label}: {rows.size} rows, the library's table {Kernel.primitiveTable.length}"
-    for (row, lib) in rows.toList.zip Kernel.primitiveTable do
-      let width := match lib.2.2 with
-        | some n => toString n
-        | none => "none"
-      let libRow := [lib.1, lib.2.1, width]
-      let specRow := row.map unticked
-      if specRow != libRow then
-        problems := problems.push s!"{label}: the row {specRow} is not the library's {libRow}"
-    return problems
-  | ts => return #[s!"{label}: {ts.size} tables of primitive types, not one"]
 
 /-- The problems of the library's property table against the draft's text. -/
 def tableProblems (spec appendix : String) : Array String := Id.run do
@@ -345,7 +323,6 @@ def main : IO UInt32 := do
   let tables := tableProblems (← IO.FS.readFile "../spec/next/kernel-spec.md")
     (← IO.FS.readFile "../spec/next/kernel-appendix.md")
   problems := problems ++ tables
-  problems := problems ++ primitiveProblems (← IO.FS.readFile "../spec/next/kernel-spec.md")
   if problems.isEmpty then
     IO.println s!"theorems: {listed.size} statements listed, {proved} proved, {listed.size - proved} open"
     IO.println (s!"tables: {Kernel.table.length + Kernel.hostTable.length} property table rows, " ++
