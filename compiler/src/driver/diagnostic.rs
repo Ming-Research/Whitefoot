@@ -39,8 +39,9 @@ use crate::{
     CallRequirementDisposition, CanonicalIssue, ContractShapeIssue, DeclarationClass,
     DeclarationConflict, DeclarationDomain, DeclarationOrigin, ExpectedTerminals, GraphIssue,
     GraphIssueKind, LexicalUseRole, LookaheadPredicate, LoopInvariantProofObligation,
-    NonExhaustiveMatchSite, PostconditionProofDisposition, ReservedDeclarationRole,
-    ReservedNameClass, ResolutionIssue, ResolutionIssueKind, SemanticIssue, SemanticIssueKind,
+    NonExhaustiveMatchSite, PostconditionProofDisposition, RelationPlace, RelationRefusal,
+    ReservedDeclarationRole, ReservedNameClass, ResolutionIssue, ResolutionIssueKind,
+    SemanticIssue, SemanticIssueKind,
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
     SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue, SyntaxRepair,
     TerminalIssue, UndischargedCallRequirementDetail, UndischargedPostconditionDetail,
@@ -1093,6 +1094,19 @@ pub fn rejection_kinds() -> Vec<&'static str> {
     kinds
 }
 
+/// The kinds of [`rejection_kinds`] that only the draft's rules print
+/// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
+/// alone asks for, a relation not formed [REL-5] and a relation instance not
+/// derived [REL-6].
+#[cfg(test)]
+pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &["RelationNotFormed", "UndischargedRelation"];
+
+/// Every reason a relation is not formed [REL-5], as its payload prints it.
+#[cfg(test)]
+pub(crate) fn relation_refusal_labels() -> &'static [&'static str] {
+    <RelationRefusal as VariantName>::NAMES
+}
+
 /// A closed classification printed by its variant name.
 trait VariantName {
     /// Every variant's name, in declaration order.
@@ -1143,6 +1157,14 @@ variant_names! {
     }
     LoopInvariantProofObligation { Base, Backedge }
     PostconditionProofDisposition { Refuted, Unproved }
+    RelationPlace {
+        Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
+    }
+    RelationRefusal {
+        Product, NotAValue, NotAnInteger, NotARelation, NoSuchStep, UnboundRoot,
+        NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
+        ConflictingVariants,
+    }
     ReservedDeclarationRole {
         Function, NamedConst, Parameter, Let, ContractDefinition, ForBinder, AtomicBinder,
         MatchBinder, PlainResultSelector, VariantResultSelector, Field, VariantField,
@@ -1346,6 +1368,8 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
     TypeInvariantWritableField { field, mechanical_fix };
+    RelationNotFormed { place, condition, reason, form: source, mechanical_fix };
+    UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
     UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };
     UndischargedLoopInvariant { name, obligation, incoming_edge, required_relation: source, disposition, mechanical_fix };
     UndischargedLocalInvariant { name, disposition, mechanical_fix };
