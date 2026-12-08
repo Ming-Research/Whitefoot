@@ -47,12 +47,12 @@ ConstructTableTotal L2 open
 WorkedExampleCanonical L2 open
 ReadsDetermineMeaning L7 proved readsDetermineMeaning
 DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
-InstanceIsSubstitution L7 open
+InstanceIsSubstitution L7 proved instanceIsSubstitution
 ConstantsFoldExactly L7 proved constantsFoldExactly
 EntryFormerOneRead L7 proved entryFormerOneRead
 RangeDecided L7 proved rangeDecided
 FormalBindingRefines L7 proved formalBindingRefines
-OwedInstancesHold L7 open
+OwedInstancesHold L7 proved owedInstancesHold
 RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 ContradictoryHasNoArrival L8 proved contradictoryHasNoArrival
 UninhabitedBodyDerivesAll L8 open
