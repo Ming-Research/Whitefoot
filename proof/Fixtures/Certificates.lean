@@ -63,7 +63,7 @@ array, a struct and an enum, a reference to an array, and the live bindings
 def names64 : List String :=
   ["p", "k", "j", "n", "base", "span", "x", "y", "scaled_x", "scaled_y", "height", "row",
    "width", "sum", "limit", "count", "value", "at", "first_at", "a0", "b0", "a1", "b1", "a2", "b2",
-   "middle", "lo", "hi", "half", "mid", "t", "a", "idx", "bound_room"]
+   "middle", "lo", "hi", "half", "mid", "t", "a", "idx", "bound_room", "z", "ny", "nz"]
 
 def names8 : List String :=
   ["first", "first_limit", "second", "second_limit", "third", "third_limit"]
@@ -180,24 +180,12 @@ def run (c : Case) : Except PrfRejection (List Stated) :=
 
 def facts (c : Case) : List Stated := factsAfter toyC c.scope c.state c.steps c.target
 
-def condTag : PrfCondition → String
-  | .formation _ => "formation"
-  | .multiplicityUnknown _ => "multiplicity unknown"
-  | .multiplicityNotUnsigned _ => "multiplicity not unsigned"
-  | .scaledComparison _ => "scaled comparison"
-  | .named _ => "named"
-  | .redundant => "redundant"
-  | .overCount _ => "count"
-  | .repeated _ => "repeated"
-  | .notDerived => "not derived"
-  | .noFold _ => "no fold"
-
 /-- Whether a certificate is rejected by a rule at a node, for a condition,
 in a stage. -/
 def failsAt (res : Except PrfRejection (List Stated)) (rule : String) (node : PrfNode) (cond : String)
     (stage : Modules.Stage := .semantic) : Bool :=
   match res with
-  | .error r => r.rule == rule && r.node == node && condTag r.condition == cond && r.stage == stage
+  | .error r => r.rule == rule && r.node == node && r.condition.tag == cond && r.stage == stage
   | .ok _ => false
 
 /-- The earlier step a repeated step repeats. -/
@@ -641,7 +629,7 @@ def integerMidpoint : Case :=
 -- A named const multiplicity of an unsigned type is formed.
 #guard match run { state := { termState with derives := fun _ => true }, target := fitsTarget,
                    steps := [.scaled "N" .lt (v "p") (v "k")] } with
-  | .error r => condTag r.condition == "no fold"
+  | .error r => r.condition.tag == "no fold"
   | .ok _ => false
 -- A scaled `!=`, and a scaled value equality of two values that are no
 -- integers.
@@ -671,6 +659,19 @@ def integerMidpoint : Case :=
                    steps := [.cmp .lt (.add (v "x") (l64 0)) (v "y"), .cmp .lt (v "x") (v "y")] } with
   | .ok rels => rels.length == 2
   | .error _ => false
+-- The fold walks the written term unmerged (LEAN-L10.md, the readings):
+-- `n times (x + y <= x + z)` asks for `n * x`, which a state holding only
+-- `n * y` and `n * z` does not hold, so the step fails at `x`.
+def sharedSideState : Toy :=
+  { derives := fun _ => true, products := [(v "n", v "y", v "ny"), (v "n", v "z", v "nz")] }
+#guard match run { state := sharedSideState, target := fitsTarget,
+                   steps := [.scaled "n" .le (.add (v "x") (v "y")) (.add (v "x") (v "z"))] } with
+  | .error r =>
+    r.node == .step 0 &&
+      match r.condition with
+      | .noFold w => w.beq (v "x")
+      | _ => false
+  | .ok _ => false
 -- A named step's lookup fails before a later repeated step is judged.
 #guard failsAt
   (run { state := termState, target := fitsTarget,
@@ -802,5 +803,43 @@ def readingInvariant : LocalInvariant :=
     certificate := some [.cmp .lt (v "j") (v "n")] }
 #guard ruleOf (invariantRejection toyC sc { termState with definedReads := false } "read" readingInvariant) ==
   "REL-6 defined"
+
+/-! ## A separation certificate's steps (part L12)
+
+Part L12's judgment of a separation certificate reaches PRF-1's and PRF-2's
+rejections through `rejectCertificate`, its steps judged here at the toy's
+point and state, and reaches PAR-3's only once they hold. -/
+
+/-- Judges of one loop over named places: two places are proved apart only
+when listed, the basis decides what `basis` says, and a certificate's steps
+are judged by part L10 at the toy's point and state. -/
+def sepJudges (st : Toy) (separated : List (String × String)) (basis : Bool := false) : Judges String :=
+  let sep : String → String → Derived := fun p q => if separated.contains (p, q) then .proved else .notProved
+  { separate := sep, separateWith := fun _ => sep, steps := StepJudge.at toyC sc st,
+    basis := fun _ _ => basis, identity := fun _ _ => false, body := fun _ => [], callees := [],
+    next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+
+/-- An iteration that writes the slot its binder selects. -/
+def writesSlot : Member String := { accesses := [{ use := .write, place := some "out[k]" }] }
+
+def loopWith (steps : List ProofUse) : CertifiedLoop String :=
+  { iteration := writesSlot, steps, location := "apart(i, j)" }
+
+def sepRule (J : Judges String) (steps : List ProofUse) : Option String :=
+  (J.certificate (loopWith steps)).map (·.rule)
+
+-- A repeated step, and a named step neither lookup finds, reject under PRF-1
+-- and PRF-2, before PAR-3 is judged.
+#guard sepRule (sepJudges termState []) [.cmp .lt (v "j") (v "n"), .cmp .lt (v "j") (v "n")] == some "PRF-1"
+#guard sepRule (sepJudges termState []) [.named "nothing" [v "i"]] == some "PRF-2"
+-- Steps whose obligation the basis decides are redundant [PRF-1].
+#guard sepRule (sepJudges termState [] (basis := true)) [.cmp .lt (v "j") (v "n")] == some "PRF-1"
+-- Holding steps over an obligation not proved with them reject under PAR-3,
+-- and hold where it is proved.
+#guard sepRule (sepJudges termState []) [.cmp .lt (v "j") (v "n")] == some "PAR-3"
+#guard sepRule (sepJudges termState [("out[k]", "out[k]")]) [.cmp .lt (v "j") (v "n")] == none
+-- A step the derivation does not derive rejects under PRF-1, even where the
+-- obligation would be proved.
+#guard sepRule (sepJudges {} [("out[k]", "out[k]")]) [.cmp .lt (v "j") (v "n")] == some "PRF-1"
 
 end CertProbe

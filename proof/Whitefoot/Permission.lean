@@ -1,4 +1,5 @@
 import Whitefoot.Interpreter
+import Whitefoot.Certificate
 
 /-!
 # Overlap permission (PAR-1 to PAR-4)
@@ -127,9 +128,12 @@ built yet.
   overlap [OWN-7]: in the state before the first member, or, for a loop, for
   two distinct values of its binder in the loop's state after its endpoints
   are evaluated [PAR-2] (parts L9 and L4).
-* `separateWith steps p q`: the same obligation with a certificate's written
-  proof steps, checked as every certificate's steps are [PRF-1] (parts L9 and
-  L10).
+* `separateWith rels p q`: the same obligation with the relations of a
+  certificate's steps added to its problem [PRF-1] (part L9).
+* `steps`: the judgment of a separation certificate's steps in the loop's
+  state after its endpoints are evaluated [PAR-2], as every certificate's
+  steps are judged [PRF-1]: part L10's `StepJudge.at` that state (parts L8,
+  L9 and L10).
 * `basis p q`: whether the basis of that obligation decides it [DER-3]: the
   derivation's theory step alone, with no instance formed, no definition
   opened, no join probed and no case split (part L9).
@@ -143,7 +147,8 @@ built yet.
   shared-access cell is one-word cell [TYPE-12] (part L3); and every node. -/
 structure Judges (Q : Type) where
   separate : Q → Q → Derived
-  separateWith : List String → Q → Q → Derived
+  separateWith : List Stated → Q → Q → Derived
+  steps : StepJudge
   basis : Q → Q → Bool
   identity : Nat → String → Bool
   body : String → List BodyUse
@@ -339,7 +344,7 @@ certificate's written proof steps, empty for a certificate without steps, and
 the certificate's location. -/
 structure CertifiedLoop (Q : Type) where
   iteration : Member Q
-  steps : List String
+  steps : List ProofUse
   location : String
 
 /-- The first pair of accesses of two iterations, by their indices among the
@@ -354,6 +359,7 @@ def firstOverlapping (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (i
 
 -- spec PAR-3 6ffb4e78cbb1dabc
 -- spec PAR-3 973a480866aaba2c
+-- spec PAR-3 9df25e941281aaa8
 -- spec PAR-3 107e5aab0aa788ee
 -- spec PAR-3 29b1c753c13a94f8
 -- spec PAR-3 145776fea6b055ca
@@ -361,24 +367,27 @@ def firstOverlapping (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (i
 two distinct values of the binder, each pair of accesses of the two
 iterations of which one writes is disjoint or a pair of accumulating accesses
 of one cell, every call's access being its declared effect row and an
-accumulation counting only when it lies in the loop body. The certificate
-holds when the derivation proves the obligation with its steps; one that
-does not hold, over a ceiling included, rejects with the first pair left
-overlapping. A certificate with steps whose obligation its basis decides is
-redundant [PRF-1]; one without steps asks the derivation to prove it, and is
-never redundant. -/
+accumulation counting only when it lies in the loop body. Its steps are
+judged as every certificate's are, by part L10's `rejectCertificate`
+[PRF-1]: their formation, PRF-2's lookups, the certificate's redundancy when
+it has steps and its basis decides the obligation, their count and repeats,
+then their derivation and fold, each rejecting under its own rule. Only when
+the steps hold is the obligation derived with their relations; one that does
+not hold, over a ceiling included, rejects with the first pair left
+overlapping. A certificate without steps asks the derivation to prove the
+obligation, and is never redundant. -/
 def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :=
   let acc := J.accOf .certificate [l.iteration]
-  match firstOverlapping (J.separateWith l.steps) acc l.iteration with
-  | some (i, j) =>
-    some { rule := "PAR-3", location := l.location,
-           payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
-  | none =>
-    let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
-    if !l.steps.isEmpty && (firstOverlapping byBasis acc l.iteration).isNone then
-      some { rule := "PRF-1", location := l.location,
-             payload := "the certificate's basis decides its obligation; delete its steps" }
-    else none
+  let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
+  let leftOverlapping (rels : List Stated) : Option Rejection :=
+    (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>
+      { rule := "PAR-3", location := l.location,
+        payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
+  match rejectCertificate J.steps (firstOverlapping byBasis acc l.iteration).isNone leftOverlapping
+      l.steps with
+  | none => none
+  | some (.inr r) => some r
+  | some (.inl e) => some { rule := e.rule, location := l.location, payload := e.describe }
 
 -- spec PAR-3 adb68d8088a58db6
 /-- Whether a loop that carries a holding certificate may be executed

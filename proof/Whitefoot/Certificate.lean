@@ -33,14 +33,18 @@ def CmpForm.cmp : CmpForm → Cmp
   | .eq => .eq
   | .ne => .ne
 
+-- spec DER-1 e3fdffabe5db6fec
 /-- DER-1's writing of a comparison over the integers, on part L7's terms:
 `a < b` as `a - b + 1 <= 0`, `a <= b` as `a - b <= 0`, `a > b` as
 `b - a + 1 <= 0`, `a >= b` as `b - a <= 0`, `a == b` as `a - b == 0` and
-`a != b` as `a - b != 0`. Both of PRF-1's uses of the writing, the test for a
-repeated step and the relation of a scaled step, read it here. Part L9 marks
-DER-1's line with `Der.ofCmp`, the same writing on its affine expressions;
-the map from L7's relations to L9's literals, which no part has yet
-(LEAN-L9.md), joins the two, and the uses then read `Der.ofCmp` through it. -/
+`a != b` as `a - b != 0`. PRF-1's uses of the writing, the test for a
+repeated step, a scaled step's term and its relation, read it here. Part L9
+writes the same sentence as `Der.ofCmp` on its affine expressions, whose
+terms are merged; the map from L7's relations to L9's literals, which no part
+has yet (LEAN-L9.md), joins the two. The terms here are not merged, so the
+repeat test is narrower and the fold stricter than L9's writing
+(LEAN-L10.md, the readings). When the uses read `Der.ofCmp` through that
+map, this definition and its mark go. -/
 def Cmp.written : Cmp → Term → Term → Term × CmpForm
   | .lt, a, b => (.add (.sub a b) (.lit 64 true 1), .le)
   | .le, a, b => (.sub a b, .le)
@@ -155,6 +159,27 @@ structure PrfRejection where
 def PrfRejection.atStep (i : Nat) (c : PrfCondition) (stage : Modules.Stage := .semantic) :
     PrfRejection :=
   { rule := "PRF-1", node := .step i, condition := c, stage }
+
+/-- A condition's name, which a rejection's payload states. -/
+def PrfCondition.tag : PrfCondition → String
+  | .formation _ => "formation"
+  | .multiplicityUnknown _ => "multiplicity unknown"
+  | .multiplicityNotUnsigned _ => "multiplicity not unsigned"
+  | .scaledComparison _ => "scaled comparison"
+  | .named _ => "named"
+  | .redundant => "redundant"
+  | .overCount _ => "count"
+  | .repeated _ => "repeated"
+  | .notDerived => "not derived"
+  | .noFold _ => "no fold"
+
+/-- A rejection's node and condition as text, for a rule whose payload is
+text (part L12's `Rejection`). -/
+def PrfRejection.describe (r : PrfRejection) : String :=
+  let node := match r.node with
+    | .step i => s!"step {i}"
+    | .certificate => "the certificate"
+  s!"{node}: {r.condition.tag}" ++ (if r.deletesSteps then "; delete its steps" else "")
 
 -- spec PRF-1 716bbbdba59ddb7a
 -- spec PRF-1 ae736e85554c87af
@@ -357,23 +382,38 @@ def TargetJudge.ofInvariant (C : CertSetting σ D) : TargetJudge σ D.State wher
 /-- The most steps a certificate holds. -/
 def maxSteps : Nat := 4096
 
+/-- What judges a certificate's steps in its entering state: each step's
+formation and multiplicity, a named step's lookups among them, in source
+order, and each step's derivation and its products' fold. A local
+invariant's is `StepJudge.at` its place, setting and state; a separation
+certificate's is the same at the loop's state after its endpoints are
+evaluated [PAR-2], which part L12's judges carry. -/
+structure StepJudge where
+  form : List ProofUse → Except PrfRejection (List FormedStep)
+  derive : List FormedStep → Except PrfRejection (List Stated)
+
+/-- The judgment of steps at a place, a setting and a state. -/
+def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJudge where
+  form := formSteps C sc
+  derive := deriveSteps C st
+
 -- spec PRF-1 8787fe5131e3d6b9
 -- spec PRF-1 d19ad4ecc0bce3b5
 -- spec PRF-1 eb45e7f310fa3a37
 -- spec PRF-1 465c4b7ef7a18625
-/-- The judgment of a certificate's steps in the entering state, in PRF-1's
-order: each step's formation and multiplicity, in source order, a named
-step's lookups among them; the certificate's redundancy, when it has steps
-and its basis decides its target, with the disposition redundant and a repair
-that deletes the steps; its count of steps, then a repeated step; then each
-step's derivation and its products' fold, in source order. It gives each
-step's relation, which the target's problem then holds. -/
-def checkCertificate (C : CertSetting σ D) (J : TargetJudge σ D.State) (sc : Scope σ)
-    (st : D.State) (steps : List ProofUse) (target : J.Target) : Except PrfRejection (List Stated) :=
-  match formSteps C sc steps with
+/-- The judgment of a certificate's steps, in PRF-1's order: each step's
+formation and multiplicity, in source order, a named step's lookups among
+them; the certificate's redundancy, when it has steps and its basis decides
+its target (`basisDecides`), with the disposition redundant and a repair that
+deletes the steps; its count of steps, then a repeated step; then each step's
+derivation and its products' fold, in source order. It gives each step's
+relation, which the target's problem then holds. -/
+def judgeSteps (S : StepJudge) (basisDecides : Bool) (steps : List ProofUse) :
+    Except PrfRejection (List Stated) :=
+  match S.form steps with
   | .error e => .error e
   | .ok formed =>
-    if !steps.isEmpty && J.basis st target then
+    if !steps.isEmpty && basisDecides then
       .error { rule := "PRF-1", node := .certificate, condition := .redundant,
                disposition := some .redundant, deletesSteps := true }
     else if steps.length > maxSteps then
@@ -381,19 +421,37 @@ def checkCertificate (C : CertSetting σ D) (J : TargetJudge σ D.State) (sc : S
     else
       match repeatedStep formed with
       | some (i, j) => .error (.atStep j (.repeated i))
-      | none => deriveSteps C st formed
+      | none => S.derive formed
+
+/-- The judgment of a local invariant's certificate in the entering state:
+`judgeSteps` at its place, its setting and that state, the basis judging its
+target. -/
+def checkCertificate (C : CertSetting σ D) (J : TargetJudge σ D.State) (sc : Scope σ)
+    (st : D.State) (steps : List ProofUse) (target : J.Target) : Except PrfRejection (List Stated) :=
+  judgeSteps (StepJudge.at C sc st) (J.basis st target) steps
 
 -- spec PRF-1 465c4b7ef7a18625
 /-- The one rejection of an obligation that carries a certificate: the first
 failure of its steps, PRF-1's or PRF-2's, and only when the steps hold, the
-rejection of the place that owes the target, when the target is not derived
-with them [REL-6, PAR-3]. -/
+rejection of the place that owes the target, given the steps' relations,
+when the target is not derived with them [REL-6, PAR-3]. Part L12's
+separation certificate reaches it with its own steps' judgment, basis and
+PAR-3's rejection. -/
+def rejectCertificate {R : Type} (S : StepJudge) (basisDecides : Bool)
+    (placeReject : List Stated → Option R) (steps : List ProofUse) : Option (PrfRejection ⊕ R) :=
+  match judgeSteps S basisDecides steps with
+  | .error e => some (.inl e)
+  | .ok rels => (placeReject rels).map Sum.inr
+
+-- spec PRF-1 465c4b7ef7a18625
+/-- The rejection of a local invariant's certificate in a state:
+`rejectCertificate` at its place, with the place's rejection when the target
+is not derived with the steps' relations. -/
 def certificateRejection {R : Type} (C : CertSetting σ D) (J : TargetJudge σ D.State)
     (sc : Scope σ) (st : D.State) (steps : List ProofUse) (target : J.Target) (place : R) :
     Option (PrfRejection ⊕ R) :=
-  match checkCertificate C J sc st steps target with
-  | .error e => some (.inl e)
-  | .ok rels => if J.derivesWith st rels target then none else some (.inr place)
+  rejectCertificate (StepJudge.at C sc st) (J.basis st target)
+    (fun rels => if J.derivesWith st rels target then none else some place) steps
 
 /-- The rejection of a site that owes these obligations: in order, an
 obligation with a certificate through `certificateRejection`, with REL-6's

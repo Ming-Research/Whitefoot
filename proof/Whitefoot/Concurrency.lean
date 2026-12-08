@@ -70,9 +70,11 @@ whatever the judgment says. -/
 def PermittedChoice {Q : Type} (J : Judges Q) (V : Views Q) (env : Env) : Prop :=
   ∀ o n, env.overlap o n = true → (V o n).permits J = true
 
-/-- The one derivation is sound: an obligation it proves, with a
-certificate's steps or without, holds of the places its places stand for, at
-any two distinct members of a site. -/
+/-- The one derivation is sound: an obligation it proves, with the relations
+of a certificate's steps or without, holds of the places its places stand
+for, at any two distinct members of a site. With steps it is taken for every
+list of relations, which no sound derivation meets; restating it with the
+relations holding needs their meaning at those places (LEAN-L10.md). -/
 def SeparationSound {Q : Type} (J : Judges Q) (den : Denotes Q) : Prop :=
   ∀ o n k k' p q x y, k ≠ k' → den o n k p x → den o n k' q y →
     (J.separate p q = .proved ∨ ∃ steps, J.separateWith steps p q = .proved) → x.overlaps y = false

@@ -22,18 +22,23 @@ Everything PRF-1 and PRF-2 state themselves is computed in part L10:
 - the lookup of a multiplicity's name among the live bindings and the named
   consts, with its type, at the invariant's place (`multiplicityType`, over
   part L7's `PlaceCtx`);
-- DER-1's writing of a comparison as `e <= 0`, `e == 0` or `e != 0`
-  (`Cmp.written`), which both the test for a repeated step
-  (`Stated.writtenKey`, `repeatedStep`) and the scaled relation read;
+- DER-1's writing of a comparison as `e <= 0`, `e == 0` or `e != 0` on L7's
+  terms (`Cmp.written`), which the test for a repeated step
+  (`Stated.writtenKey`, `repeatedStep`), a scaled step's term and its
+  relation read;
 - the fold of each product of the multiplicity with a value of `e`, matched
   in either order (`foldValue`, `scaleTerm`);
 - the count of 4096 steps, redundancy, and the order of failures
-  (`checkCertificate`);
+  (`judgeSteps`, over a `StepJudge`: the steps' formation and their
+  derivation and fold at an entering state, `StepJudge.at` for a local
+  invariant; `checkCertificate` is it at a local invariant's place);
 - PRF-2's two lookups, their counts and the instance (`lexicalLookup`,
   `typeLookup`, `lookupNamed`, `rangeInstance`);
 - the one rejection of an obligation that carries a certificate
-  (`certificateRejection`, and `invariantRejection` for a local invariant's
-  site), and the derivation that judges such an obligation (`certified`).
+  (`rejectCertificate`; `certificateRejection` and `invariantRejection` for a
+  local invariant's site, part L12's `Judges.certificate` for a separation
+  certificate), and the derivation that judges a local invariant's
+  certificate (`certified`).
 
 What other rules define comes through `CertSetting`, over part L7's
 `Derivation`, and through `Scope`, what a point gives a certificate:
@@ -62,14 +67,18 @@ part as the first value.
   way. It runs the derivation on its own problems, affine expressions over
   atoms (`Der.Problem`), and imports no other part; the map from L7's
   relations and a state to such a problem needs part L8 and is not on main
-  (LEAN-L9.md, "What the other parts hand to this one"). L9 marks DER-1's
-  writing of a comparison with `Der.ofCmp`, over its affine expressions.
-  L10's `Cmp.written` is the same writing over L7's terms, unmarked, which
-  both of PRF-1's uses read; the map joins the two, and the uses then read
-  `Der.ofCmp` through it. Until then the repeated-step test compares written
-  terms, a narrower test than equal affine expressions (the readings below).
-  `CertSetting.basis` and `outcome` are L9's `Der.basis` and `Der.derive` at
-  the problem that map forms.
+  (LEAN-L9.md, "What the other parts hand to this one"). L9 writes DER-1's
+  comparison sentence as `Der.ofCmp`, over its affine expressions, whose
+  terms are merged. L10's `Cmp.written` writes the same sentence over L7's
+  terms, unmerged, and carries the same mark (`-- spec DER-1
+  e3fdffabe5db6fec`), so a change to the sentence fails the coverage check at
+  both copies. Until the map lands, the repeat test is narrower and the fold
+  stricter than L9's writing (the readings below). When it lands, the repeat
+  key, a scaled step's term (`FormedStep.scaled`), `scaleTerm` and
+  `scaledRel` move to L9's writing together, `Cmp.written` and its mark are
+  deleted, and `StepRelHoldsWhereWritten` and `FoldKeepsMeaning` are restated
+  over the new form with the same meaning. `CertSetting.basis` and `outcome`
+  are L9's `Der.basis` and `Der.derive` at the problem that map forms.
 - **Parts L8 and L9 and the derivation.** Part L7's `Derivation.derives`
   answers every obligation. In this part a derivation `D` is asked only
   obligations with no certificate: each step, as `.holds .localInvariant 0
@@ -81,14 +90,32 @@ part as the first value.
   (a multiplicity of an unsigned type has a value of at least 0, and a term
   of an integer type has an integer value), none of which holds an
   obligation with a certificate. L8 and L9 owe the three.
-- **Part L12 and separation certificates.** The check is written over a
-  `TargetJudge`: what a target is, whether the basis decides it, whether it
-  is derived with the steps' relations, and what it says of a frame. A local
-  invariant's judge is `TargetJudge.ofInvariant`. Part L12 (item 500) has
-  not merged; whichever of L10 and L12 merges second fills a `TargetJudge`
-  for a separation obligation and wires L12's separation check and its
-  redundancy to `checkCertificate`, and PAR-3's rejection to
-  `certificateRejection`, so that L12 keeps no second copy of PRF-1.
+- **Part L12 and separation certificates.** Part L12 merged first, with a
+  judge over abstract places (`Judges Q`) and no relation setting, which a
+  `TargetJudge` needs; so the order of PRF-1's checks and the one rejection
+  are written over what both kinds of certificate have: a `StepJudge` (the
+  steps' formation, derivation and fold at the entering state), whether the
+  basis decides the target, and the owing place's rejection given the steps'
+  relations (`judgeSteps`, `rejectCertificate`). A local invariant reaches
+  them through `checkCertificate` and `certificateRejection` with
+  `TargetJudge.ofInvariant`. This work wires L12's `Judges.certificate` to
+  `rejectCertificate`:
+  - L12's judges carry `steps : StepJudge`, the steps' judgment at the loop's
+    state after its endpoints are evaluated (`StepJudge.at` that state, parts
+    L8 and L9);
+  - `separateWith` takes the steps' relations, not their text, and
+    `CertifiedLoop.steps` is a `List ProofUse`;
+  - its basis decides the obligation when no pair is left overlapping under
+    `Judges.basis`, and its place's rejection is PAR-3's first pair left
+    overlapping under `separateWith` with the steps' relations;
+  - a PRF-1 or PRF-2 rejection keeps its rule, with its node and condition
+    as the payload (`PrfRejection.describe`).
+
+  L12 keeps no copy of PRF-1's redundancy. L12's `SeparationSound` still
+  quantifies over every list of step relations, which no sound derivation
+  meets (false premises prove any obligation); restating it with the
+  relations holding needs their meaning at the places `Denotes` gives, which
+  L12's abstract places do not have.
 - **Part L2.** `ProofUse` is the tree chapter 4's `proof_use` production
   yields; which token sequences derive it is L2's, and the map from L2's node
   to this tree is written by whichever of L2 and L10 merges second.
@@ -110,8 +137,17 @@ part as the first value.
   `y >= x` are both `x - y <= 0` and repeat, while `x + 0 < y` and `x < y`
   do not, nor do `x + y <= z` and `y + x <= z`. L9's `Der.ofCmp` writes a
   comparison as an affine expression whose terms are merged and sorted, under
-  which each of these pairs is one comparison; comparing those forms instead
-  changes `Stated.writtenKey` alone.
+  which each of these pairs is one comparison, so this test accepts more than
+  L9's writing does.
+- **A scaled step folds the written term, unmerged.** Its `e` is
+  `Cmp.written`'s term, and `scaleTerm` folds each value it meets:
+  `n times (x + y <= x + z)` asks for `n * x`, so in a state that holds only
+  `n * y` and `n * z` the step fails at `x`. Under L9's writing `e` is
+  `y - z`, `x` is no value of it, and the step holds, so this fold rejects
+  more than L9's writing does. A probe pins each of the two readings. Both
+  change together when the map lands (the L9 hand-off above): comparing
+  those forms changes the repeat key, a scaled step's term, `scaleTerm` and
+  `scaledRel`, not `Stated.writtenKey` alone.
 - **A scaled `!=` fails the multiplicity group.** PRF-1 lists the scaled
   step's comparison among `<`, `<=`, `==`, `>=` and `>` in the bullet that
   gives its multiplicity, so a scaled `!=`, and a scaled comparison of sides
