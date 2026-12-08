@@ -1591,8 +1591,12 @@ at. -/
 
 `bump(&o)`, whose body is `set r^ = keep(move r^)` [OP-12]. While `keep`
 runs, `main`'s `o` holds no value and `bump`'s entry target is `o` itself.
-The run is clean, and the clauses above hold at each of its machines: the
-place a reference selects is read for a value only below its root. -/
+The clauses above hold at each machine of the run: the place a reference
+selects is read for a value only below its root. `FramesAgree` does not hold
+of it, as of `updateUnderRef`: the update's step consumes `r^`, which ends by
+the trace the reference `r` itself holds, and the analysis keeps `r`, so
+`bump`'s frame does not agree while `keep` runs nor after it returns. Every
+program premise holds and every step realizes its node. -/
 
 /-- `main` calls `bump(&o)`; `bump` updates `r^` through `keep`, which
 returns what it was passed. -/
@@ -1613,7 +1617,8 @@ def updateWhole : Lowered :=
 
 #guard premisesHold updateWhole
 #guard realizedThroughout (checkRun updateWhole)
-#eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees") []
+#eval expectEq "updateWhole's frames that do not agree" ((checkRun updateWhole).of "FrameAgrees")
+  ["function 1 node 1", "function 1 node 1"]
 #eval expectEq "updateWhole's machines a clause on the references frames hold refuses"
   (findingsRun (fun L m => waitingChecks L m ++ typedChecks L m) updateWhole 400 (Machine.start updateWhole) []) []
 #guard (match stepAt updateWhole (2, 0) with

@@ -457,14 +457,15 @@ out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
 
 ## Instances found before block F's proofs
 
-The research for block F (#819) ran nine more programs against the invariant
+The research for block F (#819) ran ten more programs against the invariant
 as it is written. Each meets every premise of `RealizesProgram` that judges
 the program (`premisesHold`), every step of its run realizes its node
 (`realizedThroughout`), and a frame of a machine it reaches does not agree.
 On commit `18132635b`, with no correction made, the `proof` check (GitHub
 Actions run 48117262315) ran their guards green; a first form of
 `shadowedEntry` (commit `553856f44`, run 48114503415) released the local its
-entry binding named, so its return was not realized, and was rewritten. They
+entry binding named, so its return was not realized, and was rewritten.
+`updateWhole` was added after them. They
 are the section "Instances of `FramesAgree` found before block F's proofs" of
 `proof/Fixtures/OwnershipCounterexamples.lean`. No correction is made yet:
 the last column says what each needs and which block's statement it is.
@@ -479,6 +480,7 @@ the last column says what each needs and which block's statement it is.
 | `vacantArg`: `f(&w[1])` on a window of length 1 and capacity 2 | `FramesAgree` at `f`'s entry, by `CallEntryAgrees` | [OP-4]'s bound of a subscript is no premise where a reference is formed, as an argument included | a premise that the places a node forms references to are bounded and typed step by step; block D's branch has the same defect at a formation (`pastLen`) |
 | `unreachedBelow`: `f(&e, &e.0[1])`, `f`'s row writes `p^` only, and `f` assigns `e`'s other variant | `FramesAgree`, by `argsHeld`, at `main`'s frame while `f` runs | `argsHeld` speaks of every reference parameter, and `fitsIn` of those the row reaches | the clause on what a waiting frame passed speaks of the parameters the row reaches (below) |
 | `updateUnderRef`: `s = &x`, then `set x = f(move x)` | `FramesAgree` and `StaticValidityIsRefValid`, by block D's `RowEventsAgree` at the update's node | the analysis keeps a reference at an update's target [OP-12], and the machine's step consumes the target, which ends the reference by the trace [REF-2] | OP-12 says the update's effect is a write of its target, with no program point between the old value's entry and the commit, and `programArgsApart` keeps every other argument apart from the target; so the reference is kept, and what departs is the record of a consumption of the target, or `refValid`'s reading of it |
+| `updateWhole`: `bump(&o)` with body `set r^ = keep(move r^)` | `FramesAgree`, at `bump`'s frame while `keep` runs and after it returns | as `updateUnderRef`: the reference ended by the trace is the parameter `r` itself, whose target is the update's target | as `updateUnderRef`; the analysis cannot be what changes, since ending `r` at an update of `r^` would refuse every use of the parameter after it |
 | `backwardSucc`: node 5 goes on at node 2 by its `succ` | `FramesAgree` at node 2, by block E's `EdgeKeepsAgreement` | `preds` joins only the predecessors before a node | block E's correction, whose branch probes the same defect |
 
 ### What block F's statements need beyond the instances
