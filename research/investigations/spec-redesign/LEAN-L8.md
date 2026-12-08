@@ -599,9 +599,9 @@ symbolic values consistent with the arrival's activation and the edges it
 took, which leaves free a value whose definition gives it nothing there;
 STATE-2's type row and DER-1's problem take each value's range with no
 condition, and so does STATE-4's supremum, so a bound computed with a
-value's range holds for every value in that range. The model does this in
-two places, neither of which changes a content an arrival's own path
-computes:
+value's range holds for every value in that range. Item 510's correction
+for it is in two places of the model, neither of which changes a content an
+arrival's own path computes:
 
 - a value's definition gives it a content only where that content lies in
   the range of the value's type (`evalNode`), so every content a frame binds
@@ -614,8 +614,8 @@ computes:
 With `StateLaws.range_ordered` (a range's least value is at most its
 greatest, part L3) every type fact of every value then holds in the frame,
 which is what DER-1's unconditional ranges ask of the proof that part L9's
-derivation is sound for `Models`. No statement gains a premise and no
-valuation changes at a join. The other form weighed, in which every content
+derivation is sound for `Models`. This reading gives no statement a premise
+and changes no valuation at a join. The other form weighed, in which every content
 is a value of its type by the transfers' formation, needs the setting to
 give each row's result type, a law for each row, measure and written part,
 and a statement that the transfers keep every node typed, versions of
@@ -625,8 +625,9 @@ rule that keeps a value's range out of the supremum would reverse the
 owner's answer on a join's reach and leave DER-1's and DER-3's ranges as
 they are.
 
-A join's state forms come from the fork's facts with no condition, as the
-new checker's do. A clause's transfer (`localInvariant`, `header`) is given
+Two more corrections follow from the other two instances: a join's state
+forms come from the fork's facts with no condition, as the new checker's do;
+and a statement over a clause's transfer (`localInvariant`, `header`) takes
 that each name the clause reads has a root that holds a value at the
 arrival, which the ownership rules give (a consumed place is read nowhere,
 OWN-17).
