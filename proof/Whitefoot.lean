@@ -71,6 +71,7 @@ import Whitefoot.CertStatements
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
+import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -146,8 +147,9 @@ what the state, the derivation and the types give them collected in
 `CertSetting` and `Scope`; part L11 the invariants a type carries, which fill
 L7's `Carried` and `carries`, with its proofs in `CarriedNames.lean` and
 `CarriedProofs.lean`; part L12 the judgments and statements of chapter 12,
-concurrency and overlap permission; part L13, under `Modules/`, chapter 5's
-module graph, packages, module verdicts and composition.
+concurrency and overlap permission, and proofs of its statements under
+`ConcurrencyProof/`; part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/
