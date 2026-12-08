@@ -55,8 +55,11 @@ theorem contains_iff {A : List String} {x : String} : A.contains x = true ↔ x 
 
 theorem not_contains_iff {A : List String} {x : String} : (!A.contains x) = true ↔ x ∉ A := by
   cases hc : A.contains x
-  · exact ⟨fun _ hx => by rw [contains_iff.2 hx] at hc; cases hc, fun _ => rfl⟩
-  · exact ⟨fun h => by simp at h, fun h => absurd (contains_iff.1 hc) h⟩
+  · refine ⟨fun _ hx => ?_, fun _ => rfl⟩
+    rw [contains_iff.2 hx] at hc
+    cases hc
+  · refine ⟨fun h => ?_, fun h => absurd (contains_iff.1 hc) h⟩
+    simp at h
 
 theorem hash_inj {a b : Nat} (h : s!"#{a}" = s!"#{b}") : a = b := by
   have h1 : "#" ++ toString a = "#" ++ toString b := h
@@ -89,9 +92,9 @@ theorem length_filter_add {α : Type} (p q : α → Bool) (hq : ∀ a, q a = !p 
     have hqa := hq a
     cases hp : p a
     · rw [hp] at hqa
-      simp [List.filter_cons, hp, hqa] <;> omega
+      simp [hp, hqa] <;> omega
     · rw [hp] at hqa
-      simp [List.filter_cons, hp, hqa] <;> omega
+      simp [hp, hqa] <;> omega
 
 /-- Of the first `N` names `#k`, `A` holds at most as many as it has
 members, so at least `N` less that many are left. -/
@@ -172,9 +175,9 @@ theorem subscriptNames_extend {A B : List String} {n m : Nat}
           ((cand A (n + m + A.length + B.length)).drop n).filter (fun x => !B.contains x) := by
       rw [← List.filter_append, List.take_append_drop]
     have hS : ((cand A (n + m + A.length + B.length)).take n).filter (fun x => !B.contains x) = [] :=
-      List.filter_eq_nil_iff.2 fun x hx => by
-        have : B.contains x = true := contains_iff.2 ((hB x).2 (Or.inr (by rw [← h2]; exact hx)))
-        simp [this]
+      List.filter_eq_nil_iff.2 fun x hx hn => by
+        have hxB : x ∈ B := (hB x).2 (Or.inr (by rw [← h2]; exact hx))
+        exact not_contains_iff.1 hn hxB
     have hT : ((cand A (n + m + A.length + B.length)).drop n).filter (fun x => !B.contains x) =
         (cand A (n + m + A.length + B.length)).drop n :=
       List.filter_eq_self.2 fun x hx => not_contains_iff.2 fun hxB => by

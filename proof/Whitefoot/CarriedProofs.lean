@@ -1,5 +1,6 @@
 import Whitefoot.CarriedStatements
 import Whitefoot.CarriedNames
+import Whitefoot.RelProofs
 
 /-!
 # The proofs of part L11
@@ -655,8 +656,8 @@ theorem tuples_index_some {g : RelFrame σ} {p : Term} {x : String} {ns : List S
 theorem tuples_length : ∀ (steps : List (PartStep σ.Ty)) (g : RelFrame σ) (p : Term)
     (ns : List String) (s : List Int), s ∈ tuplesAlong σ present g p ns steps → s.length = idx steps
   | [], g, p, ns, s, h => by
-    rw [tuples_nil] at h
-    rw [List.mem_singleton.1 h]
+    rw [tuples_nil, List.mem_singleton] at h
+    subst h
     rfl
   | .field fl ty :: rest, g, p, ns, s, h => by
     rw [tuples_field] at h
@@ -683,7 +684,8 @@ theorem tuples_length : ∀ (steps : List (PartStep σ.Ty)) (g : RelFrame σ) (p
       rw [tuples_index_some hr] at h
       obtain ⟨z, -, hz⟩ := List.mem_flatMap.1 h
       obtain ⟨s', hs', rfl⟩ := List.mem_map.1 hz
-      rw [idx_index, List.length_cons, tuples_length rest _ _ ns s' hs']
+      rw [idx_index]
+      exact congrArg (· + 1) (tuples_length rest _ _ ns s' hs')
 
 theorem isSome_bind {α β : Type} {x : Option α} {g : α → Option β} (h : (x.bind g).isSome = true) :
     x.isSome = true := by
