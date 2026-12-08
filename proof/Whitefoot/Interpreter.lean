@@ -479,7 +479,7 @@ def produceStep (env : Env) (m : Machine P) (s : StrandId) : Option (Machine P) 
   | some st =>
     match st.mode with
     | .host k dest writes next none =>
-      if !st.completed then
+      if !st.completed && stepInTurn env m s [.host] then
         let v := env.inputs.hostOutcome s k
         match produce m s st.holding k v (writes.zip (env.inputs.hostWrites s k)) with
         | .ok m' => some (commit (m'.setStrand { st with mode := .host k dest writes next (some v) }) [.host])
