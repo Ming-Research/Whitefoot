@@ -144,16 +144,27 @@ fn a_wake_callback_after_a_split_and_a_wrapper_after_a_guard_function_compile_in
     );
 }
 
-/// The helper orders the test above leaves out: a wake callback before a
-/// split loop, a context wrapper before a guard function, a wake callback and
-/// a context wrapper in either order, a guard function and a wake callback in
-/// either order, and all four kinds in one function in the reverse of the
-/// order the tests above put them in.
+/// The helper orders the test above leaves out, in functions with no guarded
+/// call beside an atomic statement: a wake callback before a split loop, a
+/// context wrapper before a guard function, and a wake callback and a context
+/// wrapper in either order.
 #[test]
-fn helpers_of_every_kind_in_the_orders_no_other_test_puts_them_compile_in_every_mode() {
+fn a_wake_callback_before_a_split_or_a_wrapper_and_a_wrapper_before_a_guard_function_or_a_wake_callback_compile_in_every_mode() {
     compiles_in_every_mode(
         "helpers_reversed.wf",
         include_bytes!("lowering_corners/helpers_reversed.wf"),
+    );
+}
+
+/// A guarded call beside an atomic statement in one function: first with an
+/// atomic statement that has no guard, then a guard function and a wake
+/// callback in either order, and all four helper kinds in one function in
+/// the reverse of the order the tests above put them in.
+#[test]
+fn guarded_calls_beside_atomic_statements_compile_in_every_mode() {
+    compiles_in_every_mode(
+        "guard_beside_atomic.wf",
+        include_bytes!("lowering_corners/guard_beside_atomic.wf"),
     );
 }
 

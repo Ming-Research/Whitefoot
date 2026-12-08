@@ -70,51 +70,6 @@ fn spawn_then_watch(state: Shared<Progress>, n: u64) -> result: u64 pure waits {
   return observed +wrap later;
 }
 
-fn guard_then_watch(state: Shared<Progress>, n: u64, go: Bool) -> result: u64 pure waits {
-  doc "A guard function and after it a wake callback.";
-  if go {
-    note(n: n);
-  }
-  note(n: n);
-  let observed = 0_u64;
-  atomic progress = &state when ready(progress: progress, sequence: n) {
-    set observed = progress^.written;
-  }
-  return observed;
-}
-
-fn watch_then_guard(state: Shared<Progress>, n: u64, go: Bool) -> result: u64 pure waits {
-  doc "A wake callback and after it a guard function.";
-  let observed = 0_u64;
-  atomic progress = &state when ready(progress: progress, sequence: n) {
-    set observed = progress^.written;
-  }
-  if go {
-    note(n: observed);
-  }
-  note(n: observed);
-  return observed;
-}
-
-fn all_four(state: Shared<Progress>, values: &[u64], go: Bool) -> result: u64 reads(values) waits {
-  doc "Each helper kind once, in the reverse of the order the other tests put them in: a wake callback, a context wrapper, a guard function and a split loop, the spawn pending through the last two.";
-  let observed = 0_u64;
-  atomic progress = &state when ready(progress: progress, sequence: 1_u64) {
-    set observed = progress^.written;
-  }
-  let later = spawn tick(value: observed);
-  if go {
-    note(n: observed);
-  }
-  note(n: observed);
-  let sum = 0_u64;
-  let n = values^.len;
-  for (i in 0_u64..n) {
-    set sum = sum +wrap values^[i];
-  }
-  return sum +wrap later;
-}
-
 fn main() -> status: std::process::ExitStatus pure waits {
   let data = box_array_filled::<u64>(count: 8_u64, value: 1_u64);
   let clear = None<u64>();
@@ -139,21 +94,6 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let watched = spawn_then_watch(state: move third, n: 2_u64);
   if watched != 10_u64 {
     return std::process::exit_status(code: 4_u8);
-  }
-  let fourth = shared_share::<Progress>(shared: &state);
-  let after_guard = guard_then_watch(state: move fourth, n: 2_u64, go: yes);
-  if after_guard != 8_u64 {
-    return std::process::exit_status(code: 5_u8);
-  }
-  let fifth = shared_share::<Progress>(shared: &state);
-  let before_guard = watch_then_guard(state: move fifth, n: 2_u64, go: yes);
-  if before_guard != 8_u64 {
-    return std::process::exit_status(code: 6_u8);
-  }
-  let sixth = shared_share::<Progress>(shared: &state);
-  let every = all_four(state: move sixth, values: &data.inner[0_u64..8_u64], go: yes);
-  if every != 16_u64 {
-    return std::process::exit_status(code: 7_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }
