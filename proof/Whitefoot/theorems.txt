@@ -314,8 +314,8 @@ ResultFactsSoundIntOther L5 open
 ResultFactsSoundRest L5 open
 
 # #863 OpProof/Values.lean
-ResultsInResultType L5 open
-NanRuleAffectsOnlyNanBits L5 open
+ResultsInResultType L5 proved resultsInResultType
+NanRuleAffectsOnlyNanBits L5 proved nanRuleAffectsOnlyNanBits
 
 # #859 OpProof/Rounding.lean
 RoundIsRounding L5 open

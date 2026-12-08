@@ -1,4 +1,4 @@
-import Whitefoot.OpProof.Common
+import Whitefoot.OpProof.Values
 
 /-!
 # Statements of part L5 as first written, and as restated
@@ -14,7 +14,9 @@ premise of the restated statement holds, so the premises do not make the
 statement empty. The two accumulation statements now speak of a program's
 inventory (`Inventory.of`), which their counterexample is not; their
 section gives a family at such an inventory, and `Whitefoot/OpProof/Accumulate.lean`
-proves both. `research/investigations/spec-redesign/LEAN-L5.md`, "Two
+proves both. `ResultsInResultType` speaks of a program's inventory too; its
+section gives the same operation at one, where its value is typed, and
+`Whitefoot/OpProof/Values.lean` proves it. `research/investigations/spec-redesign/LEAN-L5.md`, "Two
 statements restated" and "Fixes to the shared statements", records them.
 -/
 
@@ -242,7 +244,9 @@ rows that give a `Bool` or a `Result` admit their operand types at any
 inventory, while a value of a prelude enum has a type only where the
 inventory holds the prelude's declaration (`HasType.enum_`). So `<` on two
 `u8` operands at the inventory that declares nothing gives `True()`, which has
-no type there. -/
+no type there. At a program's inventory (`Inventory.of`), which the statement
+now speaks of, the same `<` is selected, its operands are typed and its value
+is typed. -/
 
 /-- `ResultsInResultType` as first written. -/
 def ResultsInResultTypeAsFirstWritten : Prop :=
@@ -280,5 +284,14 @@ theorem resultsInResultTypeAsFirstWritten_fails : ¬ ResultsInResultTypeAsFirstW
     (h emptyInv .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool NanRule.canonical
       [.int 8 false 0, .int 8 false 1] (Owned.bool true) (lt_u8_selects _) (lt_u8_operands _) lt_u8_eval)
     rfl
+
+/-- At a program's inventory every premise of the restated statement holds
+of the same `<`, and its value `True()` is a value of `Bool`. -/
+theorem lt_u8_typed_at_program :
+    Op.lt.select? (Inventory.of []) [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) ∧
+      OperandsTyped (Inventory.of []) [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] ∧
+      rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) ∧
+      HasType (Inventory.of []) Ty.bool (Owned.bool true) :=
+  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, Values.hasType_bool [] true⟩
 
 end OpCounter
