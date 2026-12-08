@@ -703,6 +703,9 @@ fn applied(name: &str, inputs: &[SourceInput<'_>], repair: &Repair<Span>) -> Vec
     })
     .expect("the states form");
     assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
+    // Every requirement and local invariant is posed, so none of them is
+    // missing from `unproved` only because the stand-in never judged it.
+    assert_eq!(judged.unposed, 0, "{name}: {judged:?}");
     assert!(judged.unproved.is_empty(), "{name}: {judged:?}");
     assert!(judged.contradictory_successes.is_empty(), "{name}: {judged:?}");
     written[0].clone()

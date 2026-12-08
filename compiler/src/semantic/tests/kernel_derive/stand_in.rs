@@ -47,7 +47,9 @@ pub(crate) struct Walked {
 
 /// Walks `form`, the analysis phase of `function`, adding the stand-in's
 /// facts in program order and judging each local invariant at its point,
-/// with the shortcut as `shortcuts` says.
+/// with the shortcut as `shortcuts` says. Every requirement and local
+/// invariant must be posed: a test whose premise or goal went missing would
+/// judge a weaker state than it states.
 pub(crate) fn walk(
     form: &IrFunction,
     function: &CheckedFunction,
@@ -55,10 +57,14 @@ pub(crate) fn walk(
     state: &mut State<'_>,
     shortcuts: Shortcuts,
 ) -> Walked {
-    try_walk(form, function, records, state, shortcuts).expect("the stand-in walks")
+    let walked = try_walk(form, function, records, state, shortcuts).expect("the stand-in walks");
+    assert_eq!(walked.unposed, 0, "the stand-in poses every requirement and local invariant");
+    walked
 }
 
-/// [`walk`], or the state's failure.
+/// [`walk`], or the state's failure, counting the requirements and local
+/// invariants it cannot pose instead of refusing them, as a walk over the
+/// whole corpus needs.
 pub(crate) fn try_walk(
     form: &IrFunction,
     function: &CheckedFunction,
