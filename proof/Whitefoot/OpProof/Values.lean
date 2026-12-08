@@ -720,13 +720,13 @@ theorem fdivNat_bounds (a : Int) {d : Nat} (hd : 0 < d) :
   unfold fdivNat
   constructor
   · intro ha
-    rw [if_pos ha]
+    rw [ite_eq_left ha]
     have h1 := Nat.div_le_self a.toNat d
     have h2 : (a.toNat : Int) = a := Int.toNat_of_nonneg ha
     generalize a.toNat / d = q at h1 ⊢
     omega
   · intro ha
-    rw [if_neg (by omega)]
+    rw [ite_eq_right (by omega)]
     obtain ⟨M, hM⟩ : ∃ M, (-a).toNat = M + 1 := ⟨(-a).toNat - 1, by omega⟩
     have h2 : (((-a).toNat : Nat) : Int) = -a := Int.toNat_of_nonneg (by omega)
     rw [hM] at h2 ⊢
@@ -758,14 +758,16 @@ theorem fdivNat_le_pred {z : Int} {D C : Nat} (hD : 0 < D) (hC : 0 < C) (h : z <
   · have h1 : z.toNat < C * D := by omega
     have h2 : z.toNat / D < C := (Nat.div_lt_iff_lt_mul hD).2 h1
     omega
-  · omega
+  · generalize ((-z).toNat + D - 1) / D = q
+    omega
 
 /-- -c <= floor(z / D) where -(c * D) <= z. -/
 theorem neg_le_fdivNat {z : Int} {D c : Nat} (hD : 0 < D) (h : -((c * D : Nat) : Int) ≤ z) :
     -(c : Int) ≤ fdivNat z D := by
   unfold fdivNat
   split
-  · omega
+  · generalize z.toNat / D = q
+    omega
   · have h1 : (-z).toNat + D - 1 < (c + 1) * D := by
       rw [Nat.add_mul, Nat.one_mul]
       omega
@@ -893,9 +895,9 @@ theorem floorLog_down {x : Ratio} {g : Int} (h : Ratio.le (Ratio.ofBinary 1 (g +
     Ratio.le (Ratio.ofBinary 1 ((if Ratio.le (Ratio.ofBinary 1 g) x then g else g - 1) + 1)) x = false := by
   cases hg : Ratio.le (Ratio.ofBinary 1 g) x
   · have e : g - 1 + 1 = g := by omega
-    rw [if_neg Bool.false_ne_true, e]
+    rw [ite_eq_right Bool.false_ne_true, e]
     exact hg
-  · rw [if_pos rfl]
+  · rw [ite_eq_left rfl]
     exact h
 
 /-- Each step of `floorLog` keeps x below 2^(g + 1). -/
@@ -1001,12 +1003,12 @@ theorem roundBinary_m_lt {f : FloatFmt} {neg : Bool} {x : Ratio} {b : FloatBits}
     · split <;> omega
   generalize (if 2 * rr > sd then dd + 1 else if 2 * rr < sd then dd else dd + dd % 2) = m0 at hm0 h
   by_cases hc : (m0 == 2 ^ f.prec) = true
-  · rw [if_pos hc] at h
+  · rw [ite_eq_left hc] at h
     have hb := roundBinary_last h
     generalize 2 ^ (f.prec - 1) = P1 at hb hpp
     generalize 2 ^ f.prec = P at hpp ⊢
     omega
-  · rw [if_neg hc] at h
+  · rw [ite_eq_right hc] at h
     have hb := roundBinary_last h
     have hne : m0 ≠ 2 ^ f.prec := fun e => hc (by simp [e])
     generalize 2 ^ f.prec = P at hdlt hne ⊢
@@ -1108,17 +1110,17 @@ theorem below_bits {f : FloatFmt} {b : Nat} (h : b < 2 ^ f.width) : FRes.Below f
 theorem below_ite {f : FloatFmt} {c : Prop} [Decidable c] {r s : FRes} (hr : c → FRes.Below f r)
     (hs : ¬c → FRes.Below f s) : FRes.Below f (if c then r else s) := by
   by_cases h : c
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact hr h
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     exact hs h
 
 theorem ite_lt {c : Prop} [Decidable c] {a b n : Nat} (ha : a < n) (hb : b < n) :
     (if c then a else b) < n := by
   by_cases h : c
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     exact ha
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     exact hb
 
 theorem pos_of_not_beq_zero {m : Nat} (h : ¬(m == 0) = true) : 0 < m := by
@@ -1225,9 +1227,9 @@ theorem frem_below (f : FloatFmt) {x : Nat} (hx : x < 2 ^ f.width) (y : Nat) : F
 theorem fnegBits_lt {f : FloatFmt} {a : Nat} (h : a < 2 ^ f.width) : fnegBits f a < 2 ^ f.width := by
   unfold fnegBits signBit
   by_cases hc : a / 2 ^ (f.width - 1) % 2 = 1
-  · rw [if_pos (by simpa using hc)]
+  · rw [ite_eq_left (by simpa using hc)]
     cases f <;> simp [FloatFmt.width] at h hc ⊢ <;> omega
-  · rw [if_neg (by simpa using hc)]
+  · rw [ite_eq_right (by simpa using hc)]
     cases f <;> simp [FloatFmt.width] at h hc ⊢ <;> omega
 
 theorem fabsBits_lt (f : FloatFmt) (a : Nat) : fabsBits f a < 2 ^ f.width := by
@@ -1681,7 +1683,7 @@ theorem rowIbswap_typed : RowResultsTyped rowIbswap := by
     next => cases hd
   obtain ⟨rfl, _⟩ := int1?_some h1
   obtain rfl := OperandsTyped.int1 hty
-  obtain rfl := admitsBswap_rt (inv := Inventory.of own) (b := t.bits) (s := t.signed) hadm
+  obtain rfl := admitsBswap_rt (inv := Inventory.of own) (o := o) (b := t.bits) (s := t.signed) hadm
   subst hv
   exact hasType_int _ (wrap_mem t _)
 
@@ -1707,7 +1709,7 @@ theorem reinterpretInt_decode {o : Op} {targs : List Ty} {vs : List Owned} {s d 
     · simp [rowReinterpretInt, hp] at h
     · simp only [rowReinterpretInt, hp] at h
       by_cases hr : reinterpretIntPair s' d' = true
-      · rw [if_pos hr] at h
+      · rw [ite_eq_left hr] at h
         cases hi : intValueOf s' a with
         | none => rw [hi] at h; cases h
         | some x' =>
@@ -1716,7 +1718,7 @@ theorem reinterpretInt_decode {o : Op} {targs : List Ty} {vs : List Owned} {s d 
           obtain ⟨rfl, rfl, rfl⟩ := h'
           obtain ⟨rfl, hm⟩ := intValueOf_some hi
           exact ⟨rfl, rfl, hm⟩
-      · rw [if_neg hr] at h
+      · rw [ite_eq_right hr] at h
         cases h
     · simp [rowReinterpretInt, hp] at h
 
@@ -1753,12 +1755,12 @@ theorem reinterpretFloat_decode {o : Op} {targs : List Ty} {vs : List Owned} {s 
     · simp [rowReinterpretFloat, hp] at h
     · simp only [rowReinterpretFloat, hp] at h
       by_cases hc : (reinterpretFloatPair s' d' && isValueOf s' a') = true
-      · rw [if_pos hc] at h
+      · rw [ite_eq_left hc] at h
         have h' : s' = s ∧ d' = d ∧ a' = a := by simpa using h
         obtain ⟨rfl, rfl, rfl⟩ := h'
         simp only [Bool.and_eq_true] at hc
         exact ⟨rfl, hc.1, hc.2⟩
-      · rw [if_neg hc] at h
+      · rw [ite_eq_right hc] at h
         cases h
     · simp [rowReinterpretFloat, hp] at h
 
