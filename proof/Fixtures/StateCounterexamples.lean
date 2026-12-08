@@ -20,6 +20,10 @@ finds nothing contradictory and gives no supremum, its one carried clause is
 type with variants holds one of them. `UntakenValue` and `UnreadForm` give
 that setting a theory step of their own, and say why the two theory laws
 hold of it.
+
+`LiteralBound` and `MeasurePlace` are of another kind: each shows a bound that
+STATE-4 names and the model's join does not record, so the statements about
+the join's bounds would be proved of less than the rule states.
 -/
 
 namespace StateCounter
@@ -831,5 +835,83 @@ def frame : RelFrame cx.toRelSetting :=
 #guard covers after a (val a [] [("c", .owned (branch 4 6))])
 
 end RoutedElsewhere
+
+/-! ## STATE-4 against the model: a literal an input passes
+
+STATE-4 puts the input's value in place of the joined value, and a literal's
+value is the constant it is (`State.termOf`, which every fact reads a value
+by). The model puts the input's value in a form by its name, so the theory
+step is given only the range of the literal's type. Two inputs write 7 and 3
+to `x`: the rule's bound of the joined value is 7, the model records the
+greatest value of `u64`, and the stand-in derivation, which reads the bound,
+does not derive `x <= 7` after the join. -/
+
+namespace LiteralBound
+
+open UntakenValue (cxI CxI neverI)
+
+def sigL : EntrySig cxI :=
+  { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def base : CxI := (stateAtEntry cxI sigL).applyAll [.read "vx" "x" []]
+def seven : CxI := base.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
+def three : CxI := base.applyAll [.lit "three" (u 3) u64, .write "x" [] (.value "three") "x2"]
+def joined : CxI := join cxI neverI "J" base [seven, three]
+
+/-- The constant of the bound a join records of the form that is the one
+value `x`. -/
+def boundOf (st : CxI) (x : String) : Option Int :=
+  st.facts.findSome? fun f =>
+    match f.source, f.stated with
+    | .join, .rel (.cmp .le (.add (.lit _ _ k) (.name y)) (.lit _ _ c)) =>
+      if k == 0 && y == x then some c else none
+    | _, _ => none
+
+#guard joined.rootVer "x" == some "J x" && joined.has "J x value"
+#guard boundOf joined "J x value" == some 18446744073709551615
+#guard !IntervalTheory.derives cxI joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
+
+end LiteralBound
+
+/-! ## STATE-4 against the model: a measure of a binding that is no integer
+
+STATE-4 bounds each measure that some input reads of a value whose inputs
+pass different values of that measure. The model looks for the measures an
+input reads only under a binding whose value is an integer or a truth
+value, and no integer or truth value has a measure
+(`RelSetting.IntsHaveNoParts`), so it forms no such place. Two inputs write
+arrays of two and of three elements to `xs` and each reads its `len`: the
+join gives `xs` a joined version, makes no value for the joined `len` and
+records no bound. -/
+
+namespace MeasurePlace
+
+open UntakenValue (cxI CxI neverI)
+
+def sigM : EntrySig cxI :=
+  { fn := "f", params := ([("xs", T.arr u64, false)] : List (String × T × Bool)),
+    contract := { params := ["xs"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def base : CxI := stateAtEntry cxI sigM
+def two : CxI :=
+  base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1", .measure "lenA" "A" "len"]
+def three : CxI :=
+  base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2", .measure "lenB" "B" "len"]
+def joined : CxI := join cxI neverI "J" base [two, three]
+
+/-- The names of a state's measure values. -/
+def measures (st : CxI) : List String :=
+  st.nodes.filterMap fun n =>
+    match n.kind with
+    | .val (.measure _ _) => some n.name
+    | _ => none
+
+#guard joined.rootVer "xs" == some "J xs"
+#guard (measures two).contains "lenA" && (measures three).contains "lenB"
+#guard (measures joined).all fun m => m == "lenA" || m == "lenB"
+#guard joined.facts.all (·.source != .join)
+
+end MeasurePlace
 
 end StateCounter
