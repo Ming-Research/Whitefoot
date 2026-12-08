@@ -26,7 +26,10 @@ def CArg.toTyRef (nt : Nat) : CArg → TyRef
   | .lit n => [.const n]
   | .param j => [.param (nt + j)]
   | .named s => [.head s 0]
-  | .op o a b => .head ("const " ++ o) 2 :: CArg.toTyRef nt a ++ CArg.toTyRef nt b
+  | .op o a b =>
+    let l := CArg.toTyRef nt a
+    let r := CArg.toTyRef nt b
+    .head ("const " ++ o) 2 :: (if reprStr l < reprStr r then l ++ r else r ++ l)
 
 mutual
 /-- A type in part L13's prefix order: a primitive or a nominal by its
