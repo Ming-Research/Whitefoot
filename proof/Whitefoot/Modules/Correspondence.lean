@@ -80,7 +80,7 @@ def ntok0 (res : Path → String) (ns : Names) : STok → NTok
   | .path q => .ident (res q)
   | .lit t => .lit t
   | .binder b =>
-    if ns.gens.contains b then .bound (indexOf b ns.gens)
+    if ns.gens.contains b then .bound 0
     else if ns.locals.contains b then .bound (ns.gens.length + indexOf b ns.locals)
     else .name b
 
