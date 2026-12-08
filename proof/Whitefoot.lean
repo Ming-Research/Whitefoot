@@ -39,6 +39,7 @@ import Whitefoot.Determinism
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
+import Whitefoot.ConcurrencyProof.Judgments
 import Whitefoot.Types
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
@@ -92,7 +93,8 @@ part L9 the one derivation of chapter 11, its ceilings and the redundancy
 basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of
 its statements under `DerivationProof/`; part L11 the invariants a type
 carries, which fill L7's `Carried` and `carries`; part L12 the judgments and
-statements of chapter 12, concurrency and overlap permission; part L13, under
+statements of chapter 12, concurrency and overlap permission, and proofs
+of its statements under `ConcurrencyProof/`; part L13, under
 `Modules/`, chapter 5's module graph, packages, module verdicts and
 composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
