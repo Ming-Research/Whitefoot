@@ -27,6 +27,7 @@ import Fixtures.OwnershipProbes
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
 import Fixtures.DerivationStatementChecks
+import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
