@@ -878,7 +878,7 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
     }
 
     let open = || Scripted::all(Outcome::Open { undecided: Vec::new() });
-    let items = format!("{LEAVES}{NEED}{FRESH}");
+    let items = format!("{LEAVES}{NEED}\n{FRESH}");
     let forms = forms_of(&items, &["caller", "fresh"]);
     let payload_of = |answer: &Answer| answer.payload.clone().expect("an open goal has a payload");
     let form = kept(&forms, "caller");
