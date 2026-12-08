@@ -31,9 +31,6 @@ pub(crate) struct Outlined {
     pub(crate) function: IrFunction,
     /// The chunk's blocks are in today's order already; its counted loops.
     pub(crate) layout: Layout,
-    /// The root of each binding in scope at the loop but the accumulator,
-    /// in binding order: the chunk's captures before any is pruned.
-    pub(crate) captures: Vec<IrRootId>,
     pub(crate) actualization: LoopActualization,
     /// The loop statement, which the actualization ledger names.
     pub(crate) statement: NodePath,
@@ -905,7 +902,7 @@ fn outline_one(
         chunk,
         lower,
         upper,
-        captures: captures.clone(),
+        captures,
         accumulator,
         new_contents,
         indexed: indexed
@@ -978,7 +975,6 @@ fn outline_one(
         counted_at: counted_at.ok_or(RewriteFailure::malformed())?,
         function: outlined,
         layout: chunk_layout,
-        captures,
         actualization,
         statement: path,
         position: range.start,

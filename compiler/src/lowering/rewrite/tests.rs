@@ -315,13 +315,16 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
     ] {
         let (parent, layout) = expanded_with(&source, name, OverlapLowering::On);
         assert_eq!(validated(&parent), Ok(()), "{name}");
-        assert_eq!(loop_splits(&parent), vec![(0, captures, reduction)], "{name}");
+        assert_eq!(
+            loop_splits(&parent),
+            vec![(0, captures, reduction)],
+            "{name}: every binding in scope is captured"
+        );
         assert!(layout.counted.is_empty(), "{name}: the loop left the function");
         assert_eq!(layout.order.len(), parent.blocks.len());
         let [chunk] = layout.chunks.as_slice() else {
             panic!("{name}: one chunk");
         };
-        assert_eq!(chunk.captures.len(), captures, "{name}: every binding in scope is captured");
         assert_eq!(
             matches!(chunk.actualization, crate::semantic::LoopActualization::Reduction { .. }),
             reduction
