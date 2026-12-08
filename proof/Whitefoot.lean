@@ -45,6 +45,16 @@ import Whitefoot.Equality
 import Whitefoot.Constants
 import Whitefoot.Judgments
 import Whitefoot.StatementsL3
+import Whitefoot.TypeCells
+import Whitefoot.Places
+import Whitefoot.Ownership
+import Whitefoot.References
+import Whitefoot.Release
+import Whitefoot.Realizes
+import Whitefoot.Interface.Deref
+import Whitefoot.Interface.Relations
+import Whitefoot.Interface.Constructs
+import Whitefoot.OwnStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -63,15 +73,17 @@ chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
 and 4; part L3 the types of chapter 6, the type property table, layout
-ceilings, value equality and const items; part L7 the relation language of
-chapter 10, read on L1's values and places, with what other chapters give
+ceilings, value equality and const items; part L4 the places, ownership,
+releases and references of chapter 7, with what it gives the construct table
+and the relation language under `Interface/`; part L7 the relation language
+of chapter 10, read on L1's values and places, with what other chapters give
 it collected in `RelSetting` and `PlaceCtx`, and `RelRead` reading it off
-L2's derivation tree; part L9 the one derivation of chapter 11, its
-ceilings and the redundancy basis (`Problem.lean`, `Theory.lean`,
-`Derivation.lean`); part L11 the invariants a type carries, which fill L7's
-`Carried` and `carries`; part L12 the judgments and statements of chapter 12,
-concurrency and overlap permission; part L13, under `Modules/`, chapter 5's
-module graph, packages, module verdicts and composition.
+L2's derivation tree; part L9 the one derivation of chapter 11, its ceilings
+and the redundancy basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`);
+part L11 the invariants a type carries, which fill L7's `Carried` and
+`carries`; part L12 the judgments and statements of chapter 12, concurrency
+and overlap permission; part L13, under `Modules/`, chapter 5's module graph,
+packages, module verdicts and composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 -/

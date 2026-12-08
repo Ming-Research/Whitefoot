@@ -80,11 +80,28 @@ active specification's meaning:
 - The construct rows run on L1's machine with the later parts' facts as
   parameters (`Params`; the owner's answer executable-construct-rows,
   option 1): an operation row's value (L5), a callee's resolution (L13), the
-  places an edge releases and a field's path step (L4), and a propagated
-  value's outcome (L5). The provisional parameters compute integers with the
-  older model's operations, `==` and `!=` by part L3's value equality
-  (`eqValue`, OP-16), resolve the callees the fragment's cases call, release
-  nothing and give no field a step.
+  places an edge releases with each one's walk and a field's path step (L4),
+  and a propagated value's outcome (L5). The provisional parameters compute
+  integers with the older model's operations, `==` and `!=` by part L3's
+  value equality (`eqValue`, OP-16), resolve the callees the fragment's cases
+  call, release nothing and give no field a step.
+- Part L4 (item 492) changed L1's machine in three places (decision
+  machine-records-what-ownership-reads), and this work, which merged second,
+  fitted the rows to them, as the owner directed. An edge that leaves scopes
+  is a `scopeExit` naming every binding of those scopes, which the machine
+  records as leaving scope, with the releases the parameter gives, each with
+  its walk; a return makes its releases the same way and names no binding,
+  since the return itself records the activation's bindings. A row that
+  writes a reference to a binding needs nothing more: the machine records the
+  places it selects. A referent step reads through what the variable holds
+  by L4's `derefStep`: a plain reference's place, or a range reference's
+  element at the offset of the subscript that must follow it. L4's
+  `releaseParam` (`Interface/Constructs.lean`) builds the release parameter
+  from its analysis; what reads a body, its analysis points and the scopes an
+  edge leaves off L2's derivation tree is not written, so the cases still run
+  under the provisional parameters. No row forms a range reference yet: a
+  run of elements waits for L4's path step, so only `Fixtures/Rows.lean`'s
+  probe reads through one.
 - An `invariant_stmt` and its proof uses are erased: control passes over
   them (`firstRunnable`).
 - A `set` is an in-place update when its right side calls with the target

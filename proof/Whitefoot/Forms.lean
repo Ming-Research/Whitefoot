@@ -39,7 +39,7 @@ inductive Declared where
 structure Context where
   /-- Part L3, TYPE-5 and OP-5: the class of the type of a condition or
   scrutinee expression. -/
-  classOf : Node → ValueClass
+  classOf : Tree → ValueClass
   /-- Part L13 with FN-1 and TYPE-5: what a written path resolves to, with its
   declared parameter or field list. -/
   declared : List String → Option Declared
@@ -50,16 +50,16 @@ structure Context where
   the integer bound. -/
   integerBound : String → Bool
   /-- Part L3, TYPE-5: the exact mode and type of a delivery's operand. -/
-  delivery : Node → String
+  delivery : Tree → String
 
 /-- Every node of a tree, the tree first. -/
-def Node.all : Nat → Node → List Node
+def Tree.all : Nat → Tree → List Tree
   | 0, _ => []
   | _ + 1, .leaf t => [.leaf t]
-  | fuel + 1, .node p kids => .node p kids :: kids.flatMap (Node.all fuel)
+  | fuel + 1, .node p kids => .node p kids :: kids.flatMap (Tree.all fuel)
 
 /-- Every node of a tree. -/
-def Node.subtrees (n : Node) : List Node := n.all ((n.tokens.length + 1) * 128)
+def Tree.subtrees (n : Tree) : List Tree := n.all ((n.tokens.length + 1) * 128)
 
 -- spec GRAM-6 394562fa49107601
 -- spec GRAM-6 3dc6b549ba07e2a3
@@ -70,7 +70,7 @@ conditional control is selected by the class of its condition or
 scrutinee; and an `if_stmt`'s else block is not empty, and one that holds
 exactly one conditional statement and nothing else is written as the chained
 form [GRAM-6]. -/
-def conditionalFailures (ctx : Context) (s : Node) : List String :=
+def conditionalFailures (ctx : Context) (s : Tree) : List String :=
   match s.prod with
   | "if_stmt" | "value_if" =>
     let notBool : List String := match s.kids.find? (·.prod == "expr") with
@@ -117,7 +117,7 @@ positional operands, a construction writes every declared field exactly once
 in declared order, and an arm or struct destructuring writes its binder list
 as `binderListFailures` judges. Names are checked, never chosen: declared
 order is the one legal order [GRAM-8]. -/
-def namesFailures (ctx : Context) (n : Node) : List String :=
+def namesFailures (ctx : Context) (n : Tree) : List String :=
   match n with
   | .leaf _ => []
   | .node p kids =>
@@ -170,7 +170,7 @@ is a variant TYPEID; under an integer scrutinee of type T each is a literal
 of type T, a character literal of type T, `0_T` or `1_T` when T has the
 integer bound, an IDENT naming a named const of type T, or `else`. A `Bool`
 scrutinee is GRAM-6's and any other TYPE-5's [GRAM-12]. -/
-def headerFailures (ctx : Context) (s : Node) : List String :=
+def headerFailures (ctx : Context) (s : Tree) : List String :=
   if s.prod != "match_stmt" && s.prod != "value_match" then [] else
   match s.kids.find? (·.prod == "expr") with
   | none => []
@@ -204,7 +204,7 @@ def headerFailures (ctx : Context) (s : Node) : List String :=
 /-- The failures of GRAM-14 at an integer match: at least one value arm,
 pairwise distinct decoded values, and at most one else arm, which is then
 the final arm [GRAM-14]. -/
-def armSetFailures (ctx : Context) (s : Node) : List String :=
+def armSetFailures (ctx : Context) (s : Tree) : List String :=
   if s.prod != "match_stmt" && s.prod != "value_match" then [] else
   match s.kids.find? (·.prod == "expr") with
   | none => []
@@ -224,7 +224,7 @@ def armSetFailures (ctx : Context) (s : Node) : List String :=
 
 /-- The deliveries a subtree makes to its nearest enclosing value
 initializer: those outside every value initializer it holds. -/
-def givesOf : Nat → Node → List Node
+def givesOf : Nat → Tree → List Tree
   | 0, _ => []
   | _ + 1, .leaf _ => []
   | fuel + 1, .node p kids =>
@@ -238,7 +238,7 @@ def givesOf : Nat → Node → List Node
 delivery of the initializer, over its whole chain, has one exact mode and
 type, by agreement over the closed delivery set and never a join [GIVE-2].
 The path set of a reference binder is REF-1's. -/
-def deliveryFailures (ctx : Context) (s : Node) : List String :=
+def deliveryFailures (ctx : Context) (s : Tree) : List String :=
   match valueForm? s with
   | none => []
   | some v =>
@@ -249,7 +249,7 @@ def deliveryFailures (ctx : Context) (s : Node) : List String :=
 
 /-- Every failure of the form judgments of a derivation tree under a
 context, each with its rule. -/
-def formFailures (ctx : Context) (tree : Node) : List (String × String) :=
+def formFailures (ctx : Context) (tree : Tree) : List (String × String) :=
   tree.subtrees.flatMap fun n =>
     (conditionalFailures ctx n).map (("GRAM-6", ·)) ++
     (namesFailures ctx n).map (("GRAM-8", ·)) ++

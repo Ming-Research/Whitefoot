@@ -17,15 +17,15 @@ production count.
 namespace Kernel
 
 /-- The statement a `stmt` node holds, or the node itself. -/
-def Node.stmt (n : Node) : Node :=
+def Tree.stmt (n : Tree) : Tree :=
   match n with
   | .node "stmt" (k :: _) => k
   | _ => n
 
 /-- The node children of each brace block among a node's children: those
 between each `{` leaf and its `}` leaf at this level. -/
-def bracedBlocks (kids : List Node) : List (List Node) :=
-  let step := fun (st : Option (List Node) × List (List Node)) (k : Node) =>
+def bracedBlocks (kids : List Tree) : List (List Tree) :=
+  let step := fun (st : Option (List Tree) × List (List Tree)) (k : Tree) =>
     match st, k with
     | (none, acc), .leaf t => if t.text == "{" then (some [], acc) else (none, acc)
     | (some cur, acc), .leaf t => if t.text == "}" then (none, acc ++ [cur]) else (some cur, acc)
@@ -34,7 +34,7 @@ def bracedBlocks (kids : List Node) : List (List Node) :=
   (kids.foldl step (none, [])).2
 
 /-- The label a node's children write, if any. -/
-def labelOf (kids : List Node) : Option String :=
+def labelOf (kids : List Tree) : Option String :=
   kids.findSome? fun k =>
     match k with
     | .leaf t => if t.shape == .label then some t.text else none
@@ -45,7 +45,7 @@ def labelOf (kids : List Node) : Option String :=
 encloses it: a break resolves to the innermost enclosing loop, or with a
 label to the innermost enclosing loop of that label [TYPE-6]; `nested` holds
 the labels of the loops between [GRAM-13]. -/
-def breaksTo (lbl : Option String) : Nat → List (Option String) → Node → Bool
+def breaksTo (lbl : Option String) : Nat → List (Option String) → Tree → Bool
   | 0, _, _ => false
   | fuel + 1, nested, n =>
     match n with
@@ -69,10 +69,10 @@ leave the initializer; an `if_stmt` with an else whose blocks both do; a
 `atomic_stmt` whose block does. Every other statement, a counted loop and a
 call with a normal result edge among them, continues. A block does when its
 last statement does. -/
-def completes : Nat → Node → Bool
+def completes : Nat → Tree → Bool
   | 0, _ => false
   | fuel + 1, n =>
-    let block := fun (b : List Node) =>
+    let block := fun (b : List Tree) =>
       match b.getLast? with
       | none => false
       | some l => completes fuel l
@@ -95,7 +95,7 @@ def completes : Nat → Node → Bool
 /-- The arms or branches of a value initializer: a `value_match`'s arm
 blocks; a `value_if`'s then-block and its else-block, or the branches of the
 else-position value conditional that continues its chain [GIVE-1]. -/
-def initBranches : Nat → Node → List (List Node)
+def initBranches : Nat → Tree → List (List Tree)
   | 0, _ => []
   | fuel + 1, v =>
     match v.prod with
@@ -109,7 +109,7 @@ def initBranches : Nat → Node → List (List Node)
 -- spec GIVE-1 0c5b7a49b8b951e6
 /-- The deliveries of a subtree to its nearest enclosing value initializer:
 those outside every value initializer the subtree holds [GIVE-1]. -/
-def deliveries : Nat → Node → Nat
+def deliveries : Nat → Tree → Nat
   | 0, _ => 0
   | fuel + 1, n =>
     match n with
@@ -125,7 +125,7 @@ def deliveries : Nat → Node → Nat
 /-- The failures of one value initializer: an arm or branch whose last
 statement neither delivers nor diverges, so a path continues without a
 delivery; and no delivering path at all [GIVE-1]. -/
-def judgeInitializer (fuel : Nat) (v : Node) : List String :=
+def judgeInitializer (fuel : Nat) (v : Tree) : List String :=
   let branches := initBranches fuel v
   let open_ := branches.filter fun b =>
     match b.getLast? with
@@ -144,7 +144,7 @@ initializer; a statement that follows a delivery in one block; and each
 failure of a value initializer that a binding holds [GIVE-1]. A delivery
 leaves its initializer, so a path holds a second delivery only after a
 statement that follows the first. -/
-def giveWalk : Nat → Bool → Node → List String
+def giveWalk : Nat → Bool → Tree → List String
   | 0, _, _ => []
   | fuel + 1, inInit, n =>
     match n with
@@ -161,7 +161,7 @@ def giveWalk : Nat → Bool → Node → List String
 
 -- spec GIVE-1 4eb0a7954523054f
 /-- The GIVE-1 failures of a record's derivation tree [GIVE-1]. -/
-def giveFailures (tree : Node) : List String :=
+def giveFailures (tree : Tree) : List String :=
   giveWalk ((tree.tokens.length + 1) * 128) false tree
 
 end Kernel

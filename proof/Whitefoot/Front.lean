@@ -21,7 +21,7 @@ derivation tree when it passes them. -/
 inductive RecordVerdict where
   | segment (failing : List (List SyntaxFailure))
   | complete (failure : SyntaxFailure)
-  | derived (tree : Node) (tokens : List Tok)
+  | derived (tree : Tree) (tokens : List Tok)
   deriving Inhabited
 
 -- spec GRAM-2 e0e09f898a116e42

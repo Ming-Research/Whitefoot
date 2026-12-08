@@ -92,19 +92,19 @@ def src : String :=
   "}\n"
 
 /-- The derivation tree of `src`, if the front end derives it. -/
-def tree? : Option Node :=
+def tree? : Option Tree :=
   match judgeRecord .source (bytesOf src) with
   | .derived t _ => some t
   | _ => none
 
-def tree : Node := tree?.getD (.node "" [])
+def tree : Tree := tree?.getD (.node "" [])
 
 /-- The nodes of a production under a node, in document order. -/
-def collect : Nat → String → Node → List Node
+def collect : Nat → String → Tree → List Tree
   | 0, _, _ => []
   | fuel + 1, p, n => (if n.prod == p then [n] else []) ++ n.kids.flatMap (collect fuel p)
 
-def nodes (p : String) : List Node := collect (tree.tokens.length * 16 + 16) p tree
+def nodes (p : String) : List Tree := collect (tree.tokens.length * 16 + 16) p tree
 
 /-- An integer literal of `u64`, and a name. -/
 def u (z : Int) : Term := .lit 64 false z

@@ -20,7 +20,7 @@ terminals of its two-terminal strings.
 namespace Kernel
 
 /-- A symbol of the lowered grammar. -/
-inductive Sym where
+inductive GramSym where
   | t (term : Terminal)
   | n (name : String)
   deriving DecidableEq, Repr, Inhabited
@@ -28,7 +28,7 @@ inductive Sym where
 /-- A lowered production: its left side and one alternative. -/
 structure Rule where
   lhs : String
-  rhs : List Sym
+  rhs : List GramSym
   deriving Repr, Inhabited
 
 -- spec GRAM-1 b3d1d3a822dc937b
@@ -47,7 +47,7 @@ mutual
 /-- Lower one EBNF node at a child-index path of a production: the symbols
 it contributes to its parent's sequence and the rules of the decisions it
 holds. -/
-def lowerE (prod : String) (path : List Nat) : Ebnf → List Sym × List Rule
+def lowerE (prod : String) (path : List Nat) : Ebnf → List GramSym × List Rule
   | .term x => ([.t x], [])
   | .ref m => ([.n m], [])
   | .seq xs => lowerSeq prod path 0 xs
@@ -69,7 +69,7 @@ def lowerE (prod : String) (path : List Nat) : Ebnf → List Sym × List Rule
     (r.1 ++ [.n nm], r.2 ++ [{ lhs := nm, rhs := r.1 ++ [.n nm] }, { lhs := nm, rhs := [] }])
 
 /-- Lower the children of a sequence from child index `i`. -/
-def lowerSeq (prod : String) (path : List Nat) (i : Nat) : List Ebnf → List Sym × List Rule
+def lowerSeq (prod : String) (path : List Nat) (i : Nat) : List Ebnf → List GramSym × List Rule
   | [] => ([], [])
   | x :: xs =>
     let a := lowerE prod (path ++ [i]) x
@@ -77,7 +77,7 @@ def lowerSeq (prod : String) (path : List Nat) (i : Nat) : List Ebnf → List Sy
     (a.1 ++ b.1, a.2 ++ b.2)
 
 /-- Lower the arms of a choice from child index `i`. -/
-def lowerAlts (prod : String) (path : List Nat) (i : Nat) : List Ebnf → List (List Sym) × List Rule
+def lowerAlts (prod : String) (path : List Nat) (i : Nat) : List Ebnf → List (List GramSym) × List Rule
   | [] => ([], [])
   | x :: xs =>
     let a := lowerE prod (path ++ [i]) x

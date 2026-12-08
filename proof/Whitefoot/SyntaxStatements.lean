@@ -64,25 +64,25 @@ def GrammarStrongLL2 : Prop := strongLL2 = true
 /-- The derivation trees of an EBNF right-hand side: the nodes a derivation of
 it adds to its production's node, each production reference one node of that
 production whose children its right-hand side derives [GRAM-1]. -/
-inductive Shapes : Ebnf → List Node → Prop
+inductive Shapes : Ebnf → List Tree → Prop
   | term {x : Terminal} {tok : Tok} : satisfies tok x = true → Shapes (.term x) [.leaf tok]
-  | ref {name : String} {p : Production} {kids : List Node} :
+  | ref {name : String} {p : Production} {kids : List Tree} :
       production? name = some p → Shapes p.rhs kids → Shapes (.ref name) [.node name kids]
   | seqNil : Shapes (.seq []) []
-  | seqCons {x : Ebnf} {xs : List Ebnf} {a b : List Node} :
+  | seqCons {x : Ebnf} {xs : List Ebnf} {a b : List Tree} :
       Shapes x a → Shapes (.seq xs) b → Shapes (.seq (x :: xs)) (a ++ b)
-  | alt {x : Ebnf} {xs : List Ebnf} {a : List Node} : x ∈ xs → Shapes x a → Shapes (.alt xs) a
+  | alt {x : Ebnf} {xs : List Ebnf} {a : List Tree} : x ∈ xs → Shapes x a → Shapes (.alt xs) a
   | optNone {x : Ebnf} : Shapes (.opt x) []
-  | optSome {x : Ebnf} {a : List Node} : Shapes x a → Shapes (.opt x) a
+  | optSome {x : Ebnf} {a : List Tree} : Shapes x a → Shapes (.opt x) a
   | starNil {x : Ebnf} : Shapes (.star x) []
-  | starCons {x : Ebnf} {a b : List Node} : Shapes x a → Shapes (.star x) b → Shapes (.star x) (a ++ b)
-  | plus {x : Ebnf} {a b : List Node} : Shapes x a → Shapes (.star x) b → Shapes (.plus x) (a ++ b)
+  | starCons {x : Ebnf} {a b : List Tree} : Shapes x a → Shapes (.star x) b → Shapes (.star x) (a ++ b)
+  | plus {x : Ebnf} {a b : List Tree} : Shapes x a → Shapes (.star x) b → Shapes (.plus x) (a ++ b)
 
 -- spec GRAM-1 d52277df76464631
 /-- GRAM-1: the grammar is unambiguous: a token sequence has at most one
 derivation tree from a production. -/
 def GrammarUnambiguous : Prop :=
-  ∀ (start : String) (a b : Node), Shapes (.ref start) [a] → Shapes (.ref start) [b] →
+  ∀ (start : String) (a b : Tree), Shapes (.ref start) [a] → Shapes (.ref start) [b] →
     a.tokens = b.tokens → a = b
 
 -- spec GRAM-1 bb84541d59b803b1
@@ -96,14 +96,14 @@ def RecognitionExact : Prop :=
 mutual
 /-- A tree with every token's range taken away, so that two trees of one
 derivation at different offsets compare equal. -/
-def Node.erase : Node → Node
+def Tree.erase : Tree → Tree
   | .leaf t => .leaf { t with start := 0, stop := 0 }
-  | .node p kids => .node p (Node.eraseList kids)
+  | .node p kids => .node p (Tree.eraseList kids)
 
-/-- `Node.erase` of each tree of a list. -/
-def Node.eraseList : List Node → List Node
+/-- `Tree.erase` of each tree of a list. -/
+def Tree.eraseList : List Tree → List Tree
   | [] => []
-  | n :: ns => Node.erase n :: Node.eraseList ns
+  | n :: ns => Tree.erase n :: Tree.eraseList ns
 end
 
 -- spec FORM-1 768b9547936d6bbc
@@ -112,10 +112,10 @@ end
 forest derives that forest again, and two canonical records of one forest
 are one byte sequence, so each source has exactly one legal byte sequence. -/
 def RenderParseInverse : Prop :=
-  ∀ (kind : RecordKind) (bs : Bytes) (t : Node) (toks : List Tok),
+  ∀ (kind : RecordKind) (bs : Bytes) (t : Tree) (toks : List Tok),
     judgeRecord kind bs = .derived t toks →
       (∃ t' toks', judgeRecord kind (bytesOf (rendering t)) = .derived t' toks' ∧ t'.erase = t.erase) ∧
-      ∀ (bs' : Bytes) (t' : Node) (toks' : List Tok), judgeRecord kind bs' = .derived t' toks' →
+      ∀ (bs' : Bytes) (t' : Tree) (toks' : List Tok), judgeRecord kind bs' = .derived t' toks' →
         t'.erase = t.erase → canonical t bs = true → canonical t' bs' = true → bs = bs'
 
 /-- The type and the value an integer literal's shape denotes. -/
@@ -285,7 +285,7 @@ its path. A loop's body paths that reach its end or continue it go round
 again; a break resolving to it goes on after it, and a counted loop may also
 run no iteration. A value initializer the statement holds delivers to
 itself, so its delivering paths go on after it. -/
-def stmtPaths : Nat → List (Option String) → Node → List (Nat × PathEnd)
+def stmtPaths : Nat → List (Option String) → Tree → List (Nat × PathEnd)
   | 0, _, _ => []
   | fuel + 1, loops, n =>
     let s := n.stmt
@@ -330,7 +330,7 @@ def stmtPaths : Nat → List (Option String) → Node → List (Nat × PathEnd)
 
 /-- The control paths of a statement list: each path of its first statement,
 continued by the paths of the rest when it reaches its end. -/
-def blockPaths : Nat → List (Option String) → List Node → List (Nat × PathEnd)
+def blockPaths : Nat → List (Option String) → List Tree → List (Nat × PathEnd)
   | 0, _, _ => []
   | _ + 1, _, [] => [(0, .through)]
   | fuel + 1, loops, s :: rest =>
@@ -341,18 +341,18 @@ end
 /-- Whether every path of every arm or branch of a value initializer ends in
 exactly one delivery or leaves the initializer, and some path delivers
 [GIVE-1]. -/
-def pathsDeliver (fuel : Nat) (v : Node) : Bool :=
+def pathsDeliver (fuel : Nat) (v : Tree) : Bool :=
   let ps := (initBranches fuel v).flatMap (blockPaths fuel [])
   ps.all (fun (k, e) => (e == .delivers && k == 1) || e == .leaves) && ps.any (fun (_, e) => e == .delivers)
 
 /-- The value initializers of a tree. -/
-def initializers (t : Node) : List Node :=
+def initializers (t : Tree) : List Tree :=
   t.subtrees.filter fun n => n.prod == "value_if" || n.prod == "value_match"
 
 /-- Whether every statement of every block of a tree other than a delivery is
 followed only when some path of it reaches its end: FN-11's reachability,
 which leaves a statement after a delivery to GIVE-1. -/
-def reachableAfterLeaving (t : Node) : Bool :=
+def reachableAfterLeaving (t : Tree) : Bool :=
   let fuel := (t.tokens.length + 1) * 128
   t.subtrees.all fun n =>
     (bracedBlocks n.kids).all fun b =>
@@ -361,7 +361,7 @@ def reachableAfterLeaving (t : Node) : Bool :=
 
 /-- Whether no delivery of a subtree lies outside a value initializer and no
 statement follows a delivery in one block [GIVE-1]. -/
-def deliveriesPlaced : Nat → Bool → Node → Bool
+def deliveriesPlaced : Nat → Bool → Tree → Bool
   | 0, _, _ => true
   | _ + 1, _, .leaf _ => true
   | fuel + 1, inInit, .node p kids =>
@@ -378,7 +378,7 @@ in exactly one delivery or cannot reach its continuation and some path
 delivers, that no delivery lies outside a value initializer, and that no
 statement follows a delivery. -/
 def DeliveryRecursionExact : Prop :=
-  ∀ (t : Node), reachableAfterLeaving t = true →
+  ∀ (t : Tree), reachableAfterLeaving t = true →
     (giveFailures t = [] ↔
       ((initializers t).all (pathsDeliver ((t.tokens.length + 1) * 128)) = true ∧
         deliveriesPlaced ((t.tokens.length + 1) * 128) false t = true))
@@ -409,7 +409,7 @@ def IntegerMatchSelectsOne : Prop :=
 /-- GRAM-13: every construct form of a derived tree has exactly one row of
 the construct table, whatever its callee resolves to. -/
 def ConstructTableTotal : Prop :=
-  ∀ (kind : RecordKind) (bs : Bytes) (t : Node) (toks : List Tok) (callee : CalleeClass),
+  ∀ (kind : RecordKind) (bs : Bytes) (t : Tree) (toks : List Tok) (callee : CalleeClass),
     judgeRecord kind bs = .derived t toks →
     ∀ n ∈ t.subtrees, (formOf n).isSome = true → (rowsOf callee n).length = 1
 
@@ -417,7 +417,7 @@ def ConstructTableTotal : Prop :=
 /-- EX-1: the worked example passes every syntactic stage, is its own
 canonical rendering and meets GIVE-1. -/
 def WorkedExampleCanonical : Prop :=
-  ∃ (t : Node) (toks : List Tok), judgeRecord .source workedExample = .derived t toks ∧
+  ∃ (t : Tree) (toks : List Tok), judgeRecord .source workedExample = .derived t toks ∧
     canonical t workedExample = true ∧ giveFailures t = []
 
 end Kernel

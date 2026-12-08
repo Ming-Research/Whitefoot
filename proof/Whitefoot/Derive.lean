@@ -41,30 +41,30 @@ node of a production with its children in order. Every production maps to
 one node kind [GRAM-1]; a decision adds its arm's children to its
 production's node. A leaf belongs to the production that derives it there,
 which gives a fixed atom that two productions admit its meaning [FORM-6]. -/
-inductive Node where
+inductive Tree where
   | leaf (tok : Tok)
-  | node (prod : String) (kids : List Node)
+  | node (prod : String) (kids : List Tree)
   deriving Repr, Inhabited
 
 mutual
 /-- The tokens of a node, in order. -/
-def Node.tokens : Node → List Tok
+def Tree.tokens : Tree → List Tok
   | .leaf t => [t]
-  | .node _ kids => Node.tokensList kids
+  | .node _ kids => Tree.tokensList kids
 
 /-- The tokens of a list of nodes, in order. -/
-def Node.tokensList : List Node → List Tok
+def Tree.tokensList : List Tree → List Tok
   | [] => []
-  | n :: ns => Node.tokens n ++ Node.tokensList ns
+  | n :: ns => Tree.tokens n ++ Tree.tokensList ns
 end
 
 /-- The production of a node, empty for a leaf. -/
-def Node.prod : Node → String
+def Tree.prod : Tree → String
   | .leaf _ => ""
   | .node p _ => p
 
 /-- The children of a node. -/
-def Node.kids : Node → List Node
+def Tree.kids : Tree → List Tree
   | .leaf _ => []
   | .node _ ks => ks
 
@@ -113,7 +113,7 @@ def chooseArm (sats : Array (List Nat)) (a p : Nat) : Option (List ISym) :=
 of a production's node with the children of its parent so far. -/
 inductive Work where
   | sym (s : ISym)
-  | close (prod : String) (saved : List Node)
+  | close (prod : String) (saved : List Tree)
 
 /-- A derivation failure at a position. -/
 def deriveFailure (toks : Array Tok) (p : Nat) (what : String) : SyntaxFailure :=
@@ -126,7 +126,7 @@ def deriveFailure (toks : Array Tok) (p : Nat) (what : String) : SyntaxFailure :
 /-- The recognizer's loop over its stack, the position and the current
 node's children in reverse. -/
 def recognize (toks : Array Tok) (sats : Array (List Nat)) :
-    Nat → List Work → Nat → List Node → Except SyntaxFailure (List Node × Nat)
+    Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
   | 0, _, p, _ => .error (deriveFailure toks p "recognition did not end")
   | _, [], p, kids => .ok (kids.reverse, p)
   | fuel + 1, w :: st, p, kids =>
@@ -164,7 +164,7 @@ construct [FORM-1], a name in a slot whose class it does not satisfy and a
 dotted call-or-targs spelling [FORM-3] are failures of this derivation at a
 frontier where no row matches; which rule such a failure cites is
 attribution. -/
-def derive (start : String) (toks : List Tok) : Except SyntaxFailure Node :=
+def derive (start : String) (toks : List Tok) : Except SyntaxFailure Tree :=
   let arr := toks.toArray
   let sats := arr.map tokSats
   match recognize arr sats ((arr.size + 1) * 4096) [.sym (.n (ntIndex start))] 0 [] with

@@ -171,7 +171,7 @@ def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
 def params : Params where
   operation := operation
   callee := callee
-  release := fun _ _ => []
+  release := fun _ _ _ => []
   step := fun _ _ => none
   outcome := outcome
 

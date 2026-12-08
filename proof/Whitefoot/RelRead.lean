@@ -25,10 +25,10 @@ namespace Kernel
 namespace RelRead
 
 /-- The bytes of a node's tokens. -/
-def text (n : Node) : String := String.join (n.tokens.map (·.text))
+def text (n : Tree) : String := String.join (n.tokens.map (·.text))
 
 /-- A bound on the nesting of a node's subtrees. -/
-def fuelOf (n : Node) : Nat := n.tokens.length * 4 + 8
+def fuelOf (n : Tree) : Nat := n.tokens.length * 4 + 8
 
 /-- Operands in order. -/
 def termsOf : List Term → Terms
@@ -56,7 +56,7 @@ def truthRowOf : String → Option TruthRow
 mutual
 /-- An `affine_expr`: its terms, combined from left to right by the
 `affine_add_op` between them. -/
-def affineExpr : Nat → Node → Option Term
+def affineExpr : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -67,7 +67,7 @@ def affineExpr : Nat → Node → Option Term
     | [] => none
 
 /-- The rest of an `affine_expr` after its first term. -/
-def addTail : Nat → Term → List Node → Option Term
+def addTail : Nat → Term → List Tree → Option Term
   | 0, _, _ => none
   | _ + 1, acc, [] => some acc
   | fuel + 1, acc, op :: t :: rest =>
@@ -77,7 +77,7 @@ def addTail : Nat → Term → List Node → Option Term
   | _ + 1, _, [_] => none
 
 /-- An `affine_term`: a factor, or the product of two. -/
-def affineTerm : Nat → Node → Option Term
+def affineTerm : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -90,7 +90,7 @@ def affineTerm : Nat → Node → Option Term
 
 /-- An `affine_factor`: an atom, a call, or a parenthesized `affine_expr`,
 whose parentheses only group. -/
-def affineFactor : Nat → Node → Option Term
+def affineFactor : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -99,7 +99,7 @@ def affineFactor : Nat → Node → Option Term
     | _ => none
 
 /-- An `atom` as a value: a typed integer literal, or a read of its place. -/
-def atom : Nat → Node → Option Term
+def atom : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -111,7 +111,7 @@ def atom : Nat → Node → Option Term
     | _ => none
 
 /-- A `place` as a read: its base, then each step in order. -/
-def place : Nat → Node → Option Term
+def place : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -122,7 +122,7 @@ def place : Nat → Node → Option Term
     | [] => none
 
 /-- A `pbase`: a name, or the entry former over a name and its steps. -/
-def pbase : Nat → List Node → Option Term
+def pbase : Nat → List Tree → Option Term
   | 0, _ => none
   | _ + 1, [.leaf x] => some (.name x.text)
   | fuel + 1, .leaf _ :: .leaf _ :: .leaf x :: rest =>
@@ -131,7 +131,7 @@ def pbase : Nat → List Node → Option Term
 
 /-- A read extended by `psuffix` steps: a field, a variant's payload field,
 a subscript by a value, or the referent. -/
-def stepsOn : Nat → Term → List Node → Option Term
+def stepsOn : Nat → Term → List Tree → Option Term
   | 0, _, _ => none
   | _ + 1, t, [] => some t
   | fuel + 1, t, s :: rest =>
@@ -148,7 +148,7 @@ def stepsOn : Nat → Term → List Node → Option Term
 
 /-- A `call` in a relation: one operation table row, named by its callee's
 spelling, at the type arguments it writes, applied to its atoms in order. -/
-def call : Nat → Node → Option Term
+def call : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
     let ck := n.kids
@@ -163,7 +163,7 @@ def call : Nat → Node → Option Term
       | none => none
 
 /-- Atoms as values, in order. -/
-def atoms : Nat → List Node → Option (List Term)
+def atoms : Nat → List Tree → Option (List Term)
   | 0, _ => none
   | _ + 1, [] => some []
   | fuel + 1, a :: rest =>
@@ -176,7 +176,7 @@ mutual
 /-- A `relation`: a `truth_call`; a value alone; a comparison or an infix
 `defined` row between two values, by its `clause_op`'s spelling; a variant
 atom, with `not` its negation; or an `unchanged` atom. -/
-def relation : Nat → Node → Option Rel
+def relation : Nat → Tree → Option Rel
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -197,7 +197,7 @@ def relation : Nat → Node → Option Rel
     | _ => none
 
 /-- A `truth_call`: its row over one or two relations. -/
-def truthCall : Nat → Node → Option Rel
+def truthCall : Nat → Tree → Option Rel
   | 0, _ => none
   | fuel + 1, n =>
     match n.kids with
@@ -213,10 +213,10 @@ def truthCall : Nat → Node → Option Rel
 end
 
 /-- Relations in order. -/
-def relations (fuel : Nat) (ns : List Node) : Option (List Rel) := ns.mapM (relation fuel)
+def relations (fuel : Nat) (ns : List Tree) : Option (List Rel) := ns.mapM (relation fuel)
 
 /-- A `range_binder`: its variable and the two ends of its half-open range. -/
-def binder (fuel : Nat) (n : Node) : Option Binder :=
+def binder (fuel : Nat) (n : Tree) : Option Binder :=
   match n.kids with
   | [.leaf x, _, a, _, b] =>
     match affineExpr fuel a, affineExpr fuel b with
@@ -226,7 +226,7 @@ def binder (fuel : Nat) (n : Node) : Option Binder :=
 
 /-- A `range_clause`: its name, its binders, the guards before its `:` and
 the conclusions after it. -/
-def rangeClause (n : Node) : Option RangeClause :=
+def rangeClause (n : Tree) : Option RangeClause :=
   let fuel := fuelOf n
   let kids := n.kids
   match kids, kids.findIdx? (·.isLeafOf ":") with
@@ -241,7 +241,7 @@ def rangeClause (n : Node) : Option RangeClause :=
   | _, _ => none
 
 /-- What a clause node states: its `relation` or its `range_clause`. -/
-def stated (n : Node) : Option Stated :=
+def stated (n : Tree) : Option Stated :=
   match n.kids.find? fun k => k.prod == "relation" || k.prod == "range_clause" with
   | some k =>
     if k.prod == "relation" then (relation (fuelOf k) k).map Stated.rel
@@ -250,9 +250,9 @@ def stated (n : Node) : Option Stated :=
 
 /-- A `result_route`: the result it names, its variant and its field
 binders. -/
-def route (n : Node) : Option Route :=
+def route (n : Tree) : Option Route :=
   let kids := n.kids
-  let (result, rest) : Option String × List Node := match kids with
+  let (result, rest) : Option String × List Tree := match kids with
     | .leaf x :: .leaf i :: rest => if i.text == "is" then (some x.text, rest) else (none, kids)
     | _ => (none, kids)
   match rest with
@@ -266,7 +266,7 @@ def route (n : Node) : Option Route :=
 
 /-- A `contract_block`: its definitions, requirements and postconditions in
 written order. -/
-def contractBlock (n : Node) : Option ContractBlock :=
+def contractBlock (n : Tree) : Option ContractBlock :=
   let defines := (n.kids.filter (·.prod == "contract_define")).mapM fun d =>
     match d.kids with
     | [_, .leaf x, _, r, _] => (relation (fuelOf r) r).map fun rhs => ({ name := x.text, rhs } : Define)
@@ -284,7 +284,7 @@ def contractBlock (n : Node) : Option ContractBlock :=
   | _, _, _ => none
 
 /-- A `header_invariant`: a named relation, or a range clause. -/
-def headerInvariant (n : Node) : Option HeaderInvariant :=
+def headerInvariant (n : Tree) : Option HeaderInvariant :=
   match n.kids with
   | [_, .leaf x, _, r] => (relation (fuelOf r) r).map (HeaderInvariant.rel x.text)
   | [_, c] => (rangeClause c).map HeaderInvariant.range
@@ -292,7 +292,7 @@ def headerInvariant (n : Node) : Option HeaderInvariant :=
 
 /-- An `invariant_stmt`: its name, its relation and the steps of its
 certificate as written. -/
-def localInvariant (n : Node) : Option LocalInvariant :=
+def localInvariant (n : Tree) : Option LocalInvariant :=
   match n.kids with
   | _ :: .leaf x :: _ :: r :: rest =>
     let uses := rest.filter (·.prod == "proof_use")
@@ -302,7 +302,7 @@ def localInvariant (n : Node) : Option LocalInvariant :=
 
 /-- A `type_invariant`: a named relation over its binder, or a range clause
 over it. -/
-def typeInvariant (n : Node) : Option TypeInvariant :=
+def typeInvariant (n : Tree) : Option TypeInvariant :=
   match n.kids with
   | [_, .leaf x, _, .leaf b, _, _, r, _] => (relation (fuelOf r) r).map (TypeInvariant.rel x.text b.text)
   | [_, _, .leaf b, _, _, c, _] => (rangeClause c).map (TypeInvariant.range b.text)

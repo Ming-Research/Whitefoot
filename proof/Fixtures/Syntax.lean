@@ -82,7 +82,7 @@ def legalChar (s : String) : Bool :=
   | _ => false
 
 /-- The derivation tree of a source that passes the syntactic stages. -/
-def treeOf (src : String) : Option Node :=
+def treeOf (src : String) : Option Tree :=
   match judgeRecord .source (bytesOf src) with
   | .derived t _ => some t
   | _ => none
@@ -100,7 +100,7 @@ def passes (ctx : Context) (src : String) : Bool :=
   | none => false
 
 /-- The bytes of a node's tokens. -/
-def textOf (n : Node) : String := String.join (n.tokens.map (·.text))
+def textOf (n : Tree) : String := String.join (n.tokens.map (·.text))
 
 /-- A context in which the expressions written `bools` are `Bool`s, those of
 `ints` integers of their type and those of `enums` enums; the paths of

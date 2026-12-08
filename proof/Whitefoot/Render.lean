@@ -69,7 +69,7 @@ structure Piece where
   deriving Inhabited
 
 /-- Whether a node is a leaf of a spelling. -/
-def Node.isLeafOf (n : Node) (s : String) : Bool :=
+def Tree.isLeafOf (n : Tree) (s : String) : Bool :=
   match n with
   | .leaf t => t.text == s
   | .node _ _ => false
@@ -80,7 +80,7 @@ def Node.isLeafOf (n : Node) (s : String) : Bool :=
 /-- Whether a `for_stmt` or `loop_stmt` has a header whose elements stand on
 lines of their own: a `header_invariant` or an `apart_clause` in a counted
 loop, any parenthesized invariant header in an ordinary loop [FORM-2]. -/
-def splitHeader (p : String) (kids : List Node) : Bool :=
+def splitHeader (p : String) (kids : List Tree) : Bool :=
   match p with
   | "for_stmt" => kids.any fun k => k.prod == "header_invariant" || k.prod == "apart_clause"
   | "loop_stmt" => kids.any (·.isLeafOf "(")
@@ -91,7 +91,7 @@ mutual
 -- spec FORM-2 7d5cbeeb91e26bde
 /-- The pieces of a node rendered at depth `d`, the first of them taking the
 line boundary `pending`. -/
-def renderNode (d : Nat) (pending : Option (Nat × Bool)) : Node → List Piece
+def renderNode (d : Nat) (pending : Option (Nat × Bool)) : Tree → List Piece
   | .leaf t => [{ tok := t, parent := "", brk := pending }]
   | .node p kids => renderKids p d (splitHeader p kids) pending 0 false false kids
 
@@ -100,7 +100,7 @@ def renderNode (d : Nat) (pending : Option (Nat × Bool)) : Node → List Piece
 terminal follows one of them, and `inHeader` that it lies in a split loop
 header. -/
 def renderKids (p : String) (d : Nat) (split : Bool) (pending : Option (Nat × Bool))
-    (inside : Nat) (afterOpen inHeader : Bool) : List Node → List Piece
+    (inside : Nat) (afterOpen inHeader : Bool) : List Tree → List Piece
   | [] => []
   | .leaf t :: rest =>
     if t.text == "{" && blockRows.contains p then
@@ -129,7 +129,7 @@ end
 -- spec FORM-2 45df0555b4754e39
 /-- The kind of a top-level item or graph row for the runs that stand on
 consecutive lines: the production of the item's declaration. -/
-def itemKind (n : Node) : String :=
+def itemKind (n : Tree) : String :=
   match n with
   | .node "item" kids => ((kids.filter fun k => k.prod != "").head?.map (·.prod)).getD ""
   | .node p _ => p
@@ -146,7 +146,7 @@ def joinsRun (prev next : String) : Bool :=
 -- spec FORM-2 f5ad04f76595f7a2
 /-- The pieces of a record's forest: each top-level item at depth zero on a
 new line, after one empty line unless it continues a run. -/
-def renderItems : Option String → List Node → List Piece
+def renderItems : Option String → List Tree → List Piece
   | _, [] => []
   | prev, n :: rest =>
     let k := itemKind n
@@ -221,13 +221,13 @@ def layoutText (acc : String) : Option Piece → List Piece → String
 
 /-- The forest of a record's tree: the items of a source record, the rows of
 a graph record [FORM-2]. -/
-def forest (tree : Node) : List Node := tree.kids
+def forest (tree : Tree) : List Tree := tree.kids
 
 -- spec FORM-2 8525c9c82002d7b3
 -- spec FORM-2 d4624e4be805c684
 /-- The canonical rendering of a record whose complete derivation is the
 tree [FORM-2]. -/
-def rendering (tree : Node) : String := layoutText "" none (renderItems none (forest tree))
+def rendering (tree : Tree) : String := layoutText "" none (renderItems none (forest tree))
 
 -- spec FORM-1 338bed07ed6da0f2
 -- spec FORM-2 faaea977dc5003a0
@@ -236,6 +236,6 @@ def rendering (tree : Node) : String := layoutText "" none (renderItems none (fo
 forest byte for byte [FORM-2]: non-canonical input is rejected, never
 formatted on the writer's behalf [FORM-1]. It is judged in the canonical
 rendering stage, once every record has a complete derivation. -/
-def canonical (tree : Node) (bs : Bytes) : Bool := bytesOf (rendering tree) == bs
+def canonical (tree : Tree) (bs : Bytes) : Bool := bytesOf (rendering tree) == bs
 
 end Kernel

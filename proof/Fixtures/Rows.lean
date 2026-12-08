@@ -12,7 +12,9 @@ update by an operation call with a truth application and a move, an ordinary
 loop left by a break past an erased invariant with a proof block, and a
 subscript of an array an operation fills. Each runs on
 the machine under the provisional parameters, and its `#guard` fails the
-build when it ends with another exit status.
+build when it ends with another exit status. Last, a subscript through a
+range reference, one row on a store written by hand, since no row forms
+such a reference yet.
 -/
 
 namespace RowProbe
@@ -107,5 +109,48 @@ def intMatch (x : String) : String :=
 -- A subscript step of an array a call of an operation row fills.
 #guard exitOf ("fn main() -> status: std::process::ExitStatus pure {\n" ++
   "  let a = array_filled::<u8, 4>(value: 7_u8);\n  let v = a[2_u64];\n" ++ exitWith "v") == some 7
+
+/-- The integer the binding `byte` holds after the row of
+`let byte = source^[i];` runs with `source` holding a range reference whose
+elements are elements 2 and 0 of the array `a`, in that order [REF-4]; or
+why the row is stuck. No row forms a range reference yet, so the store is
+written by hand. -/
+def rangeRead (offset : String) : Except String Int :=
+  let src := "fn pick(source: &[u8]) -> result: u8 reads(source) {\n  let byte = source^[" ++ offset ++
+    "];\n  return byte;\n}\n"
+  match judgeRecord .source (bytesOf src) with
+  | .derived t _ =>
+    let act : ActId := (0, 0)
+    let a := Place.binding act "a"
+    let elems := Owned.agg false 0 (.full (.int 8 false 10) (.full (.int 8 false 20) (.full (.int 8 false 30) .nil)))
+    let store := ((({} : Store).beginActivation act).setRoot (.binding act "a") (some (.owned elems))).setRoot
+      (.binding act "source") (some (.range a [{ a with path := [2] }, { a with path := [0] }]))
+    match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "pick", pos := [0] } act) store [] with
+    | .ok s _ _ =>
+      match s.get? (Place.binding act (binderName "byte" [0])) with
+      | some (.owned (.int _ _ z)) => .ok z
+      | _ => .error "the binding holds no integer"
+    | .stuck why => .error why
+  | _ => .error "the source does not derive"
+
+/-- Whether a read gave the integer `z`. -/
+def gives (r : Except String Int) (z : Int) : Bool :=
+  match r with
+  | .ok w => w == z
+  | .error _ => false
+
+/-- Whether a read was stuck for the reason `why`. -/
+def stuckFor (r : Except String Int) (why : String) : Bool :=
+  match r with
+  | .error w => w == why
+  | .ok _ => false
+
+-- A subscript through a range reference selects its element at the offset in
+-- the reference's order, not the base's: element 1 is `a[0]`.
+#guard gives (rangeRead "1_u64") 10
+#guard gives (rangeRead "0_u64") 30
+-- An offset past the reference's elements selects none, though the base has
+-- an element there.
+#guard stuckFor (rangeRead "2_u64") "a subscript past the elements of a range reference"
 
 end RowProbe

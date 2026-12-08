@@ -29,14 +29,16 @@
 #   outside ID HASH REASON
 #
 # only when it states nothing of the machine's behavior (`Rejection: none.`);
-# when another rule owns its whole content, which the reason names with its
-# part; or when it only attributes a rejection that a marked sentence already
-# decides, saying which rule a rejection cites, where, with what payload or
-# expected terminals, which of several defects comes first, or in which stage
-# it is judged, so that it changes no verdict and no run (#352's conclusion
-# leaves diagnostics outside the proof's target). Every rule or table row a
-# chapter adds needs its entry here in the same change (spec/next/README.md).
-# Lines starting with `#` are comments.
+# when it is the sentence stating the stage that judges the rule's rejection
+# [DIAG-4], which decides which rejection is reported and no verdict, and
+# which part L14's model of rejections reads; when another rule owns its whole
+# content, which the reason names with its part; or when it only attributes a
+# rejection that a marked sentence already decides, saying which rule a
+# rejection cites, where, with what payload or expected terminals, or which of
+# several defects comes first, so that it changes no verdict and no run
+# (#352's conclusion leaves diagnostics outside the proof's target). Every rule
+# or table row a chapter adds needs its entry here in the same change
+# (spec/next/README.md). Lines starting with `#` are comments.
 
 # Chapter 2, the execution model: part L1.
 rule EXEC-1
@@ -90,14 +92,14 @@ outside GRAM-4 85f24da71067893e invariant_stmt, header_invariant and affine_expr
 outside GRAM-4 07dbfaafb59d01dd attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-5 a8a3094bdca5e321 the relation and range clause productions are REL-1's (part L7)
 outside GRAM-5 f16f7b7482d1839e attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-6 21ab60044be41602 attribution only: changes no verdict and no run, the stage that judges the rule
+outside GRAM-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
 outside GRAM-6 595e144dae7127c9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-7 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside GIVE-1 21ab60044be41602 attribution only: changes no verdict and no run, the stage that judges the rule
+outside GIVE-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
 outside GIVE-1 197bfd1110839707 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GIVE-2 21ab60044be41602 attribution only: changes no verdict and no run, the stage that judges the rule
+outside GIVE-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
 outside GIVE-2 4feca2621745bc6e attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-8 21ab60044be41602 attribution only: changes no verdict and no run, the stage that judges the rule
+outside GRAM-8 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
 outside GRAM-8 1c8ef6fcc678a1f9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-9 6bf965a1695c9b6e attribution only: changes no verdict and no run, the forbidden start a derivation failure cites
 outside GRAM-9 35606fc7f623c223 attribution only: changes no verdict and no run, the forbidden-start table
@@ -107,9 +109,9 @@ outside GRAM-9 8305264c8228b2ad attribution only: changes no verdict and no run,
 outside GRAM-9 2033bcb9ffd1e7f7 attribution only: changes no verdict and no run, a row of the forbidden-start table
 outside GRAM-9 ec90bd2db6c83065 attribution only: changes no verdict and no run, a row of the forbidden-start table
 outside GRAM-9 b2a2161f56514b3f attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-12 21ab60044be41602 attribution only: changes no verdict and no run, the stage that judges the rule
+outside GRAM-12 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
 outside GRAM-12 fa1d9425984296d9 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
-outside GRAM-14 21ab60044be41602 attribution only: changes no verdict and no run, the stage that judges the rule
+outside GRAM-14 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
 outside GRAM-14 48e748c84fee0918 attribution only: changes no verdict and no run, the rule, place and payload of a rejection
 outside GRAM-13 14958679fb5a8680 the attribution and projection of declared effects are EFF-2's (part L6), and allocation and release contribute none by STOR-8 (part L1)
 outside GRAM-13 53e87809fe712882 Rejection: none. states no behavior of the machine
@@ -251,27 +253,51 @@ outside OP-16 53e87809fe712882 Rejection: none.
 outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
 
 # Chapter 7, places, ownership and references: part L4.
-pending OWN-15 L4
-pending OWN-7 L4
-pending WIN-1 L4
-pending WIN-2 L4
-pending OWN-1 L4
-pending OWN-16 L4
-pending OWN-17 L4
-pending OWN-13 L4
-pending OWN-11 L4
-pending LIV-1 L4
-pending PROV-6 L4
-pending PROV-7 L4
-pending WIN-3 L4
-pending WIN-4 L4
-pending STOR-3 L4
-pending REF-1 L4
-pending REF-2 L4
-pending REF-3 L4
-pending REF-4 L4
-pending OWN-9 L4
-pending OWN-8 L4
+rule OWN-15
+rule OWN-7
+rule WIN-1
+rule WIN-2
+rule OWN-1
+rule OWN-16
+rule OWN-17
+rule OWN-13
+rule OWN-11
+rule LIV-1
+rule PROV-6
+rule PROV-7
+rule WIN-3
+rule WIN-4
+rule STOR-3
+rule REF-1
+rule REF-2
+rule REF-3
+rule REF-4
+rule OWN-9
+rule OWN-8
+
+# Lines of chapter 7 that state nothing of the machine's behavior, or state
+# the stage that judges a rejection.
+outside OWN-15 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OWN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside WIN-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside WIN-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OWN-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-16 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-17 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-13 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OWN-11 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside LIV-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside PROV-6 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside PROV-7 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside WIN-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside WIN-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside STOR-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REF-1 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside REF-2 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside REF-3 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside REF-4 21ab60044be41602 the stage sentence decides which rejection is reported and no verdict [DIAG-4]; part L14 models it
+outside OWN-9 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside OWN-8 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 8, operations and the operation table: part L5.
 pending TABLE.operation L5

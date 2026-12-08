@@ -262,17 +262,17 @@ def constructTable : List ConstructRow := [
 ]
 
 /-- Whether a node's children hold a leaf with exactly these bytes. -/
-def hasLeaf (kids : List Node) (s : String) : Bool :=
+def hasLeaf (kids : List Tree) (s : String) : Bool :=
   kids.any fun k =>
     match k with
     | .leaf t => t.text == s
     | .node _ _ => false
 
 /-- Whether a node's children hold a node of a production. -/
-def hasNode (kids : List Node) (p : String) : Bool := kids.any (·.prod == p)
+def hasNode (kids : List Tree) (p : String) : Bool := kids.any (·.prod == p)
 
 /-- The first child of a node, when it is a leaf, with its token. -/
-def firstLeaf? : List Node → Option Tok
+def firstLeaf? : List Tree → Option Tok
   | .leaf t :: _ => some t
   | _ => none
 
@@ -283,7 +283,7 @@ two `let_stmt` rows, the five `psuffix` rows and the marked calls; an `atom`
 is a construct only as a literal or a `move`, and a `let_stmt` that binds
 one name is the construct of its right side. A field step and a payload step
 are told apart by the shape of the token after the `.` [GRAM-5]. -/
-def formOf (n : Node) : Option (String × String) :=
+def formOf (n : Tree) : Option (String × String) :=
   match n with
   | .leaf _ => none
   | .node p kids =>
@@ -319,10 +319,10 @@ def formOf (n : Node) : Option (String × String) :=
 /-- Whether a `set` statement's right side is an in-place update: a call
 whose first argument is the target place itself [OP-12]. The judgment of the
 callee's result condition is OP-12's; here the written shape selects. -/
-def isInPlaceUpdate (kids : List Node) : Bool :=
+def isInPlaceUpdate (kids : List Tree) : Bool :=
   match kids.find? (·.prod == "place"), kids.find? (·.prod == "expr") with
   | some target, some (.node _ [.node "call" ck]) =>
-    let firstArg : Option Node := ck.findSome? fun k =>
+    let firstArg : Option Tree := ck.findSome? fun k =>
       match k with
       | .node "atom_list" (a :: _) => some a
       | .node "fieldinit_list" (.node _ [_, _, a] :: _) => some a
@@ -335,7 +335,7 @@ def isInPlaceUpdate (kids : List Node) : Bool :=
 -- spec GRAM-13 4157197529794437
 /-- Whether a row's selector holds of a node, the callee of a call resolving
 to `callee` [GRAM-13]. -/
-def Selects.holds (s : Selects) (callee : CalleeClass) (n : Node) : Bool :=
+def Selects.holds (s : Selects) (callee : CalleeClass) (n : Tree) : Bool :=
   match s with
   | .always => true
   | .inPlaceUpdate yes => isInPlaceUpdate n.kids == yes
@@ -346,7 +346,7 @@ def Selects.holds (s : Selects) (callee : CalleeClass) (n : Node) : Bool :=
 -- spec GRAM-13 4157197529794437
 /-- The rows of the construct table that a node of a derivation tree takes,
 its callee resolving to `callee` when it is a call [GRAM-13]. -/
-def rowsOf (callee : CalleeClass) (n : Node) : List ConstructRow :=
+def rowsOf (callee : CalleeClass) (n : Tree) : List ConstructRow :=
   match formOf n with
   | none => []
   | some (form, alt) =>

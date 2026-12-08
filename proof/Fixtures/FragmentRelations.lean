@@ -85,7 +85,7 @@ def fragmentSetting : RelSetting where
 
 /-- The type a `type` node names: an integer type, `unit`, `Bool`,
 `Array<T, N>` of an integer element type, or another type by its path. -/
-def tyOfNode (n : Node) : Whitefoot.Ty :=
+def tyOfNode (n : Tree) : Whitefoot.Ty :=
   match n.kids with
   | [.leaf t] =>
     match List.lookup t.text intTyNames with
@@ -101,13 +101,13 @@ def tyOfNode (n : Node) : Whitefoot.Ty :=
   | _ => .named ((RelRead.text n).splitOn "::")
 
 /-- The type of the first `type` among a node's children. -/
-def typeAmong (kids : List Node) : Option Whitefoot.Ty :=
+def typeAmong (kids : List Tree) : Option Whitefoot.Ty :=
   (kids.find? fun k => k.prod == "type" || k.prod == "rtype").map fun k =>
     if k.prod == "rtype" then ((k.kids.find? (·.prod == "type")).map tyOfNode).getD (tyOfNode k) else tyOfNode k
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
 parameter, which the fragment has none of, by the name of no type. -/
-def paramTys (decl : Node) : List (String × Whitefoot.Ty) :=
+def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
   match decl.kids.find? (·.prod == "param_list") with
   | some pl =>
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
@@ -118,7 +118,7 @@ def paramTys (decl : Node) : List (String × Whitefoot.Ty) :=
   | none => []
 
 /-- The results a `fn_decl` node declares, with their types. -/
-def resultTys (decl : Node) : List (String × Whitefoot.Ty) :=
+def resultTys (decl : Tree) : List (String × Whitefoot.Ty) :=
   (decl.kids.filter (·.prod == "result_binding")).filterMap fun r =>
     match r.kids with
     | .leaf x :: rest => (typeAmong rest).map (x.text, ·)
@@ -126,7 +126,7 @@ def resultTys (decl : Node) : List (String × Whitefoot.Ty) :=
 
 /-- The type of an atom, given the types of the bindings in scope by source
 name: a literal's suffix type, or a binding's type through its subscripts. -/
-def atomTy (env : List (String × Whitefoot.Ty)) (a : Node) : Option Whitefoot.Ty :=
+def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) : Option Whitefoot.Ty :=
   match a.kids with
   | [.leaf t] =>
     match literalValue t with
@@ -151,7 +151,7 @@ result, the variants `True` and `False` `Bool`, `exit_status` an exit
 status, `array_filled::<T, N>` an array, and a table row its operand's type
 or `Bool`. -/
 def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List (String × Whitefoot.Ty))
-    (e : Node) : Option Whitefoot.Ty :=
+    (e : Tree) : Option Whitefoot.Ty :=
   match e.kids with
   | [a, t] =>
     match t.prod, t.kids with
@@ -192,7 +192,7 @@ parameters and results with their types, and the type of each binding its
 statements bind, by binder name, onto its parameters'. -/
 structure FnInfo where
   fn : SourceFn
-  decl : Node
+  decl : Tree
   params : List (String × Whitefoot.Ty)
   results : List (String × Whitefoot.Ty)
   tys : List (String × Whitefoot.Ty)
@@ -203,7 +203,7 @@ def FnInfo.scopeTys (fi : FnInfo) (pos : SPos) : List (String × Whitefoot.Ty) :
   (scopeAt fi.fn pos).filterMap fun (x, b) => (List.lookup b fi.tys).map (x, ·)
 
 /-- Each function of a source, from the `fn_decl` nodes of its tree. -/
-def fnInfos (tree : Node) (src : Source) : List FnInfo :=
+def fnInfos (tree : Tree) (src : Source) : List FnInfo :=
   let decls := (tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head?).filter
     (·.prod == "fn_decl")
   let results : List (String × Whitefoot.Ty) := decls.filterMap fun d =>

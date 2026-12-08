@@ -102,10 +102,12 @@ definition that makes it.
   which part L2 executes (`sourceRowOf` in `Whitefoot/Rows.lean`), gives a return
   no access beyond its expressions' and makes the releases of the scopes it
   leaves before its edge to the return sink; which places those are is the
-  release parameter that STOR-3 and LIV-1 (part L4) give. Until part L4
-  gives it the parameter releases nothing, so the reading stands for a
-  binding whose release does work; the return that ends the execution is not
-  checked (EXEC-8).
+  release parameter that STOR-3 and LIV-1 (part L4) give. Part L4's
+  `releaseParam` builds it from its analysis, but nothing reads a body and
+  its analysis off L2's derivation tree yet, so the cases run under the
+  provisional parameter, which releases nothing, and the reading stands for
+  a binding whose release does work; the return that ends the execution is
+  not checked (EXEC-8).
 
 ## Density
 

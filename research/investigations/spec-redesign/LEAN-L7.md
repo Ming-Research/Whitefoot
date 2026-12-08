@@ -67,13 +67,18 @@ prefix, and keeps it across a write of the contents.
   `Whitefoot/RelRead.lean`; L7's checks on the conformance fragment now run
   on L2's front end and rows (below).
 - **Part L4 and item 492.** Item 492 adds to L1 a form of reference that
-  records the selected elements in order, and two events, a reference bound
-  to a root and bindings leaving scope. The new reference form meets L7 in
-  one function, `stepDeref` in `RelMeaning.lean`, which follows the one form
-  L1 has today: whichever of 492 and 495 merges second adds the branch that
-  reads a subscript through the recorded elements. The events define
-  `History` and `refValid`, which L7 only reads, so they need no change to
-  L7. 492's change to what a release walks does not meet L7.
+  records its base and the selected elements in order, and two events, a reference bound
+  to a root and bindings leaving scope. The new reference form meets L7 at
+  its referent selection: `stepDeref` in `RelMeaning.lean` reads every
+  reference through L4's `derefStep` (`Interface/Deref.lean`), and a range
+  reference's referent is the cursor `through`, which only a subscript
+  (`stepIndex`) and its `len` (`Cursor.measure`) read, through the recorded
+  elements. The events define `History` and `refValid`, which L7 only reads,
+  so they need no change to L7; `RelSetting.withOwnership` puts L4's into a
+  setting, and `PlaceCtx.atNode` gives a header or local invariant its live
+  roots and counted binder from L4's analysis (both in
+  `Interface/Relations.lean`). 492's change to what a release walks does not
+  meet L7.
 - **Part L6 and const generics.** `constant`'s key is a bare spelling for
   the whole setting, while a const generic's value belongs to one function
   instance: a caller and a callee whose const generics are both spelled `N`,
