@@ -7,12 +7,13 @@ use super::super::super::derive::literal::{Lin, Literal};
 use super::super::super::derive::number::Num;
 use super::super::super::derive::problem::{AtomKey, Former};
 use super::super::super::derive::{self, Outcome, Shortcuts};
+use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
 use super::super::{Claim, ExitAnswer, Slot, Unsupported};
 use super::{answer_of, atom, forms_of, kept, with_row_state, with_sources_of};
 use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
-use crate::semantic::kernel::relation::Written;
+use crate::semantic::kernel::relation::{Formed as FormedRelation, Written};
 use crate::semantic::kernel::state::facts::{Fact, FamilySum};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
@@ -211,13 +212,36 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
     });
 }
 
-/// [C6] the one derivation declines a range clause's goal, and the walk
-/// lists its record as an unsupported stop with that reason.
+/// [C6] a postcondition whose contract is a range clause, which the table
+/// holds here in place of the written `ensures`, poses a clause goal; the
+/// one derivation declines it, and the walk lists the record as an
+/// unsupported stop with that reason.
 #[test]
 fn a_range_clause_goal_is_an_unsupported_stop() {
-    let items = "fn narrowed(items: &Slots<i64>, x: i64) -> result: i64 pure contract {\n  requires 0_i64 <= x;\n  requires forall bounds(k in 0_u64..items^.len): x < items^[k];\n  ensures forall shifted(k in 0_u64..items^.len): result < items^[k];\n} {\n  let shifted = ishr(x, 1_u32);\n  return shifted;\n}\n";
+    let items = "fn narrowed(items: &Slots<i64>, x: i64) -> result: i64 pure contract {\n  requires forall bounds(k in 0_u64..items^.len): x < items^[k];\n  ensures result <= x;\n} {\n  return x;\n}\n";
     let forms = forms_of(items, &["narrowed"]);
-    let form = kept(&forms, "narrowed");
+    let mut form = kept(&forms, "narrowed").clone();
+    let id = form.function.id;
+    let clause = form
+        .contracts
+        .requirements(id)
+        .iter()
+        .find_map(|contract| match &contract.formed {
+            Ok(FormedRelation::Forall(clause)) => Some(clause.clone()),
+            _ => None,
+        })
+        .expect("the range requirement is formed");
+    let written = form.contracts.postconditions(id).first().cloned().expect("the postcondition is formed");
+    let mut contracts = ContractTable::default();
+    contracts.add(
+        id,
+        ClauseKind::Ensures,
+        Contract {
+            formed: Ok(FormedRelation::Forall(clause)),
+            ..written
+        },
+    );
+    form.contracts = contracts;
     let mut state = form.state().expect("the state forms");
     let sources = form.sources(&mut state, &mut one()).expect("the sources form");
     let record = form

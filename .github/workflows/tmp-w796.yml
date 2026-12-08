@@ -2,7 +2,10 @@
 # work changes (decision fast-checks-never-run-a-whole-walk): the three
 # growth probes of the derivation over the real fact sources, and the corpus
 # tests of the new checker's recordings with the relation formation and type
-# property tests, which read one corpus walk in one process. Deleted before the full check.
+# property tests, which read one corpus walk in one process. Each step's log
+# is pushed as the tag tmp-w796-<commit>, which git fetches where the run's
+# page cannot be read; the tags and this file are deleted before the full
+# check.
 name: tmp w796
 
 on:
@@ -13,6 +16,9 @@ env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_GATE_LTO: "off"
+
+permissions:
+  contents: write
 
 jobs:
   walks:
@@ -31,28 +37,46 @@ jobs:
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_CHECK_LOCK_DIR=$RUNNER_TEMP/check-lock" >> "$GITHUB_ENV"
           echo "WHITEFOOT_CHECK_TIMEOUT=7200" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/logs"
 
       - name: Fetch locked compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
 
       - name: Build the library tests
         run: |
+          set -o pipefail
           perl .github/run-check.pl tmp/build cargo test --manifest-path compiler/Cargo.toml \
-            --profile gate --locked --offline --lib --no-run
+            --profile gate --locked --offline --lib --no-run 2>&1 | tee "$RUNNER_TEMP/logs/build.log"
           sh .github/host-toolchain.sh wait
 
       - name: The growth probes
         if: ${{ !cancelled() }}
         run: |
+          set -o pipefail
           perl .github/run-check.pl tmp/probes cargo test --manifest-path compiler/Cargo.toml \
             --profile gate --locked --offline --lib -- --nocapture \
-            semantic::tests::kernel_derive::probes::a_
+            semantic::tests::kernel_derive::probes::a_ 2>&1 | tee "$RUNNER_TEMP/logs/probes.log"
 
       - name: The corpus walk
         if: ${{ !cancelled() }}
         run: |
+          set -o pipefail
           perl .github/run-check.pl tmp/corpus cargo test --manifest-path compiler/Cargo.toml \
             --profile gate --locked --offline --lib -- --nocapture \
             driver::tests::kernel_corpus:: \
             driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms \
-            driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
+            driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed \
+            2>&1 | tee "$RUNNER_TEMP/logs/corpus.log"
+
+      - name: Publish the logs
+        if: ${{ always() }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/logs"
+          git init -q .
+          git add -A
+          git -c user.name="tmp w796" -c user.email="tmp-w796@users.noreply.github.com" \
+            commit -q -m "tmp w796 logs of $GITHUB_SHA, run $GITHUB_RUN_ID"
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/tags/tmp-w796-${GITHUB_SHA}"

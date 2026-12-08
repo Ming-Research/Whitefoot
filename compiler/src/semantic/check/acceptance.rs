@@ -523,10 +523,20 @@ impl<'unit> TypeContext<'unit> {
             .map(|(_, record, answer)| (record, answer))
             .or_else(|| relations.into_iter().next());
         if let Some((record, answer)) = selected {
-            return Err(CheckStop::source_issue(
-                self.undischarged_issue(function, record, answer)?,
-            ));
+            let issue = self.undischarged_issue(function, record, answer)?;
+            #[cfg(test)]
+            super::super::kernel::state::recording::answered(
+                function,
+                function
+                    .obligations
+                    .iter()
+                    .position(|listed| std::ptr::eq(listed, record))
+                    .map(|index| (index, format!("{:?}", issue.kind))),
+            );
+            return Err(CheckStop::source_issue(issue));
         }
+        #[cfg(test)]
+        super::super::kernel::state::recording::answered(function, None);
         if inconclusive.is_empty() && entailment.answers.iter().any(Option::is_none) {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         }

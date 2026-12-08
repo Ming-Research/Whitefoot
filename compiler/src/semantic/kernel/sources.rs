@@ -83,12 +83,14 @@ impl Goal {
     }
 }
 
-/// One goal judged: its outcome and, where it is not proved, the payload a
-/// rejection would carry.
+/// One goal judged: its outcome, whether it is proved only because the state
+/// at its point is contradictory [STATE-1], and, where it is not proved, the
+/// payload a rejection would carry.
 #[derive(Clone, Debug)]
 pub(crate) struct Answer {
     pub(crate) goal: Goal,
     pub(crate) outcome: Outcome,
+    pub(crate) contradictory: bool,
     pub(crate) payload: Option<Payload>,
 }
 
@@ -291,14 +293,15 @@ pub(crate) fn judge_state(
 }
 
 /// The fact sources of the function whose analysis phase is `form`, judged
-/// by the one derivation: the one path by which the new checker answers a
-/// function's records, under the draft's rules and in the corpus test alike.
-pub(crate) fn judged(
+/// by the one derivation, and the state they were formed over: the one path
+/// by which the new checker answers a function's records, under the draft's
+/// rules and in the corpus test alike.
+pub(crate) fn judged<'f>(
     function: &CheckedFunction,
-    form: &IrFunction,
-    inputs: &AnalysisInputs<'_>,
+    form: &'f IrFunction,
+    inputs: &AnalysisInputs<'f>,
     shortcuts: Shortcuts,
-) -> Result<Sources, StateFailure> {
+) -> Result<(Sources, State<'f>), StateFailure> {
     let names = Names::of(function, form, inputs);
     let types = Types {
         nominals: inputs.nominals,
@@ -311,7 +314,8 @@ pub(crate) fn judged(
         constants: inputs.constants,
         names: &names,
     };
-    judge_state(&mut state, &context, shortcuts, &mut NoLocalInvariants).map(|(sources, _)| sources)
+    let (sources, _) = judge_state(&mut state, &context, shortcuts, &mut NoLocalInvariants)?;
+    Ok((sources, state))
 }
 
 /// The spelling of `value` at `point` once the walk has gone over the
@@ -538,6 +542,7 @@ impl<'c> Walk<'c> {
                 };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
                 let outcome = judged.outcome;
+                let contradictory = Self::vacuous(state, derivation, point, &outcome)?;
                 if let Some(guarded) = formed.guarded {
                     self.guards
                         .entry(guarded)
@@ -547,6 +552,7 @@ impl<'c> Walk<'c> {
                 self.sources.answers[record as usize] = Slot::One(Box::new(Answer {
                     goal: formed.goal,
                     outcome,
+                    contradictory,
                     payload,
                 }));
                 for (draft, drafted) in formed.drafts {
@@ -574,12 +580,14 @@ impl<'c> Walk<'c> {
         })?;
         let payload = payloads::payload(self, state, point, &drafted, &judged)?;
         let outcome = judged.outcome;
+        let contradictory = Self::vacuous(state, derivation, point, &outcome)?;
         let entry = Drafted {
             kind,
             point,
             answer: Answer {
                 goal: drafted.goal,
                 outcome: outcome.clone(),
+                contradictory,
                 payload,
             },
         };
@@ -611,11 +619,13 @@ impl<'c> Walk<'c> {
                     return Ok(());
                 };
                 let payload = payloads::payload(self, state, point, &formed, &judged)?;
+                let contradictory = Self::vacuous(state, derivation, point, &judged.outcome)?;
                 ExitAnswer::Judged {
                     point,
                     answer: Box::new(Answer {
                         goal: formed.goal,
                         outcome: judged.outcome,
+                        contradictory,
                         payload,
                     }),
                 }
@@ -629,6 +639,18 @@ impl<'c> Walk<'c> {
             exits.push(answer);
         }
         Ok(())
+    }
+
+    /// Whether a goal with `outcome` at `point` is proved in a contradictory
+    /// state [STATE-1], where every goal is proved; a goal not proved is
+    /// not, and is not asked about.
+    fn vacuous(
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        outcome: &Outcome,
+    ) -> Result<bool, StateFailure> {
+        Ok(*outcome == Outcome::Proved && derivation.contradictory(state, point)?)
     }
 
     /// The outcomes of the records of `kind` that guard the instruction at

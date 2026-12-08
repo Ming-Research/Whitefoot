@@ -21,6 +21,7 @@ use super::super::sources::contracts::ContractTable;
 use super::super::derive::search::Work;
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::{Derivation, TypeRanges};
+use super::super::sources::obligations::{self, RecordKind};
 use super::super::sources::{self, Context, LocalInvariants, Names, NoLocalInvariants, Sources};
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
@@ -39,16 +40,41 @@ pub(crate) struct StateRecord {
     /// What the one derivation found over the state [DER-1].
     pub(crate) derivation: Result<Summary, StateFailure>,
     /// The fact sources formed over the state, once under each corpus
-    /// derivation, where the recording forms them.
+    /// derivation and once judged by the one derivation, where the
+    /// recording forms them.
     pub(crate) sources: Vec<SourcesRun>,
+    /// The sources judged by the one derivation through the new checker's
+    /// one path, where the recording forms them.
+    pub(crate) judged: Option<Result<JudgedSources, StateFailure>>,
+    /// What the active checker answered for each record, once its
+    /// acceptance judged the function.
+    pub(crate) active: Option<ActiveAnswers>,
 }
 
-/// One forming of a function's fact sources under the corpus derivation
-/// whose goals all have `outcome`, and its audit.
+/// One forming of a function's fact sources, the derivation it ran under
+/// named, and its audit.
 #[derive(Clone, Debug)]
 pub(crate) struct SourcesRun {
-    pub(crate) outcome: Outcome,
+    pub(crate) under: &'static str,
     pub(crate) audit: Result<Audit, StateFailure>,
+}
+
+/// The sources the one derivation judged, with each record's kind.
+#[derive(Clone, Debug)]
+pub(crate) struct JudgedSources {
+    pub(crate) sources: Sources,
+    pub(crate) kinds: Vec<RecordKind>,
+}
+
+/// The active checker's answer to each record of one function.
+#[derive(Clone, Debug)]
+pub(crate) struct ActiveAnswers {
+    /// For each record, whether the engine discharged it; `None` where it
+    /// gave the record no answer.
+    pub(crate) discharged: Vec<Option<bool>>,
+    /// The record whose rejection the active checker reports for the
+    /// function, with the rejection's kind as it reads.
+    pub(crate) refused: Option<(usize, String)>,
 }
 
 /// One function a test asked to keep, with what its state is formed from.
@@ -202,19 +228,25 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     } else {
         Names::default()
     };
-    let runs = if with_sources {
-        [
-            Outcome::Proved,
-            Outcome::Open { undecided: Vec::new() },
+    let (runs, judged) = if with_sources {
+        let mut runs = [
+            ("the types' ranges, every goal proved", Outcome::Proved),
+            ("the types' ranges, every goal open", Outcome::Open { undecided: Vec::new() }),
         ]
         .into_iter()
-        .map(|outcome| SourcesRun {
-            audit: audit_sources(function, form, inputs, &names, outcome.clone()),
-            outcome,
+        .map(|(under, outcome)| SourcesRun {
+            audit: audit_sources(function, form, inputs, &names, outcome),
+            under,
         })
-        .collect()
+        .collect::<Vec<_>>();
+        let judged = judge_twice(function, form, inputs);
+        runs.push(SourcesRun {
+            under: "the one derivation",
+            audit: judged.as_ref().map(|(_, audit)| audit.clone()).map_err(Clone::clone),
+        });
+        (runs, Some(judged.map(|(judged, _)| judged)))
     } else {
-        Vec::new()
+        (Vec::new(), None)
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if keep {
@@ -234,7 +266,71 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
         outcome,
         derivation,
         sources: runs,
+        judged,
+        active: None,
     });
+}
+
+/// The sources of the function judged by the one derivation through
+/// [`sources::judged`], twice, the second time on a state formed again, and
+/// audited: a difference between the two is a failure.
+fn judge_twice(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<(JudgedSources, Audit), StateFailure> {
+    let (first, mut state) = sources::judged(function, form, inputs, Shortcuts::On)?;
+    let (second, _) = sources::judged(function, form, inputs, Shortcuts::On)?;
+    let differs = |left: &dyn std::fmt::Debug, right: &dyn std::fmt::Debug| format!("{left:?}") != format!("{right:?}");
+    if let Some(record) = (0..first.answers.len().max(second.answers.len()))
+        .find(|index| differs(&first.answers.get(*index), &second.answers.get(*index)))
+    {
+        return Err(StateFailure(format!(
+            "a second judgment of record {record} differs: {:?} against {:?}",
+            first.answers.get(record),
+            second.answers.get(record)
+        )));
+    }
+    if differs(&first, &second) {
+        return Err(StateFailure(format!(
+            "a second judgment of the sources differs: {first:?} against {second:?}"
+        )));
+    }
+    let audit = sources::audit::audit(&mut state, function, &first)?;
+    let kinds = function
+        .obligations
+        .iter()
+        .map(|record| obligations::kind(function, record))
+        .collect();
+    Ok((JudgedSources { sources: first, kinds }, audit))
+}
+
+/// Records what the active checker answered for each record of `function`
+/// once its acceptance judged it, where a test records with the fact
+/// sources, and the record whose rejection it reports, with that
+/// rejection's kind as it reads.
+pub(crate) fn answered(function: &CheckedFunction, refused: Option<(usize, String)>) {
+    let Some(Sink(recorded)) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if !recorded.sources {
+        return;
+    }
+    let entailment = &function.entailment;
+    let discharged = entailment
+        .answers
+        .iter()
+        .map(|answer| answer.map(|answer| answer.discharged(entailment)))
+        .collect();
+    if let Some(record) = recorded
+        .records
+        .iter_mut()
+        .rev()
+        .find(|record| record.function == function.name)
+    {
+        record.active = Some(ActiveAnswers { discharged, refused });
+    }
 }
 
 /// Forms the function's fact sources under the corpus derivation whose

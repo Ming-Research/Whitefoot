@@ -1,30 +1,24 @@
 //! What the corpus test reads of the derivation over one function's state,
 //! beside the active checker: the bounds every join records, whether each
 //! block's entry state is contradictory, the interval of each integer
-//! operand of each operation row at its instruction [OP-18], the outcome of
-//! each local invariant at its point, and the outcome of each postcondition
-//! at each return, with the relation the new formation formed. Each is
+//! operand of each operation row at its instruction [OP-18], and the outcome
+//! of each local invariant at its point, with the relation the new formation
+//! formed, until C7's own local invariants pose them (#474). Each is
 //! computed twice, the second time on a state formed again, and a
 //! difference is a failure. Each obligation is judged with the shortcut on,
 //! so each answer the shortcut gives is judged again by the whole problem's
-//! search in a build with debug assertions (`derive::decide_with`).
-//!
-//! A postcondition is posed where it needs no fact source to form its goal:
-//! an unrouted clause, at every return of a function with one result, its
-//! result read as the returned value with no step below it and its
-//! parameters read at entry or at the return. Any other clause is counted as
-//! not posed.
+//! search in a build with debug assertions (`derive::decide_with`). Every
+//! other obligation is the fact sources' to pose (`sources::judged`).
 
-use super::super::relation::recording::{Site, formed_at, formed_below};
-use super::super::relation::{Formed, Linear, Read, Relation, Root};
+use super::super::relation::recording::{Site, formed_at};
+use super::super::relation::{Formed, Linear, Read, Relation};
 use super::super::state::facts::Fact;
 use super::super::state::values::ValueId;
 use super::super::state::{Point, State, StateFailure, Types};
 use super::{Interval, Outcome, contradictory, interval, judge};
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof, IrTerminator};
+use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrProof};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedSourceProof, CheckedType};
-use crate::semantic::postcondition::CheckedPostcondition;
 
 /// What the derivation found over one function.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -37,9 +31,6 @@ pub(crate) struct Summary {
     pub(crate) contradictory: usize,
     pub(crate) intervals: Vec<Option<Interval>>,
     pub(crate) invariants: Vec<Posed>,
-    /// Each postcondition clause, in source order, with its outcome at each
-    /// return whose state is not contradictory.
-    pub(crate) postconditions: Vec<Clause>,
     /// The judgments the shortcut proved, of every obligation judged.
     pub(crate) shortcut: usize,
 }
@@ -51,16 +42,6 @@ pub(crate) struct Posed {
     /// `None` where the new formation formed no plain relation, or the state
     /// names no value for one of its reads.
     pub(crate) outcome: Option<Outcome>,
-}
-
-/// One postcondition clause posed at the returns.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Clause {
-    /// Whether the clause is posed: unrouted, of a function with one result,
-    /// formed as a plain relation whose every read names a value.
-    pub(crate) posed: bool,
-    /// The outcome at each return posed, in block order.
-    pub(crate) outcomes: Vec<Outcome>,
 }
 
 /// The derivation over one function, judged twice.
@@ -87,17 +68,7 @@ fn summarize(
     types: Types<'_>,
 ) -> Result<Summary, StateFailure> {
     let mut state = State::new(form, function.id, callees, types)?;
-    let mut summary = Summary {
-        postconditions: function
-            .postconditions
-            .iter()
-            .map(|clause| Clause {
-                posed: formable(clause),
-                outcomes: Vec::new(),
-            })
-            .collect(),
-        ..Summary::default()
-    };
+    let mut summary = Summary::default();
     for (block, body) in form.blocks.iter().enumerate() {
         let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
         let entry = Point { block, index: 0 };
@@ -131,36 +102,8 @@ fn summarize(
                 _ => {}
             }
         }
-        if let IrTerminator::Return { value, .. } = &body.terminator {
-            let returned = state.class(*value)?;
-            let point = state.end(block);
-            if contradictory(&mut state, point)?.0 {
-                continue;
-            }
-            for (clause, posed) in function.postconditions.iter().zip(&mut summary.postconditions) {
-                if !posed.posed {
-                    continue;
-                }
-                match ensure(&mut state, point, clause, returned, &mut summary.shortcut)? {
-                    Some(outcome) => posed.outcomes.push(outcome),
-                    None => {
-                        posed.posed = false;
-                        posed.outcomes.clear();
-                    }
-                }
-            }
-        }
     }
     Ok(summary)
-}
-
-/// Whether a postcondition clause can be posed with no fact source: an
-/// unrouted clause selected at some return, of one result.
-fn formable(clause: &CheckedPostcondition) -> bool {
-    clause.selector.variant.is_none()
-        && clause.selector.route.is_none()
-        && !clause.selected_returns.is_empty()
-        && clause.selected_returns.iter().all(|selected| selected.values.len() == 1)
 }
 
 /// The outcome of `goal` at `point`, counting it in `shortcut` where the
@@ -196,30 +139,6 @@ fn pose(
             None => None,
         },
     })
-}
-
-/// A postcondition's relation, as the new formation formed it, judged at a
-/// return whose returned value is `returned`; `None` where it cannot be
-/// posed.
-fn ensure(
-    state: &mut State<'_>,
-    point: Point,
-    clause: &CheckedPostcondition,
-    returned: ValueId,
-    shortcut: &mut usize,
-) -> Result<Option<Outcome>, StateFailure> {
-    let Some(Formed::Plain(relation)) = formed_below(Site::Ensures, &clause.selector.block) else {
-        return Ok(None);
-    };
-    let goal = over_values(&relation, &mut |read| match &read.root {
-        Root::Result(0) if read.steps.is_empty() => Ok(Some(returned)),
-        Root::Result(_) => Ok(None),
-        _ => state.value_of(point, read),
-    })?;
-    match goal {
-        Some(goal) => Ok(Some(judged(state, point, &goal, shortcut)?)),
-        None => Ok(None),
-    }
 }
 
 /// A relation over the values `value` names for its reads; `None` where a
