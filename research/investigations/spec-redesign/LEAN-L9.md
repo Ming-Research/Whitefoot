@@ -5,8 +5,8 @@ Item 497 (L9) models the one derivation of chapter 11 of
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
 `Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
 and 4, the outcome, the ceilings and the basis) and
-`Whitefoot/DerivationStatements.lean` (fourteen statements in
-`Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and three joints between
+`Whitefoot/DerivationStatements.lean` (seventeen statements in
+`Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and six joints between
 the pieces their proofs are split into). This note records the three
 readings the model takes where the rules leave something open, what the
 model hands to the parts that will form its problems, which problems
@@ -115,12 +115,19 @@ narrower set:
 - **A domain atom's components** are values, affine expressions, so an
   instance's components are its tuple's values and two instances' atoms
   clash only where their components are equal.
-- **Near.** A join's choice is near when a value it names is named by an
-  open item: an open definition names its value and the values its cases
-  name, and an open pair of reads its two reads. A value is named where an
-  atom that is one value with it at every solution is, as the theory step
-  makes two reads at agreeing subscripts one value: a join condition over
-  such a read stays near through a literal over the other.
+- **Near.** A join's choice is near when a value it names is named by a
+  literal of the branch, by an instance, by a definition of a written
+  version, open or not, which names its value and the values its cases name,
+  or by two reads that are an open item at the problem's root, which name
+  themselves and their subscripts' values. The model finds those pairs once,
+  at the root before probing (`Elab.ctx`, `Ctx.openPairAtoms`). A value is
+  named only where its atom occurs (`Ctx.nearAtoms`): an atom the solutions
+  make one value with a near one is not near through it. So the near atoms
+  only grow along a branch. A choice names the value it defines, the values
+  its join's inputs' facts name and the values all of its cases name, its
+  selector apart, a condition counting as a fact of its input; the model
+  fixes them when the choice is opened (`openChoice`), so a case probing
+  drops still counts, as the inputs it stands for do not change.
 - **A family's values from an exclusion.** An exclusion or membership
   compares its expression with each member of its set.
 - **Reads in a fact's subscripts.** A range fact's read may be subscripted by
@@ -139,25 +146,23 @@ them (`derive`, `elaborate` and `Problem`):
 - A join's bounds are the forms `F <= c` that STATE-4 records, so a bound
   holds no combination, disequality or exclusion to split.
 
-One question stays open for the item that owns chapter 11. DER-1 step 4
-argues that the order of splits and probes does not change the outcome from
-contradiction being monotone and every split covering its cases. Nearness is
-not monotone along a branch: an open item that named a value stops naming it
-once it is split, so a choice may be probed in one order and not in
-another. The testing's problem `nearOrder` showed the outcome differing when
-near compared atoms; with near by value it agrees in every order, but no
-argument shows that every problem does. The testing's `nearSelector` reaches
-the same difference through a fact about a join's selector, and its
-`nearTwoJoins` through a second join whose cases hold `s >= 2` and `s <= -1`
-over the first join's selector `s`. Each excludes every case of a join at
-once while nothing names a value of that join, so no probing reaches its
-choice. Both are outside `Problem.WellFormed`, which `DerChoiceFree` and
-`DerBasisWithinDerivation` take as a premise. Within it, a condition on a
-selector excludes all of that join's cases but one, and excluding the
-remaining case needs a literal over a value that case names, which makes the
-choice near; this is an argument, not a proof. `DerChoiceFree` states the
-rule's claim; item 803 proves it or finds a counterexample within
-`Problem.WellFormed` ("The pieces of the proofs").
+DER-1 step 4 argues that the order of splits and probes does not change the
+outcome from three facts: a set stays contradictory when literals are added,
+the values that make a choice near only grow along a branch, and every split
+covers its item's cases. As first drafted, the step made a choice near through
+the items still open in the branch, which do not grow: item 803 found
+well-formed problems whose outcome the order changed, and the step was
+amended. [DER-1-ORDER.md](DER-1-ORDER.md) records the problems, their causes,
+the readings compared and what a proof of `DerChoiceFree` needs. The
+testing's `nearSelector` and `nearTwoJoins` exclude every case of a join at
+once, through a fact about its selector or a second join whose cases hold
+`s >= 2` and `s <= -1` over its selector `s`, while nothing names a value of
+that join, so no probing reaches its choice. Both are outside
+`Problem.WellFormed`, which `DerChoiceFree` and `DerBasisWithinDerivation`
+take as a premise. Within it, a condition on a selector excludes all of that
+join's cases but one, and excluding the remaining case needs a literal over a
+value that case names, which makes the choice near; this is an argument, not
+a proof.
 
 ## What the other parts hand to this one
 
@@ -246,13 +251,20 @@ cases by hand and checks its outcome with `#guard`, under three strategies:
 | `nearByDef` | a joined value named only by an open definition's case | open, no join undecided |
 | `famCond` | a family instantiated at a value only a fact with a condition names | the state is contradictory |
 | `famExcl` | a family instantiated at an exclusion's member | proved |
-| `nearOrder` | a join condition over a read one value with a read a literal names | proved in every order; the state is contradictory |
+| `nearOrder` | a join's choice near through a definition whose case is among the literals | proved in every order; the state is contradictory |
 | `nestedRead` | `forall (k in 0..2): a[b[k]] == k` read at `b[0]` and `b[1]` | open; the state is not contradictory |
 | `nearSelector` | a fact about a join's selector, which no state has | not well formed |
 | `twoJoins` | a join's cases conditioned on another join's selector: by `s >= 2` and `s <= -1` (`nearTwoJoins`), by `s == 2`, and by `s == 0` and `s == 1` | not well formed, not well formed, well formed |
+| `nearBounds` | a join whose bounds exclude every case, near only through a definition's case | proved; the state is contradictory |
+| `nearProbe` | a join excluded only by a literal another join's probe adds | proved; the state is contradictory |
+| `nearSubscript` | a join near through the subscript of a read whose pair is open at the root | proved; the state is contradictory |
+| `paramNear` | a joined value named only by a fact under a condition, beside an equality solved with a parameter | open, naming join 7; the state is not contradictory |
+| `nearDropped` | a join of three cases near only through a value of a case probing drops | proved; the state is contradictory |
 
 Every other problem there is checked to be well formed, so each is one the
-statements speak of.
+statements speak of. The last five rows are in
+`proof/Fixtures/DerivationStatementChecks.lean`, each well formed and checked
+under seven strategies; each had two outcomes before the fixes below.
 
 `proof/Fixtures/DerivationTesting.lean`, written by the testing, checks the
 model against REL-1's meaning evaluated at every point of a box that holds
@@ -287,7 +299,11 @@ naming its item and file, and only that item edits it.
 graph LR
   S[798 Solve] --> T[800 Theory]
   F[799 FM] --> T
-  T --> H[803 Choice]
+  S --> W[841 Setwise]
+  F --> W
+  T --> W
+  T --> H[840 Choice]
+  W --> H
   T --> Z[797 Compose]
   S --> Z
   F --> Z
@@ -295,6 +311,7 @@ graph LR
   D[802 Decide] --> Z
   T --> D
   H --> Z
+  W --> Z
 ```
 
 | Item | File | Proves | May take as premises | A route |
@@ -304,7 +321,9 @@ graph LR
 | 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋` |
 | 801 | `Elaborate.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness |
 | 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
-| 803 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, and what it proves of `Lit.clos` | nearness is not monotone along a branch ("Three readings", the open question); a counterexample within `Problem.WellFormed` goes to the owner with an amendment of DER-1 step 4 |
+| 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
+| 840 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem, settling reaches one fixed point, and an open leaf of one order is walked to an open leaf of the other |
+| 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | none: `DerFMDecidesRational` is proved on main | from item 798's comparison of two runs of `solveWork` and item 800's `row_transfer` in `Theory.lean`, on main, which it reads as lemmas, so it starts once item 798 merges: solving reaches the greatest set of solutions closed under its links, and the tightened rows of two parameterizations of one set of solutions have the same rational solutions |
 | 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
 
 The three joints:
@@ -325,6 +344,26 @@ The three joints:
   valuation that makes it true and one that does not.
 - `DerDecisionSound`: where the theory step is sound, no valuation makes a
   completed problem true whose every branch the decision closes.
+
+Three more, of the theory step over sets of literals, are the premises of
+item 840's proof and item 841's statements:
+
+- `DerTheorySetMonotone`: where every literal of a list is one of another's,
+  in any order and with repeats, the first contradictory under one choice of
+  the theory step makes the second contradictory under any other.
+- `DerSolvedSetMonotone`: as literals are added, equalities with no integer
+  solution keep none, and an expression over the first list's atoms and the
+  reads that its solutions fix at zero, or at a constant, the larger list's
+  solutions fix the same way.
+- `DerInertLiterals`: literals over a list's atoms and the reads that its
+  solutions already decide (`Der.Inert`: an equality zero at every solution,
+  a disequality not zero at every solution, a bound fixed at or below zero or
+  written as a bound of the list is) leave a solution that fixes nothing
+  more, and make the list contradictory only where it was.
+
+`Fixtures/DerivationTesting.lean` checks each over the 455 sets of
+`theorySets`, which name no read, and over 220 sets of a pool whose reads
+`i == j`, `2i == 2j` or an unchanged atom makes one value.
 
 `proof/Whitefoot/DerivationProof/Affine.lean` holds the lemmas the pieces
 share: each operation's value (`eval_add`, `eval_bind`, `eval_substAtom`,
@@ -361,3 +400,27 @@ observation; the other pieces take it when they merge main.
   would make `DerOutcomesHold` false. A well-formed problem's range facts,
   the goal's clause included, now have distinct placeholders; no state writes
   one with a repeat.
+- DER-1 step 4 made a join's choice near through the items still open in the
+  branch, and the model followed it. A value near only through an open item
+  stopped being near once a split or a probe closed the item, so `derive`
+  gave two outcomes to each of `nearBounds`, `nearProbe` and `nearSubscript`
+  (`Fixtures/DerivationStatementChecks.lean`) and `DerChoiceFree` was false.
+  The step was amended, and `Ctx.nearAtoms` follows it: near through every
+  definition of a written version and the pairs of reads open at the
+  problem's root, so the near atoms only grow along a branch.
+- The model compared a value with the near atoms by the theory step's
+  solutions (`nearValue`). A parameter of the solving is numbered above the
+  atoms of the literals and reads, and so can take the number of a value
+  only a fact under a condition names; which parameters exist depends on the
+  theory step's order, so `paramNear` had two outcomes. Near now compares
+  atoms as they are, as the amended step says, and `nearValue` is gone.
+- The model's `Ctx.probeOne` took a choice's names from the cases it had
+  left, and kept a choice that lost a case with the cases left, so a choice
+  of three cases or more stopped being near through a value only the dropped
+  case named, and `nearDropped` had two outcomes. DER-1 step 4 makes a choice
+  near through "a value that its inputs' facts name", and a join's inputs do
+  not change as probing drops cases, so the rule stays: `openChoice` fixes a
+  choice's names from all of its cases when it is opened, and `probeOne`
+  reads them. Item 801's proof in `Elaborate.lean` reads `openValue` and
+  `openRead`: its `choice_close` states the choice a joined read opens as
+  `openChoice`, and `openValue_inv` unfolds it.

@@ -1,4 +1,5 @@
 import Whitefoot
+import Fixtures.Derivation
 
 /-!
 # Inputs the statements of part L9 quantify over
@@ -7,9 +8,10 @@ Two inputs that the statements of `DerivationStatements.lean` would be false
 of without a premise, each with the check that the premise excludes it; a
 check that the rows the theory step hands to elimination meet the first
 premise; an input that shows why `DerSolveExact` asks a valuation to make the
-positive unchanged atoms true; and a problem that steps 1 and 2 complete, with
+positive unchanged atoms true; a problem that steps 1 and 2 complete, with
 a valuation that makes the completed problem true (`St.Holds`) and one that
-does not.
+does not; and five well-formed problems whose outcome the order of splits and
+probes changes, which `DerChoiceFree` is false of.
 
 `fm` reads a row's coefficient of an atom as its first entry for that atom
 (`Affine.coeff`), which is the coefficient only when the row is normal
@@ -241,5 +243,131 @@ theorem oneEach_fails : ¬ oneEachSt.Holds (oneEachI 4) := by
   simp only [Lit.holds] at hl
   revert hl
   decide
+
+/-! ## Five problems whose outcome the order changed
+
+DER-1 step 4 says that the order of splits and probes does not change the
+outcome (`DerChoiceFree`). Each problem below is well formed, and each had two
+strategies with different outcomes under a reading of near that the model
+took (`research/investigations/spec-redesign/DER-1-ORDER.md` works each
+through by hand). In the first three a value that made a join's choice near
+was named only by an open item, and stopped being near once a split or a
+probe closed that item. In `paramNear` a parameter of the solving took the
+number of a value no literal names, so comparing values by the solutions made
+the choice near in one order of the theory step and not in the other. In
+`nearDropped` a join of three cases loses a case to probing, and a choice
+whose names came from the cases it had left stopped being near. With near
+atoms that only grow along a branch, compared as atoms, and a choice's names
+fixed when it is opened, each has one outcome under the seven strategies
+below, and one verdict on its state. -/
+
+def v (a : Atom) : Affine := Affine.var a
+
+def sc (c : Int) (e : Affine) : Affine := Affine.scale c e
+
+def sSplitLast : Strategy := ⟨TheoryChoice.first, fun l => l.length - 1, fun _ => 0⟩
+
+def sProbeLast : Strategy := ⟨TheoryChoice.first, fun _ => 0, fun l => l.length - 1⟩
+
+def sSolveLast : Strategy := ⟨⟨fun l => l.length - 1, fun _ => 0, fun _ => 0⟩, fun _ => 0, fun _ => 0⟩
+
+def sTheoryLast : Strategy := ⟨TheoryChoice.last, fun _ => 0, fun _ => 0⟩
+
+/-- Seven strategies: the first of every choice, the last, the middle, and
+the first of every choice but one: the last open item split first, the last
+join choice probed first, the theory step's last equality solved first, or
+the last of each of the theory step's own orders. -/
+def orders : List Strategy :=
+  [DerProbe.sFirst, DerProbe.sLast, DerProbe.sMid, sSplitLast, sProbeLast, sSolveLast, sTheoryLast]
+
+-- Atoms: 0 join 7's selector, 1 its value x, 2 w, 3 r, 4 i, 5 p, 6 g,
+-- 7 and 8 the values the join's inputs pass. The join's bounds say
+-- `x <= -|w|` and both inputs pass a value in `0..=10`, while `w != 0`, so
+-- the state has no valuation. `x` is named only by the case `i == p, r == x`
+-- of the definition of the read `r`.
+def nearBounds : Problem :=
+  { facts := [([], .ne (v 2)), ([], ofCmp .le (v 3) 1000)],
+    bounds := [.le (v 1 + v 2), .le (v 1 - v 2)],
+    ranges := [(7, 0, 10), (8, 0, 10)],
+    reads := [⟨3, 2, [.sub (v 4)]⟩],
+    vers := [(2, .write 0 [.sub (v 5)] (.atom 1))],
+    joins := [{ id := 7, sel := 0, cases := [[], []], values := [(1, [some (v 7), some (v 8)])] }],
+    goal := .rel (ofCmp .le (v 6) 0), next := 9 }
+
+#guard decide nearBounds.WellFormed
+#guard orders.all (fun s => derive s nearBounds == .proved)
+#guard orders.all (fun s => contradictoryState s nearBounds)
+
+-- And 9 join 8's selector, 10 its value y, 11 o, 12 the value its inputs
+-- pass. Join 8's one consistent case holds the literals `i != p, r == o` of
+-- the definition's other case, and `w <= -1`: the order of probes alone
+-- decides whether join 7 is tried against `w <= -1`.
+def nearProbe : Problem :=
+  { facts := [([], ofCmp .le (v 3) 1000), ([], ofCmp .le (v 10) 1000)],
+    bounds := [.le (v 1 + v 2), .le (v 1 - v 2)],
+    ranges := [(7, 0, 10), (8, 0, 10)],
+    reads := [⟨3, 2, [.sub (v 4)]⟩, ⟨11, 0, [.sub (v 4)]⟩],
+    vers := [(2, .write 0 [.sub (v 5)] (.atom 1))],
+    joins := [{ id := 7, sel := 0, cases := [[], []], values := [(1, [some (v 7), some (v 8)])] },
+              { id := 8, sel := 9, cases := [[.ne (v 4 - v 5), .eq (v 3 - v 11), .le (v 2 + 1)], [Lit.bot]],
+                values := [(10, [some (v 12), some (v 12)])] }],
+    goal := .rel (ofCmp .le (v 6) 0), next := 13 }
+
+#guard decide nearProbe.WellFormed
+#guard orders.all (fun s => derive s nearProbe == .proved)
+#guard orders.all (fun s => contradictoryState s nearProbe)
+
+-- Atoms: 0 the selector, 1 x, 4 i, 5 j, 6 g, 7 and 8 the inputs' values,
+-- 10 a[i], 11 a[j], 12 m, 13 q. Join 7's inputs' facts name `i`, the
+-- subscript of `a[i]`, whose pair with `a[j]` is open at the root; the
+-- unchanged atom, once taken, makes `i` and `j` one value and closes the
+-- pair.
+def nearSubscript : Problem :=
+  { facts := [([], .bor (.same 30 [] 31 [] true) Lit.bot), ([], .le (v 10 - v 11)),
+              ([.le (v 13)], ofCmp .le (v 1) 1000)],
+    bounds := [.le (v 1 + 1)],
+    ranges := [(7, 0, 10), (8, 0, 10)],
+    reads := [⟨10, 20, [.sub (v 4)]⟩, ⟨11, 20, [.sub (v 5)]⟩, ⟨4, 30, [.sub (v 12)]⟩, ⟨5, 31, [.sub (v 12)]⟩],
+    joins := [{ id := 7, sel := 0, cases := [[], []], values := [(1, [some (v 7), some (v 8)])], names := [4] }],
+    goal := .rel (ofCmp .le (v 6) 0), next := 14 }
+
+#guard decide nearSubscript.WellFormed
+#guard orders.all (fun s => derive s nearSubscript == .proved)
+#guard orders.all (fun s => contradictoryState s nearSubscript)
+
+-- Atoms: 0 n, 1 m, 2 g, 3 and 4 the inputs' values, 5 x, 6 the selector.
+-- `2n == 3m` and `m == 0`; solved first, `2n == 3m` needs a parameter,
+-- numbered 5 above the atoms of the literals and the ranges, which is also
+-- the number of `x`, named only by a fact under a condition. Both cases of
+-- join 7 ask an input's value, in `0..=10`, to be at least 20.
+def paramNear : Problem :=
+  { facts := [([], .eq (sc 2 (v 0) - sc 3 (v 1))), ([], .eq (v 1)), ([.eq (v 6)], .le (v 5 - 100))],
+    ranges := [(3, 0, 10), (4, 0, 10)],
+    joins := [{ id := 7, sel := 6, cases := [[.le (20 - v 3)], [.le (20 - v 4)]],
+                values := [(5, [some (v 3), some (v 4)])] }],
+    goal := .rel (ofCmp .le (v 2) 0), next := 7 }
+
+#guard decide paramNear.WellFormed
+#guard orders.all (fun s => derive s paramNear == .undecided [7])
+#guard orders.all (fun s => !contradictoryState s paramNear)
+
+-- Atoms: 0 z, 1 w, 2 u, 3 g, 4 to 6 the values join 7's inputs pass, 7 its
+-- value x, 8 its selector, 9 join 8's selector, 10 its value y, 11 the value
+-- its inputs pass. Join 7's choice is near only through `z`, which its first
+-- input's condition `z <= 0` and the fact `z >= 1` name; its other two
+-- inputs hold `u <= 0`, the join's bound says `w <= u`, and join 8's one
+-- consistent case holds `w >= 1`, so the state has no valuation.
+def nearDropped : Problem :=
+  { facts := [([], .le (1 - v 0)), ([], ofCmp .le (v 10) 1000), ([.eq (v 8)], .le (v 7 - 100))],
+    bounds := [.le (v 1 - v 2)],
+    joins := [{ id := 7, sel := 8, cases := [[.le (v 0)], [.le (v 2)], [.le (v 2)]],
+                values := [(7, [some (v 4), some (v 5), some (v 6)])] },
+              { id := 8, sel := 9, cases := [[.le (1 - v 1)], [Lit.bot]],
+                values := [(10, [some (v 11), some (v 11)])] }],
+    goal := .rel (ofCmp .le (v 3) 0), next := 12 }
+
+#guard decide nearDropped.WellFormed
+#guard orders.all (fun s => derive s nearDropped == .proved)
+#guard orders.all (fun s => contradictoryState s nearDropped)
 
 end DerStatementCheck
