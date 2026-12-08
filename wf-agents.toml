@@ -150,13 +150,15 @@ too_long = "1h"
 # merges.
 #
 # The values of `resolution` and `too_long` of `firn-build` and `firn-bytes` come
-# from their readings on the NUC (`research/experiments/measure-firn-first-run/`).
-# The others are provisional: they are the ones the engine's own `rust-build`
-# declaration carries (2 in a hundred, from the five rounds of one run, and an
-# hour) and no run of these measurements on the NUC has set them. The first
-# request that names one reads the time of its cold preparation and of a round
-# and the ratios of its twin, and the values change after it
-# (`research/experiments/measure-declaration/`).
+# from their readings on the NUC (`research/experiments/measure-firn-first-run/`),
+# and those of `fast-check` from its first requests there
+# (`research/investigations/test-economy/fast-check.md`, the section on the
+# build at opt-level 0). The others are provisional: they are the ones the
+# engine's own `rust-build` declaration carries (2 in a hundred, from the five
+# rounds of one run, and an hour) and no run of these measurements on the NUC
+# has set them. The first request that names one reads the time of its cold
+# preparation and of a round and the ratios of its twin, and the values change
+# after it (`research/experiments/measure-declaration/`).
 # Each compiler a script builds is kept on the NUC under
 # `$HOME/.cache/whitefoot-measure` by `.github/measure-build-cache.sh`, so only
 # the first slice that needs a commit pays for building it.
@@ -326,7 +328,12 @@ metrics = { bytes = "bytes" }
 about = """seconds one request to the fast check takes, on the NUC: the build of the test programs it names after one fixed edit of the source, and the run of those tests, each side with the `.github/fast-state.sh` and `.github/fast-cargo.toml` of its own commit, so a change of the fast builds' cargo settings is what differs; the piece is a class of request: `few` (three library tests), `case` (one conformance case, which builds the corpus program) or `many` (twenty-four library tests and one of the corpus program); `wall` is the build and the tests, `build` and `tests` their parts and `cpu` their user and system seconds; a test that fails fails the measurement (`measure/fast-check`); `arguments`: `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3) and `control=slow`, the known-slowdown control, which has the candidate's settings file turn the crate's ThinLTO on, so the candidate must read slower than the base"""
 workflow = "measure.yml"
 runners = ["nuc"]
-# One CPU unless the request says `cpus=4`.
+# One CPU unless the request says `cpus=4`. The first requests on the NUC read
+# the values of `cores`, `too_long` and `resolution` and kept them: the script
+# holds the CPUs 0 to 3 at most; a slice of six rounds took 740 to 878 s of
+# runs and 1,134 s in all with a cold preparation; the twin's widest interval
+# of `wall` was 1.2 in a hundred of the base's
+# (`research/investigations/test-economy/fast-check.md`).
 cores = 4
 too_long = "1h"
 sides = ["base", "twin", "candidate"]

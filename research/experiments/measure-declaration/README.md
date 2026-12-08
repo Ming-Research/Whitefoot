@@ -20,7 +20,7 @@ measurement, not a finding.
 | Value | Set | To be replaced by |
 | --- | --- | --- |
 | `resolution` of the deciding metric (`wall`; `rps` for `compare-firn`) | 0.02 | the twin's ratio interval of the first request on the NUC: the smallest part of the base's value the twin's own noise lets the engine tell apart |
-| `too_long` | 1 hour | the first slice's preparation of each side (a compiler build per commit, then its images) plus six rounds of every piece, summed over the slices of the longest request the declaration's text tells an agent to make; `firn-build` and `firn-bytes` have it from their NUC readings (`research/experiments/measure-firn-first-run/`), the others still have a guess |
+| `too_long` | 1 hour | the first slice's preparation of each side (a compiler build per commit, then its images) plus six rounds of every piece, summed over the slices of the longest request the declaration's text tells an agent to make; `firn-build` and `firn-bytes` have it from their NUC readings (`research/experiments/measure-firn-first-run/`), `fast-check` from its first requests there (`research/investigations/test-economy/fast-check.md`), the others still have a guess |
 | `cores` | 1 for the single-core measurements; 4 for `compute-regression` and `compute-placement`; 6 for `compare-firn` | fixed by what each script uses: the widest piece's workers, CPUs 0-3, two server CPUs and four client CPUs |
 
 The first request names `interpreter-compare` (item 237 needs it), reads its
