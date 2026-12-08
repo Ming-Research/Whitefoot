@@ -181,7 +181,7 @@ for stage in "${stages[@]}"; do
         if [ "$status" -eq 0 ]; then
             perl -e "$sources_tool" record || { echo "proof-check: writing the record of the sources failed" >&2; failed=1; }
         else
-            :
+            rm -f proof/.lake/whitefoot-sources
         fi
     fi
 done
