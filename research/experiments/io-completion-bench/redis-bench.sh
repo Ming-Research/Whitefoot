@@ -157,22 +157,23 @@ start() {
             ;;
         firn-base-*)
             WF_DRIVERS=${1#firn-base-} taskset -c "$SERVER_CPUS" \
-                "$FIRN_BASELINE" "$PORT" 0 - "${IDLE:-0}" \
+                "$FIRN_BASELINE" --port "$PORT" --timeout "${IDLE:-0}" \
                 >"$OUT/server.log" 2>&1 &
             ;;
         firn-aof-*)
             (cd "$OUT" && WF_DRIVERS=${1##*-} exec taskset -c "$SERVER_CPUS" \
-                ./firn "$PORT" 0 firn.aof "${IDLE:-0}") \
+                ./firn --port "$PORT" --appendonly yes --appendfilename firn.aof \
+                --timeout "${IDLE:-0}") \
                 >"$OUT/server.log" 2>&1 &
             ;;
         firn-*)
             WF_DRIVERS=${1#firn-} taskset -c "$SERVER_CPUS" \
-                "$OUT/firn" "$PORT" 0 - "${IDLE:-0}" \
+                "$OUT/firn" --port "$PORT" --timeout "${IDLE:-0}" \
                 >"$OUT/server.log" 2>&1 &
             ;;
         image-*)
             WF_DRIVERS=$(cpu_count "$SERVER_CPUS") taskset -c "$SERVER_CPUS" \
-                "$(image_path "${1#image-}")" "$PORT" 0 - "${IDLE:-0}" \
+                "$(image_path "${1#image-}")" --port "$PORT" --timeout "${IDLE:-0}" \
                 >"$OUT/server.log" 2>&1 &
             ;;
         baseline-*)

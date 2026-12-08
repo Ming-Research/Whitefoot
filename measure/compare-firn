@@ -110,14 +110,15 @@ case "$MEASURE_PHASE" in
 
     port=$((20000 + $$ % 3000))
     server_cpu_count=$(echo "$SERVER_CPUS" | tr ',' '\n' | wc -l)
-    WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" "$port" 0 - 0 > "$MEASURE_SCRATCH/server.log" 2>&1 &
+    WF_DRIVERS=$server_cpu_count taskset -c "$SERVER_CPUS" "$image" --port "$port" > "$MEASURE_SCRATCH/server.log" 2>&1 &
     server=$!
     trap 'kill "$server" 2> /dev/null || true; wait "$server" 2> /dev/null || true' EXIT
     tries=0
     until redis-cli -p "$port" PING 2> /dev/null | grep -q PONG; do
       tries=$((tries + 1))
       if [ "$tries" -gt 400 ]; then
-        echo "compare-firn: the server never answered on $port" >&2
+        echo "compare-firn: the server never answered on $port; the end of its log:" >&2
+        tail -n 8 "$MEASURE_SCRATCH/server.log" >&2 || true
         exit 1
       fi
       sleep 0.05
