@@ -64,11 +64,11 @@ draft gives. Each is named once and its doc comment says so:
 | `SourceCallDeterministic` | `Realize.lean` | two calls of a function with a definition that receive equal arguments return equal results, whatever its body reads: host outcomes and writes, and input values [EXEC-7] | EFF-3's ground, which names the heap, creations and waiting calls |
 | `LicensedStartsNone` | `Realize.lean` | no row at a point of a function the callee reaches through call nodes starts a context or an overlapped run | EFF-3, which asks no new storage identity [EXEC-2] and says nothing of a started strand |
 
-Of `LicensedSharesNone`, the close of a handle is given by no rule either:
-EFF-3's boundary that reaches no one-word cell excludes the word's reads and
-claims, and its empty row, which excludes state reads and state writes, an
-atomic statement on a shared object, but EFF-3 names no close of a handle,
-which is a shared effect [SHARE-3].
+`LicensedSharesNone` is given by rules of the draft: EFF-3's boundary that
+reaches no one-word cell excludes the word's reads and claims, and a
+licensed call is not a waiting call, so by WAIT-1 nothing it may run waits,
+while a close of a handle is a call of `shared_close`, a waiting function of
+appendix A, and an atomic statement is a waiting step [SHARE-2].
 
 The two premises of the code, `LicensedCreatesNone` and
 `LicensedSharesNone`, are stated over the rows at the points of the functions

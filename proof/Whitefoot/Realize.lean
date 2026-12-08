@@ -446,10 +446,11 @@ the code: no row at a point of a function the callee may run
 begins an atomic statement. A shared effect takes a place in the one total
 order of shared effects, which a deduplicated call would shift. EFF-3's
 boundary that reaches no one-word cell [SHARE-3] excludes the word's reads
-and claims, and its empty row, which excludes state reads and state writes,
-an atomic statement on a shared object [SHARE-2]; EFF-3 names no close of a
-handle, so that part is given by no rule of the draft. Parts L3 and L4 owe
-the rest from the program; `PureLicenceSound` takes it as a hypothesis. -/
+and claims; and a licensed call is not a waiting call, so by WAIT-1 nothing
+it may run waits, while a close is a call of `shared_close`, a waiting
+function of appendix A [EXEC-2], and an atomic statement is a waiting step
+[SHARE-2]. Parts L2, L3 and L4 owe it from the program;
+`PureLicenceSound` takes it as a hypothesis. -/
 def LicensedSharesNone [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (callee : String) :
     Prop :=
   ∀ (pt : P) (act : ActId), CalleePoint prog r callee pt → RowSharesNone (Code.rowAt c pt act)
