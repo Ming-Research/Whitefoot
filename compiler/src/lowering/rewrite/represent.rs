@@ -29,9 +29,7 @@ use super::super::lower_type;
 use super::RewriteFailure;
 use super::expand::{Callback, HeldEntries, Layout, OutlinedFamily};
 use super::storage::{Storage, Storages};
-use crate::semantic::{
-    CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, CheckedProjectedDrop, MeasureCell, MeasuredKind,
-};
+use crate::semantic::{CheckedFunction, CheckedMode, CheckedPlaceMap, CheckedPlaceRoot, MeasureCell, MeasuredKind};
 use crate::{
     IrAddressed, IrAnalysisInstruction, IrAnalysisTables, IrBlockId, IrConstant,
     IrDrop, IrDropSubject, IrFunction, IrInstruction, IrNodeId, IrNominalKind, IrOperation,
@@ -152,11 +150,10 @@ pub(crate) struct PendingSplit {
 
 /// Represents `function`, the physical function `index` of `checked`, whose
 /// symbol is `symbol` and whose roots keep their contents as `storages`
-/// says, as today's lowering lowers it; or, with `chunk`, a chunk outlined
-/// from it. Gives the range splits whose placeholders it met,
-/// and the other helpers its statements need (guard functions, context
-/// wrappers, wake callbacks), which the completing step files among the
-/// splits' helpers in statement order.
+/// says, as today's lowering lowers it under `overlap`; or, with `chunk`, a
+/// chunk outlined from it. Gives the range splits whose placeholders it met,
+/// and the guarded calls whose guard functions the completing step files
+/// among the splits' helpers in statement order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn represent<'c>(
     function: &mut IrFunction,
@@ -164,10 +161,11 @@ pub(crate) fn represent<'c>(
     checked: &CheckedFunction,
     storages: &Storages,
     context: &LoweringContext<'c>,
+    overlap: OverlapLowering,
     index: usize,
     symbol: &'c str,
     chunk: Option<&ChunkSignature>,
-) -> Result<(Vec<PendingSplit>, Vec<PendingHelper>), RewriteFailure> {
+) -> Result<(Vec<PendingSplit>, Vec<PendingGuard>), RewriteFailure> {
     super::expect_phase(function, IrPhase::Expanded)?;
     let mut storage = storages.by_root();
     if storage.len() != function.analysis.roots.len() {
@@ -282,6 +280,7 @@ pub(crate) fn represent<'c>(
         context,
         checked,
         storages,
+        overlap,
         index,
         symbol,
         storage,
@@ -298,7 +297,6 @@ pub(crate) fn represent<'c>(
         splits: Vec::new(),
         rejoined,
         statement_start: 0,
-        at_node: None,
         scrutinees: HashMap::new(),
         scrutinee_addresses: HashMap::new(),
         held,
@@ -308,7 +306,7 @@ pub(crate) fn represent<'c>(
         tail_calls: HashMap::new(),
         tail_jumps: HashMap::new(),
         callbacks,
-        helpers: Vec::new(),
+        guards: Vec::new(),
         held_entries: std::mem::take(&mut layout.held_entries),
         places: chunk
             .is_some_and(|chunk| !chunk.families.is_empty())
@@ -363,7 +361,7 @@ pub(crate) fn represent<'c>(
         }
         entry.splice(rebuilt..rebuilt, entered);
     }
-    in_statement_order(&mut representation.helpers);
+    representation.guards.sort_by(|first, second| first.site.cmp(&second.site));
     representation.remove_memory_parameters()?;
     representation.order_parameters()?;
     representation.tail_arguments(&parameters)?;
@@ -373,7 +371,7 @@ pub(crate) fn represent<'c>(
         substitute,
         source_calls,
         mut splits,
-        helpers,
+        guards,
         ..
     } = representation;
 
@@ -400,15 +398,11 @@ pub(crate) fn represent<'c>(
         counted.lower = resolve(counted.lower);
         counted.upper = resolve(counted.upper);
     }
-    let mut helpers = helpers;
-    for helper in &mut helpers {
-        helper.result = resolve(helper.result);
+    let mut guards = guards;
+    for guard in &mut guards {
+        guard.result = resolve(guard.result);
     }
-    layout.guards = helpers
-        .iter()
-        .filter(|helper| matches!(helper.kind, HelperKind::Guard { .. }))
-        .map(|helper| (helper.site.clone(), helper.result))
-        .collect();
+    layout.guards = guards.iter().map(|guard| (guard.site.clone(), guard.result)).collect();
     let types = std::mem::take(&mut function.analysis.types);
     for ty in &mut function.values {
         *ty = lowered(*ty, &types, context)?;
@@ -437,7 +431,7 @@ pub(crate) fn represent<'c>(
         function.name = String::new();
         function.waits = false;
         function.source_signature = None;
-        return Ok((splits, helpers));
+        return Ok((splits, guards));
     }
     function.result = *context
         .function_results
@@ -453,7 +447,7 @@ pub(crate) fn represent<'c>(
             .collect(),
         result: lower_source_mode(checked.result_mode),
     });
-    Ok((splits, helpers))
+    Ok((splits, guards))
 }
 
 /// The run-phase form of an analysis-phase type.
@@ -478,6 +472,7 @@ struct Representation<'f, 'c> {
     /// The storage of each root of the function the body is outlined from,
     /// which a wake callback outlined from it keeps too.
     storages: &'f Storages,
+    overlap: OverlapLowering,
     /// The physical function's index, and its symbol.
     index: usize,
     symbol: &'c str,
@@ -507,9 +502,6 @@ struct Representation<'f, 'c> {
     /// Where the current statement's instructions begin in the block being
     /// rewritten.
     statement_start: usize,
-    /// The node of the instruction being represented, which a helper it
-    /// names is ordered by.
-    at_node: Option<IrNodeId>,
     /// Each match whose arms borrow payloads, by its region: the place its
     /// scrutinee was read from and that place's address.
     scrutinees: HashMap<IrRegionId, (IrPlace, IrValueId)>,
@@ -531,8 +523,8 @@ struct Representation<'f, 'c> {
     tail_jumps: HashMap<usize, Vec<IrValueId>>,
     /// Each helper guard's wake callback until its watch files it.
     callbacks: Vec<Option<Callback>>,
-    /// Each helper met, until the completing step files it.
-    helpers: Vec<PendingHelper>,
+    /// Each guarded call met, until its guard function is filed.
+    guards: Vec<PendingGuard>,
     /// The records of each borrow of the entries a key set names in a held
     /// map, by the key set's value.
     held_entries: HashMap<IrValueId, HeldEntries>,
@@ -553,100 +545,44 @@ struct Representation<'f, 'c> {
     carried: HashMap<IrBlockId, Vec<IrDrop>>,
 }
 
-/// A helper today's lowering synthesizes where it lowers the statement that
-/// needs it, not synthesized yet: the node it is met at, which orders it
-/// among the other helpers, the result of the instruction that names it,
-/// and what it is. The completing step files every helper of a function in
-/// statement order, as today's lowering reserves them.
-pub(crate) struct PendingHelper {
+/// A guarded call whose guard function is not synthesized yet: its call
+/// occurrence, its result, the function it calls, the types of the
+/// condition and the arguments, and the condition's tag that calls.
+pub(crate) struct PendingGuard {
     pub(crate) site: NodePath,
     result: IrValueId,
-    kind: HelperKind,
+    callee: u32,
+    types: Vec<IrType>,
+    tag: u32,
 }
 
-enum HelperKind {
-    /// A guarded call's guard function: the function it calls, the types of
-    /// the condition and the arguments, and the condition's tag that calls.
-    Guard { callee: u32, types: Vec<IrType>, tag: u32 },
-    /// A context start's wrapper over a call of `callee` with arguments of
-    /// `types`; an unbound start's wrapper releases the result by `drops`.
-    Wrapper {
-        callee: u32,
-        types: Vec<IrType>,
-        drops: Option<Vec<CheckedProjectedDrop>>,
-    },
-    /// A helper guard's wake callback, represented, with the helpers its
-    /// own body needs.
-    Callback {
-        function: Box<IrFunction>,
-        helpers: Vec<PendingHelper>,
-    },
-}
-
-/// The function ordinal an instruction names until the completing step files
-/// the helper it names.
-const UNFILED: u32 = u32::MAX;
-
-/// Puts `helpers` in statement order; of two at one node, the one met first
-/// stays first.
-pub(crate) fn in_statement_order(helpers: &mut [PendingHelper]) {
-    helpers.sort_by(|left, right| left.site.cmp(&right.site));
-}
-
-impl PendingHelper {
-    /// Synthesizes the helper of `function`, whose symbol is `symbol`, as
-    /// today's lowering does where it lowers the statement, and has the
-    /// instruction that names it name its ordinal.
+impl PendingGuard {
+    /// Synthesizes the guard function of `function`, whose symbol is
+    /// `symbol`, as today's lowering does where it lowers the conditional
+    /// statement, and has the guarded call call it.
     pub(crate) fn file<'c>(
-        self,
+        &self,
         function: &mut IrFunction,
         context: &LoweringContext<'c>,
         symbol: &'c str,
         overlap: OverlapLowering,
     ) -> Result<(), RewriteFailure> {
-        let ordinal = match self.kind {
-            HelperKind::Guard { callee, types, tag } => {
-                guard_function(*context, symbol, overlap, callee, &types, tag).map_err(RewriteFailure::Lowering)?
-            }
-            HelperKind::Wrapper { callee, types, drops } => {
-                context_wrapper(*context, symbol, overlap, callee, &types, drops.as_deref())
-                    .map_err(RewriteFailure::Lowering)?
-            }
-            HelperKind::Callback {
-                function: mut callback,
-                mut helpers,
-            } => {
-                // Today's lowering builds a callback with no overlap of its own.
-                in_statement_order(&mut helpers);
-                for helper in helpers {
-                    helper.file(&mut callback, context, symbol, OverlapLowering::Off)?;
-                }
-                super::validated(&callback)?;
-                let mut synthesis = context.synthesis.borrow_mut();
-                let (ordinal, name) = synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?;
-                callback.name = format!("_wake_guard_{name}");
-                synthesis.file(ordinal, *callback).map_err(RewriteFailure::Lowering)?;
-                ordinal
-            }
-        };
-        let operation = function
+        let ordinal = guard_function(*context, symbol, overlap, self.callee, &self.types, self.tag)
+            .map_err(RewriteFailure::Lowering)?;
+        let call = function
             .blocks
             .iter_mut()
             .flat_map(|block| &mut block.instructions)
             .find_map(|instruction| match instruction {
-                IrInstruction::Define { result, operation, .. } if *result == self.result => Some(operation),
+                IrInstruction::Define {
+                    result,
+                    operation: IrOperation::Call { function, .. },
+                    ..
+                } if *result == self.result => Some(function),
                 _ => None,
             })
             .ok_or(RewriteFailure::malformed())?;
-        match operation {
-            IrOperation::Call { function, .. }
-            | IrOperation::ContextStart { function, .. }
-            | IrOperation::ContextStartBound { function, .. } => *function = ordinal,
-            IrOperation::SharedWatch { test: Some(test), .. } | IrOperation::WatchObject { test: Some(test), .. } => {
-                test.callback = Some(ordinal);
-            }
-            _ => return Err(RewriteFailure::malformed()),
-        }
+        *call = ordinal;
         Ok(())
     }
 }
@@ -1532,7 +1468,6 @@ impl Representation<'_, '_> {
                     spans.insert(result, (from, rewritten.len()));
                 }
             }
-            self.at_node = origins.get(position).map(|origin| origin.node);
             let at = origins.get(position).map(|origin| origin.statement);
             if at != statement {
                 statement = at;
@@ -2144,10 +2079,12 @@ impl Representation<'_, '_> {
                             arguments,
                         },
                     )?;
-                    self.helpers.push(PendingHelper {
+                    self.guards.push(PendingGuard {
                         site,
                         result,
-                        kind: HelperKind::Guard { callee, types, tag },
+                        callee,
+                        types,
+                        tag,
                     });
                 }
                 // Today's lowering refuses a constant it cannot give as a
@@ -2337,9 +2274,15 @@ impl Representation<'_, '_> {
                         .iter()
                         .map(|value| self.value_type(*value))
                         .collect::<Result<Vec<_>, _>>()?;
-                    // The wrapper's ordinal comes when the completing step
-                    // files it, in statement order.
-                    let function = UNFILED;
+                    let function = context_wrapper(
+                        *self.context,
+                        self.symbol,
+                        self.overlap,
+                        callee,
+                        &types,
+                        (!bound).then_some(drops.as_slice()),
+                    )
+                    .map_err(RewriteFailure::Lowering)?;
                     let operation = if bound {
                         IrOperation::ContextStartBound {
                             function,
@@ -2352,16 +2295,6 @@ impl Representation<'_, '_> {
                         }
                     };
                     self.define_as(&mut rewritten, start, IrType::Unit, operation)?;
-                    let site = self.node(call.site)?.clone();
-                    self.helpers.push(PendingHelper {
-                        site,
-                        result: start,
-                        kind: HelperKind::Wrapper {
-                            callee,
-                            types,
-                            drops: (!bound).then_some(drops),
-                        },
-                    });
                 }
                 IrAnalysisInstruction::ContextAwait {
                     result,
