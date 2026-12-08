@@ -2902,9 +2902,13 @@ steps), and every GitHub-hosted job has the machine `github`, so the engine
 has no history per hosted machine to judge a slowdown by.
 
 **The change.** `run-check.pl --budget-verdict` fails on a stage's overrun
-only when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is `refs/heads/main`.
-In the check before a merge (the engine's manual run, a pull request, a push to
-another branch) the overruns are listed and the verdict passes. A missing
+only on main: when `GITHUB_EVENT_NAME` is `push` and `GITHUB_REF` is
+`refs/heads/main`, and in the nightly run of `nightly.yml` (item 849), whose
+called workflows read the caller's name, `nightly`, in `GITHUB_WORKFLOW`, when
+`GITHUB_REF` is `refs/heads/main` (a scheduled run, or one started by hand
+there). In the check before a merge (the engine's manual run, a pull request, a
+push to another branch, a run of `nightly.yml` by hand on a branch) the
+overruns are listed and the verdict passes. A missing
 budget row or an unreadable table is recorded as `TABLE:` and fails the
 verdict everywhere; an entry of a kind the script does not write still fails
 it. The verdict prints a first line naming the mode it judged by, so a log
@@ -2914,14 +2918,20 @@ changed.
 **What it does not cover.**
 
 - `map-sanitizers.yml` runs on `pull_request` (by path) and `workflow_dispatch`
-  only, never on a push to main, so its stages' overruns are no longer judged
-  anywhere. `proof.yml` runs on a push to main only where the change touches the
-  paths it lists, and judges its overruns only then.
-- Nothing reads the result of `gate.yml`, `sanitizers.yml` or `io-hosts.yml` on
-  main: `wf-agents.toml` declares no `[ci.nightly]` workflow. A slowdown that
-  fails a push to main is seen only by someone who looks at that run. The owner
-  chose this on 2026-12-08 over declaring those workflows to the engine, which
-  could not be shown not to hold other works while main is red.
+  only, never on a push to main, and `nightly.yml` does not call it, so its
+  stages' overruns are no longer judged anywhere. `proof.yml` runs on a push to
+  main only where the change touches the paths it lists, and judges its
+  overruns only then.
+- The engine reads the runs of `nightly.yml` on main (`[ci.nightly]` of
+  `wf-agents.toml`, item 849), so a night whose stage overran is a red main to
+  it. The mode line of the verdict names the workflow it read, so the first
+  nightly run's log shows whether the called workflows really read `nightly`
+  there; that is inferred from `nightly.yml`'s header, not read from a run. What
+  the engine does with a red main, and so whether one night's overrun can hold
+  other works, is not established here. A push to main that is not an engine
+  merge fails in its own run, which the engine does not read: the owner chose
+  on 2026-12-08 not to declare `gate.yml`, `sanitizers.yml` and `io-hosts.yml`
+  to the engine, since a red main could not be shown not to hold other works.
 - Re-running an overrun stage once, with the verdict failing only on two
   overruns, was the other choice. The owner chose the first because a re-run on
   the same slow machine often overruns again (of 18 re-runs of jobs red from a

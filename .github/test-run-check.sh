@@ -14,10 +14,12 @@ runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_TIME_BUDGET_FILE WHITEFOOT_CPUINFO
-# The final verdict reads the CI event, and this test itself runs in CI, in a
-# push to main among them: no case may inherit the event it runs in. Every case
-# that runs the verdict names the event it stands for.
-unset GITHUB_EVENT_NAME GITHUB_REF
+# The final verdict reads the CI event, the workflow's name and the ref, and
+# this test itself runs in CI, in a push to main and in nightly.yml's run among
+# them: no case may inherit the event it runs in. Every case that runs the
+# verdict names the event and ref it stands for, and the workflow where it
+# stands for the nightly run.
+unset GITHUB_EVENT_NAME GITHUB_REF GITHUB_WORKFLOW
 
 # The final verdict of a record, as the event and ref name it.
 verdict_as() {
@@ -577,9 +579,12 @@ group_windows_shell() {
 # an engine merge starts no gate (.github/gate-scope.sh), so the time budgets of
 # main are judged in nightly.yml's run, whose called workflows read the
 # caller's event (`schedule`, or `workflow_dispatch` of nightly.yml) and its
-# name in GITHUB_WORKFLOW, however the verdict fails the check before a merge.
+# name in GITHUB_WORKFLOW, however the verdict does not fail the check before a
+# merge. A run of nightly.yml on another ref is a person's check of that
+# revision and is not judged; a missing budget fails it as it fails every run.
 group_nightly_verdict() {
     printf '  ENFORCED: over took 99.0 s, over its 10 s linux budget\n' > "$dir/over-record"
+    printf '  TABLE: unlisted has no linux budget in the table\n' > "$dir/table-record"
     : > "$dir/clean-record"
     for event in schedule workflow_dispatch; do
         status=0
@@ -587,9 +592,27 @@ group_nightly_verdict() {
             perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-over.log" 2>&1 || status=$?
         test "$status" -eq 1
         grep -q 'TIME BUDGETS EXCEEDED' "$dir/$event-over.log"
+        grep -q "^time budgets judged as: nightly run on main (event $event, workflow nightly, ref refs/heads/main)\$" "$dir/$event-over.log"
         env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
             perl "$runner" --budget-verdict "$dir/clean-record" > "$dir/$event-clean.log" 2>&1
+        grep -q '^time budgets judged as: nightly run on main ' "$dir/$event-clean.log"
+        # By hand on a branch it is reported, not judged; a missing budget
+        # fails there too.
+        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/work-1 \
+            perl "$runner" --budget-verdict "$dir/over-record" > "$dir/$event-branch.log" 2>&1
+        grep -q "^time budgets judged as: report only (event $event, workflow nightly, ref refs/heads/work-1)\$" "$dir/$event-branch.log"
+        grep -q '^  ENFORCED: over took' "$dir/$event-branch.log"
+        status=0
+        env GITHUB_EVENT_NAME=$event GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/work-1 \
+            perl "$runner" --budget-verdict "$dir/table-record" > "$dir/$event-table.log" 2>&1 || status=$?
+        test "$status" -eq 1
     done
+    # The mode is the workflow's, not the event's: the same event and ref in
+    # another workflow's run, as a person's manual run of the gate on main
+    # is, is reported only.
+    env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_WORKFLOW=gate GITHUB_REF=refs/heads/main \
+        perl "$runner" --budget-verdict "$dir/over-record" > "$dir/gate-over.log" 2>&1
+    grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow gate, ref refs/heads/main)$' "$dir/gate-over.log"
 }
 
 # The job's last step, as the workflow writes it: a record that no stage
@@ -626,14 +649,15 @@ group_windows_verdict() {
     grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict-over.log"
     # The same record in the check before a merge is reported, not judged.
     run_verdict GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-over-record" > "$dir/verdict-premerge.log" 2>&1
-    grep -q '^time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)$' "$dir/verdict-premerge.log"
+    grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/verdict-premerge.log"
     grep -q '^  ENFORCED: windows-x took' "$dir/verdict-premerge.log"
 }
 
-# The final verdict fails on an overrun only in a push to main. In the check
-# before a merge it lists the overrun and passes, a missing budget or an
-# unreadable table fails everywhere, and the first line names the mode in every
-# case, with or without an overrun.
+# The final verdict fails on an overrun only on main: in a push to main, and in
+# the nightly run on main (group nightly_verdict). In the check before a merge
+# it lists the overrun and passes, a missing budget or an unreadable table fails
+# everywhere, and the first line names the mode in every case, with or without
+# an overrun.
 group_verdict_mode() {
     test_table
     for host in linux MSWin32; do
@@ -641,10 +665,12 @@ group_verdict_mode() {
         WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" "$host" "$runner" over true > "$dir/$host.log" 2>&1
         grep -q '^  ENFORCED: over took' "$record"
         verdict_premerge "$record" > "$dir/$host-premerge.log" 2>&1
-        grep -q '^time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)$' "$dir/$host-premerge.log"
+        grep -q '^time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)$' "$dir/$host-premerge.log"
         grep -q 'overruns are reported and not judged here' "$dir/$host-premerge.log"
         grep -q '^  ENFORCED: over took' "$dir/$host-premerge.log"
         if grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-premerge.log"; then exit 1; fi
+        # An event on main without the nightly run's workflow name is reported
+        # only, as a person's manual run of a workflow on main is.
         for event in 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' 'push refs/heads/mainline' \
             'push refs/tags/main' 'workflow_dispatch refs/heads/main' 'schedule refs/heads/main'; do
             # shellcheck disable=SC2086
@@ -654,8 +680,14 @@ group_verdict_mode() {
         status=0
         verdict_main "$record" > "$dir/$host-main.log" 2>&1 || status=$?
         test "$status" -eq 1
-        grep -q '^time budgets judged as: push to main (event push, ref refs/heads/main)$' "$dir/$host-main.log"
+        grep -q '^time budgets judged as: push to main (event push, workflow unset, ref refs/heads/main)$' "$dir/$host-main.log"
         grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-main.log"
+        status=0
+        env GITHUB_EVENT_NAME=schedule GITHUB_WORKFLOW=nightly GITHUB_REF=refs/heads/main \
+            perl "$runner" --budget-verdict "$record" > "$dir/$host-nightly.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^time budgets judged as: nightly run on main (event schedule, workflow nightly, ref refs/heads/main)$' "$dir/$host-nightly.log"
+        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-nightly.log"
         # The variables of the event this test runs in change nothing: the
         # case names its own event.
         status=0
@@ -665,8 +697,8 @@ group_verdict_mode() {
         test "$status" -eq 0
         grep -q '^time budgets judged as: report only' "$dir/$host-inherited.log"
         # No variables at all, as on a contributor's machine: reported only.
-        env -u GITHUB_EVENT_NAME -u GITHUB_REF perl "$runner" --budget-verdict "$record" > "$dir/$host-unset.log" 2>&1
-        grep -q '^time budgets judged as: report only (event unset, ref unset)$' "$dir/$host-unset.log"
+        env -u GITHUB_EVENT_NAME -u GITHUB_REF -u GITHUB_WORKFLOW perl "$runner" --budget-verdict "$record" > "$dir/$host-unset.log" 2>&1
+        grep -q '^time budgets judged as: report only (event unset, workflow unset, ref unset)$' "$dir/$host-unset.log"
     done
 
     # A missing budget and an unreadable table are faults, not noise.
@@ -694,10 +726,10 @@ group_verdict_mode() {
     : > "$dir/empty-record"
     for record in "$dir/empty-record" "$dir/absent-record"; do
         verdict_premerge "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)'
+        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: report only (event workflow_dispatch, workflow unset, ref refs/heads/work-1)'
         grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
         verdict_main "$record" > "$dir/mode-clean.log" 2>&1
-        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: push to main (event push, ref refs/heads/main)'
+        test "$(grep -v '^+' "$dir/mode-clean.log" | sed -n 1p)" = 'time budgets judged as: push to main (event push, workflow unset, ref refs/heads/main)'
     done
 }
 

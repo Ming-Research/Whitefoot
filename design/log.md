@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-08 A stage over its time budget fails the verdict only on main
+
+Nodes: development/verification
+
+Summary: The check before a merge went red on 9 of 82 full checks only because a stage ran 1.6% to 25% over its budget. The decision overruns-fail-only-the-final-verdict now says the verdict fails on a Linux or Windows overrun only on main, in a push to it and in the nightly run of `nightly.yml`, and on a missing row everywhere; its replaced line records the earlier rule (the check before a merge failed on it). Two approaches are refused as rejected lines: re-running an overrun stage at once and failing only on two overruns, and declaring the gate, sanitizers and I/O workflows to the engine so that it reads their latest run on main. The numbers are in research/investigations/test-economy/time-budgets.md.
+
 ## 2026-12-08 Main is checked whole each night, and the push of an engine merge is not checked again
 
 Nodes: development/verification

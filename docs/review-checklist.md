@@ -92,8 +92,8 @@ Source: [specification and test integrity](../AGENTS.md#specification-and-test-i
   adds one. Unknown models use the stage's largest Linux value with a recorded
   note. macOS overruns and the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
   are report-only; a missing row on any host fails the verdict, and other Linux
-  and Windows overruns fail it only in a push to main (the check before a merge
-  lists them and passes). A raised budget has the owner's decision; a change that
+  and Windows overruns fail it only on main, in a push and in the nightly run
+  (the check before a merge lists them and passes). A raised budget has the owner's decision; a change that
   makes a stage much faster lowers its budget.
   An overrun reported as runner variance names what the change adds to that
   stage and why it cannot account for the time. A stage kept within its budget

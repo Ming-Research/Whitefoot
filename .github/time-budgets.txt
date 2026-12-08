@@ -37,12 +37,15 @@
 #
 # macos values remain reported references: overruns are report-only, and so are
 # the stages named in WHITEFOOT_BUDGET_REPORT_ONLY (see AGENTS.md "Checks").
-# Linux and Windows overruns fail the final CI verdict only in a push to main
-# (GITHUB_EVENT_NAME push and GITHUB_REF refs/heads/main); in the check before a
-# merge they are listed in the summary and the verdict passes. A missing row or an
-# unreadable table fails on every host and event. map-sanitizers.yml has no push
-# trigger, so its overruns are never judged, and proof.yml judges them only in a
-# push to main that touches the paths it runs on. run-check.pl preserves the
+# Linux and Windows overruns fail the final CI verdict only on main: in a push
+# to it (GITHUB_EVENT_NAME push and GITHUB_REF refs/heads/main) and in the
+# nightly run (GITHUB_WORKFLOW nightly, which the workflows nightly.yml calls
+# read as the caller's name, and GITHUB_REF refs/heads/main). In the check
+# before a merge they are listed in the summary and the verdict passes. A
+# missing row or an unreadable table fails on every host and event.
+# map-sanitizers.yml has no push trigger and nightly.yml does not call it, so
+# its overruns are never judged, and proof.yml judges them only in a push to
+# main that touches the paths it runs on. run-check.pl preserves the
 # command's status and records these results when WHITEFOOT_TIME_BUDGET_RECORD
 # is set. Without a record it prints the comparison only.
 # "-" marks a stage that does not run on that host.
