@@ -2,7 +2,7 @@
 
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
-note records what a reading of the model and twelve machine-checked instances
+note records what a reading of the model and fourteen machine-checked instances
 showed before any proof was written: which statements are false as written
 and why, the corrected premises proposed, the route of each proof, and how
 the work divides. It is a research record on the day it names (2026-12-07);
@@ -24,7 +24,8 @@ of its own, and the trace records reference bindings and scope ends); the
 instances were brought to that machine and all ten hold of it as before
 (`proof` check of 460e887d1, run 47978249874). The last two rows,
 `memberEnds` and `lateRelease`, were added after that and checked by the
-`proof` check of d787d6c6f (run 47988113190).
+`proof` check of d787d6c6f (run 47988113190); `shortOrder`, and `lateStuck`
+of section 4, by the `proof` check of 7028e835a (run 47990191253).
 
 | Instance | Statement | What is at fault | Correction proposed |
 | --- | --- | --- | --- |
@@ -40,6 +41,7 @@ instances were brought to that machine and all ten hold of it as before
 | `twoStuckSites` | `NonCompletingIteration` | `late` admits only later members of the one site the statement names; a second site with a member that does not complete has late host effects too | `late` admits `AfterIncomplete`, as `HostEffectsFollowSharedState` does |
 | `memberEnds` | `NonCompletingIteration` | `Control.waits` does not list the step that ends the execution, so `SitesFaithful` lets a permitted member take it; after a member that does not complete it ends an execution that in order never ends | `Control.waits` lists `Control.endExecution`, the end being a waiting host call [HOST-2]; item 494's branch makes the same edit |
 | `lateRelease` | `NonCompletingIteration` as this table proposes to correct it at `laterMemberState` | A later member that received an object's one handle ends it, and the object's state is released, though no strand holds the object and no late member created it | The states compared are those of objects no strand holds, that no late origin created and none of whose handles a late origin ended |
+| `shortOrder` | `PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState` | An order of the inputs with no entry left gives every strand its turn, so an execution may take more ordered effects than the order names; `MemberReordering` exchanges entries and adds none, and under the one-entry order no execution that overlaps nothing takes the first member's host effect | The three simulation statements and the reordering piece take `OrdersCover env m`, which EXEC-7 gives (the inputs of an execution are exactly these orders) and `InputsDetermineContexts` already takes |
 
 No instance is a fault of chapter 12's text: each is a premise the model's
 statement left out, or, for `markRelease`, a place where the machine holds
@@ -203,6 +205,23 @@ postconditions. This is reported as an observation for an item of its own;
 block A adds the statement (`TakenMemberStepsDefined`, open) with its premise
 named, so the gap stays visible in the table.
 
+The machine shows the same thing apart from any rule. In the fixture
+`lateStuck` the first member never returns and the second member's first
+step is not defined; the views permit the site; no machine an execution that
+overlaps nothing passes through has a stuck strand, and taken the second
+member is stuck (`proof` check of 7028e835a). No premise of part L12's
+statements excludes it, and a cover over the trace cannot: a step that is
+not defined makes no event. So `TakenMemberStepsDefined` takes a premise of
+its own, proposed here as: each member of a taken site, run alone from the
+machine at the site (as `CellsAccumulate` runs one, `StepsAlone`), takes no
+step that is not defined, and the accesses it makes there are covered by its
+view. It is a fact of the code, not of the execution at hand, and it is what
+the corrected PAR-1 would give of a later member; no sentence of PAR-1 gives
+it today. No block of section 7 proves the statement: its premise's final
+form follows the amendment of PAR-1, and it stays `open` until the item that
+amends the rule. Item 822's condition, every row of the chapter filled,
+therefore leaves this row out.
+
 The active specification reads the same way (read on 2026-12-07, not run).
 Its PAR-1 permits two adjacent statements by their paths alone and then says
 "every partial operation in the window has already been discharged by its
@@ -237,8 +256,8 @@ function) and `Determinism.lean`; they are guesses.
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocal` (L4) | 700 |
 | `PermissionSeparates` | false (`coverGap`, `ownGap`) | with `CoveredIn`: own storage of two members is apart by their origins; own against a view place by the last clause; two view places by `SeparationSound` and the site's permission; an accumulating pair cannot occur, a taken member's access under a listed cell being redirected | `ReachableWellFormed` | 700 |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles) | by the root of the two accesses: bindings by isolation, `PermissionSeparates` and the start and join orders; states by `AtomicExclusive` and the order from a statement's completion to the next statement's point; frozen values and words by the count of handles and the order from a handle's end to the end of life | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 1,500 |
-| `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
-| `HostEffectsFollowSharedState` | true as far as read | the same simulation, on every prefix | the same | |
+| `PermissionKeepsInOrder` | (a) false (`markRelease`), (b) false (`hostBetween`, `shortOrder`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
+| `HostEffectsFollowSharedState` | false (`shortOrder`) | the same simulation, on every prefix | the same | |
 | `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`) | the same simulation, at a final execution | the same | |
 
 `AccumulationRecombines` and `MarkRecombines` are proved; their statements
@@ -308,9 +327,12 @@ such steps taken one after the other is allowed before the first, to an
 equivalent machine. Two more statements go with it: steps respect that
 equivalence, as `SameRespectsSteps` says of `Machine.Same`; and the converse
 of part L1's `OpenOrdersAllowEveryStep`, that an execution with every order
-open is one under the inputs whose orders list its ordered effects as it
-made them, from which the reordered environment of `MemberReordering` is
-read. `StepsCommute` still follows from the first form: two steps both
+open is one under the inputs whose orders begin with its ordered effects as
+it made them, whatever entries follow. The reordered environment of
+`MemberReordering` is read from it: its orders are those effects in the
+serial order, followed by the entries of the given environment's orders that
+the execution did not use, which `OrdersCover` makes a tail and not a
+shortfall. `StepsCommute` still follows from the first form: two steps both
 allowed within one environment's orders make at most one ordered effect of a
 kind, so their histories agree.
 
@@ -367,9 +389,9 @@ names and leaves `X` open (section 8).
 | --- | --- | --- | --- | --- |
 | A | 514 | `Concurrency.lean`, `ConcurrencyLemmas.lean`, `Rearrange.lean`, `ConcurrencyProof/Observables.lean` | the corrected statements of sections 1 and 2, each with its instance first; `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` over a carrier; the statements of the frame lemmas, the invariants, the exchange lemma and the three pieces of section 6, each tested on the fixtures; the rearrangement apart from the machine; the three simulation statements from the three pieces | the three pieces and `ChapterTwelveRaceFree`, for the three simulation statements |
 | S | 823 | `ConcurrencyProof/Static.lean` | `CertificateGivesDisjointness`, `NoLinearSelfHandle` | nothing |
-| F1 | 824 | `ConcurrencyProof/FrameRows.lean` | the frame lemmas for a row's accesses and for the controls that go on, call, return and make a host call | nothing |
-| F2 | 825 | `ConcurrencyProof/FrameObjects.lean` | the frame lemmas for creation, share, close, scope exit, the owed release and end of life, and the steps of an atomic statement | nothing |
-| F3 | 826 | `ConcurrencyProof/FrameSites.lean` | the frame lemmas for an overlap site under either choice, a start, a join and the join of members | nothing |
+| F1 | 824 | `ConcurrencyProof/FrameRows.lean` | each frame statement's part for the class of rows: a row that goes on, calls, returns, makes a host call, takes an input or ends the execution, and the step that takes a host call's outcome | nothing |
+| F2 | 825 | `ConcurrencyProof/FrameObjects.lean` | each frame statement's part for the class of objects: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing |
+| F3 | 826 | `ConcurrencyProof/FrameSites.lean` | each frame statement's part for the class of sites: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing |
 | I | 827 | `ConcurrencyProof/Invariants.lean` | this part's invariants: members and their starters, what references select, what a statement holds | the frame lemmas; `ReachableWellFormed` (item 777) |
 | G1 | 828 | `ConcurrencyProof/Guards.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` | the frame lemmas |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `FrozenNeverChanges`, `AtomicExclusive` | the frame lemmas, the invariants, `ReachableWellFormed` |
@@ -379,6 +401,19 @@ names and leaves `X` open (section 8).
 | M1 | 833 | `ConcurrencyProof/Serial.lean` | `SerialMatchesInOrder` (piece 1) | the frame lemmas, the invariants, `ReachableWellFormed` |
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | pieces 2 and 3: the reordering to a serial execution and then the late steps, by block A's rearrangement, and what the late steps leave; then the three simulation statements by block A's theorems | the exchange lemma and the two statements that go with it, the frame lemmas, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, and the table's rows | every statement above, each proved by then |
+
+**How the frame lemmas divide.** A strand's step is not only a row's
+control: `stepStrand` also steps by an owed release or end of life and by
+the modes of a strand that is joining, at a host call or in a begun atomic
+statement. Block A defines one total classification of a strand's step into
+the three classes above, a Lean `match` over the pending entry, the mode and
+the row's control, so that a constructor part L6's model adds does not
+compile until it has a class. Each frame statement is written with a part
+for each class, a closed `Prop` of its own that F1, F2 or F3 proves alone and
+the table lists; block A proves in `ConcurrencyLemmas.lean` that the three
+parts give the whole statement, which splits the class and not the step
+function. The blocks that take a frame lemma as a premise take the whole
+statement.
 
 Item 835 is the delivery of F1 to F3 and proves nothing of its own. A, S
 start now; Z starts when the other blocks have merged and item 777 has
