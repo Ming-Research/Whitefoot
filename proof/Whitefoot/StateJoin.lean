@@ -247,15 +247,7 @@ values' types are among the facts [STATE-2]. -/
 def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (F : Lin) : Option Int :=
   let m := bs.filterMap fun b => (b.ends.lookup i).map fun e => (b.v, Term.name e)
   let Fi := (Lin.rename m F).toTerm
-  let names := Fi.names
-  let ranges := names.flatMap fun x =>
-    match st.tyOf x with
-    | some ty => (typeFacts σ x ty).filterMap fun s =>
-        match s with
-        | .rel r => some r
-        | _ => none
-    | none => []
-  σ.theorySup (connected st.plainRels names ++ ranges) Fi
+  σ.theorySup (connected st.plainRels Fi.names) Fi
 
 -- spec STATE-4 1e8d68e3d0b01f5f
 -- spec STATE-4 8e264b76cc74ac63

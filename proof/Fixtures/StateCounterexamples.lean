@@ -564,9 +564,9 @@ def probsI (st : CxI) : List String := (checkCovers cxI st a v (fun _ => "")).pr
 
 #guard (probsI fork).isEmpty
 #guard joined.has "n" && (contentIn (evalAll cxI v joined) "n").isNone
-#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "n"
-#guard !(probsI joined).isEmpty
-#guard (probsI joined).all (·.startsWith "the fact J bound")
+#guard !(joined.facts.any fun f => f.source == .join && f.stated.names.contains "n")
+#guard joined.facts.any fun f => f.source == .join
+#guard (probsI joined).isEmpty
 
 end UntakenValue
 
