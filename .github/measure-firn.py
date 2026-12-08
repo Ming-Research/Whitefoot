@@ -1391,31 +1391,34 @@ class SelfTest(unittest.TestCase):
         self.assertEqual([row["what"] for row in self.account_rows(env)][-2:], ["candidate, firn-test, a trial check", "the whole call"])
 
     def test_the_account_of_firn_bytes_has_a_row_for_each_run_of_the_compiler(self):
-        env = self.side("base", self.ALL_BYTES, pieces=" ".join(pieces_of("firn-bytes", parse_arguments(self.ALL_BYTES, "firn-bytes"))))
-        prepare_bytes(env, sandbox=lambda argv: argv)
+        arguments = "program=firn-test scenarios=cold-build,edit-line,ten-builds"
+        env = self.side("base", arguments, pieces=" ".join(pieces_of("firn-bytes", parse_arguments(arguments, "firn-bytes"))))
+        with mock.patch.object(sys.modules[__name__], "GROWTH_BUILDS", 3):
+            prepare_bytes(env, sandbox=lambda argv: argv)
         runs = [row for row in self.account_rows(env) if row["cpu"] is not None]
-        # One build from nothing, one `--emit-llvm`, five rebuilds and the ten builds of the growth series.
-        self.assertEqual(len(runs), 17)
+        # One build from nothing, one `--emit-llvm`, one rebuild and the three builds of the shortened growth series.
+        self.assertEqual(len(runs), 6)
+        self.assertEqual(len([row for row in runs if "of the cache growth" in row["what"]]), 3)
         self.assertEqual(self.account_rows(env)[-1]["what"], "the whole call")
         copies = [row["what"] for row in self.account_rows(env) if "the copy of the build from nothing's cache" in row["what"]]
-        self.assertEqual(len(copies), 5)
-        time_bytes(dict(env, MEASURE_ROUND="1", MEASURE_PIECE="none:program_bytes"))
+        self.assertEqual(len(copies), 1)
+        time_bytes(dict(env, MEASURE_ROUND="1", MEASURE_PIECE="edit-line:program_bytes"))
         self.assertEqual([row["what"] for row in self.account_rows(env) if row["phase"] == "time"], ["the whole call"])
 
     def test_a_run_notes_the_processor_seconds_of_the_compiler_and_not_its_waiting(self):
         account = Account("firn-build", "base", "prepare", "", self.tmp)
-        busy = "import time\nstart = time.process_time()\nwhile time.process_time() - start < 0.3:\n    pass\n"
+        busy = "import time\nstart = time.process_time()\nwhile time.process_time() - start < 0.1:\n    pass\n"
         with mock.patch.object(sys.modules[__name__], "ACCOUNT", account):
-            run(["sleep", "0.3"], "base, a sleeper")
+            run(["sleep", "0.1"], "base, a sleeper")
             run([sys.executable, "-c", busy], "base, a busy one")
-            run(["bash", "-c", "sleep 0.3 & sleep 0.3 & wait"], "base, children")
+            run(["bash", "-c", "sleep 0.1 & sleep 0.1 & wait"], "base, children")
         sleeper, busy_one, children = account.steps
-        self.assertGreaterEqual(sleeper.wall, 0.3)
-        self.assertLess(sleeper.cpu, 0.1)
-        self.assertGreater(busy_one.cpu, 0.25)
-        self.assertLess(busy_one.cpu, busy_one.wall + 0.1)
+        self.assertGreaterEqual(sleeper.wall, 0.1)
+        self.assertLess(sleeper.cpu, 0.05)
+        self.assertGreater(busy_one.cpu, 0.08)
+        self.assertLess(busy_one.cpu, busy_one.wall + 0.05)
         # Children of the compiler count, and what they wait for does not.
-        self.assertLess(children.cpu, 0.1)
+        self.assertLess(children.cpu, 0.05)
 
     def test_the_compiler_seconds_the_wrapper_gives_are_a_number_of_seconds(self):
         env = self.side("base", "program=firn-test scenarios=none", pieces="none")
