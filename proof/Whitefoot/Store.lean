@@ -130,12 +130,14 @@ def admitted (a : Access) (holding : List ObjId) : Bool :=
 
 end Access
 
--- spec EXEC-2 14d704de1569f4c1
+-- spec EXEC-2 4bc62beb64966752
 /-- The store: what each root holds. A place under a root holds the part of
 that value its path selects, or no value. A root that holds nothing has no
 entry. -/
 structure Store where
   roots : List (Root × Held) := []
+  /-- The activations that exist: begun and not ended. -/
+  acts : List ActId := []
 
 namespace Store
 
@@ -153,9 +155,21 @@ def get? (s : Store) (p : Place) : Option Held :=
 /-- Whether a place holds a value. -/
 def holds (s : Store) (p : Place) : Bool := (s.get? p).isSome
 
-/-- Whether a place exists: every proper prefix of its path holds a value,
-and the last step of its path names a part of the aggregate it steps into. -/
+-- spec EXEC-2 b7bf16909b1a2fd7
+/-- Whether a root exists. A binding exists while its activation does, from
+the step that begins the activation (`beginActivation`) to the step that ends
+it (`dropActivation`): the return of a call, or for the first activation of a
+started context or an overlapped member the join that waits for that strand.
+Every other root exists throughout. -/
+def rootExists (s : Store) : Root → Bool
+  | .binding act _ => s.acts.contains act
+  | _ => true
+
+/-- Whether a place exists: its root exists, every proper prefix of its path
+holds a value, and the last step of its path names a part of the aggregate it
+steps into. -/
 def placeExists (s : Store) (p : Place) : Bool :=
+  s.rootExists p.root &&
   (List.range p.path.length).all (fun n => s.holds ⟨p.root, p.path.take n⟩) &&
     (match p.path.getLast? with
      | none => true
@@ -168,8 +182,8 @@ def placeExists (s : Store) (p : Place) : Bool :=
 def setRoot (s : Store) (r : Root) (h : Option Held) : Store :=
   let rest := s.roots.filter (·.1 != r)
   match h with
-  | some h => { roots := (r, h) :: rest }
-  | none => { roots := rest }
+  | some h => { s with roots := (r, h) :: rest }
+  | none => { s with roots := rest }
 
 /-- The store with a place holding `w`, or no value; `none` when the place
 names no part. A path is held only by a whole root, since no value holds a
@@ -184,12 +198,18 @@ def put (s : Store) (p : Place) (w : Option Held) : Option Store :=
       (v.setAt path (some x)).map fun v' => s.setRoot p.root (some (.owned v'))
     | _, _ => none
 
-/-- The store with every binding of an activation removed. -/
+/-- The store with an activation begun: its bindings exist from here. -/
+def beginActivation (s : Store) (act : ActId) : Store :=
+  { s with acts := act :: s.acts }
+
+/-- The store with an activation ended: every binding of it is removed and
+exists no longer. -/
 def dropActivation (s : Store) (act : ActId) : Store :=
   { roots := s.roots.filter fun (r, _) =>
       match r with
       | .binding a _ => a != act
-      | _ => true }
+      | _ => true,
+    acts := s.acts.filter (· != act) }
 
 /-- The values of an activation's bindings. -/
 def activation (s : Store) (act : ActId) : List Held :=
