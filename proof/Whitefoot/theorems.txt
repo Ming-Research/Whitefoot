@@ -123,6 +123,11 @@ DerElaborationSound L9 open
 # #802 DerivationProof/Decide.lean
 DerDecisionSound L9 proved derDecisionSound
 
+# #841 DerivationProof/Setwise.lean
+DerTheorySetMonotone L9 open
+DerSolvedSetMonotone L9 open
+DerInertLiterals L9 open
+
 # #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
 DerTheoryChoiceFree L9 open

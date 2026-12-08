@@ -5,8 +5,8 @@ Item 497 (L9) models the one derivation of chapter 11 of
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
 `Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
 and 4, the outcome, the ceilings and the basis) and
-`Whitefoot/DerivationStatements.lean` (fourteen statements in
-`Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and three joints between
+`Whitefoot/DerivationStatements.lean` (seventeen statements in
+`Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and six joints between
 the pieces their proofs are split into). This note records the three
 readings the model takes where the rules leave something open, what the
 model hands to the parts that will form its problems, which problems
@@ -299,7 +299,11 @@ naming its item and file, and only that item edits it.
 graph LR
   S[798 Solve] --> T[800 Theory]
   F[799 FM] --> T
-  T --> H[803 Choice]
+  S --> W[841 Setwise]
+  F --> W
+  T --> W
+  T --> H[840 Choice]
+  W --> H
   T --> Z[797 Compose]
   S --> Z
   F --> Z
@@ -307,6 +311,7 @@ graph LR
   D[802 Decide] --> Z
   T --> D
   H --> Z
+  W --> Z
 ```
 
 | Item | File | Proves | May take as premises | A route |
@@ -316,7 +321,9 @@ graph LR
 | 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋` |
 | 801 | `Elaborate.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness |
 | 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
-| 803 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, and what it proves of `Lit.clos` | nearness is not monotone along a branch ("Three readings", the open question); a counterexample within `Problem.WellFormed` goes to the owner with an amendment of DER-1 step 4 |
+| 803 | `DerivationStatements.lean` and the fixtures | no statement: it found five problems whose outcome the order changed, amended DER-1 step 4 and fixed the model ("Fixes to the shared statements"), and wrote the three joints of the theory step over sets with their checks | | [DER-1-ORDER.md](DER-1-ORDER.md) |
+| 840 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals`, and what it proves of `Lit.clos`; it may use `Decide.lean`'s lemmas, which are on main | DER-1-ORDER.md, "What a proof of `DerChoiceFree` needs under mode 6": the near atoms are the branch's literals' and a set fixed for the problem, settling reaches one fixed point, and an open leaf of one order is walked to an open leaf of the other |
+| 841 | `Setwise.lean` | `DerTheorySetMonotone`, `DerSolvedSetMonotone`, `DerInertLiterals` | `DerFMDecidesRational` where item 799 has not merged | from item 798's comparison of two runs of `solveWork` and item 800's row transfer, which it reads as lemmas, so it starts once both merge: solving reaches the greatest set of solutions closed under its links, and the tightened rows of two parameterizations of one set of solutions have the same rational solutions |
 | 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
 
 The three joints:
@@ -337,6 +344,26 @@ The three joints:
   valuation that makes it true and one that does not.
 - `DerDecisionSound`: where the theory step is sound, no valuation makes a
   completed problem true whose every branch the decision closes.
+
+Three more, of the theory step over sets of literals, are the premises of
+item 840's proof and item 841's statements:
+
+- `DerTheorySetMonotone`: where every literal of a list is one of another's,
+  in any order and with repeats, the first contradictory under one choice of
+  the theory step makes the second contradictory under any other.
+- `DerSolvedSetMonotone`: as literals are added, equalities with no integer
+  solution keep none, and an expression over the first list's atoms and the
+  reads that its solutions fix at zero, or at a constant, the larger list's
+  solutions fix the same way.
+- `DerInertLiterals`: literals over a list's atoms and the reads that its
+  solutions already decide (`Der.Inert`: an equality zero at every solution,
+  a disequality not zero at every solution, a bound fixed at or below zero or
+  written as a bound of the list is) leave a solution that fixes nothing
+  more, and make the list contradictory only where it was.
+
+`Fixtures/DerivationTesting.lean` checks each over the 455 sets of
+`theorySets`, which name no read, and over 220 sets of a pool whose reads
+`i == j`, `2i == 2j` or an unchanged atom makes one value.
 
 `proof/Whitefoot/DerivationProof/Affine.lean` holds the lemmas the pieces
 share: each operation's value (`eval_add`, `eval_bind`, `eval_substAtom`,
