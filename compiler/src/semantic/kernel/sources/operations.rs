@@ -926,7 +926,7 @@ pub(crate) fn reinterpret_facts(
         );
     } else {
         out.when(
-            vec![relation(&term(a), Written::LessEqual, &number(0))],
+            vec![relation(&term(a), Written::LessEqual, &number(-1))],
             vec![relation(&term(r), Written::Equal, &sum(&[(a, 1)], modulus))],
         );
     }
