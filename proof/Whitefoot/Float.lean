@@ -82,7 +82,7 @@ def roundAt (n d : Nat) (e q : Int) : Nat :=
   let den := if 0 ≤ s then d else d * 2 ^ (-s).toNat
   let N := num / den
   let r := num % den
-  if 2 * r > den then N + 1 else if 2 * r == den then N + N % 2 else N
+  if 2 * r > den then N + 1 else if 2 * r == den then N + 1 else N
 
 /-- The encoding of (-1)^neg * N * 2^q, N having at most p + 1 bits and q at
 least the subnormal quantum: an infinity when it is at least 2^(E + 1). -/
