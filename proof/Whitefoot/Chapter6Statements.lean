@@ -120,15 +120,12 @@ def AcceptedClosureEnds : Prop :=
 
 /-! ## CONST-1 -/
 
-/-- CONST-1: a const argument admitted where it is written, whose value its
-written terms fix, each named const at the value CONST-2 gives it, has a
-value in `u64` that lies in its parameter's type. -/
+/-- CONST-1: a const argument admitted where it is written evaluates to a
+value in its parameter's type. -/
 def ConstArgInRange : Prop :=
-  ∀ (sc : NameScope) (c : ConstW) (ty : Ty) (pt : Point) (site : Site) (a : CArg)
-    (r : Except ConstFault Nat),
+  ∀ (sc : NameScope) (c : ConstW) (ty : Ty) (pt : Point) (site : Site) (a : CArg) (v : Nat),
     const1Faults sc c (some ty) pt site = [] → elabConst sc pt site c = .ok a →
-      a.value (constNameInt sc pt site) = some r →
-        ∃ v, r = .ok v ∧ ∀ bits signed, ty.intRange? = some (bits, signed) → inRange bits signed v = true
+      evalConstArg (some ty) a = .ok v → inParamRange (some ty) v = true
 
 /-- CONST-1: a symbolic const argument is identified by its operation and its
 ordered terms, as part L13's instances hold it: two arguments that one

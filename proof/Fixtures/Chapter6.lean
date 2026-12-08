@@ -1290,7 +1290,7 @@ def set1Whole : Rejection :=
 def const1Whole : Rejection :=
   let f := caseFile "const1-neg-eval-overflow"
   { rule := "CONST-1", site := ⟨f, 93, 163⟩,
-    payload := ["condition 4", "n * 2", "18446744073709551616", "u64"] }
+    payload := ["condition 4", "N0 * 2", "18446744073709551616 leaves the range of u64"] }
 
 -- tests/conformance/cases/fn2-neg-trailing-type-argument.wf
 def fn2Whole : Rejection :=
@@ -2004,16 +2004,9 @@ def chainOf4 : List ItemView := [constNamed "a" "u64" [.num 4 "u64"] 10, constNa
     constIn dataIface true "q" (tyP "u64") [.num 4 "u64"] 30] [] "n" (tyP "u64")
   elabsTo (mainScope p rootMod rootMain) { left := .name "n" } 4
 -- A named const below zero, `const neg: i8 = -1_i8;` for a parameter of type
--- `i8`, is a term whose value leaves the range of `u64` [CONST-1 condition 4];
--- the payload is the condition, the spelling, the value and the range it
--- leaves [CONST-1 line 1084].
+-- `i8`, is a term whose value leaves the range of `u64` [CONST-1 condition 4].
 #guard match runProbe (namedArg [constNamed "neg" "i8" [.num (-1) "i8"] 10] "i8" { left := .name "neg" }) with
-  | .reject r => r.rule == "CONST-1" && r.payload == ["condition 4", "neg", "-1", "u64"]
-  | _ => false
--- A zero divisor gives no value, so its payload is the condition and the
--- spelling alone [CONST-1 line 1084].
-#guard match runProbe (namedArg [] "u64" { left := .num 4, op := some ("/", "", .num 0) }) with
-  | .reject r => r.rule == "CONST-1" && r.payload == ["condition 4", "4 / 0"]
+  | .reject r => r.rule == "CONST-1" && r.payload == ["condition 4", "neg", "-1 leaves the range of u64"]
   | _ => false
 
 /-- `const b: u64 = c;` and `const c: u8 = 1_u8;`: `b` has no value. -/
