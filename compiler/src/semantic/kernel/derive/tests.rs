@@ -1143,3 +1143,132 @@ fn the_shortcut_decides_only_the_literals_connected_to_the_goal() {
     assert_eq!(work.splits, 1);
     assert!(contradictory(&problem));
 }
+
+/// The literals a part takes, in order.
+fn taken(part: &Problem) -> Vec<Literal> {
+    part.given.iter().map(|given| given.literal.clone()).collect()
+}
+
+/// [DER-1] read congruence, "two reads of one version along one path whose
+/// subscripts agree at every solution are one value", reaches through a
+/// read's subscript that is itself a read. With `k == m`, the reads `a[b[k]]`
+/// and `a[b[m]]` are one value, so `a[b[k]] != a[b[m]]` is contradictory.
+/// The part of that negation keeps the four reads as reads, `b[k]` and
+/// `b[m]` being named only through the subscripts of the reads the negation
+/// names; leaves out `u <= 5`, which nothing connects to them; and is
+/// refuted, as the problem is, which no valuation satisfies.
+#[test]
+fn the_shortcut_keeps_a_read_named_only_through_another_read_s_subscript() {
+    let (k, m, u, b_k, b_m, a_b_k, a_b_m) = (0, 1, 2, 3, 4, 5, 6);
+    let mut atoms = plain(3);
+    for subscript in [k, m] {
+        atoms.push(AtomKind::Read {
+            base: 1,
+            subscripts: vec![x(subscript)],
+        });
+    }
+    for subscript in [b_k, b_m] {
+        atoms.push(AtomKind::Read {
+            base: 0,
+            subscripts: vec![x(subscript)],
+        });
+    }
+    let same = Literal::equal(&x(k), &x(m));
+    let mut problem = Problem {
+        atoms: atoms.clone(),
+        given: given(vec![same.clone(), Literal::at_most(&x(u), &c(5))]),
+        ..Problem::default()
+    };
+    let negated = vec![vec![Literal::unequal(&x(a_b_k), &x(a_b_m))]];
+    super::problem::hold(&mut problem, negated.clone(), true);
+    let part = super::shortcut::part(&problem, &negated).expect("a part");
+    assert_eq!(taken(&part), vec![same, negated[0][0].clone()]);
+    assert_eq!(part.atoms[b_k as usize..], atoms[b_k as usize..], "every read stays a read");
+    assert!(part.choices.is_empty() && part.rules.is_empty());
+    assert_eq!(super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted), Some(true));
+    assert!(contradictory(&problem));
+    assert!(!has_model_in_box(&problem, 1));
+}
+
+/// [DER-1] the goal's negation, `x < y` or `y < x` for `x == y`, holds as
+/// a choice split by cases, and the part holds it as that one choice, the
+/// unconnected choice over u left out. With `x <= y` and `y <= x` both cases
+/// are contradictory, so the part is refuted, as the problem is. With
+/// `x <= y` alone the case `x < y` stays consistent: the part is not
+/// refuted, and a valuation, x = 0 and y = 1, satisfies the problem, so
+/// neither the part nor the problem may be refuted.
+#[test]
+fn the_shortcut_holds_the_negation_s_alternatives_as_its_one_choice() {
+    let (x0, y, u) = (0, 1, 2);
+    let negated = vec![vec![Literal::below(&x(x0), &x(y))], vec![Literal::below(&x(y), &x(x0))]];
+    for (facts, proved) in [
+        (vec![Literal::at_most(&x(x0), &x(y)), Literal::at_most(&x(y), &x(x0))], true),
+        (vec![Literal::at_most(&x(x0), &x(y))], false),
+    ] {
+        let mut problem = Problem {
+            atoms: plain(3),
+            given: given(facts.clone()),
+            choices: vec![Choice {
+                alternatives: vec![vec![Literal::at_most(&x(u), &c(-1))], vec![Literal::at_most(&c(1), &x(u))]],
+                join: None,
+            }],
+            rules: Vec::new(),
+        };
+        super::problem::hold(&mut problem, negated.clone(), true);
+        let part = super::shortcut::part(&problem, &negated).expect("a part");
+        assert_eq!(taken(&part), facts);
+        assert_eq!(part.choices.len(), 1, "{part:#?}");
+        assert_eq!(part.choices[0].alternatives, negated);
+        assert!(part.choices[0].join.is_none() && part.rules.is_empty());
+        assert_eq!(super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted), Some(proved));
+        assert_eq!(contradictory(&problem), proved);
+        assert_eq!(has_model_in_box(&problem, 2), !proved);
+    }
+}
+
+/// [DER-1] a literal of a choice's alternative, of a join's alternative or of
+/// a rule's conclusion holds only in its case, so the part, which takes only
+/// the literals given with no case, takes none of them. The negation
+/// `1 <= x` beside the choice `x <= 0 || u <= 0`, the join's choice
+/// `x <= 0, s == 0 || u <= 0, s == 1` and the rule `u <= -1 => x <= 0`:
+/// each would refute the negation if its first case were given, and the
+/// valuation x = 1, u = 0, s = 1 satisfies the problem. The part holds only
+/// the negation and is not refuted, and neither is the problem.
+#[test]
+fn the_shortcut_takes_no_literal_of_a_case() {
+    let (x0, u, s) = (0, 1, 2);
+    let none = Literal::at_most(&x(x0), &c(0));
+    let low = Literal::at_most(&x(u), &c(0));
+    let mut problem = Problem {
+        atoms: plain(3),
+        given: given(vec![Literal::at_most(&x(s), &c(3))]),
+        choices: vec![
+            Choice {
+                alternatives: vec![vec![none.clone()], vec![low.clone()]],
+                join: None,
+            },
+            join_choice(
+                0,
+                0,
+                vec![x0],
+                vec![
+                    vec![none.clone(), Literal::equal(&x(s), &c(0))],
+                    vec![low, Literal::equal(&x(s), &c(1))],
+                ],
+            ),
+        ],
+        rules: vec![Rule {
+            guards: vec![Literal::at_most(&x(u), &c(-1))],
+            conclusions: vec![none],
+            reaches: true,
+        }],
+    };
+    let negated = vec![vec![Literal::at_most(&c(1), &x(x0))]];
+    super::problem::hold(&mut problem, negated.clone(), true);
+    let part = super::shortcut::part(&problem, &negated).expect("a part");
+    assert_eq!(taken(&part), negated[0]);
+    assert!(part.choices.is_empty() && part.rules.is_empty(), "{part:#?}");
+    assert_eq!(super::shortcut::decide(&problem, &negated).map(|(refuted, _)| refuted), Some(false));
+    assert!(has_model_in_box(&problem, 2));
+    assert!(!contradictory(&problem));
+}

@@ -539,3 +539,69 @@ fn a_problem_over_a_ceiling_is_over_it_with_the_shortcut_on_and_off() {
         }
     });
 }
+
+/// Runs `run` at the point of `gap`'s invariant `close`, `x <= y + 2`, with
+/// the facts `facts` gives over the values x, y and z added there.
+fn at_close(facts: impl Fn(ValueId, ValueId, ValueId) -> Vec<Fact>, run: impl Fn(&mut State<'_>, Point, &Relation<ValueId>)) {
+    let mut values = BTreeMap::new();
+    let mut ran = false;
+    each_invariant(GAP, "gap", |_, state, point, invariant, goal| {
+        if invariant != "close" {
+            values.insert(invariant.to_owned(), only_value(goal));
+            return;
+        }
+        for fact in facts(values["ox"], values["oy"], values["oz"]) {
+            state.add(point, fact);
+        }
+        run(state, point, goal);
+        ran = true;
+    });
+    assert!(ran);
+}
+
+/// `x - y` over the values x and y.
+fn difference(x: ValueId, y: ValueId) -> Sum<ValueId> {
+    let mut difference = Sum::term(x);
+    difference.add_term(y, &Exact::from(-1_i128));
+    difference
+}
+
+/// [DER-1] an obligation is proved where the problem with its goal's
+/// negation is contradictory, refuted where the problem with its goal is,
+/// and otherwise open; the shortcut answers only proved, so with it on and
+/// off an obligation has one outcome and one residual. At `close`,
+/// `x <= y + 2`: with the fact `x - y <= 1 || x - y == 2`, a choice whose
+/// two cases the search refutes and the part, holding no choice, leaves out,
+/// the search proves it after the shortcut's part is not refuted; with
+/// `x - y >= 5` it is refuted; with no fact it is open. The goals `true`
+/// and `false` are proved and refuted.
+#[test]
+fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
+    let either = |x: ValueId, y: ValueId, _: ValueId| {
+        let low = at_most(&difference(x, y), &constant(1));
+        let two = compare(&difference(x, y), Written::Equal, &constant(2)).expect("within i128");
+        vec![Fact::Relation(Relation::Or(vec![low, two]))]
+    };
+    let far = |x: ValueId, y: ValueId, _: ValueId| vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))];
+    let nothing = |_: ValueId, _: ValueId, _: ValueId| Vec::new();
+    let cases: [(&str, &dyn Fn(ValueId, ValueId, ValueId) -> Vec<Fact>, fn(&Outcome) -> bool); 3] = [
+        ("either", &either, |outcome| *outcome == Outcome::Proved),
+        ("far", &far, |outcome| *outcome == Outcome::Refuted),
+        ("nothing", &nothing, |outcome| matches!(outcome, Outcome::Open { .. })),
+    ];
+    for (name, facts, expected) in cases {
+        at_close(facts, |state, point, goal| {
+            let on = judge(state, point, goal).expect("judged");
+            let off = judge_with(state, point, goal, Shortcuts::Off).expect("judged");
+            assert!(expected(&off.outcome), "{name}: {:?}", off.outcome);
+            assert_eq!((&on.outcome, &on.residual), (&off.outcome, &off.residual), "{name}");
+            assert_eq!(on.work.shortcut, 0, "{name}: the shortcut proves only what it answers");
+            for (fixed, outcome) in [(Relation::True, Outcome::Proved), (Relation::False, Outcome::Refuted)] {
+                for shortcuts in [Shortcuts::On, Shortcuts::Off] {
+                    let judged = judge_with(state, point, &fixed, shortcuts).expect("judged");
+                    assert_eq!(judged.outcome, outcome, "{name}: {fixed:?} with {shortcuts:?}");
+                }
+            }
+        });
+    }
+}

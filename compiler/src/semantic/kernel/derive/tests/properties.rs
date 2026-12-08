@@ -296,6 +296,11 @@ fn a_value_fixed_by_contradictory_facts_has_no_interval() {
 /// choices naming some atoms, and rules.
 fn problem(stream: &mut Stream, domains: bool) -> Problem {
     let atoms = atoms(stream);
+    problem_over(stream, atoms, domains)
+}
+
+/// A generated problem over the atoms `atoms`, as [`problem`] makes one.
+fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: bool) -> Problem {
     let count = atoms.len();
     let given = literals(stream, count, domains, 3)
         .into_iter()
@@ -521,6 +526,83 @@ fn a_part_the_decision_refutes_belongs_to_a_problem_it_refutes() {
         }
     }
     assert!(parts > 1000 && refuted > 200, "{parts} parts, {refuted} refuted");
+}
+
+/// Atoms 0 and 1 are plain; each further atom is plain or a read of one of
+/// two versions at one or two subscripts, each over an earlier atom, so a
+/// subscript may itself be a read.
+fn nested_atoms(stream: &mut Stream) -> Vec<AtomKind> {
+    let count = 2 + stream.next(4) as usize;
+    (0..count)
+        .map(|atom| {
+            if atom >= 2 && stream.next(3) != 0 {
+                AtomKind::Read {
+                    base: stream.next(2) as u32,
+                    subscripts: (0..1 + stream.next(2))
+                        .map(|_| Lin::of([(stream.next(atom as u64) as AtomId, Num::ONE)], n(stream.small(1))))
+                        .collect(),
+                }
+            } else {
+                AtomKind::Plain
+            }
+        })
+        .collect()
+}
+
+/// [DER-1, STATE-1] a problem is contradictory only where no valuation
+/// satisfies its literals, one alternative of each choice, a join's among
+/// them, and each rule whose guards it satisfies, two reads of one version at
+/// equal subscripts taking one value; and DER-1's sentence "A set stays
+/// contradictory when literals are added to it" makes the problem
+/// contradictory wherever a part of it is. Over generated problems whose
+/// reads nest, of two versions, beside a read of a third version and a plain
+/// atom that literals of their own name, holding a generated negation of one
+/// to three alternatives: wherever the shortcut's part is refuted, no
+/// valuation in a small box satisfies the problem, and the decision refutes
+/// the problem.
+#[test]
+fn a_refuted_part_leaves_its_problem_no_integer_valuation() {
+    let mut stream = Stream(0x0761_7e57);
+    let (mut parts, mut refuted, mut plain, mut cases) = (0, 0, 0, 0);
+    for _ in 0..2000 {
+        let atoms = nested_atoms(&mut stream);
+        let mut problem = problem_over(&mut stream, atoms, false);
+        let count = problem.atoms.len() as AtomId;
+        problem.atoms.push(AtomKind::Plain);
+        problem.atoms.push(AtomKind::Read {
+            base: 2,
+            subscripts: vec![Lin::atom(count)],
+        });
+        for literal in literals(&mut stream, 2, false, 2) {
+            problem.given.push(Given {
+                literal: shifted(&literal, count as usize),
+                reaches: true,
+            });
+        }
+        let negated = (0..1 + stream.next(3))
+            .map(|_| literals(&mut stream, count as usize, false, 1))
+            .collect::<Vec<_>>();
+        hold(&mut problem, negated.clone(), true);
+        let Some(part) = shortcut::part(&problem, &negated) else {
+            continue;
+        };
+        parts += 1;
+        if !part.contradictory().0 {
+            continue;
+        }
+        refuted += 1;
+        plain += usize::from(part.atoms != problem.atoms);
+        cases += usize::from(!problem.rules.is_empty() || problem.choices.len() > usize::from(negated.len() > 1));
+        assert!(
+            !has_model_in_box(&problem, 1),
+            "the part is refuted and a valuation satisfies the problem: {negated:?}\n{part:#?}\n{problem:#?}"
+        );
+        assert!(problem.contradictory().0, "the part is refuted, the problem not: {negated:?}\n{problem:#?}");
+    }
+    assert!(
+        parts > 1000 && refuted > 150 && plain > 50 && cases > 50,
+        "{parts} parts, {refuted} refuted, {plain} with a read made plain, {cases} beside a case"
+    );
 }
 
 /// The generator above reaches every kind of literal, and coefficients past
