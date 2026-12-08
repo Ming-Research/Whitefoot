@@ -587,12 +587,13 @@ fn an_obligation_has_one_outcome_with_the_shortcut_on_and_off() {
     };
     let far = |x: ValueId, y: ValueId, _: ValueId| vec![Fact::Relation(at_most(&constant(5), &difference(x, y)))];
     let nothing = |_: ValueId, _: ValueId, _: ValueId| Vec::new();
-    let cases: [(&str, &FactsAtClose, fn(&Outcome) -> bool); 3] = [
-        ("either", &either, |outcome| *outcome == Outcome::Proved),
-        ("far", &far, |outcome| *outcome == Outcome::Refuted),
-        ("nothing", &nothing, |outcome| matches!(outcome, Outcome::Open { .. })),
-    ];
-    for (name, facts, expected) in cases {
+    let cases: [(&str, &FactsAtClose); 3] = [("either", &either), ("far", &far), ("nothing", &nothing)];
+    for (name, facts) in cases {
+        let expected = |outcome: &Outcome| match name {
+            "either" => *outcome == Outcome::Proved,
+            "far" => *outcome == Outcome::Refuted,
+            _ => matches!(outcome, Outcome::Open { .. }),
+        };
         at_close(facts, |state, point, goal| {
             let on = judge(state, point, goal).expect("judged");
             let off = judge_with(state, point, goal, Shortcuts::Off).expect("judged");
