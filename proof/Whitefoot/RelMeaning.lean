@@ -93,9 +93,10 @@ def Owned.valueEq (a b : Owned) : Bool := eqValue a b
 
 mutual
 /-- Whether two values are the same tree, of any type: the comparison
-`P unchanged` makes [MSR-3]. -/
+`P unchanged` makes [MSR-3]. Integers compare by their mathematical values,
+as a relation reads every integer [REL-2]. -/
 def Owned.same : Owned → Owned → Bool
-  | .int b s x, .int b' s' y => b == b' && s == s' && x == y
+  | .int _ _ x, .int _ _ y => x == y
   | .unit, .unit => true
   | .handle o, .handle o' => o == o'
   | .agg h t ps, .agg h' t' ps' => h == h' && t == t' && Parts.same ps ps'
@@ -246,12 +247,17 @@ mutual
 /-- A read's cursor, type, and whether the entry former is on its spine.
 `atEntry` says the former encloses it. The steps inside the former apply
 before those after it, and either way the whole read is at its entry
-version, so `entry(buf^.len)` and `entry(buf)^.len` are one read. -/
+version, so `entry(buf^.len)` and `entry(buf)^.len` are one read. A range
+clause's bound variable is an integer, which no place holds, so no read
+begins at it [REL-3]; it hides a root of its name. -/
 def readAt (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) : Term → Option (ReadSoFar σ)
   | .name x =>
-    match f.lookup x with
-    | some e => some (.held e.root e.held, e.ty, false)
-    | none => constRead σ f atEntry x
+    match List.lookup x f.bound with
+    | some _ => none
+    | none =>
+      match f.lookup x with
+      | some e => some (.held e.root e.held, e.ty, false)
+      | none => constRead σ f atEntry x
   | .entry t => (readAt σ f true t).map fun (c, ty, _) => (c, ty, true)
   | .field t fl => (readAt σ f atEntry t).bind (stepField σ fl)
   | .payload t v fl => (readAt σ f atEntry t).bind (stepPayload σ v fl)
@@ -266,7 +272,9 @@ def readAt (σ : RelSetting) (f : RelFrame σ) (atEntry : Bool) : Term → Optio
 an affine expression over values, whose `+`, `-` and `*` are the
 mathematical operations and owe no domain. Every integer value is its
 mathematical value. A named const is read at its place in the store, and an
-integer const generic, which has no place, is the integer it folds to. -/
+integer const generic, which has no place, is the integer it folds to. An
+entry former inside an entry former is one former, as formation's form
+reads it (`Term.normAt`) [MSR-3]. -/
 def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
   | .lit _ _ z => some (.int z)
   | .name x =>
@@ -282,6 +290,7 @@ def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
         match constRead σ f false x with
         | some (c, _, _) => c.value?.map Val.ofOwned
         | none => ((σ.constant x).bind (·.2)).map Val.int
+  | .entry (.entry t) => evalVal σ f (.entry t)
   | .entry (.measure t m) =>
     match readAt σ f true t with
     | some (c, ty, _) => (c.measure σ ty m).map Val.int
