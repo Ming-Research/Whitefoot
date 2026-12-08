@@ -147,16 +147,11 @@ def TableFixedNanBits : Prop :=
         row.eval n o targs vs = row.eval n' o targs vs
 
 /-- A conversion judged at every pair its endpoints stand for: a domain atom
-the judgment derives over a constant operand holds at every such pair, and
-one it derives over another operand comes from a fact with its components or
-from the Domain derived at every pair [OP-17]. -/
+the judgment derives holds at every such pair [OP-17]. -/
 def GenericConversionJudgmentSound : Prop :=
-  (∀ (bounds : List Bound) (ts td : Ty) (constAt : NumTy → Option Owned),
+  ∀ (bounds : List Bound) (ts td : Ty) (constAt : NumTy → Option Owned),
     genericConv bounds ts td constAt = .derived →
-      ∀ p ∈ convPairs bounds ts td, cvtAlways p.1 p.2 = true ∨ (constAt p.1).map (cvtDomain p.1 p.2) = some true) ∧
-  (∀ (bounds : List Bound) (ts td : Ty) (hasFact : Bool) (atPair : NumTy → NumTy → DerivedAs),
-    genericConvOpen bounds ts td hasFact atPair = .derived →
-      hasFact = true ∨ ∀ p ∈ convPairs bounds ts td, cvtAlways p.1 p.2 = true ∨ atPair p.1 p.2 = .derived)
+      ∀ p ∈ convPairs bounds ts td, cvtAlways p.1 p.2 = true ∨ (constAt p.1).map (cvtDomain p.1 p.2) = some true
 
 /-- Where the derivation's refutation is monotone, `intervalOf` gives the
 interval OP-18 defines. -/
@@ -201,17 +196,11 @@ def AccumulationIdentitySatUnsigned : Prop :=
 def AccumulationIdentityLaws : Prop :=
   ∀ inv o t fam, Family.ofRow inv o t = some fam → IdentityLaws inv o t
 
-/-- Whether a layout gives a window type a head exactly when its shape is a
-ring [TYPE-12], as the machine's does (`Layouts.machine`). -/
-def Layouts.HeadsFollowShapes (lay : Layouts) : Prop :=
-  ∀ (t : Ty) (L : WindowLayout), lay t = some L → L.head.isSome = isRingTy t
-
 /-- The facts of a window row hold of the windows before and after it, under a
-layout whose windows are well formed and that gives a head exactly to a
-ring [OP-10]. -/
+layout whose windows are well formed [OP-10]. -/
 def WindowRowFactsSound : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
-    Layouts.HeadsFollowShapes lay → row ∈ windowRows → row.eval lay tys vs = some res →
+    row ∈ windowRows → row.eval lay tys vs = some res →
       ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
 
 -- spec OP-11 dcabcda3d92b3b12

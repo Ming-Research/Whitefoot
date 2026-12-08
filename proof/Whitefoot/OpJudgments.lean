@@ -84,82 +84,6 @@ def constDomain (row : ScalarRow) (occ : Occurrence) : Option Bool :=
     row.domainAt occ.op occ.targs (occ.consts.filterMap id)
   else none
 
--- spec OP-17 7f72a885b5ed60d0
--- spec OP-17 f011798e16209898
-/-- A conversion whose written endpoints include a type parameter, its operand
-constant, judged at every pair the parameters' bounds admit (`convPairs`): its
-Domain is always when it is always at every pair, and its domain atom, whose
-operand's value at each source type `constAt` gives, is derived when it holds
-at every pair, refuted when it fails at every pair, and otherwise unproved.
-The judgment inspects at most the 100 ordered pairs. -/
-def genericConv (bounds : List Bound) (ts td : Ty) (constAt : NumTy → Option Owned) : DerivedAs :=
-  let ps := convPairs bounds ts td
-  if ps.all fun (s, d) => cvtAlways s d then .derived
-  else
-    let vals := ps.map fun (s, d) => (constAt s).map (cvtDomain s d)
-    if vals.all (· == some true) then .derived
-    else if vals.all (· == some false) then .refuted
-    else .unproved
-
--- spec OP-17 7f72a885b5ed60d0
-/-- The same conversion, its operand not constant: its domain atom is derived
-from a positive fact with the same components (`hasFact`), or at every pair,
-where the Domain is always or the Domain cell of the row the pair selects is
-derived over the operand (`atPair`); it is refuted when it is refuted at every
-pair, and otherwise unproved. No pair's row stands for the others. -/
-def genericConvOpen (bounds : List Bound) (ts td : Ty) (hasFact : Bool)
-    (atPair : NumTy → NumTy → DerivedAs) : DerivedAs :=
-  if hasFact then .derived
-  else
-    let ds := (convPairs bounds ts td).map fun (s, d) => if cvtAlways s d then DerivedAs.derived else atPair s d
-    if ds.all (· == .derived) then .derived
-    else if ds.all (· == .refuted) then .refuted
-    else .unproved
-
-/-- The value a constant conversion operand has at each source type its
-written endpoint stands for: an integer at each integer type whose range holds
-it, and a float at the format of its width. -/
-def constAtOf (occ : Occurrence) : NumTy → Option Owned := fun s =>
-  let c : Option Owned := occ.consts[0]?.join
-  match c, s with
-  | some (.int _ _ z), .int t => if t.mem z then some (t.val z) else none
-  | some (.float w b), .float f => if f.width == w then some (f.val b) else none
-  | _, _ => none
-
-/-- The row of `cvt` a pair of numeric types selects. -/
-def cvtRowAt (s d : NumTy) : Option ScalarRow :=
-  Op.cvt.rows.find? (·.selects [] .cvt [s.ty, d.ty])
-
-/-- How a conversion's domain atom stands at one pair, its operand not
-constant: the Domain cell of the row the pair selects, derived over the
-operand in the state before the step. -/
-def cvtPairStands (derive : Rel → DerivedAs) (occ : Occurrence) (s d : NumTy) : DerivedAs :=
-  match cvtRowAt s d with
-  | some row =>
-    obligationStands derive false (row.route .cvt { occ.ctx with tys := [s.ty], targs := [s.ty, d.ty] }) none
-  | none => .unproved
-
-/-- Whether a type is a type parameter. -/
-def Ty.isParam : Ty → Bool
-  | .param _ => true
-  | _ => false
-
-/-- How an occurrence's obligation stands: by the judgment at every pair for a
-conversion whose written endpoints include a type parameter, and otherwise
-over the row the occurrence selects. -/
-def occurrenceStands (bounds : List Bound) (derive : Rel → DerivedAs) (hasFact : Bool)
-    (row : ScalarRow) (occ : Occurrence) : DerivedAs :=
-  let generic : Option (Ty × Ty) :=
-    match occ.op, occ.targs with
-    | .cvt, [ts, td] => if ts.isParam || td.isParam then some (ts, td) else none
-    | _, _ => none
-  match generic with
-  | some (ts, td) =>
-    if occ.consts.length == occ.tys.length && occ.consts.all Option.isSome then
-      genericConv bounds ts td (constAtOf occ)
-    else genericConvOpen bounds ts td hasFact (cvtPairStands derive occ)
-  | none => obligationStands derive hasFact (row.route occ.op occ.ctx) (constDomain row occ)
-
 -- spec OP-17 458b0a45f7a04a49
 -- spec OP-17 21ab60044be41602
 -- spec OP-17 e6f4083f60b72019
@@ -176,10 +100,33 @@ def judgeOp17 (inv : Inventory) (bounds : List Bound) (derive : Rel → DerivedA
     match obligationOf row occ with
     | none => .accept
     | some ob =>
-      match occurrenceStands bounds derive hasFact row occ with
+      match obligationStands derive hasFact (row.route occ.op occ.ctx) (constDomain row occ) with
       | .derived => .accept
       | .refuted => .reject "OP-17" .semantic "node" (.obligation ob .refuted) (some .given)
       | .unproved => .reject "OP-17" .semantic "node" (.obligation ob .unproved) (some .given)
+
+/-- Whether `cvt`'s Domain is always at a pair. -/
+def cvtAlways (s d : NumTy) : Bool :=
+  match convClass s d with
+  | .same | .f32f64 => true
+  | _ => false
+
+-- spec OP-17 7f72a885b5ed60d0
+-- spec OP-17 f011798e16209898
+/-- A conversion whose written endpoints include a type parameter, judged at
+every pair the parameters' bounds admit (`convPairs`): its Domain is always
+when it is always at every pair, and a domain atom over a constant operand,
+whose value at each source type `constAt` gives, is derived when it holds at
+every pair, refuted when it fails at every pair, and otherwise unproved. The
+judgment inspects at most the 100 ordered pairs. -/
+def genericConv (bounds : List Bound) (ts td : Ty) (constAt : NumTy → Option Owned) : DerivedAs :=
+  let ps := convPairs bounds ts td
+  if ps.all fun (s, d) => cvtAlways s d then .derived
+  else
+    let vals := ps.map fun (s, d) => (constAt s).map (cvtDomain s d)
+    if vals.all (· == some true) then .derived
+    else if vals.all (· == some false) then .refuted
+    else .unproved
 
 /-! ## OP-18: the interval of a value -/
 
@@ -353,17 +300,13 @@ inductive RunUse where
   deriving DecidableEq, Repr
 
 /-- A subscript: the base place's type, the offset's type and whether its value
-mode is exact, whether the offset is a place written as the complete place of
-a borrow, whether it selects a run, how a run selector is used, the offset's
-and the base length's terms for the bounds obligation, and whether it is an
-assignment target, whose place it forms without reading its value. A
-reference offset has its referent's type, so a byte-run reference `&[u8]` has
-the run's (`byteRunTy`). -/
+mode is exact, whether it selects a run, how a run selector is used, the
+offset's and the base length's terms for the bounds obligation, and whether it
+is an assignment target, whose place it forms without reading its value. -/
 structure SubscriptSite where
   base : Ty
   offset : Ty
   exact : Bool := true
-  offsetBorrowed : Bool := false
   run : Bool := false
   use : RunUse := .other
   offsetTerm : Term
@@ -389,18 +332,6 @@ fact about the offset's value and changes neither its type, `u64`, nor any
 offset derived from it; how an address is formed is STOR-6's (part L14). -/
 def boundsObligation (s : SubscriptSite) : Rel := rLt s.offsetTerm s.lenTerm
 
-/-- The run a byte-run reference `&[u8]` names. -/
-def byteRunTy : Ty := .run false Ty.u8
-
-/-- `KeySet`. -/
-def keySetTy : Ty := Ty.prelude "KeySet"
-
-/-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
-byte-run reference, or a key-set place written as the complete place of a
-borrow [SHARE-2]. -/
-def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
-  s.offset == byteRunTy || (s.offset == keySetTy && s.offsetBorrowed)
-
 -- spec OP-4 8a25a4d6f250f9db
 -- spec OP-4 1dc188f6a7405639
 -- spec OP-4 8a72aca0541d9ae8
@@ -419,9 +350,7 @@ place its borrow resolves to, is admitted only as a borrow's complete place,
 a length's base or a further subscript's base, and takes the judgments an
 element subscript takes. The offset has its cell's offset type, `u64`, in
 exact value mode, or is refused at the offset; a key subscript takes the
-byte-run reference or the key-set place its cell names, the key-set place
-only as a borrow's complete place, owes nothing, and is otherwise refused at
-the offset. A subscript bounded by the base's
+place its cell names and owes nothing. A subscript bounded by the base's
 length owes the bounds obligation, derived by the one derivation alone and
 the same in an assignment target; one not derived is refused with its
 disposition. Every rejection carries a repair. The selected place has the
@@ -433,9 +362,8 @@ def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) 
     .reject "OP-4" .semantic at_ (.subscript f) (some .given)
   if cells.all (· == .noSubscript) || cells.isEmpty then reject "selector" (.noSubscript base)
   else if s.run && s.use == .other then reject "selector" .runSelectorUse
-  else if cells.contains .key then
-    if keyOffsetAdmitted s then .accept else reject "offset" (.offset [byteRunTy, keySetTy])
-  else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset [Ty.u64])
+  else if cells.contains .key then .accept
+  else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset Ty.u64)
   else
     match derive (boundsObligation s) with
     | .derived => .accept
