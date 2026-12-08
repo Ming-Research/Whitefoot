@@ -708,7 +708,7 @@ def Stage.index : Stage → Nat
   | .contractPresence => 5
   | .declarationPlacement => 6
   | .moduleForms => 7
-  | .inventory => 13
+  | .inventory => 8
   | .resolution => 9
   | .signatureClosure => 10
   | .interfaceCorrespondence => 11
