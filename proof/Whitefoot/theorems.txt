@@ -27,15 +27,15 @@ OrdersStayCovered L1 open
 OpenOrdersAllowEveryStep L1 open
 StepsCommute L1 open
 EndIsKept L1 open
-ReadsDetermineMeaning L7 open
-DefinedReadIsMachineRead L7 open
+ReadsDetermineMeaning L7 proved readsDetermineMeaning
+DefinedReadIsMachineRead L7 proved definedReadIsMachineRead
 InstanceIsSubstitution L7 proved instanceIsSubstitution
-ConstantsFoldExactly L7 open
-EntryFormerOneRead L7 open
-RangeDecided L7 open
-FormalBindingRefines L7 open
+ConstantsFoldExactly L7 proved constantsFoldExactly
+EntryFormerOneRead L7 proved entryFormerOneRead
+RangeDecided L7 proved rangeDecided
+FormalBindingRefines L7 proved formalBindingRefines
 OwedInstancesHold L7 proved owedInstancesHold
-RoutedOwedOnlyOnVariant L7 open
+RoutedOwedOnlyOnVariant L7 proved routedOwedOnlyOnVariant
 CarriedEnumerates L11 open
 CarriedOrdered L11 open
 LiftMeansParts L11 open
@@ -84,10 +84,23 @@ StaticValidityIsRefValid L4 open
 ResolveAgreesWithConcretize L4 open
 CallAliasing L4 open
 EffectCover L4 open
+
+# #798 DerivationProof/Solve.lean
+DerSolveEqsExact L9 open
+DerSolveExact L9 open
+
+# #799 DerivationProof/FM.lean
+DerFMDecidesRational L9 open
+
+# #801 DerivationProof/Elaborate.lean
+DerElaborationSound L9 open
+
+# #802 DerivationProof/Decide.lean
+DerDecisionSound L9 open
+
+# #797 DerivationProof/Compose.lean
 DerTheorySound L9 open
 DerTheoryChoiceFree L9 open
-DerSolveEqsExact L9 open
-DerFMDecidesRational L9 open
 DerContradictionMonotone L9 open
 DerChoiceFree L9 open
 DerOutcomesHold L9 open
@@ -95,6 +108,7 @@ DerContradictoryStateSound L9 open
 DerCeilingIsProblemSize L9 proved derCeilingIsProblemSize
 DerBasisSound L9 open
 DerBasisWithinDerivation L9 open
+
 PermissionSeparates L12 open
 PermissionKeepsInOrder L12 open
 HostEffectsFollowSharedState L12 open
