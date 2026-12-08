@@ -34,12 +34,15 @@ The Lean model's parts read a written program through part L13's one record view
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
 ### decision lean-part-proofs-are-pieces-joined-by-their-statements
-Parts L5 and L9 are proved in pieces, items with files under `proof/Whitefoot/OpProof/` or `DerivationProof/`, joined only by concurrent ones' statements as premises and, in L9, merged ones' lemmas.
+Parts L5, L8 and L9 are proved in pieces, items with files in `OpProof/`, `StateProof/`, `DerivationProof/`, joined only by concurrent ones' statements as premises and, in L8, L9, merged ones' lemmas.
 - replaced: every L9 piece reading every other, merged or not, only through its statement as a premise was on main; the owner changed it, because a piece that starts after those it reads have merged then proves its statements now, with no new shared statement and the least code.
 - rejected: an agent proposed three larger L9 pieces: the theory step with solving and elimination, soundness with elaboration, decision and composition, and the outcome's order; the owner rejected it, because only three could be written at once and the longest, the theory piece, would set the time.
 - rejected: an agent proposed proving all of L9's statements in one item, one piece after another; the owner rejected it, because it is the slowest way and writes one piece at a time where six could be written at once.
 - rejected: an agent proposed five larger L5 pieces after the first: all rows' Result facts, float values, accumulation with windows, intervals with small theorems, and composition; the owner rejected it, because only four could run at once and all rows' Result facts, the longest, set the time.
 - rejected: an agent proposed proving all of L5's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, writes on one account, and a restated statement redoes more of the work.
+- rejected: an agent proposed five larger L8 pieces after the first: all steps, the entry with local invariants and uninhabited bodies, the join, the header, the call with the exit; the owner rejected it, because only five could be written at once and the largest, about 2,700 lines, set the time.
+- rejected: an agent proposed splitting L8's first piece in two, the corrected model and statements first and the shared lemmas and interfaces after; the owner rejected it, because every piece would wait one more item, and the corrected definitions would meet their first proof only in the second.
+- rejected: an agent proposed proving all of L8's statements in one item, one piece after another; the owner rejected it, because it is the slowest way, puts about ten thousand lines of proof on one item and writes on one account.
 
 ### decision l5-accumulation-statements-speak-of-a-programs-inventory
 Part L5's accumulation statements that read `Bool`'s values, `AccumulationIdentityBool` and `AccumulationIdentityLaws`, speak of a program's inventory (`Inventory.of`), as L3's do.

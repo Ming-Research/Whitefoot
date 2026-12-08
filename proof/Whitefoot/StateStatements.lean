@@ -90,8 +90,8 @@ derived by a sound derivation, holds at its point. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
     (site : String) (a : ArrivalAt σ),
-    DerivationSound σ.toRelSetting (stateDerivation σ derives) → st.WellFormed = true → Covers σ st a →
-    Covers σ (st.localInvariant derives inv site) a
+    StateLaws σ → DerivationSound σ.toRelSetting (stateDerivation σ derives) → st.WellFormed = true →
+    Covers σ st a → Covers σ (st.localInvariant derives inv site) a
 
 /-- The forms a state carries hold under a valuation, in the frame of the
 state's values: a carried form is no fact, so STATE-1's meaning leaves it
@@ -294,15 +294,17 @@ def Extends (st st' : State σ) : Prop :=
 
 end State
 
-/-- Each transfer of part L8 extends the state it is applied to and keeps it
-well formed, where what it is applied to is formed in it: an act, the reads
-`valuesFor` makes, a loop's header, a call's continuation and a local
-invariant; and a join extends each of its inputs that the basis does not
-leave out for the valuations that took that input, the forms it carries
-being only those every input carries. Proved by piece 3 (#896) from the
-formation premises and the three naming laws of `StateLaws`. -/
+/-- A function's entry state is well formed, and each transfer of part L8
+extends the state it is applied to and keeps it well formed, where what it
+is applied to is formed in it: an act, the reads `valuesFor` makes, a loop's
+header, a call's continuation and a local invariant; and a join extends each
+of its inputs that the basis does not leave out for the valuations that
+took that input, the forms it carries being only those every input carries.
+Proved by piece 3 (#896) from the formation premises and the three naming
+laws of `StateLaws`. -/
 def TransfersExtend : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool), StateLaws σ →
+    (∀ sig : EntrySig σ, (stateAtEntry σ sig).WellFormed = true) ∧
     (∀ (st : State σ) (act : Act σ), st.WellFormed = true → act.formedIn st = true →
       st.Extends (st.perform act) ∧ (st.perform act).WellFormed = true) ∧
     (∀ (st : State σ) (xs : List String), st.WellFormed = true →

@@ -737,8 +737,11 @@ def extendsB (st st' : St) (j : String := "") (i : Nat := 0) : Bool :=
 
 /-! ### `TransfersExtend` -/
 
--- An act, `valuesFor`, a header, a call's continuation and a join's input
--- each extend the state and keep it well formed.
+-- The entry states of a function of values and of one with a reference
+-- parameter are well formed; an act, `valuesFor`, a header, a call's
+-- continuation and a join's input each extend the state and keep it well
+-- formed.
+#guard Exchange.entry.WellFormed && Unnamed.entry.WellFormed
 #guard extendsB Exchange.entry (Exchange.entry.perform (.read "va" "a" [])) &&
   (Exchange.entry.perform (.read "va" "a" [])).WellFormed
 #guard extendsB Exchange.swapped (Exchange.swapped.valuesFor ["a", "s"]).1 &&
