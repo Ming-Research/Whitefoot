@@ -189,7 +189,8 @@ theorem atoms_scale (k : Int) (p : Affine) : ∀ a ∈ (Affine.scale k p).atoms,
   · simp [Affine.ofConst] at ht
   · dsimp only at ht
     obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
-    exact List.mem_map_of_mem hu
+    unfold Affine.atoms
+    exact List.mem_map.2 ⟨u, hu, rfl⟩
 
 theorem atoms_ofConst (k : Int) : ∀ a ∈ (Affine.ofConst k).atoms, False := by
   intro a ha
@@ -517,14 +518,15 @@ theorem filter_filter_live {c c' : Ctx} {S S' : List Lit}
   rw [List.filter_filter]
   apply List.filter_congr
   intro cs _
-  dsimp only
-  cases h1 : c.contra (S' ++ cs) <;> cases h2 : c'.contra (S ++ cs)
-  · rfl
-  · have h3 := himp cs h2
-    rw [h1] at h3
-    cases h3
-  · rfl
-  · rfl
+  cases h1 : c.contra (S' ++ cs)
+  · have h2 : c'.contra (S ++ cs) = false := by
+      cases h3 : c'.contra (S ++ cs)
+      · rfl
+      · have h4 := himp cs h3
+        rw [h1] at h4
+        cases h4
+    simp [h2]
+  · simp
 
 /-! ## Near atoms -/
 
@@ -761,9 +763,9 @@ theorem probeOne_cases (c : Ctx) (near : Atom → Bool) (acc : Branch) (ch : Cho
   · rename_i hn
     generalize hleft : List.filter (fun cs => !c.contra (acc.lits ++ cs)) ch.cases = left
     rcases left with _ | ⟨x, _ | ⟨y, zs⟩⟩
-    · exact Or.inr (Or.inl ⟨hn, fun cs h => by cases h, rfl⟩)
+    · exact Or.inr (Or.inl ⟨hn, (fun cs h => by simp at h), rfl⟩)
     · exact Or.inl ⟨hn, x, rfl, rfl⟩
-    · exact Or.inr (Or.inl ⟨hn, fun cs h => by cases h, rfl⟩)
+    · exact Or.inr (Or.inl ⟨hn, (fun cs h => by simp at h), rfl⟩)
   · rename_i hn
     exact Or.inr (Or.inr ⟨hn, rfl⟩)
 
@@ -876,5 +878,698 @@ theorem probeOne_tracks (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR
     show Tracks c Q R acc.lits ((acc.choices ++ [ch]) ++ rest) acc.pending
     rw [List.append_assoc]
     exact h
+
+theorem probeEach_tracks (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R)
+    (near : Atom → Bool) :
+    ∀ (n : Nat) (acc : Branch) (todo : List Choice), todo.length < n →
+      (∀ a, near a = true → a ∈ nearSet c acc.lits) →
+      Tracks c Q R acc.lits (acc.choices ++ todo) acc.pending →
+      TB c Q R (c.probeEach near acc todo)
+  | 0, _, _, hn, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, acc, todo, hn, hnear, h => by
+    unfold Ctx.probeEach
+    rcases htk : takeAt todo (c.strat.probe todo % todo.length) with _ | ⟨ch, rest, hlt⟩
+    · have he : todo = [] := takeAt_nil htk
+      subst he
+      rw [List.append_nil] at h
+      exact h
+    · show TB c Q R (c.probeEach near (c.probeOne near acc ch) rest)
+      obtain ⟨l1, l2, h1, h2⟩ := takeAt_split todo _ ch rest hlt htk
+      have h' : Tracks c Q R acc.lits (acc.choices ++ ch :: rest) acc.pending := by
+        refine h.perm (fun x => ?_) (fun _ => Iff.rfl)
+        rw [h1, h2]
+        exact mem_mid
+      have hstep := probeOne_tracks H hR hnear h'
+      refine probeEach_tracks H hR near n _ rest (by omega) ?_ hstep
+      intro a ha
+      obtain ⟨xs, hxs⟩ := Decide.probeOne_ext c near (base := acc) ⟨[], (List.append_nil _).symm⟩ ch
+      have h3 := hnear a ha
+      rw [hxs]
+      exact nearSet_mono (alike_refl c) (fun b hb => litAtoms_near c b
+        (litAtoms_sub (fun l hl => List.mem_append_left _ hl) b hb)) a h3
+
+theorem probePass_tracks (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R)
+    {b : Branch} (h : TB c Q R b) : TB c Q R (c.probePass b) := by
+  unfold Ctx.probePass
+  exact probeEach_tracks H hR _ (b.choices.length + 1) { b with choices := [] } b.choices (by omega)
+    (near_contains c b) (by rw [List.nil_append]; exact h)
+
+theorem assertFold_tracks (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R) :
+    ∀ (todo : List Impl) (acc : Branch), Tracks c Q R acc.lits acc.choices (acc.pending ++ todo) →
+      TB c Q R (todo.foldl (Decide.assertStep c) acc)
+  | [], acc, h => by rw [List.append_nil] at h; exact h
+  | i :: todo, acc, h => by
+    rw [List.foldl_cons]
+    apply assertFold_tracks H hR todo
+    have hiR : i ∈ R.pending := h.pending i (List.mem_append_right _ List.mem_cons_self)
+    rcases assertStep_cases c acc i with ⟨_, he⟩ | ⟨_, he⟩
+    · rw [he]
+      show Tracks c Q R (acc.lits ++ [i.concl]) acc.choices (acc.pending ++ todo)
+      have hs : ∀ l ∈ acc.lits, l ∈ acc.lits ++ [i.concl] := fun l hl => List.mem_append_left _ hl
+      refine ⟨fun l hl => ?_, fun l hl => hs l (h.lits l hl), fun ch hch => ?_, fun ch0 hch0 => ?_,
+        fun j hj => ?_, fun j hj => ?_⟩
+      · rcases List.mem_append.1 hl with h1 | h1
+        · exact h.good l h1
+        · rw [List.mem_singleton] at h1
+          subst h1
+          exact hR.pending i hiR
+      · obtain ⟨ch0, h0, hl⟩ := h.choices ch hch
+        exact ⟨ch0, h0, hl.mono hs⟩
+      · rcases h.roots ch0 hch0 with ⟨ch, hch, hl⟩ | hd
+        · exact Or.inl ⟨ch, hch, hl.mono hs⟩
+        · exact Or.inr (hd.mono hs)
+      · exact h.pending j (append_sub (fun x hx => List.mem_cons_of_mem _ hx) j hj)
+      · rcases h.asserted j hj with h1 | h1
+        · rcases (mem_cons_mid (A := acc.pending) (B := todo)).1 h1 with rfl | h2
+          · exact Or.inr (List.mem_append_right _ (List.mem_singleton_self _))
+          · exact Or.inl h2
+        · exact Or.inr (hs _ h1)
+    · rw [he]
+      show Tracks c Q R acc.lits acc.choices ((acc.pending ++ [i]) ++ todo)
+      rw [List.append_assoc]
+      exact h
+
+theorem assertPass_tracks (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R)
+    {b : Branch} (h : TB c Q R b) : TB c Q R (c.assertPass b) := by
+  rw [Decide.assertPass_eq]
+  exact assertFold_tracks H hR b.pending { b with pending := [] } (by rw [List.nil_append]; exact h)
+
+theorem settle_tracks_lt (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R) :
+    ∀ (n : Nat) (b : Branch), b.measure < n → TB c Q R b → TB c Q R (c.settle b)
+  | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, b, hn, h => by
+    have h' := assertPass_tracks H hR (probePass_tracks H hR h)
+    unfold Ctx.settle
+    try dsimp only
+    rcases hbel : below Branch.measure (c.assertPass (c.probePass b)) b with _ | ⟨b'', hlt⟩
+    · exact h'
+    · have he : b'' = c.assertPass (c.probePass b) := Decide.below_val hbel
+      subst he
+      exact settle_tracks_lt H hR n _ (by omega) h'
+
+theorem settle_tracks (H : Prem) {c : Ctx} {Q : Lit → Prop} {R : Branch} (hR : RootGood Q R)
+    {b : Branch} (h : TB c Q R b) : TB c Q R (c.settle b) :=
+  settle_tracks_lt H hR (b.measure + 1) b (by omega) h
+
+theorem settle_sub (c : Ctx) (b : Branch) : ∀ l ∈ b.lits, l ∈ (c.settle b).lits := by
+  obtain ⟨xs, hxs⟩ := Decide.settle_ext c b
+  intro l hl
+  rw [hxs]
+  exact List.mem_append_left _ hl
+
+/-! ## Settling ends in a settled branch -/
+
+/-- The cases of a list of choices and their number. -/
+def tsum (l : List Choice) : Nat := (l.map (fun ch => 1 + ch.cases.length)).sum
+
+theorem foldl_add {α : Type} (f : α → Nat) :
+    ∀ (l : List α) (k : Nat), l.foldl (fun n x => n + f x) k = k + (l.map f).sum
+  | [], k => by simp
+  | x :: l, k => by
+    rw [List.foldl_cons, foldl_add f l, List.map_cons, List.sum_cons]
+    omega
+
+theorem tsum_eq (l : List Choice) :
+    tsum l = l.length + l.foldl (fun n ch => n + ch.cases.length) 0 := by
+  rw [foldl_add, Nat.zero_add]
+  unfold tsum
+  induction l with
+  | nil => simp
+  | cons x l ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    omega
+
+theorem measure_eq (b : Branch) : b.measure = b.pending.length + tsum b.choices := by
+  unfold Branch.measure
+  rw [tsum_eq]
+  omega
+
+theorem tsum_append (l l' : List Choice) : tsum (l ++ l') = tsum l + tsum l' := by
+  unfold tsum
+  rw [List.map_append, List.sum_append]
+
+theorem tsum_single (ch : Choice) : tsum [ch] = 1 + ch.cases.length := by
+  simp [tsum]
+
+theorem tsum_mid (l1 l2 : List Choice) (ch : Choice) :
+    tsum (l1 ++ ch :: l2) = tsum (l1 ++ l2) + (1 + ch.cases.length) := by
+  rw [tsum_append, tsum_append, show ch :: l2 = [ch] ++ l2 from rfl, tsum_append, tsum_single]
+  omega
+
+/-- What a probe round that took nothing from the measure leaves: the same
+literals and pending facts, the same choices, and each near choice with every
+case consistent and not one case. -/
+structure Still (c : Ctx) (near : Atom → Bool) (acc : Branch) (todo : List Choice) (r : Branch) :
+    Prop where
+  lits : r.lits = acc.lits
+  pending : r.pending = acc.pending
+  choices : ∀ x, x ∈ r.choices ↔ x ∈ acc.choices ∨ x ∈ todo
+  near : ∀ ch ∈ todo, (ch.atom :: ch.names).any near = true →
+    (∀ cs ∈ ch.cases, c.contra (acc.lits ++ cs) = false) ∧ ∀ y, ch.cases ≠ [y]
+
+theorem length_filter_le' {α : Type} (p : α → Bool) (l : List α) : (l.filter p).length ≤ l.length :=
+  List.length_filter_le p l
+
+theorem probeEach_still (c : Ctx) (near : Atom → Bool) :
+    ∀ (n : Nat) (acc : Branch) (todo : List Choice), todo.length < n →
+      (c.probeEach near acc todo).measure ≤ acc.measure + tsum todo ∧
+      ((c.probeEach near acc todo).measure = acc.measure + tsum todo →
+        Still c near acc todo (c.probeEach near acc todo))
+  | 0, _, _, hn => absurd hn (Nat.not_lt_zero _)
+  | n + 1, acc, todo, hn => by
+    unfold Ctx.probeEach
+    rcases htk : takeAt todo (c.strat.probe todo % todo.length) with _ | ⟨ch, rest, hlt⟩
+    · have he : todo = [] := takeAt_nil htk
+      subst he
+      refine ⟨by simp [tsum], fun _ => ⟨rfl, rfl, fun x => ?_, fun ch h => (List.not_mem_nil h).elim⟩⟩
+      simp
+    · show (c.probeEach near (c.probeOne near acc ch) rest).measure ≤ acc.measure + tsum todo ∧
+        ((c.probeEach near (c.probeOne near acc ch) rest).measure = acc.measure + tsum todo →
+          Still c near acc todo (c.probeEach near (c.probeOne near acc ch) rest))
+      obtain ⟨l1, l2, h1, h2⟩ := takeAt_split todo _ ch rest hlt htk
+      have htodo : tsum todo = tsum rest + (1 + ch.cases.length) := by rw [h1, h2, tsum_mid]
+      obtain ⟨ih1, ih2⟩ := probeEach_still c near n (c.probeOne near acc ch) rest (by omega)
+      have hmem : ∀ x, x ∈ todo ↔ x = ch ∨ x ∈ rest := by
+        intro x
+        rw [h1, h2]
+        exact mem_cons_mid
+      rcases probeOne_cases c near acc ch with ⟨_, cs, _, he⟩ | ⟨hnr, hf, he⟩ | ⟨hnr, he⟩
+      · rw [he] at ih1 ih2 ⊢
+        have hm : ({ acc with lits := acc.lits ++ cs } : Branch).measure = acc.measure := by
+          simp only [measure_eq]
+        rw [hm] at ih1
+        refine ⟨by omega, fun heq => ?_⟩
+        exfalso
+        omega
+      · rw [he] at ih1 ih2 ⊢
+        have hm : ({ acc with choices := acc.choices ++
+            [{ ch with cases := ch.cases.filter (fun x => !c.contra (acc.lits ++ x)) }] } : Branch).measure =
+            acc.measure + (1 + (ch.cases.filter (fun x => !c.contra (acc.lits ++ x))).length) := by
+          simp only [measure_eq, tsum_append, tsum_single]
+          omega
+        rw [hm] at ih1 ih2
+        have hle := length_filter_le' (fun x => !c.contra (acc.lits ++ x)) ch.cases
+        refine ⟨by omega, fun heq => ?_⟩
+        have hall : (ch.cases.filter (fun x => !c.contra (acc.lits ++ x))).length = ch.cases.length := by
+          omega
+        have hst := ih2 (by omega)
+        have hfe : ch.cases.filter (fun x => !c.contra (acc.lits ++ x)) = ch.cases :=
+          List.filter_eq_self.2 (List.length_filter_eq_length_iff.1 hall)
+        have hcons : ∀ cs ∈ ch.cases, c.contra (acc.lits ++ cs) = false := by
+          intro cs hcs
+          have := List.length_filter_eq_length_iff.1 hall cs hcs
+          simpa using this
+        rw [hfe] at hst hf
+        refine ⟨hst.lits, hst.pending, fun x => ?_, fun ch' hch' hn' => ?_⟩
+        · rw [hst.choices x, hmem x]
+          simp only [List.mem_append, List.mem_singleton]
+          constructor
+          · rintro ((h3 | h3) | h3)
+            · exact Or.inl h3
+            · exact Or.inr (Or.inl h3)
+            · exact Or.inr (Or.inr h3)
+          · rintro (h3 | h3 | h3)
+            · exact Or.inl (Or.inl h3)
+            · exact Or.inl (Or.inr h3)
+            · exact Or.inr h3
+        · rcases (hmem ch').1 hch' with rfl | h3
+          · exact ⟨hcons, hf⟩
+          · have h4 := hst.near ch' h3 hn'
+            exact h4
+      · rw [he] at ih1 ih2 ⊢
+        have hm : ({ acc with choices := acc.choices ++ [ch] } : Branch).measure =
+            acc.measure + (1 + ch.cases.length) := by
+          simp only [measure_eq, tsum_append, tsum_single]
+          omega
+        rw [hm] at ih1 ih2
+        refine ⟨by omega, fun heq => ?_⟩
+        have hst := ih2 (by omega)
+        refine ⟨hst.lits, hst.pending, fun x => ?_, fun ch' hch' hn' => ?_⟩
+        · rw [hst.choices x, hmem x]
+          simp only [List.mem_append, List.mem_singleton]
+          constructor
+          · rintro ((h3 | h3) | h3)
+            · exact Or.inl h3
+            · exact Or.inr (Or.inl h3)
+            · exact Or.inr (Or.inr h3)
+          · rintro (h3 | h3 | h3)
+            · exact Or.inl (Or.inl h3)
+            · exact Or.inl (Or.inr h3)
+            · exact Or.inr h3
+        · rcases (hmem ch').1 hch' with rfl | h3
+          · exact absurd hn' hnr
+          · exact hst.near ch' h3 hn'
+
+theorem probePass_still (c : Ctx) (b : Branch) :
+    (c.probePass b).measure ≤ b.measure ∧
+      ((c.probePass b).measure = b.measure →
+        (c.probePass b).lits = b.lits ∧ (c.probePass b).pending = b.pending ∧
+        (∀ x, x ∈ (c.probePass b).choices ↔ x ∈ b.choices) ∧
+        ∀ ch ∈ b.choices, IsNear c b.lits ch →
+          (∀ cs ∈ ch.cases, c.contra (b.lits ++ cs) = false) ∧ ch.cases.length ≠ 1) := by
+  have hm : ({ b with choices := [] } : Branch).measure + tsum b.choices = b.measure := by
+    simp only [measure_eq, tsum, List.map_nil, List.sum_nil, Nat.add_zero]
+  obtain ⟨h1, h2⟩ := probeEach_still c (fun a => (c.nearAtoms b).contains a) (b.choices.length + 1)
+    { b with choices := [] } b.choices (by omega)
+  unfold Ctx.probePass
+  rw [hm] at h1 h2
+  refine ⟨h1, fun heq => ?_⟩
+  have hs := h2 heq
+  refine ⟨hs.lits, hs.pending, fun x => ?_, fun ch hch hn => ?_⟩
+  · rw [hs.choices x]
+    simp
+  · obtain ⟨hc, hne⟩ := hs.near ch hch (any_of_isNear (b := b) hn)
+    exact ⟨hc, length_ne_one hne⟩
+
+theorem assertFold_still (c : Ctx) :
+    ∀ (todo : List Impl) (acc : Branch),
+      (todo.foldl (Decide.assertStep c) acc).measure ≤ acc.measure + todo.length ∧
+      ((todo.foldl (Decide.assertStep c) acc).measure = acc.measure + todo.length →
+        (todo.foldl (Decide.assertStep c) acc).lits = acc.lits ∧
+        (todo.foldl (Decide.assertStep c) acc).choices = acc.choices ∧
+        (∀ i, i ∈ (todo.foldl (Decide.assertStep c) acc).pending ↔ i ∈ acc.pending ∨ i ∈ todo) ∧
+        ∀ i ∈ todo, i.prem.all (c.entails acc.lits) = false)
+  | [], acc => by
+    refine ⟨by simp, fun _ => ⟨rfl, rfl, fun i => by simp, fun i h => (List.not_mem_nil h).elim⟩⟩
+  | i :: todo, acc => by
+    rw [List.foldl_cons]
+    rcases assertStep_cases c acc i with ⟨hent, he⟩ | ⟨hent, he⟩
+    · rw [he]
+      obtain ⟨h1, _⟩ := assertFold_still c todo { acc with lits := acc.lits ++ [i.concl] }
+      have hm : ({ acc with lits := acc.lits ++ [i.concl] } : Branch).measure = acc.measure := by
+        simp only [measure_eq]
+      rw [hm] at h1
+      refine ⟨by simp only [List.length_cons]; omega, fun heq => ?_⟩
+      exfalso
+      simp only [List.length_cons] at heq
+      omega
+    · rw [he]
+      obtain ⟨h1, h2⟩ := assertFold_still c todo { acc with pending := acc.pending ++ [i] }
+      have hm : ({ acc with pending := acc.pending ++ [i] } : Branch).measure = acc.measure + 1 := by
+        simp only [measure_eq, List.length_append, List.length_singleton]
+        omega
+      rw [hm] at h1 h2
+      refine ⟨by simp only [List.length_cons]; omega, fun heq => ?_⟩
+      simp only [List.length_cons] at heq
+      obtain ⟨hl, hc, hp, hn⟩ := h2 (by omega)
+      refine ⟨hl, hc, fun j => ?_, fun j hj => ?_⟩
+      · rw [hp j]
+        simp only [List.mem_append, List.mem_singleton, List.mem_cons]
+        constructor
+        · rintro ((h3 | h3) | h3)
+          · exact Or.inl h3
+          · exact Or.inr (Or.inl h3)
+          · exact Or.inr (Or.inr h3)
+        · rintro (h3 | h3 | h3)
+          · exact Or.inl (Or.inl h3)
+          · exact Or.inl (Or.inr h3)
+          · exact Or.inr h3
+      · rcases List.mem_cons.1 hj with rfl | h3
+        · cases h4 : j.prem.all (c.entails acc.lits)
+          · rfl
+          · exact absurd h4 hent
+        · exact hn j h3
+
+theorem assertPass_still (c : Ctx) (b : Branch) :
+    (c.assertPass b).measure ≤ b.measure ∧
+      ((c.assertPass b).measure = b.measure →
+        (c.assertPass b).lits = b.lits ∧ (c.assertPass b).choices = b.choices ∧
+        (∀ i, i ∈ (c.assertPass b).pending ↔ i ∈ b.pending) ∧
+        ∀ i ∈ b.pending, i.prem.all (c.entails b.lits) = false) := by
+  have hm : ({ b with pending := [] } : Branch).measure + b.pending.length = b.measure := by
+    simp only [measure_eq, List.length_nil]
+    omega
+  rw [Decide.assertPass_eq]
+  obtain ⟨h1, h2⟩ := assertFold_still c b.pending { b with pending := [] }
+  rw [hm] at h1 h2
+  refine ⟨h1, fun heq => ?_⟩
+  obtain ⟨hl, hc, hp, hn⟩ := h2 heq
+  refine ⟨hl, hc, fun i => ?_, hn⟩
+  rw [hp i]
+  simp
+
+theorem below_none {α : Type} {f : α → Nat} {a b : α} (h : below f a b = none) : ¬ f a < f b := by
+  unfold below at h
+  intro hlt
+  rw [dif_pos hlt] at h
+  cases h
+
+theorem settle_settled_lt (c : Ctx) :
+    ∀ (n : Nat) (b : Branch), b.measure < n → Settled c (c.settle b)
+  | 0, _, hn => absurd hn (Nat.not_lt_zero _)
+  | n + 1, b, hn => by
+    unfold Ctx.settle
+    try dsimp only
+    rcases hbel : below Branch.measure (c.assertPass (c.probePass b)) b with _ | ⟨b'', hlt⟩
+    · have hnl := below_none hbel
+      obtain ⟨hp1, hp2⟩ := probePass_still c b
+      obtain ⟨ha1, ha2⟩ := assertPass_still c (c.probePass b)
+      have e1 : (c.probePass b).measure = b.measure := by omega
+      have e2 : (c.assertPass (c.probePass b)).measure = (c.probePass b).measure := by omega
+      obtain ⟨pl, _, pc, pn⟩ := hp2 e1
+      obtain ⟨al, ac, ap, an⟩ := ha2 e2
+      refine ⟨fun ch hch hnear => ?_, fun i hi => ?_⟩
+      · rw [ac] at hch
+        rw [al, pl] at hnear ⊢
+        exact pn ch ((pc ch).1 hch) hnear
+      · rw [al]
+        exact an i ((ap i).1 hi)
+    · have he : b'' = c.assertPass (c.probePass b) := Decide.below_val hbel
+      subst he
+      exact settle_settled_lt c n _ (by omega)
+
+theorem settle_settled (c : Ctx) (b : Branch) : Settled c (c.settle b) :=
+  settle_settled_lt c (b.measure + 1) b (by omega)
+
+/-! ## One step of the decision -/
+
+/-- What `decideBranch` gives `false` from: the settled branch is not
+closed, has solutions, and either no item of the list is open or the item
+taken has a case whose branch is decided `false`. -/
+theorem decide_false_cases {c : Ctx} {items : List Item} {b0 : Branch}
+    (hd : c.decideBranch items b0 = false) :
+    c.closed (c.settle b0) = false ∧ ∃ sol,
+      solve c.strat.theory c.reads (c.bounds ++ (c.settle b0).lits) = some sol ∧
+      ((∀ it ∈ items, c.isOpen (c.settle b0) sol it = false) ∨
+        ∃ it rest, (∀ x, x ∈ items ↔ x = it ∨ x ∈ rest) ∧ rest.length < items.length ∧
+          c.isOpen (c.settle b0) sol it = true ∧ ∃ cs ∈ c.itemCases sol it,
+            c.decideBranch rest { c.settle b0 with lits := (c.settle b0).lits ++ cs } = false) := by
+  unfold Ctx.decideBranch at hd
+  try dsimp only at hd
+  by_cases hcl : c.closed (c.settle b0) = true
+  · rw [if_pos hcl] at hd
+    cases hd
+  · rw [if_neg hcl] at hd
+    refine ⟨Bool.eq_false_iff.2 hcl, ?_⟩
+    generalize hbdef : c.settle b0 = b at hd ⊢
+    rcases hsol : solve c.strat.theory c.reads (c.bounds ++ b.lits) with _ | sol
+    · rw [hsol] at hd
+      simp at hd
+    · rw [hsol] at hd
+      try dsimp only at hd
+      refine ⟨sol, rfl, ?_⟩
+      by_cases hemp : (items.filter (c.isOpen b sol)).isEmpty = true
+      · left
+        intro it hit
+        cases h1 : c.isOpen b sol it
+        · rfl
+        · exfalso
+          have h2 : it ∈ items.filter (c.isOpen b sol) := List.mem_filter.2 ⟨hit, h1⟩
+          rw [List.isEmpty_iff.1 hemp] at h2
+          exact List.not_mem_nil h2
+      · rw [if_neg hemp] at hd
+        right
+        rcases htk : takeNthWhere (c.isOpen b sol)
+            (c.strat.split (List.filter (c.isOpen b sol) items) %
+              (List.filter (c.isOpen b sol) items).length) items with _ | ⟨it, rest, hrest⟩
+        · exfalso
+          have h1 := takeNthWhere_none _ _ _ htk
+          have h2 : 0 < (List.filter (c.isOpen b sol) items).length := by
+            cases h3 : List.filter (c.isOpen b sol) items with
+            | nil => rw [h3] at hemp; exact absurd rfl hemp
+            | cons _ _ => simp
+          have h3 := Nat.mod_lt (c.strat.split (List.filter (c.isOpen b sol) items)) h2
+          omega
+        · rw [htk] at hd
+          try dsimp only at hd
+          obtain ⟨l1, l2, h1, h2⟩ := takeNthWhere_split _ items _ it rest hrest htk
+          refine ⟨it, rest, fun x => ?_, hrest, takeNthWhere_spec _ items _ it rest hrest htk, ?_⟩
+          · rw [h1, h2]
+            exact mem_cons_mid
+          · obtain ⟨cs, hcs, hf⟩ := List.all_eq_false.1 hd
+            exact ⟨cs, hcs, Bool.eq_false_iff.2 hf⟩
+
+/-- `decideBranch` gives `false` where the settled branch is not closed, has
+solutions, and every item it can take has a case whose branch is decided
+`false`. -/
+theorem decide_false_of {c : Ctx} {items : List Item} {b0 : Branch}
+    (hcl : c.closed (c.settle b0) = false) {sol : Sol}
+    (hs : solve c.strat.theory c.reads (c.bounds ++ (c.settle b0).lits) = some sol)
+    (hstep : ∀ it rest, it ∈ items → (∀ x ∈ rest, x ∈ items) → rest.length < items.length →
+      c.isOpen (c.settle b0) sol it = true → ∃ cs ∈ c.itemCases sol it,
+        c.decideBranch rest { c.settle b0 with lits := (c.settle b0).lits ++ cs } = false) :
+    c.decideBranch items b0 = false := by
+  have hnc : ¬ (c.closed (c.settle b0) = true) := by rw [hcl]; exact Bool.false_ne_true
+  unfold Ctx.decideBranch
+  try dsimp only
+  rw [ite_eq_right hnc]
+  generalize hbdef : c.settle b0 = b at hs hstep
+  rw [hs]
+  try dsimp only
+  split
+  · rfl
+  · rcases htk : takeNthWhere (c.isOpen b sol)
+        (c.strat.split (List.filter (c.isOpen b sol) items) %
+          (List.filter (c.isOpen b sol) items).length) items with _ | ⟨it, rest, hrest⟩
+    · rfl
+    · obtain ⟨l1, l2, h1, h2⟩ := takeNthWhere_split _ items _ it rest hrest htk
+      obtain ⟨cs, hcs, hf⟩ := hstep it rest (by rw [h1]; exact List.mem_append_right _ List.mem_cons_self)
+        (fun x hx => by
+          rw [h1]
+          rw [h2] at hx
+          exact (mem_cons_mid (y := it)).2 (Or.inr hx))
+        hrest (takeNthWhere_spec _ items _ it rest hrest htk)
+      show (c.itemCases sol it).all (fun cs => c.decideBranch rest { b with lits := b.lits ++ cs }) = false
+      exact Decide.all_false_of hcs hf
+
+/-! ## The items of the problem -/
+
+/-- Every `ne` literal a literal can reach through its ways and negations, at
+the polarity `pol`, is an item of `U`. -/
+def NO (U : List Item) : Lit → Bool → Prop
+  | .ne e, pol => pol = true → Item.ne e ∈ U
+  | .eq e, pol => pol = false → Item.ne e ∈ U
+  | .band a b, pol => NO U a pol ∧ NO U b pol
+  | .bor a b, pol => NO U a pol ∧ NO U b pol
+  | .bxor a b, _ => NO U a true ∧ NO U a false ∧ NO U b true ∧ NO U b false
+  | .bnot a, pol => NO U a (!pol)
+  | .le _, _ => True
+  | .excl _ _, _ => True
+  | .inSet _ _, _ => True
+  | .dom _ _ _, _ => True
+  | .same _ _ _ _ _, _ => True
+
+theorem NO_neg (U : List Item) :
+    ∀ l : Lit, (NO U l.neg true ↔ NO U l false) ∧ (NO U l.neg false ↔ NO U l true)
+  | .le _ => by simp [Lit.neg, NO]
+  | .eq _ => by simp [Lit.neg, NO]
+  | .ne _ => by simp [Lit.neg, NO]
+  | .excl _ _ => by simp [Lit.neg, NO]
+  | .inSet _ _ => by simp [Lit.neg, NO]
+  | .dom _ _ _ => by simp [Lit.neg, NO]
+  | .same _ _ _ _ _ => by simp [Lit.neg, NO]
+  | .band a b => by
+    obtain ⟨ha1, ha2⟩ := NO_neg U a
+    obtain ⟨hb1, hb2⟩ := NO_neg U b
+    simp only [Lit.neg, NO, ha1, ha2, hb1, hb2]
+    exact ⟨Iff.rfl, Iff.rfl⟩
+  | .bor a b => by
+    obtain ⟨ha1, ha2⟩ := NO_neg U a
+    obtain ⟨hb1, hb2⟩ := NO_neg U b
+    simp only [Lit.neg, NO, ha1, ha2, hb1, hb2]
+    exact ⟨Iff.rfl, Iff.rfl⟩
+  | .bxor a b => by
+    obtain ⟨ha1, ha2⟩ := NO_neg U a
+    simp only [Lit.neg, NO, ha1, ha2]
+    constructor <;> constructor <;> rintro ⟨h1, h2, h3, h4⟩ <;> exact ⟨h2, h1, h3, h4⟩
+  | .bnot a => by
+    simp only [Lit.neg, NO, Bool.not_true, Bool.not_false]
+    exact ⟨Iff.rfl, Iff.rfl⟩
+
+/-- A way of a literal whose reachable `ne` literals are items has only such
+literals. -/
+theorem NO_ways {U : List Item} : ∀ (l : Lit), NO U l true → ∀ w ∈ Lit.ways l, ∀ m ∈ w, NO U m true
+  | .band a b, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw
+    subst hw
+    simp only [List.mem_cons, List.mem_nil_iff, or_false] at hm
+    rcases hm with rfl | rfl
+    · exact h.1
+    · exact h.2
+  | .bor a b, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_cons, List.mem_nil_iff, or_false] at hw
+    rcases hw with rfl | rfl
+    · rw [List.mem_singleton] at hm; subst hm; exact h.1
+    · rw [List.mem_singleton] at hm; subst hm; exact h.2
+  | .bxor a b, h, w, hw, m, hm => by
+    obtain ⟨h1, h2, h3, h4⟩ := h
+    simp only [Lit.ways, List.mem_cons, List.mem_nil_iff, or_false] at hw
+    rcases hw with rfl | rfl
+    · simp only [List.mem_cons, List.mem_nil_iff, or_false] at hm
+      rcases hm with rfl | rfl
+      · exact h1
+      · exact (NO_neg U b).1.2 h4
+    · simp only [List.mem_cons, List.mem_nil_iff, or_false] at hm
+      rcases hm with rfl | rfl
+      · exact (NO_neg U a).1.2 h2
+      · exact h3
+  | .bnot a, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw
+    subst hw
+    rw [List.mem_singleton] at hm
+    subst hm
+    exact (NO_neg U a).1.2 h
+  | .inSet e s, _, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_map] at hw
+    obtain ⟨k, _, rfl⟩ := hw
+    rw [List.mem_singleton] at hm
+    subst hm
+    simp [NO]
+  | .le e, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
+    rw [List.mem_singleton] at hm; subst hm; exact h
+  | .eq e, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
+    rw [List.mem_singleton] at hm; subst hm; exact h
+  | .ne e, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
+    rw [List.mem_singleton] at hm; subst hm; exact h
+  | .excl e s, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
+    rw [List.mem_singleton] at hm; subst hm; exact h
+  | .dom p cs pos, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
+    rw [List.mem_singleton] at hm; subst hm; exact h
+  | .same v q v' q' pos, h, w, hw, m, hm => by
+    simp only [Lit.ways, List.mem_singleton] at hw; subst hw
+    rw [List.mem_singleton] at hm; subst hm; exact h
+
+/-- A literal every `ne` literal of whose closure at `pol` is an item reaches
+only items. -/
+theorem NO_clos {U : List Item} :
+    ∀ (x : Lit) (pol : Bool), (∀ e, Lit.ne e ∈ Lit.clos pol x → Item.ne e ∈ U) → NO U x pol
+  | .le _, _, _ => by simp [NO]
+  | .eq e, pol, h => by
+    intro hp
+    subst hp
+    exact h e (by simp [Lit.clos, Lit.neg])
+  | .ne e, pol, h => by
+    intro hp
+    subst hp
+    exact h e (by simp [Lit.clos])
+  | .excl _ _, _, _ => by simp [NO]
+  | .inSet _ _, _, _ => by simp [NO]
+  | .dom _ _ _, _, _ => by simp [NO]
+  | .same _ _ _ _ _, _, _ => by simp [NO]
+  | .band a b, pol, h =>
+    ⟨NO_clos a pol (fun e he => h e (by
+        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_left _ he))),
+      NO_clos b pol (fun e he => h e (by
+        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_right _ he)))⟩
+  | .bor a b, pol, h =>
+    ⟨NO_clos a pol (fun e he => h e (by
+        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_left _ he))),
+      NO_clos b pol (fun e he => h e (by
+        simp only [Lit.clos]; exact List.mem_cons_of_mem _ (List.mem_append_right _ he)))⟩
+  | .bxor a b, pol, h => by
+    have hm : ∀ e, Lit.ne e ∈ Lit.clos true a ++ Lit.clos false a ++ Lit.clos true b ++
+        Lit.clos false b → Item.ne e ∈ U := fun e he => h e (by
+      simp only [Lit.clos]; exact List.mem_cons_of_mem _ he)
+    refine ⟨NO_clos a true (fun e he => hm e ?_), NO_clos a false (fun e he => hm e ?_),
+      NO_clos b true (fun e he => hm e ?_), NO_clos b false (fun e he => hm e ?_)⟩ <;>
+      simp only [List.mem_append] <;> simp [he]
+  | .bnot a, pol, h =>
+    NO_clos a (!pol) (fun e he => h e (by simp only [Lit.clos]; exact List.mem_cons_of_mem _ he))
+
+/-- The literals the items of a completed problem are drawn from. -/
+def srcLits (st : St) : List Lit :=
+  st.lits ++ st.facts.map (·.concl) ++ st.insts.map (·.concl) ++
+    st.defs.flatMap (fun d => d.cases.flatMap id) ++
+    st.choices.flatMap (fun ch => ch.cases.flatMap id)
+
+theorem mem_universe (st : St) (it : Item) :
+    it ∈ itemUniverse st ↔
+      (∃ l ∈ dedup ((srcLits st).flatMap (Lit.clos true)), itemOf l = some it) ∨
+      (∃ pr ∈ readPairs st.reads, ∃ d ∈ subDiffs pr.1 pr.2, it = Item.ne d) ∨
+      (∃ d ∈ st.defs, it = Item.defn d.atom) ∨
+      (∃ pr ∈ readPairs st.reads, it = Item.pair pr.1 pr.2) := by
+  unfold itemUniverse
+  rw [FM.mem_dedup]
+  simp only [List.mem_append, List.mem_filterMap, List.mem_flatMap, List.mem_map]
+  unfold srcLits
+  constructor
+  · rintro (((⟨l, hl, hi⟩ | ⟨pr, hpr, d, hd, rfl⟩) | ⟨d, hd, rfl⟩) | ⟨pr, hpr, rfl⟩)
+    · exact Or.inl ⟨l, hl, hi⟩
+    · exact Or.inr (Or.inl ⟨pr, hpr, d, hd, rfl⟩)
+    · exact Or.inr (Or.inr (Or.inl ⟨d, hd, rfl⟩))
+    · exact Or.inr (Or.inr (Or.inr ⟨pr, hpr, rfl⟩))
+  · rintro (⟨l, hl, hi⟩ | ⟨pr, hpr, d, hd, rfl⟩ | ⟨d, hd, rfl⟩ | ⟨pr, hpr, rfl⟩)
+    · exact Or.inl (Or.inl (Or.inl ⟨l, hl, hi⟩))
+    · exact Or.inl (Or.inl (Or.inr ⟨pr, hpr, d, hd, rfl⟩))
+    · exact Or.inl (Or.inr ⟨d, hd, rfl⟩)
+    · exact Or.inr ⟨pr, hpr, rfl⟩
+
+theorem itemOf_ne (e : Affine) : itemOf (Lit.ne e) = some (Item.ne e) := rfl
+
+theorem itemOf_pair {l : Lit} {r r' : Read} : itemOf l ≠ some (Item.pair r r') := by
+  unfold itemOf
+  split
+  · simp
+  · split <;> simp
+
+theorem src_NO (st : St) : ∀ x ∈ srcLits st, NO (itemUniverse st) x true := by
+  intro x hx
+  apply NO_clos
+  intro e he
+  refine (mem_universe st _).2 (Or.inl ⟨Lit.ne e, ?_, itemOf_ne e⟩)
+  rw [FM.mem_dedup]
+  exact List.mem_flatMap.2 ⟨x, hx, he⟩
+
+theorem pair_of_universe {st : St} {r r' : Read} (h : Item.pair r r' ∈ itemUniverse st) :
+    (r, r') ∈ readPairs st.reads := by
+  rcases (mem_universe st _).1 h with ⟨l, _, hl⟩ | ⟨pr, _, d, _, hd⟩ | ⟨d, _, hd⟩ | ⟨pr, hpr, hd⟩
+  · exact (itemOf_pair hl).elim
+  · cases hd
+  · cases hd
+  · cases hd
+    exact hpr
+
+theorem ne_of_pair {st : St} {r r' : Read} (h : (r, r') ∈ readPairs st.reads) {d : Affine}
+    (hd : d ∈ subDiffs r r') : Item.ne d ∈ itemUniverse st :=
+  (mem_universe st _).2 (Or.inr (Or.inl ⟨(r, r'), h, d, hd, rfl⟩))
+
+theorem readPairs_mem : ∀ {reads : List Read} {r r' : Read}, (r, r') ∈ readPairs reads →
+    r ∈ reads ∧ r' ∈ reads
+  | [], _, _, h => by simp [readPairs] at h
+  | x :: rest, r, r', h => by
+    unfold readPairs at h
+    rcases List.mem_append.1 h with h1 | h1
+    · obtain ⟨s, hs, he⟩ := List.mem_map.1 h1
+      cases he
+      exact ⟨List.mem_cons_self, List.mem_cons_of_mem _ (List.mem_filter.1 hs).1⟩
+    · obtain ⟨h2, h3⟩ := readPairs_mem h1
+      exact ⟨List.mem_cons_of_mem _ h2, List.mem_cons_of_mem _ h3⟩
+
+/-- The gaps of an exclusion are bounds of its expression against members of
+its set. -/
+theorem gap_lits (e : Affine) (s : List Int) : ∀ cs ∈ gaps e s, ∀ l ∈ cs,
+    ∃ k : Int, l = Lit.le (e - Affine.ofConst k + 1) ∨ l = Lit.le (Affine.ofConst k - e + 1) := by
+  intro cs hcs l hl
+  cases s with
+  | nil =>
+    simp only [gaps, List.mem_singleton] at hcs
+    subst hcs
+    exact (List.not_mem_nil hl).elim
+  | cons s0 t =>
+    rw [Decide.gaps_cons] at hcs
+    rcases List.mem_append.1 hcs with h1 | h1
+    · rcases List.mem_append.1 h1 with h2 | h2
+      · rw [List.mem_singleton] at h2
+        subst h2
+        rw [List.mem_singleton] at hl
+        exact ⟨s0, Or.inl hl⟩
+      · obtain ⟨ab, _, hab⟩ := List.mem_filterMap.1 h2
+        unfold Decide.gapOf at hab
+        split at hab
+        · cases hab
+          simp only [List.mem_cons, List.mem_nil_iff, or_false] at hl
+          rcases hl with rfl | rfl
+          · exact ⟨ab.1, Or.inr rfl⟩
+          · exact ⟨ab.2, Or.inl rfl⟩
+        · cases hab
+    · rw [List.mem_singleton] at h1
+      subst h1
+      rw [List.mem_singleton] at hl
+      exact ⟨_, Or.inr hl⟩
 
 end Kernel.Der.Order
