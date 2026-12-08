@@ -268,7 +268,7 @@ def FreeEmptyReleasesNoElement : Prop :=
 /-- Removing a test OP-5 finds redundant keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=
-  ∀ (c : Condition) (st : Stage) (site : String) (p : Payload) (keeps : Bool),
+  ∀ (c : Condition) (st : Modules.Stage) (site : String) (p : Payload) (keeps : Bool),
     judgeOp5 c = .reject "OP-5" st site p (some (.removeTest keeps)) →
       c.decides (if keeps then c.trueEdge else c.falseEdge) = true
 

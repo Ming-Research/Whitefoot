@@ -32,6 +32,8 @@ import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.Modules
 import Fixtures.ModuleLocality
+import Fixtures.Chapter6
+import Fixtures.Chapter6Testing
 import Fixtures.Probes
 import Fixtures.FloatVectors
 import Fixtures.IntVectors
