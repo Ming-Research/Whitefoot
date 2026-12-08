@@ -153,6 +153,10 @@ def layoutCycleFaults (inv : Inventory) (m : ModId) (decls : List DeclView) : Li
 written with its type and const parameters: each result, each value
 parameter and each binding of its body. -/
 def fnPlaces (cx : TCtx) : FnPlaces :=
+  (cx.sc.d.header.results.filterMap fun x =>
+    match paramMT cx.sc x with
+    | .owned t => some (t, ValuePlace.result)
+    | _ => none) ++
   cx.locals.filterMap fun ((_, pt), lt) =>
     match lt.mt, pt with
     | .owned t, none => some (t, ValuePlace.valueParam)
