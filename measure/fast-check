@@ -103,10 +103,6 @@ fail() {
 # The kilobytes free on the file system of the directory $1.
 free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
 
-# A fact of the machine or of the side's warm entry, said and kept in the file `facts` of the side's scratch directory: the
-# harness shows what a measurement says only where it fails, and whoever reads a run's files finds these there.
-say() { printf '%s\n' "$*" | tee -a "$MEASURE_SCRATCH/facts"; }
-
 # The class $1's tests: the names in `names`, the case ids in `cases`, and what libtest is given in `filter`.
 define_piece() {
   names=()
@@ -180,8 +176,8 @@ case "$MEASURE_PHASE" in
     box=$HOME/fast-state/Whitefoot/box
     cache=$(measure_cache_root)/fast-check
     mkdir -p "$cache"
-    say "measure-machine side=$side processors=$(nproc) model=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
-    say "measure-space side=$side shm_free_kb=$(free_kb "$MEASURE_SCRATCH") cache_free_kb=$(free_kb "$cache") entry_needs_kb=$entry_kb work_needs_kb=$work_kb"
+    echo "measure-machine side=$side processors=$(nproc) model=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
+    echo "measure-space side=$side shm_free_kb=$(free_kb "$MEASURE_SCRATCH") cache_free_kb=$(free_kb "$cache") entry_needs_kb=$entry_kb work_needs_kb=$work_kb"
     [ "$(free_kb "$MEASURE_SCRATCH")" -ge "$work_kb" ] ||
       fail "the scratch directory has $(free_kb "$MEASURE_SCRATCH") kB free; a timed run's copy of the warm entry takes $work_kb kB"
 
@@ -208,9 +204,9 @@ case "$MEASURE_PHASE" in
       "$commit" "$settings" "$script" "$box" "$llvm" "$(/usr/bin/clang --version | head -n 1)" "$toolchain" "$(uname -m)" |
       measure_hash | awk -v commit="$commit" '{ print substr(commit, 1, 12) "-" substr($1, 1, 16) }')
     entry=$cache/$key
-    say "measure-settings side=$side commit=$commit settings=${settings:0:12} lto=$(grep -m1 '^lto' "$stage/src/.github/fast-cargo.toml" | tr -d ' ') script=${script:0:12} entry=$key"
+    echo "measure-settings side=$side commit=$commit settings=${settings:0:12} script=${script:0:12} entry=$key"
     if [ -f "$entry/done" ]; then
-      say "measure-fast-check: side=$side the warm entry $key exists already"
+      echo "measure-fast-check: the warm entry $key exists already"
       touch "$entry/done"
     else
       [ "$(free_kb "$cache")" -ge "$entry_kb" ] ||
@@ -223,7 +219,7 @@ case "$MEASURE_PHASE" in
         fail "cargo fetch failed"
       FAST_STATE=$entry bash "$entry/src/.github/fast-state.sh" build --lib --bins --test '*' ||
         fail "the build of every test program failed"
-      say "measure-fast-check: side=$side built the warm entry $key in $(($(date +%s) - start)) s, $(du -sk "$entry" | cut -f1) kB"
+      echo "measure-fast-check: built the warm entry $key in $(($(date +%s) - start)) s, $(du -sk "$entry" | cut -f1) kB"
       : > "$entry/done"
       measure_cache_trim "$cache" "$keep"
     fi
