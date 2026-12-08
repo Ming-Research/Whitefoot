@@ -242,6 +242,40 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
     });
 }
 
+/// The postcondition of `relay` reached through `bounded`'s, each a
+/// disjunction over the `Full` payload; `bounded` gives `v <= low`.
+fn relayed_disjunction(low: u64) -> String {
+    format!(
+        "fn bounded() -> s: Slot pure contract {{\n  ensures when Full(value: v): bor(v <= {low}_u64, v >= 8_u64);\n}} {{\n  return Slot::Full(value: 1_u64);\n}}\n\nfn relay() -> s: Slot pure contract {{\n  ensures when Full(value: v): bor(v <= 2_u64, v >= 8_u64);\n}} {{\n  let o = bounded();\n  return o;\n}}\n"
+    )
+}
+
+/// [DER-1, CALL-6] a callee's routed postcondition whose relation is a
+/// disjunction is asserted at the call where its variant is selected: some
+/// alternative holds there. `relay`'s exit, judged under its variant, is
+/// proved from `bounded`'s `v <= 2 or v >= 8`, and not from `v <= 3 or
+/// v >= 8`.
+#[test]
+fn a_routed_disjunction_holds_where_its_variant_is_selected() {
+    for (low, proved) in [(2, true), (3, false)] {
+        with_sources_of(&relayed_disjunction(low), "relay", &mut one(), |kept, _, sources| {
+            let record = kept
+                .function
+                .obligations
+                .iter()
+                .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
+                .expect("a postcondition record");
+            let Slot::Exits(exits) = &sources.answers[record] else {
+                panic!("exits: {:?}", sources.answers[record]);
+            };
+            let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
+                panic!("one judged exit: {exits:?}");
+            };
+            assert_eq!(answer.outcome == Outcome::Proved, proved, "bounded gives v <= {low}: {answer:?}");
+        });
+    }
+}
+
 /// [C6] a postcondition whose contract is a range clause, which the table
 /// holds here in place of the written `ensures`, poses a clause goal; the
 /// one derivation declines it, and the walk lists the record as an
