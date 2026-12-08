@@ -169,7 +169,7 @@ stronger postcondition may read a path the formal's contract does not, which
 no such caller compared; its requirements are derived from the formal's
 alone [FN-4]. -/
 def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
-  footprint { self with ensures := [] } (self.params.map fun p =>
+  footprint self (self.params.map fun p =>
     if p.mode == .owned then CallArg.byValue false none [] p.name
     else CallArg.ref [{ root := .refParam p.name, steps := [] }])
 
