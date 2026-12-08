@@ -232,7 +232,12 @@ The survey ran again on the commit 30af9c326 (workflow run 48044277032,
 check run 147401267088), whose rewrites are those of the commit the work
 merges, after the two fixes of the section on defects outside the surveyed
 corpus below. Every row but apps/firn's, which main had deleted, gave the
-numbers above, and no program was refused.
+numbers above, and no program was refused. It ran again on the commit
+cd06ed72f (workflow run 48116468718, check run 147655117932), the commit
+fae474808 with the temporary workflow, after the ports of the section on
+the give-ups below; the compiler of the commit the work merges differs from
+it only in a test. Every row gave the numbers above, at the same commits of
+Halo-wf, Snowghost-wf and Firn-wf, and no program was refused.
 
 Before the last constructs were ported (the commit 27c57252f, check run
 147073730952), the survey had no failed function and these not rewritten,
@@ -337,8 +342,10 @@ On the revert, fast run 47997853561, all three passed.
 The tests of `compiler/src/driver/tests/lowering_corners.rs` compile
 accepted programs whose forms the corpus combines rarely or not at all,
 under each of the six overlap lowerings `whitefootc` selects, with the stop
-on. Two defects of the rewrites showed only there: no surveyed program has
-either combination, since the survey found no failed function.
+on. Three defects of the rewrites showed only there: no surveyed program has
+any of the combinations, since the survey found no failed function. The
+third led to reading every give-up of the rewrites against today's lowering
+(the next section), which found more.
 
 1. A bound spawn still pending at a split loop. Today's lowering puts a
    bound spawn's binding among the bound ones only where the checker's plan
@@ -385,6 +392,106 @@ either combination, since the survey found no failed function.
    the budget-off control and at the actualization lines under the other
    three, so each of the test's two parts fails on its own. The three tests
    passed on 80d3e5962 (fast run 48041821061) and on every later head.
+3. A guarded call beside an atomic statement. Today's lowering forms a
+   guard function for a conditional call outside every atomic block,
+   whatever else the function holds, and none inside one. The expanding
+   step gave up on any function that had both a guarded call and an atomic
+   statement. On the commit e781213b8, fast run 48049123421,
+   `guarded_calls_beside_atomic_statements_compile_in_every_mode` failed in
+   the five `--par` lowerings: `guarded_then_atomic: not rewritten:
+   unsupported: an atomic statement beside a guarded call`. The guard
+   expansion already told a call inside an atomic block from one outside,
+   so the commit b6c1c1087 only removes the give-up; the test, whose program
+   also orders guard functions and wake callbacks both ways and all four
+   helper kinds in reverse, passed there and on every later head (fast run
+   48112052667 on b9a21007a among them).
+
+### The give-ups, read against today's lowering
+
+A rewrite step that meets a construct it was not taught returns
+`RewriteFailure::Unsupported` (`compiler/src/lowering/rewrite/mod.rs`), and a
+compiler with debug assertions then stops the build. The survey shows that
+no surveyed program reaches one; it cannot show that no accepted program
+does, and the third defect above did. So every such return was read against
+what today's lowering does with the source that would reach it, and each
+falls in one of three classes:
+
+- ported: today's lowering lowers that source, so the give-up was a gap of
+  the rewrites. Each is gone, with a witness, an accepted program that fails
+  before the port and passes after it.
+- refused by both: today's lowering returns `InvalidCheckedProgram` on the
+  same shape, so both lowerings stop.
+- not reached: the checker, the analysis phase or an earlier step never
+  gives the shape, for the reason given. These rest on reading, not on a
+  run; "guess" marks a link that was inferred and not read.
+
+The give-ups ported, beside the third defect above:
+
+| Give-up | Today's lowering | Witness | Red before the port | Port |
+| --- | --- | --- | --- | --- |
+| a block-end await after an exit (`expand/contexts.rs`) | emits no await where the plan joins a bound spawn at a block's end that control never reaches | `lowering::rewrite::tests::a_spawn_whose_block_never_reaches_its_end_compares_equal_with_todays_lowering` | the control f13a4c109, fast run RUN-BLOCKEND | 7cfddee9d |
+| a split with an indexed family below a payload (`expand/chunks.rs`); a reduction whose accumulator is kept in a slot, which the rewrites split | declines both splits, lowers the loop in place and notes the decline in the ledger | `a_reduction_whose_accumulator_is_borrowed_after_the_loop_compiles_in_every_mode` | 01786a161, fast run 48110057275; it passed on the port, fast run 48110074431 | 9d6c410cf |
+| the entries of a key set a map holds, borrowed through a second reference to the map (`represent.rs`) | judges the borrow's write from the places it may write | `key_set_entries_borrowed_through_a_second_reference_to_a_held_map_compile_in_every_mode` | 9d6c410cf, fast run 48110074431; it passed on b9a21007a, whose compiler is 0ff424678's but for the tests, fast run 48112052667 | 0ff424678 |
+| a split loop no iteration completes (`expand/chunks.rs`) | splits a counted loop whose body neither falls through nor continues, and lists no counted range for it | `a_split_loop_no_iteration_of_which_completes_compiles_in_every_mode` | caf7162eb, fast run 48116499320 | fae474808 |
+| a reference into a block a leaf copies (`represent/indexed.rs`) | reaches storage a reference names below the block by the steps between them and then the place's own | `a_measure_read_through_a_reference_below_a_copied_block_compiles_in_every_mode` | the witness on caf7162eb, the commit ba958a2d2, fast run 48118056656: `measured: not rewritten: unsupported: a reference into a block a leaf copies` in the five `--par` lowerings | fae474808 |
+
+The witness of the block-end await is a rewrite test, not a corner test:
+the backend sizes a context's result slot only from an await, so it cannot
+build a bound spawn that is never awaited (01786a161), and the comparison
+does not reach the backend. The control e2ba0783f puts back a give-up where
+the accumulator decline stands; the corner test then fails in the five
+`--par` lowerings at `summed: not rewritten: unsupported: a reduction whose
+accumulator is kept in a slot`, so its program reaches that decline. The
+witness of the payload decline went: a payload place needs a current match
+of its variant [REF-1], which a write below the payload ends, so a loop
+whose family's path steps below a payload matches its enum in each
+iteration, and that read of the family's owner denies the split [PAR-2].
+With the give-up put back (the control 7654f56ce, fast run 48112059093) the
+witness passed, so it went. Two other witnesses went because they reached
+nothing either, a read through an alias deeper than its block and a call
+family below a payload of its block: each passed with its give-up in place
+(fast run 48112052667); reading the permission, their loops are denied a
+split too (guess). A first witness of a reference below a copied block
+passed before the port too (fast run 48116499320): its run was in a `Box`,
+whose content is the block a leaf copies, below the reference.
+
+The rewrites took a tag-only enum value as a wake test's operand in
+194250bb2 and gave it back in 01786a161: a construct is not an atom
+[GRAM-5, GRAM-9], so no guard compares a field with one, and its give-up is
+in the last table.
+
+The give-ups that stay, with the reason each is never reached, or with the
+shape today's lowering refuses as well:
+
+| Give-up | Where | Class | Ground |
+| --- | --- | --- | --- |
+| a holder whose path is not an address | `represent.rs` | not reached | a reference-mode holder's value is an address for every nominal kind (`lower_borrow_mode_type`, `builder.rs`), an atomic hold is one (`represent/atomic.rs`), and a range or run holder is read through its descriptor first (`range_base`) |
+| a release of storage; a move of storage (two); a write to storage | `represent.rs` | not reached | a base not owned by the function is a reference parameter's referent, a reference variable's or a named constant; the first two are holders, reached through `Referent` (`binding_parts`, `semantic/analysis_form/roots.rs`); a release and a move name an owned local (`CheckedDrop` is built for own-mode locals only, `semantic/check/control.rs`); and a const is never moved or set, nor written by a row [EFF-1, EFF-5] |
+| a release of a value's part through its address | `represent.rs` | not reached (guess) | the root a release takes fields from is a content or a loaded value, never an address |
+| a path below a root held as a value (three) | `represent.rs` | not reached | a root held as a value is reached only by accesses not in place, whose steps are fields, payloads, `Box` content and element reads of an `Array` or window (`analysis_form/expressions.rs`, `statements.rs`); a run in a `Box` needs its content, which is in place |
+| a move below a reference | `represent.rs` | not reached | a projection that consumes its root is built only for an owned root (`check/expressions.rs`), and a move out of a `Box` carries its cleanup and is lowered apart |
+| a Box move's cleanup below a measure or a subscript | `represent.rs` | not reached | a move's cleanup path has only field and `Box` content steps (`check/expressions/places.rs`) |
+| a call that writes a root held as a value (two) | `represent.rs` | not reached (guess for the write places) | a root a call writes is the base of an in-place borrow, a holder's origin, or a target an atomic statement holds; the first is kept in a slot and the others are not owned |
+| a projection of a value by a payload, index or measure | `represent.rs` | not reached | the analysis phase projects a value only by a field or `Box` content (`analysis_form/expressions.rs`), and no expansion adds a projection |
+| a split loop that carries a value | `represent.rs` | not reached (guess) | [PAR-2] lets a permitted loop carry one value, its accumulator, and denies a write of any other binding from before the loop |
+| a borrow of a value | `represent.rs` | not reached | a borrow with no steps comes only from an in-place borrow of an owned root, and a holder's has `Referent` |
+| a place below a root not kept in a slot (two) | `represent.rs` | not reached; refused by both for a borrowing match on a scrutinee that is not a place | non-holder borrows and writes through this path are in place; on that match today's lowering returns `InvalidCheckedProgram` (`lower_borrowed_place_address`, `builder/storage.rs`) |
+| storage a local reference names; a reference parameter not passed as an address | `represent.rs` | not reached | every reference parameter and reference variable is a holder, so no place has its storage as a base |
+| a page, range, all-segments, index or other place step | `represent.rs` | not reached (guess) | a range step is only a range formation's last, a selection is taken where a run is selected, and a map's index before this projection |
+| what a selection names | `represent.rs` | not reached (guess) | a measure of a selection is read through its range first |
+| the entries of a key set a map holds (two) | `represent.rs` | not reached (guess) | the checker types a borrow of a map by a key set as `Entries`, and a map's value is never `Entries` |
+| a path below a range element | `represent.rs` | not reached; refused by both for a borrow of a whole range | today's lowering returns `InvalidCheckedProgram` on that borrow (`builder/storage.rs`) |
+| a target handle that is not an address | `represent/atomic.rs` | refused by both | today's lowering returns `InvalidCheckedProgram` there (`builder/atomic.rs`); the checker builds a handle as a place borrow |
+| a reduction with no identity | `complete.rs` | not reached | every combine [PAR-2] admits has an identity at every integer width and for `Bool` (`integer_combine`, `boolean_combine`, `semantic/loop_permission.rs`; `identity`, `builder/split.rs`); today's lowering would decline the split instead |
+| a guarded call no arm continues from; a guarded call's condition; a guarded call's arm (two) | `expand/guards.rs` | not reached | a guarded call is a `Bool` match with two arms, one holding only the call (`conditional_call`), which the analysis phase builds as two arm blocks and a join with drop-free jumps, its scrutinee evaluated in the entry block |
+| blocks of a body or an arm; blocks of a statement (three) | `expand/mod.rs`, `expand/contexts.rs`, `expand/atomic.rs` | not reached | only branches, propagations, counted loops and joins allocate blocks in the analysis phase, never an expression |
+| an indexed family's run that resolves to several places | `expand/chunks.rs` | not reached; refused by both | [PAR-2]'s permission needs one resolved place (`semantic/loop_permission.rs`), and today's lowering returns `InvalidCheckedProgram` there |
+| an indexed family's run below an element or a payload | `expand/chunks.rs` | not reached | a family's root is cut before its first subscript, and a payload root is declined before this |
+| an indexed family below a payload of its block; an argument below a payload of a leaf's block | `expand/chunks.rs`, `represent/indexed.rs` | refused by both | today's lowering returns `InvalidCheckedProgram` for a block's fields that step below a payload (`builder/split.rs`); the second needs the first's shape |
+| a split loop whose exit joins; an edge out of a split loop; an atomic statement in a split loop | `expand/chunks.rs` | not reached | [PAR-2] denies a loop with an atomic statement, a return, a break out of it or a continue to an enclosing loop, so its exit has one edge in |
+| a value from before a split loop | `expand/chunks.rs` | not reached (guess) | the analysis phase reads roots through places and carries contents as header parameters; only the upper endpoint is evaluated before the loop |
+| a wake test of a constructed value | `expand/atomic.rs` | not reached | the rewrites evaluate a constant and a captured scalar binding; today's wake derivation also takes a tag-only enum construction, but a construct is not an atom [GRAM-5, GRAM-9], so no guard compares with one |
+| an indexed family's run (three) | `represent/indexed.rs` | not reached; refused by both | [PAR-2] admits a buffer, an array or a window as a run, and today's lowering returns `InvalidCheckedProgram` on any other |
 
 ### The compile time of a build with debug assertions
 
