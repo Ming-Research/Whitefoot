@@ -41,3 +41,5 @@ import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.InvariantCounterexamples
 import Fixtures.OpJudgmentCases
+import Fixtures.OpCounterexamples
+import Fixtures.OpFactTesting

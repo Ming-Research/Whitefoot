@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.OpStatements
 
 /-!
 # The integer rows against `BitVec` (part L5)
