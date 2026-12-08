@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-08 The new checker's invariants run beside the active one
+
+Nodes: compiler/checker/invariants
+
+Summary: The new checker forms its loop header, local and type invariants beside the active checker. A new node records the owner's two answers for them: the invariant sources run only in the compiler's tests under derivations the tests script, waiting for the fact sources to reach the one derivation and wiring them in the same work both refused, so the check of their verdicts against the targets comes later; and an invariant's REL-6 rejection carries its payload and repair, unprinted until the switch and pinned by the compiler's tests, as the fact sources' rejections are, leaving them to the switch refused.
+
 ## 2026-12-07 The new checker's overlap permission runs beside the active one
 
 Nodes: compiler/checker/permission, compiler/checker/derivation, compiler/diagnostics/repairs, development/verification
