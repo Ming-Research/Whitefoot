@@ -31,6 +31,16 @@ import Whitefoot.Equality
 import Whitefoot.Constants
 import Whitefoot.Judgments
 import Whitefoot.StatementsL3
+import Whitefoot.TypeCells
+import Whitefoot.Places
+import Whitefoot.Ownership
+import Whitefoot.References
+import Whitefoot.Release
+import Whitefoot.Realizes
+import Whitefoot.Interface.Deref
+import Whitefoot.Interface.Relations
+import Whitefoot.Interface.Constructs
+import Whitefoot.OwnStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
@@ -48,9 +58,11 @@ The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L3
 the types of chapter 6, the type property table, layout ceilings, value
-equality and const items; part L7 the relation language of chapter 10, read
-on L1's values and places, with what other chapters give it collected in
-`RelSetting` and `PlaceCtx` and its proofs in `RelReads.lean` and
+equality and const items; part L4 the places, ownership, releases and
+references of chapter 7, with what it gives the construct table and the
+relation language under `Interface/`; part L7 the relation language of
+chapter 10, read on L1's values and places, with what other chapters give it
+collected in `RelSetting` and `PlaceCtx` and its proofs in `RelReads.lean` and
 `RelProofs.lean`; part L9 the one derivation of chapter 11, its ceilings and
 the redundancy basis (`Problem.lean`, `Theory.lean`, `Derivation.lean`);
 part L11 the invariants a type carries, which fill L7's `Carried` and
