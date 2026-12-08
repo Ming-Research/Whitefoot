@@ -561,7 +561,7 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | .entry r ts cs => [{ dst := r, args := ts.map EdgeArg.ty ++ cs.map EdgeArg.c, site }]
     | .raw q items =>
       match lookup sc (fnArgUse q (some i) site) with
-      | .ok (.target (.decl r _) _) => [{ dst := r, args := (expandArgs sc (some i) site (items.take 0)).1.map plain, site }]
+      | .ok (.target (.decl r _) _) => [{ dst := r, args := (expandArgs sc (some i) site items).1.map plain, site }]
       | _ => []
     | _ => []
   let calls := d.writtenCalls.flatMap fun (i, c) =>
