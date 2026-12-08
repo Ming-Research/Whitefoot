@@ -36,4 +36,5 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.InvariantCounterexamples
+import Fixtures.StateCounterexamples
 import Fixtures.OpJudgmentCases
