@@ -95,7 +95,7 @@ theorem realizes_at {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells 
       stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
   unfold RealizesProgram at hreal
-  obtain ⟨_, _, _, _, _, _, _, hsteps, _⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
   exact hsteps m s st f hrun
 
 /-- The analysis's state on entry to node `j` of function `fn`, read from its

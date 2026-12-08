@@ -123,11 +123,42 @@ structure Node (Ty : Type) where
   back : Option Nat := none
   counted : Option String := none
 
+/-- What an entry of an effect row declares of its path [EFF-1]. -/
+inductive RowCat where
+  | reads
+  | writes
+  deriving DecidableEq, Repr
+
+/-- A step of an effect row's path that this part keeps: a field, a payload
+field or a descriptor word. A position a call's substitution keeps rests on a
+requirement [EFF-5], which this part does not model, so a row's path is cut
+before a subscript, a range or a window's part, which widens it to the place
+before, as EFF-5 widens a position it does not keep. -/
+inductive RowStep where
+  | field (i : Nat)
+  | payload (variant i : Nat)
+  | measure (m : Nat)
+  deriving DecidableEq, Repr
+
+/-- The path of an effect row's entry: a reference parameter's target and
+the steps below it. -/
+structure RowPath where
+  param : String
+  steps : List RowStep := []
+  deriving DecidableEq, Repr
+
+/-- An entry of a function's effect row: `reads` or `writes` of a path. -/
+structure RowEntry where
+  cat : RowCat
+  path : RowPath
+  deriving DecidableEq, Repr
+
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
-formation, its nodes, node 0 its entry, and the result type its signature
-declares, if it declares one. -/
+formation, its nodes, node 0 its entry, and its signature's result type, if
+it declares one, and effect row [EFF-1], facts of the signature its callers
+read. -/
 structure Body (Ty : Type) where
   params : List (String × Ty × BindMode) := []
   locals : List (String × Ty × BindMode) := []
@@ -135,6 +166,7 @@ structure Body (Ty : Type) where
   syms : List (Sym × String) := []
   nodes : List (Node Ty) := []
   result : Option Ty := none
+  row : List RowEntry := []
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev Program (Ty : Type) := List (Body Ty)
@@ -189,6 +221,39 @@ def Body.isRef (b : Body Ty) (x : String) : Bool :=
 /-- Whether a name is an own-mode binding of the body. -/
 def Body.isOwn (b : Body Ty) (x : String) : Bool :=
   (b.decl? x).map (·.2) == some .own
+
+/-- The resolved step a row's step is. -/
+def RowStep.toStepR : RowStep → StepR Ty
+  | .field i => .field i
+  | .payload v i => .payload v i
+  | .measure m => .measure m
+
+/-- The part of a value a row's step selects in the machine. -/
+def RowStep.part : RowStep → Nat
+  | .field i => i
+  | .payload _ i => i
+  | .measure m => m
+
+/-- The resolved place a row's path names, rooted at its parameter's target. -/
+def RowPath.place (e : RowPath) : RPlace Ty := ⟨.refParam e.param, e.steps.map RowStep.toStepR⟩
+
+/-- The machine path below a parameter's target that a row's path selects. -/
+def RowPath.below (e : RowPath) : List Nat := e.steps.map RowStep.part
+
+/-- The written place a row's path names at a call whose argument for its
+parameter is `p`: `p`, extended by the path's steps [EFF-5]. -/
+def RowPath.subst (e : RowPath) (p : RPlace Ty) : RPlace Ty := p.extend (e.steps.map RowStep.toStepR)
+
+/-- Whether the body's effect row has an entry for reference parameter `x`,
+which then may reach the storage `x` names: the body reads or writes it,
+directly or through a call [EFF-1]. -/
+def Body.inRow (b : Body Ty) (x : String) : Bool := b.row.any (·.path.param == x)
+
+/-- The names a call binds in the callee's activation: its parameters, then,
+for each reference parameter, the binding that keeps the reference it was
+passed (`entryName`). -/
+def Body.boundNames (b : Body Ty) : List String :=
+  b.params.map (·.1) ++ (b.params.filter (·.2.2 == .ref)).map fun p => entryName p.1
 
 /-- The type of a written place: its root's declared type, through its
 steps. -/

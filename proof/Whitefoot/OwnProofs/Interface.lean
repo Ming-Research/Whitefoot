@@ -31,16 +31,38 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
+/-- Whether, in activation `act` of body `b`, the places two different
+reference parameters' entries of `b`'s effect row select are apart where one
+entry writes: each `writes` entry of a parameter, read below the target that
+parameter was passed on entry (`entryName`), selects no place that overlaps
+one an entry of another parameter selects below its own; and, between a
+self-tail call and its transfer, the same holds of the targets the argument
+temporaries pass the next activation, against `b`'s own row. Every call
+compared these entries, substituted with its arguments, before it was made
+(`refArgsApart`) [EFF-5]. -/
+def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
+  let sel := fun (x : String) (e : RowEntry) =>
+    (((store.root? (.binding act x)).bind Held.targets).getD []).map (·.below e.path.below)
+  let roots := fun (x : String) => entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList
+  b.row.all fun e =>
+    e.cat != .writes ||
+      b.row.all fun e' =>
+        e'.path.param == e.path.param ||
+          ((roots e.path.param).zip (roots e'.path.param)).all fun (r, r') =>
+            (sel r e).all fun q => (sel r' e').all fun q' => !q.overlaps q'
+
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
 that steps pending above the frame write: its values are of their types'
-shapes (`fitsIn`: live own-mode bindings, the places valid reference
-parameters select, argument temporaries); and each reference variable `a`
-holds valid holds a reference that one of its locations selects
+shapes (`fitsIn`: live own-mode bindings, the entry targets of the reference
+parameters its row reaches, argument temporaries); its reference parameters'
+entries are apart where one writes (`rowsApartHeld`); and each reference
+variable `a` holds valid holds a reference that one of its locations selects
 (`locHolds`), to places that exist, valid by the trace (`refValid`). -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History) (b : Body Ty)
     (act : ActId) (holes : List Place) (a : AState Ty) : Bool :=
   fitsIn tc store b act holes a &&
+  rowsApartHeld store b act &&
   (a.holders.all fun h =>
     h.invalid.isSome ||
       (match store.root? (.binding act h.name) with
@@ -90,31 +112,35 @@ def locGives (tc : TypeCells Ty) (val : Valuation) (store : Store) (act : ActId)
 at node `r`, waits on a call or an update of function `fa`, whose activation
 `acta` runs above it, that one of its nodes makes: a node whose last event
 calls `fa` and whose step goes on at `r`, where each reference that `acta`
-holds in a reference parameter at position `k`, or in its argument temporary
-`k`, lies under a place that a location of the caller's reference argument
-`k` selects now, in the state before the event, at a part of the parameter's
-type, or of its element type for a range. An update's arguments are its
-callee's parameters from the second on, its first being its target. -/
+holds for its reference parameter `k`, as the target `k` was passed on entry
+(`entryName`) or in its argument temporary `k`, lies under a place that a
+location of some reference argument of the call selects now, in the state
+before the event, at a part of the parameter's type, or of its element type
+for a range. The parameter's own binding, which an assignment may rebind
+[REF-1], is not read, and a self transfer may pass one parameter's target on
+as another's, so the argument is any of the call's. -/
 def argsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool) (val : Valuation)
     (store : Store) (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
     let an := analyzeBody tc (pr fn) bg
-    let refsHeld := fun (sa : AState Ty) (args : List (Arg Ty)) (off : Nat) =>
-      (List.range args.length).all fun i =>
-        match args[i]? with
-        | some (.ref p) =>
-          (match ba.params[i + off]?, bg.placeTy tc p with
-           | some (xk, tk, _), some tp =>
-             [xk, tempName "arg" (i + off)].all fun x =>
-               match store.root? (.binding acta x) with
-               | some (.ref q) => (resolve sa p).any fun l => locGives tc val store actg bg tp l false tk q
-               | some (.range _ es) =>
-                 (match tc.elem tk with
-                  | some e => es.all fun q => (resolve sa p).any fun l => locGives tc val store actg bg tp l true e q
-                  | none => false)
-               | _ => true
-           | _, _ => false)
+    let refsHeld := fun (sa : AState Ty) (args : List (Arg Ty)) =>
+      let refArgs := args.filterMap fun
+        | .ref p => (bg.placeTy tc p).map fun tp => (p, tp)
+        | .own _ => none
+      let under := fun (elems : Bool) (want : Ty) (q : Place) =>
+        refArgs.any fun (p, tp) => (resolve sa p).any fun l => locGives tc val store actg bg tp l elems want q
+      (List.range ba.params.length).all fun k =>
+        match ba.params[k]? with
+        | some (xk, tk, .ref) =>
+          [entryName xk, tempName "arg" k].all fun x =>
+            match store.root? (.binding acta x) with
+            | some (.ref q) => under false tk q
+            | some (.range _ es) =>
+              (match tc.elem tk with
+               | some e => es.all (under true e)
+               | none => false)
+            | _ => true
         | _ => true
     (List.range bg.nodes.length).any fun j =>
       match bg.nodes[j]?, (an.pass.ins[j]?).bind id with
@@ -122,8 +148,8 @@ def argsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query
         let c : Ctx Ty := { tc, pr := pr fn, body := bg, node := j, counted := countedAt bg j }
         (node.succ.contains r || node.back == some r) &&
           (match node.evs.getLast? with
-           | some (.call f args _ _ false) => f == fa && refsHeld (stateBeforeLast c st0 node.evs) args 0
-           | some (.update _ f args _) => f == fa && refsHeld (stateBeforeLast c st0 node.evs) args 1
+           | some (.call f args _ _ false) => f == fa && refsHeld (stateBeforeLast c st0 node.evs) args
+           | some (.update _ f args _) => f == fa && refsHeld (stateBeforeLast c st0 node.evs) args
            | _ => false)
       | _, _ => false
   | _, _ => false
@@ -160,8 +186,9 @@ def FrameAgreesAt (R : Realized C P Ty) (m : Machine P) (f : Frame P) (holes : L
     frameAgrees R.tc (R.val m f) m.store m.trace b f.act holes a = true
 
 /-- Frame `g` of `m` waits on the call that runs frame `above`, and the
-references `above` holds in its reference parameters and argument
-temporaries are under the places `g`'s arguments select (`argsHeld`). -/
+targets `above`'s reference parameters were passed on entry, and those its
+argument temporaries hold, are under the places `g`'s arguments select
+(`argsHeld`). -/
 def ArgsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
   ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
     argsHeld R.tc R.prog R.pr (R.val m g) m.store fn r g.act fa above.act = true
@@ -242,7 +269,9 @@ def EdgeKeepsAgreement : Prop :=
 in agreement, but at the place the step's control writes later; what it may
 write through a reference parameter is what the callee's effect rows cover
 (`EffectCover`), at a part of the type the caller passed
-(`callsTyped`, `tailArgsFromParams`). -/
+(`callsTyped`, `tailArgsFromParams`), under a `writes` entry of each waiting
+frame's row (`CallAliasing`, `writesFromRows`, `rowsCover`), which that
+frame's other parameters' entries are apart from (`rowsApartHeld`). -/
 def SuspendedFramesAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store) (evs : List RowEvent)

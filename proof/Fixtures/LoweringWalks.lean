@@ -174,7 +174,7 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
        generalize List.range n = l
        induction l with
        | nil => exact .finish _ (by intro _ _ _ _ _ h; cases h)
-       | cons _ _ ih => exact .consume _ _ fun _ => .write _ _ _ ih)
+       | cons _ _ ih => exact .consume _ _ fun _ => fin_writesRow _ _ ih)
 
 /-- A node's events create only at their last, a `share` event, with the
 derived walk of the type it names. -/

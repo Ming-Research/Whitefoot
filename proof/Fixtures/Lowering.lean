@@ -305,6 +305,23 @@ def writesRow (act : ActId) : List (String × Held) → Row Pt → Row Pt
   | [], next => next
   | (x, v) :: rest, next => .write (Place.binding act x) v (writesRow act rest next)
 
+/-- The bindings a call makes in its callee `cb`'s activation of the values
+`hs` it passes: each parameter's, then each reference parameter's entry target
+(`Body.boundNames`). -/
+def bindingsOf (cb : Option (Body T)) (hs : List Held) : List (String × Held) :=
+  match cb with
+  | none => []
+  | some cb =>
+    let ps := cb.params.zip hs
+    ps.map (fun (p, h) => (p.1, h)) ++ (ps.filter (·.1.2.2 == .ref)).map fun (p, h) => (entryName p.1, h)
+
+/-- The bindings a self transfer writes the value `h` it moves into, for its
+parameter `p`: the parameter's, and a reference parameter's entry target. -/
+def paramBinds : Option (String × T × BindMode) → Held → List (String × Held)
+  | some (x, _, .ref), h => [(x, h), (entryName x, h)]
+  | some (x, _, _), h => [(x, h)]
+  | none, h => [("", h)]
+
 /-- The machine path of a static path of fields and payload fields. -/
 def stepsPath : List (StepR T) → Option Path
   | [] => some []
@@ -370,14 +387,11 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
   | .call f args _ dest false =>
-    argsRow b act args fun hs =>
-      let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
-      .finish (.call (f, 0) (params.zip hs) (dest.map (Place.binding act)) next)
+    argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)) next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
-        let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
-        .finish (.call (f, 0) (params.zip (h :: hs)) (some q) next)
+        .finish (.call (f, 0) (bindingsOf L.prog[f]? (h :: hs)) (some q) next)
       if targetConsumed c p then .consume q rest else .read q rest
   | .ret s _ =>
     leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
@@ -386,12 +400,10 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
       | none => .finish (.ret none)
       | some _ => .outside "a return of a reference"
   | .transfer f n =>
-    let params := ((L.prog[f]?).map fun cb => cb.params.map (·.1)).getD []
+    let params := ((L.prog[f]?).map (·.params)).getD []
     let rec moves : List Nat → Row Pt
       | [] => .finish (.goto (f, 0))
-      | i :: is =>
-        .consume (Place.binding act (tempName "arg" i)) fun h =>
-          .write (Place.binding act (params.getD i "")) h (moves is)
+      | i :: is => .consume (Place.binding act (tempName "arg" i)) fun h => writesRow act (paramBinds params[i]? h) (moves is)
     moves (List.range n)
   | .share x s t =>
     leavesRow b act s.leaves fun hs =>

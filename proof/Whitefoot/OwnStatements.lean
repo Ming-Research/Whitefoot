@@ -371,7 +371,9 @@ def ResolveAgreesWithConcretize : Prop :=
 /-- OWN-9: in a realized run, for the duration of a call, an atomic update's
 included, every write the callee's step makes to storage outside its own
 activation is under a place the call's substituted row declares written, so a
-place the call only reads is read-only for that duration. -/
+place the call only reads is read-only for that duration. The call's written
+paths are its callee's `writes` entries, substituted with its arguments
+(`writesFromRows`, a premise of `RealizesProgram` part L6 discharges). -/
 def CallAliasing : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
     (f g : Frame P) (rest : List (Frame P)) (fn j fn' k : Nat), R.runs m st f fn j →
@@ -383,34 +385,16 @@ def CallAliasing : Prop :=
           node'.evs.getLast? = some e ∧ e.callee = some (fn, writes) ∧
           ∃ w ∈ writes, ∃ q ∈ R.places m g w, q.covers a.place = true
 
-section
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- A body's static accesses lie under its row: every location a write or a
-consumption of a node may reach that is rooted in a reference parameter is
-`w` or below it for a written path `w` of the row, judged one place. Part L6
-judges the row [EFF-1]; here it is a premise. -/
-def RowCovers (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (row : List (RPlace Ty)) :
-    Prop :=
-  ∀ j (node : Node Ty) (a : AState Ty), b.nodes[j]? = some node →
-    ((analyzeBody tc pr b).pass.ins[j]?).bind id = some a →
-    ∀ acc ∈ nodeAccesses (ctxAt tc pr b j) a node.evs, acc.kind ≠ .read →
-      ∀ l ∈ acc.locs, (∃ x, l.root = .refParam x) →
-        ∃ w ∈ row, w.steps.length ≤ l.known.steps.length ∧
-          judge tc (pr j) w (l.known.take w.steps.length) = .same
-
-end
-
-/-- The effect-cover lemma: in a realized run of a program whose bodies' row
-covers their accesses, every write a step makes to storage outside its own
-activation is under a place its function's row, `rows`, names there. The
-rows are part L6's. -/
+/-- The effect-cover lemma: in a realized run, every write a step makes to
+storage outside its own activation is under a place a `writes` entry of its
+function's effect row names there. The program's rows cover what each body
+reaches through its reference parameters (`rowsCover`, a premise of
+`RealizesProgram` part L6 discharges [EFF-1, EFF-2]). -/
 def EffectCover : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (rows : Nat → List (RPlace Ty)),
-    (∀ fn b, R.prog[fn]? = some b → RowCovers R.tc (R.pr fn) b (rows fn)) →
-    ∀ (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat), R.runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-        ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
-          ∃ w ∈ rows fn, ∃ q ∈ R.places m f w, q.covers a.place = true
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (st : Strand P)
+    (f : Frame P) (fn j : Nat) (b : Body Ty), R.runs m st f fn j → R.prog[fn]? = some b →
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
+      ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
+        ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ R.places m f e.path.place, q.covers a.place = true
 
 end Kernel

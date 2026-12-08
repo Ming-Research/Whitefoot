@@ -9,9 +9,10 @@ The proofs of `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`,
 namespace `Kernel` whose type is the statement, listed in
 `Whitefoot/theorems.txt` under this file. `CallEntryAgrees` and `ReturnAgrees`
 may take block D's `RowEventsAgree` and block E's `EdgeKeepsAgreement` as
-premises, `SuspendedFramesAgree` may take `EffectCover`, and `CallAliasing`
-part L6's statement that a function's effect rows cover its body's accesses
-(#494). A realized run has one strand (`controlMatches` admits only `goto`,
+premises, and `SuspendedFramesAgree` may take `EffectCover`. `EffectCover`
+and `CallAliasing` read the program's rows through `RealizesProgram`, whose
+premises `rowsCover` and `writesFromRows` part L6 discharges (#494). A
+realized run has one strand (`controlMatches` admits only `goto`,
 `scopeExit`, `call`, `ret` and the creation of a shared object), so
 `OtherStepsAgree` is about steps a realized run does not take or that give no
 machine. `research/investigations/spec-redesign/LEAN-L4.md` gives the blocks

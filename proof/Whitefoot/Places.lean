@@ -77,9 +77,20 @@ inductive Loc (Ty : Type) where
 
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len`, or the enum at a place
-holds a variant. The state and the one derivation answer it (parts L8 and L9);
-here the answer is a parameter, `pr`. -/
+captured value is below or at most a base's `len`, the enum at a place holds a
+variant, or two places with different roots that no root separates select
+disjoint storage. The state and the one derivation answer the first five
+(parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
+function the last, `apart`, is answered by that function's effect row and
+contract, part L6's `rowApart`: each place a reference parameter's referent
+holds is known only along the paths the row names [STATE-6], and every caller
+compared those paths across its arguments [EFF-5]. That is the node's answer
+for every judgment that asks OWN-7 there; chapter 9's judgments read it
+through `OverlapAt.withRow`, and a judgment that takes `pr` as a parameter
+reads it once its `pr` at the node is built from the same row. Until then
+the derivation that answers its other questions answers `apart` no, so such
+places overlap for it, which refuses more and admits no pair `rowApart`
+refuses. -/
 inductive Query (Ty : Type) where
   | ne (a b : Sym)
   | lt (a b : Sym)
@@ -87,6 +98,7 @@ inductive Query (Ty : Type) where
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
+  | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
 
 /-- What the judgment says of two places: one place, disjoint, equal or
@@ -291,10 +303,16 @@ def rootsApart : SRoot → SRoot → Bool
 `b` are; with only `k <= l` proved they are equal or disjoint, so they
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
 places of one length whose every position is transparent are equal or
-disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. -/
+disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
+with different roots that `rootsApart` does not separate, such as the
+referents of two reference parameters, are disjoint where the state answers
+that they are apart (`Query.apart`): each reference parameter's referent is a
+root of its own, known only along the paths its function's row names
+[STATE-6], which is the ground "different roots" of [EFF-5]. -/
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
-  else if rootsApart p.root q.root then .disjoint else .overlap
+  else if rootsApart p.root q.root then .disjoint
+  else if pr (.apart p q) then .disjoint else .overlap
 
 -- spec OWN-7 4d1793a1f2b84dd6
 /-- Two resolved places overlap exactly when the judgment does not separate
@@ -419,13 +437,19 @@ def Sel.places : Sel → List Place
   | .one p => [p]
   | .elems _ es => es
 
-/-- The machine's places a root selects: a binding's own place, a reference
-parameter's target or elements, a constant, or the state of the object a
-binding's handle names. -/
+/-- The binding of an activation that holds the reference its reference
+parameter `x` was passed on entry. The parameter's own binding is a reference
+variable, which an assignment may rebind [REF-1], while a path rooted at the
+parameter's target names what the caller passed. -/
+def entryName (x : String) : String := s!"$in{x}"
+
+/-- The machine's places a root selects: a binding's own place, the target
+or elements a reference parameter was passed on entry (`entryName`), a
+constant, or the state of the object a binding's handle names. -/
 def rootSel (st : Store) (act : ActId) : SRoot → Option Sel
   | .binding x => some (.one (Place.binding act x))
   | .refParam x =>
-    match st.root? (.binding act x) with
+    match st.root? (.binding act (entryName x)) with
     | some (.ref p) => some (.one p)
     | some (.range b es) => some (.elems b es)
     | _ => none
@@ -548,6 +572,10 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
       | some (.owned (.agg _ t _)) => t == v
       | _ => false
     | _ => false
+  | .apart p q =>
+    let ps := ((concretize tc val st act p).map Sel.places).getD []
+    let qs := ((concretize tc val st act q).map Sel.places).getD []
+    ps.all fun a => qs.all fun b => !a.overlaps b
 
 -- spec WIN-1 52d4f3ea111da7fb
 -- spec WIN-1 a8f113fb095a55e0

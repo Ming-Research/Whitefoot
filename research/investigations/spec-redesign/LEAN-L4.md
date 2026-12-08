@@ -30,7 +30,7 @@ other.
 | C | 816 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | 817 | `RowSteps.lean` | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees` | B's; `GotoStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees` | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
-| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `CallAliasing` part L6's statement that a function's effect rows cover its body's accesses (item 494) |
+| F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
 | H | 821 | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree` and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
@@ -62,8 +62,15 @@ agrees with the analysis's state at its node, but at a list of places,
 3. each argument temporary `$arg i` of a self-tail call holds an owned value
    that fits parameter `i`'s type, or a reference to places holding values
    that fit the parameter's referent or element type;
-4. each reference parameter the state holds valid selects a place, or
-   elements, holding values that fit its referent or element type.
+4. the target each reference parameter the body's row reaches (`Body.inRow`)
+   was passed on entry is a place, or elements, holding values that fit its
+   referent or element type;
+5. the places two different reference parameters' row entries select are
+   apart where one entry writes (`rowsApartHeld`): each `writes` entry of one
+   parameter, read below the target it was passed on entry, against each entry
+   of another, read below its own; and, between a self-tail call and its
+   transfer, the same of the targets the `$arg` temporaries hold, against the
+   function's own row.
 
 Conjuncts 1, 3 and 4 are `fitsIn` (`proof/Whitefoot/Realizes.lean`), which a
 realized step's `fitsAfter` also reads. A check at a place `q` reads the holes
@@ -83,24 +90,114 @@ update's target is exempt at it however many frames above it the update runs.
 A waiting frame `g` also holds what the frame `above` it was passed
 (`ArgsHeldAt`, `argsHeld`): `g`'s function has a node whose last event calls
 `above`'s function, or updates through it, and whose step goes on at `g`'s
-resume node, such that each reference `above` holds in its reference
-parameter at position `k`, or in its temporary `$arg k`, is `a.below s` for a
-place `a` that a location of the caller's reference argument at `k` selects
-now, in the state before the call, with the type at `s` under `a`
-(`typeAtPath`) the parameter's type, or its element type for a range. An
-update's argument `i` is its callee's parameter `i + 1`. Since a frame records
-only its resume point, the call node is searched among the function's nodes.
+resume node, such that each reference `above` holds for its reference
+parameter `k`, as the target `k` was passed on entry (`$in k`) or in its
+temporary `$arg k`, is `a.below s` for a place `a` that a location of some
+reference argument of the call selects now, in the state before the call,
+with the type at `s` under `a` (`typeAtPath`) the parameter's type, or its
+element type for a range. The parameter's own binding, which an assignment
+may rebind [REF-1], is not read. The argument is any of the call's, not the
+one at `k`'s position, since a self transfer may pass one parameter's target
+on as another's (`exchangeTransfer`). Since a frame records only its resume
+point, the call node is searched among the function's nodes.
 
-Why block F can keep the clause, and the fit of the caller's bindings across
-a callee's writes: for a plain call `s` is empty and `callsTyped` gives the
+### The entry targets
+
+A path rooted at a reference parameter's target, `SRoot.refParam x`, names
+what the caller passed, and an assignment to `x` rebinds only the reference
+variable [REF-1]. So each reference parameter `x` has a binding of its own,
+`$in x` (`entryName`), that keeps its entry target: a call binds the
+parameters and then, for each reference parameter, `$in x` with the same
+reference (`Body.boundNames`; `controlMatches` checks the names and
+`callArgsMatch` the values, `entryArgsMatch`), a self transfer writes `$in x`
+beside `x` (`evAccesses`'s `.transfer`), and a realized transfer leaves the
+two holding one reference (`entryHeld` in `stepLeaves`). `rootSel` reads
+`.refParam x` from `$in x`. The machine binds whatever list a call gives, so
+it is unchanged.
+
+### The rows and `.apart`
+
+`Body.row` is the function's declared effect row [EFF-1], a fact of its
+signature: entries `reads` or `writes` of a `RowPath`, a reference parameter
+and a list of `RowStep`s, each a field, a payload field or a descriptor word.
+`RowPath.place` is the path as a place rooted at `.refParam`, and
+`RowPath.below` its fixed machine path. A declared path with an index, a
+range or a window part is written cut before that step: it widens to the
+place before, as EFF-5 widens a position it does not keep, and keeping
+positions rests on requirements [EFF-5] this part does not model. Two calls
+are therefore outside the statements, since the cut row makes them fail
+`refArgsApart`, and are handed to item 814 and part L6:
+
+- a caller that passes `&v` twice to a callee whose row is
+  `writes(p^[i]), reads(r^[j])`, with `i != j` required: EFF-5 keeps both
+  positions and separates them, and the cut row compares `v` against `v`;
+- a caller that passes `&w` to an appending callee whose row writes the
+  window's `next` part, and `&w[0]` to a parameter it reads: WIN-2 separates
+  a filled slot from `next`, and the cut row compares `w` against `w[0]`.
+
+A parameter is reached when the row has an entry for it, and invariant
+conjunct 4 speaks of the reached parameters only. `paramUnderParam` shows
+why: `f(&w, &w[1])`, where `f`'s row writes `p^` and has no entry for `r`,
+assigns a window of length 1 through `p^`, leaving `r`'s target holding no
+value. EFF-5 compares only the paths the row names, so the call is accepted,
+and nothing reaches `r` afterwards.
+
+The overlap judgment's question `Query.apart p q`, `judge`'s case for two
+different roots that `rootsApart` does not separate, and `Query.holds`' case
+are copied from item 494's branch (`work-494-26e0fade` at `c7ca51221`) byte
+for byte, following the owner's answer to that item's question
+`two-reference-parameters`. Part L6 answers `.apart` at a node of a function
+by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
+case is true by item 494's `RowApartSound`. That statement's premise
+`EntryReferentsApart` holds vacuously here, since the entry takes no
+parameter (`entryTakesNothing`). The fixtures' `pr` answers `.apart` from a
+finite list per function, and `apartOffRow` checks each listed pair names
+places under entries of two different parameters of the function's row, one
+of them a `writes` entry, the only pairs every caller compared.
+
+`rootsApart` beside EFF-5's clause 1: the clause counts "different roots" as
+proof of disjointness. `rootsApart` separates a reference parameter's target
+from the body's own bindings, but not two reference parameters' targets,
+which may be one caller's storage. Those are separated only by `.apart`, whose
+ground is the function's row: each place its reference parameters' targets
+hold is known only along the paths the row names [STATE-6], and every caller
+judged those paths, substituted with its arguments, disjoint where one writes
+(`refArgsApart`). So the model admits "different roots" of two reference
+parameters exactly where the rows make them so, and treats every other pair of
+different roots as `rootsApart` does.
+
+### Why block F can keep the invariant
+
+The clause: for a plain call `s` is empty and `callsTyped` gives the
 argument's place the parameter's type. A self transfer in `above` passes a
-reference on through a `$arg` temporary and its parameter; `tailArgsFromParams`
-roots every such argument at `above`'s own reference parameters, so the new
-target is under the old one, `s` grows by the argument's steps, and
-`callsTyped` of the tail call, in `above`'s own function, gives the type at
-the new suffix. A callee's write through its parameter then writes a value of
-the parameter's type at a part of that type of the caller's binding, which
-keeps the binding's fit.
+reference on through a `$arg` temporary and its parameter;
+`tailArgsFromParams` roots every such argument at `above`'s own reference
+parameters, so its target lies under some parameter `j`'s entry target,
+which lies under some argument of `g`'s call; `s` grows by the argument's
+steps, and `callsTyped` of the tail call, in `above`'s own function, gives the
+type at the longer suffix. A callee's write through its parameter then writes
+a value of the parameter's type at a part of that type of the caller's
+binding, which keeps the binding's fit.
+
+`rowsApartHeld` is established at a call's or an update's step:
+`refArgsApart` at the caller's node judged each substituted pair disjoint;
+`OverlapSound` of the running caller, whose `.apart` case is `ProvesHolds`,
+makes the places the pair selects disjoint; and `callArgsMatch` binds `$in k`
+to what argument `k` selects. At a tail call's step the same gives the `$arg`
+form, and `entryHeld` carries it to `$in` at the transfer. No frame above
+writes a waiting frame's `$in` or `$arg` binding.
+
+It is used to keep a waiting frame `g`'s reached parameters fitting. A write
+by a frame above lies under a place of `g`'s call's written paths
+(`CallAliasing`); those paths are the callee's substituted `writes` entries
+(`writesFromRows`); each lies under a `writes` entry of `g`'s row
+(`rowsCover`); and `rowsApartHeld` keeps that entry's places apart from `g`'s
+other parameters' entries, so a reached parameter of `g` still fits, or is
+under the written entry itself, whose fit the writer keeps. A callee's
+reached parameter is reached in its caller, since its substituted entries lie
+under the caller's (`rowsCover`): so a callee's entry target holds a value
+fitting its type whenever its caller's reached parameter's does, with
+`argsHeld` giving the position and `callsTyped` the type.
 
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
@@ -137,7 +234,12 @@ select (`argsHeld`); and, while `updateThroughParam`'s update runs, a value of
 another shape at the pending target, which every frame still agrees with,
 against one at its sibling, which breaks `bump`'s frame and `main`'s. The
 counterexample of a struct written as `()` reports the invariant broken at the
-next node.
+next node. The runs include calls that pass references on:
+`rebindParam`, `paramUnderParam`, `exchangeTransfer` (row
+`writes(src^), writes(dst^)`), `delegatePair`, `writeThenRead`,
+`fieldBeside` and `narrowRowDelegate`. For conjunct 5, `delegatePair`'s `f`
+with `r` and its entry target rewritten to `x`, which `p`'s `writes` entry
+selects, does not agree, and agrees with its row removed.
 
 ## What the code of a program owes: the interface to part L2
 
@@ -156,7 +258,10 @@ statements read of code:
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references its reference arguments'
-    locations select (`callArgsMatch`);
+    locations select, each reference parameter's entry target bound to the
+    reference it takes (`callArgsMatch`);
+  - a self transfer leaves each reference parameter and its entry target
+    holding one reference (`entryHeld`);
   - after the step the activation's values fit their types as conjuncts 1, 3
     and 4 of the invariant say (`fitsAfter`, `fitsIn`), but at the place the
     step's control writes later (`Control.pendingDest`);
@@ -169,7 +274,7 @@ statements read of code:
   through `RowFinishes`: every control a row can finish with);
 - the entry takes no parameter (`entryTakesNothing`).
 
-Two premises of `RealizesProgram` judge the program, as `programArgsApart`
+Five premises of `RealizesProgram` judge the program, as `programArgsApart`
 does, and are part L6's to discharge, since they are chapter 9's rules of
 calls:
 
@@ -187,6 +292,26 @@ calls:
   the state before it, only places under the function's own reference
   parameters, FN-10's second condition. The transfer that follows ends the
   storage the activation owns.
+- `rowsCover` [EFF-1, EFF-2]: every access location of a node rooted at a
+  reference parameter lies under an entry of that parameter, a `writes` entry
+  for a write or a consumption; every entry of a callee's row, substituted
+  with its argument's path at a call, a self-tail call or an update (whose
+  argument `i` is the callee's parameter `i + 1`), lies under an entry of the
+  caller's row of the same or a wider category; and an update's target lies
+  under a `writes` entry. "Lies under" is judged as the removed `RowCovers`
+  judged it: the entry's place is the location's known prefix of its length,
+  judged one place.
+- `writesFromRows` [EFF-5]: each call's, self-tail call's and update's written
+  paths are, as a set, the callee's `writes` entries substituted with their
+  arguments' paths. `CallAliasing` reads the written paths, so this is among
+  its premises.
+- `refArgsApart` [EFF-5]: at each call and update, each `writes` entry of a
+  callee's parameter and each entry of another parameter, both substituted
+  with their arguments' paths, are judged disjoint by `judge` in the state
+  before the event, `.apart` included. Entries one argument supplies are not
+  compared. `wholeArgsApart`, a comparison of whole arguments kept in the
+  fixtures, refuses `fieldBeside` and `narrowRowDelegate`, which EFF-5
+  accepts.
 
 A return carries a value (`Control.ret`'s `Option Owned`): REF-3 makes a
 result a value, so no code can be written that returns a reference.
@@ -261,6 +386,34 @@ and a premise of the same form.
 `SameOrDisjointSound` is unchanged: its conclusion is that each pair of
 selected places is equal or does not overlap, and two offsets the slot map
 sends to one slot select one place, so the wrapping instance meets it.
+
+The third table's instances were found by the plan's review after the second
+table's corrections. On commit `12c7d6ad5`, before their corrections, the
+`proof` check ran them as each row's "statement it broke" says.
+
+| Instance | Statement it broke | Why | Correction |
+| --- | --- | --- | --- |
+| `rebindParam`: a callee forms `s = &r^.0`, then rebinds `r = &local` | `FramesAgree`: every step realized its node, and the frames that did not agree were the callee's after the rebinding and, by the argument clause, the caller's | `rootSel` read `.refParam r` from `r`'s current binding | each reference parameter keeps its entry target in `$in r` (`entryName`), which `rootSel` reads; a call binds it, a self transfer writes it, and `entryHeld` checks the transfer |
+| `paramUnderParam`: `f(&w, &w[1])`, where `f` writes `p^` and never reaches `r` | `FramesAgree`, by `fitsAfter`: the assignment's step was not realized, since `r`'s target held no value | the parameter conjunct spoke of every valid reference parameter, while EFF-5 compares only the paths the row names | the conjunct speaks of the parameters the row reaches (`Body.row`, `Body.inRow`); `rowsCover`, `writesFromRows` and `refArgsApart` are premises |
+| `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
+
+Checks of the new clause and premises, not instances: `swappedEntry`
+(`exchangeTransfer`'s transfer writing `dst`'s reference into `$in src`, whose
+step is the first not realized, `entryHeld`), `writeThroughCall`
+(`!refArgsApart`; with `f`'s row reading `p^`, `!rowsCover`),
+`unlistedWrites` (a call recording no written path: `!writesFromRows`, and the
+run reads a reference the analysis kept valid and the trace did not),
+`passedOnRead` (`!rowsCover`; with `f`'s row reading `r^` too,
+`!refArgsApart`) and `paramUnderParamRead` (`!refArgsApart`).
+
+An open question for part L6 and REF-2: the analysis ends a reference where a
+write may be at a proper prefix of its target, judged by depth
+(`mayProperPrefix`, fewer levels), so `f`'s write of `p^` in `paramUnderParam`
+does not end `r`, whose target is at depth 0 of another root, though the
+caller passed `&w` and `&w[1]`. The model needs no ending there: `r` has no
+entry in `f`'s row, so nothing reaches it, and a reach through it fails
+`rowsCover`. Whether REF-2's conservative prefix judgment should end such an
+unreached parameter is left open; `mayProperPrefix` is unchanged.
 
 ## The shared lemmas
 
