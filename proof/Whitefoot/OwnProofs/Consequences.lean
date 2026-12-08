@@ -203,6 +203,7 @@ theorem holds_of_holdsFitExcept_nil {tc : TypeCells Ty} {store : Store} {t : Ty}
   | none => simp
   | some held => simp
 
+omit [DecidableEq Ty] in
 /-- The release at index `k` of a scope exit whose releases match a node's
 (`releasesMatch`) is at the node's release at that index, and walks the value
 it holds by the walk of that release's type. -/
@@ -274,8 +275,7 @@ theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Stran
   simp only [Bool.and_eq_true] at hcm
   obtain ⟨l, t, hl, hw⟩ := releasesMatch_at hcm.1.2 hk
   refine ⟨l, t, ?_, fun v hv => ?_⟩
-  · rw [hnr]
-    exact hl
+  · exact hl
   · rw [hw v hv]
     subst hcq
     rfl
