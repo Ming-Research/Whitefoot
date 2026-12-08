@@ -434,7 +434,10 @@ slot 1. The fixtures' derivation proves its facts at every node of the
 function (`Lowered.pr`); the instance's derivation proves `a < w.len` at node 2
 only, where it holds and where every step before realized its node, and no
 judgment of the program reads the fact, so the program is accepted under
-either. -/
+either. The statement now speaks of the subscripts a node's first event names
+whose steps name their storage's type (`stepsTyped`), which `w[a]` stepped as
+a `Slots<u64>` subscript does not, and `ringAt 100` and a subscript below a
+range step, which selects among the range's elements by offset alone, do. -/
 
 /-- A ring of capacity 2 whose one element is at slot 1. -/
 def ringHeadOne : Owned := storage 1 2 1 [none, some (u 1)]
@@ -452,6 +455,17 @@ def holeAtFrame (L : Lowered) (p : RPlace T) : Bool :=
 #guard realizedThroughout (checkRunUntil (ringFrame ringHeadOne [.ltLen 100 (B "w")]) (· == (0, 2)))
 #guard holeAtFrame (ringFrame ringHeadOne [.ltLen 100 (B "w")]) (at_ "w" [.index "Slots<u64>" 100])
 #guard !holeAtFrame (ringFrame ringHeadOne [.ltLen 100 (B "w")]) (ringAt 100)
+
+/-- Whether a place's steps name their storage's types in the first function
+of a program (`stepsTyped`). -/
+def typedIn (L : Lowered) (p : RPlace T) : Bool :=
+  match L.prog[0]? with
+  | some b => stepsTyped cells b p
+  | none => false
+
+#guard !typedIn (ringFrame ringHeadOne []) (at_ "w" [.index "Slots<u64>" 100])
+#guard typedIn (ringFrame ringHeadOne []) (ringAt 100)
+#guard typedIn (ringFrame ringHeadOne []) (at_ "w" [.range "Ring<u64>" 100 101, .index "Slots<u64>" 100])
 
 /-! ## A creation's walk that is the derived walk at one value only
 
@@ -1188,5 +1202,34 @@ def wholeArgsApart (L : Lowered) : Bool :=
 
 #guard [fieldBeside, narrowRowDelegate].all fun c => refArgsApart cells c.low.pr c.low.prog && !wholeArgsApart c.low
 #guard wholeArgsApart delegatePair.low
+
+/-! ## Two displacing assignments in one node
+
+`ReleaseFixedPerEdge`. A node assigns over the live boxes `x` and `y` and
+leaves no scope; each assignment reads the value it displaces into a
+temporary, and the node's control releases the temporaries [WIN-4]. -/
+
+/-- `x = box(3); y = box(4);` in one node, over live boxes. -/
+def twoDisplacements : Lowered :=
+  { prog := [{
+      locals := [("x", "Box<u64>", .own), ("y", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "y" (.leaf (lit (boxed (u 2))))] [2],
+        nd [.assign (B "x") (.leaf (lit (boxed (u 3)))), .assign (B "y") (.leaf (lit (boxed (u 4)))),
+          .scopeExit []] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] }] }
+
+/-- The places the scope exit of the step at `pt` releases. -/
+def releasedAt (L : Lowered) (pt : Pt) : List Place :=
+  match stepAt L pt with
+  | some (_, _, .ok _ _ (.scopeExit _ rel _)) => rel.map (·.1)
+  | _ => []
+
+#guard premisesHold twoDisplacements
+#guard realizedThroughout (checkRun twoDisplacements)
+#eval expectEq "twoDisplacements' releases at its assignments' node" (releasedAt twoDisplacements (0, 2))
+  [Place.binding ([], 0) (tempName "old" 0), Place.binding ([], 0) (tempName "old" 0)]
 
 end OwnCounter

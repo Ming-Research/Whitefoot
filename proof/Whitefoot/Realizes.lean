@@ -1020,14 +1020,28 @@ def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
     ∀ q, pr fn j q = true → q.holds tc (val m f) m.store f.act = true
 
+/-- Whether a store holds each named constant a body of the program declares,
+with a value of its declared type's shape: a reference may name a path rooted
+at a named constant [REF-1], and a valid reference selects a place of its
+type's shape. The machine's start (`Machine.start`) holds no constant, so this
+holds of a run of a program whose bodies declare none, and of no run of
+another until the start holds the program's constants. -/
+def constantsHeld (tc : TypeCells Ty) (prog : Program Ty) (st : Store) : Bool :=
+  prog.all fun b => b.consts.all fun (c, t) =>
+    match st.get? ⟨.constant c, []⟩ with
+    | some (.owned v) => fitsTy tc t v
+    | _ => false
+
 /-- The premises of every statement about runs of this part: the code
 realizes the accepted program, the state's facts hold where proved, the run
-keeps its trace, and it has no race [EXEC-4], which part L12 proves of an
-accepted program. -/
+keeps its trace, it has no race [EXEC-4], which part L12 proves of an accepted
+program, and the store holds the program's named constants
+(`constantsHeld`). -/
 def RunPremises {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) (m : Machine P) : Prop :=
   RealizesProgram c env tc pr prog nodeOf val ∧ ProvesHolds c env tc pr nodeOf val ∧
-    Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace
+    Reaches c env (Machine.start c) m ∧ m.record = true ∧ ¬ Race m.trace ∧
+    constantsHeld tc prog m.store = true
 
 end Kernel

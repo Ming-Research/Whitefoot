@@ -566,16 +566,16 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
           (if (heldTargets m.store (.binding f.act h.name)).all m.store.placeExists then [] else
             [("ValidReferenceExists", s!"{here}: {h.name}")])
         else []
-      let holes := L.facts.flatMap fun (g, q) =>
-        match q with
-        | .ltLen i base =>
-          if g != fn then [] else
-          match b.placeTy cells base with
-          | some t =>
-            if (selPlaces cells (valOf vals f.act) m.store f.act (base.extend [.index t i])).all m.store.holds then []
-            else [("NoHoleObserved", here)]
-          | none => []
-        | _ => []
+      let firstPlaces := (((b.nodes[j]?).bind (·.evs.head?)).map Ev.places).getD []
+      let holes := firstPlaces.filterMap fun p =>
+        match p.steps.getLast? with
+        | some (.index _ _) =>
+          if boundedIn (L.pr fn j) p && variantsProved (L.pr fn j) p && stepsTyped cells b p && !namesPart p then
+            match resolvePlace cells b (valOf vals f.act) m.store f.act p with
+            | some sel => if sel.places.all m.store.holds then none else some ("NoHoleObserved", here)
+            | none => none
+          else none
+        | _ => none
       r1 ++ live ++ refs ++ holes
 
 /-- The checks of every frame of a machine about to take a row step. -/
