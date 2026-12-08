@@ -52,7 +52,7 @@ def runs (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn
 
 /-- What the row of frame `f` gives when it executes in `m`. -/
 def result (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) : RowResult P :=
-  execRow st.holding (Code.rowAt R.code f.point f.act) m.store []
+  execRow st.reach (Code.rowAt R.code f.point f.act) m.store []
 
 /-- The analysis of function `fn`. -/
 def analysis (R : Realized C P Ty) (fn : Nat) : Option (Analysis Ty) :=

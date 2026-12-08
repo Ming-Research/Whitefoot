@@ -63,6 +63,15 @@ over a program's paths chapter 7 owns and must cover this one. -/
 def overlaps (p q : Place) : Bool :=
   p.covers q || q.covers p
 
+-- spec WAIT-2 b9f9ca221f21ee68
+/-- The place an access of an overlapped member reaches: under the first
+cell of `redirect` that covers it, the same suffix under that cell's copy, a
+binding of the member's own; any other place itself. -/
+def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
+  match redirect.find? (fun (c, _) => c.covers p) with
+  | some (c, copy) => ⟨copy.root, copy.path ++ p.path.drop c.path.length⟩
+  | none => p
+
 end Place
 
 -- spec EXEC-2 5c21334b05565431
@@ -132,6 +141,8 @@ def shared (a : Access) : Bool :=
   | _ => false
 
 -- spec EXEC-2 1c7bb2d57269b72a
+-- spec SHARE-1 dc9d6fe8647695ac
+-- spec SHARE-1 6cfda82d76fa0f5f
 -- spec CONST-2 1e1f091c366696a8
 /-- Whether the root of the access admits it, for a strand whose executing
 atomic statement holds the objects `holding`: a binding of an activation

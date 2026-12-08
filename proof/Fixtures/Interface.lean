@@ -113,7 +113,7 @@ def relFrame (after : List EvKind) : RelFrame relSetting :=
   { entry := relStore, now := relStore,
     history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1] (some relA),
       .refBind (relRoot "p") [elemOf 2] none, .refBind (relRoot "e") [] (some relA)] ++ after).map
-        fun k => ({ strand := [], kind := k } : Event)).toArray,
+        fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray,
     roots := [
       { name := "r", root := relRoot "r", held := .range relA [elemOf 0, elemOf 1],
         ty := (RelProbe.T.ref (.arr RelProbe.u64) : RelProbe.T) },

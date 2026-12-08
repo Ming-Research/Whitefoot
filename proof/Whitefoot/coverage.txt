@@ -315,16 +315,28 @@ outside DER-2 53e87809fe712882 Rejection: none. states no behavior of the machin
 outside DER-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # Chapter 12, concurrency and overlap permission: part L12.
-pending LEAD.overlap-permission L12
-pending PAR-1 L12
-pending PAR-2 L12
-pending PAR-3 L12
-pending PAR-4 L12
-pending HOST-1 L12
-pending WAIT-3 L12
-pending SHARE-1 L12
-pending SHARE-2 L12
-pending SHARE-3 L12
+rule LEAD.overlap-permission
+rule PAR-1
+rule PAR-2
+rule PAR-3
+rule PAR-4
+rule HOST-1
+rule WAIT-3
+rule SHARE-1
+rule SHARE-2
+rule SHARE-3
+
+# Lines of chapter 12 that state nothing of the machine's behavior or of a
+# judgment's verdict.
+outside PAR-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PAR-2 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PAR-4 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside HOST-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside SHARE-3 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside PAR-3 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
+outside WAIT-3 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
+outside SHARE-1 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
+outside SHARE-2 21ab60044be41602 the stage that judges a rule is DIAG-4's (part L14); it changes no verdict
 
 # Chapter 13, rejections, diagnostics and checked compilation: part L14,
 # which states STOR-6's statement and whose check reads that the rejection

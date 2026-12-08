@@ -479,7 +479,7 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
   | none => [("realizes", s!"no function {fn}")]
   | some b =>
     let an := analyzeBody cells (L.pr fn) b
-    let res := execRow st.holding (nodeRow L fn j f.act) m.store []
+    let res := execRow st.reach (nodeRow L fn j f.act) m.store []
     let realized := stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) L.pr fn j m.store f.act res
     let here := s!"function {fn} node {j}"
     let r1 : List Finding := (if realized then [] else [("realizes", here)]) ++ lostOwners f.act here res
