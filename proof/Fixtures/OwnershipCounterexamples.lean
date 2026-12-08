@@ -1349,4 +1349,33 @@ def selectsTwice (tc : TypeCells T) (st : Store) (p : RPlace T) : Bool :=
 #guard accepted entryCells entriesAll.pr entriesAll.prog
 #guard selectsTwice entryCells (oneSlotStore "e") (at_ "e" [.segAll "Entries<u64>"])
 
+/-! ### Slot steps of a type whose slot map is not injective
+
+`OverlapSound`. Two index steps separate only on a base whose subscript cell
+is injective (`indexPair`), but two range steps, an index beside a range, two
+pages and a window's parts separate by their offsets alone, and the elements
+an earlier step selected are distinct only where that step's type is
+injective. Under `keyCells`, whose `Keys<u64>` sends every offset to slot 0,
+`w[0..1]` and `w[1..2]` are proved apart and both select slot 0; and below
+the one range `w[0..2]`, whose two elements are slot 0, the subscripts `0`
+and `1`, carrying the injective `Slots<u64>`, are proved distinct and select
+slot 0 both. -/
+
+/-- Whether, in a store under cells `tc`, the judgment says `p` and `q` are
+disjoint, both meet `OverlapSound`'s premises, and some machine place `p`
+selects overlaps one `q` selects. -/
+def cellsDisjointButOverlap (tc : TypeCells T) (st : Store) (p q : RPlace T) : Bool :=
+  let pr := fun (x : Query T) => x.holds tc ringVal st oneAct
+  judge tc pr p q == .disjoint && boundedIn pr p && boundedIn pr q &&
+    shapedAlong tc ringVal st oneAct p && shapedAlong tc ringVal st oneAct q &&
+    (selPlaces tc ringVal st oneAct p).any fun a => (selPlaces tc ringVal st oneAct q).any a.overlaps
+
+/-- Element `i` of the range `w[0..2]` over `Keys<u64>`, read as a `Slots`'
+subscript. -/
+def keyElem (i : Sym) : RPlace T := at_ "w" [.range "Keys<u64>" 100 102, .index "Slots<u64>" i]
+
+#guard cellsDisjointButOverlap keyCells (oneSlotStore "w") (at_ "w" [.range "Keys<u64>" 100 101])
+  (at_ "w" [.range "Keys<u64>" 101 102])
+#guard cellsDisjointButOverlap keyCells (oneSlotStore "w") (keyElem 100) (keyElem 101)
+
 end OwnCounter

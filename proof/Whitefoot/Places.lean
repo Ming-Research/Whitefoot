@@ -235,6 +235,27 @@ def typesDiffer (a b : StepR Ty) : Bool :=
   | some t, some u => t != u
   | _, _ => false
 
+/-- Whether a step selects the elements of a storage, a set of places one
+level below it, so that an index or a range step after it selects among those
+elements and goes no deeper: a range, a page, a segment, the selector `all`
+or a window's named part [OWN-7, line 8]. -/
+def StepR.selectsElems : StepR Ty → Bool
+  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
+  | _ => false
+
+/-- Whether the subscript cell of the base type a step carries, if it carries
+one, says distinct offsets select distinct slots [TYPE-12]. -/
+def StepR.injectiveIn (tc : TypeCells Ty) (s : StepR Ty) : Bool :=
+  match s.baseTy? with
+  | some t => (tc.subscript t).injective
+  | none => true
+
+/-- Whether every step of a place that selects elements carries a base type
+whose subscript cell is injective, so that the elements it selects are
+distinct slots. -/
+def RPlace.elemsDistinct (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
+  p.steps.all fun s => !s.selectsElems || s.injectiveIn tc
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OWN-7 ce6ae9bf7178ddf2
 -- spec OWN-7 a69d9d94e47beae4
@@ -379,14 +400,6 @@ overlaps. A call's substituted effect paths are compared with one another and
 with every live reference's path by this relation [EFF-5, REF-2]. -/
 def overlapsLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) (a b : Loc Ty) : Bool :=
   judgeLoc tc pr a b != .disjoint
-
-/-- Whether a step selects the elements of a storage, a set of places one
-level below it, so that an index or a range step after it selects among those
-elements and goes no deeper: a range, a page, a segment, the selector `all`
-or a window's named part [OWN-7, line 8]. -/
-def StepR.selectsElems : StepR Ty → Bool
-  | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
-  | _ => false
 
 /-- One step of `levelsOf`, from the depth so far and whether the step before
 selected elements. -/

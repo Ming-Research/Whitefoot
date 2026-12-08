@@ -11,7 +11,10 @@ queries, so the true ones are the strongest state. Where the judgment says
 disjoint, and the two places meet the premises `OverlapSound` takes of them
 (`boundedIn`, `shapedAlong`), no machine place one selects overlaps one the
 other selects; where it says equal or disjoint, each pair is equal or does
-not overlap; where it says one place, they select the same places.
+not overlap; where it says one place, they select the same places. How many
+pairs of the first places it gives each verdict is fixed (`verdictCounts`):
+the guards the judgment holds for places a resolution never forms, such as
+a place with a referent step, change none of them.
 
 The first places are those of a struct of two windows of enums: every place
 of depth up to three over fields, index steps, range steps, the measure
@@ -124,6 +127,7 @@ def verdictCounts : List Nat :=
   [PathVerdict.same, .disjoint, .sameOrDisjoint, .overlap].map fun v => vs.countP (· == v)
 
 #guard oraclePlaces.length == 43
+#guard verdictCounts == [387, 12648, 72, 3534]
 #guard oracleVals.all fun v => (unsoundPairs oraclePlaces v).isEmpty
 #guard oracleVals.all fun v => (unsoundPairs (oraclePlaces ++ extraPlaces) v).isEmpty
 #guard oracleVals.all fun v => (unsoundCovers (oraclePlaces ++ extraPlaces) v).isEmpty
