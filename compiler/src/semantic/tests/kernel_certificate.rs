@@ -521,23 +521,28 @@ fn a_multiplicity_is_unsigned() {
     let (outcome, _) = fixture.judge("fits", |steps| comparison(steps, refused()));
     assert_eq!(prf1(&outcome).condition, Condition::Formation);
     // A scaled `!=` is judged as written, though its comparison forms as a
-    // constant; so is a comparison of sides that are not integers.
-    for written in ["use n times (p != p);", "use n times (1_u64 != 2_u64);"] {
-        let outcome = verdict(&scaled(&format!("    {written}\n    use (j < n);\n")));
-        let payload = prf1(&outcome);
-        assert_eq!(
-            payload.condition,
-            Condition::Multiplicity {
-                reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`"
-            },
-            "{written}"
-        );
-        assert_eq!(payload.step.as_deref(), Some(written));
-        assert_eq!(
-            payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
-            vec!["delete-step"]
-        );
-    }
+    // constant, as `p != p` forms `false`; so is a comparison of sides that
+    // are not integers. Today's front end refuses `==` and `!=` in any step
+    // before an analysis phase, so both are built on a recorded step.
+    let (outcome, _) = fixture.judge("fits", |steps| {
+        if let Premise::Comparison { relation, shape, .. } = &mut steps[0].premise {
+            *relation = Ok(Relation::False);
+            *shape = Some((Written::NotEqual, true));
+        }
+    });
+    let payload = prf1(&outcome);
+    assert_eq!(
+        payload.condition,
+        Condition::Multiplicity {
+            reason: "a multiplied step's comparison is not one of `<`, `<=`, `==`, `>=` and `>`"
+        },
+        "{outcome:?}"
+    );
+    assert_eq!(payload.step.as_deref(), Some("use n times (p < k);"));
+    assert_eq!(
+        payload.repair.iter().map(Alternative::kind).collect::<Vec<_>>(),
+        vec!["delete-step"]
+    );
     let (outcome, _) = fixture.judge("fits", |steps| {
         if let Premise::Comparison { shape, .. } = &mut steps[0].premise {
             *shape = Some((Written::Equal, false));
@@ -695,12 +700,13 @@ fn the_first_atom_not_derived_is_the_residual_s_first_part() {
 
 /// [DIAG-1, PRF-1] an open step's residual names, after the step, each join
 /// whose choice the derivation left undecided, described in words between
-/// marks, a join having no source spelling: `x == n` is open where `x` is
+/// marks, a join having no source spelling: `n <= x` is open where `x` is
 /// 1 or 2 by the arm a branch's join was reached by, and neither arm's
-/// probing refutes `x != n`.
+/// probing refutes its negation `x < n` (n is 2 to 9 in the first arm, 10
+/// or more in the second), nor the step itself (n is 0 in the first).
 #[test]
 fn an_open_step_s_residual_names_its_undecided_joins() {
-    let items = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  invariant one: x == n {\n    use (x == n);\n  }\n  return x;\n}\n";
+    let items = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  invariant one: x == n {\n    use (n <= x);\n  }\n  return x;\n}\n";
     let fixture = fixture(items, "pick");
     let (outcome, _) = fixture.judge("one", |_| ());
     let payload = prf1(&outcome);
@@ -710,7 +716,7 @@ fn an_open_step_s_residual_names_its_undecided_joins() {
     assert_eq!(
         derivation.residual,
         vec![
-            "use (x == n);".to_owned(),
+            "use (n <= x);".to_owned(),
             "\u{ab}the join where 2 paths of a branch meet, its choice undecided\u{bb}".to_owned()
         ]
     );
