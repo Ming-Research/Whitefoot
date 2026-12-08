@@ -240,15 +240,6 @@ pub(crate) fn expand(
     let statements = statements(checked);
     let awaited = contexts::contexts(function, checked, &regions, &statements)?;
     let guards = guards::guards(function, &regions, &statements, overlap, permissions)?;
-    if !guards.regions.is_empty()
-        && function
-            .analysis
-            .regions
-            .iter()
-            .any(|region| region.kind == IrRegionKind::Atomic)
-    {
-        return Err(RewriteFailure::Unsupported("an atomic statement beside a guarded call"));
-    }
     let candidates = chunks::candidates(function, overlap, permissions)?;
     let split = candidates.iter().map(|candidate| candidate.region).collect::<Vec<_>>();
     let mut placement = Placement::default();
