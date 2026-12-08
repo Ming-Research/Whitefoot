@@ -874,6 +874,217 @@ def const2Programs : List Probe :=
 
 #guard const2Programs.all Probe.agrees
 
+/-! ## TYPE-9 and MSR-1
+
+The cases of part L3's TYPE-9 and MSR-1 that `Fixtures/Types.lean` wrote as
+place questions, now transcribed as programs. -/
+
+def stdMain (body : List StmtW) (s ret : Site) : ItemView :=
+  .decl (mainView (body ++ [stdExitWith "0" ret]) s stdMainSig)
+
+def unitResult : Param := { name := "result", ty := tyP "unit" }
+
+def returnUnit (s : Site) : StmtW := stmt (.ret [.atom (lit "unit" "" s)]) s
+
+def boxSlotsNew (x elem cap : String) (call s c : Site) : StmtW :=
+  stmt (.letE x (.call (callW (here "box_slots_new") call [("capacity", lit cap "u64" c)] [tyP elem]))) s
+
+-- tests/conformance/cases/type9-neg-segments-parameter.wf
+def segmentsParameter : Probe :=
+  let f := caseFile "type9-neg-segments-parameter"
+  aliasedCase "type9-neg-segments-parameter" .reject (some "TYPE-9")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [fnView "count"
+      { params := [{ name := "segments", ty := tyN "Segments" [tyP "u64"] }],
+        results := [{ name := "result", ty := tyP "u64" }], row := [.lit "pure"] }
+      [stmt (.ret [.atom (lit "0" "u64" ⟨f, 307, 312⟩)]) ⟨f, 300, 313⟩]
+      ⟨f, 93, 146⟩] []
+    ⟨f, 317, 353⟩ ⟨f, 414, 445⟩
+
+-- tests/conformance/cases/type9-neg-paged-field.wf
+def pagedField : Probe :=
+  let f := caseFile "type9-neg-paged-field"
+  rejects "type9-neg-paged-field" "TYPE-9"
+    [.decl { kind := .struct, name := "Inline", site := ⟨f, 0, 15⟩,
+             fields := [{ name := "elements", ty := tyN "Paged" [tyP "u64"], site := ⟨f, 18, 39⟩ }] },
+     stdMain [] ⟨f, 43, 93⟩ ⟨f, 98, 143⟩]
+
+-- tests/conformance/cases/stor5-neg-zero-extent-array-cannot-hide-provider.wf
+def zeroExtentArray : Probe :=
+  let f := caseFile "stor5-neg-zero-extent-array-cannot-hide-provider"
+  aliasedCase "stor5-neg-zero-extent-array-cannot-hide-provider" .reject (some "TYPE-9")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [{ kind := .struct, name := "Hidden", site := ⟨f, 93, 108⟩,
+       fields := [{ name := "providers", ty := tyN "Array" [tyN "Slots" [tyP "u8"], [.const { left := .num 0 }]],
+                    site := ⟨f, 111, 142⟩ }] }] []
+    ⟨f, 146, 182⟩ ⟨f, 421, 452⟩
+
+-- tests/conformance/cases/type9-neg-runtime-capacity-type-argument-value.wf
+def typeArgumentValue : Probe :=
+  let f := caseFile "type9-neg-runtime-capacity-type-argument-value"
+  rejects "type9-neg-runtime-capacity-type-argument-value" "TYPE-9"
+    [.decl (fnView "consume"
+      { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "x", ty := tyN "T" }],
+        results := [unitResult], row := [.lit "pure"] }
+      [returnUnit ⟨f, 51, 63⟩] ⟨f, 0, 46⟩),
+     stdMain
+      [boxSlotsNew "cell" "u8" "4" ⟨f, 133, 169⟩ ⟨f, 122, 170⟩
+         ⟨f, 163, 168⟩,
+       stmt (.call (callW (here "consume") ⟨f, 173, 213⟩
+         [("x", mv "cell" ⟨f, 197, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
+         ⟨f, 173, 214⟩]
+      ⟨f, 67, 117⟩ ⟨f, 217, 262⟩]
+
+-- tests/conformance/cases/type9-pos-runtime-capacity-type-argument-reference.wf
+def typeArgumentReference : Probe :=
+  let f := caseFile "type9-pos-runtime-capacity-type-argument-reference"
+  accepts "type9-pos-runtime-capacity-type-argument-reference"
+    [.decl (fnView "id"
+      { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "x", kind := "&", ty := tyN "T" }],
+        results := [unitResult], row := [.lit "pure"] }
+      [returnUnit ⟨f, 47, 59⟩] ⟨f, 0, 42⟩),
+     stdMain
+      [boxSlotsNew "cell" "u8" "4" ⟨f, 129, 165⟩ ⟨f, 118, 166⟩
+         ⟨f, 159, 164⟩,
+       stmt (.call (callW (here "id") ⟨f, 169, 200⟩
+         [("x", .borrow (place "cell" ⟨f, 188, 199⟩ [.field "inner"]))] [tyN "Slots" [tyP "u8"]]))
+         ⟨f, 169, 201⟩]
+      ⟨f, 63, 113⟩ ⟨f, 204, 249⟩]
+
+-- tests/conformance/cases/type9-neg-move-runtime-capacity-content.wf
+def moveCellContent : Probe :=
+  let f := caseFile "type9-neg-move-runtime-capacity-content"
+  aliasedCase "type9-neg-move-runtime-capacity-content" .reject (some "TYPE-9")
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ []
+    [boxSlotsNew "b" "u64" "4" ⟨f, 399, 436⟩ ⟨f, 391, 437⟩
+       ⟨f, 430, 435⟩,
+     stmt (.letE "n" (.atom (mv "b" ⟨f, 448, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
+    ⟨f, 93, 129⟩ ⟨f, 464, 495⟩
+
+-- tests/conformance/cases/type9-pos-constant-and-runtime-capacity-placement.wf
+def capacityPlacement : Probe :=
+  let f := caseFile "type9-pos-constant-and-runtime-capacity-placement"
+  let lenOf (fn x : String) (param : Param) (row : List STok) (steps : List PStep) (head stmtSite readSite ret : Site) :
+      DeclView :=
+    fnView fn { params := [param], results := [{ name := "result", ty := tyP "u64" }], row }
+      [stmt (.letE "n" (.atom (rd x readSite steps))) stmtSite, stmt (.ret [.atom (rd "n" ret)]) ret] head
+  aliasedCase "type9-pos-constant-and-runtime-capacity-placement" .accept none
+    ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
+    [lenOf "window_length" "window" { name := "window", kind := "&", ty := tyN "Slots" [tyP "u64", [.const { left := .num 4 }]] }
+       [.lit "reads", .binder "window", .lit ".len"] [.referent, .field "len"]
+       ⟨f, 93, 166⟩ ⟨f, 338, 358⟩
+       ⟨f, 346, 357⟩ ⟨f, 361, 370⟩,
+     lenOf "boxed_length" "cell" { name := "cell", kind := "&", ty := tyN "Box" [tyN "Slots" [tyP "u64"]] }
+       [.lit "reads", .binder "cell", .lit ".inner", .lit ".len"] [.referent, .field "inner", .field "len"]
+       ⟨f, 374, 450⟩ ⟨f, 619, 643⟩
+       ⟨f, 627, 642⟩ ⟨f, 646, 655⟩]
+    [stmt (.letE "s" (.call (callW (here "slots_new") ⟨f, 909, 930⟩ [] [tyP "u64", [.const { left := .num 4 }]])))
+       ⟨f, 901, 931⟩,
+     boxSlotsNew "bs" "u64" "4" ⟨f, 943, 980⟩ ⟨f, 934, 981⟩
+       ⟨f, 974, 979⟩,
+     stmt (.letE "inline_len" (.call (callW (here "window_length") ⟨f, 1001, 1026⟩
+       [("window", .borrow (place "s" ⟨f, 1023, 1025⟩))]))) ⟨f, 984, 1027⟩,
+     stmt (.letE "boxed_len" (.call (callW (here "boxed_length") ⟨f, 1046, 1069⟩
+       [("cell", .borrow (place "bs" ⟨f, 1065, 1068⟩))]))) ⟨f, 1030, 1070⟩,
+     stmt (.ifS (.infix "==" (rd "inline_len" ⟨f, 1076, 1095⟩) (lit "0" "u64" ⟨f, 1076, 1095⟩)
+       ⟨f, 1076, 1095⟩) 0 1) ⟨f, 1073, 1097⟩,
+     exitWith "1" ⟨f, 1113, 1144⟩ [1],
+     stmt (.ifS (.infix "==" (rd "boxed_len" ⟨f, 1154, 1172⟩) (lit "0" "u64" ⟨f, 1154, 1172⟩)
+       ⟨f, 1154, 1172⟩) 2 3) ⟨f, 1151, 1174⟩,
+     exitWith "2" ⟨f, 1190, 1221⟩ [3]]
+    ⟨f, 659, 695⟩ ⟨f, 1228, 1259⟩
+
+-- tests/conformance/cases/msr1-neg-run-reference-length-borrow.wf
+def runLengthBorrow : Probe :=
+  let f := caseFile "msr1-neg-run-reference-length-borrow"
+  rejects "msr1-neg-run-reference-length-borrow" "MSR-1"
+    [.decl (fnView "length_of"
+      { params := [{ name := "bytes", kind := "&", ty := tyN "Run" [tyP "u8"] }],
+        results := [{ name := "result", ty := tyP "u64" }], row := [.lit "reads", .binder "bytes", .lit ".len"] }
+      [stmt (.letE "n" (.atom (.borrow (place "bytes" ⟨f, 74, 85⟩ [.referent, .field "len"])))) ⟨f, 66, 86⟩,
+       stmt (.ret [.atom (rd "n" ⟨f, 96, 99⟩ [.referent])]) ⟨f, 89, 99⟩]
+      ⟨f, 0, 61⟩),
+     stdMain [] ⟨f, 103, 153⟩ ⟨f, 158, 203⟩]
+
+-- tests/conformance/cases/type10-neg-page-count-reference.wf
+def pageCountReference : Probe :=
+  let f := caseFile "type10-neg-page-count-reference"
+  rejects "type10-neg-page-count-reference" "MSR-1"
+    [stdMain
+      [stmt (.letE "pages" (.call (callW (here "box_paged_new") ⟨f, 67, 103⟩
+         [("capacity", lit "4" "u64" ⟨f, 97, 102⟩)] [tyP "u8"]))) ⟨f, 55, 104⟩,
+       stmt (.letE "count" (.atom (.borrow (place "pages" ⟨f, 119, 141⟩
+         [.field "inner", .field "pages", .field "len"])))) ⟨f, 107, 142⟩,
+       stmt (.letE "observed" (.atom (rd "count" ⟨f, 160, 167⟩ [.referent]))) ⟨f, 145, 167⟩]
+      ⟨f, 0, 50⟩ ⟨f, 170, 215⟩]
+
+-- tests/conformance/cases/msr1-pos-declared-ring-measure-borrows.wf
+def ringMeasureBorrows : Probe :=
+  let f := caseFile "msr1-pos-declared-ring-measure-borrows"
+  let ringRef : Param := { name := "window", kind := "&", ty := tyN "Ring" [tyP "u8", [.const { left := .num 2 }]] }
+  let u64Result (n : String) : Param := { name := n, ty := tyP "u64" }
+  let borrowOf (x m : String) (s b : Site) : StmtW :=
+    stmt (.letE x (.atom (.borrow (place "window" b [.referent, .field m])))) s
+  let differs (x v code : String) (b : Nat) (cond ret : Site) : List StmtW :=
+    [stmt (.ifS (.infix "!=" (rd x cond) (lit v "u64" cond) cond) b (b + 1)) cond, stdExitWith code ret [b]]
+  accepts "msr1-pos-declared-ring-measure-borrows"
+    [.decl (fnView "measures"
+      { params := [ringRef], results := [u64Result "length", u64Result "capacity", u64Result "origin"],
+        row := [.lit "reads", .binder "window", .lit ".len", .lit "reads", .binder "window", .lit ".cap",
+                .lit "reads", .binder "window", .lit ".head"] }
+      [borrowOf "length_ref" "len" ⟨f, 140, 170⟩ ⟨f, 157, 169⟩,
+       borrowOf "capacity_ref" "cap" ⟨f, 173, 205⟩ ⟨f, 192, 204⟩,
+       borrowOf "origin_ref" "head" ⟨f, 208, 239⟩ ⟨f, 225, 238⟩,
+       stmt (.ret [.atom (rd "length_ref" ⟨f, 249, 260⟩ [.referent]), .atom (rd "capacity_ref" ⟨f, 262, 275⟩ [.referent]),
+         .atom (rd "origin_ref" ⟨f, 277, 288⟩ [.referent])]) ⟨f, 242, 289⟩]
+      ⟨f, 0, 78⟩),
+     stdMain
+      ([stmt (.letE "ring" (.call (callW (here "ring_new") ⟨f, 359, 378⟩ [] [tyP "u8", [.const { left := .num 2 }]])))
+         ⟨f, 348, 379⟩,
+        stmt (.letList ["length", "capacity", "origin"] (callW (here "measures") ⟨f, 415, 438⟩
+          [("window", .borrow (place "ring" ⟨f, 432, 437⟩))])) ⟨f, 382, 439⟩] ++
+       differs "length" "0" "1" 0 ⟨f, 445, 460⟩ ⟨f, 467, 512⟩ ++
+       differs "capacity" "2" "2" 2 ⟨f, 522, 539⟩ ⟨f, 546, 591⟩ ++
+       differs "origin" "0" "3" 4 ⟨f, 601, 616⟩ ⟨f, 623, 668⟩)
+      ⟨f, 293, 343⟩ ⟨f, 675, 720⟩]
+
+def type9Programs : List Probe :=
+  [segmentsParameter, pagedField, zeroExtentArray, typeArgumentValue, typeArgumentReference, moveCellContent,
+   capacityPlacement, runLengthBorrow, pageCountReference, ringMeasureBorrows]
+
+#eval show IO Unit from do
+  let bad := (type9Programs.filter fun p => !p.agrees).map verdictLine
+  unless bad.isEmpty do throw (IO.userError ("disagreeing: " ++ " | ".intercalate bad))
+
+#guard type9Programs.all Probe.agrees
+
+/-- The rejection a probe's program gets, if it gets one. -/
+def rejectionOf (pr : Probe) : Option Rejection :=
+  match pr.program.map runProbe with
+  | some (.reject r) => some r
+  | _ => none
+
+-- TYPE-9 names the refused part below the field's type: the element of a
+-- zero-capacity array, its cell admitting only a cell's content.
+#guard (rejectionOf zeroExtentArray).any fun r => r.rule == "TYPE-9" &&
+  r.payload == ["type", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .element
+    [.cellContent])] && r.repair == some (reprStr Kernel.Repair.given)
+-- A written type argument refused where its parameter takes a value parameter.
+#guard (rejectionOf typeArgumentValue).any fun r => r.rule == "TYPE-9" &&
+  r.payload == ["targ", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .valueParam
+    [.cellContent])]
+-- MSR-1 names the measure.
+#guard (rejectionOf runLengthBorrow).any fun r =>
+  r.rule == "MSR-1" && r.payload == ["place", reprStr (Kernel.Payload.measure "len")]
+-- CONST-2: a STRING of another byte length is repaired with its byte length,
+-- five for `café`; a STRING for `u32` elements has no byte length to state.
+#guard (rejectionOf constUtf8Length).any fun r =>
+  r.rule == "CONST-2" && r.repair == some (reprStr (Kernel.Repair.stringLength 5))
+#guard (rejectionOf constStringU32).any fun r => r.rule == "CONST-2" && r.repair == some (reprStr Kernel.Repair.given)
+-- A const item is no assignment's target: the payload names the const.
+#guard (rejectionOf constSetTarget).any fun r =>
+  r.rule == "CONST-2" && r.payload == ["target", reprStr (Kernel.Payload.constCondition (.written "answer"))]
+
 /-! ## Whole rejections
 
 For one probe of each rejecting rule, the whole rejection the model gives:

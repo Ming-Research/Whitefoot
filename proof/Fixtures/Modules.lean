@@ -67,7 +67,8 @@ its parts. -/
 def fixtureParams : Params :=
   { prel := [("Box", .typeName), ("Option", .typeName), ("BoxSlots", .typeName), ("Slots", .typeName),
       ("Bool", .typeName), ("Array", .typeName), ("Run", .typeName), ("Frozen", .typeName), ("Result", .typeName),
-      ("frozen_new", .callable),
+      ("Segments", .typeName), ("Paged", .typeName), ("Ring", .typeName),
+      ("frozen_new", .callable), ("box_paged_new", .callable), ("ring_new", .callable),
       ("box_new", .callable), ("box_slots_new", .callable), ("slots_new", .callable), ("place_back", .callable)],
     ownStorageOnHeap := fun t =>
       (match t.head? with
@@ -161,7 +162,16 @@ def prelSigs : List (String × Sig) :=
   let frozenNewSig : Sig :=
     { generics := [{ name := "T", bound := some "drop" }], params := [{ name := "value", ty := t }],
       results := [{ name := "result", ty := .name ⟨.here, ["Frozen"]⟩ 1 :: t }], row := [.lit "pure"] }
-  [("box_new", boxNewSig), ("slots_new", slotsNewSig), ("frozen_new", frozenNewSig)]
+  let boxedSig (form : String) : Sig :=
+    { generics := [{ name := "T" }], params := [{ name := "capacity", ty := [.prim "u64"] }],
+      results := [{ name := "result", ty := .name ⟨.here, ["Box"]⟩ 1 :: .name ⟨.here, [form]⟩ 1 :: t }],
+      row := [.lit "pure"] }
+  let ringNewSig : Sig :=
+    { generics := [{ name := "T" }, { name := "N", kind := "const", ty := [.prim "u64"] }],
+      results := [{ name := "result", ty := .name ⟨.here, ["Ring"]⟩ 2 :: t ++ [.const { left := .name "N" }] }],
+      row := [.lit "pure"] }
+  [("box_new", boxNewSig), ("slots_new", slotsNewSig), ("frozen_new", frozenNewSig),
+   ("box_slots_new", boxedSig "Slots"), ("box_paged_new", boxedSig "Paged"), ("ring_new", ringNewSig)]
 
 /-- What chapter 6 reads from other parts, as the probes need it: the
 operation table's dotless names they meet, the prelude's constructors and
@@ -177,7 +187,7 @@ def l3Fixture : Kernel.L3Params :=
       ("Float", .builtinBound), ("Eq", .builtinBound)],
     prelSig := fun n => prelSigs.lookup n,
     opKind := fun n =>
-      if ["box_new", "slots_new", "box_slots_new"].contains n then some .construction
+      if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
     rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
     opResult := fun op targs tys =>
