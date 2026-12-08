@@ -155,10 +155,12 @@ exit $code;
 
 # Linux budgets select an exact CPU model's class; unknown models use the
 # slowest class. macOS overruns are report-only, and so are the labels named in
-# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated); missing budgets and other
-# Linux/Windows overruns are enforced. The command's own exit status never
-# changes: CI appends typed entries to WHITEFOOT_TIME_BUDGET_RECORD and checks
-# enforcing entries after every stage has run. Without a record, print only.
+# WHITEFOOT_BUDGET_REPORT_ONLY (comma-separated). Every other overrun is an
+# ENFORCED entry, which budget_verdict fails on only in a push to main; a
+# missing budget or a table problem is a TABLE entry, which it fails on
+# everywhere. The command's own exit status never changes: CI appends typed
+# entries to WHITEFOOT_TIME_BUDGET_RECORD and judges them after every stage has
+# run. Without a record, print only.
 sub check_budget {
     my ($label, $elapsed) = @_;
     my ($budget, $problem, $note) = budget_for($label);
@@ -169,9 +171,11 @@ sub check_budget {
     my ($verdict, $kind) = ('', 'ENFORCED');
     if (defined $problem) {
         $verdict = $problem;
+        $kind = 'TABLE';
     } elsif (!defined $budget || $budget eq '-') {
         return if $budget_record eq '';
         $verdict = sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
+        $kind = 'TABLE';
     } elsif ($elapsed > $budget) {
         $verdict = sprintf "%s took %.1f s, over its %d s %s budget", $label, $elapsed, $budget, $host;
         $kind = 'REPORT-ONLY' if $host eq 'macos' || $report_only{$label};
@@ -238,18 +242,34 @@ sub budget_for {
     return (undef, undef);
 }
 
+# The final verdict of a job. An overrun of a stage's budget is noise as often
+# as a slowdown, so it fails the verdict only in a push to main; in the check
+# before a merge (a manual run, a pull request, a push to another branch) it is
+# listed and the verdict passes. The line printed first names the mode, so a
+# run's log shows how it was judged whether or not a stage overran. A budget
+# that is missing or a table that cannot be read is a fault, not noise, and
+# fails everywhere, as does an entry of a kind this script does not write.
 sub budget_verdict {
     my ($record) = @_;
+    my $event = $ENV{GITHUB_EVENT_NAME} // '';
+    my $ref = $ENV{GITHUB_REF} // '';
+    my $main_push = $event eq 'push' && $ref eq 'refs/heads/main';
+    printf "time budgets judged as: %s (event %s, ref %s)\n",
+        $main_push ? 'push to main' : 'report only',
+        $event ne '' ? $event : 'unset', $ref ne '' ? $ref : 'unset';
     my $over = read_file($record);
     if ($over eq '') {
         print "time budgets: every recorded stage finished within its budget\n";
         exit 0;
     }
-    # Unknown/legacy nonempty entries fail closed rather than being silently
-    # treated as reports when a writer and its final verdict disagree.
-    my @enforcing = grep { /\S/ && !/^  (?:REPORT-ONLY|NOTE): / } split /\n/, $over;
-    if (!@enforcing) {
-        print "time budgets: no enforcing budget violations; reports and notes follow\n$over";
+    my @entries = grep { /\S/ } split /\n/, $over;
+    my @overruns = grep { /^  ENFORCED: / } @entries;
+    my @fixed = grep { !/^  (?:REPORT-ONLY|NOTE|ENFORCED): / } @entries;
+    if (!@fixed && (!@overruns || !$main_push)) {
+        my $heading = @overruns
+            ? "time budgets: overruns are reported and not judged here; the verdict fails on them only in a push to main\n"
+            : "time budgets: no enforcing budget violations; reports and notes follow\n";
+        print $heading, $over;
         exit 0;
     }
     print "== TIME BUDGETS EXCEEDED ==\n$over",

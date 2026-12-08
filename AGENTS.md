@@ -372,16 +372,19 @@ use the stage's largest Linux budget, with a note. macOS overruns are
 report-only, and so are the stages named in `WHITEFOOT_BUDGET_REPORT_ONLY`
 (comma-separated labels, for a stage whose time a change of the runner's image
 moves); Windows rows keep their rule.
-The final CI verdict fails on Linux and Windows overruns and on a missing row
-for any host. On a self-hosted runner, inspect an existing lock owner's PID
+The final CI verdict fails on a missing row or an unreadable table for any host,
+and on a Linux or Windows overrun only in a push to main; in the check before a
+merge (a manual run, a pull request, a push to another branch) it lists the
+overrun in the summary and passes, and its first line names the mode it judged
+by. On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
 
 When a stage exceeds its budget, look at what the change adds to it and at the
 job's slowest cases and host; fix a cause you find or bring the raise to the
 owner, and re-run once when you cannot tell; an overrun the change plainly
-cannot cause is reported as runner variance, and an enforced overrun is
-cleared by a passing re-run. A raise is the owner's decision; recompute Linux
+cannot cause is reported as runner variance, and a push to main that failed on
+an overrun is cleared by a passing re-run. A raise is the owner's decision; recompute Linux
 values by the rule above; Windows raises add 10 s to the stage and its group,
 if any. Lower a budget when a change makes its stage much faster, and give a
 new labeled stage a budget. The `gate` Cargo profile builds the Rust compiler

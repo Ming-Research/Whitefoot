@@ -14,6 +14,19 @@ runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_TIME_BUDGET_FILE WHITEFOOT_CPUINFO
+# The final verdict reads the CI event, and this test itself runs in CI, in a
+# push to main among them: no case may inherit the event it runs in. Every case
+# that runs the verdict names the event it stands for.
+unset GITHUB_EVENT_NAME GITHUB_REF
+
+# The final verdict of a record, as the event and ref name it.
+verdict_as() {
+    env GITHUB_EVENT_NAME="$1" GITHUB_REF="$2" perl "$runner" --budget-verdict "$3"
+}
+# As a push to main judges it, and as the check before a merge does (the
+# engine's manual run of a workflow on a work's branch).
+verdict_main() { verdict_as push refs/heads/main "$1"; }
+verdict_premerge() { verdict_as workflow_dispatch refs/heads/work-1 "$1"; }
 
 # Wait until a command in the background has written the file that marks a
 # point in it. The bound only stops a hang.
@@ -207,7 +220,7 @@ group_record() {
     test "$status" -eq 17
     for label in unlisted nowhere; do
         WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" "$label" true > "$dir/$label-recorded.log" 2>&1
-        grep -q "^  ENFORCED: $label has no linux budget" "$record"
+        grep -q "^  TABLE: $label has no linux budget" "$record"
     done
     test "$(grep -c '^  ENFORCED: over took' "$record")" -eq 2
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" over true > "$dir/over-passed.log" 2>&1
@@ -216,12 +229,12 @@ group_record() {
     grep -q "malformed needs seconds or - for fast" "$record"
 
     status=0
-    perl "$runner" --budget-verdict "$record" > "$dir/verdict.log" 2>&1 || status=$?
+    verdict_main "$record" > "$dir/verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict.log"
     : > "$dir/empty-record"
-    perl "$runner" --budget-verdict "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
-    perl "$runner" --budget-verdict "$dir/absent-record" > "$dir/verdict-absent.log" 2>&1
+    verdict_main "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
+    verdict_main "$dir/absent-record" > "$dir/verdict-absent.log" 2>&1
     for arguments in "''" "'$record' extra"; do
         status=0
         eval "perl \"\$runner\" --budget-verdict $arguments > \"\$dir/verdict-usage.log\" 2>&1" || status=$?
@@ -248,7 +261,7 @@ group_classes() {
     grep -q '== BUDGET unknown-max: [0-9.]* s of 600 s (linux) ==' "$dir/unknown.log"
     grep -q '== BUDGET NOTE: Linux CPU model "Test Unmapped CPU"' "$dir/unknown.log"
     grep -q '^  NOTE: Linux CPU model "Test Unmapped CPU".*slowest Linux class budget (600 s)' "$dir/unknown-record"
-    perl "$runner" --budget-verdict "$dir/unknown-record" > "$dir/unknown-verdict.log" 2>&1
+    verdict_main "$dir/unknown-record" > "$dir/unknown-verdict.log" 2>&1
 
     # The largest class need not be the last column, and a model extending a
     # mapped name must still use the fallback rather than a prefix match.
@@ -257,16 +270,16 @@ group_classes() {
     grep -q '== BUDGET fallback-before-last: [0-9.]* s of 600 s (linux) ==' "$dir/before-last.log"
     grep -q '== BUDGET NOTE: Linux CPU model "Test Unmapped CPU".*(600 s)' "$dir/before-last.log"
     grep -q '^  NOTE: Linux CPU model "Test Unmapped CPU".*(600 s)' "$dir/before-last-record"
-    if grep -q '^  ENFORCED:\|^  REPORT-ONLY:' "$dir/before-last-record"; then exit 1; fi
-    perl "$runner" --budget-verdict "$dir/before-last-record" > "$dir/before-last-verdict.log" 2>&1
+    if grep -q '^  ENFORCED:\|^  REPORT-ONLY:\|^  TABLE:' "$dir/before-last-record"; then exit 1; fi
+    verdict_main "$dir/before-last-record" > "$dir/before-last-verdict.log" 2>&1
     printf 'model name\t: Test Fast CPU Extra\n' > "$dir/near-cpuinfo"
     WHITEFOOT_CPUINFO=$dir/near-cpuinfo WHITEFOOT_TIME_BUDGET_RECORD=$dir/near-record \
         perl "$work/run-host.pl" linux "$runner" unknown-max true > "$dir/near.log" 2>&1
     grep -q '== BUDGET unknown-max: [0-9.]* s of 600 s (linux) ==' "$dir/near.log"
     grep -q '== BUDGET NOTE: Linux CPU model "Test Fast CPU Extra".*(600 s)' "$dir/near.log"
     grep -q '^  NOTE: Linux CPU model "Test Fast CPU Extra".*(600 s)' "$dir/near-record"
-    if grep -q '^  ENFORCED:\|^  REPORT-ONLY:' "$dir/near-record"; then exit 1; fi
-    perl "$runner" --budget-verdict "$dir/near-record" > "$dir/near-verdict.log" 2>&1
+    if grep -q '^  ENFORCED:\|^  REPORT-ONLY:\|^  TABLE:' "$dir/near-record"; then exit 1; fi
+    verdict_main "$dir/near-record" > "$dir/near-verdict.log" 2>&1
 
     # A known mapping without a column and unreadable cpuinfo use the same
     # fallback. A mapped '-' was checked above and must never fall back.
@@ -287,20 +300,20 @@ group_macos() {
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/macos-record perl "$work/run-host.pl" darwin "$runner" over true > "$dir/macos.log" 2>&1
     grep -q '== OVER BUDGET: report-only: over took' "$dir/macos.log"
     grep -q '^  REPORT-ONLY: over took' "$dir/macos-record"
-    perl "$runner" --budget-verdict "$dir/macos-record" > "$dir/macos-verdict.log" 2>&1
+    verdict_main "$dir/macos-record" > "$dir/macos-verdict.log" 2>&1
     grep -q 'REPORT-ONLY: over took' "$dir/macos-verdict.log"
     for label in unlisted nowhere malformed; do
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/macos-missing perl "$work/run-host.pl" darwin "$runner" "$label" true > "$dir/macos-$label.log" 2>&1
     done
-    grep -q '^  ENFORCED: unlisted has no macos budget' "$dir/macos-missing"
-    grep -q '^  ENFORCED: nowhere has no macos budget' "$dir/macos-missing"
-    grep -q '^  ENFORCED: .*malformed needs seconds or - for macos' "$dir/macos-missing"
+    grep -q '^  TABLE: unlisted has no macos budget' "$dir/macos-missing"
+    grep -q '^  TABLE: nowhere has no macos budget' "$dir/macos-missing"
+    grep -q '^  TABLE: .*malformed needs seconds or - for macos' "$dir/macos-missing"
     status=0
-    perl "$runner" --budget-verdict "$dir/macos-missing" > "$dir/macos-missing-verdict.log" 2>&1 || status=$?
+    verdict_premerge "$dir/macos-missing" > "$dir/macos-missing-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 }
 
-# Linux and Windows overruns enforce.
+# Linux and Windows overruns fail the verdict of a push to main.
 group_hosts() {
     test_table
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/linux-record perl "$work/run-host.pl" linux "$runner" over true > "$dir/linux.log" 2>&1
@@ -308,7 +321,7 @@ group_hosts() {
     for platform in linux windows; do
         grep -q '^  ENFORCED: over took' "$dir/$platform-record"
         status=0
-        perl "$runner" --budget-verdict "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1 || status=$?
+        verdict_main "$dir/$platform-record" > "$dir/$platform-verdict.log" 2>&1 || status=$?
         test "$status" -eq 1
     done
 
@@ -323,37 +336,38 @@ group_hosts() {
             perl "$work/run-host.pl" "$platform" "$runner" host-within true > "$dir/$budget_host-within.log" 2>&1
         grep -q "== BUDGET host-within: [0-9.]* s of 600 s ($budget_host) ==" "$dir/$budget_host-within.log"
         test ! -s "$dir/$budget_host-within-record"
-        perl "$runner" --budget-verdict "$dir/$budget_host-within-record" > "$dir/$budget_host-within-verdict.log" 2>&1
+        verdict_main "$dir/$budget_host-within-record" > "$dir/$budget_host-within-verdict.log" 2>&1
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/$budget_host-over-record \
             perl "$work/run-host.pl" "$platform" "$runner" host-over true > "$dir/$budget_host-over.log" 2>&1
         grep -q "== OVER BUDGET: $mode: host-over took [0-9.]* s, over its 0 s $budget_host budget ==" "$dir/$budget_host-over.log"
         grep -q "^  $kind: host-over took [0-9.]* s, over its 0 s $budget_host budget$" "$dir/$budget_host-over-record"
         if grep -q '^  NOTE:' "$dir/$budget_host-over-record"; then exit 1; fi
         status=0
-        perl "$runner" --budget-verdict "$dir/$budget_host-over-record" > "$dir/$budget_host-over-verdict.log" 2>&1 || status=$?
+        verdict_main "$dir/$budget_host-over-record" > "$dir/$budget_host-over-verdict.log" 2>&1 || status=$?
         test "$status" -eq "$expected"
         grep -q "^  $kind: host-over took" "$dir/$budget_host-over-verdict.log"
     done
 }
 
 # WHITEFOOT_BUDGET_REPORT_ONLY reports only the labels it names, on Linux too;
-# an unnamed label stays enforced, and so does a named label with no budget.
+# an unnamed label's overrun stays enforced, and so does a named label with no
+# budget (a table fault).
 group_report_only() {
     test_table
     WHITEFOOT_BUDGET_REPORT_ONLY=over WHITEFOOT_TIME_BUDGET_RECORD=$dir/named-record \
         perl "$work/run-host.pl" linux "$runner" over true > "$dir/named.log" 2>&1
     grep -q '== OVER BUDGET: report-only: over took' "$dir/named.log"
     grep -q '^  REPORT-ONLY: over took' "$dir/named-record"
-    perl "$runner" --budget-verdict "$dir/named-record" > "$dir/named-verdict.log" 2>&1
+    verdict_main "$dir/named-record" > "$dir/named-verdict.log" 2>&1
     status=0
     WHITEFOOT_BUDGET_REPORT_ONLY=other WHITEFOOT_TIME_BUDGET_RECORD=$dir/unnamed-record \
         perl "$work/run-host.pl" linux "$runner" over true > "$dir/unnamed.log" 2>&1
     grep -q '^  ENFORCED: over took' "$dir/unnamed-record"
-    perl "$runner" --budget-verdict "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1 || status=$?
+    verdict_main "$dir/unnamed-record" > "$dir/unnamed-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
     WHITEFOOT_BUDGET_REPORT_ONLY=unlisted WHITEFOOT_TIME_BUDGET_RECORD=$dir/nowhere-record \
         perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/nowhere.log" 2>&1
-    grep -q '^  ENFORCED: unlisted has no linux budget' "$dir/nowhere-record"
+    grep -q '^  TABLE: unlisted has no linux budget' "$dir/nowhere-record"
 }
 
 # A cancelled stage has no budget verdict.
@@ -577,20 +591,93 @@ group_windows_verdict() {
         (cd "$repo" && env "$@" bash --noprofile --norc -eo pipefail "$dir/verdict-step.sh")
     }
     status=0
-    run_verdict WHITEFOOT_X=1 > "$dir/verdict-unset.log" 2>&1 || status=$?
+    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_X=1 > "$dir/verdict-unset.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'no stage ran under run-check.pl' "$dir/verdict-unset.log"
     status=0
-    run_verdict WHITEFOOT_TIME_BUDGET_RECORD="$dir/no-such-record" > "$dir/verdict-gone.log" 2>&1 || status=$?
+    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/no-such-record" > "$dir/verdict-gone.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'no stage ran under run-check.pl' "$dir/verdict-gone.log"
     : > "$dir/verdict-empty-record"
-    run_verdict WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-empty-record" > "$dir/verdict-clean.log" 2>&1
+    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-empty-record" > "$dir/verdict-clean.log" 2>&1
     printf '  ENFORCED: windows-x took 99.0 s, over its 10 s windows budget\n' > "$dir/verdict-over-record"
     status=0
-    run_verdict WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-over-record" > "$dir/verdict-over.log" 2>&1 || status=$?
+    run_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-over-record" > "$dir/verdict-over.log" 2>&1 || status=$?
     test "$status" -eq 1
     grep -q 'TIME BUDGETS EXCEEDED' "$dir/verdict-over.log"
+    # The same record in the check before a merge is reported, not judged.
+    run_verdict GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 WHITEFOOT_TIME_BUDGET_RECORD="$dir/verdict-over-record" > "$dir/verdict-premerge.log" 2>&1
+    grep -q '^time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)$' "$dir/verdict-premerge.log"
+    grep -q '^  ENFORCED: windows-x took' "$dir/verdict-premerge.log"
+}
+
+# The final verdict fails on an overrun only in a push to main. In the check
+# before a merge it lists the overrun and passes, a missing budget or an
+# unreadable table fails everywhere, and the first line names the mode in every
+# case, with or without an overrun.
+group_verdict_mode() {
+    test_table
+    for host in linux MSWin32; do
+        record=$dir/$host-record
+        WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" "$host" "$runner" over true > "$dir/$host.log" 2>&1
+        grep -q '^  ENFORCED: over took' "$record"
+        verdict_premerge "$record" > "$dir/$host-premerge.log" 2>&1
+        grep -q '^time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)$' "$dir/$host-premerge.log"
+        grep -q 'overruns are reported and not judged here' "$dir/$host-premerge.log"
+        grep -q '^  ENFORCED: over took' "$dir/$host-premerge.log"
+        if grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-premerge.log"; then exit 1; fi
+        for event in 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' 'push refs/heads/mainline' \
+            'push refs/tags/main' 'workflow_dispatch refs/heads/main' 'schedule refs/heads/main'; do
+            # shellcheck disable=SC2086
+            verdict_as $event "$record" > "$dir/$host-other.log" 2>&1
+            grep -q '^time budgets judged as: report only (event ' "$dir/$host-other.log"
+        done
+        status=0
+        verdict_main "$record" > "$dir/$host-main.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^time budgets judged as: push to main (event push, ref refs/heads/main)$' "$dir/$host-main.log"
+        grep -q 'TIME BUDGETS EXCEEDED' "$dir/$host-main.log"
+        # The variables of the event this test runs in change nothing: the
+        # case names its own event.
+        status=0
+        env GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main \
+            env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/work-1 \
+            perl "$runner" --budget-verdict "$record" > "$dir/$host-inherited.log" 2>&1 || status=$?
+        test "$status" -eq 0
+        grep -q '^time budgets judged as: report only' "$dir/$host-inherited.log"
+        # No variables at all, as on a contributor's machine: reported only.
+        env -u GITHUB_EVENT_NAME -u GITHUB_REF perl "$runner" --budget-verdict "$record" > "$dir/$host-unset.log" 2>&1
+        grep -q '^time budgets judged as: report only (event unset, ref unset)$' "$dir/$host-unset.log"
+    done
+
+    # A missing budget and an unreadable table are faults, not noise.
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/table-record perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/unlisted.log" 2>&1
+    WHITEFOOT_TIME_BUDGET_RECORD=$dir/table-record perl "$work/run-host.pl" linux "$runner" malformed true > "$dir/malformed.log" 2>&1
+    grep -q '^  TABLE: unlisted has no linux budget' "$dir/table-record"
+    grep -q '^  TABLE: .*malformed needs seconds or - for fast' "$dir/table-record"
+    for event in 'workflow_dispatch refs/heads/work-1' 'pull_request refs/pull/7/merge' 'push refs/heads/work-1' 'push refs/heads/main'; do
+        status=0
+        # shellcheck disable=SC2086
+        verdict_as $event "$dir/table-record" > "$dir/table-verdict.log" 2>&1 || status=$?
+        test "$status" -eq 1
+        grep -q '^  TABLE: unlisted has no linux budget' "$dir/table-verdict.log"
+    done
+    # An entry of a kind the wrapper does not write fails closed, with an
+    # overrun beside it or not.
+    printf '  OLD: something\n' > "$dir/legacy-record"
+    status=0
+    verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
+    test "$status" -eq 1
+
+    # The mode line comes first whether or not a stage overran or ran at all.
+    : > "$dir/empty-record"
+    for record in "$dir/empty-record" "$dir/absent-record"; do
+        verdict_premerge "$record" > "$dir/mode-clean.log" 2>&1
+        test "$(sed -n 1p "$dir/mode-clean.log")" = 'time budgets judged as: report only (event workflow_dispatch, ref refs/heads/work-1)'
+        grep -q 'every recorded stage finished within its budget' "$dir/mode-clean.log"
+        verdict_main "$record" > "$dir/mode-clean.log" 2>&1
+        test "$(sed -n 1p "$dir/mode-clean.log")" = 'time budgets judged as: push to main (event push, ref refs/heads/main)'
+    done
 }
 
 # Each group runs in a subshell of its own in the background, with its trace
@@ -598,7 +685,7 @@ group_windows_verdict() {
 running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict; do
+    windows_form windows_shell windows_verdict verdict_mode; do
     mkdir "$work/$group"
     (
         dir=$work/$group
