@@ -3,7 +3,8 @@
 //! acceptance path until one merge makes the new specification active.
 //!
 //! Until the new checker reads them, the compiler's own tests are the only
-//! consumer of much of these blocks.
+//! consumer of much of these blocks; the relation formation also judges a
+//! unit under the draft's rules [`crate::RuleSet::Draft`].
 #![cfg_attr(
     not(test),
     expect(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The five stages that check the Lean models of the specification, `proof/`,
+# The six stages that check the Lean models of the specification, `proof/`,
 # in the order proof.yml and the fast workflow's check `proof` both run them,
 # so that the list is written once:
 #
@@ -15,6 +15,19 @@
 # output, which is what the wf-agents engine shows an agent of a failed step,
 # and exits 1.
 #
+# The build stage runs under the label `proof-build-cached` when the
+# environment variable WHITEFOOT_PROOF_CACHE is `restored`, which the
+# workflows set after restoring the Lake build directory they keep between
+# runs, and under `proof-build` otherwise, so that a build that starts from a
+# kept directory is held to its own row of .github/time-budgets.txt. A restored
+# directory may also hold the built files of a module whose source has since
+# been deleted, so a restored run first deletes every file under
+# `proof/.lake/build/lib/lean` and `proof/.lake/build/ir` whose module (the path
+# below that directory up to its first dot) has no `proof/<module>.lean`, and
+# prints how many it deleted: a build with such a directory then fails on an
+# import of a deleted module as a build from nothing does. A directory that
+# the variable does not name as restored is left as it is.
+#
 # The fast workflow runs this file and proof-summary.pl as main holds them,
 # beside the checkout's own `.github/run-check.pl`, so that a commit older
 # than this script is still checked by the stages the workflow names.
@@ -24,12 +37,29 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
+build_label=proof-build
+if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
+    removed=0
+    for root in proof/.lake/build/lib/lean proof/.lake/build/ir; do
+        [ -d "$root" ] || continue
+        while IFS= read -r -d '' file; do
+            rel=${file#"$root"/}
+            if [ ! -f "proof/${rel%%.*}.lean" ]; then
+                rm -f -- "$file"
+                removed=$((removed + 1))
+            fi
+        done < <(find "$root" -type f -print0)
+    done
+    echo "proof-check: deleted $removed built files of modules with no source"
+fi
+[ "${WHITEFOOT_PROOF_CACHE:-}" = restored ] && build_label=proof-build-cached
 stages=(
     "proof-coverage lake exe coverage"
-    "proof-build lake build"
+    "$build_label lake build"
     "proof-theorems lake exe theorems"
     "proof-conformance lake exe conformance"
     "proof-runs lake exe runs"
+    "proof-syntax lake exe syntax"
 )
 failed=0
 for stage in "${stages[@]}"; do
