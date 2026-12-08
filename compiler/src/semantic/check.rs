@@ -674,11 +674,6 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
-    /// Under the draft's rules, each goal the new checker proved only because
-    /// the state at its point is contradictory [STATE-1], described, in the
-    /// functions it decided, for a test that shows a repair is not dead code.
-    #[cfg(test)]
-    draft_contradictions: std::sync::Mutex<Vec<(FunctionId, String)>>,
 }
 
 /// Scratch of one structural body attempt. Only finite loop summaries survive
@@ -1686,13 +1681,6 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
             wait_report_sources,
-            #[cfg(test)]
-            draft_contradictions: self
-                .types
-                .draft_contradictions
-                .lock()
-                .map(|mut found| std::mem::take(&mut *found))
-                .unwrap_or_default(),
         })
     }
 
@@ -3703,8 +3691,6 @@ impl<'unit> TypeContext<'unit> {
             effect_repairs: effect_repairs::RepairMode::Ordinary,
             contracts: Default::default(),
             draft_runs: Default::default(),
-            #[cfg(test)]
-            draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),
             nominals_by_declaration: Default::default(),
             signatures: Default::default(),
