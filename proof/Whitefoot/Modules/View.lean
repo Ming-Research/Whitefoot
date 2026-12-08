@@ -212,7 +212,7 @@ def ConstW.toks (gens : List String) (c : ConstW) : List STok :=
 of the generic binders `gens` is that binder, and any other name a path. -/
 def nameTok (gens : List String) (q : Path) (k : Nat) : STok :=
   match q.single? with
-  | some _ => .path q
+  | some n => if k == 0 && gens.contains n then .binder n else .path q
   | none => .path q
 
 /-- A written type's tokens as MOD-15 compares them: a name written alone
