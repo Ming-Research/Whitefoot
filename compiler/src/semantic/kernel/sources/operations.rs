@@ -921,7 +921,7 @@ pub(crate) fn reinterpret_facts(
     );
     if destination.signed() {
         out.when(
-            vec![at_least(a, half)],
+            vec![at_least(a, half - 1)],
             vec![relation(&term(r), Written::Equal, &sum(&[(a, 1)], -modulus))],
         );
     } else {
