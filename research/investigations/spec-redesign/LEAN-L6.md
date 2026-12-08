@@ -233,8 +233,11 @@ access gives no step taken there a new object or a shared effect.
   statements range over sources, and the events it compares of a label are
   a strand's own (`sourceEvents`), the host's events being compared through
   the external history. A strand's events (`strandEvents`) are those whose
-  source is the strand, so an outcome the host produced for it is the
-  host's. `MeetsExhaustion` reads the machine's own test of exhaustion
+  source is the strand. Each event records whether a step of the host made
+  it (`Event.byHost`), so an outcome the host produced for a strand, and the
+  writes that production makes through the call's arguments, are the
+  host's, and a step of the host adds no event of a strand's own.
+  `MeetsExhaustion` reads the machine's own test of exhaustion
   (`Machine.exhausted`) while the execution has not ended, which a step of
   the host's also reads; for a machine whose strands have distinct
   identities (`ReachableWellFormed`) it holds exactly where the earlier form,
