@@ -75,7 +75,11 @@ agrees with the analysis's state at its node, but at a list of places,
    parameter, read below the target it was passed on entry, against each entry
    of another, read below its own; and, between a self-tail call and its
    transfer, the same of the targets the `$arg` temporaries hold, against the
-   function's own row.
+   function's own row;
+6. each reference variable the state holds valid holds a reference whose
+   place, or each of whose elements, holds a value that fits the variable's
+   declared referent or element type (`heldFits`, through `selFitsExcept`,
+   which conjuncts 3 and 4 read too).
 
 Conjuncts 1, 3 and 4 are `fitsIn` (`proof/Whitefoot/Realizes.lean`), which a
 realized step's `fitsAfter` also reads. A check at a place `q` reads the holes
@@ -213,6 +217,32 @@ under the caller's (`rowsCover`): so a callee's entry target holds a value
 fitting its type whenever its caller's reached parameter's does, with
 `argsHeld` giving the position and `callsTyped` the type.
 
+### Why blocks D, E and F can keep conjunct 6
+
+Item 820 added conjunct 6 (the owner's answer to its question
+`no-hole-scope`), so that `NoHoleObserved` speaks of every place a node reads,
+through a reference variable too. A holder's fit is carried by the conjunct
+itself from where it is established; it is not derived at each node from
+conjuncts 1 and 4.
+
+- At a formation or a selection through a reference it is established from
+  the formation's type premise (`callsTyped`, `evTyped`'s `.formRef`,
+  `.formRange` and `.selectRef`) and the fit of the place the location
+  selects, which lies under a live own-mode binding (conjunct 1), a reached
+  parameter's entry target (conjunct 4), a named constant (`constantsHeld`) or
+  another valid holder's selection (this conjunct).
+- At a call's entry, for each reference parameter's own holder, reached by the
+  row or not, it is established from the caller's argument (`callArgsMatch`,
+  `callsTyped`) and the caller's fit at the argument's location (F's
+  `CallEntryAgrees`).
+- It is kept because every write that could change the type or the emptiness
+  of a selected place ends the holder [REF-2]: a move or release of an
+  ancestor, a structural write of a proper ancestor, a window operation that
+  destroys the selection, and, below another reference parameter, every write
+  not judged disjoint (`depthsUnknown`).
+- Content writes at or below the target write values of the target's type,
+  which is block D's, through `fitsAfter` and the writes' own typing.
+
 `FramesAgree` says that on every machine of a realized run whose execution
 has not ended, every frame of every strand agrees.
 
@@ -244,7 +274,9 @@ rewritten to a place its location does not select (2); an owned `$arg`
 rewritten to a value its parameter's type does not take (3); a caller's
 binding a reference parameter selects rewritten to another shape (4); a
 callee's range parameter rewritten to a place its caller's argument does not
-select (`argsHeld`); and, while `updateThroughParam`'s update runs, a value of
+select (`argsHeld`); `paramUnderParam`'s callee, its row removed so that no
+other conjunct reads `r`, with the slot its valid `r` selects rewritten to a
+struct (6); and, while `updateThroughParam`'s update runs, a value of
 another shape at the pending target, which every frame still agrees with,
 against one at its sibling, which breaks `bump`'s frame and `main`'s. The
 counterexample of a struct written as `()` reports the invariant broken at the
@@ -269,6 +301,14 @@ statements read of code:
     store before the step; a self-tail call's argument temporary, which a
     location of the call's reference argument selects; or a value the step
     read or consumed, written unchanged (`refBindsMatch`);
+  - each reference variable an event of the node binds holds, after the
+    step, a reference that one of the locations it is bound to selects in the
+    store before the step, and that is exactly what the run-time resolution
+    of the place its last binding event forms selects there (`boundRefsHeld`,
+    `resolvePlace`, `formedAt`): a step that writes a value in place of the
+    reference records none, so `refBindsMatch` alone does not judge it, and a
+    loop head's cover selects every place under its anchor and no length, so
+    the location alone does not fix the reference;
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references its reference arguments'
@@ -302,7 +342,13 @@ calls:
   function itself, and the transfer moves every parameter; and a function that
   declares a result returns a value at every return [FN-1, FN-6, FN-10,
   OP-12]. A function that declares none may still return a value, which a call
-  with no destination drops.
+  with no destination drops. A formation names a place of its reference
+  variable's declared type, or, where it forms a range, of the variable's
+  element type, as a reference argument does (`tyAgrees`), and each binder a
+  selection through a reference binds is declared the payload field's type
+  (`evTyped`'s `.formRef`, `.formRange` and `.selectRef`, added by item 820
+  for invariant conjunct 6, the owner's answer to its question
+  `formation-typed`).
 - `tailArgsFromParams`: every reference argument of a self-tail call names, in
   the state before it, only places under the function's own reference
   parameters, FN-10's second condition. The transfer that follows ends the
@@ -330,6 +376,24 @@ calls:
 
 A return carries a value (`Control.ret`'s `Option Owned`): REF-3 makes a
 result a value, so no code can be written that returns a reference.
+
+`programFormed` also requires that every binding the analysis holds live on
+entry to a node is an own-mode binding the body declares (`nodeFormed`,
+`Body.isOwn`). The analysis makes a name live at its initialization whatever
+its declaration (`AState.bind`), and invariant conjunct 1 fits only declared
+own-mode bindings, so `ConsumedNotReused`'s proof reads this. The construct
+table meets it, since a name it binds is one the source declares; no instance
+of a live name holding no value was built, since a consumption rooted in a
+binding not declared own is refused [OWN-1].
+
+`RunPremises` also takes that the store holds each named constant a body
+declares, with a value of its declared type's shape (`constantsHeld`): a path
+may be rooted at a named constant [REF-1], and `NoHoleObserved`'s proof reads
+the fit of a constant's slots, which no invariant conjunct gives. The
+machine's start (`Machine.start`) holds no constant, so the premise holds of a
+run of a program whose bodies declare none; it is discharged for the others
+by part L1's machine once its start holds the program's constants, the owner's
+answer to item 820's question `constant-fit`.
 
 ## Corrections before the proofs
 
@@ -608,6 +672,83 @@ location or the cover's prefix length, falls with every round that changes a
 summary. It starts at
 most `2 * H * N + T * (K + 2)`, which with the first round and the round
 that finds no change is the bound.
+
+### Block G's corrections
+
+The fifth table's instances were found by item 820 (block G) before its
+proofs. On commit `75c9012e7`, before any of their corrections, the `proof`
+check (GitHub Actions run 48111297657) ran the first two sections' guards
+green: in `rangeAsValue` every step realized its node, `view` held no range
+after node 1 and the first frame that did not agree was at node 2; in
+`ringHeadOne` the subscript `w[a]` stepped as a `Slots<u64>` subscript
+selected the empty slot 0 of a `Ring<u64>` whose `head` is 1. On commit
+`ebbc29482`, which adds invariant conjunct 6 without the formation typing
+premise, the check (run 48117728517) ran `mistypedFormation`'s guards green:
+the premises hold, every step realizes its node, and the first frame that
+does not agree is at node 2, after the formation; on `93175aaf1` (run
+48117713411) the premises do not hold. On commit `38dcb06b8`, before the
+temporaries were numbered, the check (run 48119626280) ran
+`twoDisplacements` and `twoCovers` with every step realized and each node's
+scope exit releasing `$old0`, and `$cov0`, twice. On commit `d8d170c9f` the
+guard that a frame breaking conjunct 6 alone does not agree failed (run
+48117745500), since the conjunct was not yet written; it passes from
+`ebbc29482` on. On commit `89e4be1ef` the check (run 48124251244) ran
+`rangeThroughCover`'s guards green: the premises hold, the head's
+description of `cur` at the formation's node is a cover alone, every step
+realizes its node, and `view` holds no element after the formation, where
+`hi - lo` is 1. On commit `268bc512b` the check (run 48126217940) ran
+`rangeOutsideCover`'s guards green: the same formation writing a range of
+slot 7 of the four-slot `values`, which does not exist, every step realizes
+its node, and the first frame that does not agree is at node 5, after the
+formation. Their correction follows the recommendation of item 820's question
+`cover-formation` (option 1), to correct it before the work merges.
+
+| Instance | Statement it broke | Why | Correction |
+| --- | --- | --- | --- |
+| `rangeAsValue`: the formation `view = &values[0..2]` writes the value `0` in place of the range | `RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree` | a value write records no reference (`RowEvent.ofWrite`), `refBindsMatch` judges only the references recorded, and `fitsIn` judges own-mode bindings only | each reference variable a node binds holds, after the step, a reference one of its locations selects (`boundRefsHeld` in `stepLeaves`) [REF-1], the owner's answer to `bound-reference-written` |
+| `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
+| `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
+| `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
+| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
+
+## Block G's proofs
+
+`proof/Whitefoot/OwnProofs/Consequences.lean`, on the day of item 820's last
+commit: `NoReferenceInValues` is proved (`noReferenceInValues`), and
+`ConsumedNotReused`, `ValidReferenceExists`, `StaticValidityIsRefValid` and
+`HeaderSummaryCovers` are proved under `FramesAgree`
+(`<name>_of_framesAgree`), their lines of `theorems.txt` open until item 814
+proves `FramesAgree`. `ReleaseWalkOrder`'s second conjunct, a release's walk
+on an edge, is proved (`releaseWalkOrder_edges`). The shared lemma is
+`frameAgrees_running`: a running frame agrees with the analysis's state on
+entry to its node, with no place exempt.
+
+Each statement left open needs a lemma none of the blocks has yet:
+
+- `ReleaseWalkOrder`, its first conjunct: only a creation adds a walk
+  (`create` in `Objects.lean`), but every case of the step function
+  (`stepStrand`, `applyControl`, the members', joins', pending and atomic
+  steps) must be shown to keep `m.walks` but at a creation a running frame's
+  row ends with, where `CreationsWalkTheirType` gives the walk.
+- `RangeLenIsDifference`: the formation binds what `resolvePlace` selects
+  (`boundRefsHeld`), so a range over one place has `hi - lo` elements by
+  `selStep`; over a range reference's elements, `hi` at most their number
+  needs the formation's `rangeRejection` to be none, which gives the state's
+  `leLen` fact: a lemma that the events of a node of an accepted program
+  reject nothing in the state on entry (`accepted`, `settle`, `runPass`).
+- `ResolveAgreesWithConcretize`: that lemma for the first event's places
+  (`accessRejection`), an invariant of the analysis that every holder is a
+  reference-declared variable, and lemmas of concretization over
+  `Loc.extend` and of a cover's anchor covering what `selStep` selects below
+  it. A call's written paths (`ws`) are among `Ev.places`, and whether each is
+  judged by `accessRejection` is not yet checked.
+- `NoHoleObserved`: lemmas of `fitsTyExcept` along field, payload, index,
+  range, page and `segAll` steps, the root's fit from conjunct 1, 4 or 6 or
+  `constantsHeld`, and the acceptance lemma for a root's liveness.
+- `ReleaseFixedPerEdge`: a lemma of what a row's execution changes in the
+  store (`execRow`), tied to the accesses `accessesMatch` matches, so that a
+  binding live after the node's events still holds its value at the exit;
+  and that the node's release locations select distinct places.
 
 ## The shared lemmas
 
