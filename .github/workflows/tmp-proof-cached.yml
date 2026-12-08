@@ -6,7 +6,7 @@
 # the work reads without the job's log.
 #
 # It runs only for a pushed commit whose message holds `[tmp-proof-cached:pilot]`
-# (one job) or `[tmp-proof-cached:full]` (every scenario, three jobs each), so
+# (one job) or `[tmp-proof-cached:full]` (every scenario, three jobs each, six for the leaf and the foundation), so
 # that the engine's pushes of other commits of the work start nothing.
 name: tmp-proof-cached
 
@@ -25,9 +25,11 @@ jobs:
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          scenarios='"none","leaf","foundation","broken","deleted"'
           if printf '%s' "$MESSAGE" | grep -q '\[tmp-proof-cached:full\]'; then
-            include=$(for s in none leaf foundation broken deleted; do for r in 1 2 3; do printf '{"scenario":"%s","replicate":%s},' "$s" "$r"; done; done)
+            include=$(for s in none leaf foundation broken deleted; do
+              case "$s" in leaf|foundation) reps="1 2 3 4 5 6" ;; *) reps="1 2 3" ;; esac
+              for r in $reps; do printf '{"scenario":"%s","replicate":%s},' "$s" "$r"; done
+            done)
             echo "matrix={\"include\":[${include%,}]}" >> "$GITHUB_OUTPUT"
           elif printf '%s' "$MESSAGE" | grep -q '\[tmp-proof-cached:pilot\]'; then
             echo 'matrix={"include":[{"scenario":"leaf","replicate":1}]}' >> "$GITHUB_OUTPUT"
