@@ -1258,3 +1258,9 @@ fn each_refusal_names_the_condition_it_fails() {
         assert_eq!(reason.condition(), condition, "{reason:?}");
     }
 }
+
+/// Temporary: the corpus test under a name the fast check runs.
+#[test]
+fn temporary_the_relation_corpus_test() {
+    every_relation_the_active_checker_forms_the_new_formation_forms();
+}
