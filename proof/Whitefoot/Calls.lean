@@ -9,7 +9,8 @@ and forwarding (EFF-5, FN-10, WAIT-1, ERR-3, EFF-3)
 Each judgment of a call reads the callee's boundary (`boundaryOf`) and the
 call site, never the callee's definition. Whether two compared places are
 disjoint is OWN-7's judgment (`judge`), which part L4 defines, asked through
-`OverlapAt`.
+`OverlapAt`; at a node of a function its answer to whether two places with
+different roots are apart is the function's row and contract (`rowApart`).
 -/
 
 namespace Kernel
@@ -153,6 +154,82 @@ def eff5Check [DecidableEq T] [ContractReads K] (st : OverlapAt T) (callee : Bou
       (a.access.write || b.access.write) && !st.disjoint a.access.path b.access.path) with
   | some (a, b) => some ⟨a.access, b.access⟩
   | none => none
+
+/-- What `self`'s own requirements and postconditions read through each of
+its reference parameters: `footprint` of `self` called with each reference
+parameter passed as its own root and each value parameter as its own value,
+so that a kept position names `self`'s own by-value parameter, a constant or
+a literal. Each read is a read by the argument at that parameter's index. -/
+def selfFootprint [ContractReads K] (self : Boundary T K) : List CallEffect :=
+  footprint self (self.params.map fun p =>
+    if p.mode == .owned then CallArg.byValue false none [] p.name
+    else CallArg.ref [{ root := .refParam p.name, steps := [] }])
+
+/-- The paths at `self`'s reference parameters that a caller of `self`
+compares across two arguments, each with whether it is a write: the entries
+of `self`'s row, and the reads of its own contract (`selfFootprint`). -/
+def comparedCovers [ContractReads K] (self : Boundary T K) : List (Bool × SPath) :=
+  self.row.map (fun e => (e.cat == .writes, ({ root := .refParam e.root, steps := e.steps } : SPath))) ++
+    (selfFootprint self).map fun f => (false, f.access.path)
+
+/-- Whether a path `c` of a function's code covers a resolved place at the
+point: its resolution is at most as long, and OWN-7's judgment, with the
+state's own answers, finds it one place with the place's prefix of its
+length, the form of part L4's `RowCovers`. -/
+def OverlapAt.covers [DecidableEq T] (o : OverlapAt T) (c : SPath) (p : RPlace T) : Bool :=
+  match o.resolve c with
+  | some w => decide (w.steps.length ≤ p.steps.length) && judge o.tc o.pr w (p.take w.steps.length) == .same
+  | none => false
+
+-- spec EFF-5 b4916388d3ef662d
+/-- The answer of a node of `self`'s body to OWN-7's question whether two
+places with different roots are apart (`Query.apart`): the ground "different
+roots" of [EFF-5], with a reference parameter's referent a root of its own
+known only along the paths its function's row names [STATE-6]. It is the
+node's answer for every judgment that asks OWN-7 at the node, not EFF-5's
+alone: chapter 9's judgments read it through `OverlapAt.withRow`; part L4's
+validity relations, which read the state through `Ctx.proves`, and part
+L12's permission judgment take their answers as a parameter with no boundary
+in reach, and read this answer once their answer at a node is built from the
+same row; until then they answer that such places overlap, which refuses more
+and admits no pair this answer refuses. Two cases are apart.
+- The places are rooted at different reference parameters, each lies under a
+  path a caller compares at its parameter (`comparedCovers`: an entry of the
+  row, or a read of `self`'s own contract), and at least one of the two
+  covers is a `writes` entry. Every caller of `self` compared exactly those
+  two across the two arguments, two row effects, or a contract read of one
+  argument against a row effect of another [EFF-5], so the referents are
+  apart along them. Two contract reads are never compared, and two `reads`
+  entries may name one storage. A cover is judged with the state's own
+  answers, so a kept position covers only where the state proves it equal to
+  its value at the call.
+- One is rooted at a reference parameter under a `writes` entry and the other
+  at a named constant: no declared row may write a path rooted at a const
+  item [CONST-2], so no call passes a constant to a parameter written there.
+
+A reference parameter's referent beside an object's state is not apart: the
+referent may be that state, which is writable-rooted [SET-1]. Part L6's
+statement `RowApartSound` says this answer is true. -/
+def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T)
+    (p q : RPlace T) : Bool :=
+  let covers := comparedCovers self
+  let under := fun (r : RPlace T) (write : Bool) => covers.any fun (w, c) => (!write || w) && o.covers c r
+  match p.root, q.root with
+  | .refParam x, .refParam y =>
+    x != y && ((under p true && under q false) || (under p false && under q true))
+  | .refParam _, .constant _ => under p true
+  | .constant _, .refParam _ => under q true
+  | _, _ => false
+
+/-- The state at a node of `self`'s body with its answer to `Query.apart` the
+row's (`rowApart`), and every other question answered by the state's own
+answers (parts L8 and L9). -/
+def OverlapAt.withRow [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) :
+    OverlapAt T :=
+  { o with pr := fun x =>
+      match x with
+      | .apart p q => rowApart self o p q
+      | x => o.pr x }
 
 /-- Which of FN-10's three conditions fails, with the offending argument or
 owner. -/

@@ -50,6 +50,7 @@ CallStepsProgress L6 open
 CompletesByReturn L6 open
 CallRowComposes L6 open
 ArgumentsDoNotInterfere L6 open
+RowApartSound L6 open
 TailTransferKeepsStack L6 open
 TailTransferAsCall L6 open
 WaitingOnlyUnderWaiting L6 open

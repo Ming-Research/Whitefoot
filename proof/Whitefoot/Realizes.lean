@@ -479,7 +479,9 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under
-the run's valuation. Parts L8 and L9 discharge it. -/
+the run's valuation. Parts L8 and L9 discharge it. Its `apart` case is
+answered by the node's function's effect row and contract (part L6's
+`rowApart`) and is true by part L6's statement `RowApartSound`. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=

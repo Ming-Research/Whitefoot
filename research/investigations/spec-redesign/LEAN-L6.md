@@ -12,10 +12,13 @@ switch (C13).
 ## What L6 reads of other parts
 
 Chapter 9 judges a function's resolved body, the types of its values and
-whether two places overlap. Parts L2, L3 and L4 own them. L3 and L4 have
-merged; L2 has not. L6 reads L3 through a small interface, takes L4's
-definitions where they are the thing it reads, and states the rest in
-`Interfaces.lean`:
+whether two places overlap. Parts L2, L3 and L4 own them, and all three have
+merged. L2 gives the construct table's rows and runs them on the machine
+(`Rows.lean`); it gives no view of a body by chapter 9's node kinds, and no
+map between such a view's nodes and chapter 7's (L4's `Program`, by function
+index and `nodeOf`), so L6 states that view itself. L6 reads L3 through a
+small interface, takes L4's definitions where they are the thing it reads,
+and states the rest in `Interfaces.lean`:
 
 | Interface | Owning part | What it is |
 | --- | --- | --- |
@@ -38,7 +41,7 @@ the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
-| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says |
+| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places; and a host call writes its substituted row's write places |
 | `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, and each overlapped run's member entry is at a node |
 | `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | a match or a forwarding reads a value of its operand's type |
@@ -46,8 +49,10 @@ the one the trusted base owes among the trusted base's conditions.
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
-| `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through L6's resolution and realization) | a `disjoint` verdict of L4's `judge` is true of the places chapter 9's realization names |
-| `RowCoverHyp` | L4, the effect-cover lemma (L4's `EffectCover`, read through L6's realization) | every access a step makes through a parameter lies under a path its node exhibits |
+| `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judge` over the state's own answers is true of the places the two paths name at a running frame |
+| `RowCoverHyp` | L4, the effect-cover lemma (L4's `EffectCover`, read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; L4's `EffectCover` gives the write half and no statement of L4 gives the read half |
+| `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`, which part L2 fills L3's `ConstProgram.writes` from) |
+| `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, two places the entry's row and contract hold apart select no overlapping places |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `LicensedCreatesNone` | L3, L4; EFF-3, EXEC-2 | no row at a point of a function the callee may run ends in a creation |
@@ -55,8 +60,36 @@ the one the trusted base owes among the trusted base's conditions.
 
 L6 defines no `EffectCover` and no `OverlapSound`: `RowCoverHyp` and
 `ResolvedOverlapSound` are L4's two statements read through chapter 9's view
-of a body and its realization (`Realization.place`), which follow from L4's
-once part L2 gives the one resolved program both views are read from.
+of a body, over L4's own places (`OverlapAt.places`, under the realization's
+valuation, L4's form), which follow from L4's once part L2 gives the one
+resolved program both views are read from, with the map between their nodes.
+A path's places are read at each step, so a range whose endpoints change in
+a loop names each iteration's places.
+
+## Two places of different roots
+
+OWN-7 compares two paths position by position from their root and says
+nothing of two different roots, and L4's `rootsApart` separates a reference
+parameter's referent from the function's own bindings only. EFF-5 counts
+"different roots" as a ground, and STATE-6 makes each referent a root of its
+own known only along the paths its function's row names. L6 adds the
+question `Query.apart` to L4's judgment: where two roots differ and
+`rootsApart` does not separate them, `judge` asks the state whether the two
+places are apart, the way it asks whether two positions are. A node of a
+function answers it by the function's row and contract (`rowApart`): two
+places at different reference parameters are apart when each lies under a
+path every caller compared across the two arguments, an entry of the row or
+a read of the function's own contract (`selfFootprint`), and at least one is
+under a `writes` entry; a place under a `writes` entry is apart from a named
+constant, since no call passes a constant to a written parameter (CONST-2).
+An object's state may be a referent [SET-1], so it is not apart. Chapter 9's
+judgments read this answer through `OverlapAt.withRow`; L4's validity
+relations and L12's permission judgment take their answers as a parameter,
+with no boundary in reach, and read this answer once part L2 gives the one
+resolved program from which a node's answers are built. Until then they
+answer that such places overlap, which refuses more. The answer is true by
+`RowApartSound`, an induction over activations whose base is
+`EntryReferentsApart`.
 
 `PureLicenceSound` (EFF-3) takes three further premises that no rule of the
 draft gives. Each is named once and its doc comment says so:
@@ -248,6 +281,15 @@ access gives no step taken there a new object or a shared effect.
   the kernel's evaluation, every machine of the root context's run, which
   holds every machine an execution reaches when only the root context
   steps.
+- **The places a call names at a step.** A strand's step reads a cell's copy
+  in place of the cell (`Place.redirectBy`), and part L4's places read the
+  store as the code names it. `Fixtures/CallPlaces.lean` proves
+  `DestinationsRealized` of a host call in a loop over `buf[lo..hi]` and of
+  an update through a reference parameter by reading the row's execution
+  back, for a strand that reaches no copy; it shows that no strand of those
+  runs has one from the root context's run, which holds every machine an
+  execution reaches. No statement of parts L1 or L12 yet says that code
+  that starts no overlapped run gives no strand a copy.
 - **EFF-1's canonical order.** The rule states the order, every read entry
   before every write entry, each in written argument order, and its
   rejection line names three other conditions and not the order. A row in

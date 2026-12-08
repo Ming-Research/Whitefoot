@@ -74,12 +74,13 @@ def InputsPermitted {C P : Type} [Code C P] (permits : HostPermits) (c : C) (env
 
 -- spec HOST-3 66b5f4bb91d5c5b0
 /-- The places a host call may write through its arguments: the places of
-the write entries of its substituted row (`substRow` in `Effects.lean`), as
-`place` resolves each path in the calling activation. A host function reads
-and writes only through its arguments, within its row [EFF-5], and the
-machine's host step writes only the places its `Control.host` names
-(`produce`), which a realization takes from here (`RealizesCalls`). -/
-def hostWritePlaces (place : SPath → Option Place) (effects : List PathAccess) : List Place :=
-  (effects.filter (·.write)).filterMap fun a => place a.path
+the write entries of its substituted row (`substRow` in `Effects.lean`), each
+path's machine places at the calling step (`places`, part L4's through
+`OverlapAt.places`), several for a range. A host function reads and writes
+only through its arguments, within its row [EFF-5], and the machine's host
+step writes only the places its `Control.host` names (`produce`), which a
+realization takes from here at each step (`DestinationsRealized`). -/
+def hostWritePlaces (places : SPath → List Place) (effects : List PathAccess) : List Place :=
+  (effects.filter (·.write)).flatMap fun a => places a.path
 
 end Kernel

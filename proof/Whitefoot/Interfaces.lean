@@ -1,4 +1,4 @@
-import Whitefoot.Places
+import Whitefoot.OwnStatements
 
 /-!
 # What part L6 reads of the parts not built yet
@@ -8,14 +8,15 @@ values and OWN-7's judgment of whether two places overlap. The parts that own
 them are L2 (the construct table's cells), L3 (types) and L4 (places,
 ownership, liveness). L6 states here the little it reads of each, and each
 part gives it: the part that merges later makes its definitions produce
-these, and the judgments of chapter 9 do not change. L3 and L4 have been
-built. An instance of `TypeSys` over L3's types gives what L6 reads of them;
-L6 takes L4's roots of places (`SRoot`), a window's named parts (`WinPart`)
-and its overlap judgment itself (`judge`, through `OverlapAt`). L2 has not
-been built: what chapter 9 reads of a resolved body is its view here
+these, and the judgments of chapter 9 do not change. L2, L3 and L4 have
+been built. An instance of `TypeSys` over L3's types gives what L6 reads of
+them; L6 takes L4's roots of places (`SRoot`), a window's named parts
+(`WinPart`), its overlap judgment itself (`judge`, through `OverlapAt`) and
+the machine places of a resolved place (`selPlaces`). L2 gives the construct
+table's rows, not chapter 9's view of a resolved body: that view is here
 (`BodyView`), beside the view chapter 7 reads (L4's `Body`), and L2 gives
-both from one body when it merges. What L6 reads of the relation language,
-part L7, is in `RelLink.lean`.
+both from one body, with the map between their nodes. What L6 reads of the
+relation language, part L7, is in `RelLink.lean`.
 -/
 
 namespace Kernel
@@ -118,6 +119,15 @@ def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : SPath
   match o.resolve p, o.resolve q with
   | some p', some q' => judge o.tc o.pr p' q' == .disjoint
   | _, _ => false
+
+/-- The machine places a path names at the point, in activation `act` of a
+store, under the valuation of its captured positions: part L4's places of its
+resolution (`selPlaces`), several for a range, a page or a window part, and
+none for a path with no resolution. No other definition of part L6 gives a
+path's machine places. -/
+def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (a : SPath) : List Place :=
+  ((o.resolve a).map (selPlaces o.tc val st act)).getD []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum

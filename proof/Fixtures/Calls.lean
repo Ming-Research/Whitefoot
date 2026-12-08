@@ -81,7 +81,7 @@ position values, each resolved to its place in this list: distinct names
 resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
-    "c", "i", "j", "k"]
+    "c", "i", "j", "k", "marker", "len", "lo", "hi"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -228,6 +228,85 @@ def contractAlias : Boundary FTy Clause :=
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
 #guard keepOrWiden [.plain (.field "items"),
     .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+
+/-! ### Two places of different roots, judged by the caller's row and contract
+
+At a call, `callCheck` asks OWN-7 over the state with the enclosing
+function's answer to whether two places of different roots are apart
+(`OverlapAt.withRow`, `rowApart`), so these probes judge each call by
+`callCheck` with the caller's boundary. -/
+
+/-- A reference parameter of a holder of `marker` and `items`. -/
+def holderRead (param : String) : FootRead :=
+  ⟨param, [.plain (.field "items"), .plain (.measure "len")]⟩
+
+/-- `helper(frame, other)` of eff5-pos-contract-measure-separate: it writes
+`frame.marker` and `other.items`, requires `frame^.items.len >= 1` and
+`other^.items.len >= 1`, and ensures `frame^.items.len >= 1`. -/
+def measureHelper : Boundary FTy Clause :=
+  { bnd [refP "frame", refP "other"] [ent .writes "frame" [.field "marker"], ent .writes "other" [.field "items"]]
+      (reqs := [⟨[holderRead "frame"]⟩, ⟨[holderRead "other"]⟩]) with
+    ensures := [⟨[holderRead "frame"]⟩] }
+
+/-- `caller(first, second)`: it writes `first.marker` and `second.items`, and
+requires `first^.items.len >= 1` and `second^.items.len >= 1`. -/
+def measureCaller : Boundary FTy Clause :=
+  bnd [refP "first", refP "second"] [ent .writes "first" [.field "marker"], ent .writes "second" [.field "items"]]
+    (reqs := [⟨[holderRead "first"]⟩, ⟨[holderRead "second"]⟩])
+
+/-- A reference parameter of the enclosing function as an argument. -/
+def par (n : String) : CallArg := .ref [{ root := .refParam n, steps := [] }]
+
+/-- A program of the callees the probes call, by name. -/
+def calleesOf (fs : List (String × Boundary FTy Clause)) : Prog FTy Clause :=
+  fs.map fun (n, b) => { name := n, boundary := b, body := none }
+
+-- EFF-5: eff5-pos-contract-measure-separate, `helper(frame: first, other:
+-- second)`. Its compared pair `first.items.len`, a footprint read, against
+-- `second.items`, a write, is apart only by `caller`'s own requirement on
+-- `first^.items.len` (`selfFootprint`): no entry of `caller`'s row covers it.
+#guard (callCheck (calleesOf [("helper", measureHelper)]) measureCaller (overlapAt []) 0
+  { callee := "helper", args := [par "first", par "second"] }).isNone
+-- Its control, no conformance case: `first` passed to both parameters of a
+-- helper that writes `frame.items` and `other.items`, one root and one path.
+#guard (callCheck (calleesOf [("helper",
+    bnd [refP "frame", refP "other"] [ent .writes "frame" [.field "items"], ent .writes "other" [.field "items"]])])
+  measureCaller (overlapAt []) 0 { callee := "helper", args := [par "first", par "first"] }).isSome
+-- EFF-5 clause 1 and STATE-6, no conformance case: two reference parameters
+-- whose entries in the enclosing row are both reads may be one referent, so a
+-- helper that writes through one beside a read of the other is refused.
+#guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+  (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []]) (overlapAt []) 0
+  { callee := "helper", args := [par "a", par "b"] }).isSome
+-- EFF-5 clause 1 and CONST-2 (draft line 1090), no conformance case: a
+-- reference parameter the enclosing row writes beside a named constant, which
+-- no call passes to a written parameter, is apart from it.
+#guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+  (bnd [refP "p"] [ent .writes "p" []]) (overlapAt []) 0
+  { callee := "helper", args := [par "p", .ref [{ root := .constant "K", steps := [] }]] }).isNone
+-- EFF-5 clause 1 and SET-1 (draft line 956), no conformance case: the state of
+-- a shared object may be a reference parameter's referent, so a write through
+-- the parameter beside a read of the state is refused.
+#guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+  (bnd [refP "p"] [ent .writes "p" []]) (overlapAt []) 0
+  { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isSome
+
+/-- A body whose one node is a call. -/
+def callBody (site : CallSite) : BodyView FTy :=
+  { nodes := [.call site 0], statements := [0], entry := 0, normalExit := 2, returnSink := 1,
+    succ := fun _ => [], contributes := fun _ => [] }
+
+/-- `main` calls `g(a: &K)`, `K` a named constant, `g`'s row being `row`. -/
+def constProg (row : EffRow) : Prog FTy Clause :=
+  [ { name := "main", boundary := bnd [] [],
+      body := some (callBody { callee := "g", args := [.ref [{ root := .constant "K", steps := [] }]] }) },
+    { name := "g", boundary := bnd [refP "a"] row, body := none } ]
+
+-- CONST-2 (draft line 1090), `RowApartSound`'s premise `ConstArgsUnwritten`:
+-- a call passing a named constant to a parameter its callee's row writes is
+-- found, and one passing it to a parameter the row only reads is not.
+#guard !constArgsUnwritten (constProg [ent .writes "a" []])
+#guard constArgsUnwritten (constProg [ent .reads "a" []])
 
 /-! ### Part L7's clauses as contract reads, and the place context L6 gives -/
 

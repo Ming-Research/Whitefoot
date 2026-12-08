@@ -37,9 +37,9 @@ strand is stuck for a reason chapter 9's judgments exclude (`L6Stuck`). This
 is the form the first safety theorem (part L14) takes it in. -/
 def CallStepsProgress : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (why : String),
-    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r →
     ValuesWellTyped c prog r env → TypeValuesExact r →
     ReturnsLeaveNoReleaseWork c env → DestinationsExist c env → ChildrenJoinedBeforeLeave c env →
@@ -49,50 +49,99 @@ def CallStepsProgress : Prop :=
 execution of code that realizes it reaches its body's normal exit. -/
 def CompletesByReturn : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K) (b : BodyView T),
-    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
     prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
 
 /-- EFF-2, EFF-5 and HOST-3: rows compose. Given part L4's effect-cover
-lemma, every access a step of an accepted program's function makes outside
-its activation's own bindings, a callee's included, a host function's among
-them, lies under an entry of the function's declared row, a write under a
-write entry. -/
+lemma (`RowCoverHyp`), every access the row of a running frame of an
+accepted program's function makes at a place of another activation
+(`OutsideActivation`), through a callee's reference parameter included, lies
+under a machine place of an entry of the function's declared row, a write
+under a write entry. A return writes its results into the destinations its
+call named, which may be in another activation: an update's target [OP-12]
+under a reference parameter of the caller. Such a write lies under a write
+entry of the caller's row, since the caller's node contributes the target's
+path, which its body exhibits, and the destination is a place of that path
+(`DestinationsRealized`). A host's writes are `HostCallWithinRow`'s. -/
 def CallRowComposes : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
-    (m m' : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
-    (f : Fn T K) (b : BodyView T) (a : Access),
-    Accepted prog states → RealizesCalls c prog r → RowCoverHyp c prog r env →
-    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
-    m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
+    (f : Fn T K) (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    Accepted prog r.states → RealizesCalls c env prog r → RowCoverHyp c env prog r →
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
     prog.fn? fn = some f → f.body = some b →
-    EvKind.access a ∈ ((m'.trace.toList.drop m.trace.size).filter (·.strand == s)).map (·.kind) →
-    (∀ x, a.place.root ≠ .binding fr.act x) →
-    ∃ e ∈ f.boundary.row, ∃ p, r.place fr.act ⟨.refParam e.root, e.steps⟩ = some p ∧
-      p.covers a.place ∧ (a.writes → e.cat = .writes)
+    execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
+    (∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
+      ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
+        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
+    ∀ (rs : List Held) (g : Frame P) (rest : List (Frame P)) (gn : String) (k : Nat) (gf : Fn T K),
+      ctl = .ret rs → st.frames = fr :: g :: rest → r.site g.point = some (gn, k) →
+      prog.fn? gn = some gf →
+      ∀ d ∈ fr.dests, OutsideActivation g.act d →
+        ∃ e ∈ gf.boundary.row, e.cat = .writes ∧
+          ∃ q ∈ r.placesAt m g gn k ⟨.refParam e.root, e.steps⟩, q.covers d = true
+
+/-- What a function's row and contract say of two places at a node holds at
+every running frame there: two resolved places `rowApart` holds apart at the
+node of the frame's function select no overlapping places. -/
+def RowApartHolds {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (p q : RPlace T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    rowApart f.boundary (r.states fn i) p q = true →
+    ∀ x ∈ r.selAt m fr fn i p, ∀ y ∈ r.selAt m fr fn i q, x.overlaps y = false
+
+/-- EFF-5, clause 1, and STATE-6: two places of different roots that a
+function's row and contract hold apart (`rowApart`) do not overlap at any
+running frame of it, in an execution of code that realizes an accepted
+program. The proof is an induction over activations. A call, a start and a
+self-tail transfer each pass reference arguments whose pairs EFF-5 compared
+at its node over the state with the row's answer (`OverlapAt.withRow`): two
+row effects, and a footprint read of one argument against a row effect of
+another (`comparedPairs`). The callee's parameters select the places the
+arguments named there (`RefArgsRealized`), so two of the callee's paths
+covered at different parameters, one by a `writes` entry and the other by an
+entry or a footprint read (`selfFootprint`), lie inside a pair the caller
+proved disjoint: by `ResolvedOverlapSound` for the state's answers, by this
+statement at the caller for the caller's own row. A kept position of a
+footprint read is `.same` at the node only where the state proves it equal
+to its value at the call. A reference parameter written beside a named
+constant is apart since no call passes a constant to a parameter its callee
+writes (`ConstArgsUnwritten`, CONST-2). The entry's first activation is the
+base (`EntryReferentsApart`); a function no call, start or transfer reaches
+has no other activation. -/
+def RowApartSound : Prop :=
+  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env),
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
+    SuppliedCodeConfined c prog r → ResolvedOverlapSound c env r → ConstArgsUnwritten prog →
+    EntryReferentsApart c env prog r → RowApartHolds c env prog r
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere.
-Given that OWN-7's `disjoint` verdicts are true (part L4,
-`ResolvedOverlapSound`), at every call
-step two compared effects of which one writes name places that do not
-overlap. -/
+Given that OWN-7's `disjoint` verdicts over the state's answers are true
+(part L4, `ResolvedOverlapSound`) and that what the function's row and
+contract hold apart is (`RowApartHolds`, which `RowApartSound` gives), at
+every call step two compared effects of which one writes name places that do
+not overlap. -/
 def ArgumentsDoNotInterfere : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
-    (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
-    (site : CallSite) (dests : Nat) (callee : Boundary T K) (x y : CallEffect) (p q : Place),
-    Accepted prog states → RealizesCalls c prog r → ResolvedOverlapSound c r env states →
-    Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
-    r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-    b.node i = .call site dests → boundaryOf prog site.callee = some callee →
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (b : BodyView T) (site : CallSite) (dests : Nat) (callee : Boundary T K) (x y : CallEffect),
+    Accepted prog r.states → RealizesCalls c env prog r → ResolvedOverlapSound c env r →
+    RowApartHolds c env prog r →
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    f.body = some b → b.node i = .call site dests → boundaryOf prog site.callee = some callee →
     (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) →
     (x.access.write || y.access.write) = true →
-    r.place fr.act x.access.path = some p → r.place fr.act y.access.path = some q →
-    p.overlaps q = false
+    ∀ p ∈ r.placesAt m fr fn i x.access.path, ∀ q ∈ r.placesAt m fr fn i y.access.path,
+      p.overlaps q = false
 
 -- spec FN-10 1e51c8f184a719cf
 /-- FN-10: a guaranteed self-tail transfer keeps the stack: the step that
@@ -132,9 +181,9 @@ program, every activation of a strand stopped at a host wait is of a
 function that waits. -/
 def WaitingOnlyUnderWaiting : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c : C) (r : Realization T P) (env : Env)
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P),
-    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r →
     Reaches c env (Machine.start c) m → stepStrand c env m s = .stop (.waits .host) →
     m.strand? s = some st →
@@ -203,7 +252,7 @@ def EndKeepsProducedEffects : Prop :=
 
 /-- HOST-3: the host writes through a waiting host call's arguments only the
 places its `Control.host` names, which a realization takes from the write
-entries of the host function's substituted row (`RealizesCalls`): every
+entries of the host function's substituted row (`DestinationsRealized`): every
 access of a host step, a production or a termination, is a write, by a
 context whose outstanding call names the place among its write places. A
 host call that does not wait writes the same places in its own step
@@ -430,10 +479,10 @@ through its results, which the determinism premises make equal to those `c`
 received. -/
 def PureLicenceSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (states : String → Nat → OverlapAt T) (c c' : C) (r : Realization T P) (env : Env)
+    (prog : Prog T K) (c c' : C) (r : Realization T P) (env : Env)
     (permits : HostPermits) (fn : String) (i j : Nat) (site : CallSite) (d d' : Nat)
     (f : Fn T K) (b : BodyView T) (callee : Boundary T K),
-    Accepted prog states → RealizesCalls c prog r → ControlCellsStructural c prog r →
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     SuppliedCodeConfined c prog r → InputsPermitted permits c env →
     (prog.isHost site.callee = true → HostDeterministic prog permits) →
     (prog.isHost site.callee = false → SourceCallDeterministic c r env site.callee) →
