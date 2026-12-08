@@ -564,7 +564,7 @@ def twoStuckSites : Script := ⟨[
 ]⟩
 
 /-- Whether origin `x` executes for a member of the site of member `k` that
-comes after it (`LaterMember`). -/
+comes after it: the `late` of `NonCompletingIteration` as first written. -/
 def laterMemberB (m : Machine Pt) (x : StrandId) (k : MemberKey) : Bool :=
   m.members.any fun (y, k') =>
     y.isPrefixOf x && k'.origin == k.origin && k'.site == k.site && decide (k.index < k'.index)

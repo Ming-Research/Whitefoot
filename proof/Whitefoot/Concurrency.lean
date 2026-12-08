@@ -473,7 +473,11 @@ def HostConflict (a b : EvKind) : Prop :=
 /-- Origin `x` executes for a member of a site `m` took and origin `y`
 executes outside it: `y` is not under the member's origin, and is not the
 origin that reached the site, whose strand is joining the members [WAIT-2].
-Two members of one taken site are each outside the other. -/
+Two members of one taken site are each outside the other. Another proper
+prefix of the member's origin is outside it: a starting call gives its strand
+an origin under the starter's, and the starter runs beside it, so its host
+effects may come between a member's [WAIT-3, HOST-1]; the origin that reached
+an enclosing site takes no step while the members run. -/
 def OutsideMember {P : Type} (m : Machine P) (x y : StrandId) : Prop :=
   ∃ (z : StrandId) (k : MemberKey), (z, k) ∈ m.members ∧ k.taken = true ∧ z <+: x ∧ ¬ z <+: y ∧
     y ≠ k.origin
@@ -562,11 +566,6 @@ def PermissionKeepsInOrder : Prop :=
       ∃ env' m', MemberReordering m env env' ∧ Reaches c env'.inOrder (Machine.start c) m' ∧
         Final c env'.inOrder m' ∧ SameStore m.store m'.store ∧ m'.ended = m.ended ∧
         HostOrderAdmits m (history m'.trace) (history m.trace))
-
-/-- Origin `x` executes for a member of the site of member `k` that comes
-after it. -/
-def LaterMember {P : Type} (m : Machine P) (x : StrandId) (k : MemberKey) : Prop :=
-  ∃ k', MemberOf m x k' ∧ k'.origin = k.origin ∧ k'.site = k.site ∧ k.index < k'.index
 
 /-- Origin `x` executes for a member of a taken site an earlier member of
 which has not completed. -/

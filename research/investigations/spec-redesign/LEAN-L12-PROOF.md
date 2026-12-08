@@ -199,11 +199,22 @@ corrected statements take it in that form.
 
 **Orders and histories.** `MemberReordering` and `HostOrderAdmits` exchange
 adjacent entries `a`, `b` when one executes for a member of a taken site and
-the other's origin is neither under that member nor a prefix of the member's
-origin, and, for histories, the two events' accesses do not conflict.
+the other's origin is neither under that member nor the origin that reached
+the site (`OutsideMember`, `Exchangeable`), and, for histories, the two
+events' accesses do not conflict. The origin that reached the site is
+joining the members, so its entries come before the members' or after the
+join in both choices. Another proper prefix of the member's origin is
+outside: a starting call gives its strand an origin under the starter's
+(`Interpreter.lean`, the control `start`), and a starter runs beside the
+strand it started, so HOST-1 lets its host effects come between a member's
+("another strand may produce host effects interleaved in any way with an
+independent member"); the origin that reached an enclosing site takes no step
+while the members run, so no exchange with it is needed.
 
 **Laws at a type.** `AccRow.Lawful r T`: `T` holds the identity and is closed
-under the row; the laws hold on `T`; no value of `T` has release work.
+under the row, and the laws hold on `T`. It asks nothing of release work: a
+member's copy of a cell is the join's record and no value its return leaves
+behind (`Store.held`, section 1).
 `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` take
 their values in `T`, and all three are proved. `CellsLawfulIn` asks each
 listed cell's family to be lawful at its type and, for an operation, the cell
@@ -212,11 +223,12 @@ to hold a value of that type where the site is reached (`Family.Holds`).
 **A premise is added only where a rule gives it.** The model states the
 rules' own sentences, so each premise above names the rule sentence that
 gives it, and where none does the machine is corrected to the rule's words
-instead. `markRelease` is the case to settle: PAR-4 and WAIT-2 line 4 put no
+instead. `markRelease` was such a case: PAR-4 and WAIT-2 line 4 put no
 condition on the type of a mark ("the copy records whether the member marked
 the cell"), so either a rule gives that a mark's value has no release work (a
 value that reads no storage, by the rules of constants), or the machine's
-copy of a mark holds a flag and not the mark. A premise neither a rule nor a
+copy is the join's record and not a value the member holds. Block A took the
+second (`Store.held`, section 1). A premise neither a rule nor a
 correction of the machine supports is a gap of the rule, reported for an item
 of its own.
 
