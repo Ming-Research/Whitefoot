@@ -1,4 +1,4 @@
-import Whitefoot.RelStatements
+import Whitefoot.RelProofs
 
 /-!
 # The substitution theorems of part L7
@@ -683,18 +683,6 @@ end
 
 /-! ## Values, parts and places -/
 
-theorem at?_append : ∀ (v : Owned) (p q : Path), v.at? (p ++ q) = (v.at? p).bind fun w => w.at? q
-  | v, [], q => by simp [Owned.at?]
-  | .agg h t ps, i :: rest, q => by
-    simp only [List.cons_append, Owned.at?]
-    rcases ps.get? i with _ | (_ | w)
-    · rfl
-    · rfl
-    · exact at?_append w rest q
-  | .int .., _ :: _, _ => rfl
-  | .unit, _ :: _, _ => rfl
-  | .handle _, _ :: _, _ => rfl
-
 theorem get?_snoc (s : Store) (p : Place) (w : Owned) (i : Nat) (h : s.get? p = some (.owned w)) :
     s.get? ⟨p.root, p.path ++ [i]⟩ = (w.at? [i]).map Held.owned := by
   obtain ⟨r, path⟩ := p
@@ -706,7 +694,7 @@ theorem get?_snoc (s : Store) (p : Place) (w : Owned) (i : Nat) (h : s.get? p = 
     rcases hr : s.root? r with _ | (v | q | ⟨b, es⟩)
     · simp [Store.get?, hr] at h
     · simp [Store.get?, hr] at h ⊢
-      have := at?_append v (j :: rest) [i]
+      have := rel_at?_append v (j :: rest) [i]
       simp [h] at this
       simp [this]
     · simp [Store.get?, hr] at h
@@ -765,9 +753,6 @@ theorem place_part {s : Store} {p : Place} {k : Nat} {c' : Cursor}
   split at h
   · exact ⟨_, (Option.some.inj h).symm⟩
   · cases h
-
-theorem ofOwned_int {v : Owned} {z : Int} (h : Val.ofOwned v = .int z) : ∃ b s, v = .int b s z := by
-  cases v <;> simp_all [Val.ofOwned]
 
 /-- Two values a relation reads alike are one value, or both integers. -/
 theorem ofOwned_eq {v v' : Owned} (h : Val.ofOwned v = Val.ofOwned v') :
@@ -929,9 +914,6 @@ def plainIndex (σ : RelSetting) (z : Int) (r : ReadSoFar σ) : Option (ReadSoFa
     | none => none
   | _, _ => none
 
-/-- The flag of a read so far set. -/
-def setFlag (e : Bool) (r : ReadSoFar σ) : ReadSoFar σ := (r.1, r.2.1, e)
-
 theorem stepField_eq (fl : String) : stepField σ fl = partStep (fun ty _ => σ.field ty fl) := by
   funext r
   obtain ⟨c, ty, e⟩ := r
@@ -994,14 +976,6 @@ theorem partStep_some {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {
     · simp [hp] at h
       subst h
       exact ⟨k, hs, hp, rfl⟩
-
-theorem partStep_setFlag (sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)) (c : Cursor) (ty : σ.Ty)
-    (e0 e1 : Bool) : partStep sel (c, ty, e1) = (partStep sel (c, ty, e0)).map (setFlag e1) := by
-  simp only [partStep]
-  rcases sel ty c.value? with _ | ⟨k, t⟩
-  · rfl
-  · show (c.part k).map _ = ((c.part k).map _).map _
-    rcases c.part k with _ | c0 <;> rfl
 
 theorem partStep_none {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)} {c : Cursor}
     (hc : ∀ i, c.part i = none) (ty : σ.Ty) (e : Bool) : partStep sel (c, ty, e) = none := by
@@ -1175,13 +1149,13 @@ def derefHeld (valid : Bool) (s : Store) (hd : Held) (ty : σ.Ty) : Option (Read
 
 theorem deref_held (g : RelFrame σ) (a : Bool) (x : Root) (hd : Held) (ty : σ.Ty) (e : Bool) :
     stepDeref σ g a (.held x hd, ty, e) =
-      (derefHeld (σ.refValid g.history x) (if a || e then g.entry else g.now) hd ty).map (setFlag e) := by
+      (derefHeld (σ.refValid g.history x) (if a || e then g.entry else g.now) hd ty).map (relFlag e) := by
   cases h1 : σ.referent ty with
   | none => simp [stepDeref, derefHeld, h1]
   | some ty' =>
     cases h2 : σ.refValid g.history x with
     | false => simp [stepDeref, derefHeld, h1, h2]
-    | true => cases hd <;> simp [stepDeref, derefHeld, h1, h2, derefStep, setFlag]
+    | true => cases hd <;> simp [stepDeref, derefHeld, h1, h2, derefStep, relFlag]
 
 theorem derefHeld_placeLike {b : Bool} {s : Store} {hd : Held} {ty : σ.Ty} {c : Cursor} {ty' : σ.Ty}
     {e : Bool} (h : derefHeld (σ := σ) b s hd ty = some (c, ty', e)) :
@@ -1205,12 +1179,12 @@ theorem derefHeld_placeLike {b : Bool} {s : Store} {hd : Held} {ty : σ.Ty} {c :
 
 theorem derefHeld_map_placeLike {b : Bool} {s : Store} {hd : Held} {ty : σ.Ty} {f : Bool}
     {c : Cursor} {ty' : σ.Ty} {e : Bool}
-    (h : (derefHeld (σ := σ) b s hd ty).map (setFlag f) = some (c, ty', e)) :
+    (h : (derefHeld (σ := σ) b s hd ty).map (relFlag f) = some (c, ty', e)) :
     (∃ s p, c = .place s p) ∨ (∃ s hd, c = .through s hd) := by
   rcases hD : derefHeld (σ := σ) b s hd ty with _ | ⟨c0, t0, e0⟩
   · rw [hD] at h; cases h
   · rw [hD] at h
-    simp only [Option.map_some, setFlag, Option.some.injEq, Prod.mk.injEq] at h
+    simp only [Option.map_some, relFlag, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, -, -⟩ := h
     exact derefHeld_placeLike hD
 
@@ -1260,8 +1234,8 @@ theorem deref_strong (g1 g2 : RelFrame σ) (hnow : g1.now = g2.now) {o1 o2 : Opt
       · rw [deref_valued g1 false hw1, deref_valued g2 false hw2]
         exact trivial
       · rw [deref_held g1 false x1 hd ty1 false, deref_held g2 false x2 hd ty1 false]
-        show Strong _ _ ((derefHeld (σ.refValid g1.history x1) g1.now hd ty1).map (setFlag false))
-          ((derefHeld (σ.refValid g2.history x2) g2.now hd ty1).map (setFlag false))
+        show Strong _ _ ((derefHeld (σ.refValid g1.history x1) g1.now hd ty1).map (relFlag false))
+          ((derefHeld (σ.refValid g2.history x2) g2.now hd ty1).map (relFlag false))
         rw [hv, hnow]
         exact strong_placeLike _ _ _ (fun c ty e hh => derefHeld_map_placeLike hh)
       · have hn : ∀ x hd, c1 ≠ .held x hd := by
