@@ -1,17 +1,21 @@
 import Whitefoot.OpProof.Common
 
 /-!
-# Two statements of part L5 as first written, and as restated
+# Statements of part L5 as first written, and as restated
 
-`CornerHullExact` and `IntervalSound` as part L5 first wrote them did not
-hold: each section gives an instance at which every hypothesis of the first
+`CornerHullExact`, `IntervalSound`, `AccumulationIdentityBool` and
+`AccumulationIdentityLaws` as part L5 first wrote them did not hold: each of
+the three sections gives an instance at which every hypothesis of the first
 form holds and its conclusion does not. The statements in
-`Whitefoot/OpStatements.lean` now carry the premises OP-17 and OP-18 state;
-each section shows that its counterexample fails a new premise, and gives an
-instance at which every premise of the restated statement holds, so the
-premises do not make the statement empty.
-`research/investigations/spec-redesign/LEAN-L5.md`, "Two statements
-restated", records both.
+`Whitefoot/OpStatements.lean` are restated: the first two carry the premises
+OP-17 and OP-18 state, and each of their sections shows that its
+counterexample fails a new premise and gives an instance at which every
+premise of the restated statement holds, so the premises do not make the
+statement empty. The two accumulation statements now speak of a program's
+inventory (`Inventory.of`), which their counterexample is not; their
+section gives a family at such an inventory, and `Whitefoot/OpProof/Accumulate.lean`
+proves both. `research/investigations/spec-redesign/LEAN-L5.md`, "Two
+statements restated" and "Fixes to the shared statements", records them.
 -/
 
 namespace OpCounter
@@ -224,5 +228,11 @@ theorem accumulationIdentityLawsAsFirstWritten_fails : ¬ AccumulationIdentityLa
   obtain ⟨fam, hf⟩ := Option.isSome_iff_exists.mp emptyInv_band_family
   obtain ⟨e, _, _, he, _⟩ := h emptyInv .band Ty.bool fam hf
   exact emptyInv_no_bool he rfl
+
+/-- At a program's inventory, `band` has a family too, so the restated
+`AccumulationIdentityLaws`, which speaks only of such inventories, is not
+empty there. -/
+theorem programInv_band_family : (Family.ofRow (Inventory.of []) .band Ty.bool).isSome = true := by
+  decide +kernel
 
 end OpCounter
