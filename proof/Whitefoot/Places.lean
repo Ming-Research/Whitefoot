@@ -309,7 +309,7 @@ root of its own, known only along the paths its function's row names
 def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathVerdict :=
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApart p.root q.root then .disjoint
-  else if pr (.apart p q) then .disjoint else .overlap
+  else .overlap
 
 -- spec OWN-7 4d1793a1f2b84dd6
 /-- Two resolved places overlap exactly when the judgment does not separate
