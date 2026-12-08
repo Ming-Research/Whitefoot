@@ -55,6 +55,19 @@ def rowsMissed (L : Lowered) : List String := (rowPremises L).filterMap fun (n, 
 def premisesHold (L : Lowered) : Bool :=
   programPremisesHold L && callsTyped cells L.prog && tailArgsFromParams cells L.pr L.prog && (rowsMissed L).isEmpty
 
+/-- The conjuncts of `RealizesProgram` that judge the program alone, with the
+program's form as first written, its nodes formed (`programNodesFormed`), in
+place of `programFormed`. -/
+def firstPremisesHold (L : Lowered) : Bool :=
+  accepted cells L.pr L.prog && programNodesFormed cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
+    callsTyped cells L.prog && tailArgsFromParams cells L.pr L.prog && (rowsMissed L).isEmpty
+
+/-- Whether every step of a run realizes its node and meets the step
+premises of `ReleasedExactlyOnce` (`RowsKeepHandles`, `ExitsWalkTheirType`). -/
+def stepPremisesHold (L : Lowered) : Bool :=
+  let r := checkRun L
+  realizedThroughout r && (r.of "RowsKeepHandles").isEmpty && (r.of "ExitsWalkTheirType").isEmpty
+
 /-- Whether every step a run took, up to its end, realized its node. -/
 def realizedThroughout (r : Report) : Bool := (r.of "realizes").isEmpty
 
@@ -1204,14 +1217,14 @@ def handleNeverEnded (L : Lowered) (o : ObjId) : Bool :=
 #eval expectEq "droppedHandle's steps that drop or make a handle" ((checkRun droppedHandle).of "RowsKeepHandles")
   ["function 0 node 3"]
 #guard programReleasesOwners cells droppedHandle.pr droppedHandle.prog
-#guard [returnLiveBox, returnLiveHandle].all fun L =>
-  !programReleasesOwners cells L.pr L.prog && ((checkRun L).of "RowsKeepHandles").isEmpty &&
-    ((checkRun L).of "ExitsWalkTheirType").isEmpty
-#guard [overwrittenHandle, overwrittenByCall].all fun L =>
-  accepted cells L.pr L.prog && programNodesFormed cells L.pr L.prog && scopesClosed cells L.pr L.prog &&
-    !resultsLandDead cells L.pr L.prog && !programFormed cells L.pr L.prog &&
-    programReleasesOwners cells L.pr L.prog && ((checkRun L).of "RowsKeepHandles").isEmpty &&
-    ((checkRun L).of "ExitsWalkTheirType").isEmpty
+#guard !programReleasesOwners cells returnLiveBox.pr returnLiveBox.prog && stepPremisesHold returnLiveBox
+#guard !programReleasesOwners cells returnLiveHandle.pr returnLiveHandle.prog && stepPremisesHold returnLiveHandle
+#guard firstPremisesHold overwrittenHandle && scopesClosed cells overwrittenHandle.pr overwrittenHandle.prog &&
+  !resultsLandDead cells overwrittenHandle.pr overwrittenHandle.prog &&
+  programReleasesOwners cells overwrittenHandle.pr overwrittenHandle.prog && stepPremisesHold overwrittenHandle
+#guard firstPremisesHold overwrittenByCall && scopesClosed cells overwrittenByCall.pr overwrittenByCall.prog &&
+  !resultsLandDead cells overwrittenByCall.pr overwrittenByCall.prog &&
+  programReleasesOwners cells overwrittenByCall.pr overwrittenByCall.prog && stepPremisesHold overwrittenByCall
 #eval expectNone "accepted cases whose graph leaves an owner to a return"
   (acceptedRuns.filterMap fun (n, c, _) => if programReleasesOwners cells c.low.pr c.low.prog then none else some n)
 
@@ -1326,7 +1339,7 @@ def transferLocal : Lowered :=
         nd [.call 1 [.own (lit (bool false))] [] none true, .scopeExit [["more"]]] [3],
         nd [.transfer 1 1] [],
         nd [.init "high" (.leaf (lit (u 7)))] [5],
-        nd [.scopeExit [["more", "high"]]] [6],
+        nd [.scopeExit [["more"]]] [6],
         nd [.ret (some (.leaf (bare (B "high")))) none] []] }] }
 
 /-- `take(b)`, whose one node passes its parameter to a self-tail call and
@@ -1343,13 +1356,20 @@ def argAtReturn : Lowered :=
       nodes := [
         nd [.call 1 [.own (mv (B "x"))] [] none true, .ret (some (.leaf (lit (u 7)))) none] []] }] }
 
-#guard [joinScope, backedgeScope, transferLocal].all fun L =>
-  accepted cells L.pr L.prog && programNodesFormed cells L.pr L.prog && resultsLandDead cells L.pr L.prog &&
-    !scopesClosed cells L.pr L.prog && !programFormed cells L.pr L.prog &&
-    programReleasesOwners cells L.pr L.prog && realizedThroughout (checkRun L) &&
-    ((checkRun L).of "RowsKeepHandles").isEmpty && ((checkRun L).of "ExitsWalkTheirType").isEmpty
-#guard premisesHold argAtReturn && !programReleasesOwners cells argAtReturn.pr argAtReturn.prog &&
-  !tailCallsTransfer argAtReturn.prog && realizedThroughout (checkRun argAtReturn)
+#guard firstPremisesHold joinScope
+#guard resultsLandDead cells joinScope.pr joinScope.prog && !scopesClosed cells joinScope.pr joinScope.prog
+#guard programReleasesOwners cells joinScope.pr joinScope.prog && stepPremisesHold joinScope
+#guard firstPremisesHold backedgeScope
+#guard resultsLandDead cells backedgeScope.pr backedgeScope.prog &&
+  !scopesClosed cells backedgeScope.pr backedgeScope.prog
+#guard programReleasesOwners cells backedgeScope.pr backedgeScope.prog && stepPremisesHold backedgeScope
+#guard firstPremisesHold transferLocal
+#guard resultsLandDead cells transferLocal.pr transferLocal.prog &&
+  !scopesClosed cells transferLocal.pr transferLocal.prog
+#guard programReleasesOwners cells transferLocal.pr transferLocal.prog && stepPremisesHold transferLocal
+#guard premisesHold argAtReturn
+#guard !programReleasesOwners cells argAtReturn.pr argAtReturn.prog && !tailCallsTransfer argAtReturn.prog
+#guard stepPremisesHold argAtReturn
 #eval expectEq "joinScope's owners lost" ((checkRun joinScope).of "ReleasedExactlyOnce")
   ["function 0 node 4: a scope exit ends an owner it does not release",
    "function 0 node 5: a return leaves an owner in its activation"]

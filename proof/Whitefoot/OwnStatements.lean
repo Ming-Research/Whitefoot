@@ -292,9 +292,12 @@ def tailCallsTransfer {Ty : Type} (prog : Program Ty) : Bool :=
           | _ => false) &&
           node.back.isNone && !node.succ.isEmpty &&
           node.succ.all fun k =>
-            match (b.nodes[k]?).map (·.evs) with
-            | some [.transfer ..] => true
-            | _ => false
+            match b.nodes[k]? with
+            | some n =>
+              (match n.evs with
+               | [.transfer ..] => true
+               | _ => false)
+            | none => false
 
 /-- Whether a program's graph leaves no owner to a return, which part L2's
 construct table owes, putting the scope exits before the return: after a
