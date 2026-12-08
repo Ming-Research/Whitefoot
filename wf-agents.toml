@@ -316,6 +316,24 @@ artifact = "measurement"
 file = "measurement.csv"
 metrics = { bytes = "bytes" }
 
+[ci.measure.fast-check]
+about = """seconds one request to the fast check takes, on the NUC: the build of the test programs it names after one fixed edit of the source, and the run of those tests, each side with the `.github/fast-state.sh` and `.github/fast-cargo.toml` of its own commit, so a change of the fast builds' cargo settings is what differs; the piece is a class of request: `few` (three library tests), `case` (one conformance case, which builds the corpus program) or `many` (twenty-four library tests and one of the corpus program); `wall` is the build and the tests, `build` and `tests` their parts and `cpu` their user and system seconds; a test that fails fails the measurement (`measure/fast-check`); `arguments`: `cpus=1|4` (one CPU, the default, or the CPUs 0 to 3) and `control=slow`, the known-slowdown control, which has the candidate's settings file turn the crate's ThinLTO on, so the candidate must read slower than the base"""
+workflow = "measure.yml"
+runners = ["nuc"]
+# One CPU unless the request says `cpus=4`.
+cores = 4
+too_long = "1h"
+sides = ["base", "twin", "candidate"]
+reference = "base"
+twin = "twin"
+resolution = { wall = 0.02 }
+inputs = { commit = "{commit}", base = "{base}", call = "{call}", runner = "{runner}", measure = "fast-check", first = "{first}", rounds = "{rounds}", pieces = "{pieces}" }
+open = ["arguments"]
+artifact = "measurement"
+file = "measurement.csv"
+# `wall` decides; `build`, `tests` and `cpu` are reported with it.
+metrics = { wall = "s", build = "s", tests = "s", cpu = "s" }
+
 # How a pull request is merged: Whitefoot merges with a merge commit, and
 # keeps a branch once it is merged.
 [pull_request]

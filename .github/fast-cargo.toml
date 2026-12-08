@@ -1,0 +1,22 @@
+# The cargo settings of the fast workflow's builds of the tests, and of the
+# measurement `fast-check` that times them. cargo reads this file as a --config
+# argument, which `.github/fast-state.sh cargo-args` gives together with the
+# profile, on both machines the workflow runs on; no other file, environment
+# variable or command line of the fast workflow sets these. The gate and every
+# other check build the `gate` profile as compiler/Cargo.toml says.
+#
+# The crate's own ThinLTO is off: with it a change of two units of code
+# generation made rustc optimise and generate 169 of 256 units again
+# (research/investigations/test-economy/fast-check.md). Rustc's incremental
+# cache is a setting of the machine, not of this file: the box turns it on
+# (CARGO_INCREMENTAL=1 in .github/fast-state.sh) and a GitHub machine, which
+# builds from a fresh checkout, turns it off.
+#
+# A change to what the fast check builds is made here. For example, setting
+# the optimization level of the `whitefoot` crate alone, and not of its
+# dependencies, is
+#
+#   [profile.gate.package.whitefoot]
+#   opt-level = 0
+[profile.gate]
+lto = "off"

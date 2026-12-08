@@ -37,8 +37,9 @@ all = "deny"
 # only slows the build and the tests; the measurements are F9 in
 # research/investigations/compiler-architecture/DESIGN.md. The fast workflow,
 # which keeps each work's build on the 14900K, is the exception: it builds the
-# tests with CARGO_INCREMENTAL=1 and with CARGO_PROFILE_GATE_LTO=off
-# (.github/fast-state.sh), and its job `static` runs clippy with
+# tests with CARGO_INCREMENTAL=1 (.github/fast-state.sh) and with the settings
+# of .github/fast-cargo.toml, which turn off the crate's own ThinLTO, and its
+# job `static` runs clippy with
 # CARGO_INCREMENTAL=1 (.github/workflows/fast.yml;
 # research/investigations/test-economy/fast-check.md).
 [profile.gate]
