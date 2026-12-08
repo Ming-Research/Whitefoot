@@ -635,10 +635,11 @@ more forms: `crossedTransfer`, `destructureReinit`, and the reached nodes
 `&Pair` and a `&Box<u64>`, was already unrealized at its transfer: `fitsIn`
 reads each reference parameter's entry target, which then held a value of the
 other type's shape. On commit `f75888b7a`, the same with the two parameters a
-`&u64` and a `&u8`, every section's guards ran green (run RUN_BEFORE_NEW). It
-made each correction of the last column on commit COMMIT_AFTER, where each
-section checks that the corrected relation or premise excludes its instance
-(run RUN_AFTER).
+`&u64` and a `&u8`, every section's guards ran green (run 48139735900). It
+made each correction of the last column on commit `6084a2086`, and finished
+one lemma's proof and `crossedTransfer`'s second form on `80c4180c7`, where
+each section checks that the corrected relation or premise excludes its
+instance (run 48139745494).
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
