@@ -62,7 +62,7 @@ impl TypeContext<'_> {
 
     /// [PAR-1] whether the declared boundary of `root`, its function-kind
     /// arguments' boundaries included, reaches a type whose shared-access
-    /// cell is one-word cell, each type answered by the type property table
+    /// cell is a one-word cell, each type answered by the type property table
     /// [TYPE-12] and visited once, a type it cannot answer counted as reaching
     /// one: the new checker's exclusion, which its permission reads beside
     /// the active one.
