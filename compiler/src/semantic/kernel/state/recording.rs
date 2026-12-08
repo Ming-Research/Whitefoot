@@ -103,8 +103,9 @@ impl KeptForm {
 struct Recorded {
     records: Vec<StateRecord>,
     keep: Vec<String>,
-    /// Whether every function's form is kept.
-    keep_all: bool,
+    /// Whether every function's form is kept, and nothing else: no state is
+    /// formed and no derivation run for a record.
+    forms_only: bool,
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
@@ -133,10 +134,13 @@ impl Recording {
         Self(sink)
     }
 
-    /// A recording that also keeps the form of every function.
+    /// A recording that keeps the form of every function and records no
+    /// state: its tests form each kept form's state and judge it themselves,
+    /// so the state's checks and the derivation a record holds would be work
+    /// no one reads.
     pub(crate) fn keeping_all() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
-            keep_all: true,
+            forms_only: true,
             ..Recorded::default()
         })));
         join(Some(sink.clone()));
@@ -179,22 +183,31 @@ pub(crate) fn join(sink: Option<Sink>) {
     SINK.with(|current| *current.borrow_mut() = sink);
 }
 
-/// Forms and checks the state of one built function, where a test records,
-/// and its fact sources where the recording forms them.
+/// Forms and checks the state of one built function, where a test records
+/// more than forms, its fact sources where the recording forms them, and its
+/// form where the recording keeps it.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
     let Some(Sink(recorded)) = current() else {
         return;
     };
-    let (keep, with_sources) = {
+    let (keep, forms_only, with_sources) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
-        (recorded.keep_all || recorded.keep.contains(&function.name), recorded.sources)
+        (
+            recorded.forms_only || recorded.keep.contains(&function.name),
+            recorded.forms_only,
+            recorded.sources,
+        )
     };
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
     };
-    let outcome = exercise(form, function.id, inputs.callees, types);
-    let derivation = derivation_of(form, function, inputs.callees, types);
+    let checked = (!forms_only).then(|| {
+        (
+            exercise(form, function.id, inputs.callees, types),
+            derivation_of(form, function, inputs.callees, types),
+        )
+    });
     let (contracts, names) = if keep || with_sources {
         source_inputs(function, form, inputs)
     } else {
@@ -227,12 +240,14 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             names,
         });
     }
-    recorded.records.push(StateRecord {
-        function: function.name.clone(),
-        outcome,
-        derivation,
-        sources: runs,
-    });
+    if let Some((outcome, derivation)) = checked {
+        recorded.records.push(StateRecord {
+            function: function.name.clone(),
+            outcome,
+            derivation,
+            sources: runs,
+        });
+    }
 }
 
 /// The contracts the relation formation recorded so far, and the source
