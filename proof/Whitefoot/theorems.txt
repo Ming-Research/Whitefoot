@@ -173,14 +173,14 @@ NonCompletingIteration L12 open
 AccumulationRecombines L12 proved accumulationRecombines
 AccumulationAnyTree L12 open
 MarkRecombines L12 proved markRecombines
-CertificateGivesDisjointness L12 open
+CertificateGivesDisjointness L12 proved certificateGivesDisjointness
 StartedStrandIsolated L12 open
 AtomicExclusive L12 open
 GuardHoldsAtEffect L12 open
 GuardChangesOnlyByWrites L12 open
 ReadOnlyNeverWrites L12 open
 FrozenNeverChanges L12 open
-NoLinearSelfHandle L12 open
+NoLinearSelfHandle L12 proved noLinearSelfHandle
 ChapterTwelveRaceFree L12 open
 Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
