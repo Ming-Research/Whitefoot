@@ -64,7 +64,10 @@ ends, small ones of either sign; for a shift amount, amounts below K, at
 K - 1, at K and above), with each interval's ends and up to two of
 `IntVectors.samples` inside it as values; a family is evaluated at j from 0
 to K + 1. A fact that does not hold fails the build, and a planted wrong fact
-is shown to fail it.
+is shown to fail it. So does a family that selects no row at any type, and a
+row of `exactRows` or `intOtherRows` that is never selected, never has a
+value, or publishes facts none of which is evaluated, so that a family or row
+the sweep does not reach cannot pass unseen.
 
 It leaves two things to the proofs. The hull's ends being values the
 expression takes is `CornerHullExact`, which item 856 proves in general; at

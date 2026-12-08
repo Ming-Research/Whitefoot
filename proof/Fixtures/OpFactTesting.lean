@@ -1,4 +1,5 @@
 import Fixtures.IntVectors
+import Whitefoot.OpProof.Groups
 
 /-!
 # The Result facts of the integer rows at sample operands (part L5)
@@ -14,7 +15,9 @@ fact it publishes for those intervals is evaluated as `ResultFact.Holds`
 reads it (`holds`): its relation by part L7's `evalRel`, a "when C" fact only
 where C held, a "when G" fact where G evaluates to true, a family at j from 0
 to K + 1, and a fact on the `Ok` edge of its payload. A fact that does not
-hold fails the build with the first failures.
+hold fails the build with the first failures, and so does a family that
+selects no row at any type or a row of `exactRows` or `intOtherRows` the
+sweep never reaches.
 
 The hull's ends being values the expression takes is `CornerHullExact`,
 which item 856 proves; it is not sampled here, since the type's range or the
@@ -96,45 +99,54 @@ def valueText : Owned → String
   | .int _ _ z => toString z
   | _ => "?"
 
-/-- How many facts were evaluated, and the ones that did not hold, as text:
-`row` applied as `o` at every combination of the operands' intervals and of
-values in them. -/
+/-- What a sweep did at one family: how many combinations of the operands'
+intervals selected a row (`selected`) and the facts the row published there
+(`published`), how many combinations of values in them the row had a value
+at (`values`) and the facts evaluated there (`evaluated`), and the facts that
+did not hold, as text. -/
+structure Tally where
+  selected : Nat := 0
+  published : Nat := 0
+  values : Nat := 0
+  evaluated : Nat := 0
+  fails : List String := []
+
+def Tally.add (a b : Tally) : Tally :=
+  ⟨a.selected + b.selected, a.published + b.published, a.values + b.values, a.evaluated + b.evaluated,
+    a.fails ++ b.fails⟩
+
+/-- `row` applied as `o` at every combination of the operands' intervals and
+of values in them. -/
 def failuresOf (jmax : Nat) (row : ScalarRow) (rt : Ty) (o : Op) (targs tys : List Ty)
-    (choices : List Choices) : Nat × List String :=
-  (combos choices).foldl (init := (0, [])) fun acc picks =>
+    (choices : List Choices) : Tally :=
+  (combos choices).foldl (init := {}) fun acc picks =>
     let c : FactCtx := { tys := tys, targs := targs, itvs := picks.map fun p => some p.1 }
     let facts := row.facts o c
-    (combos (picks.map (·.2))).foldl (init := acc) fun (count, fails) vs =>
+    let acc := { acc with selected := acc.selected + 1, published := acc.published + facts.length }
+    (combos (picks.map (·.2))).foldl (init := acc) fun acc vs =>
       match row.eval .canonical o targs vs with
-      | none => (count, fails)
+      | none => acc
       | some v =>
         let env := appEnv tys vs rt v
         let bad := facts.filter fun f => !holds jmax f env
-        (count + facts.length,
-          if bad.isEmpty then fails
-          else fails ++ [s!"{o.spelling} {targs.map tyName} {tys.map tyName} at {repr (picks.map (·.1))} " ++
-            s!"{vs.map valueText}: {bad.length} of {facts.length}"])
+        { acc with
+          values := acc.values + 1
+          evaluated := acc.evaluated + facts.length
+          fails :=
+            if bad.isEmpty then acc.fails
+            else acc.fails ++ [s!"{o.spelling} {targs.map tyName} {tys.map tyName} at {repr (picks.map (·.1))} " ++
+              s!"{vs.map valueText}: {bad.length} of {facts.length}"] }
 
-/-- The same for the row the family selects at those types. -/
-def failures (jmax : Nat) (o : Op) (targs tys : List Ty) (choices : List Choices) : Nat × List String :=
+/-- The same for the row the family selects at those types; nothing where it
+selects none. -/
+def failures (jmax : Nat) (o : Op) (targs tys : List Ty) (choices : List Choices) : Tally :=
   match o.select? inv0 [] targs tys with
   | some (row, rt) => failuresOf jmax row rt o targs tys choices
-  | none => (0, [])
-
-def sum (rs : List (Nat × List String)) : Nat × List String :=
-  rs.foldl (fun (n, f) (n', f') => (n + n', f ++ f')) (0, [])
-
-/-- Fails the build when a fact does not hold, or when fewer than `least`
-were evaluated. -/
-def expectSweep (what : String) (least : Nat) (r : Nat × List String) : IO Unit := do
-  IntVectors.expect what r.2
-  unless least ≤ r.1 do
-    throw <| IO.userError s!"{what}: only {r.1} facts evaluated"
-  IO.println s!"{what}: {r.1} facts evaluated, all hold"
+  | none => {}
 
 -- A wrong fact planted in `+`'s row fails the sweep.
 #guard !(failuresOf 9 { rowAdd with facts := fun _ _ => [.plain (rLe tR (tOpd 0))] } IntTy.i8.ty .add [] [IntTy.i8.ty, IntTy.i8.ty]
-  [intChoices .i8, intChoices .i8]).2.isEmpty
+  [intChoices .i8, intChoices .i8]).fails.isEmpty
 
 def binOps : List Op :=
   [.add, .sub, .mul, .div, .rem, .addWrap, .subWrap, .mulWrap, .addDefined, .subDefined, .mulDefined,
@@ -147,19 +159,81 @@ def unOps : List Op :=
 
 def shiftOps : List Op := [.ishl, .ishr, .ishlWrap, .ishrWrap, .ishlDefined, .ishrDefined, .irotl, .irotr]
 
-def intSweep : Nat × List String :=
-  sum <| IntTy.all.flatMap fun t =>
-    (binOps.map fun o => failures (t.bits + 1) o [] [t.ty, t.ty] [intChoices t, intChoices t]) ++
-    (unOps.map fun o => failures (t.bits + 1) o [] [t.ty] [intChoices t]) ++
-    (shiftOps.map fun o => failures (t.bits + 1) o [] [t.ty, Ty.u32] [intChoices t, shiftChoices t])
+/-- A family applied at T: its operand types and their intervals and values. -/
+def shapeAt (o : Op) (t : IntTy) : List Ty × List Choices :=
+  if binOps.contains o then ([t.ty, t.ty], [intChoices t, intChoices t])
+  else if shiftOps.contains o then ([t.ty, Ty.u32], [intChoices t, shiftChoices t])
+  else ([t.ty], [intChoices t])
 
-#eval expectSweep "the integer rows' Result facts at sample operands" 10000 intSweep
+/-- A family applied at each of the eight integer types. -/
+def intTally (o : Op) : Tally :=
+  IntTy.all.foldl (init := {}) fun acc t =>
+    let (tys, choices) := shapeAt o t
+    acc.add (failures (t.bits + 1) o [] tys choices)
 
-def convSweep : Nat × List String :=
-  sum <| IntTy.all.flatMap fun s => IntTy.all.flatMap fun d =>
-    [Op.cvt, .cvtChecked, .cvtWrap, .reinterpret].map fun o =>
-      failures (max s.bits d.bits + 1) o [s.ty, d.ty] [s.ty] [intChoices s]
+/-- A conversion family applied between each two integer types. -/
+def convTally (o : Op) : Tally :=
+  IntTy.all.foldl (init := {}) fun acc s => IntTy.all.foldl (init := acc) fun acc d =>
+    acc.add (failures (max s.bits d.bits + 1) o [s.ty, d.ty] [s.ty] [intChoices s])
 
-#eval expectSweep "the integer conversions' Result facts at sample operands" 100 convSweep
+/-! ## What the sweep reached
+
+A family that selects no row at any type, or a row the sweep never reaches,
+would leave the facts unevaluated with no fact failing. So the sweep also
+fails where a family it applies selects no row at any type, and where a row
+of `exactRows` or `intOtherRows` was never selected, never had a value, or
+published facts none of which was evaluated. A row's count is the sum of its
+families' counts, which is its own only where each of its families has no
+other row, so that is checked too. -/
+
+/-- The text naming a row: its families' spellings. -/
+def rowName (row : ScalarRow) : String := s!"{row.ops.map Op.spelling}"
+
+/-- What the tallies leave unreached: a tallied family that selected no row,
+and of `rows`, a row with a family that has another row or was not tallied,
+or that was never selected, never had a value, or published facts none of
+which was evaluated. -/
+def unreached (tallies : List (Op × Tally)) (rows : List ScalarRow) : List String :=
+  (tallies.filterMap fun (o, t) =>
+    if t.selected == 0 then some s!"{o.spelling} selects no row" else none) ++
+  rows.filterMap fun row =>
+    let ts := row.ops.map fun o => List.lookup o tallies
+    if row.ops.any (fun o => o.rows.length != 1) then some s!"{rowName row}: a family with another row"
+    else if ts.any Option.isNone then some s!"{rowName row}: a family not swept"
+    else
+      let t := (ts.filterMap id).foldl Tally.add {}
+      if t.selected == 0 then some s!"{rowName row} never selected"
+      else if t.values == 0 then some s!"{rowName row} never had a value"
+      else if t.published != 0 && t.evaluated == 0 then some s!"{rowName row}: no fact evaluated"
+      else none
+
+-- Each condition fails the check: a family that selects no row (`fsqrt` at
+-- the integer types), a row whose family is not swept, one never selected,
+-- one without a value, one whose facts were not evaluated, and a family with
+-- another row.
+#guard !(unreached [(.fsqrt, intTally .fsqrt)] []).isEmpty
+#guard !(unreached [] [rowAdd]).isEmpty
+#guard !(unreached [(.add, {})] [rowAdd]).isEmpty
+#guard !(unreached [(.add, { selected := 1, published := 1 })] [rowAdd]).isEmpty
+#guard !(unreached [(.add, { selected := 1, published := 1, values := 1 })] [rowAdd]).isEmpty
+#guard !(unreached [(.cvt, { selected := 1, values := 1 })] [rowCvtIntInt]).isEmpty
+#guard (unreached [(.add, { selected := 1, published := 1, values := 1, evaluated := 1 })] [rowAdd]).isEmpty
+
+/-- Fails the build when a fact does not hold, when a family or row was not
+reached, or when fewer than `least` facts were evaluated. -/
+def expectSweep (what : String) (least : Nat) (tallies : List (Op × Tally)) (rows : List ScalarRow) :
+    IO Unit := do
+  let t := (tallies.map (·.2)).foldl Tally.add {}
+  IntVectors.expect what t.fails
+  IntVectors.expect s!"{what}, what was reached" (unreached tallies rows)
+  unless least ≤ t.evaluated do
+    throw <| IO.userError s!"{what}: only {t.evaluated} facts evaluated"
+  IO.println s!"{what}: {t.evaluated} facts evaluated, all hold"
+
+#eval expectSweep "the integer rows' Result facts at sample operands" 10000
+  ((binOps ++ unOps ++ shiftOps).map fun o => (o, intTally o)) (exactRows ++ intOtherRows)
+
+#eval expectSweep "the integer conversions' Result facts at sample operands" 100
+  ([Op.cvt, .cvtChecked, .cvtWrap, .reinterpret].map fun o => (o, convTally o)) []
 
 end OpFactTesting
