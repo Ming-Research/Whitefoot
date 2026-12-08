@@ -844,6 +844,7 @@ pub fn compile_for_emission(
             public: false,
             written: None,
             fragments,
+            report_comparison: false,
         },
         FrontEnd::Active(cache),
     )
