@@ -10,6 +10,7 @@ import Fixtures.Relations
 import Fixtures.IntervalTheory
 import Fixtures.States
 import Fixtures.RelationCorners
+import Fixtures.Invariants
 import Fixtures.Types
 import Fixtures.TypesTesting
 import Fixtures.Derivation

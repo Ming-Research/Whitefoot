@@ -892,14 +892,6 @@ def main : IO UInt32 := do
         else accepted := accepted + 1
   IO.println (s!"runs: {ran} of {runCases} run cases end with their expected exit status; " ++
     s!"{accepted} of {acceptCases} accept cases reach no stuck stop")
-  IO.println (s!"states: STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
-    s!"and witness as the arrival last decided at their point")
-  IO.println ("states: roots' contents compared, by the transfer that made the version: " ++
-    ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
-  IO.println ("states: facts evaluated, by STATE-2's row: " ++
-    ", ".intercalate (Source.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
-  if arrivals == again then
-    problems := problems.push "the state monitor decided STATE-1 at no arrival"
   let mut never : Array String := #[]
   for (place, name) in places do
     let here := written.filter fun (_, r) => r.place == place
@@ -943,6 +935,14 @@ def main : IO UInt32 := do
     IO.println (s!"runs: {Probe.Cases.all.length - caseProblems.size} of {Probe.Cases.all.length} " ++
       s!"transcribed cases of chapter 12 agree with the overlay")
     problems := problems ++ caseProblems
+  IO.println (s!"states: STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
+    s!"and witness as the arrival last decided at their point")
+  IO.println ("states: roots' contents compared, by the transfer that made the version: " ++
+    ", ".intercalate (Fixture.kinds.map fun k => s!"{k} {(contents.lookup k).getD 0}"))
+  IO.println ("states: facts evaluated, by STATE-2's row: " ++
+    ", ".intercalate (Source.all.map fun k => s!"{k.text} {(facts.lookup k).getD 0}"))
+  if arrivals == again then
+    problems := problems.push "the state monitor decided STATE-1 at no arrival"
   if problems.isEmpty then
     return 0
   for p in problems do
