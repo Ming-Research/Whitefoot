@@ -676,6 +676,11 @@ def integerMidpoint : Case :=
   (run { state := termState, target := fitsTarget,
          steps := [.cmp .lt (v "j") (v "n"), .named "nothing" [v "i"], .cmp .lt (v "j") (v "n")] })
   "PRF-2" (.step 1) "named"
+-- ... and before the certificate's redundancy: T3's ready line for
+-- `inv1-neg-loop-range-invariant-name-before-loop` rejects "before any
+-- judgment of the certificate".
+#guard failsAt (run { keptOutsideLoop with state := decided keptOutsideLoop.target })
+  "PRF-2" (.step 0) "named"
 -- A formation failure at an earlier step is reported before a named step's
 -- lookup fails.
 #guard failsAt
