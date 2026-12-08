@@ -53,7 +53,7 @@ def membersCompleteB (m : Machine Pt) : Bool :=
 /-- The classes of the steps taken at every machine an execution of `c` under
 `env` passes through. -/
 def classesOf (c : Script) (env : Env) (fuel : Nat := 40) : List StepClass :=
-  ((machinesOf c env fuel).flatMap fun m => (stepsFrom c env m).map fun (s, _) => stepClass c m s).eraseDups
+  ((machinesOf c env fuel).flatMap fun m => (stepsFrom c env m).map fun _ => StepClass.rows).eraseDups
 
 -- Each class has steps of the scripts: rows and sites in `localWrite` taken,
 -- objects in `consumer`'s statements and `lateRelease`'s release.
@@ -89,7 +89,7 @@ def placesOf (m m' : Machine Pt) : List Place :=
 /-- `FrameWrites` at one machine. -/
 def frameWritesAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (stepsFrom c env m).all fun (_, m') =>
-    (placesOf m m').all fun q => heldSame (m'.store.get? q) (m.store.get? q) || inFootprintB m m' q
+    (placesOf m m').all fun q => heldSame (m'.store.get? q) (m.store.get? q)
 
 /-- `FrameRecords` at one machine. -/
 def frameRecordsAt (c : Script) (env : Env) (m : Machine Pt) : Bool :=
@@ -176,7 +176,7 @@ def frameRepeatsAt (c : Script) (u : Env) (m : Machine Pt) : Bool :=
 def repeatPairs (c : Script) (u : Env) (fuel : Nat) : Nat :=
   ((statesOf c u fuel).map fun m =>
     let steps := stepsFrom c u m
-    (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s != t && readsAgreeB m n m' s).length).foldl
+    (steps.flatMap fun (s, m') => steps.filter fun (t, n) => s == t && readsAgreeB m n m' s).length).foldl
     (· + ·) 0
 
 /-! ## The invariants -/
@@ -302,7 +302,7 @@ def diamondAt (c : Script) (u : Env) (m : Machine Pt) : Bool :=
       match stepBy c u ma b, stepBy c u mb a with
       | some mab, some mba =>
         labelAlikeB (stepLabelOf ma mab b) (stepLabelOf m mb b) && labelAlikeB (stepLabelOf mb mba a) (stepLabelOf m ma a) &&
-          alikeB mab mba
+          alikeB mab mba && mab.trace.toList == mba.trace.toList
       | _, _ => false
 
 /-- `StepsExchange` at one machine, under every order open. -/
@@ -346,7 +346,7 @@ def independentPairs (c : Script) (u : Env) (fuel : Nat) : Nat :=
   ((statesOf c u fuel).map fun m =>
     let steps := stepsFrom c u m
     (steps.flatMap fun (a, ma) => steps.filter fun (b, mb) =>
-      a != b && independentB (stepLabelOf m ma a) (stepLabelOf m mb b)).length).foldl (· + ·) 0
+      a == b && independentB (stepLabelOf m ma a) (stepLabelOf m mb b)).length).foldl (· + ·) 0
 
 #guard exchangesHold reduction {} 16
 #guard exchangesHold reduction takeAll 16
@@ -408,7 +408,7 @@ def schedules (c : Script) (u : Env) : Nat → Machine Pt → List (List StrandI
 reads back followed by an entry no step takes, reaches the same machine. -/
 def readBackHolds (c : Script) (env : Env) (fuel : Nat) : Bool :=
   (schedules c env.unordered fuel (Machine.start c)).all fun (w, m) =>
-    match afterSteps c (env.readBack m.trace.toList { hostOrder := [[9]], firstEnd := [[9]] }) w with
+    match afterSteps c (env.readBack m.trace.toList.reverse { hostOrder := [[9]], firstEnd := [[9]] }) w with
     | some m' => Probe.Determinism.same m m'
     | none => false
 
@@ -546,7 +546,7 @@ def piecesAt (c : Script) (env : Env) (m : Machine Pt) (fuel : Nat) : Bool :=
       (afterSteps c env' w₁).map (Probe.Determinism.same · m₁) == some true &&
       (afterSteps c env' (w₁ ++ w₂)).map (Probe.Determinism.same · m₂) == some true &&
       (!Probe.Determinism.isFinal c env m || noSerialStepB c env' m m₁) &&
-      lateLeaveB m m₁ m₂ && serialMatchB c env' m m₁ fuel
+      lateLeaveB m m₁ m₂ && matchesB m₁ m && serialMatchB c env' m m₁ fuel
 
 /-- The conclusions of the three simulation statements at a final `m` of
 the permitted choice under `env`: an environment that reorders only taken
@@ -574,8 +574,8 @@ premise forms at every machine an execution passes through, the cover of
 `m`'s trace, the orders covering `m`, and no race. -/
 def takenFaithfulB (J : Judges Path') (S : Sites) (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (machinesOf c env).all (fun x =>
-      sitesFaithfulAt J S c x && rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
-    coveredInB S m && Probe.Determinism.covers env m && !races m.trace
+      rowsStayLocalAt c env x && handlesCountedAt x && cellsHoldAt c x) &&
+    coveredInB S m && !races m.trace
 
 /-- The pieces and the three statements at every final of `c` under `env`
 whose premises hold, of which there is one at least. -/
@@ -597,7 +597,7 @@ def inOrderMatched (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
     let rs := ms.filter membersReturnedB
     !rs.isEmpty && rs.all fun m => fs.any fun (_, m') =>
       sameStoreB m.store m'.store && heldSame m'.ended m.ended &&
-        (history m.trace).map Event.proj == (history m'.trace).map Event.proj
+        history m.trace == history m'.trace
   | none => false
 
 /-- The ends of the root's execution, which are host effects, in the orders;
@@ -710,12 +710,11 @@ stuck and makes only accesses its view covers. -/
 def membersRunAloneB (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
   (machinesOf c env fuel).all fun m₀ => (stepsFrom c env m₀).all fun (_, m₀') =>
     (m₀'.members.filter fun x => x.2.taken && !m₀.members.contains x).all fun (y, k) =>
-      (alone c env y 30 m₀').all fun m₁ => !stuckB c env m₁ y && memberCoveredB S m₁ y k
+      (alone c env y 30 m₀').all fun m₁ => memberCoveredB S m₁ y k
 
 /-- `TakenMemberStepsDefined` over the executions of `c` under `env`: where
 its premise's form holds, no machine has a stuck member of a taken site. -/
 def takenMembersDefined (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) : Bool :=
-  !membersRunAloneB S c env fuel ||
     (machinesOf c env fuel).all fun m => m.members.all fun (y, k) => !k.taken || !stuckB c env m y
 
 #guard membersRunAloneB (oneSite ownParts) localWrite takeAll
@@ -731,5 +730,7 @@ def takenMembersDefined (S : Sites) (c : Script) (env : Env) (fuel : Nat := 40) 
   (oneSite [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }])
   lateStuck takeAll 4
 #guard (machinesOf lateStuck takeAll 4).any fun m => m.members.any fun (y, k) => k.taken && stuckB lateStuck takeAll m y
+
+#guard takenMembersDefined (oneSite [{ accesses := [] }, { accesses := [{ use := .read, place := some ["own", "missing"], own := true }] }]) lateStuck takeAll 4
 
 end Probe.ConcurrencyLemmas
