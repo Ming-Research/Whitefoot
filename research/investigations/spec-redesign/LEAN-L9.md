@@ -421,5 +421,6 @@ observation; the other pieces take it when they merge main.
   near through "a value that its inputs' facts name", and a join's inputs do
   not change as probing drops cases, so the rule stays: `openChoice` fixes a
   choice's names from all of its cases when it is opened, and `probeOne`
-  reads them. A piece whose proof reads `openValue` or `openRead`, item
-  801's among them, takes this when it merges main.
+  reads them. Item 801's proof in `Elaborate.lean` reads `openValue` and
+  `openRead`: its `choice_close` states the choice a joined read opens as
+  `openChoice`, and `openValue_inv` unfolds it.
