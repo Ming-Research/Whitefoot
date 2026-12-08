@@ -70,7 +70,7 @@ def Ty.ofTyRef (inv : Inventory) (nt : Nat) : Nat → TyRef → Option (Ty × Ty
                 if j < nT then (Ty.ofTyRef inv nt fuel r).map fun (t, r') => (ts ++ [t], cs, r')
                 else
                   match r with
-                  | .const n :: r' => some (ts, cs ++ [.lit (n + 1)], r')
+                  | .const n :: r' => some (ts, cs ++ [.lit n], r')
                   | .param k :: r' => some (ts, cs ++ [.param (k - nt)], r')
                   | _ => none
             ((List.range a).foldl step (some ([], [], rest))).map fun (ts, cs, r) => (.named d ts cs, r)
