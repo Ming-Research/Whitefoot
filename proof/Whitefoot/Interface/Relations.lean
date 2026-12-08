@@ -93,13 +93,14 @@ from its base (`rangePathEnds`), or takes `r` itself out of scope. -/
 def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : Root) : Bool :=
   match lastBind h r with
   | none => false
-  | some (i, ts, _) =>
+  | some (i, ts, base) =>
     ((List.range h.size).filter (i < ·)).all fun (k : Nat) =>
       match (h[k]? : Option Event) with
       | some e =>
         match invEvOf opInv e with
         | some ev =>
           !(ts.any (invalidates machineRel ev)) &&
+            !(base.any (rangePathEnds ev)) &&
             !(match ev with
               | .scopeEnd rs => rs.contains r
               | _ => false)
