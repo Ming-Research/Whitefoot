@@ -96,11 +96,33 @@ access gives no step taken there a new object or a shared effect.
   L6 needs no derivation of its own: whether two positions are proved apart
   is asked of the state by OWN-7's judgment. The invariants a parameter's
   type carries are part L11's, which L7's setting gives.
-- **L1's concurrency rework (item 500).** The owner decided that whichever of
-  L6 and item 500 merges later aligns the machine. L6's host inputs are keyed
-  by the context that makes the call and its count of host calls, as L1 keys
-  every input; for a context this is the same as keying by member, and no
-  overlapped member makes a host call.
+- **L12, concurrency and overlap permission (item 500).** The owner decided
+  that whichever of L6 and item 500 merges later aligns the machine. L12
+  merged first, and this part aligned at the places `LEAN-L12.md` lists:
+  - A host call's outcome and writes are keyed by the origin of the
+    activation that makes it and that origin's count of host calls
+    (`Counts.hostCalls`), as L12 keys every input, and the order of host
+    effects names origins, a production's included (`inTurn` reads
+    `Machine.originOf`).
+  - L12's `Control.hostNow` is L6's `Control.host` with `waits` false: one
+    step, one host effect and one event, `EvKind.hostNow`, which names the
+    function, its arguments, the call's count, the outcome, the values
+    written and the accesses of the step (HOST-1's order reads them). A
+    member may make one; a waiting host call or an end of the execution by
+    a call is stuck in a member strand (`whyMemberHost`), and L12's
+    `Control.waits` counts both.
+  - `Control.start` keeps L12's binding destination; the last return of a
+    context a binding statement started hands its results to that binding
+    under FN-1's count (`whyResults`), and a self-tail transfer's releases
+    are admitted as a release's are.
+  - Events carry their origin. The histories' checks and maps
+    (`wellFormedFrom`, `dropCalls`, `renumberHost`) know a call by its
+    origin and count, `normalizeHost` leaves out a `hostNow` event's
+    accesses, whose places name activations, and `HostDeterministic` reads
+    `hostNow` events. The host's termination event names the root context
+    as its strand and its origin, whatever activation that context runs.
+  - L12's `MemberReordering` also keeps the host's writes and termination,
+    and its fixtures' explorer tries the host's steps too.
 - **L4 (work 492).** `RealizesCalls` overlaps `RealizesProgram`, and
   `RowCoverHyp` is `EffectCover`; the part that merges later makes one a
   conjunct of the other.
@@ -129,9 +151,10 @@ access gives no step taken there a new object or a shared effect.
   some strand's stop for exhaustion, did.
 - One host event type: a call (with the function and its argument values),
   a produced outcome (with the values it writes through the arguments, not
-  their places, which name activations by their count), a resume, a context
-  end and a host termination. The external history is the list of these,
-  and appendix B's histories are predicates over it.
+  their places, which name activations by their count), a resume, a call
+  that does not wait (all three at once), a context end and a host
+  termination. The external history is the list of these, and appendix B's
+  histories are predicates over it.
 - The rows that call: `RealizesCalls` admits a call, a start, a host call or
   an end of the execution by a host call only at a call node of the function
   it names, a start only where the call site starts a strand, and an end

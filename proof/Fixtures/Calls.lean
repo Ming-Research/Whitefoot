@@ -412,7 +412,7 @@ resumes; context `[0]` makes a host call that stays outstanding; then the
 root calls `exit_now(1)` and ends the execution. -/
 def s3 : Script := ⟨[
   [ fun a => .finish (.host "write" [] true (v a "n") [v a "out"] (0, 1)),
-    fun _ => .finish (.start (1, 0) [] (0, 2)),
+    fun _ => .finish (.start (1, 0) [] none (0, 2)),
     fun _ => .finish (.endExecution "exit_now" [u8 1] (status 1)) ],
   [ fun a => .finish (.host "read" [] true (v a "got") [] (1, 1)),
     fun _ => .finish (.ret []) ]
@@ -437,9 +437,9 @@ def machineOf : Outcome Pt → Machine Pt
 #guard exitOf (run s3 s3Env) == some 1
 #guard (machineOf (run s3 s3Env)).store.get? (v ([], 0) "out") == some (.owned (u8 5))
 #guard history (traceOf (run s3 s3Env)) ==
-  [ Event.mk [] (.hostCall "write" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 4)) [.owned (u8 5)]),
-    Event.mk [] (.hostResume 0), Event.mk [0] (.hostCall "read" [] 0),
-    Event.mk [] (.hostCall "exit_now" [u8 1] 1), Event.mk [] .ended ]
+  [ Event.mk [] (.hostCall "write" [] 0) [], Event.mk [] (.hostProduce 0 (.owned (u8 4)) [.owned (u8 5)]) [],
+    Event.mk [] (.hostResume 0) [], Event.mk [0] (.hostCall "read" [] 0) [0],
+    Event.mk [] (.hostCall "exit_now" [u8 1] 1) [], Event.mk [] .ended [] ]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run s3 s3Env)))
 
 /-- The outcome a history produced for each call of `fn`, in order. -/
@@ -509,15 +509,15 @@ def sleepThenNow : Script := ⟨[[
 -- is produced, and the hand-written H2 is not well formed.
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps readGives9)))
 #guard !wellFormedFrom [] [] [] false
-  [ Event.mk [0] (.hostCall "read" [] 0), Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []),
-    Event.mk [0] (.hostProduce 0 (.owned (u8 0)) []), Event.mk [0] (.hostResume 0) ]
+  [ Event.mk [0] (.hostCall "read" [] 0) [0], Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []) [0],
+    Event.mk [0] (.hostProduce 0 (.owned (u8 0)) []) [0], Event.mk [0] (.hostResume 0) [0] ]
 
 /-- A context's waiting `read`, then the root context's waiting `cancel`:
 the context writes what it read through its reference into the root's
 `out`, and the root returns it after the join. -/
 def cancelAfterOutcome : Script := ⟨[
   [ fun a => .write (v a "out") (.owned (u8 0)) (.finish (.goto (0, 1))),
-    fun a => .finish (.start (1, 0) [("r", .ref (v a "out"))] (0, 2)),
+    fun a => .finish (.start (1, 0) [("r", .ref (v a "out"))] none (0, 2)),
     fun a => .finish (.host "cancel" [] true (v a "c") [] (0, 3)),
     fun _ => .finish (.join (0, 4)),
     fun a => .read (v a "out") fun x =>
@@ -543,9 +543,9 @@ def cancelLate : Env :=
 -- the cancel call and its outcome, and the read has one produced outcome.
 #guard exitOf (run cancelAfterOutcome cancelLate) == some 9
 #guard history (traceOf (run cancelAfterOutcome cancelLate)) ==
-  [ Event.mk [0] (.hostCall "read" [] 0), Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []),
-    Event.mk [] (.hostCall "cancel" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 0)) []),
-    Event.mk [] (.hostResume 0), Event.mk [0] (.hostResume 0), Event.mk [] .ended ]
+  [ Event.mk [0] (.hostCall "read" [] 0) [0], Event.mk [0] (.hostProduce 0 (.owned (u8 9)) []) [0],
+    Event.mk [] (.hostCall "cancel" [] 0) [], Event.mk [] (.hostProduce 0 (.owned (u8 0)) []) [],
+    Event.mk [] (.hostResume 0) [], Event.mk [0] (.hostResume 0) [0], Event.mk [] .ended [] ]
 #guard outcomesOf "read" (history (traceOf (run cancelAfterOutcome cancelLate))) == [.owned (u8 9)]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run cancelAfterOutcome cancelLate)))
 
@@ -570,7 +570,7 @@ def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } 
 -- SKELETON H3, allowed: the execution ends with the host's status, and the
 -- history is the termination alone.
 #guard exitOf (run waitsThenSteps terminatesAtOnce) == some 2
-#guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2))]
+#guard history (traceOf (run waitsThenSteps terminatesAtOnce)) == [Event.mk [] (.hostTermination (status 2)) []]
 #guard wellFormedFrom [] [] [] false (history (traceOf (run waitsThenSteps terminatesAtOnce)))
 -- HOST-2 and EXEC-7: the termination takes the first place of the order of
 -- host effects, so the root's host call, which would take that place, is no
@@ -581,7 +581,7 @@ def terminatesAtOnce : Env := { inputs := { termination := some (0, status 2) } 
 /-- The root context starts context `[0]`, and each makes a waiting host
 call whose outcome is outstanding. -/
 def twoWaiting : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [] (0, 1)),
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
     fun a => .finish (.host "read" [] true (v a "a") [] (0, 2)),
     fun _ => .finish (.join (0, 3)),
     fun _ => .finish (.ret []) ],

@@ -116,7 +116,7 @@ def sourceCallEnds (r : Realization T P) (callee : Fn T K) (site : CallSite) (ct
   ∃ (e : P) (args : List (String × Held)), r.entry site.callee = some e ∧
     ((site.starts = false ∧ ∃ (dests : List Place) (resume : P),
         ctl = .call e args dests resume ∧ dests.length = callee.boundary.results.length) ∨
-     (site.starts = true ∧ ∃ next : P, ctl = .start e args next))
+     (site.starts = true ∧ ∃ (dest : Option Place) (next : P), ctl = .start e args dest next))
 
 /-- What the row at node `i` of function `f`'s body does, for an activation
 `act`: at a call, what `hostCallEnds` or `sourceCallEnds` says for its
@@ -179,14 +179,15 @@ def Control.continuations : Control P → List P
   | .call _ _ _ resume => [resume]
   | .ret _ => []
   | .tail _ _ _ => []
-  | .start _ _ next => [next]
+  | .start _ _ _ next => [next]
   | .join next => [next]
+  | .joinOne _ next => [next]
   | .overlap _ _ next => [next]
   | .create _ _ _ next => [next]
   | .share _ _ next => [next]
   | .close _ _ next => [next]
   | .release _ next => [next]
-  | .atomicBegin _ next => [next]
+  | .atomicBegin _ _ next => [next]
   | .atomicEnd next => [next]
   | .host _ _ _ _ _ next => [next]
   | .input _ next => [next]
@@ -358,15 +359,15 @@ def SourceCallDeterministic [Code C P] (c : C) (r : Realization T P) (env : Env)
     (t₁ t₂ u₁ u₂ : Store) (x₁ x₂ y₁ y₂ : List Access) (rs₁ rs₂ : List Held),
     r.entry callee = some e →
     Reaches c env (Machine.start c) m₁ → m₁.strand? s₁ = some a₁ → a₁.frames.head? = some f₁ →
-    execRow a₁.holding (Code.rowAt c f₁.point f₁.act) m₁.store [] = .ok t₁ x₁ (.call e args₁ d₁ k₁) →
+    execRow a₁.reach (Code.rowAt c f₁.point f₁.act) m₁.store [] = .ok t₁ x₁ (.call e args₁ d₁ k₁) →
     stepBy c env m₁ s₁ = some m₁' → ReachesAbove c env s₁ a₁.frames.length m₁' n₁ →
     n₁.strand? s₁ = some b₁ → b₁.frames.length = a₁.frames.length + 1 → b₁.frames.head? = some g₁ →
-    execRow b₁.holding (Code.rowAt c g₁.point g₁.act) n₁.store [] = .ok u₁ y₁ (.ret rs₁) →
+    execRow b₁.reach (Code.rowAt c g₁.point g₁.act) n₁.store [] = .ok u₁ y₁ (.ret rs₁) →
     Reaches c env (Machine.start c) m₂ → m₂.strand? s₂ = some a₂ → a₂.frames.head? = some f₂ →
-    execRow a₂.holding (Code.rowAt c f₂.point f₂.act) m₂.store [] = .ok t₂ x₂ (.call e args₂ d₂ k₂) →
+    execRow a₂.reach (Code.rowAt c f₂.point f₂.act) m₂.store [] = .ok t₂ x₂ (.call e args₂ d₂ k₂) →
     stepBy c env m₂ s₂ = some m₂' → ReachesAbove c env s₂ a₂.frames.length m₂' n₂ →
     n₂.strand? s₂ = some b₂ → b₂.frames.length = a₂.frames.length + 1 → b₂.frames.head? = some g₂ →
-    execRow b₂.holding (Code.rowAt c g₂.point g₂.act) n₂.store [] = .ok u₂ y₂ (.ret rs₂) →
+    execRow b₂.reach (Code.rowAt c g₂.point g₂.act) n₂.store [] = .ok u₂ y₂ (.ret rs₂) →
     args₁.map (·.2) = args₂.map (·.2) → rs₁ = rs₂
 
 /-- The controls that start a strand: a start [WAIT-3] and an overlapped
@@ -381,7 +382,7 @@ starts no strand. No row at a point placed in a function the callee reaches
 through call nodes (`fnReach`) starts a context or an overlapped run.
 Leaving such a call out would leave out the strands it starts, whose host
 effects and end are observable, and renumber the strands its context starts
-later, whose events the external history names (`Strand.started`). EFF-3
+later, whose events the external history names (`Counts.started`). EFF-3
 asks of a licensed call no new storage identity [EXEC-2], which a strand is
 not, and says nothing of a started context or of a run's members, so
 `PureLicenceSound` takes this as a hypothesis. -/
@@ -406,8 +407,8 @@ def createsNone : Control P → Prop
 /-- EFF-3's condition that a licensed call creates no new storage identity,
 neither an allocation nor an object [EXEC-2], said of the code: no row at a
 point of a function the callee may run (`CalleePoint`) ends in a creation.
-Of the machine's steps only a row ending in `Control.create` raises a
-strand's count of creations (`Strand.creations`), by which an object is
+Of the machine's steps only a row ending in `Control.create` raises an
+origin's count of creations (`Counts.creations`), by which an object is
 numbered; the machine has no allocation apart from an object, an
 activation's count numbers no storage, and a started strand is
 `LicensedStartsNone`'s. Parts L3 and L4 owe it from the program;

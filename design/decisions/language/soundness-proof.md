@@ -18,6 +18,10 @@ The model of `spec/next/` models the host call layer once; appendix B's host dec
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the owner rejected it, because it restates POSIX and Windows behaviour in several thousand lines that help no safety theorem, and every host function change would change Lean.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the owner rejected it, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
+### decision the-machine-overlaps-one-code
+The Lean model's machine runs one code at an overlap site, overlapping it or not by the implementation's choice, and counts each member's inputs and identities by member.
+- replaced: overlap written in the code, members naming their own copies of accumulated cells and counted by the strand that ran them, was on main; the owner changed it, because a permission's statement would then compare two codes through a transformation the proofs must also prove.
+
 ### decision lean-parts-read-unmodeled-chapters-through-an-interface
 The Lean model's relation part reads the machine's values and places, and merged parts' definitions over them, directly, and the rest of other chapters through one interface their parts instantiate.
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.

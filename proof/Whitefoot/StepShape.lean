@@ -21,13 +21,20 @@ def StrandStep.Open : StrandStep P → Prop
   | _ => False
 
 theorem applyControl_open (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
-    (callers : List (Frame P)) (ctl : Control P) (eff : List Effect) :
-    (applyControl env m st f callers ctl eff).Open := by
+    (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
+    (applyControl env m st f callers ctl accs eff).Open := by
   cases ctl <;> simp only [applyControl] <;> (repeat' split) <;> exact True.intro
 
 theorem pendingStep_open (env : Env) (m : Machine P) (st : Strand P) (p : Pending) :
     (pendingStep env m st p).Open := by
   cases p <;> simp only [pendingStep] <;> (repeat' split) <;> exact True.intro
+
+theorem atomicStep_open (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
+    (seen : List (Held × Nat)) (next : P) :
+    (atomicStep m st o h seen next).Open := by
+  unfold atomicStep
+  dsimp only
+  (repeat' split) <;> exact True.intro
 
 theorem rowStep_open [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) :
     (rowStep c env m st).Open := by
@@ -57,6 +64,7 @@ theorem stepStrand_open [Code C P] (c : C) (env : Env) (m : Machine P) (s : Stra
               | exact True.intro
               | exact pendingStep_open ..
               | exact rowStep_open ..
+              | exact atomicStep_open ..
 
 theorem stopsPartition : StopsPartition := by
   intro C P _ c env m s st hs hc hno

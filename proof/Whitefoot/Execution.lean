@@ -69,6 +69,14 @@ inductive EvKind where
   /-- The context takes the produced outcome of its `call`-th host call and
   goes on. -/
   | hostResume (call : Nat)
+  /-- A host call of `fn` with the argument values `args` that does not wait:
+  it completes in the step that makes it, so its call, the host's production
+  of its outcome and of the values `writes` it writes through the arguments,
+  and the context's resume are one event and one host effect, the context's
+  `call`-th host call [HOST-2]. It carries the accesses of the step that
+  makes it, the state the call reaches, which [HOST-1]'s order reads. -/
+  | hostNow (fn : HostFn) (args : List Owned) (call : Nat) (outcome : Held) (writes : List Held)
+      (accesses : List Access)
   /-- Allocations are freed by a release. -/
   | free (allocations : Nat)
   /-- A context ends the execution: the entry's return, or a waiting host call
@@ -80,18 +88,20 @@ inductive EvKind where
   deriving BEq
 
 /-- An event, with the context or strand whose step made it, or whose host
-call a host event concerns. -/
+call a host event concerns, and the origin of the activation that made it
+(`Frame.origin`). -/
 structure Event where
   strand : StrandId
   kind : EvKind
+  origin : StrandId
   deriving BEq
 
 /-- What makes a step: a strand; the host, producing the outcome of a
 strand's outstanding call; or the host, terminating the execution. Every step
 but the host's two is a strand's [HOST-2]. A production names the strand
 whose call it concerns, so that the order of host effects, which names that
-strand, decides which production may come next, as it decides a strand's own
-host effects [EXEC-7]. -/
+strand's origin, decides which production may come next, as it decides a
+strand's own host effects [EXEC-7]. -/
 inductive Source where
   | strand (s : StrandId)
   | host (s : StrandId)
@@ -109,6 +119,7 @@ def source (e : Event) : Source :=
   | .hostTermination _ => .terminate
   | _ => .strand e.strand
 
+-- spec SHARE-3 e1382698b0f57ea4
 /-- Whether the event is a shared effect [SHARE-3]: an atomic statement's
 point, a close, or a read or a claim of a one-word cell. -/
 def shared (e : Event) : Bool :=
@@ -124,6 +135,7 @@ def host (e : Event) : Bool :=
   | .hostCall .. => true
   | .hostProduce .. => true
   | .hostResume _ => true
+  | .hostNow .. => true
   | .ended => true
   | .hostTermination _ => true
   | _ => false
@@ -194,7 +206,7 @@ def HappensBefore (t : Array Event) (i j : Nat) : Prop := hb t i j = true
 places overlap, and at least one of which writes or consumes. -/
 def conflict (t : Array Event) (i j : Nat) : Bool :=
   match t[i]?, t[j]? with
-  | some ⟨s, .access a⟩, some ⟨s', .access b⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
+  | some ⟨s, .access a, _⟩, some ⟨s', .access b, _⟩ => s != s' && a.overlaps b && (a.writes || b.writes)
   | _, _ => false
 
 -- spec EXEC-4 71804e0a1cf91a2f
@@ -210,20 +222,21 @@ def Race (t : Array Event) : Prop := races t = true
 
 -- spec EXEC-7 2a11fc496c29c216
 /-- The inputs of an execution, exactly: the outcome the host produces for
-each host call, by strand and by the count of that strand's host calls; the
+each host call, by origin and by the count of that origin's host calls; the
 order in which outstanding host operations produce their outcomes, which also
 orders the host effects of different strands; the one total order of shared
 effects; the order in which the handles of each object end; which of several
 ends of the execution executes first; and each value a row of the operation
-table or a declaration of appendix A or B states to be an input, by strand
-and count. Each order lists the strands in turn. -/
+table or a declaration of appendix A or B states to be an input, by origin
+and count. Each order lists origins in turn: a context's origin is its
+strand, and a member of an overlap site has its own whether or not its
+site's permission is taken (`Frame.origin`). -/
 structure Inputs where
   hostOutcome : StrandId → Nat → Held := fun _ _ => .owned .unit
-  /-- What the host writes through a host call's arguments, by strand and by
-  the count of that strand's host calls: one value for each write place of
-  the call in order, fewer when the host writes fewer [HOST-3]. These are
-  keyed by strand as L1 keys every input; for a context that is the context
-  itself, and no overlapped member makes a host call. -/
+  /-- What the host writes through a host call's arguments, by origin and by
+  the count of that origin's host calls, as the outcome is keyed: one value
+  for each write place of the call in order, fewer when the host writes fewer
+  [HOST-3]. -/
   hostWrites : StrandId → Nat → List Held := fun _ _ => []
   /-- Whether the host terminates the execution, and where: once this many
   host effects have taken effect, with this status [HOST-2]. The termination

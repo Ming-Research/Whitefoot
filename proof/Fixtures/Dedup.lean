@@ -564,7 +564,7 @@ and `m` writes a place that overlaps one of the call's destinations. -/
 def keptFrom {T K : Type} (c : C) (r : Realization T Pt) (prog : Prog T K) (fn callee : String)
     (i : Nat) (s : StrandId) (a : ActId) (m m₀ m₁ : Machine Pt) : Bool :=
   (m₀.strand? s).any fun st₀ => st₀.frames.head?.any fun fr₀ =>
-    (rowCtl (execRow st₀.holding (Code.rowAt c fr₀.point fr₀.act) m₀.store [])).any fun ctl =>
+    (rowCtl (execRow st₀.reach (Code.rowAt c fr₀.point fr₀.act) m₀.store [])).any fun ctl =>
       (callEnd callee (prog.isHost callee) ctl).any fun ce =>
         (m₁.strand? s).any fun st₁ => st₁.frames.head?.any fun fr₁ =>
           decide (r.site fr₀.point = some (fn, i)) && decide (fr₀.act = a) &&
@@ -616,7 +616,7 @@ theorem keptFrom_sound {T K : Type} {c : C} {r : Realization T Pt} {prog : Prog 
       (ctl : Control Pt) (ce : CallEnd Pt),
       m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
       fr₀.act = a ∧
-      execRow st₀.holding (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
+      execRow st₀.reach (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
       callEnd callee (prog.isHost callee) ctl = some ce ∧
       m₁.strand? s = some st₁ ∧ st₁.frames.head? = some fr₁ ∧ fr₁.point = ce.next ∧ fr₁.act = a ∧
       ∀ e ∈ m.trace.toList.drop m₁.trace.size, ∀ x : Access, e.kind = .access x → x.writes = true →
@@ -741,7 +741,7 @@ theorem siteA_1 {pt : Pt} (h : realA.site pt = some ("main", 1)) : pt = (0, 1) :
 #guard exitOf (run twoH hGives7) == some 7
 #guard exitOf (run twoHDeduped hGives7) == some 7
 #guard normalizeHost (dropCalls (hostReach progA "h") [] (history (traceOf (run twoH hGives7)))) ==
-  [Event.mk [] (.hostCall "exit_now" [u8 7] 0), Event.mk [] .ended]
+  [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [], Event.mk [] .ended []]
 #guard sameUpToDedup progA "h" (run twoH hGives7) (run twoHDeduped hGives7)
 
 example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -957,8 +957,8 @@ def gAtTwo : Env :=
 #guard exitOf (run fTwice gAtFour) == some 5
 #guard exitOf (run fTwiceDeduped gAtTwo) == some 5
 #guard normalizeHost (dropCalls (hostReach progB "h") [] (history (traceOf (run fTwice gAtFour)))) ==
-  [ Event.mk [] (.hostCall "g" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 5)) []),
-    Event.mk [] (.hostResume 0), Event.mk [] (.hostCall "exit_now" [u8 5] 1), Event.mk [] .ended ]
+  [ Event.mk [] (.hostNow "g" [] 0 (.owned (u8 5)) [] []) [], Event.mk [] (.hostCall "exit_now" [u8 5] 1) [],
+    Event.mk [] .ended [] ]
 #guard sameUpToDedup progB "h" (run fTwice gAtFour) (run fTwiceDeduped gAtTwo)
 
 example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -1215,8 +1215,7 @@ def envC' : Env :=
   | .stopped ss _ => ss == [([], Stop.exhausted)]
   | _ => false)
 #guard normalizeHost (dropCalls (hostReach progC "g") [] (history (traceOf (run gTwice envC)))) ==
-  [ Event.mk [] (.hostCall "k" [] 0), Event.mk [] (.hostProduce 0 (.owned (u8 5)) []),
-    Event.mk [] (.hostResume 0) ]
+  [ Event.mk [] (.hostNow "k" [] 0 (.owned (u8 5)) [] []) [] ]
 #guard sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC')
 #guard exitOf (run gTwiceDeduped envC) == some 7
 #guard !sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC)

@@ -218,60 +218,68 @@ def HostCallWithinRow : Prop :=
 empty row that does not wait gives equal outcomes for equal arguments within
 one permitted history. Appendix B states it of no host function, and without
 it EFF-3's licence has no ground for host functions; `PureLicenceSound`
-takes it as a hypothesis for a host callee. -/
+takes it as a hypothesis for a host callee. Such a call completes in its own
+step, one event (`EvKind.hostNow`). -/
 def HostDeterministic {T K : Type} (prog : Prog T K) (permits : HostPermits) : Prop :=
-  ∀ (h : List Event) (s s' : StrandId) (fn : String) (args : List Owned) (k k' : Nat)
-    (v v' : Held) (ws ws' : List Held) (f : Fn T K),
+  ∀ (h : List Event) (s s' o o' : StrandId) (fn : String) (args : List Owned) (k k' : Nat)
+    (v v' : Held) (ws ws' : List Held) (xs xs' : List Access) (f : Fn T K),
     permits h → prog.fn? fn = some f → f.host = true → f.boundary.row = [] →
     f.boundary.waits = false →
-    Event.mk s (.hostCall fn args k) ∈ h → Event.mk s' (.hostCall fn args k') ∈ h →
-    Event.mk s (.hostProduce k v ws) ∈ h → Event.mk s' (.hostProduce k' v' ws') ∈ h → v = v'
+    Event.mk s (.hostNow fn args k v ws xs) o ∈ h → Event.mk s' (.hostNow fn args k' v' ws' xs') o' ∈ h →
+    v = v'
 
 /-- A history with the events of the host calls of functions `fns` left
-out: each call, its produced outcome and its resume. -/
+out: each call, its produced outcome and its resume, or the one event of a
+call that does not wait. A call is known by its origin and its count among
+that origin's host calls. -/
 def dropCalls (fns : List String) : List (StrandId × Nat) → List Event → List Event
   | _, [] => []
   | gone, e :: rest =>
     match e.kind with
     | .hostCall fn _ k =>
-      if fns.contains fn then dropCalls fns ((e.strand, k) :: gone) rest
+      if fns.contains fn then dropCalls fns ((e.origin, k) :: gone) rest
       else e :: dropCalls fns gone rest
     | .hostProduce k _ _ =>
-      if gone.contains (e.strand, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
+      if gone.contains (e.origin, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
     | .hostResume k =>
-      if gone.contains (e.strand, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
+      if gone.contains (e.origin, k) then dropCalls fns gone rest else e :: dropCalls fns gone rest
+    | .hostNow fn _ _ _ _ _ =>
+      if fns.contains fn then dropCalls fns gone rest else e :: dropCalls fns gone rest
     | _ => e :: dropCalls fns gone rest
 
-/-- The events of a history with each context's host calls renumbered:
-`seen` holds, for each call already met, its context, its count in the
-history and its new count. A context's calls get the counts 0, 1, 2 and on
+/-- The events of a history with each origin's host calls renumbered:
+`seen` holds, for each call already met, its origin, its count in the
+history and its new count. An origin's calls get the counts 0, 1, 2 and on
 in their order of occurrence, and a produced outcome or a resume follows its
-call's new count. -/
+call's new count. A call that does not wait is kept without the accesses its
+step made, whose places name activations. -/
 def renumberHost : List (StrandId × Nat × Nat) → List Event → List Event
   | _, [] => []
   | seen, e :: rest =>
     let renamed := fun (k : Nat) =>
-      ((seen.find? fun x => x.1 == e.strand && x.2.1 == k).map (·.2.2)).getD k
+      ((seen.find? fun x => x.1 == e.origin && x.2.1 == k).map (·.2.2)).getD k
+    let n := (seen.filter fun x => x.1 == e.origin).length
     match e.kind with
     | .hostCall fn args k =>
-      let n := (seen.filter fun x => x.1 == e.strand).length
-      { e with kind := .hostCall fn args n } :: renumberHost ((e.strand, k, n) :: seen) rest
+      { e with kind := .hostCall fn args n } :: renumberHost ((e.origin, k, n) :: seen) rest
     | .hostProduce k v ws => { e with kind := .hostProduce (renamed k) v ws } :: renumberHost seen rest
     | .hostResume k => { e with kind := .hostResume (renamed k) } :: renumberHost seen rest
+    | .hostNow fn args k v ws _ =>
+      { e with kind := .hostNow fn args n v ws [] } :: renumberHost ((e.origin, k, n) :: seen) rest
     | _ => e :: renumberHost seen rest
 
-/-- A history with each context's host calls numbered by their order of
-occurrence in it. Two executions whose contexts make the same host calls
+/-- A history with each origin's host calls numbered by their order of
+occurrence in it. Two executions whose origins make the same host calls
 apart from some left out have equal normalized histories, wherever in each
 context the left-out calls fell. -/
 def normalizeHost (h : List Event) : List Event := renumberHost [] h
 
 /-- Two environments that agree on every input but those keyed by a count
 that a deduplication shifts: the host's outcomes and writes and the order of
-host effects (by a context's count of host calls or host effects), where the
-host terminates (by the count of host effects; the status is the same), each
-input value (by a context's count of them), and exhaustion (by a strand's
-count of steps). -/
+host effects (by an origin's count of host calls or the count of host
+effects), where the host terminates (by the count of host effects; the
+status is the same), each input value (by an origin's count of them), and
+exhaustion (by a strand's count of steps). -/
 def OnlyCountedInputsDiffer (env env' : Env) : Prop :=
   env'.inputs.sharedOrder = env.inputs.sharedOrder ∧
     env'.inputs.handleEndOrder = env.inputs.handleEndOrder ∧
@@ -342,8 +350,8 @@ def ArgsUnchangedBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T 
     m.strand? s = some st → st.frames.head? = some fr → r.site fr.point = some (fn, i) →
     m'.strand? s' = some st' → st'.frames.head? = some fr' → r.site fr'.point = some (fn, j) →
     fr'.act = fr.act →
-    execRow st.holding (Code.rowAt c fr.point fr.act) m.store [] = .ok store accs ctl →
-    execRow st'.holding (Code.rowAt c fr'.point fr'.act) m'.store [] = .ok store' accs' ctl' →
+    execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store accs ctl →
+    execRow st'.reach (Code.rowAt c fr'.point fr'.act) m'.store [] = .ok store' accs' ctl' →
     callEnd callee (prog.isHost callee) ctl = some ce → callEnd callee (prog.isHost callee) ctl' = some ce' →
     ce.args = ce'.args
 
@@ -366,7 +374,7 @@ def ResultsKeptBetween {T K C P : Type} [Code C P] (c : C) (r : Realization T P)
       Reaches c env (Machine.start c) m₀ ∧ Reaches c env m₀ m₁ ∧ Reaches c env m₁ m ∧
       m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
       fr₀.act = fr.act ∧
-      execRow st₀.holding (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
+      execRow st₀.reach (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
       callEnd callee (prog.isHost callee) ctl = some ce ∧
       m₁.strand? s = some st₁ ∧ st₁.frames.head? = some fr₁ ∧ fr₁.point = ce.next ∧
       fr₁.act = fr.act ∧
@@ -399,8 +407,10 @@ steps and host calls and shifts the later counts of its context. So the
 deduplicated code runs under inputs that differ only where those counts key
 them (`OnlyCountedInputsDiffer`), and the two histories are compared with the
 events of the host functions the callee reaches (`hostReach`) left out of
-both (`dropCalls`), and each context's remaining host calls numbered by
-their order of occurrence (`normalizeHost`). Events name no activation, so
+both (`dropCalls`), and each origin's remaining host calls numbered by
+their order of occurrence (`normalizeHost`). The events compared name no
+activation, `normalizeHost` leaving out the accesses a call that does not
+wait carries, so
 the calls of those host functions made outside the deduplicated call are
 left out too, and the activations a deduplicated call of a function with a
 definition does not begin, which renumber its context's later activations,

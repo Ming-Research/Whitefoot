@@ -20,11 +20,12 @@ namespace Kernel
 
 /-- Whether a list of host execution events has HOST-2's shape, read in
 order, given the calls already started (`called`), the outcomes already
-produced (`produced`) and the resumes taken (`resumed`), each by context and
+produced (`produced`) and the resumes taken (`resumed`), each by origin and
 call count, and whether the execution has ended (`over`): no event follows
 an end; a call starts once; an outcome is produced once, for a started call,
 since an outcome once produced does not change; and a context resumes once,
-with a produced outcome. -/
+with a produced outcome. A call that does not wait is one event, which
+starts it, produces its outcome and resumes it at once. -/
 def wellFormedFrom (called produced resumed : List (StrandId × Nat)) (over : Bool) :
     List Event → Bool
   | [] => true
@@ -32,14 +33,17 @@ def wellFormedFrom (called produced resumed : List (StrandId × Nat)) (over : Bo
     !over &&
       (match e.kind with
        | .hostCall _ _ k =>
-         !called.contains (e.strand, k) &&
-           wellFormedFrom ((e.strand, k) :: called) produced resumed false rest
+         !called.contains (e.origin, k) &&
+           wellFormedFrom ((e.origin, k) :: called) produced resumed false rest
        | .hostProduce k _ _ =>
-         called.contains (e.strand, k) && !produced.contains (e.strand, k) &&
-           wellFormedFrom called ((e.strand, k) :: produced) resumed false rest
+         called.contains (e.origin, k) && !produced.contains (e.origin, k) &&
+           wellFormedFrom called ((e.origin, k) :: produced) resumed false rest
        | .hostResume k =>
-         produced.contains (e.strand, k) && !resumed.contains (e.strand, k) &&
-           wellFormedFrom called produced ((e.strand, k) :: resumed) false rest
+         produced.contains (e.origin, k) && !resumed.contains (e.origin, k) &&
+           wellFormedFrom called produced ((e.origin, k) :: resumed) false rest
+       | .hostNow _ _ k _ _ _ =>
+         !called.contains (e.origin, k) &&
+           wellFormedFrom ((e.origin, k) :: called) produced resumed false rest
        | .ended => wellFormedFrom called produced resumed true rest
        | .hostTermination _ => wellFormedFrom called produced resumed true rest
        | _ => wellFormedFrom called produced resumed false rest)

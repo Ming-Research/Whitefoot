@@ -1,0 +1,420 @@
+import Whitefoot.Interpreter
+
+/-!
+# Overlap permission (PAR-1 to PAR-4)
+
+The judgments of the section "Overlap permission" of chapter 12, each a
+function that decides: whether members of one strand may be executed
+overlapped [PAR-1], whether the iterations of a counted loop may [PAR-2],
+which cells members accumulate [PAR-4], and whether a separation
+certificate holds [PAR-3].
+
+They read a view of the program, `Member`, whose accesses other parts of the
+model give once they exist: a construct-table row's parallel-footprint
+column (part L2) and a callee's declared effect row with the actual paths
+substituted (part L6). The one derivation (part L9), the overlap relation it
+decides (part L4) and the type cells (part L3) are the parameter `Judges`;
+`research/investigations/spec-redesign/LEAN-L12.md` names what each must
+satisfy, and `Concurrency.lean` states it as the premises of the part's
+statements.
+-/
+
+namespace Kernel
+
+-- spec PAR-1 52897c4cbf4f697c
+/-- What the one derivation gives for an obligation [DER-1]: proved, not
+proved, or over one of its ceilings [DER-2]. Only `proved` grants: an
+obligation of [PAR-1] over a ceiling leaves its permission not granted and no
+verdict changed, while a certificate's obligation over a ceiling rejects
+[PAR-3]. -/
+inductive Derived where
+  | proved
+  | notProved
+  | overCeiling
+  deriving DecidableEq, Repr
+
+-- spec PAR-4 e3c169a9593c52cc
+-- spec PAR-4 9fb1d4e60b6897bc
+-- spec PAR-4 fa3119702ff83fab
+/-- How one access of a member's footprint touches its place.
+
+`opWrite cell row fromOld clean` writes cell number `cell` with the result of
+the operation-table row `row`, applied in either operand order to a value
+read from the cell (`fromOld`: read with no write of that cell between that
+read and this write) and to a value whose definition reads no cell the
+members accumulate (`clean`). `markWrite cell value clean` writes the one
+value `value`, whose definition reads no storage when `clean`; `value` is that
+value's spelling as value equality [EXEC-1] decides it, with no proof.
+`cellRead cell onlyOld` reads the cell, `onlyOld` when its value reaches only
+the member's accumulating writes of the cell as their old value.
+`callWrite cell callee` writes the cell through a reference argument of a
+call of `callee`. Every other access is a `read`, a `write` or a
+`consume`. -/
+inductive Use where
+  | read
+  | write
+  | consume
+  | opWrite (cell : Nat) (row : String) (fromOld clean : Bool)
+  | markWrite (cell : Nat) (value : String) (clean : Bool)
+  | cellRead (cell : Nat) (onlyOld : Bool)
+  | callWrite (cell : Nat) (callee : String)
+  deriving DecidableEq, Repr
+
+/-- Whether an access writes: a consumption is a write [EXEC-3], and every
+write of a cell is one. -/
+def Use.writes : Use → Bool
+  | .read => false
+  | .cellRead _ _ => false
+  | _ => true
+
+/-- The cell an access touches as an accumulation, if any. -/
+def Use.cell? : Use → Option Nat
+  | .opWrite c _ _ _ => some c
+  | .markWrite c _ _ => some c
+  | .cellRead c _ => some c
+  | .callWrite c _ => some c
+  | _ => none
+
+-- spec PAR-4 190d33a7d4685dc8
+/-- What a callee's body does with the referent of a reference parameter,
+read with that referent in place of the cell's root: an operation
+accumulation by a row, a mark, a read of the old value (`onlyOld` when it
+reaches only those writes), any other access, or a call that passes the
+referent on [PAR-4]. -/
+inductive BodyUse where
+  | op (row : String) (fromOld clean : Bool)
+  | mark (value : String) (clean : Bool)
+  | oldRead (onlyOld : Bool)
+  | other
+  | call (callee : String)
+  deriving DecidableEq, Repr
+
+-- spec PAR-4 ddf7062f173f574b
+-- spec PAR-4 bdba961fbb0be3ff
+/-- How the members accumulate a cell: by an operation accumulation through
+one row, or by one marked value. -/
+inductive AccBy where
+  | op (row : String)
+  | mark (value : String)
+  deriving DecidableEq, Repr
+
+/-- Where the judgment of accumulation serves: the members of a run of
+statements [PAR-1], the iterations of a counted loop [PAR-2], which alone
+reads callees' bodies [PAR-4], or a separation certificate's obligation,
+which counts an accumulation only when its reads and writes lie in the loop
+body itself [PAR-3]. -/
+inductive Serves where
+  | statements
+  | loop
+  | certificate
+  deriving DecidableEq, Repr
+
+-- spec PAR-1 5b667647bb999256
+/-- A node of a call's declared boundary, judged at the call's concrete
+substitution: a type, or a callable's boundary. -/
+inductive BNode where
+  | type (t : Nat)
+  | callable (f : Nat)
+  deriving DecidableEq, Repr
+
+-- spec PAR-1 137be8030ae7fead
+-- spec PAR-3 9df25e941281aaa8
+/-- What the judgments of this chapter take from the parts of the model not
+built yet.
+
+* `separate p q`: the one derivation's verdict [DER-1] on the obligation
+  that the place `p` of one member and the place `q` of another do not
+  overlap [OWN-7]: in the state before the first member, or, for a loop, for
+  two distinct values of its binder in the loop's state after its endpoints
+  are evaluated [PAR-2] (parts L9 and L4).
+* `separateWith steps p q`: the same obligation with a certificate's written
+  proof steps, checked as every certificate's steps are [PRF-1] (parts L9 and
+  L10).
+* `basis p q`: whether the basis of that obligation decides it [DER-3]: the
+  derivation's theory step alone, with no instance formed, no definition
+  opened, no join probed and no case split (part L9).
+* `identity cell row`: whether the row has an accumulation identity at the
+  cell's type [OP-17] (part L3).
+* `body f`: what callee `f`'s body does with a reference parameter's
+  referent, and `callees` every callee the program has.
+* `next`, `oneWord` and `nodes`: the boundary graph of declared boundaries,
+  each node's parameter and result types, function-kind parameters and their
+  boundaries, and interface members' boundaries; whether a type's
+  shared-access cell is one-word cell [TYPE-12] (part L3); and every node. -/
+structure Judges (Q : Type) where
+  separate : Q → Q → Derived
+  separateWith : List String → Q → Q → Derived
+  basis : Q → Q → Bool
+  identity : Nat → String → Bool
+  body : String → List BodyUse
+  callees : List String
+  next : BNode → List BNode
+  oneWord : Nat → Bool
+  nodes : List BNode
+
+-- spec PAR-1 44ff073201bbe715
+-- spec PAR-2 1eb801dd524b6e67
+/-- One access of a member's footprint: its use, and its place, `none` when
+the place is not resolved, which overlaps every place. `own` marks storage
+the member creates, which is its own [PAR-2]. -/
+structure FootAccess (Q : Type) where
+  use : Use
+  place : Option Q
+  own : Bool := false
+
+-- spec PAR-1 44ff073201bbe715
+-- spec PAR-1 5b667647bb999256
+/-- A member as the judgment reads it: one statement of a block or one
+iteration of a counted loop, with its accesses, the construct-table rows'
+parallel-footprint column with its operand evaluations and each call's
+declared effect row with the actual paths substituted, a consumption counting
+as a write; whether it may wait [WAIT-1]; the boundaries of its calls; and
+whether a construct-table row in it has, in its control column, an edge that
+leaves the member other than by its normal continuation [GRAM-13]. -/
+structure Member (Q : Type) where
+  accesses : List (FootAccess Q)
+  mayWait : Bool := false
+  calls : List BNode := []
+  leaves : Bool := false
+
+variable {Q : Type}
+
+-- spec PAR-1 5b667647bb999256
+/-- The nodes a list of boundaries reaches, each visited once: every round
+adds the nodes the ones found so far reach next, and no chain of new nodes is
+longer than the graph has nodes. No implementation body is read. -/
+def Judges.reach (J : Judges Q) (start : List BNode) : List BNode :=
+  (List.range (J.nodes.length + 1)).foldl
+    (fun seen _ => seen ++ ((seen.flatMap J.next).filter fun n => !seen.contains n).eraseDups)
+    start.eraseDups
+
+/-- Whether the declared boundary of one of a member's calls reaches a type
+whose shared-access cell is one-word cell [TYPE-12]. -/
+def Judges.reachesWord (J : Judges Q) (calls : List BNode) : Bool :=
+  (J.reach calls).any fun
+    | .type t => J.oneWord t
+    | .callable _ => false
+
+-- spec PAR-1 5b667647bb999256
+/-- Whether a member has no permission at all: it may wait, a call's boundary
+reaches a one-word cell, or a row leaves it other than by its normal
+continuation. -/
+def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
+  m.mayWait || J.reachesWord m.calls || m.leaves
+
+-- spec PAR-4 190d33a7d4685dc8
+/-- The ways a callee's body writes a reference parameter's referent, along
+the calls that pass it on: `some` when the body writes it only by
+accumulations and reads it only as their old values, along a chain of calls
+that never returns to a callee it has passed (`seen`), `none` otherwise. The
+fuel bounds the chain by the number of callees, so a chain that would need
+more is a cycle. -/
+def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (List AccBy)
+  | 0, _, _ => none
+  | fuel + 1, seen, f =>
+    if seen.contains f then none else
+    (J.body f).foldl
+      (fun acc u =>
+        match acc, u with
+        | none, _ => none
+        | some xs, .op row fromOld clean => if fromOld && clean then some (xs ++ [.op row]) else none
+        | some xs, .mark value clean => if clean then some (xs ++ [.mark value]) else none
+        | some xs, .oldRead onlyOld => if onlyOld then some xs else none
+        | some _, .other => none
+        | some xs, .call g => (J.bodyAcc fuel (f :: seen) g).map (xs ++ ·))
+      (some [])
+
+-- spec PAR-4 e3c169a9593c52cc
+-- spec PAR-4 ddf7062f173f574b
+-- spec PAR-4 9fb1d4e60b6897bc
+-- spec PAR-4 fa3119702ff83fab
+-- spec PAR-4 bdba961fbb0be3ff
+-- spec PAR-4 3c7645369f9200e7
+-- spec PAR-4 190d33a7d4685dc8
+/-- How the members, whose accesses are `uses`, accumulate cell `cell`:
+`some` the one row with an accumulation identity at the cell's type, or the
+one marked value, when every write of the cell is such an accumulation and
+every other access of it a read whose value reaches only the member's
+accumulating writes as their old value; `none` when it accumulates by
+neither, a cell written both by a row and by a mark among them. A write
+through a call accumulates only for a loop's iterations. -/
+def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Nat) : Option AccBy :=
+  let lawful : AccBy → Bool := fun
+    | .op row => J.identity cell row
+    | .mark _ => true
+  let ways := uses.foldl
+    (fun acc u =>
+      match acc with
+      | none => none
+      | some xs =>
+        if u.cell? != some cell then some xs else
+        match u with
+        | .opWrite _ row fromOld clean =>
+          if fromOld && clean && J.identity cell row then some (xs ++ [.op row]) else none
+        | .markWrite _ value clean => if clean then some (xs ++ [.mark value]) else none
+        | .cellRead _ onlyOld => if onlyOld then some xs else none
+        | .callWrite _ f =>
+          if serves == .loop then
+            match J.bodyAcc (J.callees.length + 1) [] f with
+            | some ys => if ys.all lawful then some (xs ++ ys) else none
+            | none => none
+          else none
+        | _ => some xs)
+    (some [])
+  match ways with
+  | some (w :: ws) => if ws.all (· == w) then some w else none
+  | _ => none
+
+/-- The accumulation of each cell by a list of members. -/
+def Judges.accOf (J : Judges Q) (serves : Serves) (members : List (Member Q)) : Nat → Option AccBy :=
+  J.cellAcc serves (members.flatMap fun m => m.accesses.map (·.use))
+
+-- spec PAR-1 a47a8870fe0cc33b
+/-- Whether two accesses are a pair of accumulating accesses of one cell:
+each touches one cell that the members accumulate, a write that accumulates
+it or a read whose value reaches only such writes. -/
+def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
+  match a.cell?, b.cell? with
+  | some c, some d => c == d && (acc c).isSome
+  | _, _ => false
+
+-- spec PAR-1 2c5f21deeda384ab
+-- spec PAR-1 137be8030ae7fead
+-- spec PAR-1 a47a8870fe0cc33b
+/-- Whether a pair of accesses of two members leaves them free to overlap:
+read and read never conflict; a pair of which one writes is a pair of
+accumulating accesses of one cell, or the derivation proves its places
+disjoint, which it cannot when a place is not resolved. Storage a member
+creates is its own. -/
+def pairOk (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (a b : FootAccess Q) : Bool :=
+  if a.own || b.own then true
+  else if !(a.use.writes || b.use.writes) then true
+  else if accumulatingPair acc a.use b.use then true
+  else
+    match a.place, b.place with
+    | some p, some q => sep p q == .proved
+    | _, _ => false
+
+-- spec PAR-1 2c5f21deeda384ab
+/-- Whether [PAR-1] permits two members, among the members `all` whose
+accumulations it judges, to be executed overlapped. -/
+def Judges.pairPermits (J : Judges Q) (serves : Serves) (all : List (Member Q)) (m₁ m₂ : Member Q) :
+    Bool :=
+  let acc := J.accOf serves all
+  !m₁.barred J && !m₂.barred J &&
+    m₁.accesses.all fun a => m₂.accesses.all fun b => pairOk J.separate acc a b
+
+-- spec PAR-1 fc3cc7c8bd75ab6a
+/-- Whether a run of adjacent statements of one block may be executed
+overlapped: every ordered pair of its members may. -/
+def Judges.runPermits (J : Judges Q) (ms : List (Member Q)) : Bool :=
+  (List.range ms.length).all fun i => (List.range ms.length).all fun j =>
+    i == j ||
+      match ms[i]?, ms[j]? with
+      | some x, some y => J.pairPermits .statements ms x y
+      | _, _ => true
+
+-- spec PAR-2 96b59661abdcc396
+-- spec PAR-2 1eb801dd524b6e67
+-- spec PAR-2 b7b614ec11dd2541
+/-- Whether the iterations of a counted loop may be executed overlapped: the
+iteration at a value `i` of its binder and the iteration at another value `j`
+are members [PAR-1] permits, the places of `it` naming the binder, which
+`separate` takes at two distinct values. A counted loop inside the iteration
+is its own site, judged by this function on its own; its accesses are among
+the iteration's, and no judgment joins two ranges into one. -/
+def Judges.loopPermits (J : Judges Q) (it : Member Q) : Bool :=
+  J.pairPermits .loop [it] it it
+
+/-- A rejection: the rule, the location and the payload [DIAG-1]. -/
+structure Rejection where
+  rule : String
+  location : String
+  payload : String
+  deriving DecidableEq, Repr
+
+-- spec PAR-3 6ffb4e78cbb1dabc
+/-- A counted loop that carries a separation certificate: its iteration, the
+certificate's written proof steps, empty for a certificate without steps, and
+the certificate's location. -/
+structure CertifiedLoop (Q : Type) where
+  iteration : Member Q
+  steps : List String
+  location : String
+
+/-- The first pair of accesses of two iterations, by their indices among the
+iteration's accesses, that a derivation leaves overlapping. -/
+def firstOverlapping (sep : Q → Q → Derived) (acc : Nat → Option AccBy) (it : Member Q) :
+    Option (Nat × Nat) :=
+  let n := it.accesses.length
+  ((List.range n).flatMap fun i => (List.range n).map fun j => (i, j)).find? fun (i, j) =>
+    match it.accesses[i]?, it.accesses[j]? with
+    | some a, some b => !pairOk sep acc a b
+    | _, _ => false
+
+-- spec PAR-3 6ffb4e78cbb1dabc
+-- spec PAR-3 973a480866aaba2c
+-- spec PAR-3 107e5aab0aa788ee
+-- spec PAR-3 29b1c753c13a94f8
+-- spec PAR-3 145776fea6b055ca
+/-- The judgment of a separation certificate: the obligation that, for any
+two distinct values of the binder, each pair of accesses of the two
+iterations of which one writes is disjoint or a pair of accumulating accesses
+of one cell, every call's access being its declared effect row and an
+accumulation counting only when it lies in the loop body. The certificate
+holds when the derivation proves the obligation with its steps; one that
+does not hold, over a ceiling included, rejects with the first pair left
+overlapping. A certificate with steps whose obligation its basis decides is
+redundant [PRF-1]; one without steps asks the derivation to prove it, and is
+never redundant. -/
+def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :=
+  let acc := J.accOf .certificate [l.iteration]
+  match firstOverlapping (J.separateWith l.steps) acc l.iteration with
+  | some (i, j) =>
+    some { rule := "PAR-3", location := l.location,
+           payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }
+  | none =>
+    let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
+    if !l.steps.isEmpty && (firstOverlapping byBasis acc l.iteration).isNone then
+      some { rule := "PRF-1", location := l.location,
+             payload := "the certificate's basis decides its obligation; delete its steps" }
+    else none
+
+-- spec PAR-3 adb68d8088a58db6
+/-- Whether a loop that carries a holding certificate may be executed
+overlapped: the certificate establishes only the disjointness of its
+iterations, and a permission refused for another of [PAR-1]'s conditions is
+not granted. A certificate that does not hold rejects the program
+(`certificate`), so no execution reaches it. -/
+def Judges.certifiedPermits (J : Judges Q) (l : CertifiedLoop Q) : Bool :=
+  (J.certificate l).isNone && !l.iteration.barred J
+
+/-- An overlap site as the judgment reads it: a run of adjacent statements,
+a counted loop, or a counted loop that carries a certificate. -/
+inductive SiteView (Q : Type) where
+  | run (members : List (Member Q))
+  | loop (iteration : Member Q)
+  | certified (l : CertifiedLoop Q)
+
+/-- Whether the judgment permits a site's members to be executed
+overlapped. -/
+def SiteView.permits (J : Judges Q) : SiteView Q → Bool
+  | .run ms => J.runPermits ms
+  | .loop it => J.loopPermits it
+  | .certified l => J.certifiedPermits l
+
+/-- The view of a site's member at a place among its members: a statement,
+or an iteration, every iteration having the one view. -/
+def SiteView.member : SiteView Q → Nat → Member Q
+  | .run ms, k => ms.getD k { accesses := [] }
+  | .loop it, _ => it
+  | .certified l, _ => l.iteration
+
+/-- The cells a site's members accumulate, by their number, and how [PAR-4],
+as the judgment that permits the site reads them. -/
+def SiteView.acc (J : Judges Q) : SiteView Q → Nat → Option AccBy
+  | .run ms => J.accOf .statements ms
+  | .loop it => J.accOf .loop [it]
+  | .certified l => J.accOf .certificate [l.iteration]
+
+end Kernel

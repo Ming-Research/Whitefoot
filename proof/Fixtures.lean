@@ -6,6 +6,8 @@ import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.Dedup
 import Fixtures.Determinism
+import Fixtures.Concurrency
+import Fixtures.ConcurrencyCases
 import Fixtures.Relations
 import Fixtures.RelationCorners
 import Fixtures.Types
