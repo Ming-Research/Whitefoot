@@ -354,13 +354,39 @@ certificate; from nothing, three hosted CPU models already took 115 to 128 s
 the owner's, brought with the certificate piece's own times.
 
 A change to the shared files below the statements rebuilds most of the
-library with the cache restored. Item 504's, which edits `Literals.lean`,
-`Analysis.lean` and `Delivery.lean`, rebuilt 254 modules and object files
-and took 49.9, 50.5 and 53.6 s of the 75 s of its class on three Xeon
-6975P-C runners of the fast check (runs 48023713675, 48023725017 and
-48023719622, 2026-12-08, the branch at b6298f01c); none ran on the classes
-whose budget is 35 s or 45 s. Main from nothing took 123.3 s on an EPYC 9V74
-(run 48021003167, main at ef43320e4), over its 115 s.
+library with the cache restored. Item 504's change edits `Literals.lean`,
+`Analysis.lean` and `Delivery.lean`, which most of the library imports. Its
+build was timed on one machine at a time, in the stage `proof-syntax` of a
+throwaway commit's run of the fast check, 2026-12-08: main's `proof/` from
+nothing (main at e27f3c7bb), the branch's over that build, as a run that
+restores main's kept directory builds it, and the branch's from nothing
+(the branch at 2a0e01a47), twice and alternately. Seconds:
+
+| Run | CPU model | Main from nothing | Branch over main's build | Branch from nothing |
+| --- | --- | --- | --- | --- |
+| 48026846218 | Xeon 6975P-C | 114.2, 116.1 | not timed | 130.7, 130.8 |
+| 48026839526 | EPYC 9V45 | 109.6, 104.3 | not timed | 121.1, 117.4 |
+| 48028950484 | EPYC 9V45 | 102.5, 104.1 | 49.7, 49.6 | 121.5, 120.0 |
+| 48028936306 | EPYC 9V45 | 116.8, 109.1 | 54.6, 49.6 | 129.9, 120.6 |
+| 48028941926 | EPYC 9V74 | 131.2, 130.3 | 59.6, 59.3 | 149.5, 149.9 |
+
+From nothing the branch builds 496 jobs to main's 441 and takes 12.3 to
+19.0 s more than main on the same machine, 11 to 17 % (the mean of each
+run's two pairs: 15.6 s; 12.3, 17.5 and 12.3 s; 19.0 s, in the order of
+the table). Main alone takes 102 to 131 s, so the 115 s of a build from
+nothing is already short on the EPYC 9V74, and the branch is over it on
+every model timed. Over main's build the branch rebuilds 161 modules and
+object files, in 49.6 to 54.6 s on the EPYC 9V45 and 59.3 to 59.6 s on the
+EPYC 9V74, over those classes' 35 and 45 s; on the Xeon 6975P-C the same
+change, timed in the stage itself with main's kept directory, took 49.9,
+50.5 and 53.6 s of its 75 s (runs 48023713675, 48023725017 and 48023719622,
+the branch at b6298f01c). The cause is the change, and a later piece that
+edits a shared file pays the same; raising the budgets is the owner's
+decision. Two earlier builds from nothing in the stage, on different models,
+say nothing of what the change adds: main at ef43320e4 took 123.3 s on an
+EPYC 9V74 (run 48021003167), and the branch at 7dd2a9fc7 167.1 s on a Xeon
+Platinum 8370C (run 48021009961), a model with no column of its own, held to
+the row's largest budget, 115 s.
 
 ### Statements and definitions the probes found wrong
 
