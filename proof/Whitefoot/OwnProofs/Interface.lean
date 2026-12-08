@@ -293,13 +293,17 @@ def FramesAgree : Prop :=
 with the state on entry to its node to the machine after the events, where
 it agrees with the state after the node, but at the place the step's control
 writes later (`Control.pendingDest`) and the places it releases
-(`Control.releasedPlaces`). -/
+(`Control.releasedPlaces`). A transfer's node is left out: its row writes the
+parameters, which the state after the node holds dead, and its step goes on
+with the state on entry to the body (`entryState`), which no edge reaches, so
+`GotoStepAgrees` judges it against that state. -/
 def RowEventsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
-    (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (a o : AState Ty) (store : Store)
+    (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a o : AState Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
     R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
-    R.prog[fn]? = some b → R.stateAt fn j = some a → R.outAt fn j = some o →
+    R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = false →
+    R.stateAt fn j = some a → R.outAt fn j = some o →
     frameAgrees R.tc (R.val m f) m.store m.trace b f.act [] [] a = true →
     R.result m st f = .ok store evs ctl →
     frameAgrees R.tc (R.val (m.afterRow s store evs) f) store (m.afterRow s store evs).trace b f.act

@@ -1191,6 +1191,30 @@ it does not. -/
 #guard agreesAt selfTransfer (1, 5) fun _ s => s
 #guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "$arg1") (some (.owned (u 5)))
 
+/-- At the first step of `c`'s run at `pt`, whether the root frame agrees,
+after its row's events, with the analysis's state after its node, but at the
+place its control writes later and the places it releases (the conclusion of
+`RowEventsAgree`). -/
+def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m, c.low.prog[pt.1]? with
+  | some (st, f), some b =>
+    match ((analyzeBody cells (c.low.pr pt.1) b).pass.outs[pt.2]?).bind id,
+        execRow st.reach (c.low.rowAt pt f.act) m.store [] with
+    | some o, .ok store evs ctl =>
+      f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace b f.act
+        ctl.pendingDest.toList ctl.releasedPlaces o
+    | _, _ => false
+  | _, _ => false
+
+/- The transfer of `selfTransfer` writes the parameters `left` and `right`,
+boxes, which the state after its node holds dead, since the analysis's
+transfer changes no state: after its row the frame does not agree with that
+state, so `RowEventsAgree` leaves a transfer's node out, and the step goes on
+with the entry's state. The scope exit before it agrees after its row. -/
+#guard !afterRowAgreesAt selfTransfer (1, 5)
+#guard afterRowAgreesAt selfTransfer (1, 4)
+
 /- At the same point `spare`, which left scope at the node before, is dead:
 the frame still agrees with it rewritten to a `u64`, whose release does no
 work, and does not with it rewritten to a box, which only a live own-mode

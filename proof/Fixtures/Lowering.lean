@@ -579,7 +579,8 @@ is reported with what it leaves), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
-writes later and the places it releases (`RowEventsAgree`'s conclusion), and
+writes later and the places it releases, where the node does not transfer
+(`RowEventsAgree`'s conclusion), and
 the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there. -/
@@ -597,9 +598,11 @@ def frameChecks (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f
       | some (c, st0, node), .ok store evs ctl =>
         stepActs c fn L.prog (fun p => some p) (valOf vals f.act) m.store f.act st0 node store evs ctl
       | _, _ => false
+    let transfers := ((b.nodes[j]?).map Node.transfers).getD false
     let afterRow : List Finding :=
       match res, (an.pass.outs[j]?).bind id with
       | .ok store evs ctl, some o =>
+        if transfers then [] else
         if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace b f.act
             ctl.pendingDest.toList ctl.releasedPlaces o then []
         else [("RowEventsAgree", here)]
