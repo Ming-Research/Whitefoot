@@ -206,13 +206,19 @@ compiler/build                  130        130        100        130         130
 # each was set once by the rule above from the runs of item 489's temporary
 # workflow, whose logs name no CPU model, so every Linux class has that value:
 # of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
-# slowest and 10.5 s at the median.
+# slowest and 10.5 s at the median. The runs row is the owner's raise of
+# 2026-12-07 to 45 s (item 496): with part L8's state monitor the stage took
+# 35.0 s on the hosted runner of one check before a merge and 24.9 s on
+# another, where the same cases took 17.8 s without the monitor
+# (research/investigations/spec-redesign/LEAN-L8.md, "Time"); the rule above
+# over those two runs gives 45 s, and it stays provisional until 20 runs are
+# recorded.
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     115        115        115        115         115         -      -
 proof-build-cached              115        115        115        115         115         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
-proof-runs                      25         25         25         25          25          -      -
+proof-runs                      45         45         45         45          45          -      -
 
 # sanitizers.yml: the corpus target under one sanitizer, building its test
 # binary, as one conformance shard of three or the rest of the target.
