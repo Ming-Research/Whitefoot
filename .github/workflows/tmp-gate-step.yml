@@ -1,0 +1,89 @@
+# Temporary (work 791): runs the gate's own stage step and its 'Ten slowest tests'
+# step, read from gate.yml, on two of the gate's parts, to show what the step
+# prints from a real stamped stage log, and which result lines carry no time.
+# Removed before the full check.
+name: tmp-gate-step
+on:
+  push:
+    branches: ['**']
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {group: unit, shard: 1/4, name: unit-1}
+          - {group: corpus, shard: rest, name: rest}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+      - name: Install the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup default stable
+          rustup component add clippy rustfmt
+          cargo --version
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Decline core dumps
+        run: sudo sysctl -w kernel.core_pattern=core
+      - name: The gate's stage step and report step, as gate.yml has them
+        env:
+          NAME: ${{ matrix.name }}
+          GROUP: ${{ matrix.group }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+          cat > "$RUNNER_TEMP/gate-step.py" <<'PY'
+          import os, subprocess, yaml
+          wf = yaml.safe_load(open('.github/workflows/gate.yml'))
+          steps = [s for job in wf['jobs'].values() for s in job.get('steps', [])]
+          temp = os.environ['RUNNER_TEMP']
+          sub = {'${{ matrix.name }}': os.environ['NAME'], '${{ matrix.group }}': os.environ['GROUP'],
+                 '${{ matrix.shard }}': os.environ['SHARD'], '${{ matrix.os }}': 'ubuntu-24.04',
+                 '${{ runner.temp }}': temp}
+          def text(value):
+              for key, to in sub.items():
+                  value = value.replace(key, to)
+              return value
+          stage = next(s for s in steps if s.get('id') == 'stage')
+          report = next(s for s in steps if str(s.get('name', '')).startswith('Ten slowest tests'))
+          summary = os.path.join(temp, 'summary.md')
+          open(summary, 'w').close()
+          env = dict(os.environ, GITHUB_STEP_SUMMARY=summary, WHITEFOOT_CHECK_TIMEOUT='1800',
+                     TOOLCHAIN_READY='sh .github/host-toolchain.sh wait', RUNNER_TEMP=temp)
+          env.update({k: text(str(v)) for k, v in stage['env'].items() if k in ('STAGE_LOG', 'CHECK_GROUP', 'CHECK_SHARD')})
+          code = subprocess.run(['bash', '-e', '-c', text(stage['run'])], env=env).returncode
+          print('stage step exit', code, flush=True)
+          print('=== report step', flush=True)
+          subprocess.run(['bash', '-e', '-c', text(report['run'])], env=env)
+          log = os.path.join(temp, 'stage.log')
+          with open(os.path.join(temp, 'extra.txt'), 'w') as out:
+              out.write('stage.log lines: %d\n' % sum(1 for _ in open(log)))
+              out.write('first stamped line: %s' % next(l for l in open(log) if ' test ' in l))
+              lines = [l for l in open(log) if ' test ' in l and ' ... ' in l]
+              out.write('result lines: %d\n' % len(lines))
+              out.write('result lines with no <N.NNNs>:\n')
+              for l in lines:
+                  if not l.rstrip().endswith('s>'):
+                      out.write(l)
+          raise SystemExit(0)
+          PY
+          python3 "$RUNNER_TEMP/gate-step.py" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+      - name: What the report step printed
+        if: always()
+        run: |
+          {
+            sed -n '/^=== report step/,$p' "$RUNNER_TEMP/out.txt" | head -40
+            cat "$RUNNER_TEMP/extra.txt"
+          } > "$RUNNER_TEMP/notice.txt"
+          cat "$RUNNER_TEMP/notice.txt"
+          body=$(sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g' "$RUNNER_TEMP/notice.txt")
+          echo "::notice title=gate step ${{ matrix.name }}::${body:0:3800}"

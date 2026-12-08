@@ -214,7 +214,7 @@ names)
     while IFS= read -r n || [ -n "$n" ]; do
         n=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$n")
         [ -n "$n" ] || continue
-        walk=$(awk -F '\t' -v name="$n" '$0 !~ /^#/ && $1 == name { print; exit }' "$walks" 2> /dev/null || :)
+        walk=$(awk -F '\t' -v name="$n" '$1 == name { print; exit }' "$walks" 2> /dev/null || :)
         if [ -n "$walk" ]; then
             IFS=$'\t' read -r _ form what <<< "$walk"
             if [ "$form" = "-" ] || [ -z "$form" ]; then

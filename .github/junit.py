@@ -625,16 +625,21 @@ programs::a: test
                        "test a::broken ... FAILED <0.300s>\n"
                        "test a::waits ... ignored, needs io_uring <0.000s>\n"
                        "test a::bare ... ok\n"
+                       "test a::idle ... ignored, needs io_uring\n"
                        "test result: FAILED. 3 passed; 1 failed\n")
         _, ran, _ = parse(lines_of([log], False))
         self.assertEqual(ran[0].cases, {"a::fast": "passed", "a::slow": "passed", "a::broken": "failed",
-                                        "a::waits": "skipped", "a::bare": "passed"})
+                                        "a::waits": "skipped", "a::bare": "passed",
+                                        "a::idle": "skipped"})
         cases = self.cases(job_results("tests", [log], False, [], None))
         self.assertEqual(cases["a::fast"].get("time"), "0.012")
         self.assertEqual(cases["a::slow"].get("time"), "61.5")
         self.assertEqual(cases["a::broken"].get("time"), "0.300")
         self.assertEqual(cases["a::waits"].get("time"), "0.000")
         self.assertIsNone(cases["a::bare"].get("time"))
+        # libtest gives an ignored test no seconds: it is a skipped test, with no time.
+        self.assertIsNotNone(cases["a::idle"].find("skipped"))
+        self.assertIsNone(cases["a::idle"].get("time"))
 
     def test_the_seconds_of_a_stamped_line_are_read(self):
         log = self.log("1.000      Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
