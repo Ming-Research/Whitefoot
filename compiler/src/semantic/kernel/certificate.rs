@@ -14,9 +14,10 @@
 //! caller today.
 //!
 //! A named step's instance is not formed: it is derived over the range fact
-//! or type invariant it names as a fact of the state, which the new state
-//! does not hold yet (#471, #474), so a certificate with a named step whose
-//! lookups pass stops as unsupported after its count of steps.
+//! or type invariant it names as a fact of the state. The fact sources
+//! (#471, #474) add such facts to the state unnamed, and finding the one a
+//! step names is #807's, so a certificate with a named step whose lookups
+//! pass stops as unsupported after its count of steps.
 //!
 //! - [`recording`] keeps each certificate the active checker meets, as
 //!   written, for the compiler's tests.

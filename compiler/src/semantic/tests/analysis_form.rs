@@ -140,6 +140,7 @@ fn with_forms_of(
                 node: &|_: &crate::NodePath| -> Option<String> { None },
                 function: &|_: crate::semantic::model::FunctionId| -> Option<String> { None },
                 module: &|_: crate::ModuleId| -> Option<String> { None },
+                supplied: &|_: crate::semantic::model::FunctionId| false,
             },
         };
         let forms = functions

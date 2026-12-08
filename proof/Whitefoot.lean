@@ -32,6 +32,7 @@ import Whitefoot.RelReads
 import Whitefoot.RelProofs
 import Whitefoot.RelFrames
 import Whitefoot.RelRead
+import Whitefoot.RelSubstitution
 import Whitefoot.StateSetting
 import Whitefoot.State
 import Whitefoot.StateSources

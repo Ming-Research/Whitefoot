@@ -324,7 +324,7 @@ namespace MixedJoin
 def fork : Cx := stateAtEntry cx (sigOf [])
 def st0 : Cx := fork.applyAll [.lit "t" (u 1) u64, .declare "x" "x" "t" "x0"]
 def st1 : Cx := fork.applyAll [.lit "t" (u 2) u64, .declare "x" "x" "t" "x1"]
-def joined : Cx := join cx never "J" fork [st0, st1]
+def joined : Cx := join cx "J" fork [st0, st1]
 def a : ArrivalAt cx := arriveCx [("x", o 2)] [("J", 1)]
 def v : SValuation := val a []
 
@@ -337,7 +337,7 @@ def st1' : Cx := fork.applyAll [.lit "t1" (u 2) u64, .declare "x" "x" "t1" "x1"]
 
 #guard covers st1' a v
 #guard joinFormed "J" fork [st0, st1']
-#guard covers (join cx never "J" fork [st0, st1']) a v
+#guard covers (join cx "J" fork [st0, st1']) a v
 
 end MixedJoin
 
@@ -354,7 +354,7 @@ namespace ForeignBound
 
 def fork : Cx := (stateAtEntry cx (sigOf [("x", u64, false)])).applyAll [.read "vx" "x" []]
 def st1 : Cx := fork.addFact "K bound 0" [] (.rel (.cmp .le (n "vx") (lit 3))) .join
-def joined : Cx := join cx never "J" fork [fork, st1]
+def joined : Cx := join cx "J" fork [fork, st1]
 def a : ArrivalAt cx := arriveCx [("x", o 10)] [("J", 0)]
 def v : SValuation := val a [("entry x", u 10)]
 
@@ -684,12 +684,16 @@ A join's state forms come from every fact of the state at its fork, a fact
 under a condition among them, and a bound is a fact with no condition. `n`
 is the read of a payload that only the first input of an earlier join `K`
 makes, and `x < n` a fact under that input's literal. The later join `J`,
-one of whose inputs writes `x`, records from that fact a bound of `x - n`,
+one of whose inputs writes `x`, recorded from that fact a bound of `x - n`,
 its greatest value over the two types' ranges. At an arrival that took `K`'s
 other input, `s` holds another variant, so `n` has no content and the bound
 has no truth value. The roots' contents and the arrival's choices fix the
 valuation. The setting is `cx` with the stand-in theory step of
-`IntervalTheory.lean`, which is sound and gives its least bound. -/
+`IntervalTheory.lean`, which is sound and gives its least bound. The revised
+STATE-4 records a bound only below what the type ranges give the form, so
+the join records none over `n` here and covers the arrival; `UntakenRange`
+shows the bound it records where another input bounds the form below
+that. -/
 
 namespace UntakenValue
 
@@ -707,9 +711,9 @@ def sigI : EntrySig cxI :=
 def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
 def onBranch : CxI :=
   base.applyAll [.read "n" "s" [.payload "Branch" "t"], .row "lt" "<" ["vx", "n"] T.bool, .branch "lt" true "below"]
-def fork : CxI := join cxI neverI "K" base [onBranch, base]
+def fork : CxI := join cxI "K" base [onBranch, base]
 def wrote : CxI := fork.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
-def joined : CxI := join cxI neverI "J" fork [wrote, fork]
+def joined : CxI := join cxI "J" fork [wrote, fork]
 
 /-- An arrival that took the second input of both joins: `s` is a `Jump`. -/
 def a : ArrivalAt cxI :=
@@ -781,7 +785,7 @@ def fork : CxU :=
   ((stateAtEntry cxU sigU).applyAll [.read "vx" "x" []]).addFact "odd" [{ join := "K", input := 1 }]
     (.rel (.cmp .le (n "vx") odd)) .branch
 def wrote : CxU := fork.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
-def joined : CxU := join cxU neverU "J" fork [wrote, fork]
+def joined : CxU := join cxU "J" fork [wrote, fork]
 
 def a : ArrivalAt cxU :=
   { store := storeOf [("x", o 3)], entry := storeOf [("x", o 3)], history := ([] : List Root),
@@ -816,7 +820,7 @@ def fork0 : State cxU0 :=
   ((stateAtEntry cxU0 sigU0).applyAll [.read "vx" "x" []]).addFact "odd" [{ join := "K", input := 1 }]
     (.rel (.cmp .le (n "vx") odd)) .branch
 def wrote0 : State cxU0 := fork0.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
-def joined0 : State cxU0 := join cxU0 (fun _ _ => false) "J" fork0 [wrote0, fork0]
+def joined0 : State cxU0 := join cxU0 "J" fork0 [wrote0, fork0]
 
 def a0 : ArrivalAt cxU0 :=
   { store := storeOf [("x", o 3)], entry := storeOf [("x", o 3)], history := ([] : List Root),
@@ -839,7 +843,7 @@ namespace ContradictoryInputs
 
 def in0 : Cx := (({} : Cx).applyAll [.lit "t" (u 1) u64]).addFact "f0" [] (.rel (.cmp .eq (n "t") (lit 2))) .branch
 def in1 : Cx := (({} : Cx).applyAll [.lit "t" (u 2) u64]).addFact "f1" [] (.rel (.cmp .eq (n "t") (lit 1))) .branch
-def joined : Cx := join cx never "J" {} [in0, in1]
+def joined : Cx := join cx "J" {} [in0, in1]
 def v : SValuation :=
   { base := fun _ => none, own := fun _ => none, took := fun j => if j == "J" then some 1 else none,
     place := fun _ => none }
@@ -856,7 +860,7 @@ def holdsAll (s : Cx) : Bool :=
 
 /-- The second input with its literal under a name of its own. -/
 def in1' : Cx := (({} : Cx).applyAll [.lit "t1" (u 2) u64]).addFact "f1" [] (.rel (.cmp .eq (n "t1") (lit 1))) .branch
-def joined' : Cx := join cx never "J" {} [in0, in1']
+def joined' : Cx := join cx "J" {} [in0, in1']
 def v0 : SValuation := { v with took := fun j => if j == "J" then some 0 else none }
 
 def holdsUnder (w : SValuation) (s : Cx) : Bool :=
@@ -993,7 +997,7 @@ namespace OuterChoice
 def fork : Cx := (stateAtEntry cx (sigOf [("x", u64, false)])).applyAll [.read "vx" "x" []]
 def low : Cx := fork.addFact "low" [] (.rel (.cmp .lt (n "vx") (lit 5))) .branch
 def high : Cx := fork.addFact "high" [] (.rel (.cmp .ge (n "vx") (lit 5))) .branch
-def entering : Cx := join cx never "J" fork [low, high]
+def entering : Cx := join cx "J" fork [low, high]
 def h : HeaderInfo := { name := "L", writes := [] }
 def hdr : Cx := header cx never entering h
 def a0 : ArrivalAt cx := arriveCx [("x", o 3)] [("J", 0)]
@@ -1104,7 +1108,7 @@ def sigL : EntrySig cxI :=
 def base : CxI := (stateAtEntry cxI sigL).applyAll [.read "vx" "x" []]
 def seven : CxI := base.applyAll [.lit "seven" (u 7) u64, .write "x" [] (.value "seven") "x1"]
 def three : CxI := base.applyAll [.lit "three" (u 3) u64, .write "x" [] (.value "three") "x2"]
-def joined : CxI := join cxI neverI "J" base [seven, three]
+def joined : CxI := join cxI "J" base [seven, three]
 
 /-- The constant of the bound a join records of the form that is the one
 value `x`. -/
@@ -1128,9 +1132,10 @@ pass different values of that measure. The model looks for the measures an
 input reads only under a binding whose value is an integer or a truth
 value, and no integer or truth value has a measure
 (`RelSetting.IntsHaveNoParts`), so it forms no such place. Two inputs write
-arrays of two and of three elements to `xs` and each reads its `len`: the
-join gives `xs` a joined version, makes no value for the joined `len` and
-records no bound. -/
+arrays of two and of three elements to `xs`, each reads its `len` and holds
+that it is at most the number written: the join gave `xs` a joined version,
+made no value for the joined `len` and recorded no bound. The corrected join
+makes the joined `len` and records that it is at most 3. -/
 
 namespace MeasurePlace
 
@@ -1142,10 +1147,12 @@ def sigM : EntrySig cxI :=
 
 def base : CxI := stateAtEntry cxI sigM
 def two : CxI :=
-  base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1", .measure "lenA" "A" "len"]
+  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "xs" [] (.value "A") "xs1",
+    .measure "lenA" "A" "len"]).addFact "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2", .measure "lenB" "B" "len"]
-def joined : CxI := join cxI neverI "J" base [two, three]
+  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
+    .measure "lenB" "B" "len"]).addFact "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
+def joined : CxI := join cxI "J" base [two, three]
 
 /-- The names of a state's measure values. -/
 def measures (st : CxI) : List String :=
@@ -1166,8 +1173,9 @@ end MeasurePlace
 The value whose measure STATE-4 bounds need not be a binding's whole value.
 Two inputs write arrays of two and of three elements to `rows[0]` and each
 reads `rows[0].len`: the measure is read of a read of the root's version
-along a path, which the join does not look at, whatever the binding's type.
-It makes no value for the joined `rows[0].len` and records no bound. -/
+along a path, which the join did not look at, whatever the binding's type,
+so it made no value for the joined `rows[0].len` and recorded no bound. The
+corrected join makes it and records that it is at most 3. -/
 
 namespace MeasureOfPart
 
@@ -1180,12 +1188,14 @@ def sigP : EntrySig cxI :=
 
 def base : CxI := (stateAtEntry cxI sigP).applyAll [.lit "zero" (u 0) u64]
 def two : CxI :=
-  base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
-    .read "rowA" "rows" [.index "zero"], .measure "lenA" "rowA" "len"]
+  (base.applyAll [.lit "A" (arrV [1, 2]) (T.arr u64), .write "rows" [.index "zero"] (.value "A") "rows1",
+    .read "rowA" "rows" [.index "zero"], .measure "lenA" "rowA" "len"]).addFact
+    "two" [] (.rel (.cmp .le (n "lenA") (lit 2))) .branch
 def three : CxI :=
-  base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
-    .read "rowB" "rows" [.index "zero"], .measure "lenB" "rowB" "len"]
-def joined : CxI := join cxI neverI "J" base [two, three]
+  (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "rows" [.index "zero"] (.value "B") "rows2",
+    .read "rowB" "rows" [.index "zero"], .measure "lenB" "rowB" "len"]).addFact
+    "three" [] (.rel (.cmp .le (n "lenB") (lit 3))) .branch
+def joined : CxI := join cxI "J" base [two, three]
 
 #guard joined.rootVer "rows" == some "J rows"
 #guard two.has "rowA" && three.has "rowB"
@@ -1207,9 +1217,10 @@ joined `i` and the joined `len`; the first input holds no fact of its `len`,
 so it has no supremum of the form, and the rule records no bound from the
 fact. The model forms no place for the measure, so its state form keeps
 `len0`, each input has a supremum, and the join records `i + len0 <= 10`
-over the joined `i` and the length `xs` had at the fork, as a bound that
-gives a state form at a later join. A join that forms a measure place only
-where every remaining input reads the measure records the same bound. -/
+over the joined `i` and the length `xs` had at the fork. A join that forms a
+measure place only where every remaining input reads the measure records
+the same bound. The corrected join forms the place, makes no joined value
+for it, and takes no state form from a fact that names `len0`. -/
 
 namespace PartlyReadMeasure
 
@@ -1232,16 +1243,7 @@ def reset : CxI :=
   (base.applyAll [.lit "B" (arrV [1, 2, 3]) (T.arr u64), .write "xs" [] (.value "B") "xs2",
     .measure "lenB" "B" "len", .own "z" u64, .write "i" [] (.value "z") "i1"]).addFact
     "small" [] (.rel (.cmp .le (n "z") (lit 2))) .branch
-def joined : CxI := join cxI neverI "J" base [shrink, reset]
-
-/-- The constant of the bound with no condition that a join records of the
-sum of two values, and whether the bound gives a state form later. -/
-def boundOfSum (st : CxI) (x y : String) : Option (Int × Bool) :=
-  st.facts.findSome? fun f =>
-    match f.source, f.stated with
-    | .join, .rel (.cmp .le (.add (.add (.lit _ _ k) (.name a)) (.name b)) (.lit _ _ c)) =>
-      if k == 0 && a == x && b == y && f.cond.isEmpty then some (c, f.formsLater) else none
-    | _, _ => none
+def joined : CxI := join cxI "J" base [shrink, reset]
 
 -- The second input reads the measure of the array it wrote, the first none.
 #guard (measures reset).contains "lenB" && (measures shrink).all (· == "len0")
@@ -1255,7 +1257,7 @@ def boundOfSum (st : CxI) (x y : String) : Option (Int × Bool) :=
 /-- The first input with the `len` of the array it wrote read too: every
 input reads the measure, so it is a place with a joined value. -/
 def shrinkRead : CxI := shrink.applyAll [.measure "lenA" "A" "len"]
-def joinedRead : CxI := join cxI neverI "J" base [shrinkRead, reset]
+def joinedRead : CxI := join cxI "J" base [shrinkRead, reset]
 
 #guard (measures joinedRead).contains "J xs value.len"
 #guard joinedRead.facts.any fun f =>
@@ -1274,7 +1276,7 @@ contradictory. STATE-4's join is a point that two or more edges reach.
 namespace EmptyJoin
 
 def st : Cx := (stateAtEntry cx (sigOf [("x", u64, false)])).applyAll [.read "vx" "x" []]
-def joined : Cx := join cx never "J" st []
+def joined : Cx := join cx "J" st []
 def a : ArrivalAt cx := arriveCx [("x", o 3)]
 def v : SValuation := val a [("entry x", u 3)]
 
@@ -1514,14 +1516,14 @@ def a : ArrivalAt cx := arriveCx [("x", .owned (pairV 1 2 0))] [("J", 1)]
 def v : SValuation := val a []
 
 #guard covers in1 a v
-#guard (probs (join cx never "J" fork [in0, in1]) a v).any (·.startsWith "the root x does not hold a value")
+#guard (probs (join cx "J" fork [in0, in1]) a v).any (·.startsWith "the root x does not hold a value")
 #guard !joinFormed "J" fork [in0, in1]
 
 def in1' : Cx := fork.applyAll [.lit "two" (u 2) u64, .declare "x" "x" "two" "x1"]
 def a' : ArrivalAt cx := arriveCx [("x", o 2)] [("J", 1)]
 
 #guard joinFormed "J" fork [in0, in1']
-#guard covers in1' a' (val a' []) && covers (join cx never "J" fork [in0, in1']) a' (val a' [])
+#guard covers in1' a' (val a' []) && covers (join cx "J" fork [in0, in1']) a' (val a' [])
 
 end JoinType
 
@@ -1541,7 +1543,7 @@ def p0 : Cx := fork.applyAll [.lit "five" (u 5) u64, .declare "x" "x" "five" "x0
 def p1 : Cx := fork.applyAll [.lit "seven" (u 7) u64, .declare "x" "x" "seven" "x1"]
 def p2 : Cx := fork.applyAll [.lit "nine" (u 9) u64, .declare "x" "x" "nine" "x2"]
 
-def joinsOf (inner : String) : Cx := join cx never "J" fork [join cx never inner fork [p0, p1], p2]
+def joinsOf (inner : String) : Cx := join cx "J" fork [join cx inner fork [p0, p1], p2]
 
 /-- The arrival after the inner join, which took its second input, and the
 same arrival after the outer join's first input. -/
@@ -1549,12 +1551,12 @@ def aInner (inner : String) : ArrivalAt cx := arriveCx [("x", o 7)] [(inner, 1)]
 def aOuter (inner : String) : ArrivalAt cx :=
   arriveCx [("x", o 7)] (if inner == "J" then [("J", 0)] else [("J", 0), (inner, 1)])
 
-#guard covers (join cx never "J" fork [p0, p1]) (aInner "J") (val (aInner "J") [])
+#guard covers (join cx "J" fork [p0, p1]) (aInner "J") (val (aInner "J") [])
 #guard contentBad (joinsOf "J") (aOuter "J") (val (aOuter "J") [])
-#guard !joinFormed "J" fork [join cx never "J" fork [p0, p1], p2]
+#guard !joinFormed "J" fork [join cx "J" fork [p0, p1], p2]
 
-#guard covers (join cx never "K" fork [p0, p1]) (aInner "K") (val (aInner "K") [])
-#guard joinFormed "J" fork [join cx never "K" fork [p0, p1], p2]
+#guard covers (join cx "K" fork [p0, p1]) (aInner "K") (val (aInner "K") [])
+#guard joinFormed "J" fork [join cx "K" fork [p0, p1], p2]
 #guard covers (joinsOf "K") (aOuter "K") (val (aOuter "K") [])
 
 end JoinNamesItself
@@ -1576,13 +1578,13 @@ def a : ArrivalAt cx := arriveCx [("x", o 5)] [("J", 0)]
 def v : SValuation := val a []
 
 #guard covers in0 a v
-#guard contentBad (join cx never "J" fork [in0, in1]) a v
+#guard contentBad (join cx "J" fork [in0, in1]) a v
 #guard !joinFormed "J" fork [in0, in1]
 
 def in0' : Cx := fork.applyAll [.lit "k" (u 1) u64, .lit "five" (u 5) u64, .declare "x" "x" "five" "x0"]
 
 #guard joinFormed "J" fork [in0', in1]
-#guard covers (join cx never "J" fork [in0', in1]) a v
+#guard covers (join cx "J" fork [in0', in1]) a v
 
 end JoinNameTaken
 
@@ -1670,5 +1672,39 @@ def a4 : ArrivalAt cx := { arriveCx [("x", o 4)] with entry := a0.entry }
 #guard covers hdr a4 (val a4 [("entry x", u 3)] [("L x", o 4)])
 
 end HeaderType
+
+/-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
+
+The revised STATE-4 computes an input's supremum with the ranges of the
+types of the connected values. `n` is, as in `UntakenValue`, the read of a
+payload that only the first input of the join `K` makes, and `x < n` a fact
+under that input's literal; the fork also holds `x <= 3`, and the first
+input of the join `J` sets `x` to a value of its own at most 7. The state
+form `x - n` has the supremum 7 in the first input and 3 in the second, with
+`n`'s range, so the join records `x - n <= 7` with no condition. At an
+arrival that took `K`'s other input, `n` has no content and the bound has no
+truth value: the join's state does not cover the arrival its second input's
+state covers. The literal reading of `LiteralBound` plays no part, the value
+written being a value of its own. -/
+
+namespace UntakenRange
+
+open UntakenValue (cxI CxI sigI a v probsI)
+
+def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
+def onBranch : CxI :=
+  base.applyAll [.read "n" "s" [.payload "Branch" "t"], .row "lt" "<" ["vx", "n"] T.bool, .branch "lt" true "below"]
+def fork : CxI := (join cxI "K" base [onBranch, base]).addFact "small" [] (.rel (.cmp .le (n "vx") (lit 3))) .branch
+def wrote : CxI :=
+  (fork.applyAll [.own "z" u64, .write "x" [] (.value "z") "x1"]).addFact "seven" [] (.rel (.cmp .le (n "z") (lit 7))) .branch
+def joined : CxI := join cxI "J" fork [wrote, fork]
+
+#guard (probsI fork).isEmpty
+#guard joinFormed "J" fork [wrote, fork] && fork.WellFormed && wrote.WellFormed
+#guard (contentIn (evalAll cxI v joined) "n").isNone
+#guard joined.facts.any fun f => f.source == .join && f.cond.isEmpty && f.stated.names.contains "n"
+#guard (probsI joined).any (·.startsWith "the fact J bound")
+
+end UntakenRange
 
 end StateCounter

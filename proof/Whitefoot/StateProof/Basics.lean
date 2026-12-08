@@ -206,24 +206,24 @@ theorem setRoot_rootVer_ne (st : State σ) {r r' : String} (ver : String) (h : r
   rw [List.lookup_cons, hb]
   exact lookup_filter_ne r r' h st.roots
 
-theorem addFact_nodes (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (l : Bool) :
-    (st.addFact id c s src l).nodes = st.nodes := by
+theorem addFact_nodes (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).nodes = st.nodes := by
   unfold State.addFact
   split <;> rfl
 
-theorem addFact_roots (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (l : Bool) :
-    (st.addFact id c s src l).roots = st.roots := by
+theorem addFact_roots (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).roots = st.roots := by
   unfold State.addFact
   split <;> rfl
 
-theorem addFact_joins (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (l : Bool) :
-    (st.addFact id c s src l).joins = st.joins := by
+theorem addFact_joins (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    (st.addFact id c s src).joins = st.joins := by
   unfold State.addFact
   split <;> rfl
 
 /-- A fact is kept by adding another. -/
-theorem addFact_keeps (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) (l : Bool) :
-    ∀ f ∈ st.facts, f ∈ (st.addFact id c s src l).facts := by
+theorem addFact_keeps (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource) :
+    ∀ f ∈ st.facts, f ∈ (st.addFact id c s src).facts := by
   intro f hf
   unfold State.addFact
   split

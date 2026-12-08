@@ -414,19 +414,7 @@ impl<'unit> Checker<'_, 'unit> {
         &self,
         signature: &FunctionSignature,
     ) -> Result<bool, CheckStop> {
-        let host = self
-            .types
-            .declarations
-            .declaration_home(signature.declaration)
-            .is_some_and(|(package, path)| {
-                *package == crate::PackageKey::Standard && crate::library::is_host_module(path)
-            });
-        let prelude = self
-            .types
-            .declarations
-            .tree
-            .is_prelude_node(signature.node)?;
-        Ok(host || prelude)
+        self.types.supplied_definition(signature)
     }
 
     /// [TYPE-11] each type invariant over the parameter at `ordinal`, or over
@@ -1268,5 +1256,20 @@ pub(super) fn substitute_expanded(
                 .collect(),
         },
         other => other.clone(),
+    }
+}
+
+impl TypeContext<'_> {
+    /// [FN-8] whether the build supplies a callable's definition, as it does
+    /// for a [PRE-1] declaration and a [PRE-2] host function [SCOPE-3].
+    pub(super) fn supplied_definition(&self, signature: &FunctionSignature) -> Result<bool, CheckStop> {
+        let host = self
+            .declarations
+            .declaration_home(signature.declaration)
+            .is_some_and(|(package, path)| {
+                *package == crate::PackageKey::Standard && crate::library::is_host_module(path)
+            });
+        let prelude = self.declarations.tree.is_prelude_node(signature.node)?;
+        Ok(host || prelude)
     }
 }

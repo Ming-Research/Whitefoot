@@ -1,12 +1,13 @@
 //! The corpus test's audit of one function's fact sources: every record of
-//! this block's kinds answered, a postcondition's once per exit, or listed
-//! as an unsupported stop; no goal with no record outside
+//! this block's kinds answered, a postcondition's once per exit and a loop
+//! header invariant's at least at its base input, or listed as an
+//! unsupported stop; no goal with no record outside
 //! [`DRAFT_ONLY_KINDS`]; one key per obligation; and every fact naming only
 //! values the state interned, comparing only integers.
 
 use std::collections::HashMap;
 
-use super::obligations::{self, DRAFT_ONLY_KINDS, ObligationKey, RecordKind};
+use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ObligationKey, RecordKind};
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
@@ -25,9 +26,15 @@ pub(crate) struct Audit {
     pub(crate) unsupported: Vec<Unsupported>,
     /// How many records of this block's kinds were answered.
     pub(crate) answered: usize,
+    /// How many of them were invariant records: a loop header's, a local
+    /// one's, or a type invariant's at a call, an exit or a formation.
+    pub(crate) invariants: usize,
+    /// How many draft-only goals were carried invariants no record owes.
+    pub(crate) carried: usize,
     /// How many draft-only goals the walk formed.
     pub(crate) draft_only: usize,
-    /// How many facts a source could not form.
+    /// How many facts a source could not form, and goals owed with no
+    /// record that the walk could not form or does not judge yet.
     pub(crate) unformed: usize,
 }
 
@@ -59,10 +66,14 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         let kind = obligations::kind(function, record);
         let answered = match (kind, sources.answers.get(index)) {
             (RecordKind::Other, Some(Slot::Other)) => continue,
-            (RecordKind::Postcondition, Some(Slot::Exits(exits))) => {
+            (RecordKind::Postcondition | RecordKind::CarriedPostcondition, Some(Slot::Exits(exits))) => {
                 exits.len() == owed.get(&number).copied().unwrap_or(0)
             }
-            (RecordKind::Other | RecordKind::Postcondition, _) | (_, Some(Slot::Other | Slot::Exits(_)) | None) => {
+            // [STATE-5] a header invariant is answered at its base input
+            // first, and at each next-header input the walk reaches.
+            (RecordKind::HeaderInvariant, Some(Slot::Inputs(inputs))) => !inputs.is_empty(),
+            (RecordKind::Other | RecordKind::Postcondition | RecordKind::CarriedPostcondition, _)
+            | (_, Some(Slot::Other | Slot::Exits(_) | Slot::Inputs(_)) | None) => {
                 audit
                     .defects
                     .push(format!("record {index} of kind {kind:?} has a slot of another kind"));
@@ -73,6 +84,16 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         };
         if answered {
             audit.answered += 1;
+            if matches!(
+                kind,
+                RecordKind::CarriedRequirement
+                    | RecordKind::CarriedPostcondition
+                    | RecordKind::Construction
+                    | RecordKind::HeaderInvariant
+                    | RecordKind::LocalInvariant
+            ) {
+                audit.invariants += 1;
+            }
         } else if let Some(why) = listed.get(&number) {
             audit.unsupported.push((*why).clone());
         } else {
@@ -94,6 +115,11 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
         check_claim(state, &drafted.answer.goal.claim, &mut audit.defects);
     }
     audit.draft_only = sources.draft_only.len();
+    audit.carried = sources
+        .draft_only
+        .iter()
+        .filter(|drafted| drafted.kind == DraftKind::CarriedInvariant)
+        .count();
     audit.unformed = sources.unformed.len();
     for slot in &sources.answers {
         match slot {
@@ -103,6 +129,11 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
                     if let ExitAnswer::Judged { answer, .. } = exit {
                         check_claim(state, &answer.goal.claim, &mut audit.defects);
                     }
+                }
+            }
+            Slot::Inputs(inputs) => {
+                for (_, answer) in inputs {
+                    check_claim(state, &answer.goal.claim, &mut audit.defects);
                 }
             }
             Slot::Unanswered | Slot::Other => {}

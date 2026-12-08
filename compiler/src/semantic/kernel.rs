@@ -15,6 +15,7 @@
 
 pub(crate) mod certificate;
 pub(crate) mod derive;
+pub(crate) mod invariant;
 pub(crate) mod permission;
 pub(crate) mod property;
 pub(crate) mod relation;

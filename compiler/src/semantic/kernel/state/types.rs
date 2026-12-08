@@ -167,6 +167,11 @@ impl Types<'_> {
         path.iter().try_fold(at, |at, step| self.step(at, step, &key))
     }
 
+    /// The type of the element `element` names, where the program names it.
+    pub(crate) fn element_type(&self, element: CheckedElement) -> Option<CheckedType> {
+        self.elements.get(element.index()).copied()
+    }
+
     fn element(&self, element: CheckedElement) -> Result<CheckedType, StateFailure> {
         self.elements
             .get(element.index())
