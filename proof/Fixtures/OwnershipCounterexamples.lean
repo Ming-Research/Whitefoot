@@ -828,6 +828,18 @@ call's written entry `w` is not apart from the read entry `w[1]`
 #guard premisesHold paramUnderParam.low
 #guard realizedThroughout (checkRun paramUnderParam.low)
 
+/-- Whether the analysis of function `fn` of `L` holds the reference `r`
+valid on entry to node `j` (`staticValid`). -/
+def validAt (L : Lowered) (fn j : Nat) (r : String) : Bool :=
+  match L.prog[fn]? with
+  | some b => staticValid (analyzeBody cells (L.pr fn) b) j r
+  | none => false
+
+#guard validAt paramUnderParam.low 1 1 "r"
+#eval expectEq "paramUnderParam's first reference valid by the analysis and not by the trace"
+  ((checkRun paramUnderParam.low).of "StaticValidityIsRefValid").head? (some "function 1 node 1: r")
+#guard accepted cells (fun _ _ _ => false) writeThenRead.low.prog
+
 /-- `paramUnderParam` whose `f` reads `r^` after the assignment. -/
 def paramUnderParamRead : Lowered :=
   { paramUnderParam.low with

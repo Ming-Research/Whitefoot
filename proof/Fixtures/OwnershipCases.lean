@@ -840,7 +840,8 @@ def exchangeTransfer : Case where
   id := none
   kind := "accept"
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("x", "Pair", .own), ("y", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
@@ -869,7 +870,8 @@ def delegatePair : Case where
   id := none
   kind := "accept"
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("x", "Pair", .own), ("y", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
@@ -936,7 +938,8 @@ def narrowRowDelegate : Case where
   id := none
   kind := "accept"
   modelRule := none
-  low := { prog := [{
+  low := {
+    prog := [{
       locals := [("x", "Pair", .own)],
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
@@ -1107,7 +1110,7 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("disjointFields", disjointFields, none),
    ("disjointIndexWrite", disjointIndexWrite, some 0), ("updateRuns", updateRuns, some 0),
    ("updateCopy", updateCopy, some 0), ("updateThroughParam", updateThroughParam, some 0),
-   ("rebindParam", rebindParam, some 0), ("paramUnderParam", paramUnderParam, some 0),
+   ("rebindParam", rebindParam, some 0),
    ("exchangeTransfer", exchangeTransfer, some 0), ("delegatePair", delegatePair, some 0),
    ("writeThenRead", writeThenRead, some 0), ("fieldBeside", fieldBeside, some 0),
    ("narrowRowDelegate", narrowRowDelegate, some 0)]
@@ -1279,11 +1282,15 @@ def apartOffRow : List String :=
 
 #eval expectNone "cases whose `.apart` answers are not under two parameters' row entries, one written" apartOffRow
 
+/-- `delegatePair` with `f`'s row reading both its parameters. -/
+def delegatePairReads : Lowered :=
+  { delegatePair.low with
+    prog := delegatePair.low.prog.set 1 { (delegatePair.low.prog.getD 1 {}) with row := [rowReads "p", rowReads "r"] } }
+
 /- The check counts an answer off the row: with `f`'s row removed, both of
 `delegatePair`'s answers are, and with only `reads` entries, both are. -/
 #guard apartOffRowIn (withoutRow delegatePair 1).low == 2
-#guard apartOffRowIn { delegatePair.low with prog := delegatePair.low.prog.set 1
-  { (delegatePair.low.prog.getD 1 {}) with row := [rowReads "p", rowReads "r"] } } == 2
+#guard apartOffRowIn delegatePairReads == 2
 
 /- Each case whose `.apart` answer a call needs: without it, the call's
 written entry and the other argument's entry are not apart. -/
