@@ -242,9 +242,9 @@ grants this permission has not been run. Chapter 12's statements do not say
 that a taken member takes no step that is not defined; part L14's SAFE-1
 needs it, and it is false until the rule asks that each member's obligations
 hold in the state before the first member without the earlier members'
-postconditions. This is reported as an observation for an item of its own;
-block A adds the statement (`TakenMemberStepsDefined`, open) with its premise
-named, so the gap stays visible in the table.
+postconditions. Item 839 amends the rule; block A adds the statement
+(`TakenMemberStepsDefined`, open) with its premise named, so the gap stays
+visible in the table.
 
 The machine shows the same thing apart from any rule. In the fixture
 `lateStuck` the first member never returns and the second member's first
@@ -259,9 +259,9 @@ step that is not defined, and the accesses it makes there are covered by its
 view. It is a fact of the code, not of the execution at hand, and it is what
 the corrected PAR-1 would give of a later member; no sentence of PAR-1 gives
 it today. No block of section 7 proves the statement: its premise's final
-form follows the amendment of PAR-1, and it stays `open` until the item that
-amends the rule. Item 822's condition, every row of the chapter filled,
-therefore leaves this row out.
+form follows the amendment of PAR-1, and it stays `open` until item 839,
+which amends the rule. Item 822's condition, every row of the chapter
+filled, therefore leaves this row out.
 
 The active specification reads the same way (read on 2026-12-07, not run).
 Its PAR-1 permits two adjacent statements by their paths alone and then says
@@ -507,8 +507,8 @@ names and leaves `X` open (section 8).
 | M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statements by `frameWrites_of`, `frameRecords_of` and `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows but `TakenMemberStepsDefined`'s | every statement above, each proved by then | no |
 
-`TakenMemberStepsDefined` (section 4) is no block's: it stays open until the
-item that amends PAR-1, under its own comment line in `theorems.txt`.
+`TakenMemberStepsDefined` (section 4) is no block's: it stays open until
+item 839 amends PAR-1, under its own comment line in `theorems.txt`.
 
 **How the frame lemmas divide.** A strand's step is not only a row's
 control: `stepStrand` also steps by an owed release or end of life and by

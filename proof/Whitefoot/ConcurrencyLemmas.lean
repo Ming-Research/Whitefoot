@@ -22,7 +22,7 @@ join them:
   `ConcurrencyProof/Observables.lean` proves the three simulation
   statements;
 - `TakenMemberStepsDefined`, which no block proves: its premise is what the
-  amendment of PAR-1 is to give.
+  amendment of PAR-1, #839, is to give.
 
 #494, the model of calls and effects, adds two steps of the host: the
 production of a host call's outcome, and the termination. When it merges they
@@ -739,8 +739,8 @@ def MembersRunAlone {C P Q : Type} [Code C P] (c : C) (V : Views Q) (den : Denot
 /-- No member of a taken site is stuck where each member, run alone from the
 machine at its site, takes no step that is not defined (`MembersRunAlone`):
 what SAFE-1 needs of an overlapped execution. No block of the division
-proves it, and it stays open until the amendment of PAR-1, whose rule
-fixes its premise's final form. -/
+proves it, and it stays open until the amendment of PAR-1 (#839), whose
+rule fixes its premise's final form. -/
 def TakenMemberStepsDefined : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
