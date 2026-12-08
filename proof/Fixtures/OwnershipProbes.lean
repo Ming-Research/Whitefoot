@@ -24,7 +24,9 @@ def extraRows : List TRow := [
   { name := "Box<Chain>", fields := ["Chain"], releaseAction := true },
   { name := "Slots<Slots<u64>>", elem := some "Slots<u64>", window := true, rangeKind := some .contiguous },
   { name := "Node", fields := ["Slots<u64>", "Box<Node>"] },
-  { name := "Box<Node>", fields := ["Node"], releaseAction := true }]
+  { name := "Box<Node>", fields := ["Node"], releaseAction := true },
+  { name := "Pair", fields := ["u64", "Slots<u64>", "Box<Pair>"] },
+  { name := "Box<Pair>", fields := ["Pair"], releaseAction := true }]
 
 /-- The row of a type, from these probes' rows and the fixtures'. -/
 def prow (t : T) : TRow := ((extraRows ++ rows).find? (·.name == t)).getD { name := t }
@@ -293,6 +295,52 @@ def probeCoverRange : Lowered := {
         nd [retStatus 0] []] }],
   facts := [(0, .le 0 1), (0, .leLen 1 (at_ "root" [.field 0, .field 0])), (0, .leLen 1 (via "cursor" [.field 0]))] }
 #eval expectVerdict "a range through a cover is bounded by its written base" probeCoverRange none
+
+/-! ## A reference below a cursor, at a loop that rebinds neither [REF-1, REF-2] -/
+
+/-- `r = &root^`; an outer loop whose body forms `k = &r^.key`, holds an inner
+loop that replaces `r^.val` and reads `k^`, and then descends
+`r = &r^.next^`. -/
+def probeInnerKeeps : Lowered := { prog := [{
+    locals := [("root", "Box<Pair>", .own), ("go", "bool", .own), ("again", "bool", .own), ("r", "Pair", .ref),
+      ("k", "u64", .ref)],
+    nodes := [
+      nd [.init "root" (.leaf (lit (boxed (strct [u 1, storage 0 1 0 [none]]))))] [1],
+      nd [.init "go" (.leaf (lit (bool false))), .init "again" (.leaf (lit (bool false))),
+          .formRef "r" (at_ "root" [.field 0])] [2],
+      nd [.branch (B "go")] [3, 7],
+      nd [.formRef "k" (via "r" [.field 0])] [4],
+      nd [.branch (B "again")] [5, 6],
+      nd [.assign (via "r" [.field 1]) (.leaf (lit (storage 0 1 0 [none]))), .read (via "k")] [] (some 4),
+      nd [.formRef "r" (via "r" [.field 2, .field 0]), .scopeExit [["k"]]] [] (some 2),
+      nd [.scopeExit [["root", "go", "again", "r"]]] [8],
+      nd [retStatus 0] []] }] }
+
+/-- `r = &root^`; a loop that descends `r = &r^.next^`; `k = &r^.key`; a
+second loop that replaces `r^.val` and reads `k^`. -/
+def probeLaterKeeps : Lowered := { prog := [{
+    locals := [("root", "Box<Pair>", .own), ("go", "bool", .own), ("again", "bool", .own), ("r", "Pair", .ref),
+      ("k", "u64", .ref)],
+    nodes := [
+      nd [.init "root" (.leaf (lit (boxed (strct [u 1, storage 0 1 0 [none]]))))] [1],
+      nd [.init "go" (.leaf (lit (bool false))), .init "again" (.leaf (lit (bool false))),
+          .formRef "r" (at_ "root" [.field 0])] [2],
+      nd [.branch (B "go")] [3, 4],
+      nd [.formRef "r" (via "r" [.field 2, .field 0])] [] (some 2),
+      nd [.formRef "k" (via "r" [.field 0])] [5],
+      nd [.branch (B "again")] [6, 7],
+      nd [.assign (via "r" [.field 1]) (.leaf (lit (storage 0 1 0 [none]))), .read (via "k")] [] (some 5),
+      nd [.scopeExit [["root", "go", "again", "r", "k"]]] [8],
+      nd [retStatus 0] []] }] }
+
+/-- The model's rejections of a probe, each as its rule and node. -/
+def rejectionsOf (L : Lowered) : List String :=
+  (checkOwnership pcells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
+
+#eval expectEq "a reference below a cursor, at an inner loop that rebinds neither" (rejectionsOf probeInnerKeeps)
+  ["REF-2 at node 5"]
+#eval expectEq "a reference below a cursor, at a later loop that rebinds neither" (rejectionsOf probeLaterKeeps)
+  ["REF-2 at node 6"]
 
 /-! ## A reference variable used as a value [REF-1, REF-3] -/
 
