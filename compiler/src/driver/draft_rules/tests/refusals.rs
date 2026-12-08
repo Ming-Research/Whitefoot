@@ -382,7 +382,7 @@ fn a_fact_the_body_may_change_is_not_kept_past_the_change() {
   count: u64;
 }
 
-fn small(cell: &Cell) -> result: unit reads(cell) contract {
+fn small(cell: &Cell) -> result: unit pure contract {
   requires cell^.count <= 5_u64;
 } {
   return unit;
@@ -415,7 +415,7 @@ fn fill(pair: &Pair) -> result: unit writes(pair) contract {
   return unit;
 }
 
-fn small(pair: &Pair) -> result: unit reads(pair) contract {
+fn small(pair: &Pair) -> result: unit pure contract {
   requires pair^.second <= 5_u64;
 } {
   return unit;
