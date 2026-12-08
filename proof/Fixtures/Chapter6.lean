@@ -2003,6 +2003,13 @@ def chainOf4 : List ItemView := [constNamed "a" "u64" [.num 4 "u64"] 10, constNa
 #guard let p := otherConst [constIn dataIface true "n" (tyP "u64") [.ident "q"] 0,
     constIn dataIface true "q" (tyP "u64") [.num 4 "u64"] 30] [] "n" (tyP "u64")
   elabsTo (mainScope p rootMod rootMain) { left := .name "n" } 4
+-- A named const below zero, `const neg: i8 = -1_i8;` for a parameter of type
+-- `i8`, is a term whose value leaves the range of `u64` [CONST-1 condition 4];
+-- the payload is the condition, the spelling, the value and the range it
+-- leaves [CONST-1 line 1084].
+#guard match runProbe (namedArg [constNamed "neg" "i8" [.num (-1) "i8"] 10] "i8" { left := .name "neg" }) with
+  | .reject r => r.rule == "CONST-1" && r.payload == ["condition 4", "neg", "-1", "u64"]
+  | _ => false
 -- A zero divisor gives no value, so its payload is the condition and the
 -- spelling alone [CONST-1 line 1084].
 #guard match runProbe (namedArg [] "u64" { left := .num 4, op := some ("/", "", .num 0) }) with
