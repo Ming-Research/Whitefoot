@@ -117,12 +117,21 @@ writes (`ConstArgsUnwritten`, CONST-2). Each cover selects, at every frame
 of an activation, within the places its caller compared for it
 (`CoversSelectCallPlaces`). The entry's first activation is the base: at its
 entry node by `EntryReferentsApart`, at its other nodes by the second clause
-of `CoversSelectCallPlaces`; a function no call, start or transfer reaches
-has no other activation. That clause excludes a reading whose valuation moves
-a cover after the entry node: an entry `g(v, w, i, j)` whose row is
+of `CoversSelectCallPlaces`. That clause excludes a reading whose valuation
+moves a cover after the entry node: an entry `g(v, w, i, j)` whose row is
 `reads(w[j]), writes(v[i])`, started with one array for both and `i` and `j`
 apart, with both positions 0 at a later node, where `v[i]` selects a place it
-did not select at the entry node. The statement does not yet speak of an
+did not select at the entry node. Every other activation is begun by a
+step: at a call node by a call, a start or a self-tail transfer, as above;
+at another node by an overlapped run's start of its members [WAIT-2], each a
+new activation that runs at nodes of the starter's function
+(`ControlCellsStructural`) with the starter's reference arguments, whose
+covers select within what the same covers selected at the starter's frame at
+that step (the third clause of `CoversSelectCallPlaces`), where this
+statement at the starter holds two covers apart, each covering itself. The
+third clause excludes a reading that passes a member another reference than
+the starter's for one parameter, as `Fixtures/CallsTesting.lean`'s
+overlapped run shows. The statement does not yet speak of an
 activation that writes what a cover's step reads, the limit
 `CoversSelectCallPlaces` states with its example. -/
 def RowApartSound : Prop :=

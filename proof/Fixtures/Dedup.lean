@@ -394,11 +394,11 @@ def sameUpToDedup (prog : Prog FTy Clause) (callee : String) (o o' : Outcome Pt)
 
 /-- What `ControlCellsStructural` asks of a control at node `i` of `fn`'s
 body `b`: each point it goes on at is placed at a successor of `i` in `fn`,
-and each member entry of an overlapped run at a node of some function. -/
+and each member entry of an overlapped run at a node of `fn`. -/
 abbrev StructuralCtl {T P : Type} (r : Realization T P) (fn : String) (b : BodyView T) (i : Nat)
     (ctl : Control P) : Prop :=
   (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
-    ∀ n ∈ ctl.memberEntries, ∃ (g : String) (j : Nat), r.site n = some (g, j)
+    ∀ n ∈ ctl.memberEntries, ∃ j, r.site n = some (fn, j)
 
 /-- A control that goes on at one point, placed at a successor. -/
 theorem structural_next {T P : Type} {r : Realization T P} {fn : String} {b : BodyView T} {i : Nat}

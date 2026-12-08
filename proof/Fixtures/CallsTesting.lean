@@ -12,7 +12,8 @@ function's row and requirements to whether two reference parameters are apart
 (`rowApart`) where both covers are contract reads, one is a postcondition's
 or a kept position names another value, FN-11 over a body whose block entries and exits are vertices
 of their own (each body giving its count of vertices), ERR-2 over a signed
-type, EFF-3's four conditions, and the host's production of an outcome. They
+type, EFF-3's four conditions, the host's production of an outcome, and the
+third clause of `CoversSelectCallPlaces` at an overlapped run's member. They
 reuse the fixture types, boundaries and scripts of `Fixtures/Calls.lean`.
 -/
 
@@ -337,5 +338,77 @@ def afterProduce : Option (Machine Pt) :=
 -- A production concerns an outstanding call: before the context calls, the
 -- host produces nothing for it.
 #guard (stepAt waitsThenSteps readGives9 (Machine.start waitsThenSteps) (.host [])).isNone
+
+/-! ## An overlapped run's member: the third clause of `CoversSelectCallPlaces`
+
+`main(a, b)` reads `b` and writes `a`, and its node 1 is an overlapped run
+[WAIT-2] of one member, which runs at node 2 of `main` with the starter's
+two references, executed in order on the starter's strand. The run's step
+begins the member's activation at a node that is no call node, from a frame
+that is not the entry's first activation's alone, so neither the first
+clause (a call node) nor the second (the entry's first activation) speaks of
+it. The third does: the member's covers select within what they selected at
+the starter's frame at the run's step (`coversWithin`). A reading that
+passes the member `b`'s reference for `a` fails it. -/
+
+/-- `main`: bindings `A` and `B`, references `a` to `A`'s field and `b` to
+`B`'s, then the run, passing the member its arguments as `pass` gives them
+from `a` and `b`. -/
+def runOf (pass : Held → Held → List (String × Held)) : Script := ⟨[[
+  fun act => .write (v act "A") (.owned (Owned.agg false 0 (.full (u8 0) .nil)))
+    (.write (v act "B") (.owned (Owned.agg false 0 (.full (u8 0) .nil)))
+    (.write (v act "a") (.ref ⟨.binding act "A", [0]⟩)
+    (.write (v act "b") (.ref ⟨.binding act "B", [0]⟩) (.finish (.goto (0, 1)))))),
+  fun act => .read (v act "a") fun ra => .read (v act "b") fun rb =>
+    .finish (.overlap [((0, 2), pass ra rb)] [] (0, 3)),
+  fun _ => .finish (.ret []),
+  fun _ => .finish (.ret [status 0]) ]]⟩
+
+/-- The member passed the starter's references, and passed them swapped. -/
+def passSame (ra rb : Held) : List (String × Held) := [("a", ra), ("b", rb)]
+def passSwapped (ra rb : Held) : List (String × Held) := [("a", rb), ("b", ra)]
+
+/-- `main`'s boundary, `reads(b), writes(a)`. -/
+def runBnd : Boundary FTy Clause := bnd [refP "a", refP "b"] [ent .reads "b" [], ent .writes "a" []]
+
+/-- Points `(0, i)` at node `i` of `main`, each path resolved over the
+fixture's cells. -/
+def runReal : Realization FTy Pt :=
+  { site := fun pt => if pt.1 == 0 then some ("main", pt.2) else none,
+    entry := fun n => if n == "main" then some (0, 0) else none,
+    states := fun _ _ => overlapAt [],
+    val := fun _ _ _ => 0,
+    variantOf := fun _ _ => none,
+    okTag := 0,
+    errTag := 1 }
+
+/-- The machine at the run's node, and the machine after the run's step. -/
+def atRun (c : Script) : Option (Machine Pt) := stepBy c {} (Machine.start c) []
+def afterRun (c : Script) : Option (Machine Pt) := (atRun c).bind fun m => stepBy c {} m []
+
+/-- The root context's running frame. -/
+def topFrame (m : Machine Pt) : Option (Frame Pt) := (m.strand? []).bind fun st => st.frames.head?
+
+/-- Whether the run's step begins an activation no frame had before, at the
+member's entry, from the starter's frame at the run's node. -/
+def beginsMember (c : Script) : Option Bool := do
+  let m₀ ← atRun c
+  let m₁ ← afterRun c
+  let g ← topFrame m₀
+  let fr ← topFrame m₁
+  pure (g.point == (0, 1) && fr.point == (0, 2) && fr.act != g.act &&
+    m₀.strands.all fun y => y.frames.all fun h => h.act != fr.act)
+
+/-- The third clause's conclusion at the member's first running frame. -/
+def memberWithin (c : Script) : Option Bool := do
+  let m₀ ← atRun c
+  let m₁ ← afterRun c
+  let g ← topFrame m₀
+  let fr ← topFrame m₁
+  pure (runReal.coversWithin (comparedCovers runBnd) "main" m₁ fr 2 m₀ g 1)
+
+#guard beginsMember (runOf passSame) == some true
+#guard memberWithin (runOf passSame) == some true
+#guard memberWithin (runOf passSwapped) == some false
 
 end CallTesting
