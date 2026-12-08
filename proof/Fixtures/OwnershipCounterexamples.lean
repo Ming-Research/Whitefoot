@@ -873,6 +873,29 @@ call writes `p^` is refused [REF-2] where `f`'s nodes answer nothing. -/
   (.path ⟨.refParam "p", [.field 0]⟩) (.path ⟨.refParam "r", []⟩)
 #guard !accepted cells (fun _ _ _ => false) writeThenRead.low.prog
 
+/-- `writeThenRead` with `f`'s row `writes(p^), reads(r^.0)`, what its body
+reads, and the `.apart` pair that row gives. -/
+def narrowRowRead : Lowered :=
+  { writeThenRead.low with
+    prog := writeThenRead.low.prog.set 1
+      { (writeThenRead.low.prog.getD 1 {}) with row := [rowWrites "p", rowReads "r" [.field 0]] },
+    facts := apartBoth 1 ⟨.refParam "p", []⟩ ⟨.refParam "r", [.field 0]⟩ }
+
+/-- The nodes of function `fn` of `L` at which the analysis rejects. -/
+def rejectedNodes (L : Lowered) (fn : Nat) : List Nat :=
+  match L.prog[fn]? with
+  | some b => (analyzeBody cells (L.pr fn) b).rejections.map (·.node)
+  | none => []
+
+/- A check of what the conservative judgment does with a narrow row, as REF-2
+states it: the call's write of `p^` is compared with `r`'s whole target, which
+no row entry of `r` covers, so no answer keeps the two apart and `r` ends, and
+the read of `r^.0` at `f`'s node 1 is refused, though every premise holds and
+the listed answer is the row's. -/
+#guard (rowsMissed narrowRowRead).isEmpty && apartOffRowIn narrowRowRead == 0
+#guard !accepted cells narrowRowRead.pr narrowRowRead.prog
+#eval expectEq "narrowRowRead's nodes the analysis rejects in f" (rejectedNodes narrowRowRead 1) [1]
+
 /-- `paramUnderParam` whose `f` reads `r^` after the assignment, its nodes
 answering that `p^` and `r^` are apart, as its row does. -/
 def paramUnderParamRead : Lowered :=

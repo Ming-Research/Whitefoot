@@ -428,13 +428,23 @@ row reading `r^` too, `!refArgsApart`) and `paramUnderParamRead`
 `p^`, its nodes answer that the two are apart, as its row does; `passedOnRead`
 passes `&r^` on before its assignment, which would otherwise end `r`.
 
-With item 494's `rowApart` answering `.apart`, the conservative judgment
-across two reference parameters refuses no read of a reached parameter after
-a write below another: every write and read through a parameter, a callee's
-substituted entries included, lies under an entry of the row (`rowsCover`),
-the write's under a `writes` entry, so the two places are apart. It ends only
-references under parameters the row does not reach, which no access of a
-program that meets `rowsCover` reads.
+The conservative judgment compares a write below one reference parameter with
+the whole target of another parameter's holder, `.refParam r` with no steps,
+not with the parts of it the row names. `rowApart` answers `.apart` only for
+places under compared paths, and a whole target lies under no entry
+`reads(r^.0)`. So a body that writes structurally below one parameter (an
+aggregate or window assignment, a call whose written path is no primitive, an
+update's commit) and then reads another, whose row names only parts of it, is
+refused [REF-2], as the draft states REF-2 (`spec/next/kernel-spec.md`, REF-2:
+a proper prefix of the selected path, judged by OWN-7 conservatively).
+`narrowRowRead` is its check: `writeThenRead` with `f`'s row
+`writes(p^), reads(r^.0)` and the pair that row gives meets every premise and
+is refused at `f`'s node 1. Its row must name the parameter's whole referent
+for the read to be accepted. Whether REF-2 should instead keep `r` valid when
+every row entry of its parameter at or below its target is apart from the
+write is a rule of the draft, handed to item 494, which owns `rowApart` and
+its reading by part L4, and to part L6, beside the calls the cut rows leave
+out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
 
 ## The shared lemmas
 
