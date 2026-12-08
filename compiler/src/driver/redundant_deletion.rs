@@ -761,7 +761,10 @@ impl Sources<'_, '_, '_> {
                 Ok(true)
             }
             Production::AtomicStmt => self.block_ends(source, &statements(inner)?),
-            Production::LoopStmt => Ok(!self.exits(source, inner)?),
+            Production::LoopStmt => Ok(!self
+                .nodes_under(source, inner)?
+                .into_iter()
+                .any(|node| self.production(source, node).is_ok_and(|production| production == Production::BreakStmt))),
             _ => Ok(false),
         }
     }
