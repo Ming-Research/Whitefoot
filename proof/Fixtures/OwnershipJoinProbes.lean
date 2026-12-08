@@ -372,4 +372,69 @@ def tempRef : Lowered :=
 #eval expectEq "tempRef: StaticValidityIsRefValid" ((checkRun tempRef).of "StaticValidityIsRefValid")
   ["function 0 node 3: r"]
 
+/-! ## An alias of a loop-carried indexed reference, after its index is read again
+
+`r` carries `&x[i].0` around the loop, so the head's summary names the path
+`x[s].0` with the formation's own symbol `s`. In the body `q = &r^` takes that
+path, the formation `r = &x[i].0` reads `s` again, and a write of `x[j]`, with
+`i != j` true and proved there, is judged apart from `q`'s `x[s].0`, while `q`
+holds the element the last iteration selected, which the write replaces. The
+judgment accepts the read through `q` that follows, and the trace has ended
+`q`. Under the run's valuation `q`'s location no longer selects what `q`
+holds, so the frame does not agree from the write's node on and the read's
+step does not realize its node: no statement's premises hold of this run.
+REF-1 gives the head's index an identity of its own, which no fact about the
+index read in the body reaches. -/
+
+/-- Symbol 0 is read from `i` and symbol 1 from `j`; the loop runs twice, with
+`i`, `j` as 0, 2 and then 1, 0. -/
+def staleAlias : Lowered :=
+  { prog := [{
+      locals := [("x", "Slots<Box<u64>>", .own), ("y", "Box<u64>", .own), ("i", "u64", .own), ("j", "u64", .own),
+        ("more", "bool", .own), ("again", "bool", .own), ("r", "u64", .ref), ("q", "u64", .ref)],
+      syms := [(0, "i"), (1, "j")],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [boxed (u 1), boxed (u 2), boxed (u 3)])))] [1],
+        nd [.init "y" (.leaf (lit (boxed (u 0))))] [2],
+        nd [.init "i" (.leaf (lit (u 0)))] [3],
+        nd [.init "j" (.leaf (lit (u 2)))] [4],
+        nd [.init "more" (.leaf (lit (bool true)))] [5],
+        nd [.init "again" (.leaf (lit (bool true)))] [6],
+        nd [.formRef "r" (at_ "y" [.field 0])] [7],
+        nd [.branch (B "more")] [8, 16],
+        nd [.formRef "q" (via "r")] [9],
+        nd [.formRef "r" (at_ "x" [.index "Slots<Box<u64>>" 0, .field 0])] [10],
+        nd [.assign (at_ "x" [.index "Slots<Box<u64>>" 1]) (.leaf (lit (boxed (u 9)))), .scopeExit []] [11],
+        nd [.read (via "q")] [12],
+        nd [.assign (B "i") (.leaf (lit (u 1))), .scopeExit []] [13],
+        nd [.assign (B "j") (.leaf (lit (u 0))), .scopeExit []] [14],
+        nd [.assign (B "more") (.leaf (bare (B "again"))), .scopeExit []] [15],
+        nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit [["q"]]] [] (some 7),
+        nd [.scopeExit [["x", "y", "i", "j", "more", "again", "r"]]] [17],
+        nd [retStatus 0] []] }],
+    facts := [(0, .ltLen 0 (B "x")), (0, .ltLen 1 (B "x")), (0, .ne 0 1)] }
+
+/-- Whether every fact of a lowering holds, under the run's valuation, at
+each machine of its run whose root frame is about to step at a node `ask`
+names. -/
+def factsHoldAt (L : Lowered) (ask : Nat → Bool) : Bool :=
+  (machinesFrom L 400 (Machine.start L) []).all fun (m, vals) =>
+    match rootFrame m with
+    | some (st, f) =>
+      !(st.pending.isEmpty && ask f.point.2) ||
+        L.facts.all fun (g, q) => g != f.point.1 || q.holds cells (valOf vals f.act) m.store f.act
+    | none => true
+
+#eval expectEq "staleAlias: its rejections"
+  ((checkOwnership cells staleAlias.pr staleAlias.prog).map fun r => s!"{r.rule} at node {r.node}: {r.payload}") []
+#eval expectEq "staleAlias: the premises that judge the program alone" (premisesHold staleAlias) true
+#eval expectEq "staleAlias: its facts hold at every step of the loop"
+  (factsHoldAt staleAlias fun j => decide (7 ≤ j) && decide (j < 16)) true
+#eval expectEq "staleAlias: StaticValidityIsRefValid" ((checkRun staleAlias).of "StaticValidityIsRefValid").head?
+  (some "function 0 node 11: q")
+#eval expectEq "staleAlias: the frame at the write's node does not agree"
+  (((checkRun staleAlias).of "FrameAgrees").contains "function 0 node 10") true
+#eval expectEq "staleAlias: steps that do not realize their node" ((checkRun staleAlias).of "realizes")
+  ["function 0 node 11"]
+
 end OwnJoinProbe
