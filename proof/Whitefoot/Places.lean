@@ -87,7 +87,10 @@ holds is known only along the paths the row names [STATE-6], and every caller
 compared those paths across its arguments [EFF-5]. That is the node's answer
 for every judgment that asks OWN-7 there; chapter 9's judgments read it
 through `OverlapAt.withRow`, and a judgment that takes `pr` as a parameter
-reads it once its `pr` at the node is built from the same row. -/
+reads it once its `pr` at the node is built from the same row. Until then
+the derivation that answers its other questions answers `apart` no, so such
+places overlap for it, which refuses more and admits no pair `rowApart`
+refuses. -/
 inductive Query (Ty : Type) where
   | ne (a b : Sym)
   | lt (a b : Sym)
