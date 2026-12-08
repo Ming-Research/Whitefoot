@@ -32,6 +32,8 @@ use crate::semantic::kernel::state::values::{Step, ValueId};
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedStatement, CheckedType};
 
+mod adversarial;
+
 /// `Leaf` declares an invariant, `Mid` one of its own over a `Leaf` part,
 /// and `Top` none, over a `Mid` and a `Leaf`.
 const LEAVES: &str = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}\n\nstruct Mid {\n  pad: u64;\n  leaf: Leaf;\n  invariant padded(mid): mid.pad <= 4_u64;\n}\n\nstruct Top {\n  mid: Mid;\n  leaf: Leaf;\n}\n\n";
