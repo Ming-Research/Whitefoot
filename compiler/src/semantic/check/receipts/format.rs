@@ -40,6 +40,36 @@ pub(in crate::semantic::check) struct ReceiptEvidence {
     pub(in crate::semantic::check) range_formations:
         BTreeMap<ReceiptNodePath, Vec<Vec<ReceiptPartition>>>,
     pub(in crate::semantic::check) separations: Vec<bool>,
+    /// [PAR-1] each statement's latest earlier statement its proofs rest on.
+    pub(in crate::semantic::check) members: BTreeMap<ReceiptNodePath, ReceiptReliance>,
+    /// [PAR-1] each planned separation's, in plan order.
+    pub(in crate::semantic::check) separation_reliance: Vec<Option<ReceiptReliance>>,
+    /// [PAR-2] each counted loop's body obligation that rests on another
+    /// iteration.
+    pub(in crate::semantic::check) iterations: BTreeMap<ReceiptNodePath, ReceiptIteration>,
+}
+
+/// What one proof rests on in an earlier statement [PAR-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::semantic::check) struct ReceiptReliance {
+    pub(in crate::semantic::check) statement: ReceiptNodePath,
+    pub(in crate::semantic::check) obligation: ReceiptNodePath,
+    pub(in crate::semantic::check) fact: Option<ReceiptNodePath>,
+}
+
+/// What one body obligation rests on in another iteration [PAR-2].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::semantic::check) struct ReceiptIteration {
+    pub(in crate::semantic::check) obligation: ReceiptNodePath,
+    pub(in crate::semantic::check) fact: Option<ReceiptNodePath>,
+}
+
+impl ReceiptReliance {
+    fn paths(&self) -> impl Iterator<Item = &ReceiptNodePath> {
+        [&self.statement, &self.obligation]
+            .into_iter()
+            .chain(self.fact.as_ref())
+    }
 }
 
 /// One proved range partition [PAR-2]. Its affine terms are the analysis's
@@ -95,6 +125,9 @@ impl ProofReceipt {
             bounds,
             range_formations,
             separations: _,
+            members,
+            separation_reliance,
+            iterations,
         } = &self.evidence;
         self.operation_intervals
             .keys()
@@ -107,6 +140,18 @@ impl ProofReceipt {
                     .flatten()
                     .filter_map(|partition| partition.range.path()),
             )
+            .chain(members.keys())
+            .chain(members.values().flat_map(ReceiptReliance::paths))
+            .chain(
+                separation_reliance
+                    .iter()
+                    .flatten()
+                    .flat_map(ReceiptReliance::paths),
+            )
+            .chain(iterations.keys())
+            .chain(iterations.values().flat_map(|iteration| {
+                std::iter::once(&iteration.obligation).chain(iteration.fact.as_ref())
+            }))
     }
 
     pub(in crate::semantic::check) fn encode(&self) -> Option<Vec<u8>> {
@@ -118,6 +163,9 @@ impl ProofReceipt {
                     bounds,
                     range_formations,
                     separations,
+                    members,
+                    separation_reliance,
+                    iterations,
                 },
         } = self;
         let spellings = self
@@ -194,6 +242,27 @@ impl ProofReceipt {
         output
             .bytes
             .extend(separations.iter().map(|proved| u8::from(*proved)));
+        output.count(members.len())?;
+        for (path, reliance) in members {
+            output.path(path)?;
+            output.reliance(reliance)?;
+        }
+        output.count(separation_reliance.len())?;
+        for reliance in separation_reliance {
+            match reliance {
+                None => output.bytes.push(0),
+                Some(reliance) => {
+                    output.bytes.push(1);
+                    output.reliance(reliance)?;
+                }
+            }
+        }
+        output.count(iterations.len())?;
+        for (path, ReceiptIteration { obligation, fact }) in iterations {
+            output.path(path)?;
+            output.path(obligation)?;
+            output.optional_path(fact.as_ref())?;
+        }
         Some(output.bytes)
     }
 
@@ -272,6 +341,32 @@ impl ProofReceipt {
         for _ in 0..input.u32()? {
             separations.push(input.flag()?);
         }
+        let mut members = BTreeMap::new();
+        for _ in 0..input.u32()? {
+            let path = input.path()?;
+            if members.insert(path, input.reliance()?).is_some() {
+                return None;
+            }
+        }
+        let mut separation_reliance = Vec::new();
+        for _ in 0..input.u32()? {
+            separation_reliance.push(if input.flag()? {
+                Some(input.reliance()?)
+            } else {
+                None
+            });
+        }
+        let mut iterations = BTreeMap::new();
+        for _ in 0..input.u32()? {
+            let path = input.path()?;
+            let iteration = ReceiptIteration {
+                obligation: input.path()?,
+                fact: input.optional_path()?,
+            };
+            if iterations.insert(path, iteration).is_some() {
+                return None;
+            }
+        }
         if !input.bytes.is_empty() {
             return None;
         }
@@ -282,6 +377,9 @@ impl ProofReceipt {
                 bounds,
                 range_formations,
                 separations,
+                members,
+                separation_reliance,
+                iterations,
             },
         })
     }
@@ -315,6 +413,23 @@ impl ReceiptWriter {
             self.u32(*component);
         }
         Some(())
+    }
+
+    fn optional_path(&mut self, path: Option<&ReceiptNodePath>) -> Option<()> {
+        match path {
+            None => self.bytes.push(0),
+            Some(path) => {
+                self.bytes.push(1);
+                self.path(path)?;
+            }
+        }
+        Some(())
+    }
+
+    fn reliance(&mut self, reliance: &ReceiptReliance) -> Option<()> {
+        self.path(&reliance.statement)?;
+        self.path(&reliance.obligation)?;
+        self.optional_path(reliance.fact.as_ref())
     }
 
     fn capture(&mut self, capture: &ReceiptCapture) -> Option<()> {
@@ -401,6 +516,18 @@ impl<'a> ReceiptReader<'a> {
         Some(ReceiptNodePath { item, components })
     }
 
+    fn optional_path(&mut self) -> Option<Option<ReceiptNodePath>> {
+        Some(if self.flag()? { Some(self.path()?) } else { None })
+    }
+
+    fn reliance(&mut self) -> Option<ReceiptReliance> {
+        Some(ReceiptReliance {
+            statement: self.path()?,
+            obligation: self.path()?,
+            fact: self.optional_path()?,
+        })
+    }
+
     fn capture(&mut self) -> Option<ReceiptCapture> {
         Some(match self.take(1)?[0] {
             0 => ReceiptCapture::Source(self.path()?),
@@ -433,7 +560,10 @@ impl<'a> ReceiptReader<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProofReceipt, ReceiptCapture, ReceiptEvidence, ReceiptNodePath, ReceiptPartition};
+    use super::{
+        ProofReceipt, ReceiptCapture, ReceiptEvidence, ReceiptIteration, ReceiptNodePath,
+        ReceiptPartition, ReceiptReliance,
+    };
     use crate::semantic::entailment::ProvedAffineIndexMap;
     use crate::semantic::entailment::affine::{AffineForm, AffineTermId};
     use crate::semantic::entailment::operation_facts::Interval;
@@ -508,6 +638,29 @@ mod tests {
                     ]],
                 )]),
                 separations: vec![true, false],
+                members: BTreeMap::from([(
+                    path("operation item", &[7]),
+                    ReceiptReliance {
+                        statement: path("operation item", &[6]),
+                        obligation: path("operation item", &[7, 2]),
+                        fact: Some(path("operation item", &[6, 1])),
+                    },
+                )]),
+                separation_reliance: vec![
+                    None,
+                    Some(ReceiptReliance {
+                        statement: path("operation item", &[5]),
+                        obligation: path("partition item", &[2]),
+                        fact: None,
+                    }),
+                ],
+                iterations: BTreeMap::from([(
+                    path("loop item", &[3]),
+                    ReceiptIteration {
+                        obligation: path("loop item", &[3, 4]),
+                        fact: Some(path("loop item", &[3, 1])),
+                    },
+                )]),
             },
         }
     }

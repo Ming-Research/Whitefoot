@@ -37,7 +37,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::semantic::entailment::{
     DerivationId, EntailmentCallee, FunctionEntailment, FunctionPostconditionProof,
-    PermissionEvidence, PermissionRangePartition, PostconditionAggregate, PostconditionSchedule,
+    IterationReliance, PermissionEvidence, PermissionRangePartition, PostconditionAggregate,
+    PostconditionSchedule, Reliance,
 };
 use crate::semantic::model::{
     CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
@@ -47,7 +48,10 @@ use crate::semantic::places::{CaptureId, CapturedPlaceId, FormalOffsetId};
 use crate::semantic::postcondition::CheckedPostcondition;
 use crate::syntax::NodeId;
 use crate::{DeclarationId, DeclarationRole, NodePath};
-use format::{ProofReceipt, ReceiptCapture, ReceiptEvidence, ReceiptNodePath, ReceiptPartition};
+use format::{
+    ProofReceipt, ReceiptCapture, ReceiptEvidence, ReceiptIteration, ReceiptNodePath,
+    ReceiptPartition, ReceiptReliance,
+};
 
 /// The identifier kinds a checked value's rendering can carry, by the
 /// newtype names their derived `Debug` prints.
@@ -925,7 +929,46 @@ impl<'unit> DeclarationInventory<'unit> {
             bounds,
             range_formations,
             separations,
+            members,
+            separation_reliance,
+            iterations,
         } = &entailment.permission_evidence;
+        let reliance = |reliance: &Reliance| {
+            Some(ReceiptReliance {
+                statement: path(&reliance.statement)?,
+                obligation: path(&reliance.obligation)?,
+                fact: match &reliance.fact {
+                    Some(fact) => Some(path(fact)?),
+                    None => None,
+                },
+            })
+        };
+        let members = members
+            .iter()
+            .map(|(node, rests)| Some((path(node)?, reliance(rests)?)))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        let separation_reliance = separation_reliance
+            .iter()
+            .map(|rests| match rests {
+                Some(rests) => Some(Some(reliance(rests)?)),
+                None => Some(None),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let iterations = iterations
+            .iter()
+            .map(|(node, rests)| {
+                Some((
+                    path(node)?,
+                    ReceiptIteration {
+                        obligation: path(&rests.obligation)?,
+                        fact: match &rests.fact {
+                            Some(fact) => Some(path(fact)?),
+                            None => None,
+                        },
+                    },
+                ))
+            })
+            .collect::<Option<BTreeMap<_, _>>>()?;
         let bounds = bounds
             .iter()
             .map(|(node, outcomes)| Some((path(node)?, outcomes.clone())))
@@ -968,6 +1011,9 @@ impl<'unit> DeclarationInventory<'unit> {
                 bounds,
                 range_formations,
                 separations: separations.clone(),
+                members,
+                separation_reliance,
+                iterations,
             },
         })
     }
@@ -990,9 +1036,52 @@ impl<'unit> DeclarationInventory<'unit> {
                     bounds,
                     range_formations,
                     separations,
+                    members,
+                    separation_reliance,
+                    iterations,
                 },
         } = receipt;
         let path = |node: &ReceiptNodePath| unit_path(node, items);
+        let reliance = |reliance: &ReceiptReliance| {
+            Some(Reliance {
+                statement: path(&reliance.statement)?,
+                obligation: path(&reliance.obligation)?,
+                fact: match &reliance.fact {
+                    Some(fact) => Some(path(fact)?),
+                    None => None,
+                },
+            })
+        };
+        let members = members
+            .iter()
+            .map(|(node, rests)| Some((path(node)?, reliance(rests)?)))
+            .collect::<Option<BTreeMap<_, _>>>()?;
+        // One entry per planned query, as for the proved bits [PAR-1].
+        if separation_reliance.len() != separations.len() {
+            return None;
+        }
+        let separation_reliance = separation_reliance
+            .iter()
+            .map(|rests| match rests {
+                Some(rests) => Some(Some(reliance(rests)?)),
+                None => Some(None),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let iterations = iterations
+            .iter()
+            .map(|(node, rests)| {
+                Some((
+                    path(node)?,
+                    IterationReliance {
+                        obligation: path(&rests.obligation)?,
+                        fact: match &rests.fact {
+                            Some(fact) => Some(path(fact)?),
+                            None => None,
+                        },
+                    },
+                ))
+            })
+            .collect::<Option<BTreeMap<_, _>>>()?;
         let operation_intervals = operation_intervals
             .iter()
             .map(|(node, intervals)| Some((path(node)?, intervals.clone())))
@@ -1066,6 +1155,9 @@ impl<'unit> DeclarationInventory<'unit> {
                 bounds,
                 range_formations,
                 separations: separations.clone(),
+                members,
+                separation_reliance,
+                iterations,
             },
             ..FunctionEntailment::default()
         })

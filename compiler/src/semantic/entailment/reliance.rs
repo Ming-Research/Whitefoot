@@ -1,0 +1,1138 @@
+//! [PAR-1, PAR-2] Which earlier statement of its block, or which other
+//! iteration of its counted loop, a member's proofs rest on.
+//!
+//! The walk marks where each statement began: how many flow events and
+//! derivation nodes existed then, so every event belongs to the statement
+//! whose walk created it. A proof rests on an earlier statement when its
+//! derivation reaches an event that statement's walk created, or a node that
+//! names a source node inside it. A join or a snapshot restates its parents'
+//! facts and is walked through; a local invariant's conclusion is walked to
+//! the AUTO proof of its target. What the walk cannot look into rests on
+//! everything walked before it: a written certificate, a proof the range
+//! judgment gives later, an undischarged outcome, and a loop's written
+//! invariant, which holds at an iteration only because the iterations before
+//! it completed, so a body obligation that uses it also rests on another
+//! iteration.
+
+use std::collections::{BTreeMap, HashMap};
+
+use super::state::{DerivationId, DerivationLedger, DerivationNode, FlowEventId, FlowEventKind};
+use super::{
+    CallGoalDisposition, FunctionEntailment, IterationReliance, Reliance, SourceAffineFactRef,
+};
+use super::super::model::{CheckedExpression, CheckedFunction, CheckedLoopId, CheckedStatement};
+use super::super::obligations::{ObligationRecord, RecordAnswer};
+use crate::NodePath;
+
+/// Where one statement's walk began.
+pub(super) struct StatementMark {
+    pub(super) path: NodePath,
+    pub(super) events: usize,
+    pub(super) nodes: usize,
+}
+
+/// The invariant whose proved conclusion one S16 event publishes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum InvariantSource {
+    /// A local invariant, by source ordinal.
+    SourceProof(u32),
+    /// A written invariant of a loop.
+    Loop(CheckedLoopId),
+}
+
+/// What one function's walk leaves for this judgment.
+pub(super) struct Walk {
+    pub(super) marks: Vec<StatementMark>,
+    pub(super) invariant_events: Vec<(FlowEventId, InvariantSource)>,
+    /// For each local invariant by source ordinal, its AUTO target proofs,
+    /// or none.
+    pub(super) source_proof_derivations: Vec<Vec<DerivationId>>,
+    /// Calls whose range clauses the range judgment proves after the walk.
+    pub(super) range_calls: Vec<NodePath>,
+}
+
+/// The node [PAR-1]'s planned separation queries name a statement by, where
+/// the statement can be a member.
+pub(super) fn permission_site(statement: &CheckedStatement) -> Option<&NodePath> {
+    match statement {
+        CheckedStatement::Proof(proof) => Some(&proof.node_path),
+        CheckedStatement::Let { node_path, .. }
+        | CheckedStatement::Set { node_path, .. }
+        | CheckedStatement::Evaluate { node_path, .. }
+        | CheckedStatement::DropExpression { node_path, .. } => Some(node_path),
+        CheckedStatement::Match {
+            scrutinee: CheckedExpression::UserCall { call, .. },
+            ..
+        } => Some(call),
+        // A conditional member is named by its inner call, but PAR-1 needs
+        // the state before the entire statement, not the arm's stronger
+        // condition. The inner Evaluate has a different site.
+        CheckedStatement::Match { .. } => {
+            super::super::permission::conditional_call(statement).map(|conditional| conditional.site)
+        }
+        _ => None,
+    }
+}
+
+type Members = BTreeMap<NodePath, Reliance>;
+type Iterations = BTreeMap<NodePath, IterationReliance>;
+
+/// Records in `entailment`'s permission evidence what each member's
+/// obligations, each planned separation and each counted loop's body rest on.
+pub(super) fn record(function: &CheckedFunction, walk: &Walk, entailment: &mut FunctionEntailment) {
+    let body = Body::of(function.body.as_deref().unwrap_or_default());
+    let judged = Judgment::new(walk, entailment, &function.obligations, &body).map(|mut judgment| {
+        let roots = judgment.roots(walk);
+        let members = judgment.members(&roots);
+        let separations = judgment.separations();
+        let iterations = judgment.iterations(&roots);
+        (members, separations, iterations)
+    });
+    let (members, separations, iterations) =
+        judged.unwrap_or_else(|| body.refuse_all(&entailment.permission_separations));
+    entailment.permission_evidence.members = members;
+    entailment.permission_evidence.separation_reliance = separations;
+    entailment.permission_evidence.iterations = iterations;
+}
+
+/// The body's blocks, each statement found by its node.
+struct Body<'f> {
+    blocks: Vec<Vec<&'f CheckedStatement>>,
+    /// Block and index of each statement, by its node's components.
+    index: HashMap<&'f [u32], (usize, usize)>,
+    /// The statement each permission site names.
+    sites: HashMap<&'f NodePath, &'f CheckedStatement>,
+    loops: Vec<(CheckedLoopId, &'f NodePath)>,
+}
+
+impl<'f> Body<'f> {
+    fn of(statements: &'f [CheckedStatement]) -> Self {
+        let mut body = Self {
+            blocks: Vec::new(),
+            index: HashMap::new(),
+            sites: HashMap::new(),
+            loops: Vec::new(),
+        };
+        let mut pending = vec![statements];
+        while let Some(block) = pending.pop() {
+            let id = body.blocks.len();
+            for (position, statement) in block.iter().enumerate() {
+                body.index
+                    .insert(statement.statement_path().components(), (id, position));
+                if let Some(site) = permission_site(statement) {
+                    body.sites.insert(site, statement);
+                }
+                if let CheckedStatement::CountedRange { id, node_path, .. } = statement {
+                    body.loops.push((*id, node_path));
+                }
+                nested_blocks(statement, &mut pending);
+            }
+            body.blocks.push(block.iter().collect());
+        }
+        body
+    }
+
+    /// Every statement enclosing `node`, by block and index, outermost first.
+    fn enclosing(&self, node: &NodePath) -> Vec<(usize, usize)> {
+        let components = node.components();
+        (1..=components.len())
+            .filter_map(|length| self.index.get(&components[..length]).copied())
+            .collect()
+    }
+
+    fn statement(&self, (block, index): (usize, usize)) -> &'f CheckedStatement {
+        self.blocks[block][index]
+    }
+
+    /// Fail closed: every statement rests on the one before it, no planned
+    /// separation is usable inside a run, and no counted loop is permitted.
+    fn refuse_all(
+        &self,
+        separations: &[super::super::permission::PermissionSeparationProof],
+    ) -> (Members, Vec<Option<Reliance>>, Iterations) {
+        let mut members = BTreeMap::new();
+        for block in &self.blocks {
+            for pair in block.windows(2) {
+                let [before, statement] = pair else {
+                    continue;
+                };
+                members.insert(
+                    statement.statement_path().clone(),
+                    Reliance {
+                        statement: before.statement_path().clone(),
+                        obligation: statement.statement_path().clone(),
+                        fact: None,
+                    },
+                );
+            }
+        }
+        let iterations = self
+            .loops
+            .iter()
+            .map(|(_, path)| {
+                (
+                    (*path).clone(),
+                    IterationReliance {
+                        obligation: (*path).clone(),
+                        fact: None,
+                    },
+                )
+            })
+            .collect();
+        // Each separation rests on everything before its pair.
+        let separations = separations
+            .iter()
+            .map(|proof| {
+                Some(Reliance {
+                    statement: proof.query.first.clone(),
+                    obligation: proof.query.second.clone(),
+                    fact: None,
+                })
+            })
+            .collect();
+        (members, separations, iterations)
+    }
+}
+
+/// The blocks one statement holds directly. The match is exhaustive, so a
+/// new form with a block cannot hide its statements from this judgment.
+fn nested_blocks<'f>(statement: &'f CheckedStatement, pending: &mut Vec<&'f [CheckedStatement]>) {
+    match statement {
+        CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
+            pending.extend(arms.iter().map(|arm| arm.body.as_slice()));
+        }
+        CheckedStatement::Loop { body, .. }
+        | CheckedStatement::CountedRange { body, .. }
+        | CheckedStatement::Atomic { body, .. } => pending.push(body.as_slice()),
+        CheckedStatement::Let { .. }
+        | CheckedStatement::DestructuringLet { .. }
+        | CheckedStatement::PropagateLet { .. }
+        | CheckedStatement::Set { .. }
+        | CheckedStatement::Proof(_)
+        | CheckedStatement::DropExpression { .. }
+        | CheckedStatement::Evaluate { .. }
+        | CheckedStatement::Return { .. }
+        | CheckedStatement::Give { .. }
+        | CheckedStatement::Break { .. }
+        | CheckedStatement::Continue { .. } => {}
+    }
+}
+
+/// A place in walk order: 0 before every statement, and the ordinal of a
+/// statement's walk plus one for everything that walk created.
+type Position = u32;
+
+/// Where a fact the walk reached stands.
+#[derive(Clone, Copy, Debug)]
+enum Origin {
+    Event(FlowEventId),
+    /// The statement at this position, or a proof the walk does not look
+    /// into that stands there.
+    Statement(Position),
+    /// A reference the walk cannot follow.
+    Unattributed,
+}
+
+/// The latest fact a proof reaches.
+#[derive(Clone, Copy, Debug)]
+struct Hit {
+    position: Position,
+    /// The proof may rest on anything walked up to `position`, not on one
+    /// fact there.
+    opaque: bool,
+    origin: Origin,
+}
+
+impl Hit {
+    const UNATTRIBUTED: Self = Self {
+        position: Position::MAX,
+        opaque: true,
+        origin: Origin::Unattributed,
+    };
+
+    /// This hit as a proof that begins at `threshold` reads it: an opaque
+    /// hit at or after the threshold rests on everything before it, and a
+    /// fact the threshold's own statement established is its own.
+    fn before(self, threshold: Position) -> Option<Self> {
+        if self.position < threshold {
+            Some(self)
+        } else if self.opaque {
+            Some(Self {
+                position: threshold.saturating_sub(1),
+                ..self
+            })
+        } else {
+            None
+        }
+    }
+}
+
+impl Hit {
+    /// This hit, reached from a node created before the statement at
+    /// `threshold` began, as that statement's proof reads it. Such a node
+    /// reaches only facts walked before; one that seems to stand later is
+    /// read as resting on everything before the statement.
+    fn created_before(self, threshold: Position) -> Self {
+        if self.position < threshold {
+            self
+        } else {
+            Self {
+                position: threshold.saturating_sub(1),
+                opaque: true,
+                ..self
+            }
+        }
+    }
+}
+
+fn later(left: Option<Hit>, right: Option<Hit>) -> Option<Hit> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(if right.position > left.position {
+            right
+        } else {
+            left
+        }),
+        (left, None) => left,
+        (None, right) => right,
+    }
+}
+
+/// One thing a derivation node holds besides its parents.
+enum Item<'l> {
+    /// A fact the walk of the statement creating this event established.
+    Event(FlowEventId),
+    /// A fact stated at this source node.
+    Path(&'l NodePath),
+    /// A proved invariant's conclusion, and the event that published it.
+    Invariant(Option<InvariantSource>, FlowEventId),
+    /// A source-affine premise.
+    Premise(SourceAffineFactRef),
+}
+
+/// One proof a statement needs, or a proof it needs that the walk cannot
+/// look into.
+struct Root<'e> {
+    site: &'e NodePath,
+    proofs: Option<Vec<DerivationId>>,
+}
+
+struct Judgment<'a> {
+    body: &'a Body<'a>,
+    marks: &'a [StatementMark],
+    ledger: &'a DerivationLedger,
+    entailment: &'a FunctionEntailment,
+    records: &'a [ObligationRecord],
+    positions: HashMap<&'a [u32], Position>,
+    invariants: HashMap<FlowEventId, InvariantSource>,
+    /// Each local invariant's position and AUTO proofs, by source ordinal.
+    source_proofs: Vec<(Position, &'a [DerivationId])>,
+    loops: HashMap<CheckedLoopId, Position>,
+    /// The latest fact each node reaches, with no threshold.
+    reached: HashMap<u32, Option<Hit>>,
+}
+
+impl<'a> Judgment<'a> {
+    /// None when a statement was walked twice, so that its walk is not one
+    /// span of the event order.
+    fn new(
+        walk: &'a Walk,
+        entailment: &'a FunctionEntailment,
+        records: &'a [ObligationRecord],
+        body: &'a Body<'a>,
+    ) -> Option<Self> {
+        let mut positions = HashMap::new();
+        for (ordinal, mark) in walk.marks.iter().enumerate() {
+            let position = Position::try_from(ordinal + 1).ok()?;
+            if positions.insert(mark.path.components(), position).is_some() {
+                return None;
+            }
+        }
+        let source_proofs = entailment
+            .source_proofs
+            .iter()
+            .enumerate()
+            .map(|(ordinal, proof)| {
+                (
+                    positions
+                        .get(proof.node_path.components())
+                        .copied()
+                        .unwrap_or(Position::MAX),
+                    walk.source_proof_derivations
+                        .get(ordinal)
+                        .map_or(&[][..], Vec::as_slice),
+                )
+            })
+            .collect();
+        let loops = body
+            .loops
+            .iter()
+            .filter_map(|(id, path)| Some((*id, *positions.get(path.components())?)))
+            .collect();
+        Some(Self {
+            body,
+            marks: &walk.marks,
+            ledger: &entailment.derivations,
+            entailment,
+            records,
+            positions,
+            invariants: walk.invariant_events.iter().copied().collect(),
+            source_proofs,
+            loops,
+            reached: HashMap::new(),
+        })
+    }
+
+    /// Every proof a statement of the body needs: each discharged outcome's
+    /// derivation with the range partition proofs it retains and each
+    /// discharged call requirement's, and, standing for proofs the walk
+    /// cannot look into, each record no derivation of this walk discharged
+    /// and each call whose range clauses are proved later.
+    fn roots(&self, walk: &'a Walk) -> Vec<Root<'a>> {
+        let entailment = self.entailment;
+        let mut roots = Vec::new();
+        for outcome in entailment.obligations.iter().filter(|outcome| outcome.discharged) {
+            roots.push(Root {
+                site: &outcome.node_path,
+                proofs: outcome.derivation.map(|derivation| {
+                    std::iter::once(derivation)
+                        .chain(outcome.range_partitions.iter().flat_map(|partition| {
+                            [partition.stride_nonnegative, partition.base_nonnegative]
+                        }))
+                        .collect()
+                }),
+            });
+        }
+        for outcome in &entailment.call_goals {
+            if outcome.disposition == CallGoalDisposition::Discharged {
+                roots.push(Root {
+                    site: &outcome.node_path,
+                    proofs: outcome.derivation.map(|derivation| vec![derivation]),
+                });
+            }
+        }
+        for (record, answer) in self.records.iter().zip(&entailment.answers) {
+            let proved = match answer {
+                // A discharged outcome is a root above.
+                Some(answer @ (RecordAnswer::Obligation(_) | RecordAnswer::CallGoal(_))) => {
+                    answer.discharged(entailment)
+                }
+                // An erased proof runs nothing; a use of its conclusion
+                // reaches it through the event that published it.
+                Some(
+                    RecordAnswer::Condition(_)
+                    | RecordAnswer::LoopInvariant(_)
+                    | RecordAnswer::SourceProof(_)
+                    | RecordAnswer::Postcondition(_)
+                    | RecordAnswer::Uninhabited,
+                ) => true,
+                None => false,
+            };
+            if !proved {
+                roots.push(Root {
+                    site: &record.site,
+                    proofs: None,
+                });
+            }
+        }
+        for call in &walk.range_calls {
+            roots.push(Root {
+                site: call,
+                proofs: None,
+            });
+        }
+        roots
+    }
+
+    /// [PAR-1] for each statement, the latest earlier statement of its block
+    /// whose fact one of its proofs uses.
+    fn members(&mut self, roots: &[Root<'a>]) -> Members {
+        let mut members = Members::new();
+        let mut memos: HashMap<(usize, usize), HashMap<u32, Option<Hit>>> = HashMap::new();
+        for root in roots {
+            for at in self.body.enclosing(root.site) {
+                if at.1 == 0 {
+                    continue;
+                }
+                let found = self.rests_on(at, root.proofs.as_deref(), memos.entry(at).or_default());
+                if let Some((earlier, fact)) = found {
+                    self.note(&mut members, at, earlier, root.site, fact);
+                }
+            }
+        }
+        // A statement the walk never reached follows one that does not
+        // continue; its proofs are vacuous there, so it rests on that one.
+        for (block, statements) in self.body.blocks.iter().enumerate() {
+            for (index, statement) in statements.iter().enumerate().skip(1) {
+                if !self
+                    .positions
+                    .contains_key(statement.statement_path().components())
+                {
+                    self.note(
+                        &mut members,
+                        (block, index),
+                        index - 1,
+                        statement.statement_path(),
+                        None,
+                    );
+                }
+            }
+        }
+        members
+    }
+
+    fn note(
+        &self,
+        members: &mut Members,
+        (block, index): (usize, usize),
+        earlier: usize,
+        obligation: &NodePath,
+        fact: Option<NodePath>,
+    ) {
+        let statements = &self.body.blocks[block];
+        let reliance = Reliance {
+            statement: statements[earlier].statement_path().clone(),
+            obligation: obligation.clone(),
+            fact,
+        };
+        let held = members
+            .entry(statements[index].statement_path().clone())
+            .or_insert_with(|| reliance.clone());
+        let held_index = statements
+            .iter()
+            .position(|statement| statement.statement_path() == &held.statement)
+            .unwrap_or(0);
+        if earlier > held_index {
+            *held = reliance;
+        }
+    }
+
+    /// The latest statement before the one at `at` in its block whose fact
+    /// `proofs` use, and the node inside it that establishes that fact. No
+    /// proofs stands for a proof the walk cannot look into.
+    fn rests_on(
+        &mut self,
+        at: (usize, usize),
+        proofs: Option<&[DerivationId]>,
+        memo: &mut HashMap<u32, Option<Hit>>,
+    ) -> Option<(usize, Option<NodePath>)> {
+        let (block, index) = at;
+        let body = self.body;
+        let statements = &body.blocks[block];
+        let Some(threshold) = self.position_of(statements[index]) else {
+            return Some((index - 1, None));
+        };
+        let Some(proofs) = proofs else {
+            return Some((index - 1, None));
+        };
+        let floor = self.marks[threshold as usize - 1].nodes;
+        let mut hit = None;
+        for proof in proofs {
+            hit = later(hit, self.reach_before(*proof, threshold, floor, memo));
+        }
+        let hit = hit?;
+        // The block's statements before `index` were all walked, in order.
+        let earlier = statements[..index]
+            .iter()
+            .map(|statement| self.position_of(statement).unwrap_or(Position::MAX))
+            .take_while(|position| *position <= hit.position)
+            .count()
+            .checked_sub(1)?;
+        let inside = statements[earlier].statement_path();
+        let fact = self
+            .origin_path(hit.origin)
+            .filter(|path| path.components().starts_with(inside.components()))
+            .cloned();
+        Some((earlier, fact))
+    }
+
+    fn position_of(&self, statement: &CheckedStatement) -> Option<Position> {
+        self.positions
+            .get(statement.statement_path().components())
+            .copied()
+    }
+
+    /// [PAR-1] for each planned separation query the flow proved, the latest
+    /// statement before its first whose fact the proof uses.
+    fn separations(&mut self) -> Vec<Option<Reliance>> {
+        let entailment = self.entailment;
+        let mut found = Vec::with_capacity(entailment.permission_separations.len());
+        for proof in &entailment.permission_separations {
+            if !proof.discharged {
+                found.push(None);
+                continue;
+            }
+            let body = self.body;
+            let at = body.sites.get(&proof.query.first).and_then(|statement| {
+                body.index
+                    .get(statement.statement_path().components())
+                    .copied()
+            });
+            let Some(at) = at else {
+                // A query this body does not place is never usable in a run.
+                found.push(Some(Reliance {
+                    statement: proof.query.first.clone(),
+                    obligation: proof.query.second.clone(),
+                    fact: None,
+                }));
+                continue;
+            };
+            if at.1 == 0 {
+                found.push(None);
+                continue;
+            }
+            let proofs = (!proof.derivations.is_empty()).then_some(proof.derivations.as_slice());
+            let mut memo = HashMap::new();
+            let reliance = self
+                .rests_on(at, proofs, &mut memo)
+                .map(|(earlier, fact)| Reliance {
+                    statement: body.blocks[at.0][earlier].statement_path().clone(),
+                    obligation: proof.query.second.clone(),
+                    fact,
+                });
+            found.push(reliance);
+        }
+        found
+    }
+
+    /// [PAR-2] for each counted loop, the first body obligation whose proof
+    /// uses a fact another iteration establishes.
+    fn iterations(&mut self, roots: &[Root<'a>]) -> Iterations {
+        let mut iterations = Iterations::new();
+        let loops = self.body.loops.clone();
+        for (id, path) in loops {
+            let Some(&position) = self.loops.get(&id) else {
+                continue;
+            };
+            let floor = self.marks[position as usize - 1].nodes;
+            let mut memo = HashMap::new();
+            let mut sorted = roots
+                .iter()
+                .filter(|root| root.site.components().starts_with(path.components()))
+                .collect::<Vec<_>>();
+            sorted.sort_by(|left, right| left.site.components().cmp(right.site.components()));
+            for root in sorted {
+                let fact = match &root.proofs {
+                    None => Some(None),
+                    Some(proofs) => proofs
+                        .iter()
+                        .find_map(|proof| self.another_iteration(*proof, id, position, floor, &mut memo)),
+                };
+                if let Some(fact) = fact {
+                    iterations.insert(
+                        path.clone(),
+                        IterationReliance {
+                            obligation: root.site.clone(),
+                            fact: fact
+                                .filter(|fact| fact.components().starts_with(path.components())),
+                        },
+                    );
+                    break;
+                }
+            }
+        }
+        iterations
+    }
+
+    /// Whether the proof `root` of an obligation in loop `id`'s body uses a
+    /// fact only another iteration establishes: an invariant of the loop, or
+    /// a proof inside it the walk cannot look into, which may use one. The
+    /// answer names the fact's node where it lies inside the loop.
+    fn another_iteration(
+        &self,
+        root: DerivationId,
+        id: CheckedLoopId,
+        position: Position,
+        floor: usize,
+        memo: &mut HashMap<u32, Option<Option<NodePath>>>,
+    ) -> Option<Option<NodePath>> {
+        let mut stack = vec![(root, false)];
+        while let Some((node, expanded)) = stack.pop() {
+            if memo.contains_key(&node.0) || (node.0 as usize) < floor {
+                continue;
+            }
+            let (items, mut references) = self.items_of(node);
+            let mut found: Option<Option<NodePath>> = None;
+            for item in items {
+                if found.is_none() {
+                    found = self.carried(item, id, position, &mut references);
+                }
+            }
+            if found.is_none() && !expanded {
+                stack.push((node, true));
+                for reference in references {
+                    if reference.0 >= node.0 {
+                        found = Some(None);
+                        break;
+                    }
+                    if !memo.contains_key(&reference.0) {
+                        stack.push((reference, false));
+                    }
+                }
+                if found.is_none() {
+                    continue;
+                }
+            }
+            if found.is_none() {
+                found = references
+                    .iter()
+                    .filter(|reference| reference.0 < node.0)
+                    .find_map(|reference| memo.get(&reference.0).cloned().flatten());
+            }
+            memo.insert(node.0, found);
+        }
+        memo.get(&root.0).cloned().flatten()
+    }
+
+    /// [PAR-2] what one item of a node in loop `id`'s body carries from
+    /// another iteration, adding the proofs it stands for to `references`.
+    fn carried(
+        &self,
+        item: Item<'_>,
+        id: CheckedLoopId,
+        position: Position,
+        references: &mut Vec<DerivationId>,
+    ) -> Option<Option<NodePath>> {
+        let inside = |at: Position| at >= position;
+        let event_path = |event: FlowEventId| {
+            self.ledger
+                .events
+                .get(event.0 as usize)
+                .and_then(|event| event.node_path.clone())
+        };
+        match item {
+            Item::Event(_) | Item::Path(_) => None,
+            Item::Invariant(Some(InvariantSource::Loop(invariant)), event) => {
+                let at = self.loops.get(&invariant).copied().unwrap_or(Position::MAX);
+                (invariant == id || inside(at)).then(|| event_path(event))
+            }
+            Item::Invariant(Some(InvariantSource::SourceProof(ordinal)), event) => {
+                match self.source_proofs.get(ordinal as usize) {
+                    Some((_, proofs)) if !proofs.is_empty() => {
+                        references.extend_from_slice(proofs);
+                        None
+                    }
+                    Some((at, _)) => inside(*at).then(|| event_path(event)),
+                    None => Some(event_path(event)),
+                }
+            }
+            Item::Invariant(None, event) => {
+                inside(self.event_position(event)).then(|| event_path(event))
+            }
+            Item::Premise(source) => self.premise_carried(source, id, position, references),
+        }
+    }
+
+    fn premise_carried(
+        &self,
+        source: SourceAffineFactRef,
+        id: CheckedLoopId,
+        position: Position,
+        references: &mut Vec<DerivationId>,
+    ) -> Option<Option<NodePath>> {
+        match source {
+            SourceAffineFactRef::LoopInvariant(invariant) => {
+                let at = self
+                    .loops
+                    .get(&invariant.loop_id)
+                    .copied()
+                    .unwrap_or(Position::MAX);
+                (invariant.loop_id == id || at >= position).then_some(None)
+            }
+            SourceAffineFactRef::SourceProof { source_ordinal } => {
+                match self.source_proofs.get(source_ordinal as usize) {
+                    Some((_, proofs)) if !proofs.is_empty() => {
+                        references.extend_from_slice(proofs);
+                        None
+                    }
+                    Some((at, _)) => (*at >= position).then_some(None),
+                    None => Some(None),
+                }
+            }
+            SourceAffineFactRef::JoinedSourceProof { join_ordinal } => {
+                let Some(joined) = self.entailment.joined_source_proofs.get(join_ordinal as usize)
+                else {
+                    return Some(None);
+                };
+                joined.predecessors.iter().find_map(|predecessor| {
+                    self.premise_carried(*predecessor, id, position, references)
+                })
+            }
+        }
+    }
+
+    /// The latest fact `root` reaches that stands before `threshold`, the
+    /// position of the statement whose proof it is. Nodes created before
+    /// that statement began, below `floor`, reach only facts before it.
+    fn reach_before(
+        &mut self,
+        root: DerivationId,
+        threshold: Position,
+        floor: usize,
+        memo: &mut HashMap<u32, Option<Hit>>,
+    ) -> Option<Hit> {
+        if (root.0 as usize) < floor {
+            return self.reach(root).map(|hit| hit.created_before(threshold));
+        }
+        let mut stack = vec![(root, false)];
+        while let Some((node, expanded)) = stack.pop() {
+            if memo.contains_key(&node.0) {
+                continue;
+            }
+            let (items, mut references) = self.items_of(node);
+            // Each item is read against the threshold on its own: a fact
+            // of this statement's own walk does not hide an earlier one.
+            let mut combined = None;
+            for item in items {
+                let hit = self.hit(item, &mut references);
+                combined = later(combined, hit.and_then(|hit| hit.before(threshold)));
+            }
+            if !expanded {
+                stack.push((node, true));
+                for reference in &references {
+                    if reference.0 < node.0
+                        && (reference.0 as usize) >= floor
+                        && !memo.contains_key(&reference.0)
+                    {
+                        stack.push((*reference, false));
+                    }
+                }
+                continue;
+            }
+            for reference in references {
+                let reached = if reference.0 >= node.0 {
+                    Hit::UNATTRIBUTED.before(threshold)
+                } else if (reference.0 as usize) < floor {
+                    self.reach(reference).map(|hit| hit.created_before(threshold))
+                } else {
+                    memo.get(&reference.0).copied().flatten()
+                };
+                combined = later(combined, reached);
+            }
+            memo.insert(node.0, combined);
+        }
+        memo.get(&root.0).copied().flatten()
+    }
+
+    /// The latest fact `root` reaches, at any position.
+    fn reach(&mut self, root: DerivationId) -> Option<Hit> {
+        if let Some(hit) = self.reached.get(&root.0) {
+            return *hit;
+        }
+        let mut stack = vec![(root, false)];
+        while let Some((node, expanded)) = stack.pop() {
+            if self.reached.contains_key(&node.0) {
+                continue;
+            }
+            let (items, mut references) = self.items_of(node);
+            let mut hit = None;
+            for item in items {
+                hit = later(hit, self.hit(item, &mut references));
+            }
+            if !expanded {
+                stack.push((node, true));
+                for reference in &references {
+                    if reference.0 < node.0 && !self.reached.contains_key(&reference.0) {
+                        stack.push((*reference, false));
+                    }
+                }
+                continue;
+            }
+            for reference in references {
+                let reached = if reference.0 < node.0 {
+                    self.reached.get(&reference.0).copied().flatten()
+                } else {
+                    Some(Hit::UNATTRIBUTED)
+                };
+                hit = later(hit, reached);
+            }
+            self.reached.insert(node.0, hit);
+        }
+        self.reached.get(&root.0).copied().flatten()
+    }
+
+    /// [PAR-1] where one item of a node stands, adding the proofs it stands
+    /// for to `references`.
+    fn hit(&self, item: Item<'_>, references: &mut Vec<DerivationId>) -> Option<Hit> {
+        match item {
+            Item::Event(event) => {
+                let mut position = self.event_position(event);
+                if let Some(path) = self
+                    .ledger
+                    .events
+                    .get(event.0 as usize)
+                    .and_then(|recorded| recorded.node_path.as_ref())
+                {
+                    position = position.max(self.path_position(path));
+                }
+                Some(Hit {
+                    position,
+                    opaque: false,
+                    origin: Origin::Event(event),
+                })
+            }
+            Item::Path(path) => {
+                let position = self.path_position(path);
+                (position > 0).then_some(Hit {
+                    position,
+                    opaque: false,
+                    origin: Origin::Statement(position),
+                })
+            }
+            Item::Invariant(Some(InvariantSource::SourceProof(ordinal)), _) => {
+                self.source_proof(ordinal, references)
+            }
+            Item::Invariant(Some(InvariantSource::Loop(id)), _) => Some(self.loop_invariant(id)),
+            // An invariant conclusion the walk did not record rests on
+            // everything up to the event that published it.
+            Item::Invariant(None, event) => Some(Hit {
+                position: self.event_position(event),
+                opaque: true,
+                origin: Origin::Event(event),
+            }),
+            Item::Premise(source) => self.premise(source, references),
+        }
+    }
+
+    fn premise(
+        &self,
+        source: SourceAffineFactRef,
+        references: &mut Vec<DerivationId>,
+    ) -> Option<Hit> {
+        match source {
+            SourceAffineFactRef::LoopInvariant(invariant) => {
+                Some(self.loop_invariant(invariant.loop_id))
+            }
+            SourceAffineFactRef::SourceProof { source_ordinal } => {
+                self.source_proof(source_ordinal, references)
+            }
+            SourceAffineFactRef::JoinedSourceProof { join_ordinal } => {
+                match self.entailment.joined_source_proofs.get(join_ordinal as usize) {
+                    Some(joined) => joined.predecessors.iter().fold(None, |hit, predecessor| {
+                        later(hit, self.premise(*predecessor, references))
+                    }),
+                    None => Some(Hit::UNATTRIBUTED),
+                }
+            }
+        }
+    }
+
+    /// A local invariant's conclusion rests on its AUTO proofs, or on
+    /// everything before its statement.
+    fn source_proof(&self, ordinal: u32, references: &mut Vec<DerivationId>) -> Option<Hit> {
+        match self.source_proofs.get(ordinal as usize) {
+            Some((_, proofs)) if !proofs.is_empty() => {
+                references.extend_from_slice(proofs);
+                None
+            }
+            Some((position, _)) if *position != Position::MAX => Some(Hit {
+                position: position - 1,
+                opaque: true,
+                origin: Origin::Statement(*position),
+            }),
+            _ => Some(Hit::UNATTRIBUTED),
+        }
+    }
+
+    /// A loop's written invariant rests on everything before the loop.
+    fn loop_invariant(&self, id: CheckedLoopId) -> Hit {
+        match self.loops.get(&id) {
+            Some(position) => Hit {
+                position: position - 1,
+                opaque: true,
+                origin: Origin::Statement(*position),
+            },
+            None => Hit::UNATTRIBUTED,
+        }
+    }
+
+    /// The position of the statement whose walk created `event`.
+    fn event_position(&self, event: FlowEventId) -> Position {
+        let created = event.0 as usize;
+        let started = self.marks.partition_point(|mark| mark.events <= created);
+        Position::try_from(started).unwrap_or(Position::MAX)
+    }
+
+    /// The position of the innermost walked statement holding `path`, or 0.
+    fn path_position(&self, path: &NodePath) -> Position {
+        let components = path.components();
+        (1..=components.len())
+            .rev()
+            .find_map(|length| self.positions.get(&components[..length]).copied())
+            .unwrap_or(0)
+    }
+
+    fn origin_path(&self, origin: Origin) -> Option<&'a NodePath> {
+        let (ledger, marks) = (self.ledger, self.marks);
+        match origin {
+            Origin::Event(event) => ledger
+                .events
+                .get(event.0 as usize)
+                .and_then(|recorded| recorded.node_path.as_ref()),
+            Origin::Statement(position) => position
+                .checked_sub(1)
+                .and_then(|index| marks.get(index as usize))
+                .map(|mark| &mark.path),
+            Origin::Unattributed => None,
+        }
+    }
+
+    fn items_of(&self, id: DerivationId) -> (Vec<Item<'a>>, Vec<DerivationId>) {
+        let mut items = Vec::new();
+        let mut references = Vec::new();
+        self.node_items(id, &mut |item| items.push(item), &mut |reference| {
+            references.push(reference);
+        });
+        (items, references)
+    }
+
+    /// Every item and reference of one node. The match is exhaustive: a new
+    /// kind of node must say where its facts come from before this judgment
+    /// compiles.
+    fn node_items(
+        &self,
+        id: DerivationId,
+        item: &mut dyn FnMut(Item<'a>),
+        reference: &mut dyn FnMut(DerivationId),
+    ) {
+        let ledger = self.ledger;
+        let Some(node) = ledger.nodes.get(id.0 as usize) else {
+            // A reference to no node: it is its own unfollowable reference.
+            reference(id);
+            return;
+        };
+        node.for_each_parent(&mut *reference);
+        match node {
+            DerivationNode::LetOrigin { event: at, .. }
+            | DerivationNode::SourceBound { event: at, .. }
+            | DerivationNode::SourceDistinct { event: at, .. }
+            | DerivationNode::SourceGoal { event: at, .. }
+            | DerivationNode::OperationFact { event: at, .. } => self.event_item(*at, item),
+            // A join restates what every reaching predecessor proves, and a
+            // snapshot restates its parent: their parents carry the facts.
+            DerivationNode::JoinBound { event: at, .. }
+            | DerivationNode::JoinDistinct { event: at, .. }
+            | DerivationNode::JoinGoal { event: at, .. }
+            | DerivationNode::JoinContradiction { event: at, .. } => {
+                if self.event_kind(*at) != Some(FlowEventKind::Join) {
+                    self.event_item(*at, item);
+                }
+            }
+            DerivationNode::MaterializedBound { event: at, .. }
+            | DerivationNode::MaterializedDistinct { event: at, .. }
+            | DerivationNode::MaterializedGoal { event: at, .. }
+            | DerivationNode::MaterializedContradiction { event: at, .. } => {
+                if self.event_kind(*at) != Some(FlowEventKind::Snapshot) {
+                    self.event_item(*at, item);
+                }
+            }
+            DerivationNode::IntegerExclusion { detail } => {
+                if let Some(at) = detail.event
+                    && self.event_kind(at) != Some(FlowEventKind::Join)
+                {
+                    self.event_item(at, item);
+                }
+            }
+            DerivationNode::PostconditionGive {
+                statement,
+                event: at,
+                ..
+            } => {
+                self.event_item(*at, item);
+                item(Item::Path(statement));
+            }
+            DerivationNode::PostconditionDirectReceiver {
+                statement,
+                target_event,
+                ..
+            } => {
+                self.event_item(*target_event, item);
+                item(Item::Path(statement));
+            }
+            DerivationNode::PostconditionDeliveryJoin { detail } => {
+                self.event_item(detail.event, item);
+                item(Item::Path(&detail.statement));
+            }
+            DerivationNode::PostconditionCall { detail } => {
+                for at in &detail.transfer_events {
+                    self.event_item(*at, item);
+                }
+                item(Item::Path(&detail.call));
+            }
+            DerivationNode::ContractCall { call, .. } => item(Item::Path(call)),
+            DerivationNode::UnsignedDivisionProduct { product, .. } => item(Item::Path(product)),
+            DerivationNode::PostconditionExit { statement, .. }
+            | DerivationNode::PostconditionDirectResult { statement, .. }
+            | DerivationNode::ResultTransport { statement, .. }
+            | DerivationNode::ResultErr { statement } => item(Item::Path(statement)),
+            DerivationNode::PostconditionAggregate { block, .. }
+            | DerivationNode::SignatureContract { block, .. } => item(Item::Path(block)),
+            DerivationNode::AffineConsequence { premises, .. } => {
+                for premise in premises.iter() {
+                    item(Item::Premise(premise.source));
+                }
+            }
+            // Inferences: every fact they use is a parent.
+            DerivationNode::OriginTransport { .. }
+            | DerivationNode::OriginEquality { .. }
+            | DerivationNode::OriginProjection { .. }
+            | DerivationNode::TransportedHeaderRelation { .. }
+            | DerivationNode::RequirementAffineImage { .. }
+            | DerivationNode::BooleanLiteral { .. }
+            | DerivationNode::ImplicitBound { .. }
+            | DerivationNode::TransitiveBound { .. }
+            | DerivationNode::StrengthenedBound { .. }
+            | DerivationNode::SubsumedBound { .. }
+            | DerivationNode::Equality { .. }
+            | DerivationNode::DisequalityFromStrictBound { .. }
+            | DerivationNode::GoalProjection { .. }
+            | DerivationNode::L0Contradiction { .. }
+            | DerivationNode::GoalContradiction { .. }
+            | DerivationNode::IntegerDomain { .. }
+            | DerivationNode::ConversionDomain { .. }
+            | DerivationNode::GoalNormalization { .. }
+            | DerivationNode::GoalAffineConsequence { .. }
+            | DerivationNode::RangeSeparation { .. }
+            | DerivationNode::IndexSeparation { .. }
+            | DerivationNode::BooleanIntroduction { .. } => {}
+        }
+    }
+
+    fn event_kind(&self, event: FlowEventId) -> Option<FlowEventKind> {
+        self.ledger
+            .events
+            .get(event.0 as usize)
+            .map(|recorded| recorded.kind)
+    }
+
+    /// The item one event stands for. The match is exhaustive over the
+    /// event kinds.
+    fn event_item(&self, event: FlowEventId, item: &mut dyn FnMut(Item<'a>)) {
+        let Some(kind) = self.event_kind(event) else {
+            item(Item::Invariant(None, event));
+            return;
+        };
+        match kind {
+            // [MSR-3] an entry datum is a fact of the body's entry state.
+            FlowEventKind::Entry => {}
+            FlowEventKind::S16 => item(Item::Invariant(self.invariants.get(&event).copied(), event)),
+            FlowEventKind::LetOrigin
+            | FlowEventKind::S1
+            | FlowEventKind::S4
+            | FlowEventKind::S5
+            | FlowEventKind::S6
+            | FlowEventKind::S7
+            | FlowEventKind::S9
+            | FlowEventKind::S11
+            | FlowEventKind::S13
+            | FlowEventKind::S17
+            | FlowEventKind::Join
+            | FlowEventKind::Snapshot
+            | FlowEventKind::PostconditionEntryImageInvalidation
+            | FlowEventKind::PostconditionCallConsume
+            | FlowEventKind::PostconditionCallWrite
+            | FlowEventKind::PostconditionReceiverWrite
+            | FlowEventKind::PostconditionGive
+            | FlowEventKind::PostconditionDeliveryJoin => item(Item::Event(event)),
+        }
+    }
+}
