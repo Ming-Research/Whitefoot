@@ -738,15 +738,3 @@ fn a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doub
 fn a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles() {
     grows_at_most_five_fold("q-steps", steps);
 }
-
-/// Temporary: a growth test under a name the fast check runs.
-#[test]
-fn temporary_the_guarded_chain_growth() {
-    a_guarded_chain_with_a_goal_at_each_join_grows_at_most_five_fold_when_it_doubles();
-}
-
-/// Temporary: a growth test under a name the fast check runs.
-#[test]
-fn temporary_the_invariant_chain_growth() {
-    a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_doubles();
-}

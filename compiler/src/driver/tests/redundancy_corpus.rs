@@ -82,9 +82,3 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     assert!(differing.is_empty(), "a second judgment differs:\n{}", differing.join("\n"));
     assert!(redundant > 0 && admitted > 0, "the corpus poses judgments: {redundant} redundant, {admitted} admitted");
 }
-
-/// Temporary: the corpus test under a name the fast check runs.
-#[test]
-fn temporary_the_redundancy_corpus_test() {
-    the_redundancy_judgments_repeat_over_the_corpus();
-}
