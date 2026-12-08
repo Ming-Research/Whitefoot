@@ -434,8 +434,11 @@ fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
 
 /// One fact spelled as the writer would write it [DIAG-1]: a relation over
 /// the values its terms name, combined by the truth rows [OP-17]; a
-/// selection as the comparison with the selected variant or integer; and a
-/// guarded fact with the condition it holds under described in words.
+/// selection as the comparison with the selected variant or integer; a
+/// guarded fact with the condition it holds under described in words; a
+/// fact that holds when another does with both spelled; and a row's fact
+/// for each integer, or a range clause [REL-1], described in words, since
+/// the stand-in whose states this judges forms neither.
 pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, fact: &Fact) -> String {
     match fact {
         Fact::Relation(relation) | Fact::Bound { relation, .. } => spell_relation(state, form, function, relation),
@@ -472,6 +475,16 @@ pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &Checke
             spell_fact(state, form, function, fact),
             crate::diagnostic_repairs::described("on the paths through an earlier join that keep it")
         ),
+        Fact::When { guard, fact } => format!(
+            "{} {} {}",
+            spell_fact(state, form, function, fact),
+            crate::diagnostic_repairs::described("when"),
+            spell_fact(state, form, function, guard)
+        ),
+        Fact::Family { .. } => {
+            crate::diagnostic_repairs::described("a fact a row's result states for each integer from zero up")
+        }
+        Fact::Clause { .. } => crate::diagnostic_repairs::described("a range clause of the contract"),
     }
 }
 

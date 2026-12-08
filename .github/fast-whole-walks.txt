@@ -11,6 +11,7 @@ conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source
 driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new	-	checks every conformance case with the new checker's recordings
+driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms	-	checks every conformance case with the new checker's recordings
 driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus	-	checks every conformance case with the new checker's recordings
 driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	-	checks every conformance case with the new checker's recordings
