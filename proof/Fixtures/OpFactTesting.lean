@@ -157,7 +157,7 @@ def unOps : List Op :=
   [.ineg, .iabs, .inegWrap, .iabsWrap, .inegDefined, .iabsDefined, .inegChecked, .iabsChecked, .inot,
    .ipopcount, .iclz, .ictz, .ibswap]
 
-def shiftOps : List Op := [.ishl, .ishr, .ishlWrap, .ishrWrap, .ishlDefined, .ishrDefined]
+def shiftOps : List Op := [.ishl, .ishr, .ishlWrap, .ishrWrap, .ishlDefined, .ishrDefined, .irotl, .irotr]
 
 /-- A family applied at T: its operand types and their intervals and values. -/
 def shapeAt (o : Op) (t : IntTy) : List Ty × List Choices :=
