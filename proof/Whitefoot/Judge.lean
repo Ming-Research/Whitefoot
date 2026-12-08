@@ -42,7 +42,7 @@ inductive L6Fail (T : Type) where
 -- spec ERR-3 21ab60044be41602
 /-- The stage that judges each rule of chapter 9 that rejects: the semantic
 stage [DIAG-4]. -/
-def L6Fail.stage : L6Fail T → Stage := fun _ => .semantic
+def L6Fail.stage : L6Fail T → Modules.Stage := fun _ => .semantic
 
 /-- The judgments of a call at node `i` of `self`'s body, at a point whose
 state is `st`: WAIT-1, then EFF-5, through the callee's boundary alone. EFF-5
