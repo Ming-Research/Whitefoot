@@ -50,6 +50,7 @@ import Whitefoot.CertSetting
 import Whitefoot.NamedStep
 import Whitefoot.Certificate
 import Whitefoot.CertStatements
+import Whitefoot.CertProofs
 import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency

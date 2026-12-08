@@ -181,6 +181,16 @@ impl<'f> State<'f> {
         self.form
     }
 
+    /// The blocks `block`'s terminator may go to.
+    pub(crate) fn successors(&self, block: IrBlockId) -> Vec<IrBlockId> {
+        self.form.blocks.get(block.index()).map_or_else(Vec::new, |body| {
+            graph::successors(&body.terminator)
+                .into_iter()
+                .filter_map(|successor| u32::try_from(successor).ok().map(IrBlockId))
+                .collect()
+        })
+    }
+
     /// The reachable blocks in reverse postorder.
     pub(crate) fn order(&self) -> &[usize] {
         &self.graph.order

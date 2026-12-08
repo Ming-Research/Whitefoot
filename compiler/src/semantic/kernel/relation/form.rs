@@ -19,7 +19,8 @@ use crate::{DeclarationId, NodePath, Production};
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::{
     Application, Atom, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
-    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, compare,
+    RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, WrittenComparison,
+    bound, compare,
 };
 
 /// The most parts one value equality expands into; a larger equality is a
@@ -176,18 +177,10 @@ pub(crate) enum Connective {
 }
 
 /// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
-/// a `header_invariant`, an `invariant_stmt` or a `type_invariant`.
+/// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
+/// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
-    let mut former = Former {
-        env,
-        binders: HashMap::new(),
-        domain: env.domain_side(),
-        defines: Vec::new(),
-        in_range_relation: false,
-        variants: Variants::default(),
-        binder: env.binder(),
-        binder_read: false,
-    };
+    let mut former = Former::new(env);
     let formed = former
         .formed(node)
         .map_err(|failure| failure.at(env.tree(), node))?;
@@ -197,6 +190,39 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
     Ok(formed)
+}
+
+/// One value a named certificate step writes [PRF-2]: an affine integer
+/// sum at its integer type, or a non-integer value read through its
+/// projections.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Operand {
+    Integer(Linear<Read>, CheckedType),
+    Place(Read, CheckedType),
+}
+
+/// Forms the values `atoms` of a named certificate step, in order, each as
+/// a relation's atom forms [REL-1].
+pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Vec<Operand>, FormationFailure> {
+    let mut former = Former::new(env);
+    atoms
+        .iter()
+        .map(|&node| {
+            former
+                .written_value(node)
+                .map_err(|failure| failure.at(env.tree(), node))
+        })
+        .collect()
+}
+
+/// The comparison a step writes at `node`, `affine_expr compare_op
+/// affine_expr`: its operator as written and, where both sides form as
+/// integers, the comparison as DER-1 writes it, which a multiplied step
+/// scales and a repeat is judged by [PRF-1].
+pub(crate) fn written_comparison(node: NodeId, env: &dyn Env) -> Result<WrittenComparison<Read>, FormationFailure> {
+    Former::new(env)
+        .written_comparison(node)
+        .map_err(|failure| failure.at(env.tree(), node))
 }
 
 /// A failure before its node is known: the node it arose at, if any.
@@ -373,6 +399,52 @@ struct Former<'env> {
     binder_read: bool,
 }
 
+impl<'env> Former<'env> {
+    fn new(env: &'env dyn Env) -> Self {
+        Self {
+            env,
+            binders: HashMap::new(),
+            domain: env.domain_side(),
+            defines: Vec::new(),
+            in_range_relation: false,
+            variants: Variants::default(),
+            binder: env.binder(),
+            binder_read: false,
+        }
+    }
+
+    /// One written value of a named step.
+    fn written_value(&mut self, node: NodeId) -> Formation<Operand> {
+        match self.atom(node)? {
+            Value::Integer(sum, ty) => Ok(Operand::Integer(self.linear(node, &sum)?, ty)),
+            Value::Place(read, ty) => Ok(Operand::Place(read, ty)),
+            // A truth value is no value a step writes [REL-2].
+            Value::Relation(_) => Err(Failure::refused(node, Refusal::NotAValue)),
+        }
+    }
+
+    /// A step's comparison: its operator, and for two integer sides the
+    /// comparison as DER-1 writes it.
+    fn written_comparison(&mut self, node: NodeId) -> Formation<WrittenComparison<Read>> {
+        let expressions = self.tree().children_with(node, Production::AffineExpr)?;
+        let [left, right] = expressions.as_slice() else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let operator = self
+            .tree()
+            .first_child_with(node, Production::CompareOp)?
+            .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        let written = self.written(operator)?;
+        let left = self.expression(*left)?;
+        let right = self.expression(*right)?;
+        let bound = match (left, right) {
+            (Value::Integer(left, _), Value::Integer(right, _)) => Some(bound(&left, written, &right)),
+            _ => None,
+        };
+        Ok(WrittenComparison { written, bound })
+    }
+}
+
 impl Former<'_> {
     fn tree(&self) -> &SyntaxView<'_> {
         self.env.tree()
@@ -392,7 +464,14 @@ impl Former<'_> {
                 Ok(Formed::Plain(self.comparison_node(node)?))
             }
             Production::InvariantStmt => Ok(Formed::Plain(self.comparison_node(node)?)),
-            // Formation is asked only at the five places' nodes.
+            // A step's comparison in parentheses forms as a local
+            // invariant's relation forms [PRF-1]; a named premise is no
+            // relation of its own.
+            Production::UsePremise if !self.tree().children_with(node, Production::AffineExpr)?.is_empty() => {
+                Ok(Formed::Plain(self.comparison_node(node)?))
+            }
+            // Formation is asked only at the five places' nodes and at a
+            // step's comparison.
             _ => Err(Failure::malformed(node)),
         }
     }

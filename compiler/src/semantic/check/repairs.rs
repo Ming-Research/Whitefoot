@@ -1950,3 +1950,57 @@ pub(super) fn storage_taken_apart(storage: &str, fields: Option<&[(String, Strin
         "{FIELDS}: when `{storage}` is a valid readable place, replace this statement with `{reads}` and extend the enclosing effect row to cover any reads through reference parameters [EFF-2]; otherwise remove this statement and replace uses of its bindings with the values the program needs"
     )
 }
+
+/// The words of one alternative of a certificate's repair [PRF-1, PRF-2,
+/// REL-6]. A refuted step is replaced or deleted, never established; an
+/// unproved one is established before the invariant [DIAG-1].
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the new checker's certificates are judged only in the compiler's tests until it is active")
+)]
+pub(in crate::semantic) fn certificate_repair(
+    alternative: &super::super::kernel::certificate::rejection::Alternative,
+) -> String {
+    use super::super::kernel::certificate::rejection::Alternative;
+    match alternative {
+        Alternative::FormStep { step, reason } => format!("in the step `{step}`, {}", relation_not_formed(*reason)),
+        Alternative::DeleteStep { step } => format!("delete the step `{step}`"),
+        Alternative::BindUnsigned { multiplicity } => format!(
+            "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"
+        ),
+        Alternative::NameFound { name } => format!(
+            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose header encloses the step, or an invariant the first value's type declares"
+        ),
+        Alternative::NameOneFact { name } => format!(
+            "rename the range fact or the type invariant named `{name}`, so that one lookup finds the name"
+        ),
+        Alternative::WriteValues { name, takes } => format!(
+            "write {takes} values after `{name}`, the value whose type declares the invariant first where it is a type's, then one for each bound variable"
+        ),
+        Alternative::DeleteSteps => {
+            "delete the certificate's steps: the entering state decides the target without them".to_owned()
+        }
+        Alternative::SplitTarget => {
+            "split the target into several local invariants, each with a certificate of at most 4096 steps".to_owned()
+        }
+        Alternative::ProveStepFirst { step } => format!(
+            "establish `{step}` before the invariant, by an earlier local invariant or a `requires` clause, so that the entering state derives it"
+        ),
+        Alternative::ReplaceOrDeleteStep { step } => format!(
+            "the step `{step}` is false where the invariant stands: replace it with a comparison that holds there, or delete it"
+        ),
+        Alternative::SplitStepProblem { step } => format!(
+            "split `{step}` into smaller steps or earlier local invariants, each over fewer values"
+        ),
+        Alternative::BindProduct {
+            multiplicity,
+            term,
+            step,
+        } => format!(
+            "compute the product of `{multiplicity}` with the value of term {term} of `{step}` in a `let` before the invariant, on every path to it, where both operands are bounded so that the product is proved within its type"
+        ),
+        Alternative::AddStep { clause } => format!(
+            "add a step that, with the entering state, derives `{clause}`, or establish what it reads by an earlier invariant or a `requires` clause"
+        ),
+    }
+}

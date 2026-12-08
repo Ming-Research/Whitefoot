@@ -97,20 +97,30 @@ def typeLookup (C : CertSetting σ D) (sc : Scope σ) (name : String) (args : Li
     | some ty => (C.declared ty).findSome? (declaredNamed name)
     | none => none
 
+/-- Each range of `bs` written as two guards at its written value, `lo <= v`
+and `v < hi`, its ends with `m` substituted: `pre` and the bound variables
+before it, each by its value, since a range reads only the bound variables
+before its own [REL-3]. -/
+def rangeGuards (m : List (String × Term)) : List Binder → List Term → List Rel
+  | b :: bs, v :: vs =>
+    Rel.cmp .le (b.lo.substMany m) v :: Rel.cmp .lt v (b.hi.substMany m) ::
+      rangeGuards (m ++ [(b.var, v)]) bs vs
+  | _, _ => []
+
 -- spec PRF-2 677fde717b446611
 /-- The instance of a range clause at written values, with `pre` substituted
-first (a type invariant's binder by the first value): one substitution of
-each bound variable by its value, made at once, and each range written as two
-guards before the clause's own, so the instance asserts each conclusion where
-its ranges and its guards hold at the written values and every read the
-conclusion depends on is defined, which is L7's meaning of a clause with no
-bound variable left (`concludes`). -/
+first (a type invariant's binder by the first value): each range written as
+two guards at its value before the clause's own, its ends with `pre` and the
+bound variables before it substituted (`rangeGuards`), and in the guards and
+the conclusions one substitution of each bound variable by its value, made
+at once. So the instance asserts each conclusion where its ranges and its
+guards hold at the written values and every read the conclusion depends on
+is defined, which is L7's meaning of a clause with no bound variable left
+(`concludes`). -/
 def rangeInstance (c : RangeClause) (pre : List (String × Term)) (vals : List Term) : Stated :=
   let m := pre ++ (c.binders.map (·.var)).zip vals
-  let ranges := c.binders.flatMap fun b =>
-    let v := (Term.name b.var).substMany m
-    [Rel.cmp .le (b.lo.substMany m) v, Rel.cmp .lt v (b.hi.substMany m)]
-  .range { name := c.name, binders := [], guards := ranges ++ c.guards.map (·.substMany m),
+  .range { name := c.name, binders := [],
+           guards := rangeGuards pre c.binders vals ++ c.guards.map (·.substMany m),
            concl := c.concl.map (·.substMany m) }
 
 -- spec PRF-2 269c18d359898005
