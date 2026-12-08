@@ -85,6 +85,24 @@ fn constant_value(ty: IntegerType, bits: u64) -> Num {
     })
 }
 
+/// The integer a value is where it is an integer constant: an integer
+/// literal's value at its type, or a storage row's constant.
+pub(crate) fn integer_constant(state: &State<'_>, value: ValueId) -> Option<Num> {
+    match state.node(value) {
+        Node::Constant(constant) => Some(Num::from(*constant)),
+        // The row's type is the checked type the value is read at.
+        Node::Operation { row, operands } if operands.is_empty() => {
+            match (state.operation_row(*row), state.type_of(value)) {
+                (Some(IrOperation::Constant(IrConstant::Integer { bits, .. })), Some(CheckedType::Integer(ty))) => {
+                    Some(constant_value(ty, *bits))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Adds alternatives that hold to a problem: one alternative as literals
 /// given, none as a contradiction, and several as a choice split by cases.
 pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reaches: bool) {
@@ -294,26 +312,16 @@ impl<'s, 'f> Former<'s, 'f> {
     /// The integer a constant key stands for: an integer literal's value at
     /// its type, a storage row's constant, or a truth literal's tag.
     fn constant_of(&self, key: AtomKey) -> Option<Num> {
-        let (AtomKey::Value(value) | AtomKey::Tag(value)) = key else {
-            return None;
-        };
-        match (self.state.node(value), key) {
-            (Node::Constant(constant), AtomKey::Value(_)) => Some(Num::from(*constant)),
-            (Node::Operation { row, operands }, _) if operands.is_empty() => {
-                // The row's type is the checked type the value is read at.
-                match (self.state.operation_row(*row), key, self.state.type_of(value)) {
-                    (
-                        Some(IrOperation::Constant(IrConstant::Integer { bits, .. })),
-                        AtomKey::Value(_),
-                        Some(CheckedType::Integer(ty)),
-                    ) => Some(constant_value(ty, *bits)),
-                    (Some(IrOperation::Constant(IrConstant::Bool(truth))), AtomKey::Tag(_), _) => {
-                        Some(Num::from(i128::from(*truth)))
-                    }
+        match key {
+            AtomKey::Value(value) => integer_constant(self.state, value),
+            AtomKey::Tag(value) => match self.state.node(value) {
+                Node::Operation { row, operands } if operands.is_empty() => match self.state.operation_row(*row) {
+                    Some(IrOperation::Constant(IrConstant::Bool(truth))) => Some(Num::from(i128::from(*truth))),
                     _ => None,
-                }
-            }
-            _ => None,
+                },
+                _ => None,
+            },
+            AtomKey::Selector(_) => None,
         }
     }
 

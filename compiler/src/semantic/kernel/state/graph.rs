@@ -50,7 +50,7 @@ pub(super) struct Graph {
     entry: Vec<Vec<Option<IrValueId>>>,
 }
 
-fn successors(terminator: &IrTerminator) -> Vec<usize> {
+pub(super) fn successors(terminator: &IrTerminator) -> Vec<usize> {
     match terminator {
         IrTerminator::Unreachable | IrTerminator::Return { .. } => Vec::new(),
         IrTerminator::Jump { target, .. } => vec![target.index()],

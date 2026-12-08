@@ -13,17 +13,21 @@
     )
 )]
 
+pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod permission;
 pub(crate) mod property;
 pub(crate) mod relation;
 pub(crate) mod sources;
+#[cfg(test)]
+pub(crate) mod stand_in;
 pub(crate) mod state;
 
 /// The recordings a test started on this thread, for a worker it starts.
 #[cfg(test)]
 #[derive(Clone)]
 pub(crate) struct Recordings {
+    certificate: Option<certificate::recording::Sink>,
     permission: Option<permission::recording::Sink>,
     property: Option<property::recording::Sink>,
     relation: Option<relation::recording::Sink>,
@@ -34,6 +38,7 @@ pub(crate) struct Recordings {
 #[cfg(test)]
 pub(crate) fn recordings() -> Recordings {
     Recordings {
+        certificate: certificate::recording::current(),
         permission: permission::recording::current(),
         property: property::recording::current(),
         relation: relation::recording::current(),
@@ -45,6 +50,7 @@ pub(crate) fn recordings() -> Recordings {
 /// recordings of the thread that started it.
 #[cfg(test)]
 pub(crate) fn join(recordings: Recordings) {
+    certificate::recording::join(recordings.certificate);
     permission::recording::join(recordings.permission);
     property::recording::join(recordings.property);
     relation::recording::join(recordings.relation);
