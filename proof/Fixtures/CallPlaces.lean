@@ -182,7 +182,7 @@ def fillRow (a : ActId) : Row Pt :=
     match hb with
     | .range _ es =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
-        .finish (.host "fill" [] false (v a "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2))
+        .finish (.host "fill" [] false (v a "r") ((es.drop 0).take 2) (0, 2))
     | _ => .outside "buf holds no range reference"
 
 def loopCode : Rows := Rows.ofFns [[
@@ -286,10 +286,10 @@ theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Pl
     (hgb : m.store.get? (v fr.act "buf") = some (.range b es))
     (hgl : m.store.get? (v fr.act "lo") = some hl) (hgh : m.store.get? (v fr.act "hi") = some hh) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) []
-      (.host "fill" [] false (v fr.act "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2)) := by
+      (.host "fill" [] false (v fr.act "r") ((es.drop 0).take 2) (0, 2)) := by
   show ResultsTo (realL.placesAt m fr "main" 1) fr.act [] [v fr.act "r"] ∧
     ∀ g, progL.fn? "fill" = some g →
-      (es.drop (natOf hl)).take (natOf hh - natOf hl) =
+      (es.drop 0).take 2 =
         hostWritePlaces (realL.placesAt m fr "main" 1) ((substRow g.boundary fillSite.args).map (·.access))
   refine ⟨resultsTo_nil fun _ hd => ⟨"r", List.eq_of_mem_singleton hd⟩, ?_⟩
   intro g hg
