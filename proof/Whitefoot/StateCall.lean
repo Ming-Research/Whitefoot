@@ -189,7 +189,7 @@ later set the parameter's own root to. Its roots `exit x` are those of the
 frame a postcondition is read in, as `State.onRoute`'s are. -/
 def exitView {σ : StateSetting} (sig : EntrySig σ) (st : State σ) (r : String) : State σ :=
   let st := sig.params.foldl (fun (st : State σ) (x, _, _) => st.setRoot ("exit " ++ x) (entryVerName x)) st
-  let st := { st with names := sig.params.map fun p => (p.1, "exit " ++ p.1) }
+  let st := { st with names := sig.params.map fun (p : String × σ.Ty × Bool) => (p.1, "exit " ++ p.1) }
   st.declare sig.contract.result "exit result" r "exit result version"
 
 -- spec CALL-6 f88c91ea213986e4
