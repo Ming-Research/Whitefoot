@@ -774,6 +774,76 @@ def updateThroughParam : Case where
     { params := [("old", "Inner", .own)], result := some "Inner",
       nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
+/-! ## Calls that pass references on -/
+
+/-- `f(&o)`, whose body forms `s = &r^.0` and then rebinds its reference
+parameter `r = &local` to a local of the same type [REF-1]: `s` still names
+`o.0`, the place the parameter named on entry. -/
+def rebindParam : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("o", "Outer", .own)],
+      nodes := [
+        nd [.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] [1],
+        nd [.call 1 [.ref (B "o")] [] none false] [2],
+        nd [.scopeExit [["o"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("r", "Outer", .ref)], locals := [("local", "Outer", .own), ("s", "Inner", .ref)],
+      nodes := [
+        nd [.formRef "s" (via "r" [.field 0])] [1],
+        nd [.init "local" (.leaf (lit (strct [strct [u 3], u 4])))] [2],
+        nd [.formRef "r" (B "local")] [3],
+        nd [.scopeExit [["local", "s"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- `f(&w, &w[1])` on a window of two, where `f(p, r)` assigns a window of
+length 1 through `p^` and never reaches `r` [EFF-5]: the call compares only
+the paths the callee's row names. -/
+def paramUnderParam : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("w", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "w"), .ref (at_ "w" [.index "Slots<u64>" 1])] [B "w"] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (storage 1 2 0 [some (u 1), none]))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+/-- `step(true, &x, &y)`, whose body copies `src^.0` into `dst^.0` and
+transfers to `step(false, &dst^, &src^)`, the two reference parameters
+exchanged [FN-10, EFF-5]. -/
+def exchangeTransfer : Case where
+  id := none
+  kind := "accept"
+  modelRule := none
+  low := { prog := [{
+      locals := [("x", "Pair", .own), ("y", "Pair", .own)],
+      nodes := [
+        nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
+        nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .ref (B "y")] [B "x", B "y"] none false] [3],
+        nd [.scopeExit [["x", "y"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("src", "Pair", .ref), ("dst", "Pair", .ref)],
+      locals := [("v", "u64", .own)],
+      nodes := [
+        nd [.branch (B "more")] [1, 5],
+        nd [.init "v" (.leaf (bare (via "src" [.field 0])))] [2],
+        nd [.assign (via "dst" [.field 0]) (.leaf (bare (B "v"))), .scopeExit []] [3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "dst"), .ref (via "src")] [via "dst", via "src"] none true,
+          .scopeExit [["v"], ["more", "src", "dst"]]] [4],
+        nd [.transfer 1 3] [],
+        nd [.scopeExit [["more", "src", "dst"]]] [6],
+        nd [retUnit] []] }] }
+
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
@@ -781,7 +851,8 @@ def cases : List Case :=
    releaseBox, affineCall, revives, loopRestores, setReleasesOld, fieldMove, contentWrite, arrayView,
    twoReads, indexResult, disjointFields, disjointIndexWrite, selfTransfer, selfTransferRange,
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
-   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy, updateThroughParam]
+   loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy, updateThroughParam,
+   rebindParam, paramUnderParam, exchangeTransfer]
 
 /-! ## The form of the cases' nodes -/
 

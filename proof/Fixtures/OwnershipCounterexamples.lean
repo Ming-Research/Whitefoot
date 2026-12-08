@@ -755,4 +755,20 @@ def headerHolder (L : Lowered) (via pt : Pt) (x : String) : Option (Bool × Hold
 #guard ((headerHolder headMovedInLoop (0, 5) (0, 3) "r").map (·.1)) == some true
 #guard ((headerHolder headMovedInLoop (0, 5) (0, 3) "r").map (·.2.invalid.isSome)) == some true
 
+/-! ## Pre-fix runs of the calls that pass references on -/
+
+#guard premisesHold rebindParam.low
+#guard realizedThroughout (checkRun rebindParam.low)
+#eval expectEq "rebindParam's frames that do not agree" (((checkRun rebindParam.low).of "FrameAgrees").take 2)
+  ["function 1 node 3", "function 0 node 2: what it passed"]
+
+#guard premisesHold paramUnderParam.low
+#eval expectEq "paramUnderParam's first unrealized step" (firstUnrealized paramUnderParam.low)
+  (some "function 1 node 0: what it leaves")
+
+#guard premisesHold exchangeTransfer.low
+#guard realizedThroughout (checkRun exchangeTransfer.low)
+#eval expectEq "exchangeTransfer's frames that do not agree" (((checkRun exchangeTransfer.low).of "FrameAgrees").take 1)
+  ["function 0 node 3: what it passed"]
+
 end OwnCounter
