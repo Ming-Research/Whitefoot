@@ -95,6 +95,14 @@ pub(crate) fn hold(problem: &mut Problem, alternatives: Vec<Vec<Literal>>, reach
     }
 }
 
+/// The joins whose conditions guard a fact, each with the arms it excludes,
+/// innermost last.
+type Guards = Vec<(IrBlockId, Vec<usize>)>;
+
+/// A fact with no condition of its own, as the alternatives that hold, and
+/// whether they make the values they name reached.
+type Plain = (Vec<Vec<Literal>>, bool);
+
 /// What a join's choice gathers: each joined value with the value each
 /// input passes, and each guarded fact with the inputs it excludes.
 #[derive(Default)]
@@ -128,7 +136,7 @@ pub(crate) struct Former<'s, 'f> {
     joins: BTreeMap<u32, JoinCases>,
     /// Each family of the state's facts [OP-17], with the joins whose
     /// conditions guard it, for step 1 to instantiate.
-    families: Vec<(Vec<(IrBlockId, Vec<usize>)>, FamilySum, FamilySum)>,
+    families: Vec<(Guards, FamilySum, FamilySum)>,
     /// Whether step 1 formed more than [`INSTANCES`] instances of one
     /// family [DER-2].
     pub(crate) over_instances: bool,
@@ -402,7 +410,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// A fact with no condition of its own as the alternatives that hold and
     /// whether they make the values they name reached; `None` for one with a
     /// condition of its own.
-    fn plain(&mut self, fact: &Fact) -> Result<Option<(Vec<Vec<Literal>>, bool)>, StateFailure> {
+    fn plain(&mut self, fact: &Fact) -> Result<Option<Plain>, StateFailure> {
         Ok(Some(match fact {
             Fact::Selection { value, selected } => {
                 let literal = match selected {

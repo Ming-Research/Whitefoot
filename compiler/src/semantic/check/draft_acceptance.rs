@@ -10,8 +10,9 @@
 //! record is one the active checker answered and discharged; a function with
 //! a construct the new checker does not judge yet, a loop or local
 //! invariant, a type invariant's record, a range clause, a certified loop or
-//! a contract it forms no fact of, keeps the whole active verdict, as does
-//! one the active checker stopped in (decision
+//! a contract it forms no fact of, keeps the whole active verdict, as do one
+//! with a postcondition no exit selects [REL-5] and one the active checker
+//! stopped in (decision
 //! `draft-shared-state-rules-run-beside-the-active-ones`). A return the
 //! active rules admit no postcondition datum for [FN-9] is the new
 //! checker's to judge [REL-6]; a function it does not decide is rejected
@@ -44,7 +45,6 @@ struct Failure<'s> {
 
 /// Why a function keeps the active verdict under the draft's rules.
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "only a test's log reads which record keeps it"))]
 pub(crate) enum Kept {
     /// The new checker gave nothing of it: a bodyless function, or one
     /// settled from a receipt.
@@ -55,6 +55,9 @@ pub(crate) enum Kept {
     Unanswered(u32),
     /// A fact source it could not form.
     Unformed,
+    /// A postcondition no exit of the body selects, which the active rules
+    /// reject [REL-5].
+    Unselected(u32),
     /// A record the range walk left inconclusive, a range clause, or a
     /// certified loop.
     Range,
@@ -174,6 +177,9 @@ impl TypeContext<'_> {
         }
         if !sources.unformed.is_empty() {
             return Err(Kept::Unformed);
+        }
+        if let Some(record) = sources.unselected.first() {
+            return Err(Kept::Unselected(*record));
         }
         if !inconclusive.is_empty()
             || !function.range_facts.is_empty()
@@ -399,7 +405,7 @@ pub(crate) mod log {
 
     pub(super) fn kept(function: &CheckedFunction, why: &Kept) {
         let index = match why {
-            Kept::Unanswered(record) => Some(*record as usize),
+            Kept::Unanswered(record) | Kept::Unselected(record) => Some(*record as usize),
             Kept::NotJudged(record) | Kept::Active(record) => Some(*record),
             Kept::NoRun | Kept::StateFailure | Kept::Unformed | Kept::Range => None,
         };

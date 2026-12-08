@@ -2,16 +2,9 @@
 //! (`spec/next/`), built beside the active checker, which stays the
 //! acceptance path until one merge makes the new specification active.
 //!
-//! Until the new checker reads them, the compiler's own tests are the only
-//! consumer of much of these blocks; the relation formation also judges a
-//! unit under the draft's rules [`crate::RuleSet::Draft`].
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's blocks have no consumer outside the compiler's tests until the checker that reads them is built"
-    )
-)]
+//! Under the draft's rules [`crate::RuleSet::Draft`] the relation formation
+//! judges a unit and the new checker's answers decide the records it
+//! answers.
 
 pub(crate) mod derive;
 pub(crate) mod property;
