@@ -293,10 +293,11 @@ theorem readsDetermineMeaning : ReadsDetermineMeaning := by
 
 /-! ## DefinedReadIsMachineRead -/
 
-/-- A cursor that is a place lies in the store at the function's entry or in
-the store at the point. -/
+/-- A cursor that is a place, or a range reference's referent, lies in the
+store at the function's entry or in the store at the point. -/
 def RelCursorOK {σ : RelSetting} (f : RelFrame σ) : Cursor → Prop
   | .place s _ => s = f.entry ∨ s = f.now
+  | .through s _ => s = f.entry ∨ s = f.now
   | _ => True
 
 theorem rel_part_ok {σ : RelSetting} {f : RelFrame σ} {c c' : Cursor} {i : Nat}
@@ -307,7 +308,8 @@ theorem rel_part_ok {σ : RelSetting} {f : RelFrame σ} {c c' : Cursor} {i : Nat
     | owned v =>
       obtain ⟨w, _, rfl⟩ := rel_map_some (show (v.at? [i]).map Cursor.value = some c' from h)
       exact True.intro
-    | ref p => simp [Cursor.part] at h
+    | ref p => first | (simp [Cursor.part] at h; done) | cases h
+    | range b es => first | (simp [Cursor.part] at h; done) | cases h
   | value v =>
     obtain ⟨w, _, rfl⟩ := rel_map_some (show (v.at? [i]).map Cursor.value = some c' from h)
     exact True.intro
@@ -318,6 +320,7 @@ theorem rel_part_ok {σ : RelSetting} {f : RelFrame σ} {c c' : Cursor} {i : Nat
     · cases h'
       exact hc
     · cases h'
+  | through s hd => first | (simp [Cursor.part] at h; done) | cases h
 
 theorem rel_stepField_part {σ : RelSetting} {fl : String} :
     ∀ (r r' : ReadSoFar σ), stepField σ fl r = some r' → ∃ i, r.1.part i = some r'.1 := by
@@ -333,24 +336,48 @@ theorem rel_stepField_part {σ : RelSetting} {fl : String} :
       subst h
       exact ⟨i, hp⟩
 
-theorem rel_stepIndex_part {σ : RelSetting} {z : Int} :
-    ∀ (r r' : ReadSoFar σ), stepIndex σ z r = some r' → ∃ i, r.1.part i = some r'.1 := by
-  intro ⟨c, ty, e⟩ r' h
+theorem rel_indexValue_part {σ : RelSetting} {z : Int} {c : Cursor} {ty : σ.Ty} {e : Bool}
+    {r' : ReadSoFar σ} (h : relIndexValue σ z c ty e = some r') : ∃ i, c.part i = some r'.1 := by
   cases hel : σ.element ty with
-  | none => simp [stepIndex, hel] at h
+  | none => simp [relIndexValue, hel] at h
   | some ty' =>
     cases hv : c.value? with
-    | none => simp [stepIndex, hel, hv] at h
+    | none => simp [relIndexValue, hel, hv] at h
     | some w =>
       cases hs : σ.slot ty w z with
-      | none => simp [stepIndex, hel, hv, hs] at h
+      | none => simp [relIndexValue, hel, hv, hs] at h
       | some k =>
         cases hp : c.part k with
-        | none => simp [stepIndex, hel, hv, hs, hp] at h
+        | none => simp [relIndexValue, hel, hv, hs, hp] at h
         | some c' =>
-          simp [stepIndex, hel, hv, hs, hp] at h
+          simp [relIndexValue, hel, hv, hs, hp] at h
           subst h
           exact ⟨k, hp⟩
+
+/-- A subscript keeps a read in the frame's stores: of a value, it takes one
+of its parts; through a range reference's referent, it selects an element in
+the referent's store. -/
+theorem rel_stepIndex_ok {σ : RelSetting} {f : RelFrame σ} {z : Int} :
+    ∀ (r r' : ReadSoFar σ), RelCursorOK f r.1 → stepIndex σ z r = some r' → RelCursorOK f r'.1 := by
+  intro ⟨c, ty, e⟩ r' hc h
+  by_cases hth : ∃ s hd, c = .through s hd
+  · obtain ⟨s, hd, rfl⟩ := hth
+    cases hel : σ.element ty with
+    | none => simp [stepIndex, hel] at h
+    | some ty' =>
+      cases hx : derefStep hd (.index z.toNat) with
+      | none => simp [stepIndex, hel, hx] at h
+      | some x =>
+        cases x with
+        | inr k => simp [stepIndex, hel, hx] at h
+        | inl p =>
+          by_cases hz : 0 ≤ z <;> cases hg : (s.get? p).isSome <;>
+            simp [stepIndex, hel, hx, hz, hg] at h
+          subst h
+          exact hc
+  · rw [rel_stepIndex_value ty e (fun s hd h' => hth ⟨s, hd, h'⟩)] at h
+    obtain ⟨i, hi⟩ := rel_indexValue_part h
+    exact rel_part_ok hc hi
 
 theorem rel_stepPayload_part {σ : RelSetting} {v fl : String} :
     ∀ (r r' : ReadSoFar σ), stepPayload σ v fl r = some r' → ∃ i, r.1.part i = some r'.1 := by
@@ -380,27 +407,43 @@ theorem rel_stepPayload_part {σ : RelSetting} {v fl : String} :
                 exact ⟨i, h6⟩
               · simp [stepPayload, h1, h2, h3, h4, h5, h7] at h
 
+theorem rel_relDerefAt_ok {σ : RelSetting} {f : RelFrame σ} {b : Bool} {hd : Held} {c : Cursor}
+    (h : relDerefAt (if b then f.entry else f.now) hd = some c) : RelCursorOK f c := by
+  cases hd with
+  | owned v => simp [relDerefAt] at h
+  | ref p =>
+    simp only [relDerefAt, Option.some.injEq] at h
+    subst h
+    cases b <;> simp [RelCursorOK]
+  | range bs es =>
+    simp only [relDerefAt, Option.some.injEq] at h
+    subst h
+    cases b <;> simp [RelCursorOK]
+
 theorem rel_stepDeref_ok {σ : RelSetting} {f : RelFrame σ} {a : Bool} {r r' : ReadSoFar σ}
     (h : stepDeref σ f a r = some r') : RelCursorOK f r'.1 := by
   obtain ⟨c, ty, e⟩ := r
   cases c with
   | held rt hd =>
-    cases hd with
-    | owned v => simp [stepDeref] at h
-    | ref p =>
-      cases hty : σ.referent ty with
-      | none => simp [stepDeref, hty] at h
-      | some ty' =>
-        cases hv : σ.refValid f.history rt with
-        | false => simp [stepDeref, hty, hv] at h
-        | true =>
-          simp [stepDeref, hty, hv] at h
-          subst h
-          cases a <;> cases e <;> simp [RelCursorOK]
+    cases hty : σ.referent ty with
+    | none =>
+      rw [rel_stepDeref_noReferent hty] at h
+      cases h
+    | some ty' =>
+      cases hv : σ.refValid f.history rt with
+      | false =>
+        rw [rel_stepDeref_invalid hv] at h
+        cases h
+      | true =>
+        rw [rel_stepDeref_valid hty hv] at h
+        obtain ⟨c', hc', rfl⟩ := rel_map_some h
+        exact rel_relDerefAt_ok hc'
   | value v => simp [stepDeref] at h
   | place s p => simp [stepDeref] at h
+  | through s hd => simp [stepDeref] at h
 
-/-- Every place a read reaches lies in one of the frame's two stores. -/
+/-- Every place a read reaches, and every range reference's referent, lies
+in one of the frame's two stores. -/
 theorem rel_readAt_store {σ : RelSetting} (f : RelFrame σ) :
     ∀ (t : Term) (a : Bool) (r : ReadSoFar σ), readAt σ f a t = some r → RelCursorOK f r.1
   | .name x, a, r, h => by
@@ -440,8 +483,7 @@ theorem rel_readAt_store {σ : RelSetting} (f : RelFrame σ) :
     | some z =>
       rw [rel_readAt_index_some σ f hz] at h
       obtain ⟨r0, h0, h1⟩ := rel_bind_some h
-      obtain ⟨k, hk⟩ := rel_stepIndex_part r0 r h1
-      exact rel_part_ok (rel_readAt_store f t a r0 h0) hk
+      exact rel_stepIndex_ok r0 r (rel_readAt_store f t a r0 h0) h1
   | .lit b s z, a, r, h => by
     rw [rel_readAt_lit] at h
     cases h
@@ -502,6 +544,7 @@ theorem rel_get?_owned {s : Store} {r : Root} {path : Path} {v : Owned}
     | some hd =>
       cases hd with
       | ref q => simp [Store.get?, hr] at h
+      | range b es => simp [Store.get?, hr] at h
       | owned v0 =>
         refine ⟨v0, rfl, ?_⟩
         simp only [Store.get?, hr] at h
@@ -594,6 +637,7 @@ theorem definedReadIsMachineRead : DefinedReadIsMachineRead := by
   | some hd =>
     cases hd with
     | ref q => simp [Cursor.value?, hg] at hv
+    | range b es => simp [Cursor.value?, hg] at hv
     | owned w => exact rel_placeExists_of_get hroot hg
 
 /-! ## ConstantsFoldExactly -/
@@ -695,24 +739,7 @@ theorem constantsFoldExactly : ConstantsFoldExactly := by
 theorem entryFormerOneRead : EntryFormerOneRead := by
   intro σ f p m
   rw [rel_evalVal_entry_measure, rel_evalVal_measure, rel_readAt_deref, rel_readAt_deref,
-    rel_readAt_entry]
-  cases readAt σ f true (.name p) with
-  | none => rfl
-  | some r =>
-    obtain ⟨c, ty, e⟩ := r
-    show relMeasureOf σ m (stepDeref σ f true (c, ty, e)) =
-      relMeasureOf σ m (stepDeref σ f false (c, ty, true))
-    cases c with
-    | held rt hd =>
-      cases hd with
-      | owned v => rfl
-      | ref q =>
-        cases hty : σ.referent ty with
-        | none => simp [stepDeref, hty]
-        | some ty' =>
-          cases hv : σ.refValid f.history rt <;> simp [stepDeref, hty, hv, relMeasureOf]
-    | value v => rfl
-    | place s q => rfl
+    rel_readAt_entry, rel_bind_deref_flag, rel_relMeasureOf_flag]
 
 /-! ## RangeDecided -/
 

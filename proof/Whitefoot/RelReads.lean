@@ -6,9 +6,11 @@ import Whitefoot.RelStatements
 Each step of a read and each arm of a term's value, restated in terms of a
 few functions of a read so far (`relFlag`, `relValueOf`, `relMeasureOf`), so
 that the proofs of `RelProofs.lean` reason about reads rather than about the
-arms of `readAt` and `evalVal`; the steps keep the entry flag and take parts;
-and a read with its entry former moved to its root (`Term.normAt`) reads the
-same place.
+arms of `readAt` and `evalVal`; the steps keep the entry flag and take parts,
+a referent selection read through `relDerefAt` and a subscript split into
+its two arms (`relIndexValue` and a range reference's referent); and a read
+with its entry former moved to its root (`Term.normAt`) reads the same
+place.
 -/
 
 namespace Kernel
@@ -38,10 +40,7 @@ def relValueOf {σ : RelSetting} (x : Option (ReadSoFar σ)) : Option Val :=
 /-- A measure's value, from the read so far of what it measures. -/
 def relMeasureOf (σ : RelSetting) (m : String) (x : Option (ReadSoFar σ)) : Option Val :=
   match x with
-  | some (c, ty, _) =>
-    match c.value? with
-    | some w => (σ.measure ty m w).map Val.int
-    | none => none
+  | some (c, ty, _) => (c.measure σ ty m).map Val.int
   | none => none
 
 theorem rel_map_flag_flag {σ : RelSetting} (x : Option (ReadSoFar σ)) (e e' : Bool) :
@@ -207,21 +206,59 @@ theorem rel_stepField_flagFree (σ : RelSetting) (fl : String) :
     | none => simp [stepField, hfl, hp]
     | some c' => simp [stepField, hfl, hp, relFlag]
 
+/-- A subscript of a cursor other than a range reference's referent: TYPE-12's
+slot map selects one of the parts of the value it holds. -/
+def relIndexValue (σ : RelSetting) (z : Int) (c : Cursor) (ty : σ.Ty) (e : Bool) :
+    Option (ReadSoFar σ) :=
+  match σ.element ty, c.value? with
+  | some ty', some w =>
+    match σ.slot ty w z with
+    | some k => (c.part k).map fun c' => (c', ty', e)
+    | none => none
+  | _, _ => none
+
+theorem rel_stepIndex_value {σ : RelSetting} {z : Int} {c : Cursor} (ty : σ.Ty) (e : Bool)
+    (hc : ∀ s hd, c ≠ .through s hd) : stepIndex σ z (c, ty, e) = relIndexValue σ z c ty e := by
+  cases c with
+  | through s hd => exact (hc s hd rfl).elim
+  | held rt hd => rfl
+  | value v => rfl
+  | place s p => rfl
+
+theorem rel_indexValue_flagFree (σ : RelSetting) (z : Int) (c : Cursor) (ty : σ.Ty) (e : Bool) :
+    relIndexValue σ z c ty e = (relIndexValue σ z c ty false).map (relFlag e) := by
+  cases hel : σ.element ty with
+  | none => simp [relIndexValue, hel]
+  | some ty' =>
+    cases hv : c.value? with
+    | none => simp [relIndexValue, hel, hv]
+    | some w =>
+      cases hs : σ.slot ty w z with
+      | none => simp [relIndexValue, hel, hv, hs]
+      | some k =>
+        cases hp : c.part k with
+        | none => simp [relIndexValue, hel, hv, hs, hp]
+        | some c' => simp [relIndexValue, hel, hv, hs, hp, relFlag]
+
 theorem rel_stepIndex_flagFree (σ : RelSetting) (z : Int) :
     ∀ c ty e, stepIndex σ z (c, ty, e) = (stepIndex σ z (c, ty, false)).map (relFlag e) := by
   intro c ty e
-  cases hel : σ.element ty with
-  | none => simp [stepIndex, hel]
-  | some ty' =>
-    cases hv : c.value? with
-    | none => simp [stepIndex, hel, hv]
-    | some w =>
-      cases hs : σ.slot ty w z with
-      | none => simp [stepIndex, hel, hv, hs]
-      | some k =>
-        cases hp : c.part k with
-        | none => simp [stepIndex, hel, hv, hs, hp]
-        | some c' => simp [stepIndex, hel, hv, hs, hp, relFlag]
+  by_cases hth : ∃ s hd, c = .through s hd
+  · obtain ⟨s, hd, rfl⟩ := hth
+    cases hel : σ.element ty with
+    | none => simp [stepIndex, hel]
+    | some ty' =>
+      cases hx : derefStep hd (.index z.toNat) with
+      | none => simp [stepIndex, hel, hx]
+      | some x =>
+        cases x with
+        | inr k => simp [stepIndex, hel, hx]
+        | inl p =>
+          by_cases hz : 0 ≤ z <;> cases hg : (s.get? p).isSome <;>
+            simp [stepIndex, hel, hx, hz, hg, relFlag]
+  · have hc : ∀ s hd, c ≠ .through s hd := fun s hd h => hth ⟨s, hd, h⟩
+    rw [rel_stepIndex_value ty e hc, rel_stepIndex_value ty false hc]
+    exact rel_indexValue_flagFree σ z c ty e
 
 theorem rel_stepPayload_flagFree (σ : RelSetting) (v fl : String) :
     ∀ c ty e, stepPayload σ v fl (c, ty, e) = (stepPayload σ v fl (c, ty, false)).map (relFlag e) := by
@@ -272,6 +309,41 @@ theorem rel_bind_flag {σ : RelSetting} {S : ReadSoFar σ → Option (ReadSoFar 
     show S (c, ty, k) = (S (c, ty, e)).map (relFlag k)
     rw [hS c ty k, hS c ty e, rel_map_flag_flag]
 
+/-! ## A referent selection -/
+
+theorem rel_derefStep_owned (v : Owned) : derefStep (.owned v) .whole = none := rfl
+
+theorem rel_derefStep_ref (p : Place) : derefStep (.ref p) .whole = some (.inl p) := rfl
+
+theorem rel_derefStep_range (b : Place) (es : List Place) :
+    derefStep (.range b es) .whole = none := rfl
+
+/-- The cursor a valid reference's referent selection reaches in the store `s`:
+the place a plain reference names, or the referent of a range reference. -/
+def relDerefAt (s : Store) : Held → Option Cursor
+  | .owned _ => none
+  | .ref p => some (.place s p)
+  | .range b es => some (.through s (.range b es))
+
+theorem rel_stepDeref_noReferent {σ : RelSetting} {f : RelFrame σ} {a : Bool} {rt : Root}
+    {hd : Held} {ty : σ.Ty} {e : Bool} (h : σ.referent ty = none) :
+    stepDeref σ f a (.held rt hd, ty, e) = none := by
+  simp [stepDeref, h]
+
+theorem rel_stepDeref_invalid {σ : RelSetting} {f : RelFrame σ} {a : Bool} {rt : Root}
+    {hd : Held} {ty : σ.Ty} {e : Bool} (h : σ.refValid f.history rt = false) :
+    stepDeref σ f a (.held rt hd, ty, e) = none := by
+  cases hty : σ.referent ty <;> simp [stepDeref, hty, h]
+
+theorem rel_stepDeref_valid {σ : RelSetting} {f : RelFrame σ} {a : Bool} {rt : Root}
+    {hd : Held} {ty ty' : σ.Ty} {e : Bool} (h1 : σ.referent ty = some ty')
+    (h2 : σ.refValid f.history rt = true) :
+    stepDeref σ f a (.held rt hd, ty, e) =
+      (relDerefAt (if a || e then f.entry else f.now) hd).map fun c => (c, ty', e) := by
+  cases hd <;>
+    simp [stepDeref, h1, h2, relDerefAt, rel_derefStep_owned, rel_derefStep_ref,
+      rel_derefStep_range]
+
 theorem rel_bind_deref_flag {σ : RelSetting} (f : RelFrame σ) (a : Bool) (x : Option (ReadSoFar σ)) :
     (x.map (relFlag true)).bind (stepDeref σ f a) = (x.bind (stepDeref σ f true)).map (relFlag true) := by
   cases x with
@@ -281,15 +353,21 @@ theorem rel_bind_deref_flag {σ : RelSetting} (f : RelFrame σ) (a : Bool) (x : 
     show stepDeref σ f a (c, ty, true) = (stepDeref σ f true (c, ty, e)).map (relFlag true)
     cases c with
     | held rt hd =>
-      cases hd with
-      | owned v => rfl
-      | ref p =>
-        cases hty : σ.referent ty with
-        | none => simp [stepDeref, hty]
-        | some ty' =>
-          cases hv : σ.refValid f.history rt <;> simp [stepDeref, hty, hv, relFlag]
+      cases hty : σ.referent ty with
+      | none =>
+        rw [rel_stepDeref_noReferent hty, rel_stepDeref_noReferent hty]
+        all_goals rfl
+      | some ty' =>
+        cases hv : σ.refValid f.history rt with
+        | false =>
+          rw [rel_stepDeref_invalid hv, rel_stepDeref_invalid hv]
+          all_goals rfl
+        | true =>
+          rw [rel_stepDeref_valid hty hv, rel_stepDeref_valid hty hv]
+          cases a <;> cases hd <;> rfl
     | value v => rfl
     | place s p => rfl
+    | through s hd => rfl
 
 /-- A referent selection from a read with its entry flag `e`, under a former
 `a`, is the selection at the point from the same read with the flag `a || e`. -/
@@ -298,20 +376,25 @@ theorem rel_stepDeref_norm {σ : RelSetting} {f : RelFrame σ} {a e0 e : Bool} {
     stepDeref σ f false (c0, ty0, a || e0) = some (c, ty, a || e) := by
   cases c0 with
   | held rt hd =>
-    cases hd with
-    | owned v => simp [stepDeref] at h
-    | ref p =>
-      cases hty : σ.referent ty0 with
-      | none => simp [stepDeref, hty] at h
-      | some ty' =>
-        cases hv : σ.refValid f.history rt with
-        | false => simp [stepDeref, hty, hv] at h
-        | true =>
-          simp [stepDeref, hty, hv] at h
-          obtain ⟨rfl, rfl, rfl⟩ := h
-          simp [stepDeref, hty, hv]
+    cases hty : σ.referent ty0 with
+    | none =>
+      rw [rel_stepDeref_noReferent hty] at h
+      cases h
+    | some ty' =>
+      cases hv : σ.refValid f.history rt with
+      | false =>
+        rw [rel_stepDeref_invalid hv] at h
+        cases h
+      | true =>
+        rw [rel_stepDeref_valid hty hv] at h
+        rw [rel_stepDeref_valid hty hv]
+        obtain ⟨c1, h1, h2⟩ := rel_map_some h
+        cases h2
+        rw [show ∀ b : Bool, (false || b) = b from fun _ => rfl, h1]
+        all_goals rfl
   | value v => simp [stepDeref] at h
   | place s p => simp [stepDeref] at h
+  | through s hd => simp [stepDeref] at h
 
 /-- Two frames that give one referent selection at the point from a read with
 the flag `a || e` give one selection under the former `a` from it with `e`. -/
@@ -320,16 +403,20 @@ theorem rel_stepDeref_agree {σ : RelSetting} {f g : RelFrame σ} (a e : Bool) (
     stepDeref σ f a (c, ty, e) = stepDeref σ g a (c, ty, e) := by
   cases c with
   | held rt hd =>
-    cases hd with
-    | owned v => rfl
-    | ref p =>
-      cases hty : σ.referent ty with
-      | none => simp [stepDeref, hty]
-      | some ty' =>
-        cases hv : σ.refValid f.history rt <;> cases hw : σ.refValid g.history rt <;>
-          simp [stepDeref, hty, hv, hw] at H ⊢ <;> first | exact H | simp_all
+    cases hty : σ.referent ty with
+    | none => rw [rel_stepDeref_noReferent hty, rel_stepDeref_noReferent hty]
+    | some ty' =>
+      cases hv : σ.refValid f.history rt <;> cases hw : σ.refValid g.history rt
+      · rw [rel_stepDeref_invalid hv, rel_stepDeref_invalid hw]
+      · rw [rel_stepDeref_invalid hv, rel_stepDeref_valid hty hw] at H ⊢
+        cases hd <;> simp [relDerefAt] at H ⊢
+      · rw [rel_stepDeref_valid hty hv, rel_stepDeref_invalid hw] at H ⊢
+        cases hd <;> simp [relDerefAt] at H ⊢
+      · rw [rel_stepDeref_valid hty hv, rel_stepDeref_valid hty hw] at H ⊢
+        cases hd <;> simp [relDerefAt] at H ⊢ <;> first | exact H | simp_all
   | value v => rfl
   | place s p => rfl
+  | through s hd => rfl
 
 /-! ## A read with its entry former moved to its root (`Term.normAt`) -/
 
