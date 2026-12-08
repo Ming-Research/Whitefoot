@@ -89,6 +89,7 @@ namespace Realized
 def outAt (R : Realized C P Ty) (fn j : Nat) : Option (AState Ty) :=
   (R.analysis fn).bind fun an => (an.pass.outs[j]?).bind id
 
+omit [Code C P] in
 /-- The analysis's state after the events of node `j` of function `fn`, read
 from its pass. -/
 theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty}

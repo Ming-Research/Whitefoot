@@ -43,10 +43,15 @@ def stepAt (L : Lowered) (pt : Pt) : Option (Machine Pt × Frame Pt × RowResult
   | some (st, f) => if f.point == pt then some (m, f, execRow st.reach (L.rowAt pt f.act) m.store []) else none
   | none => none
 
-/-- Whether the execution ended with a status that is a reference. -/
-def endsWithRef (L : Lowered) : Bool :=
-  match (checkRun L).machine.ended with
-  | some (.ref _) => true
+/-- Whether the step at `pt` writes a reference into a root that is not a
+binding of the step's own activation. -/
+def writesOtherRoot (L : Lowered) (pt : Pt) : Bool :=
+  match stepAt L pt with
+  | some (_, f, .ok _ evs _) =>
+    evs.any fun
+      | .refBind (.binding a _) _ _ => a != f.act
+      | .refBind .. => true
+      | .access _ => false
   | _ => false
 
 /-- The first node at which a run's step does not realize its node. -/
@@ -142,10 +147,12 @@ parameter writes, in place of the value, a reference to the callee's own
 parameter into the caller's binding `x`; the caller copies `x` into `y` and
 returns `y`. The callee's step makes the assignment's accesses at the places
 its locations select, and the return's value was not judged, so every step
-realized its node, and the execution ended with a reference. The reference
-clause refuses the callee's step, which writes a reference into a root of
-another activation; the statement now says that every reference a realized
-step writes is in a root of the step's own activation.
+realized its node, and at the commit `LEAN-L4.md` names the execution ended
+with a reference. The statement now says that every reference a realized
+step writes is in a root of the step's own activation, which the callee's
+step breaks, and the reference clause refuses that step. A return now
+carries a value (`Control.ret`), so the caller's return of the reference it
+copied is no row the code can have, and the run is stuck at that return.
 
 A second instance, a row that returned a reference to its binding `x` in
 place of its status, was checked at the commit `LEAN-L4.md` names. A return
@@ -171,7 +178,9 @@ def escapeThroughParam : Lowered :=
 
 #guard premisesHold escapeThroughParam
 #guard firstUnrealized escapeThroughParam == some "function 1 node 0: what it leaves"
-#guard endsWithRef escapeThroughParam
+#guard writesOtherRoot escapeThroughParam (1, 0)
+#guard (checkRun escapeThroughParam).stuck escapeThroughParam
+#guard ((rootFrame (checkRun escapeThroughParam).machine).map (·.2.point)) == some (0, 3)
 
 /-! ## An entry that takes a parameter
 
