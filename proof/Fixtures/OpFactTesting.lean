@@ -162,4 +162,37 @@ def convSweep : Nat × List String :=
 
 #eval expectSweep "the integer conversions' Result facts at sample operands" 100 convSweep
 
+def binOnly (ts : List IntTy) : Nat × List String :=
+  sum <| ts.flatMap fun t => binOps.map fun o => failures (t.bits + 1) o [] [t.ty, t.ty] [intChoices t, intChoices t]
+
+def unOnly (ts : List IntTy) : Nat × List String :=
+  sum <| ts.flatMap fun t => unOps.map fun o => failures (t.bits + 1) o [] [t.ty] [intChoices t]
+
+def shiftOnly (ts : List IntTy) : Nat × List String :=
+  sum <| ts.flatMap fun t =>
+    shiftOps.map fun o => failures (t.bits + 1) o [] [t.ty, Ty.u32] [intChoices t, shiftChoices t]
+
+def convOnly (ts : List IntTy) : Nat × List String :=
+  sum <| ts.flatMap fun s => IntTy.all.flatMap fun d =>
+    [Op.cvt, .cvtChecked, .cvtWrap, .reinterpret].map fun o =>
+      failures (max s.bits d.bits + 1) o [s.ty, d.ty] [s.ty] [intChoices s]
+
+def timedRun (f : Unit → Nat × List String) : IO String := do
+  let t0 ← IO.monoMsNow
+  let r ← IO.lazyPure f
+  let t1 ← IO.monoMsNow
+  pure s!"{r.1}/{t1 - t0}"
+
+#eval show IO Unit from do
+  let n ← IO.monoMsNow
+  let ts := if n == 0 then [] else IntTy.all
+  let b ← timedRun fun _ => binOnly ts
+  let u ← timedRun fun _ => unOnly ts
+  let s ← timedRun fun _ => shiftOnly ts
+  let c ← timedRun fun _ => convOnly ts
+  let b8 ← timedRun fun _ => binOnly (ts.filter (·.bits == 8))
+  let b64 ← timedRun fun _ => binOnly (ts.filter (·.bits == 64))
+  let b2 ← timedRun fun _ => binOnly ts
+  throw <| IO.userError s!"sweep timing facts/ms: bin {b} un {u} shift {s} conv {c} bin8 {b8} bin64 {b64} bin-again {b2}"
+
 end OpFactTesting
