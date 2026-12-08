@@ -1,3 +1,5 @@
+import Whitefoot.Modules.View
+
 /-!
 # Types and declarations (part L3)
 
@@ -9,12 +11,12 @@ opaque struct such as `Box` or a host module's opaque struct such as
 `std::time::Clock`, is `Ty.named` of its declaration, so a rule reads its
 modifier and fields alike.
 
-The rules that define declarations, modifiers, bounds and name resolution
-(TYPE-1 to TYPE-8, FN-2 to FN-6) are not modeled yet; #764 models them. Until
-then this file takes what chapter 6's rules read of them as data: a
-declaration's kind, its modifier (`nocopy` or `nodrop`), whether it is
-opaque, its type parameters' bounds, its fields and its variants. The
-prelude's and the host modules' declarations are fixed data here
+A declaration is held as what chapter 6's rules read of it: its kind, its
+modifier (`nocopy` or `nodrop`), whether it is opaque, its type parameters'
+bounds, its fields and its variants. A program's own declarations are
+elaborated from what its records write (`elaborate` in `Declarations.lean`,
+TYPE-2, FN-2 and TYPE-6); the prelude's and the host modules' declarations
+are fixed data here
 (`Prelude.decls`, `Host.decls`): appendix A's fence (PRE-1, part L13) and
 appendix B's records (PRE-2, part L6) state them, and those parts mark them.
 `lake exe theorems` checks each one's modifier, type parameters' bounds and
@@ -24,8 +26,16 @@ number of const parameters against its declaration line in the appendices
 
 namespace Kernel
 
+-- spec FN-2 5a5edd6e82be8691
+-- spec FN-2 f8dc190fe9540f52
 /-- A type parameter's bound, as a capability filter: what an argument must be
-able to do. It stands for FN-2 until #764 models it. -/
+able to do and what the bound grants the body [FN-2]. No bound requires and
+grants nothing, so its parameter is linear at the symbolic instance; `drop`
+requires and grants drop; `copy` copy and drop; `int` and `float` admit only
+the integer or the float types and parameters so bounded, and grant copy and
+drop; `eq` admits only equality types and grants copy and drop. A type
+parameter has the capabilities its bound grants (`boundOf` and the cells of
+`PropertyTable.lean`). -/
 inductive Bound where
   | none
   | drop
@@ -55,28 +65,28 @@ def grantsEq : Bound → Bool
 
 end Bound
 
-/-- A declaration's capability modifier: none, `nocopy` or `nodrop`, at most
-one of them. -/
-inductive Modifier where
-  | none
-  | nocopy
-  | nodrop
-  deriving DecidableEq, Repr
-
 /-- A declaration's identity: one of the prelude, one of a host module, by its
-full path, or one of the program's own. The three never compete, so a
-program's own declaration cannot stand in for a prelude one. -/
+full path, or one of the program's own, by its module and its name. The
+three never compete, so a program's own declaration cannot stand in for a
+prelude one, and two modules' declarations of one spelling are two
+declarations. -/
 inductive DeclId where
   | prelude (name : String)
   | host (path : String)
-  | program (name : String)
+  | program (m : Modules.ModId) (name : String)
   deriving DecidableEq, Repr
 
-/-- A const argument: a number, or the enclosing declaration's `k`-th const
-parameter. -/
+-- spec CONST-1 afec5bc5d48c3685
+/-- A const argument: a number, the enclosing declaration's `k`-th const
+parameter, a named const the model holds by its name, or one operation over
+two const arguments, its operator's spelling with any mode word [CONST-1].
+Two symbolic ones are one argument exactly when their operation and ordered
+terms are identical: no commutation, folding or reassociation. -/
 inductive CArg where
   | lit (n : Nat)
   | param (k : Nat)
+  | named (name : String)
+  | op (o : String) (a b : CArg)
   deriving DecidableEq, Repr
 
 /-- A type. `int bits signed` and `float bits` are the primitives of 8 to 64
@@ -157,11 +167,39 @@ def Decl.allFields (d : Decl) : List Field :=
 
 namespace CArg
 
+/-- An operation over two values, exactly over the integers: the five bare
+arithmetic spellings, a zero divisor having none. -/
+def evalOp (o : String) (a b : Nat) : Option Int :=
+  match o with
+  | "+" => some (a + b)
+  | "-" => some ((a : Int) - b)
+  | "*" => some (a * b)
+  | "/" => if b == 0 then none else some (a / b)
+  | "%" => if b == 0 then none else some (a % b)
+  | _ => none
+
 /-- A const argument with the enclosing declaration's const parameters
-replaced by `ρ`. -/
+replaced by `ρ`; an operation whose two terms are then numbers is
+evaluated where its value lies in the range of `u64` [CONST-1], and kept as
+written otherwise, for CONST-1 to reject. -/
 def subst (ρ : List CArg) : CArg → CArg
   | .lit n => .lit n
   | .param k => ρ.getD k (.param k)
+  | .named s => .named s
+  | .op o a b =>
+    match subst ρ a, subst ρ b with
+    | .lit x, .lit y =>
+      (match evalOp o x y with
+       | some v => if decide (0 ≤ v) && decide (v < 2 ^ 64) then .lit v.toNat else .op o (.lit x) (.lit y)
+       | none => .op o (.lit x) (.lit y))
+    | a', b' => .op o a' b'
+
+/-- A const argument's spelling. -/
+def text : CArg → String
+  | .lit n => toString n
+  | .param k => s!"N{k}"
+  | .named s => s
+  | .op o a b => s!"{text a} {o} {text b}"
 
 end CArg
 
@@ -244,10 +282,12 @@ no declaration. -/
 def modifierOf (inv : Inventory) (t : Ty) : Modifier :=
   ((inv.declOf t).map (·.modifier)).getD .none
 
+-- spec FN-2 ed2e6a6162ada269
 /-- Every nominal type a type names is declared and applied to as many type
 arguments as its declaration has type parameters, and to no const argument or
-as many as it has const parameters. It stands for the well-formedness of a
-type that TYPE-1 to TYPE-8 state, until #764 models them. -/
+as many as it has const parameters: what FN-2's condition 1 gives every type
+a program writes, a form written without its const argument being the one
+whose capacity its construction gives it (TYPE-12). -/
 def Applies (inv : Inventory) (t : Ty) : Prop :=
   ∀ x ∈ t.namedIn, ∃ decl, inv.find? x.1 = some decl ∧ decl.tparams.length = x.2.1 ∧
     (x.2.2 = 0 ∨ x.2.2 = decl.cparams)
@@ -395,9 +435,12 @@ def decls : List (DeclId × Decl) :=
 
 end Host
 
-/-- The inventory of a program whose own declarations are `own`: the
-prelude's, the host modules' and the program's. -/
+/-- The module of a source bundle [PROG-2]. -/
+def bundleModule : Modules.ModId := ⟨[], []⟩
+
+/-- The inventory of a source bundle whose own declarations are `own`: the
+prelude's, the host modules' and the bundle module's. -/
 def Inventory.of (own : List (String × Decl)) : Inventory :=
-  ⟨Prelude.decls ++ Host.decls ++ own.map fun (n, d) => (DeclId.program n, d)⟩
+  ⟨Prelude.decls ++ Host.decls ++ own.map fun (n, d) => (DeclId.program bundleModule n, d)⟩
 
 end Kernel
