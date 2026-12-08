@@ -64,6 +64,22 @@ pub(crate) struct Outcome {
     /// where a round's sources do not resolve as one program, so no `let`
     /// could be listed.
     pub(crate) unread: Option<Vec<String>>,
+    /// Each decided value `if` left in place, as `path: if condition`,
+    /// because its kept branch delivers through a form that deleting the
+    /// test leaves no value form for [GIVE-1].
+    pub(crate) undeleted: Vec<String>,
+}
+
+/// What [`apply`] did.
+pub(crate) struct Applied {
+    /// Each input's bytes: the canonical rendering of a changed source, the
+    /// input's own bytes otherwise.
+    pub(crate) sources: Vec<Vec<u8>>,
+    /// Each statement a deletion left unreachable, as `path: statement`.
+    pub(crate) unreachable: Vec<String>,
+    /// Each decided value `if` no deletion could resolve, as
+    /// `path: if condition`.
+    pub(crate) undeleted: Vec<String>,
 }
 
 /// Which deletions [`apply`] makes.
@@ -79,10 +95,14 @@ pub(crate) enum Carried {
 /// Runs the request over `inputs`, with `judge` judging the whole unit
 /// before each round [DIAG-3].
 ///
+/// A round that leaves only decided value `if`s no deletion can resolve
+/// ends it, with them listed.
+///
 /// # Errors
 ///
 /// A source that does not render after a round's deletions, or a round that
-/// deletes nothing, which would be a defect of the judgment or the deletion.
+/// deletes nothing and leaves nothing listed, which would be a defect of
+/// the judgment or the deletion.
 pub(crate) fn delete_redundant(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
@@ -94,6 +114,7 @@ pub(crate) fn delete_redundant(
         rejection: None,
         unreachable: Vec::new(),
         unread: Some(Vec::new()),
+        undeleted: Vec::new(),
     };
     loop {
         let current = with_bytes(inputs, &outcome.sources);
@@ -106,9 +127,18 @@ pub(crate) fn delete_redundant(
             return Ok(outcome);
         }
         let before = unread_lets(&current, limits);
-        let (next, unreachable) = apply(&current, &judgment.redundant, Carried::Deletion, limits)?;
+        let applied = apply(&current, &judgment.redundant, Carried::Deletion, limits)?;
+        for test in applied.undeleted {
+            if !outcome.undeleted.contains(&test) {
+                outcome.undeleted.push(test);
+            }
+        }
+        let next = applied.sources;
         if next == outcome.sources {
-            return Err(defect("a round of the redundant deletion request deleted nothing"));
+            if outcome.undeleted.is_empty() {
+                return Err(defect("a round of the redundant deletion request deleted nothing"));
+            }
+            return Ok(outcome);
         }
         let after = unread_lets(&with_bytes(inputs, &next), limits);
         outcome.unread = match (outcome.unread, before, after) {
@@ -126,7 +156,7 @@ pub(crate) fn delete_redundant(
             }
             _ => None,
         };
-        outcome.unreachable.extend(unreachable);
+        outcome.unreachable.extend(applied.unreachable);
         outcome.sources = next;
         outcome.rounds += 1;
     }
@@ -154,7 +184,9 @@ struct Edit {
 /// Carries out `repairs` over `inputs`, each changed source rendered in its
 /// canonical form, with each statement a deletion leaves unreachable as
 /// `path: statement`. Of two deletions that overlap, the earlier is made and
-/// the later waits for the next round's judgment.
+/// the later waits for the next round's judgment. An `else` the deletions
+/// leave empty is deleted, and one they leave holding only an `if`
+/// statement is written as the chain's next link [GRAM-6].
 ///
 /// # Errors
 ///
@@ -165,9 +197,10 @@ pub(crate) fn apply(
     repairs: &[Repair<Span>],
     carried: Carried,
     limits: CompilerLimits,
-) -> Result<(Vec<Vec<u8>>, Vec<String>), CompilationFailure> {
+) -> Result<Applied, CompilationFailure> {
     let mut edits: Vec<Vec<Edit>> = inputs.iter().map(|_| Vec::new()).collect();
     let mut unreachable = Vec::new();
+    let mut undeleted = Vec::new();
     let units = inputs
         .iter()
         .map(|input| {
@@ -182,7 +215,19 @@ pub(crate) fn apply(
         .collect::<Result<Vec<_>, _>>()?;
     let sources = Sources { inputs, views: &views };
     for repair in repairs {
-        for (source, edit) in sources.deletion(&repair.deletion)? {
+        let Some(deletion) = sources.deletion(&repair.deletion)? else {
+            if let Deletion::ResolveValueIf { link, .. } = &repair.deletion {
+                let bytes = &inputs[link.source].bytes()[link.start..link.end];
+                let test = bytes.split(|byte| *byte == b'{').next().unwrap_or_default().trim_ascii();
+                undeleted.push(format!(
+                    "{}: {}",
+                    inputs[link.source].display_path(),
+                    String::from_utf8_lossy(test)
+                ));
+            }
+            continue;
+        };
+        for (source, edit) in deletion {
             edits[source].push(edit);
         }
         for statement in &repair.then_unreachable {
@@ -218,12 +263,44 @@ pub(crate) fn apply(
         for edit in kept.into_iter().rev() {
             bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
         }
+        let bytes = chained(input, bytes, limits)?;
         let formatted = canonical_format(&[input.with_bytes(&bytes)], FormatGrammar::Program, limits)?;
         let [source] = <[crate::RenderedSource; 1]>::try_from(formatted)
             .map_err(|_| defect("one source renders as one source"))?;
         rendered.push(source.bytes);
     }
-    Ok((rendered, unreachable))
+    Ok(Applied {
+        sources: rendered,
+        unreachable,
+        undeleted,
+    })
+}
+
+/// `bytes`, the source `input` after a round's deletions, with each `else`
+/// of an `if` statement left empty deleted and each `else` left holding
+/// only an `if` statement written as the chain's next link, one at a time
+/// until none is left [GRAM-6]. A value `if`'s `else` is rewritten only
+/// where the `if` it holds has an `else`: an empty one, or one holding only
+/// an `if` with no `else`, cannot deliver, which GIVE-1 judges.
+fn chained(input: &SourceInput<'_>, mut bytes: Vec<u8>, limits: CompilerLimits) -> Result<Vec<u8>, CompilationFailure> {
+    loop {
+        let edit = {
+            let inputs = [input.with_bytes(&bytes)];
+            let bundle =
+                SourceBundle::with_limits(&inputs, limits.source).map_err(CompilationFailure::source_envelope)?;
+            let unit = canonical_syntax(&bundle, limits, false)?;
+            let view = SyntaxView::new(&unit).map_err(|_| defect("a source's syntax has no view"))?;
+            let sources = Sources {
+                inputs: &inputs,
+                views: std::slice::from_ref(&view),
+            };
+            sources.unchained()?
+        };
+        let Some(edit) = edit else {
+            return Ok(bytes);
+        };
+        bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
+    }
 }
 
 /// The sources of one unit with each one's syntax.
@@ -315,17 +392,81 @@ impl Sources<'_, '_, '_> {
         Ok(text)
     }
 
-    /// The edits one deletion makes, by source.
-    fn deletion(&self, deletion: &Deletion<Span>) -> Result<Vec<(usize, Edit)>, CompilationFailure> {
+    /// The first edit, in source order, that writes an `else` of the source
+    /// `0` in the form GRAM-6 admits: an `if` statement's empty `else`
+    /// deleted, or an `else` that holds only an `if` statement replaced by
+    /// that statement as the chain's next link.
+    fn unchained(&self) -> Result<Option<Edit>, CompilationFailure> {
+        let source = 0;
+        let bytes = self.inputs[source].bytes();
+        for node in self.nodes(source)? {
+            let production = self.production(source, node)?;
+            if !matches!(production, Production::IfStmt | Production::ValueIf) {
+                continue;
+            }
+            let ConditionalAlternative::Block(statements) = self.views[source]
+                .conditional_blocks(node)
+                .map_err(|_| defect("a link has no blocks"))?
+                .alternative
+            else {
+                continue;
+            };
+            let (_, end) = self.extent(source, node)?;
+            let close = bytes[..end].trim_ascii_end();
+            match statements.as_slice() {
+                [] if production == Production::IfStmt => {
+                    let cut = close
+                        .strip_suffix(b"}")
+                        .map(<[u8]>::trim_ascii_end)
+                        .and_then(|open| open.strip_suffix(b"{"))
+                        .map(<[u8]>::trim_ascii_end)
+                        .and_then(|keyword| keyword.strip_suffix(b"else"))
+                        .ok_or_else(|| defect("an empty `else` is not written `else {}`"))?
+                        .trim_ascii_end()
+                        .len();
+                    return Ok(Some(Edit {
+                        start: cut,
+                        end,
+                        text: Vec::new(),
+                    }));
+                }
+                [only] => {
+                    let inner = self.inner(source, *only)?;
+                    if self.production(source, inner)? != Production::IfStmt
+                        || (production == Production::ValueIf && self.chain(source, inner)?.1.is_none())
+                    {
+                        continue;
+                    }
+                    let (start, _) = self.extent(source, *only)?;
+                    let open = bytes[..start]
+                        .trim_ascii_end()
+                        .strip_suffix(b"{")
+                        .ok_or_else(|| defect("an `else` block does not open with `{`"))?
+                        .len();
+                    return Ok(Some(Edit {
+                        start: open,
+                        end,
+                        text: self.bytes(source, inner)?.to_vec(),
+                    }));
+                }
+                _ => {}
+            }
+        }
+        Ok(None)
+    }
+
+    /// The edits one deletion makes, by source; `None` for a decided value
+    /// `if` whose kept branch delivers through a form no deletion can bind.
+    fn deletion(&self, deletion: &Deletion<Span>) -> Result<Option<Vec<(usize, Edit)>>, CompilationFailure> {
         match deletion {
             Deletion::RemoveTest { link, keep } => {
                 // A later link of a value `if` chain is a `value_if` [GRAM-7].
                 let node = self.at(*link, &[Production::IfStmt, Production::ValueIf])?;
-                self.test(*link, node, *keep, false).map(|edit| vec![(link.source, edit)])
+                Ok(self.test(*link, node, *keep, false)?.map(|edit| vec![(link.source, edit)]))
             }
             Deletion::ResolveValueIf { link, keep } => {
                 let node = self.at(*link, &[Production::ValueIf])?;
-                self.test(*link, node, *keep, true).map(|edit| vec![(link.source, edit)])
+                Ok(self.test(*link, node, *keep, true)?.map(|edit| vec![(link.source, edit)]))
             }
             Deletion::RemoveUseBlock { invariant } => {
                 let node = self.at(*invariant, &[Production::InvariantStmt])?;
@@ -335,22 +476,23 @@ impl Sources<'_, '_, '_> {
                     .iter()
                     .position(|byte| *byte == b'{')
                     .ok_or_else(|| defect("an invariant with no certificate"))?;
-                Ok(vec![(
+                Ok(Some(vec![(
                     invariant.source,
                     Edit {
                         start: start + bytes[..open].trim_ascii_end().len(),
                         end,
                         text: b";".to_vec(),
                     },
-                )])
+                )]))
             }
-            Deletion::RemoveRowEntry { entry } => self.row_entry(*entry),
+            Deletion::RemoveRowEntry { entry } => self.row_entry(*entry).map(Some),
         }
     }
 
     /// The edit that deletes the test of the link `node`, keeping the branch
-    /// `keep` selects.
-    fn test(&self, site: Span, node: NodeId, keep: bool, value: bool) -> Result<Edit, CompilationFailure> {
+    /// `keep` selects; `None` where the link binds a `let` that no deletion
+    /// can bind to what the kept branch delivers.
+    fn test(&self, site: Span, node: NodeId, keep: bool, value: bool) -> Result<Option<Edit>, CompilationFailure> {
         let source = site.source;
         let (start, end) = self.extent(source, node)?;
         let link = Span { source, start, end };
@@ -370,18 +512,18 @@ impl Sources<'_, '_, '_> {
                     let start = before.trim_ascii_end().strip_suffix(b"else").map_or(link.start, |kept| {
                         kept.trim_ascii_end().len()
                     });
-                    return Ok(Edit {
+                    return Ok(Some(Edit {
                         start,
                         end: link.end,
                         text: Vec::new(),
-                    });
+                    }));
                 }
             };
-            return Ok(Edit {
+            return Ok(Some(Edit {
                 start: link.start,
                 end: link.end,
                 text,
-            });
+            }));
         }
         let kept = match (keep, &blocks.alternative) {
             (true, _) => Some(blocks.then_statements.clone()),
@@ -389,45 +531,206 @@ impl Sources<'_, '_, '_> {
             (false, ConditionalAlternative::Chain(next)) => {
                 // The next link takes the first link's place.
                 let next = self.bytes(source, *next)?.to_vec();
-                return Ok(Edit {
+                return Ok(Some(Edit {
                     start: link.start,
                     end: link.end,
                     text: next,
-                });
+                }));
             }
             (false, ConditionalAlternative::Absent) => None,
         };
         let kept = kept.unwrap_or_default();
+        let statement = self.statement(source, node)?;
+        let (start, end) = self.extent(source, statement)?;
         if !value {
-            let statement = self.statement(source, node)?;
-            let (start, end) = self.extent(source, statement)?;
-            return Ok(Edit {
+            return Ok(Some(Edit {
                 start,
                 end,
                 text: self.statements(source, &kept)?,
-            });
+            }));
         }
-        // A value `if` binds a `let`: the kept statements before the
-        // delivery go before the binding, which takes the delivered datum.
-        let statement = self.statement(source, node)?;
-        let (start, end) = self.extent(source, statement)?;
-        let binding = &self.inputs[source].bytes()[start..link.start];
-        let (delivery, before) = match kept.split_last() {
-            Some((last, before)) if self.delivers(source, *last)? => (Some(*last), before),
-            _ => (None, kept.as_slice()),
+        // A value `if` binds a `let` [GIVE-1]: the kept statements before
+        // the first that delivers go before the binding, which takes what
+        // delivers. A branch none of whose statements delivers never reaches
+        // the binding's continuation, and its statements take the `let`'s
+        // place.
+        let Some(first) = kept
+            .iter()
+            .map(|statement| self.delivering(source, *statement))
+            .collect::<Result<Vec<_>, _>>()?
+            .iter()
+            .position(|delivering| *delivering)
+        else {
+            return Ok(Some(Edit {
+                start,
+                end,
+                text: self.statements(source, &kept)?,
+            }));
         };
-        let mut text = self.statements(source, before)?;
-        if let Some(delivery) = delivery {
-            let give = self.bytes(source, delivery)?;
-            let datum = give
-                .strip_prefix(b"give")
-                .and_then(|rest| rest.trim_ascii().strip_suffix(b";"))
-                .ok_or_else(|| defect("a delivery is not a `give`"))?;
-            text.extend_from_slice(binding);
-            text.extend_from_slice(datum.trim_ascii());
-            text.push(b';');
+        let Some(initializer) = self.initializer(source, &kept[first..])? else {
+            return Ok(None);
+        };
+        let mut text = self.statements(source, &kept[..first])?;
+        text.extend_from_slice(&self.inputs[source].bytes()[start..link.start]);
+        text.extend(initializer);
+        Ok(Some(Edit { start, end, text }))
+    }
+
+    /// What a `let` binds for the statements `rest` of a kept value branch,
+    /// the first of which delivers [GIVE-1]: a lone `give`'s datum; a lone
+    /// `if` with an `else`, or a lone `match`, as the binding's value form;
+    /// and an `if` chain every then branch of which never continues,
+    /// followed by statements, with those statements moved to the end of its
+    /// final `else`. `None` for any other: a delivery through a `loop`, an
+    /// `atomic` block, or a branch that can continue before more statements
+    /// has no value form that deleting the test leaves.
+    fn initializer(&self, source: usize, rest: &[NodeId]) -> Result<Option<Vec<u8>>, CompilationFailure> {
+        let Some((&first, after)) = rest.split_first() else {
+            return Ok(None);
+        };
+        let inner = self.inner(source, first)?;
+        let bytes = self.bytes(source, inner)?;
+        match self.production(source, inner)? {
+            Production::GiveStmt if after.is_empty() => {
+                let datum = bytes
+                    .strip_prefix(b"give")
+                    .and_then(|rest| rest.trim_ascii().strip_suffix(b";"))
+                    .ok_or_else(|| defect("a delivery is not a `give`"))?;
+                let mut text = datum.trim_ascii().to_vec();
+                text.push(b';');
+                Ok(Some(text))
+            }
+            Production::MatchStmt if after.is_empty() => Ok(Some(bytes.to_vec())),
+            Production::IfStmt => {
+                let (thens_end, last) = self.chain(source, inner)?;
+                match (after.is_empty(), last) {
+                    (true, Some(_)) => Ok(Some(bytes.to_vec())),
+                    (false, None) if thens_end => {
+                        let mut text = bytes.to_vec();
+                        text.extend_from_slice(b" else ");
+                        text.extend(self.braced(source, after)?);
+                        Ok(Some(text))
+                    }
+                    (false, Some(_)) if thens_end => {
+                        // The final `else` block's closing brace ends the
+                        // chain; the statements go before it.
+                        let Some((b'}', open)) = bytes.split_last() else {
+                            return Err(defect("a chain does not end at its final block"));
+                        };
+                        let mut text = open.to_vec();
+                        text.push(b'\n');
+                        text.extend(self.statements(source, after)?);
+                        text.push(b'}');
+                        Ok(Some(text))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            _ => Ok(None),
         }
-        Ok(Edit { start, end, text })
+    }
+
+    /// Of the `if` chain whose first link is `node`: whether every link's
+    /// then branch never continues [GIVE-1], and the chain's final link
+    /// when the chain ends in a braced `else`.
+    fn chain(&self, source: usize, node: NodeId) -> Result<(bool, Option<NodeId>), CompilationFailure> {
+        let mut link = node;
+        let mut thens_end = true;
+        loop {
+            let blocks = self.views[source]
+                .conditional_blocks(link)
+                .map_err(|_| defect("a link has no blocks"))?;
+            thens_end &= self.block_ends(source, &blocks.then_statements)?;
+            match blocks.alternative {
+                ConditionalAlternative::Absent => return Ok((thens_end, None)),
+                ConditionalAlternative::Block(_) => return Ok((thens_end, Some(link))),
+                ConditionalAlternative::Chain(next) => link = next,
+            }
+        }
+    }
+
+    /// Whether a block's statements never continue past it: its final
+    /// statement never does [GIVE-1].
+    fn block_ends(&self, source: usize, statements: &[NodeId]) -> Result<bool, CompilationFailure> {
+        match statements.last() {
+            Some(last) => self.ends(source, *last),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether a statement never continues to the next, by GIVE-1's
+    /// structural last-statement recursion: a `give`, `return`, `break` or
+    /// `continue`; an `if` with an `else` both of whose branches never
+    /// continue; a `match` none of whose arms does; an `atomic` block that
+    /// never does; and a `loop` with no `break` in it, which is read as
+    /// continuing whenever it holds one.
+    fn ends(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
+        let inner = self.inner(source, statement)?;
+        let children = |node: NodeId| -> Result<Vec<NodeId>, CompilationFailure> {
+            Ok(self.views[source]
+                .children(node)
+                .map_err(|_| defect("a node has no children"))?
+                .to_vec())
+        };
+        let statements = |node: NodeId| -> Result<Vec<NodeId>, CompilationFailure> {
+            Ok(children(node)?
+                .into_iter()
+                .filter(|child| self.production(source, *child).is_ok_and(|production| production == Production::Stmt))
+                .collect())
+        };
+        match self.production(source, inner)? {
+            Production::GiveStmt | Production::ReturnStmt | Production::BreakStmt | Production::ContinueStmt => Ok(true),
+            Production::IfStmt => {
+                let (thens_end, last) = self.chain(source, inner)?;
+                let Some(last) = last else {
+                    return Ok(false);
+                };
+                let ConditionalAlternative::Block(final_block) = self.views[source]
+                    .conditional_blocks(last)
+                    .map_err(|_| defect("a link has no blocks"))?
+                    .alternative
+                else {
+                    return Err(defect("a chain's final link has no braced `else`"));
+                };
+                Ok(thens_end && self.block_ends(source, &final_block)?)
+            }
+            Production::MatchStmt => {
+                for arm in children(inner)? {
+                    if self.production(source, arm)? == Production::Arm && !self.block_ends(source, &statements(arm)?)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            Production::AtomicStmt => self.block_ends(source, &statements(inner)?),
+            Production::LoopStmt => Ok(!self
+                .nodes_under(source, inner)?
+                .into_iter()
+                .any(|node| self.production(source, node).is_ok_and(|production| production == Production::BreakStmt))),
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether a statement of a value branch holds a `give` that delivers to
+    /// the branch's binding: one no nested value initializer holds [GIVE-1].
+    fn delivering(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
+        for node in self.nodes_under(source, statement)? {
+            if self.production(source, node)? != Production::GiveStmt {
+                continue;
+            }
+            let mut current = node;
+            let mut nested = false;
+            while current != statement {
+                current = self
+                    .parent(source, current)?
+                    .ok_or_else(|| defect("a `give` stands outside its statement"))?;
+                nested |= matches!(self.production(source, current)?, Production::ValueIf | Production::ValueMatch);
+            }
+            if !nested {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The statement node that holds `node`.
@@ -441,25 +744,32 @@ impl Sources<'_, '_, '_> {
         Ok(current)
     }
 
-    /// Whether a statement is a `give`.
-    fn delivers(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
-        let children = self.views[source]
+    /// The node of a statement's own form, such as its `give_stmt`.
+    fn inner(&self, source: usize, statement: NodeId) -> Result<NodeId, CompilationFailure> {
+        self.views[source]
             .children(statement)
-            .map_err(|_| defect("a statement has no children"))?;
-        Ok(children
+            .map_err(|_| defect("a statement has no children"))?
             .first()
-            .is_some_and(|child| self.production(source, *child).is_ok_and(|production| production == Production::GiveStmt)))
+            .copied()
+            .ok_or_else(|| defect("a statement has no form"))
     }
 
-    /// The edits that delete an effect-row entry from its row, and the same
-    /// entry from the row of the declaration of the same name in a source of
-    /// the same module with the other role: a definition's interface
-    /// declaration, or an interface declaration's definition [MOD-7].
+    /// The edits that delete an effect-row entry from its row and, where the
+    /// row is a module-level function's, the same entry from the row of the
+    /// module-level function of the same name in a source of the same
+    /// module with the other role: a definition's interface declaration, or
+    /// an interface declaration's definition [MOD-7]. An interface member's
+    /// or a function parameter's signature [GRAM-2] corresponds to no
+    /// declaration of another source.
     fn row_entry(&self, entry: Span) -> Result<Vec<(usize, Edit)>, CompilationFailure> {
         let node = self.at(entry, &[Production::Effect])?;
         let spelling = self.bytes(entry.source, node)?.to_vec();
         let mut edits = vec![(entry.source, self.entry_edit(entry.source, node)?)];
-        let name = self.function_name(entry.source, node)?;
+        let function = self.function_of(entry.source, node)?;
+        if !self.module_level(entry.source, function)? {
+            return Ok(edits);
+        }
+        let name = self.signature_name(entry.source, function)?;
         let own = &self.inputs[entry.source];
         let counterparts = (0..self.inputs.len()).filter(|source| {
             let input = &self.inputs[*source];
@@ -467,13 +777,12 @@ impl Sources<'_, '_, '_> {
         });
         for source in counterparts {
             for signature in self.nodes(source)? {
-                if !matches!(self.production(source, signature)?, Production::FnDecl | Production::FnSig)
-                    || self.signature_name(source, signature)? != name
-                {
+                if !self.module_level(source, signature)? || self.signature_name(source, signature)? != name {
                     continue;
                 }
                 for candidate in self.nodes_under(source, signature)? {
                     if self.production(source, candidate)? == Production::Effect
+                        && self.function_of(source, candidate)? == signature
                         && self.bytes(source, candidate)? == spelling.as_slice()
                     {
                         edits.push((source, self.entry_edit(source, candidate)?));
@@ -482,6 +791,18 @@ impl Sources<'_, '_, '_> {
             }
         }
         Ok(edits)
+    }
+
+    /// Whether `node` is a module-level function: a `fn_decl` an item holds
+    /// [GRAM-2].
+    fn module_level(&self, source: usize, node: NodeId) -> Result<bool, CompilationFailure> {
+        if self.production(source, node)? != Production::FnDecl {
+            return Ok(false);
+        }
+        match self.parent(source, node)? {
+            Some(parent) => Ok(self.production(source, parent)? == Production::Item),
+            None => Ok(false),
+        }
     }
 
     fn nodes_under(&self, source: usize, node: NodeId) -> Result<Vec<NodeId>, CompilationFailure> {
@@ -534,15 +855,15 @@ impl Sources<'_, '_, '_> {
         })
     }
 
-    /// The name of the function whose signature holds `node`.
-    fn function_name(&self, source: usize, node: NodeId) -> Result<Vec<u8>, CompilationFailure> {
+    /// The innermost function declaration or signature that holds `node`.
+    fn function_of(&self, source: usize, node: NodeId) -> Result<NodeId, CompilationFailure> {
         let mut current = node;
         while !matches!(self.production(source, current)?, Production::FnDecl | Production::FnSig) {
             current = self
                 .parent(source, current)?
                 .ok_or_else(|| defect("an entry stands in no signature"))?;
         }
-        self.signature_name(source, current)
+        Ok(current)
     }
 
     fn signature_name(&self, source: usize, signature: NodeId) -> Result<Vec<u8>, CompilationFailure> {

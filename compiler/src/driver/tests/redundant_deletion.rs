@@ -312,14 +312,15 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
         let bytes = case(original);
         let inputs = [SourceInput::new("case.wf", &bytes)];
         let invariant = node_at(&inputs, 0, invariant, Production::InvariantStmt);
-        let (written, unreachable) = apply(
+        let applied = apply(
             &inputs,
             &[entry_like(Deletion::RemoveUseBlock { invariant })],
             Carried::Deletion,
             limits(),
         )
         .expect("the deletion applies");
-        assert!(unreachable.is_empty());
+        assert!(applied.unreachable.is_empty() && applied.undeleted.is_empty());
+        let written = applied.sources;
         let ready = std::fs::read(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../tests/conformance/next/cases/{deleted}-certificate-deleted.wf")),
@@ -693,7 +694,9 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
 /// The source `repair` carried out as its words direct gives, judged by
 /// both checkers.
 fn applied(name: &str, inputs: &[SourceInput<'_>], repair: &Repair<Span>) -> Vec<u8> {
-    let (written, _) = apply(inputs, std::slice::from_ref(repair), Carried::Whole, limits()).expect("the repair applies");
+    let applied = apply(inputs, std::slice::from_ref(repair), Carried::Whole, limits()).expect("the repair applies");
+    assert!(applied.undeleted.is_empty(), "{name}: {:?}", applied.undeleted);
+    let written = applied.sources;
     let applied = [SourceInput::new(name, &written[0])];
     if let Err(failure) = program(&applied) {
         panic!("{name}: the active checker rejects the applied source: {failure}\n{}", text(&written[0]));
@@ -718,24 +721,39 @@ fn the_redundant_condition_repairs_are_pinned() {
     let proved = pin(
         "op5-neg-redundant-proved.wf",
         &case("op5-neg-redundant-proved"),
-        "`x < 9_u64` always holds here: delete the test and its else branch and keep the then branch's statements in place; then delete the statements this leaves unreachable: `return 0_u64;`",
+        "`x < 9_u64` always holds here: delete the test and its else branch and keep the then branch's statements in place; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`; then delete the statements this leaves unreachable: `return 0_u64;`",
     );
     assert!(text(&proved).contains("  return x;\n}\n"), "{}", text(&proved));
     pin(
         "op5-neg-redundant-refuted.wf",
         &case("op5-neg-redundant-refuted"),
-        "`x < 8_u64` never holds here: delete the test and its then branch and keep the else branch's statements in place, or delete the whole statement when it has no else",
+        "`x < 8_u64` never holds here: delete the test and its then branch and keep the else branch's statements in place, or delete the whole statement when it has no else; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
     pin(
         "later.wf",
         with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    return 2_u64;\n  } else {\n    return 3_u64;\n  }\n}\n").as_bytes(),
-        "`x < 9_u64` always holds here: delete the test and every later link of the chain, and keep this link's then branch as the chain's final `else` branch",
+        "`x < 9_u64` always holds here: delete the test and every later link of the chain, and keep this link's then branch as the chain's final `else` branch; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
+    // The kept branch is one `if` statement, which continues the chain.
+    let one_if = pin(
+        "later-one-if.wf",
+        with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 2_u64 {\n    return 1_u64;\n  } else if x < 9_u64 {\n    if y < 4_u64 {\n      return 2_u64;\n    }\n  }\n  return 3_u64;\n}\n").as_bytes(),
+        "`x < 9_u64` always holds here: delete the test and every later link of the chain, and keep this link's then branch as the chain's final `else` branch; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
+    );
+    assert!(text(&one_if).contains("  } else if y < 4_u64 {\n"), "{}", text(&one_if));
     pin(
         "value.wf",
         with_main("fn choose(x: u64) -> r: u64 pure contract {\n  requires x != 0_u64;\n} {\n  let selected = if x != 0_u64 {\n    let kept = x;\n    give kept;\n  } else {\n    give 1_u64;\n  }\n  return selected;\n}\n").as_bytes(),
-        "`x != 0_u64` always holds here: delete the test and its else branch, move the then branch's statements before its `give` in front of the `let`, and bind the `let` to the value that `give` delivers",
+        "`x != 0_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
     );
+    // The kept branch delivers through an `if` with an `else`, which the
+    // `let` binds as its value `if`.
+    let inner = pin(
+        "value-inner-if.wf",
+        with_main("fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      give 1_u64;\n    } else {\n      give 2_u64;\n    }\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n").as_bytes(),
+        "`x < 9_u64` always holds here: delete the test and its else branch, move the then branch's statements before the first that delivers in front of the `let`, and bind the `let` to the rest: a lone `give`'s value, a lone `if` with an `else` or a lone `match` as the `let`'s value form, or an `if` chain whose then branches never continue with the statements after it moved to the end of its final `else`; delete an `else` this leaves with no statements, and write an `else` this leaves holding only an `if` statement as `else if`",
+    );
+    assert!(text(&inner).contains("  let selected = if y < 4_u64 {\n"), "{}", text(&inner));
 }
 
 /// [DIAG-5, PRF-1] the repair of a redundant certificate.
@@ -947,4 +965,85 @@ fn an_interface_member_of_the_same_name_keeps_its_row() {
     }
     assert_eq!(outcome.rounds, 1);
     assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+}
+
+/// [DIAG-3, OP-5, GIVE-1] a decided value `if` whose kept branch delivers
+/// first through an `if` with no `else` whose branch never continues, then
+/// through a `give`: the `let` binds that `if`, which takes the statements
+/// after it as its `else`.
+#[test]
+fn a_kept_branch_whose_if_delivers_before_its_give_takes_it_as_its_else() {
+    let outcome = deletes_to(
+        "before-give.wf",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      give 1_u64;\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+        "OP-5",
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if y < 4_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  return selected;\n}\n",
+    );
+    assert!(outcome.unreachable.is_empty(), "{:?}", outcome.unreachable);
+}
+
+/// [DIAG-3, OP-5, GIVE-1] a decided value `if` whose kept branch delivers
+/// through an `if` whose branch can continue, before more statements: no
+/// deletion of the test leaves a value form the `let` can bind, so the
+/// request leaves the source as it is and lists the test.
+#[test]
+fn a_kept_branch_with_no_value_form_is_listed_and_left() {
+    let source = canonical(&with_main(
+        "fn choose(x: u64, y: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let selected = if x < 9_u64 {\n    if y < 4_u64 {\n      if y < 2_u64 {\n        give 1_u64;\n      }\n    }\n    give 2_u64;\n  } else {\n    give 3_u64;\n  }\n  return selected;\n}\n",
+    ));
+    let first = program(&[SourceInput::new("no-form.wf", source.as_bytes())]).expect_err("the source is rejected");
+    assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
+    let outcome = one("no-form.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 0);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(outcome.undeleted, vec!["no-form.wf: if x < 9_u64".to_owned()]);
+    assert_eq!(text(&outcome.sources[0]), source);
+}
+
+/// [DIAG-3, EFF-2, MOD-7] an unexhibited entry goes from the definition's
+/// row and its declaration's row, and not from the row of a function
+/// parameter [GRAM-2] either signature writes with the same entry.
+#[test]
+fn a_function_parameter_s_row_keeps_its_entry() {
+    let signature = |row: &str| {
+        format!("fn span<fn measure(a: &Pair, b: &Pair) -> result: u64 reads(a), reads(b)>(p: &Pair, q: &Pair) -> result: u64 {row}")
+    };
+    let program_with = |name: &str, row: &str| {
+        let interface = format!(
+            "public struct Pair {{\n  public readonly first: u64;\n  public readonly second: u64;\n}}\n\npublic {} doc \"The distance from first to second.\";\n",
+            signature(row)
+        );
+        let definition = format!(
+            "{} {{\n  let a = p^.first;\n  let b = p^.second;\n  let d = b +wrap a;\n  return d;\n}}\n",
+            signature(row)
+        );
+        module_program(
+            name,
+            &[
+                ("modules.wfg", "pkg::pairs: [];\npkg: [pkg::pairs, std::process];\n\nentry main = pkg::main;\n"),
+                ("module.wfm", "alias ExitStatus = std::process::ExitStatus;\n\npublic fn main() -> status: ExitStatus pure doc \"Runs the program.\";\n"),
+                ("main.wf", "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn main() -> status: ExitStatus pure {\n  return exit_status(code: 0_u8);\n}\n"),
+                ("pairs/module.wfm", interface.as_str()),
+                ("pairs/pairs.wf", definition.as_str()),
+            ],
+        )
+    };
+    let (graph, sources) = program_with("parameter-expected", "reads(p)");
+    if let Err(failure) = crate::check_module_program(&graph, &inputs_of(&sources), limits()) {
+        panic!("the expected program is rejected: {failure}");
+    }
+    let (graph, sources) = program_with("parameter", "reads(p), reads(q)");
+    let inputs = inputs_of(&sources);
+    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
+    let first = check(&inputs).expect_err("the program is rejected");
+    assert_eq!(first.rule_id(), Some("EFF-2"), "{first}");
+    let outcome = request(&inputs, &check);
+    assert_eq!(outcome.rounds, 1);
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    for (index, source) in sources.iter().enumerate() {
+        if source.logical_path.starts_with("pairs/") {
+            let written = text(&outcome.sources[index]);
+            assert!(written.contains("-> result: u64 reads(a), reads(b)>(p: &Pair, q: &Pair) -> result: u64 reads(p) "), "{written}");
+        }
+    }
 }
