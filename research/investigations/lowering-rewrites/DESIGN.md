@@ -53,9 +53,10 @@ nothing, and prints one line for each function (`equal`, `equal under`,
 `failed` with the first difference, or `not rewritten` with why), a line
 for differing program tables, and a line of totals
 (`compiler/src/lowering/rewrite/report.rs`). The temporary workflow
-`tmp-lowering-comparison.yml` runs it over every corpus and mode of the
-coverage table and gives each one's totals, the reasons functions were not
-rewritten and the places they failed.
+`tmp-lowering-comparison.yml`, removed before the merge, ran it over every
+corpus and mode of the coverage table and gave each one's totals, the
+reasons functions were not rewritten and the places they failed; its file
+is in the history of this work's branch.
 
 ## Criterion, fixed before any corpus run
 
@@ -157,18 +158,27 @@ the place of each run and of the block a leaf is given a copy of.
 | apps/firn | temporary workflow | gate (`On`), temporary workflow |
 | Halo-wf, at the commit `measure/compiler-compare` pins | temporary workflow | temporary workflow |
 | Snowghost-wf main | temporary workflow, or its rejection recorded | temporary workflow |
+| Firn-wf's firn-test, at the commit `.github/measure-programs.pin` names and at its main | temporary workflow | temporary workflow |
+
+The programs outside this repository are also compared as the
+measurements build firn-test, `--par --par-call-grain off`. Firn-wf joined
+the survey when a build of firn-test by a compiler with debug assertions
+stopped (below).
 
 ## Results
 
 ### The corpus survey
 
-The commit ffb16c4df of this work's branch, whose rewrites are those of the
+The commit eca48b419 of this work's branch, whose rewrites are those of the
 commit the work merges, `tmp-lowering-comparison.yml`, check run
-147094216310 (2026-12-07). A program is a source bundle or a graph entry;
+147224716683 (2026-12-08); the commit 124858d43 gave the same numbers
+(check run 147218792701). A program is a source bundle or a graph entry;
 every one compiled, none refused. Halo-wf is at the commit
-`measure/compiler-compare` pins; Snowghost-wf is its main, which the
-compiler now accepts, so its functions are compared
-(the question `snowghost-coverage`).
+`measure/compiler-compare` pins; Snowghost-wf is its main (d807aa783),
+which the compiler now accepts, so its functions are compared (the question
+`snowghost-coverage`); Firn-wf is at 97b419016, the commit
+`.github/measure-programs.pin` names, and at its main, ddc6b555d, whose
+counts are the same. `--par`, grain off is `--par --par-call-grain off`.
 
 | Corpus | Mode | Programs | Functions | Equal | Equal under `UndefinedValueSlots` | Failed | Not rewritten |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -180,8 +190,13 @@ compiler now accepts, so its functions are compared
 | apps/firn | `--par` | 1 | 787 | 159 | 628 | 0 | 0 |
 | Halo-wf | plain | 5 | 5,493 | 712 | 4,781 | 0 | 0 |
 | Halo-wf | `--par` | 5 | 5,645 | 796 | 4,849 | 0 | 0 |
+| Halo-wf | `--par`, grain off | 5 | 5,645 | 796 | 4,849 | 0 | 0 |
 | Snowghost-wf | plain | 26 | 11,020 | 1,964 | 9,056 | 0 | 0 |
 | Snowghost-wf | `--par` | 26 | 11,573 | 2,243 | 9,330 | 0 | 0 |
+| Snowghost-wf | `--par`, grain off | 26 | 11,573 | 2,243 | 9,330 | 0 | 0 |
+| Firn-wf, each commit | plain | 1 | 3,009 | 471 | 2,538 | 0 | 0 |
+| Firn-wf, each commit | `--par` | 1 | 3,128 | 546 | 2,582 | 0 | 0 |
+| Firn-wf, each commit | `--par`, grain off | 1 | 3,128 | 546 | 2,582 | 0 | 0 |
 
 `UndefinedValueSlots` is the one normalization admitted, and the only one
 any function needed. The criterion holds: no function failed or was not
@@ -194,14 +209,54 @@ update (conformance 8, programs 8, Halo-wf 5, Snowghost-wf 7, under
 `--par`), and splits inside splits with indexed families (programs 2,
 apps/firn 1, Snowghost-wf 7), with the helpers their lowering synthesized.
 
+### Firn-wf
+
+Building Firn-wf's firn-test (`firn/modules.wfg`, the program the
+measurements `firn-build` and `firn-bytes` build) with a compiler with debug
+assertions stopped at `connection_events.input_take`, so the survey took
+Firn-wf in. At the commit ec3799352 (check run 147208903216) 11 of its
+functions failed in each of its six rows, each at an instruction of a block,
+and every other row was as in the table above. The example the survey gives
+is `input_take`, at block 5, which returns from inside an atomic statement:
+today's lowering projects there the place of a field the return releases,
+and the rewrites gave up the statement's objects first. After the fix none
+of the 11 fails.
+
+The cause was a defect of the rewrites, not a category. Today's lowering
+finds the places an exit releases and only then gives up the atomic
+statements the exit leaves, on every exit: a return, a loop exit, a value
+initializer's `give` and a propagation's `Err` block
+(`compiler/src/lowering/builder.rs`). The expanding step gave them up
+before the releases on every exit but a propagation, which shows only where
+a release needs a projection, as `input_take`'s release of a field of its
+cancellation watch does. Moving the step after the releases (the commit
+938a2b370) showed a second defect: where the statement holds a lazily
+taken group, giving it up tests the group's taken word and splits the
+exit's block, and the representing step put the releases on the edge of the
+block they are in, which ends in that test, and stopped. Of the gate's
+parts built with debug assertions, the corpus walks 1/3 to 3/3, corpus
+rest, unit 3/4 and the sanitizer parts 2/3 and 3/3 failed on 938a2b370, and
+every part passed with the fix (124858d43 and eca48b419, below). Today's
+lowering keeps the lowered releases aside across the tests and gives them
+to the exit's own edge. The expanding step now records the block that ends
+each such exit (`Layout::exits`, `compiler/src/lowering/rewrite/expand/mod.rs`),
+and the representing step gives that edge the releases.
+
+Two tests in `compiler/src/lowering/rewrite/tests.rs` hold the fix:
+`returns_from_an_atomic_block_over_two_objects_compare_equal_with_todays_lowering`
+copies `input_take` and failed on ec3799352 at the survey's place, and
+`an_exit_through_a_lazily_taken_group_releases_on_its_edge_as_todays_lowering`
+failed with the first fix alone (`settle is not rewritten`, the representing
+step's check of the exit's terminator).
+
 ### The gate's builds, with the stop
 
-The commit fc7320b3c, `tmp-debug-comparison.yml`: the gate's unit parts
-1/4 to 4/4 and corpus parts walk-1/3 to walk-3/3, receipts and rest, and the
-conformance run cases built under AddressSanitizer (`OnWithCallGrain`) in
-three parts, all passed with every build stopping at a disagreement. The
-gate and `sanitizers.yml` on the revision to merge are the record of that
-revision.
+The commits 124858d43 and eca48b419, `tmp-debug-comparison.yml` runs
+47989730890 and 47991544425: the gate's unit parts 1/4 to 4/4 and corpus
+parts walk-1/3 to walk-3/3, receipts and rest, and the conformance run
+cases built under AddressSanitizer (`OnWithCallGrain`) in three parts, all
+passed with every build stopping at a disagreement. The gate and
+`sanitizers.yml` on the revision to merge are the record of that revision.
 
 ### The control
 
