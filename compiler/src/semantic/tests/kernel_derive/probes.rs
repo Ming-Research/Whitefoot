@@ -268,6 +268,51 @@ fn reread(two: bool) -> (String, usize) {
     probe.finish()
 }
 
+/// `reread`'s programs with each arm moving its places so that the form
+/// keeps its constant, its margin 0, where `reread` has the margin 1: with
+/// one place, `x` taken down by one; with two, `lo` down and `hi` up. The
+/// draft before #787 records the first join's bound at the fact's constant
+/// and each later join reads it, as it reads `reread`'s; the goal needs both
+/// later joins' bounds.
+fn reread_kept(two: bool) -> (String, usize) {
+    if two {
+        let mut probe = Probe::new(
+            "lo0: u64, hi0: u64",
+            &["lo0 >= 1_u64".to_owned(), "lo0 + 3_u64 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()],
+        );
+        probe.line(1, "let lo = lo0;");
+        probe.line(1, "let hi = hi0;");
+        probe.line(1, "if coin(seed: 1_u64) {");
+        probe.line(2, "set lo = lo - 1_u64;");
+        probe.line(2, "set hi = hi + 1_u64;");
+        probe.line(1, "}");
+        for (name, seed) in [("y", 2), ("z", 3)] {
+            probe.line(1, &format!("let {name} = if coin(seed: {seed}_u64) {{"));
+            probe.line(2, &format!("let d{seed} = hi - lo;"));
+            probe.line(2, &format!("give d{seed};"));
+            probe.line(1, "} else {");
+            probe.line(2, "give 3_u64;");
+            probe.line(1, "}");
+        }
+        probe.goal(1, "y + z >= 6_u64");
+        return probe.finish();
+    }
+    let mut probe = Probe::new("x0: u64", &["x0 >= 1_u64".to_owned(), "x0 <= 10_u64".to_owned()]);
+    probe.line(1, "let x = x0;");
+    probe.line(1, "if coin(seed: 1_u64) {");
+    probe.line(2, "set x = x - 1_u64;");
+    probe.line(1, "}");
+    for (name, seed) in [("y", 2), ("z", 3)] {
+        probe.line(1, &format!("let {name} = if coin(seed: {seed}_u64) {{"));
+        probe.line(2, "give x;");
+        probe.line(1, "} else {");
+        probe.line(2, "give 0_u64;");
+        probe.line(1, "}");
+    }
+    probe.goal(1, "y + z <= 20_u64");
+    probe.finish()
+}
+
 /// A form a join inside an arm carries is read by no join its arm does not
 /// reach (#787's design review): `t` is joined only where `a <= t <= b`, so
 /// `a <= t` and `t <= b` hold only there, and the joins after the arm,
@@ -540,6 +585,11 @@ probes! {
     q_reread_k2: reread(false) => true;
     q_reread_two_k2: reread(true) => true;
     q_carry_across_paths: across_paths() => false;
+    // The testing of #787: `reread`'s programs with the margin 0, which the
+    // draft before #787 proves; #787 `equal-bound` option 1 chose to keep
+    // proved what the draft proves.
+    q_reread_kept_k2: reread_kept(false) => true;
+    q_reread_kept_two_k2: reread_kept(true) => true;
 }
 
 /// Probes, theory-step calls and literals handed to the theory step, the

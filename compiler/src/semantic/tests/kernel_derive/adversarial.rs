@@ -330,6 +330,20 @@ fn open(items: &str, names: &[&str]) {
     }
 }
 
+/// [STATE-1, STATE-4, DER-1] a chain of three joins whose first carries
+/// `lo <= hi0`, its margin 0, the second reading it while `hi` moves down:
+/// `lo <= hi` is false where `lo0 == hi0` and only `b` holds, and true where
+/// `a` holds and `b` does not, so it is open; `lo <= hi + 1` holds on every
+/// path, and the joins' recorded bounds with the facts at the fork prove it.
+#[test]
+fn a_form_carried_through_a_join_that_moves_its_bound_proves_only_what_every_path_holds() {
+    let outcomes = outcomes(
+        "fn probe(lo0: u64, hi0: u64, a: Bool, b: Bool, c: Bool) -> result: unit pure contract {\n  requires 2_u64 <= lo0;\n  requires lo0 <= hi0;\n  requires hi0 <= 1000_u64;\n} {\n  let lo = lo0;\n  let hi = hi0;\n  if a {\n    set lo = lo - 1_u64;\n  }\n  if b {\n    set hi = hi - 1_u64;\n  }\n  if c {\n    set lo = lo - 1_u64;\n  }\n  invariant order: lo <= hi;\n  invariant near: lo <= hi + 1_u64;\n  return unit;\n}\n",
+    );
+    assert!(matches!(outcomes.get("order"), Some(Outcome::Open { .. })), "{outcomes:?}");
+    assert_eq!(outcomes.get("near"), Some(&Outcome::Proved), "{outcomes:?}");
+}
+
 /// [STATE-4, DER-1] a join some of whose inputs bypassed an earlier join:
 /// with `a` and not `b`, `x` is 2; with `a` false it is 0.
 #[test]
