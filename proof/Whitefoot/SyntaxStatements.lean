@@ -7,7 +7,10 @@ import Whitefoot.SyntaxProof.Embedded
 
 The sentences of chapters 3 and 4 that state a consequence of the lexical
 structure, the grammar or the construct table rather than a definition, each
-written as a closed `Prop`. `theorems.txt` lists each with its part and
+written as a closed `Prop`, and the joint statements between the pieces of
+their proofs: a statement one piece proves and others take only as the
+premise of an implication (`research/investigations/spec-redesign/LEAN-L2.md`,
+"The pieces of the proofs"). `theorems.txt` lists each with its part and
 whether it is proved; `lake exe theorems` checks the list against this
 library.
 -/
@@ -16,6 +19,18 @@ namespace Kernel
 
 /-- A token with its range moved `d` bytes on. -/
 def shiftTok (d : Nat) (t : Tok) : Tok := { t with start := t.start + d, stop := t.stop + d }
+
+/-- Whether a token has the shape and text that raw formation gives its own
+bytes alone [FORM-3]. Raw formation gives only such tokens (`LexShaped`);
+a token of another shape, such as an `upper` token spelled `copy`, can
+satisfy two terminal predicates that no formed token satisfies together. -/
+def Tok.shaped (t : Tok) : Bool :=
+  match formSegment 0 (bytesOf t.text) with
+  | .ok [u] => u.shape == t.shape && u.text == t.text
+  | _ => false
+
+/-- A token with its range taken away. -/
+def eraseTok (t : Tok) : Tok := { t with start := 0, stop := 0 }
 
 -- spec FORM-3 5c776bf93856e6c2
 /-- FORM-3: raw formation partitions a segment into tokens and trivia without
@@ -38,6 +53,11 @@ def LexDeterministic : Prop :=
   ∀ (pos : Nat) (bs : Bytes),
     (formSegment pos bs).toOption = ((formSegment 0 bs).toOption).map (·.map (shiftTok pos)) ∧
     (formSegment pos bs).toBool = (formSegment 0 bs).toBool
+
+/-- Joint of part L2's pieces: every token raw formation gives a segment has
+the shape and text raw formation gives its own bytes [FORM-3]. -/
+def LexShaped : Prop :=
+  ∀ (pos : Nat) (bs : Bytes) (toks : List Tok), formSegment pos bs = .ok toks → ∀ t ∈ toks, t.shaped = true
 
 -- spec GRAM-2 2bd9a9920bc36a07
 /-- GRAM-2: the diagnostic segments of a record partition it: they are
@@ -80,19 +100,25 @@ inductive Shapes : Ebnf → List Tree → Prop
   | plus {x : Ebnf} {a b : List Tree} : Shapes x a → Shapes (.star x) b → Shapes (.plus x) (a ++ b)
 
 -- spec GRAM-1 d52277df76464631
-/-- GRAM-1: the grammar is unambiguous: a token sequence has at most one
-derivation tree from a production. -/
+/-- GRAM-1: the grammar is unambiguous: a sequence of the tokens raw
+formation gives, each `Tok.shaped`, has at most one derivation tree from a
+production. -/
 def GrammarUnambiguous : Prop :=
   ∀ (start : String) (a b : Tree), Shapes (.ref start) [a] → Shapes (.ref start) [b] →
-    a.tokens = b.tokens → a = b
+    (∀ t ∈ a.tokens, t.shaped = true) → a.tokens = b.tokens → a = b
 
 -- spec GRAM-1 bb84541d59b803b1
 /-- GRAM-1: the table-driven recognizer accepts exactly the token sequences
-a production derives, and the tree it builds is their derivation tree. -/
+a start production derives, and the tree it builds is their derivation tree.
+A tree it builds from any production is a derivation; it recognizes every
+sequence of tokens raw formation gives that a start production derives,
+`SOURCE_END` following only a start production. -/
 def RecognitionExact : Prop :=
   ∀ (start : String) (toks : List Tok),
-    (∀ n, derive start toks = .ok n → Shapes (.ref start) [n] ∧ n.tokens = toks) ∧
-    (Derives (.ref start) toks → ∃ n, derive start toks = .ok n)
+    ((production? start).isSome = true →
+      ∀ n, derive start toks = .ok n → Shapes (.ref start) [n] ∧ n.tokens = toks) ∧
+    (start ∈ startNames → (∀ t ∈ toks, t.shaped = true) →
+      Derives (.ref start) toks → ∃ n, derive start toks = .ok n)
 
 mutual
 /-- A tree with every token's range taken away, so that two trees of one
@@ -107,15 +133,27 @@ def Tree.eraseList : List Tree → List Tree
   | n :: ns => Tree.erase n :: Tree.eraseList ns
 end
 
+/-- Whether no lower word of a token list is followed by `.` and a mode word:
+a field step named by one of the six words that FORM-3 reserves from field
+binding, which the rendering would join to the word before it as one
+operation name. -/
+def modeStepFree : List Tok → Bool
+  | a :: rest@(b :: c :: _) =>
+    !(a.shape == .lower && b.text == "." && modeWords.contains c.text) && modeStepFree rest
+  | _ => true
+
 -- spec FORM-1 768b9547936d6bbc
 -- spec FORM-2 8525c9c82002d7b3
 /-- FORM-1 and FORM-2: the canonical rendering of a record's derivation
 forest derives that forest again, and two canonical records of one forest
-are one byte sequence, so each source has exactly one legal byte sequence. -/
+are one byte sequence, so each source has exactly one legal byte sequence.
+The first holds of a record that names no field by a mode word, which FORM-3
+reserves from field binding and a later stage rejects. -/
 def RenderParseInverse : Prop :=
   ∀ (kind : RecordKind) (bs : Bytes) (t : Tree) (toks : List Tok),
     judgeRecord kind bs = .derived t toks →
-      (∃ t' toks', judgeRecord kind (bytesOf (rendering t)) = .derived t' toks' ∧ t'.erase = t.erase) ∧
+      (modeStepFree toks = true →
+        ∃ t' toks', judgeRecord kind (bytesOf (rendering t)) = .derived t' toks' ∧ t'.erase = t.erase) ∧
       ∀ (bs' : Bytes) (t' : Tree) (toks' : List Tok), judgeRecord kind bs' = .derived t' toks' →
         t'.erase = t.erase → canonical t bs = true → canonical t' bs' = true → bs = bs'
 
@@ -162,7 +200,7 @@ significant digits and with one more, so this states that no candidate with
 still more digits comes first. -/
 def FloatCanonicalIsLeast : Prop :=
   ∀ (suffix : String) (f : FloatFmt) (b : FloatBits) (s : List Char),
-    floatFormat? suffix = some f → FloatCandidate suffix b s →
+    floatFormat? suffix = some f → b.m ≠ 0 → FloatCandidate suffix b s →
     FloatCandidate suffix b (canonicalFloat f b) ∧
     (s = canonicalFloat f b ∨ spellingBefore (canonicalFloat f b) s = true)
 
@@ -223,12 +261,13 @@ def atomOnlyAreAtoms : Bool :=
 -- spec GRAM-6 9c8db1892cd262d1
 -- spec GRAM-6 2e232aa53123a416
 /-- GRAM-9 and GRAM-6: every operand of an atom-only position is an atom, and
-no token sequence an atom derives is a call or a truth application, so a
-computed value reaches another operation only through a binding and an infix
-expression is one operation over two atoms, with no precedence. -/
+no sequence of tokens raw formation gives that an atom derives is a call or a
+truth application, so a computed value reaches another operation only
+through a binding and an infix expression is one operation over two atoms,
+with no precedence. -/
 def AtomOnlyPositionsDeriveNoCall : Prop :=
   atomOnlyAreAtoms = true ∧
-  ∀ (toks : List Tok), Derives (.ref "atom") toks →
+  ∀ (toks : List Tok), (∀ t ∈ toks, t.shaped = true) → Derives (.ref "atom") toks →
     ¬ Derives (.ref "call") toks ∧ ¬ Derives (.ref "truth_apply") toks
 
 -- spec GRAM-7 64dd436f2c9b916a
@@ -268,7 +307,8 @@ holds it: how many deliveries each makes and how it ends. A delivery ends
 its path. A loop's body paths that reach its end or continue it go round
 again; a break resolving to it goes on after it, and a counted loop may also
 run no iteration. A value initializer the statement holds delivers to
-itself, so its delivering paths go on after it. -/
+itself, so its delivering paths go on after it; its arms or branches are
+those of its whole chain [GIVE-1]. -/
 def stmtPaths : Nat → List (Option String) → Tree → List (Nat × PathEnd)
   | 0, _, _ => []
   | fuel + 1, loops, n =>
@@ -304,7 +344,7 @@ def stmtPaths : Nat → List (Option String) → Tree → List (Nat × PathEnd)
     | "let_stmt" =>
       match valueForm? s with
       | some v =>
-        (formBlocks v).flatMap (blockPaths fuel loops) |>.filterMap fun (_, e) =>
+        (initBranches fuel v).flatMap (blockPaths fuel loops) |>.filterMap fun (_, e) =>
           match e with
           | .delivers => some (0, PathEnd.through)
           | .through => none
@@ -329,9 +369,11 @@ def pathsDeliver (fuel : Nat) (v : Tree) : Bool :=
   let ps := (initBranches fuel v).flatMap (blockPaths fuel [])
   ps.all (fun (k, e) => (e == .delivers && k == 1) || e == .leaves) && ps.any (fun (_, e) => e == .delivers)
 
-/-- The value initializers of a tree. -/
+/-- The value initializers of a tree: the value forms its bindings hold. The
+else-position conditional of a chain is a branch of its chain's
+initializer, not an initializer of its own [GIVE-1]. -/
 def initializers (t : Tree) : List Tree :=
-  t.subtrees.filter fun n => n.prod == "value_if" || n.prod == "value_match"
+  t.subtrees.filterMap valueForm?
 
 /-- Whether every statement of every block of a tree other than a delivery is
 followed only when some path of it reaches its end: FN-11's reachability,
@@ -355,14 +397,14 @@ def deliveriesPlaced : Nat → Bool → Tree → Bool
 
 -- spec GIVE-1 4eb0a7954523054f
 -- spec GIVE-1 88bbdfe15bf7874c
-/-- GIVE-1: on a tree whose statements are reachable [FN-11], the structural
-recursion on the last statement of each arm or branch rejects exactly what
-the path judgment rejects: that every path of every value initializer ends
-in exactly one delivery or cannot reach its continuation and some path
-delivers, that no delivery lies outside a value initializer, and that no
-statement follows a delivery. -/
+/-- GIVE-1: on a derivation tree of a source whose statements are reachable
+[FN-11], the structural recursion on the last statement of each arm or
+branch rejects exactly what the path judgment rejects: that every path of
+every value initializer ends in exactly one delivery or cannot reach its
+continuation and some path delivers, that no delivery lies outside a value
+initializer, and that no statement follows a delivery. -/
 def DeliveryRecursionExact : Prop :=
-  ∀ (t : Tree), reachableAfterLeaving t = true →
+  ∀ (t : Tree), Shapes (.ref "program") [t] → reachableAfterLeaving t = true →
     (giveFailures t = [] ↔
       ((initializers t).all (pathsDeliver ((t.tokens.length + 1) * 128)) = true ∧
         deliveriesPlaced ((t.tokens.length + 1) * 128) false t = true))
@@ -403,5 +445,100 @@ canonical rendering and meets GIVE-1. -/
 def WorkedExampleCanonical : Prop :=
   ∃ (t : Tree) (toks : List Tok), judgeRecord .source workedExample = .derived t toks ∧
     canonical t workedExample = true ∧ giveFailures t = []
+
+/-! ## The joints of the pieces of the proofs
+
+Each statement below is proved by one piece and taken by others only as the
+premise of an implication; `LEAN-L2.md`, "The pieces of the proofs", names
+them. -/
+
+/-- Joint: a positive rational rounds to nonzero bits of a format exactly
+when they are bits of the format of its sign and it lies in their rounding
+interval, closed where the significand is even [FORM-5]. -/
+def RoundBinaryExact : Prop :=
+  ∀ (f : FloatFmt) (neg : Bool) (x : Ratio) (b : FloatBits), 0 < x.num → 0 < x.den → b.m ≠ 0 →
+    (roundBinary f neg x = some b ↔ (b.valid f = true ∧ b.neg = neg ∧ b.holds f x = true))
+
+/-- Joint: the lowered rules by index, the nonterminals' names, which of them
+are productions, the start productions' indices, the number of lookahead
+symbols and the overlap masks are the literals `Embedded.lean` embeds. -/
+def GrammarDataLiteral : Prop :=
+  iRules.toList = rulesLit ∧ ntNames = namesLit ∧ ntIsProduction.toList = productionsLit ∧
+    startNames.map ntIndex = startsLit ∧ nLa = nLaLit ∧ overlapMasks.toList = overlapLit
+
+/-- Joint: `FIRST_2` and `FOLLOW_2` settle, and each nonterminal's set lies
+in the literal table's. -/
+def GrammarTablesBounded : Prop :=
+  first2?.isSome = true ∧ follow2?.isSome = true ∧
+    ∀ a, (first2.getD a F2.empty).le (firstLit.getD a F2.empty) ∧
+      (follow2.getD a F2.empty).le (followLit.getD a F2.empty)
+
+/-- Joint: a settled table holds each lowered rule's contribution: `FIRST_2`
+of a rule's right side lies in its left side's; `SOURCE_END` twice lies in
+each start production's `FOLLOW_2`; and what follows a nonterminal of a
+rule's right side, then the rule's `FOLLOW_2`, lies in the nonterminal's. -/
+def TablesClosed : Prop :=
+  (∀ T, first2? = some T → ∀ r ∈ iRules.toList, (seqSet T r.2).le (T.getD r.1 F2.empty)) ∧
+  (∀ U, follow2? = some U →
+    (∀ s ∈ startNames, endEnd.le (U.getD (ntIndex s) F2.empty)) ∧
+    ∀ r ∈ iRules.toList, ∀ (pre post : List ISym) (b : Nat), r.2 = pre ++ ISym.n b :: post →
+      ((seqSet first2 post).cat (U.getD r.1 F2.empty)).le (U.getD b F2.empty))
+
+/-- Joint: the first two terminals of a lowered tree lie in its symbol's
+`FIRST_2`. -/
+def FirstSound : Prop :=
+  ∀ lt : LTree, lt.wf = true → (symSet first2 lt.sym).has (lt.terms.take 2) = true
+
+/-- Joint: at a node of a lowered tree, the terminals of the children after a
+nonterminal child, then a string of the node's `FOLLOW_2`, begin with a
+string of the child's `FOLLOW_2`. -/
+def FollowSound : Prop :=
+  ∀ (r : Nat) (k1 : List LTree) (k : LTree) (k2 : List LTree) (b : Nat) (w : List Nat),
+    (LTree.node r (k1 ++ k :: k2)).wf = true → k.sym = .n b → w.length = 2 →
+    (follow2.getD (ruleAt r).1 F2.empty).has w = true →
+    (follow2.getD b F2.empty).has ((LTree.termsList k2 ++ w).take 2) = true
+
+/-- Joint: where what follows a nonterminal may follow it (`admissible`), the
+recognizer's choice of an arm [GRAM-1] at a node of a lowered tree over
+shaped tokens is the node's rule, and what follows each nonterminal child
+may follow the child; `SOURCE_END` may follow each start production. It is
+stated over lookahead sets, so what follows a node needs no token: the sets
+it admits are those of a shaped token, of the end of input and of one
+symbol. Sets whose symbols do not overlap pairwise are excluded: under the
+sets of every symbol the recognizer takes an optional's consuming arm at a
+tree of its exit arm. -/
+def ArmChoiceExact : Prop :=
+  (∀ s ∈ startNames, admissible (ntIndex s) [] = true) ∧
+  ∀ (r : Nat) (kids : List LTree) (pre las : List (List Nat)),
+    (LTree.node r kids).wf = true → (∀ t ∈ LTree.yieldList kids, t.shaped = true) →
+    admissible (ruleAt r).1 las = true →
+    chooseArm (pre ++ (LTree.yieldList kids).map tokSats ++ las).toArray (ruleAt r).1 pre.length =
+        some (ruleAt r).2 ∧
+      ∀ (k1 : List LTree) (k : LTree) (k2 : List LTree) (b : Nat), kids = k1 ++ k :: k2 → k.sym = .n b →
+        admissible b ((LTree.yieldList k2).map tokSats ++ las) = true
+
+/-- Joint: a production's derivation trees are the flattenings of the lowered
+grammar's trees of it, a decision's children joining its production's node
+[GRAM-1]. -/
+def LoweringExact : Prop :=
+  ∀ (name : String) (p : Production) (t : Tree), production? name = some p →
+    (Shapes (.ref name) [t] ↔ ∃ lt : LTree, lt.wf = true ∧ lt.sym = .n (ntIndex name) ∧ lt.flatten = [t])
+
+/-- Joint: the recognizer takes fewer steps on a lowered tree than the fuel
+`derive` gives its tokens. -/
+def DerivationStepsBounded : Prop :=
+  ∀ lt : LTree, lt.wf = true → lt.steps < (lt.yield.length + 1) * 4096
+
+/-- Joint: every nonterminal's `FOLLOW_2` holds a string. -/
+def GrammarFollowsInhabited : Prop :=
+  ∀ a, a < ntNames.length → ∃ i j, (follow2.getD a F2.empty).has [i, j] = true
+
+/-- Joint: the rendering of a start production's tree over tokens raw
+formation gives, with no field named by a mode word, forms its tokens
+again. -/
+def RenderLexes : Prop :=
+  ∀ (kind : RecordKind) (t : Tree), Shapes (.ref kind.start) [t] → (∀ x ∈ t.tokens, x.shaped = true) →
+    modeStepFree t.tokens = true →
+    ∃ toks, formSegment 0 (bytesOf (rendering t)) = .ok toks ∧ toks.map eraseTok = t.tokens.map eraseTok
 
 end Kernel

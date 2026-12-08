@@ -244,38 +244,54 @@ def followHolds (a b : Nat) (ts : List Nat) : Bool :=
 def laPairwise (las : List (List Nat)) : Bool :=
   las.all fun l => l.all fun i => l.all fun j => laOverlap i j
 
-/-- `FirstSound`, `FollowSound`, `ArmChoiceExact` and `DerivationStepsBounded`
-at one node of a lowered tree whose tokens' lookahead sets are `sats`, the
-node's first token at `p`: the node's lookahead lies in its symbol's
-`FIRST_2`; what follows it may follow it; the recognizer's choice there is
-its rule; what follows each nonterminal child may follow the child and lies
-in the child's `FOLLOW_2`; and the recognizer's steps on it are fewer than
-its tokens' fuel. -/
-def nodeHolds (sats : List (List Nat)) (p : Nat) (lt : LTree) : Bool :=
-  let n := lt.yield.length
-  let pre := sats.take p
-  let las := sats.drop (p + n)
-  (symSet first2 lt.sym).has (lt.terms.take 2) && decide (lt.steps < (n + 1) * 4096) &&
-    (match lt with
-     | .leaf _ _ => true
-     | .node r kids =>
-       let a := (ruleAt r).1
-       admissible a las &&
-         chooseArm (pre ++ (LTree.yieldList kids).map tokSats ++ las).toArray a pre.length == some (ruleAt r).2 &&
-         (splitsOf kids).all fun (_, k, k2) =>
-           match k.sym with
-           | .t _ => true
-           | .n b => admissible b ((LTree.yieldList k2).map tokSats ++ las) && followHolds a b (LTree.termsList k2))
+/-- `FirstSound` at a node of a lowered tree: its first two terminals lie in
+its symbol's `FIRST_2`. -/
+def firstAt (lt : LTree) : Bool := (symSet first2 lt.sym).has (lt.terms.take 2)
 
-/-- The checks of the joints on a record's tokens and tree: the recognizer's
-lowered tree is well formed and flattens to the derivation tree, and
-`nodeHolds` holds at each of its nodes. -/
+/-- `DerivationStepsBounded` at a node of a lowered tree. -/
+def stepsAt (lt : LTree) : Bool := decide (lt.steps < (lt.yield.length + 1) * 4096)
+
+/-- `ArmChoiceExact` at a node of a lowered tree whose tokens' lookahead sets
+are `sats`, the node's first token at `p`: what follows the node may follow
+it, the recognizer's choice there is its rule, and what follows each
+nonterminal child may follow the child. -/
+def armAt (sats : List (List Nat)) (p : Nat) (lt : LTree) : Bool :=
+  match lt with
+  | .leaf _ _ => true
+  | .node r kids =>
+    let pre := sats.take p
+    let las := sats.drop (p + lt.yield.length)
+    let a := (ruleAt r).1
+    admissible a las &&
+      chooseArm (pre ++ (LTree.yieldList kids).map tokSats ++ las).toArray a pre.length == some (ruleAt r).2 &&
+      (splitsOf kids).all fun (_, k, k2) =>
+        match k.sym with
+        | .t _ => true
+        | .n b => admissible b ((LTree.yieldList k2).map tokSats ++ las)
+
+/-- `FollowSound` at a node of a lowered tree, for each nonterminal child. -/
+def followAt (lt : LTree) : Bool :=
+  match lt with
+  | .leaf _ _ => true
+  | .node r kids =>
+    (splitsOf kids).all fun (_, k, k2) =>
+      match k.sym with
+      | .t _ => true
+      | .n b => followHolds (ruleAt r).1 b (LTree.termsList k2)
+
+/-- `LoweringExact` on a record's tree: the recognizer's lowered tree is well
+formed, of the start production, and flattens to the derivation tree. -/
+def loweringHolds (start : String) (t : Tree) (lt : LTree) : Bool :=
+  lt.wf && lt.sym == ISym.n (ntIndex start) && treeListEq lt.flatten [t]
+
+/-- The checks of the joints on a record's tokens and tree: `loweringHolds`,
+and `firstAt`, `stepsAt`, `armAt` and `followAt` at every node. -/
 def loweredHolds (start : String) (t : Tree) (toks : List Tok) : Bool :=
   match loweredOf start toks with
   | some lt =>
     let sats := toks.map tokSats
-    lt.wf && lt.sym == ISym.n (ntIndex start) && treeListEq lt.flatten [t] &&
-      (nodesFrom 0 lt).all fun (p, n) => nodeHolds sats p n
+    loweringHolds start t lt &&
+      (nodesFrom 0 lt).all fun (p, n) => firstAt n && stepsAt n && armAt sats p n && followAt n
   | none => false
 
 /-- The worked example's tree and tokens. -/
@@ -393,5 +409,198 @@ def deliveryFamily : List String :=
   trees.length * 10 ≥ deliveryFamily.length * 8 &&
     (trees.filter fun (t, _) => reachableAfterLeaving t).length * 3 ≥ trees.length &&
     trees.all fun (t, _) => checkDelivery t
+
+/-! ## Shaped tokens -/
+
+/-- `LexShaped` on a segment's tokens: each has the shape and text raw
+formation gives its own bytes. -/
+def checkLexShaped (toks : List Tok) : Bool := toks.all (·.shaped)
+
+/-- A token of shape `upper` spelled `copy`, which raw formation never gives. -/
+def copyTok : Tok := { shape := .upper, text := "copy", start := 0, stop := 4 }
+
+/-- A token of shape `opname` spelled `entry`, which raw formation never
+gives. -/
+def entryTok : Tok := { shape := .opname, text := "entry", start := 0, stop := 5 }
+
+-- The witnesses against `GrammarUnambiguous`, `RecognitionExact`'s
+-- completeness and `AtomOnlyPositionsDeriveNoCall` over every token: an
+-- unshaped token satisfies two terminal predicates that `laOverlap` calls
+-- disjoint, a fixed atom and an external predicate.
+#guard grammarTerms.contains (.fixed "copy") && !copyTok.shaped && satisfies copyTok (.fixed "copy") &&
+  satisfies copyTok .typeid && !laOverlap (termIndex (.fixed "copy")) (termIndex .typeid)
+#guard grammarTerms.contains (.fixed "entry") && !entryTok.shaped && satisfies entryTok (.fixed "entry") &&
+  satisfies entryTok .opname && !laOverlap (termIndex (.fixed "entry")) (termIndex .opname)
+-- The same spellings formed by raw formation are shaped.
+#guard (toksOf "copy entry Copy x.wrap").all (·.shaped)
+
+-- EX-1's tokens are shaped, so `ArmChoiceExact` at its nodes is not vacuous.
+#guard match exDerived with
+  | some (_, toks) => checkLexShaped toks && toks.length ≥ 200
+  | none => false
+
+/-! ## GIVE-1's witnesses -/
+
+/-- A value conditional chain that delivers on its first branch and leaves
+on the others. -/
+def chained : String :=
+  "fn f(c: Bool, d: Bool) -> r: u8 pure {\n  let x = if c {\n    give 1_u8;\n  } else if d {\n" ++
+  "    return 2_u8;\n  } else {\n    return 3_u8;\n  }\n  return x;\n}\n"
+
+-- The witness against the statement that counted every `value_if` as an
+-- initializer: the chain's else-position conditional delivers on no path of
+-- its own, while the chain is one initializer that GIVE-1 accepts.
+#guard match derivedOf chained with
+  | some (t, _) =>
+    let fuel := (t.tokens.length + 1) * 128
+    let ifs := t.subtrees.filter (·.prod == "value_if")
+    (giveFailures t).isEmpty && ifs.length == 2 && (initializers t).length == 1 &&
+      ifs.any (fun v => !pathsDeliver fuel v) && checkDelivery t
+  | none => false
+
+/-- A chain inside a loop inside a value conditional, whose second branch
+breaks the loop. -/
+def chainInLoop : String :=
+  "fn f(a: Bool, b: Bool) -> r: u8 pure {\n  let x = if a {\n    loop {\n      let y = if a {\n" ++
+  "        give 1_u8;\n      } else if b {\n        break;\n      } else {\n        give 3_u8;\n      }\n" ++
+  "    }\n  } else {\n    give 2_u8;\n  }\n  return x;\n}\n"
+
+-- The witness against the path judgment that took a binding's chain by its
+-- conditional's blocks, two of the chain's three, so it missed the `break`.
+#guard match derivedOf chainInLoop with
+  | some (t, _) =>
+    let fuel := (t.tokens.length + 1) * 128
+    let chains := (t.subtrees.filterMap valueForm?).filter fun v => (v.kids.find? (·.prod == "value_if")).isSome
+    chains.length == 1 &&
+      chains.all (fun v => (formBlocks v).length == 2 && (initBranches fuel v).length == 3) &&
+      checkDelivery t
+  | none => false
+
+/-- A leaf of punctuation. -/
+def tk (s : String) : Tree := .leaf { shape := .punct, text := s, start := 0, stop := 0 }
+
+/-- A tree no source derives: a block of 700 statements in four tokens. -/
+def longTree : Tree :=
+  .node "program" [.node "let_stmt" [.node "value_if"
+    ([tk "{"] ++ List.replicate 700 (Tree.node "x" []) ++ [tk "}", tk "{", Tree.node "give_stmt" [], tk "}"])]]
+
+-- The witness against the statement over every tree: on a tree no source
+-- derives the fuel does not bound the block, so the path judgment sees no
+-- path of it while the recursion finds the block open.
+#guard
+  let fuel := (longTree.tokens.length + 1) * 128
+  (production? "x").isNone && reachableAfterLeaving longTree && !(giveFailures longTree).isEmpty &&
+    (initializers longTree).all (pathsDeliver fuel) && deliveriesPlaced fuel false longTree
+
+/-! ## Rendering -/
+
+/-- Whether a tree's rendering forms tokens of the shapes and texts of a
+list. -/
+def formsAgain (t : Tree) (expected : List Tok) : Bool :=
+  match formSegment 0 (bytesOf (rendering t)) with
+  | .ok toks => tokKeys toks == tokKeys expected
+  | .error _ => false
+
+/-- `RenderLexes` on a tree: where its tokens are shaped and name no field by
+a mode word, its rendering forms them again. -/
+def checkRenderLexes (t : Tree) : Bool :=
+  !(t.tokens.all (·.shaped)) || !modeStepFree t.tokens || formsAgain t t.tokens
+
+/-- A field step named by a mode word. -/
+def modeField : String := "fn f(x: P) -> r: u8 pure {\n  let y = x .wrap;\n  return y;\n}\n"
+
+-- The witness against `RenderParseInverse` over every record: the source
+-- derives, its rendering joins `x.wrap` into one operation name, so it forms
+-- other tokens, and the rendering does not derive.
+#guard match derivedOf modeField with
+  | some (t, toks) =>
+    !modeStepFree toks && (derivedOf (rendering t)).isNone && (toksOf (rendering t)).any (·.text == "x.wrap") &&
+      !formsAgain t t.tokens
+  | none => false
+
+/-- Derived sources that are not canonical. -/
+def uncanonical : List String := [
+  "fn main() -> status: u8 pure {\n  let x  = 1_u8;\n  return x;\n}\n",
+  "fn main() -> status: u8 pure {\nlet x = 1_u8;\n  return x;\n}\n",
+  "fn main() -> status: u8 pure {\n  let x = 1_u8 ;\n  return x;\n}\n",
+  "fn f(x: P) -> r: u8 pure {\n  let y = x .f;\n  return y;\n}\n"]
+
+#guard match exDerived with
+  | some (t, toks) => toks.all (·.shaped) && modeStepFree toks && checkRenderLexes t
+  | none => false
+#guard uncanonical.all fun src =>
+  match derivedOf src with
+  | some (t, toks) =>
+    !canonical t (bytesOf src) && toks.all (·.shaped) && modeStepFree toks && checkRenderLexes t
+  | none => false
+-- A list of tokens other than the rendering's fails the comparison.
+#guard match exDerived with
+  | some (t, _) => formsAgain t t.tokens && !formsAgain t t.tokens.dropLast
+  | none => false
+
+/-! ## The construct table, float literals and the rendering's derivation -/
+
+/-- `ConstructTableTotal` on a derived tree: each construct form has exactly
+one row of the construct table, whatever its callee resolves to. -/
+def checkConstructTable (t : Tree) : Bool :=
+  t.subtrees.all fun n =>
+    (formOf n).isNone ||
+      [CalleeClass.function, .operation, .construction, .exchange].all fun c => (rowsOf c n).length == 1
+
+/-- The format, sign and value a float literal's shape spells, when its value
+is not zero. -/
+def floatValue? : LiteralShape → Option (FloatFmt × Bool × Ratio)
+  | .float neg whole frac exp suffix =>
+    match floatFormat? suffix with
+    | none => none
+    | some f =>
+      let c := (whole ++ frac).foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
+      let e : Int := match exp with
+        | none => 0
+        | some (eneg, ds) =>
+          let n : Int := ds.foldl (fun n ch => n * 10 + (ch.toNat - '0'.toNat)) 0
+          if eneg then -n else n
+      if c == 0 then none else some (f, neg, Ratio.ofDecimal c (e - frac.length))
+  | _ => none
+
+/-- `RoundBinaryExact` at a float literal's value: the bits `roundBinary`
+gives it, the bits of the significands beside them, the least subnormal and
+the largest finite value each agree with the rounding interval. -/
+def checkRoundLiteral (t : Tok) : Bool :=
+  match (literalShape? t).bind floatValue? with
+  | none => true
+  | some (f, neg, x) =>
+    let top : FloatBits := { neg, m := pow2 f.prec - 1, q := f.emax - (f.prec - 1 : Nat) }
+    let least : FloatBits := { neg, m := 1, q := f.qmin }
+    let near := match roundBinary f neg x with
+      | some b => [b, { b with m := b.m - 1 }, { b with m := b.m + 1 }]
+      | none => []
+    ((top :: least :: near).filter (·.m != 0)).all fun c => roundAgrees (fun b f x => b.holds f x) f neg x c
+
+/-- Whether a token is a float literal of a nonzero value. -/
+def isFloatLiteral (t : Tok) : Bool := ((literalShape? t).bind floatValue?).isSome
+
+/-- The first half of `RenderParseInverse` on a record: where its tokens name
+no field by a mode word, its rendering derives its tree again. -/
+def checkRenderDerives (kind : RecordKind) (t : Tree) (toks : List Tok) : Bool :=
+  !modeStepFree toks ||
+    match judgeRecord kind (bytesOf (rendering t)) with
+    | .derived t' _ => treeEq t'.erase t.erase
+    | _ => false
+
+#guard match exDerived with
+  | some (t, toks) =>
+    (t.subtrees.any fun n => (formOf n).isSome) && checkConstructTable t && checkRenderDerives .source t toks
+  | none => false
+#guard uncanonical.all fun src =>
+  match judgeRecord .source (bytesOf src) with
+  | .derived t toks => checkRenderDerives .source t toks
+  | _ => false
+#guard match derivedOf modeField with
+  | some (t, toks) => checkRenderDerives .source t toks && !checkRenderDerives .source t (toks.filter (·.text != "."))
+  | none => false
+#guard
+  let ts := toksOf "1.5_f64 0.1_f32 5.0e2_f64 1.0e-400_f64 1.0e400_f64 4503599627370509.5_f64 3.4028236e38_f32"
+  ts.length == 7 && (ts.filter isFloatLiteral).length == 7 && ts.all checkRoundLiteral
 
 end SyntaxStatementChecks

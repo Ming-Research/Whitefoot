@@ -25,6 +25,21 @@ import Whitefoot.Example
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxStatements
+import Whitefoot.SyntaxProof.Shared
+import Whitefoot.SyntaxProof.Lexer
+import Whitefoot.SyntaxProof.Spelling
+import Whitefoot.SyntaxProof.Rounding
+import Whitefoot.SyntaxProof.FloatLeast
+import Whitefoot.SyntaxProof.GrammarData
+import Whitefoot.SyntaxProof.Tables
+import Whitefoot.SyntaxProof.Shape
+import Whitefoot.SyntaxProof.Select
+import Whitefoot.SyntaxProof.Lowering
+import Whitefoot.SyntaxProof.Recognize
+import Whitefoot.SyntaxProof.Delivery
+import Whitefoot.SyntaxProof.RenderLex
+import Whitefoot.SyntaxProof.RenderInverse
+import Whitefoot.SyntaxProof.Worked
 import Whitefoot.RelSetting
 import Whitefoot.Relation
 import Whitefoot.RelMeaning
@@ -102,7 +117,7 @@ The model of the redesigned specification in `spec/next/`, one part per
 chapter (`research/investigations/spec-redesign/SKELETON.md`, "The Lean
 model"). Part L1 is the machine of chapter 2 and its interpreter; part L2
 the lexical structure, the grammar and the construct table of chapters 3
-and 4; part L3 the types of chapter 6, the type property table, layout
+and 4, with the proofs of its statements under `SyntaxProof/`; part L3 the types of chapter 6, the type property table, layout
 ceilings, value equality and const items; part L4 the places, ownership,
 releases and references of chapter 7, with what it gives the construct table
 and the relation language under `Interface/`; part L5 the operation table of
