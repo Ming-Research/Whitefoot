@@ -9,6 +9,8 @@
 //! whose domain the derivation proves at the point before it, its result as
 //! the sum or difference of its operands; and after each local invariant
 //! the derivation proves at its point, its relation. Nothing else is a fact.
+//! Each obligation is judged with the shortcut on or off, as the walk is
+//! asked.
 
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof, IrTerminator,
@@ -16,7 +18,7 @@ use crate::ir::{
 };
 use crate::semantic::kernel::derive::problem::integer_range;
 use crate::semantic::kernel::derive::search::Work;
-use crate::semantic::kernel::derive::{Outcome, add, judge};
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, add, judge_with};
 use crate::semantic::kernel::redundancy::EdgeRelations;
 use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
 use crate::semantic::kernel::relation::{Exact, Relation, Sum, Written, compare};
@@ -44,14 +46,16 @@ pub(crate) struct Walked {
 }
 
 /// Walks `form`, the analysis phase of `function`, adding the stand-in's
-/// facts in program order and judging each local invariant at its point.
+/// facts in program order and judging each local invariant at its point,
+/// with the shortcut as `shortcuts` says.
 pub(crate) fn walk(
     form: &IrFunction,
     function: &CheckedFunction,
     records: &[FormationRecord],
     state: &mut State<'_>,
+    shortcuts: Shortcuts,
 ) -> Walked {
-    try_walk(form, function, records, state).expect("the stand-in walks")
+    try_walk(form, function, records, state, shortcuts).expect("the stand-in walks")
 }
 
 /// [`walk`], or the state's failure.
@@ -60,6 +64,7 @@ pub(crate) fn try_walk(
     function: &CheckedFunction,
     records: &[FormationRecord],
     state: &mut State<'_>,
+    shortcuts: Shortcuts,
 ) -> Result<Walked, StateFailure> {
     let mut blocks = (0..form.blocks.len())
         .map(block_id)
@@ -113,7 +118,7 @@ pub(crate) fn try_walk(
                         relation(&sum, Written::LessEqual, &Sum::constant(high.exact()))?,
                         relation(&sum, Written::GreaterEqual, &Sum::constant(low.exact()))?,
                     ]);
-                    let judgment = judge(state, point, &domain)?;
+                    let judgment = judge_with(state, point, &domain, shortcuts)?;
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         let fact = relation(&Sum::term(result), Written::Equal, &sum)?;
@@ -125,7 +130,7 @@ pub(crate) fn try_walk(
                         walked.unposed += 1;
                         continue;
                     };
-                    let judgment = judge(state, point, &goal)?;
+                    let judgment = judge_with(state, point, &goal, shortcuts)?;
                     walked.work = add(walked.work, judgment.work);
                     if judgment.outcome == Outcome::Proved {
                         state.add(after, Fact::Relation(goal));

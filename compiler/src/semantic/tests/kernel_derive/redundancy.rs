@@ -10,7 +10,7 @@
 
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof};
-use crate::semantic::kernel::derive::{Outcome, contradictory, judge};
+use crate::semantic::kernel::derive::{Outcome, Shortcuts, contradictory, judge};
 use crate::semantic::kernel::redundancy::{
     self, Decided, Deletion, Instance, NotPosed, Posed, Redundant, entry_deletion,
 };
@@ -111,7 +111,7 @@ fn judge_form(
 ) -> Result<(), StateFailure> {
     let name = &kept.function.name;
     let mut state = kept.state()?;
-    let walked = try_walk(&kept.form, &kept.function, records, &mut state)?;
+    let walked = try_walk(&kept.form, &kept.function, records, &mut state, Shortcuts::On)?;
     judged.unposed += walked.unposed;
     for (invariant, outcome) in &walked.invariants {
         if *outcome != Outcome::Proved {
@@ -231,7 +231,7 @@ fn a_condition_only_a_join_probe_decides_is_admitted() {
     let items = "fn pick(n: u64) -> r: u64 pure {\n  let x = if n < 10_u64 {\n    give 1_u64;\n  } else {\n    give 3_u64;\n  }\n  let y = x;\n  if x != 2_u64 {\n    set y = 0_u64;\n  }\n  return y;\n}\n";
     let (kept, records) = checked(items, "pick");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state);
+    walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
     let conditions = redundancy::conditions(&kept.form, &kept.function);
     let [_, probed] = conditions.as_slice() else {
         panic!("two conditions: {conditions:?}");
@@ -283,7 +283,7 @@ fn deciding_facts_are_spelled_as_source() {
     let items = "enum Sign {\n  Neg();\n  Pos(magnitude: u64);\n}\n\nfn probe(flag: Bool, sign: Sign, x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  if flag {\n    set y = 1_u64;\n  }\n  match sign {\n    Neg() => {\n      set y = 2_u64;\n    }\n    Pos(magnitude: m) => {\n      set y = m;\n    }\n  }\n  return y;\n}\n";
     let (kept, records) = checked(items, "probe");
     let mut state = kept.state().expect("the state forms");
-    walk(&kept.form, &kept.function, &records, &mut state);
+    walk(&kept.form, &kept.function, &records, &mut state, Shortcuts::On);
     let spell = |state: &State<'_>, fact: &Fact| redundancy::spell_fact(state, &kept.form, &kept.function, fact);
     let mut selections = std::collections::BTreeSet::new();
     let mut requirement = None;

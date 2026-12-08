@@ -222,6 +222,12 @@ the work-branch and merge boundary.
   the draft's redundancy rules judged by the new checker's basis beside the
   active checker over the corpus, against the targets the redesign's works
   handed to the redundancy block.
+- [Shortcuts of the one derivation](investigations/derivation-shortcuts/README.md):
+  what the difference closure, AUTO and MSR-4 are once facts are about
+  values, whether the one derivation proves what each proves, where the
+  derivation's time goes per obligation over the corpus and `tests/programs`
+  with stand-in facts, and what cheaper procedures prove of the same
+  problems.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the
