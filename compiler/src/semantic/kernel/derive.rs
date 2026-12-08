@@ -148,7 +148,8 @@ fn form(
     let base = former.problem;
     let mut negation = base.clone();
     hold(&mut negation, negated.clone(), true);
-    // The state holds no range clause, so step 1 has none to instantiate.
+    // Step 1 forms no instance of the state's clauses "when G:", families
+    // or range clauses yet (`Former::fact`), so it has none to instantiate.
     if let Some(ceiling) = negation.ceiling(&[]) {
         return Ok(Formed::Over(ceiling));
     }
