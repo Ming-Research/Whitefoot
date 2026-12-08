@@ -515,6 +515,74 @@ Not tried in a run: that every edge keeps liveness (a binding live after a
 node is live on entry to each node its edges reach), the condition
 `leftInArm` breaks, on the other fixtures.
 
+### Block E's proofs, left to two items
+
+By the owner's answer to item 818's question `split`, item 818 merges the
+corrections only, and block E's four statements are proved by two items
+after it, each in a file of its own and each reading the other's statement
+only as a premise: `EdgeKeepsAgreement` and `StartAgrees` in
+`OwnProofs/Joins.lean`, and `ScopeExitStepAgrees` and `OwedStepAgrees` in a
+new `OwnProofs/Exits.lean`. What follows is the argument item 818's research
+reached for each. It is reasoned from the definitions and is no theorem; the
+proofs confirm it or correct it.
+
+`EdgeKeepsAgreement` and `StartAgrees`:
+
+1. The pass `analyzeBody` reads is `runPass` at the summaries `settle` ended
+   with, and `converged` gives the round's fixpoint equation; `ins[k]` is
+   built from the final `outs` of `preds b k`, each index being set once.
+2. Two facts of every state of the pass, proved once for the state's
+   primitive actions (`bind`, `kill`, `exit`, `invalidate`, `bindRef`,
+   `joinLive`, the holders' joins) and then for each case of `evStep` as a
+   composition of them, so that a change of which events invalidate needs no
+   new argument: `live ⊆ scope`; and every holder target is free of `.deref`
+   and rooted at a declared binding, a reference parameter's target or a
+   constant (from the written-place condition of `programFormed`).
+3. On an edge, the state on entry holds live only what the state after the
+   node does (`joinLive`; on a backedge `loopAgreement` with `live ⊆ scope`),
+   and the liveness condition of `programFormed` gives the converse.
+4. A holder valid on entry has, after each node whose edge arrives, a valid
+   holder of its name whose every target is absorbed by its own: in its
+   target list, or under a cover of the same root whose anchor's steps are a
+   prefix of the target's known steps. `contribute` absorbs the location it is
+   given and keeps absorbed what was absorbed, so at a head the fixpoint
+   equation gives it for each entering and each backedge target, with no
+   argument that an unchanged fold changed nothing.
+5. The places a path selects lie under the places a prefix of it selects, a
+   range's base lies under them or is the prefix's own base, and a prefix
+   holds only subscripts the path holds; so a reference one of the absorbed
+   targets selects (`locHolds`) is one the absorbing target selects.
+6. Each conjunct of `frameAgrees` then follows, the store and the trace being
+   the same on both sides. `StartAgrees`: the step clause at `Machine.start`
+   gives the entry's body and state, `entryTakesNothing` makes that state
+   empty, and the start's store has no root.
+
+`ScopeExitStepAgrees` and `OwedStepAgrees`:
+
+1. A fact of the run's shape, proved by `reaches_invariant` and used only in
+   that file: one strand, in mode `run`; the frames' activations distinct,
+   newer toward the top; every reference a binding of a frame holds rooted at
+   a binding of that frame's activation or an older one, or at a constant.
+2. Each release a strand owes is of a place rooted at a binding of the top
+   activation that the state at the top frame's node holds neither live nor
+   as the root of a valid holder's location, and no valid reference of any
+   frame selects a place that overlaps it in either direction. The
+   scope-exit step establishes it (`releasesMatch`, `nodeReleases`: the
+   analysis ended every reference rooted at a binding that leaves scope or
+   was consumed) and each owed step keeps it. The ends of handles reach
+   object roots only, which no holder target has under the written-place
+   condition.
+3. `refValid` survives the events the step adds to the trace, a `scopeEnd` of
+   the top activation's roots and each release's consumption, for the holders
+   the state keeps valid.
+4. Both statements conclude under the valuation of the next machine. They
+   need, of block D's premise on captured symbols: for the top frame at its
+   node in the next machine, each symbol in the known prefix of a location of
+   a holder valid on entry to that node keeps its value, across an owed step
+   between two machines that owe a step (`capturedThenOwed`) and across a
+   scope-exit step for the references its own node formed; and every waiting
+   frame keeps every symbol.
+
 ## The shared lemmas
 
 `OwnProofs/Store.lean`: what a whole-root write (`Store.setRoot`), the
