@@ -3458,3 +3458,125 @@ fn after_branch(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
     let eligible = permitted_after_return(source.as_bytes(), &["after_branch"]);
     assert!(eligible.is_empty(), "{eligible:#?}");
 }
+
+/// [PAR-1] the retained derivation of the second member's requirement names
+/// the event that made `check`'s postcondition a fact, at a node inside the
+/// first member: the record a permission can read to tell a fact the first
+/// member established from one it found (#839).
+#[test]
+fn the_requirement_after_a_return_derives_from_an_event_inside_the_first_member() {
+    let source = format!(
+        "{READ_AT}
+fn check(n: u64) -> result: u64 pure contract {{
+  ensures result == n;
+  ensures result < 10_u64;
+}} {{
+  loop @spin {{
+    if n < 10_u64 {{
+      return n;
+    }}
+  }}
+}}
+
+fn after_return(v: &[u64], n: u64) -> result: u64 reads(v) contract {{
+  requires v^.len == 10_u64;
+}} {{
+  let m = check(n: n);
+  let x = read_at(v: v, n: n);
+  return x;
+}}
+"
+    );
+    let combined = [source.as_bytes(), b"\n", MARKER.as_bytes()].concat();
+    with_semantics(&combined, |outcome| {
+        let SemanticOutcome::Complete(program) = outcome else {
+            panic!("fixture must check: {outcome:?}");
+        };
+        let function = program
+            .data
+            .executable_functions()
+            .find(|function| function.name == "after_return")
+            .expect("after_return is checked");
+        let ledger = &function.entailment.derivations;
+        let statements = function_table(&program.data.permission, "after_return")
+            .pairs
+            .iter()
+            .find(|pair| pair.first.callee_name == "check")
+            .map(|pair| (pair.first.statement.clone(), pair.second.statement.clone()))
+            .expect("the (check, read_at) pair");
+        let within = |path: &crate::NodePath, statement: &crate::NodePath| {
+            path.components().starts_with(statement.components())
+        };
+        let mut dump = String::new();
+        let mut found = false;
+        for outcome in function
+            .entailment
+            .obligations
+            .iter()
+            .filter(|outcome| within(&outcome.node_path, &statements.1))
+        {
+            dump.push_str(&format!("{outcome:?}\n"));
+            let Some(root) = outcome.derivation else { continue };
+            let mut stack = vec![root.0 as usize];
+            let mut seen = std::collections::BTreeSet::new();
+            while let Some(index) = stack.pop() {
+                if !seen.insert(index) {
+                    continue;
+                }
+                let node = &ledger.nodes[index];
+                let text = format!("{node:?}");
+                dump.push_str(&format!("  node {index}: {text}\n"));
+                for (event_index, event) in ledger.events.iter().enumerate() {
+                    if text.contains(&format!("event: FlowEventId({event_index})"))
+                        && event.node_path.as_ref().is_some_and(|path| within(path, &statements.0))
+                    {
+                        found = true;
+                    }
+                }
+                for parent in 0..index {
+                    if text.contains(&format!("DerivationId({parent})")) {
+                        stack.push(parent);
+                    }
+                }
+            }
+        }
+        dump.push_str(&format!("events: {:?}\n", ledger.events));
+        assert!(found, "{statements:?}\n{dump}");
+    });
+}
+
+/// [PAR-2, HOST-1] an iteration's obligation rests on a header invariant
+/// that holds only because the iteration before it returned: `guard_at`
+/// returns only when `i <= n` and spins otherwise, so the invariant
+/// `i <= n + 1` at the header of iteration j holds because iteration j - 1
+/// returned. Overlapped, iteration j subtracts while iteration j - 1 spins
+/// (#839).
+#[test]
+fn an_iteration_whose_obligations_rest_on_an_earlier_iterations_return_is_not_permitted() {
+    let source = br#"fn guard_at(n: u64, i: u64) -> result: u64 pure contract {
+  ensures result == n;
+  ensures i <= result;
+} {
+  loop @spin {
+    if i <= n {
+      return n;
+    }
+  }
+}
+
+fn spans(n: u64, k: u64) -> result: u64 pure {
+  for (i in 0_u64..k, invariant up: i <= n + 1_u64) {
+    let left = n + 1_u64 - i;
+    let g = guard_at(n: n, i: i);
+  }
+  return 0_u64;
+}
+"#;
+    let table = permission_of(source);
+    let permissions = function_table(&table, "spans");
+    assert!(
+        permissions.loops.iter().all(|permitted| !permitted.verdict.is_permitted()),
+        "{:?}",
+        permissions.loops
+    );
+}
