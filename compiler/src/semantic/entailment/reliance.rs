@@ -53,7 +53,8 @@ pub(super) struct Walk {
     /// For each local invariant by source ordinal, its AUTO target proofs,
     /// or none.
     pub(super) source_proof_derivations: Vec<Vec<DerivationId>>,
-    /// Calls whose range clauses the range judgment proves after the walk.
+    /// Calls whose callee's range requirements the range judgment proves
+    /// after the walk [RANGE-3].
     pub(super) range_calls: Vec<NodePath>,
 }
 
@@ -432,7 +433,7 @@ impl<'a> Judgment<'a> {
     /// derivation with the range partition proofs it retains and each
     /// discharged call requirement's, and, standing for proofs the walk
     /// cannot look into, each record no derivation of this walk discharged
-    /// and each call whose range clauses are proved later.
+    /// and each call whose callee's range requirements are proved later.
     fn roots(&self, walk: &'a Walk) -> Vec<Root<'a>> {
         let entailment = self.entailment;
         let mut roots = Vec::new();

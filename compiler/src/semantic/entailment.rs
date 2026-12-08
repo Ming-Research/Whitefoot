@@ -134,7 +134,15 @@ impl CallTransport {
 /// write reaches [CALL-1, CALL-2, CALL-3].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntailmentCallee {
+    /// Whether a call to this callee makes its caller take part in the range
+    /// judgment: the callee states a range requirement or owes a range
+    /// postcondition.
     pub(crate) range_boundary: bool,
+    /// Whether the callee states a range requirement, which the range
+    /// judgment discharges at each call to it [RANGE-3]; a range
+    /// postcondition is owed at the callee's own exits and supplies facts at
+    /// the call.
+    pub(crate) range_requirements: bool,
     /// The prelude storage row this callee is [OP-10, OP-11], whose Result
     /// value cell the state reads in place of the declared row.
     pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
@@ -222,6 +230,7 @@ impl EntailmentCallee {
         };
         Self {
             range_boundary: false,
+            range_requirements: false,
             storage_row: None,
             parameter_reads: None,
             parameter_exhibited_writes: exhibited.map(rooted),

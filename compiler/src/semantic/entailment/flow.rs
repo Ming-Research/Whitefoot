@@ -1574,8 +1574,10 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
         measure_bounds,
         goals: analyzer.vocabulary.goals.into_inventory(),
     };
-    // [RANGE-3] the calls whose range clauses the range judgment proves
-    // after this walk, from facts this ledger does not record.
+    // [RANGE-3] the calls whose callee's range requirements the range
+    // judgment proves after this walk, from facts this ledger does not
+    // record. A callee's range postcondition is owed at its own exits, so a
+    // call to a callee with no range requirement owes no range fact here.
     let mut range_calls = Vec::new();
     super::super::range_judgment::for_each_call(
         function.body.as_deref().unwrap_or_default(),
@@ -1584,7 +1586,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
                 .input
                 .context
                 .callee(callee)
-                .is_some_and(|callee| callee.range_boundary)
+                .is_some_and(|callee| callee.range_requirements)
             {
                 range_calls.push(call.clone());
             }
