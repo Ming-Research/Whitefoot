@@ -503,6 +503,17 @@ the names nor the lengths for an arbitrary `Body`, which
 have, and the steps they can add. Whether some body exceeds the bound as
 first written was not examined.
 
+No theorem says yet that the rounds settle within `summaryFuel`, and a case's
+verdict reads the rejections alone, so the fixtures check it of the bodies
+they hold: every function of every transcribed case, accepted or rejected
+(`unsettled`, `proof/Fixtures/OwnershipCases.lean`), of every probe
+(`expectSettled`, `proof/Fixtures/OwnershipProbes.lean`) and of `afterLoop`;
+the accepted programs of the counterexample sections are checked through
+`premisesHold`, whose `accepted` asks it. On commit `7a02b2419`, whose
+`summaryFuel` is 1, the check of the cases failed the build and named cases
+with loops, `3 continue-neg-carried-owner` the first (run 48122730283); on
+`7709336c9`, the bound as it is, it passed (run 48122739184).
+
 What the other blocks read of the pass after the corrections: the state on
 entry to a loop head `h`, node 0 included, has for its reference variables
 `enterHolders h enter summary`, where `enter` is the joined description of
