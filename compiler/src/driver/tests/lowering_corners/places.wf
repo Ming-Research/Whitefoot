@@ -1,0 +1,41 @@
+struct Grid {
+  cells: Array<u64, 8>;
+  count: u64;
+}
+
+fn same<T>(value: T) -> result: T pure {
+  return move value;
+}
+
+fn fill(grid: &Grid, value: u64) -> result: unit writes(grid) {
+  doc "A counted loop writing the elements of an array field through a reference.";
+  for (i in 0_u64..8_u64) {
+    set grid^.cells[i] = value +wrap i;
+  }
+  return unit;
+}
+
+fn places(seed: u64) -> result: u64 pure {
+  doc "A local struct written at an element of its array field and at a scalar field, borrowed whole, and a generic function instantiated at a scalar and at a Box.";
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  let grid = Grid(cells: cells, count: 0_u64);
+  fill(grid: &grid, value: seed);
+  for (i in 0_u64..8_u64) {
+    set grid.cells[i] = grid.cells[i] +wrap 1_u64;
+    set grid.count = grid.count +wrap 1_u64;
+  }
+  let count = grid.count;
+  let kept = same::<u64>(value: count);
+  let boxed = box_new::<u64>(value: kept);
+  let again = same::<Box<u64>>(value: move boxed);
+  let third = grid.cells[3_u64];
+  return again.inner +wrap third;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let placed = places(seed: 2_u64);
+  if placed != 14_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
