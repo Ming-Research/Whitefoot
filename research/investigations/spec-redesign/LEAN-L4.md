@@ -353,10 +353,10 @@ exists, and the read through `r` is not defined. Each is kept as a check of
 what the frame invariant needs and no statement as first written did: the
 clause on argument temporaries where the tail call writes them, and the
 premise `tailArgsFromParams`. Without the premise, every step of
-`ownArgThroughTail` up to the transfer realizes its node, and after the
-release of `x` the frame at the transfer's node does not agree; only the step
-after the transfer, which leaves `r` selecting the released place, does not
-realize its node. The obligations prove the invariant one step at a time, so
+`ownArgThroughTail` before the transfer realizes its node, and after the
+release of `x` the frame at the transfer's node does not agree; only the
+transfer's step, which leaves `r` and its entry target selecting the released
+place, does not realize its node. The obligations prove the invariant one step at a time, so
 the one for the release of `x` needs a premise that excludes it.
 Each section now checks that the corrected relation or statement excludes its
 instance. No correction changes `spec/next/`; each makes the model say what a

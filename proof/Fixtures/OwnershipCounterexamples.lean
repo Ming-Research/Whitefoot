@@ -670,12 +670,12 @@ call releases `x`, and the transfer moves the reference into `r`. The code is
 the lowering, unchanged. On the model as first written every step realized
 its node and no statement was false of the run: `x`'s root still exists,
 holding no value, so `r`, valid by the judgment, selects an existing place,
-and the read through it at node 4 is not defined. Now every step up to the
+and the read through it at node 4 is not defined. Now every step before the
 transfer realizes its node, and after the release of `x` the frame at the
 transfer's node does not agree: its temporary `$arg1` refers to a place
 holding no value (`fitsIn`), which is not under the caller's argument `&y`
-(`argsHeld`). Only the step after the transfer, which leaves `r` selecting
-that place (`fitsAfter`), does not realize its node. The obligations prove
+(`argsHeld`). Only the transfer's step, which leaves `r` and its entry target
+selecting that place (`fitsAfter`), does not realize its node. The obligations prove
 the invariant one step at a time, so the one for the release of `x` needs a
 premise that excludes it: `RealizesProgram` takes self-tail calls that pass
 only places under the function's reference parameters (`tailArgsFromParams`,
@@ -704,12 +704,11 @@ def ownArgThroughTail : Lowered :=
         nd [retUnit] []] }] }
 
 #guard programPremisesHold ownArgThroughTail && callsTyped cells ownArgThroughTail.prog
-#guard realizedThroughout (checkRunUntil ownArgThroughTail (· == (1, 3)))
 #eval expectEq "ownArgThroughTail's frames that do not agree at the transfer"
   ((checkRunUntil ownArgThroughTail (· == (1, 3))).of "FrameAgrees")
   ["function 1 node 3", "function 0 node 2: what it passed"]
 #eval expectEq "ownArgThroughTail's first unrealized step" (firstUnrealized ownArgThroughTail)
-  (some "function 1 node 0: what it leaves")
+  (some "function 1 node 3: what it leaves")
 #guard ((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
 #guard (checkRun ownArgThroughTail).stuck ownArgThroughTail
 #eval expectEq "where ownArgThroughTail stops" ((rootFrame (checkRun ownArgThroughTail).machine).map (·.2.point))
