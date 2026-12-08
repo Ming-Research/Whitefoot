@@ -108,81 +108,6 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
     );
 }
 
-/// One function's blocks, one instruction to a line, with the statement
-/// region of each instruction and the tables that index blocks.
-fn render(function: &IrFunction) -> String {
-    use std::fmt::Write as _;
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "fn {} {:?} params {:?} -> {:?} synthesis {:?}",
-        function.name, function.phase, function.parameters, function.result, function.synthesis
-    );
-    for (index, block) in function.blocks.iter().enumerate() {
-        let _ = writeln!(out, " b{index} {:?} {:?}", block.parameters, block.parameter_roles);
-        for (position, instruction) in block.instructions.iter().enumerate() {
-            let origin = block
-                .origins
-                .get(position)
-                .map(|origin| format!(" @r{}", origin.statement.0))
-                .unwrap_or_default();
-            let _ = writeln!(out, "  {instruction:?}{origin}");
-        }
-        let _ = writeln!(out, "  -> {:?}", block.terminator);
-    }
-    for (index, region) in function.analysis.regions.iter().enumerate() {
-        let _ = writeln!(
-            out,
-            " r{index} {:?} parent {:?} entry {} blocks {:?}",
-            region.kind,
-            region.parent.map(|parent| parent.0),
-            region.entry.0,
-            region.blocks
-        );
-    }
-    for (index, root) in function.analysis.roots.iter().enumerate() {
-        let _ = writeln!(out, " root{index} {:?} ty {}", root.key, root.ty.0);
-    }
-    for (index, place) in function.analysis.places.iter().enumerate() {
-        let _ = writeln!(out, " place{index} {place:?}");
-    }
-    let _ = writeln!(
-        out,
-        " counted {:?} overlaps {:?} calls {:?}",
-        function.counted_ranges, function.overlaps, function.source_calls
-    );
-    out
-}
-
-/// Prints the attached form of every named function of `source` beside
-/// today's lowering of it under `overlap`, every synthesized function after,
-/// each under a line `@@@ <title>`.
-fn dump(label: &str, source: &[u8], names: &[&str], overlap: crate::OverlapLowering) {
-    for name in names {
-        let mut attached = analysis_of(source, name);
-        attach(&mut attached).expect("attaches");
-        println!("@@@ {label} {name} attached\n{}", render(&attached));
-    }
-    with_checked(source, |checked| {
-        let target = TargetLayout::host().expect("the host has a layout");
-        let rewritten = rewrite_checked(&checked, overlap, target, None).expect("rewrites");
-        for (name, failure) in &rewritten.failures {
-            println!("@@@ {label} {name} not rewritten\n{failure:?}");
-        }
-        for function in rewritten.program.functions() {
-            if names.contains(&function.name()) || function.synthesis.is_some() {
-                println!("@@@ {label} {} rewritten\n{}", function.name(), render(function));
-            }
-        }
-        let program = crate::lowering::lower_checked(checked, overlap).expect("lowers");
-        for function in program.functions() {
-            if names.contains(&function.name()) || function.synthesis.is_some() {
-                println!("@@@ {label} {} lowered\n{}", function.name(), render(function));
-            }
-        }
-    });
-}
-
 const BASICS: &[u8] = br#"fn helper(value: u64) -> result: u64 pure {
   return value +wrap 1_u64;
 }
@@ -212,22 +137,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_basics() {
-    dump("basics", BASICS, &["helper", "basics"], crate::OverlapLowering::Off);
-}
-
 /// A byte-walk loop today's lowering probes, with a literal and a binding
 /// for needles.
 fn byte_walk() -> Vec<u8> {
     byte_walk_source(NEUTRAL_MIDDLE, "1_u64")
-}
-
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_byte_walk() {
-    dump("walk", &byte_walk(), &["main"], crate::OverlapLowering::Off);
 }
 
 #[test]
@@ -329,17 +242,6 @@ fn byte_walks_compare_equal_with_todays_lowering_whether_or_not_they_probe() {
     }
 }
 
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_context_and_atomic() {
-    dump(
-        "context",
-        include_bytes!("../../../../tests/programs/bound_context_block_end.wf"),
-        &["wait_until_set", "main"],
-        crate::OverlapLowering::Off,
-    );
-}
-
 const CHUNKS: &[u8] = br#"fn write_work(input: &[u64], output: &[u64]) -> result: unit reads(input), writes(output) contract {
   requires input^.len <= 1024_u64;
   requires output^.len >= input^.len;
@@ -356,12 +258,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_chunks() {
-    dump("chunks", CHUNKS, &["write_work"], crate::OverlapLowering::On);
-}
 
 /// A reduction over 32 parameters that every iteration reads, so that its
 /// chunk's frame cannot fit the lane even with only the captures it uses.
@@ -762,18 +658,6 @@ fn splits_inside_splits_compare_equal_with_todays_lowering() {
     });
 }
 
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_pruned_reduction() {
-    dump("pruned", &fitting_reduction(28), &["folded"], crate::OverlapLowering::On);
-}
-
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_refused_reduction() {
-    dump("refused", &wide_reduction(), &["folded"], crate::OverlapLowering::On);
-}
-
 /// Without overlap the counted loop over two range references is an
 /// ordinary loop: it measures one range, reads its elements and writes the
 /// other's.
@@ -877,30 +761,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-
-#[test]
-#[ignore = "prints the two forms for reading"]
-fn dump_values() {
-    dump(
-        "fold",
-        include_bytes!("../../../../tests/programs/parallel/map_read_fold.wf"),
-        &["main"],
-        OverlapLowering::On,
-    );
-    dump(
-        "indexed",
-        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-add-wrap.wf"),
-        &["reduce"],
-        OverlapLowering::On,
-    );
-    dump("referenced", REFERENCED_FAMILIES, &["mark"], OverlapLowering::On);
-    dump(
-        "paged",
-        include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place.wf"),
-        &["main"],
-        OverlapLowering::Off,
-    );
-}
 
 /// Writes to field paths of a struct held as a value, nested and not, and of
 /// one kept in a slot because it is borrowed, a move of one field of a

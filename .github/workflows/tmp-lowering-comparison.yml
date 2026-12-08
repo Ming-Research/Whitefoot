@@ -53,6 +53,7 @@ jobs:
           git clone --quiet --depth 1 https://github.com/Ming-Research/Snowghost-wf.git "$RUNNER_TEMP/snowghost"
           git -C "$RUNNER_TEMP/halo" log --oneline -1
           git -C "$RUNNER_TEMP/snowghost" log --oneline -1
+          echo "::notice title=sources::Halo-wf $(git -C "$RUNNER_TEMP/halo" rev-parse HEAD), Snowghost-wf $(git -C "$RUNNER_TEMP/snowghost" rev-parse HEAD)"
 
       - name: Compare every program
         env:
@@ -126,16 +127,16 @@ jobs:
           jobs += graph_jobs("halo", "halo", os.path.join(halo, "tests/halo-e2e/modules.wfg"), halo)
           jobs += graph_jobs("snowghost", "snowghost", os.path.join(snowghost, "renderer/modules.wfg"), snowghost)
 
-          def run(job, mode):
+          def run(index, job, mode):
               corpus, label, arguments, cwd = job
               command = [compiler, "--lowering-comparison"] + mode + arguments
               try:
                   done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=1800)
-                  return job, mode, done.returncode, done.stdout, done.stderr
+                  return index, job, mode, done.returncode, done.stdout, done.stderr
               except subprocess.TimeoutExpired:
-                  return job, mode, -1, "", "timed out after 1800 s"
+                  return index, job, mode, -1, "", "timed out after 1800 s"
               except Exception as error:
-                  return job, mode, -2, "", f"{type(error).__name__}: {error}"
+                  return index, job, mode, -2, "", f"{type(error).__name__}: {error}"
 
           LINE = re.compile(r"^(.*?): (equal under|equal|failed|not rewritten)(?:(?:: | )(.*))?$")
           summary = collections.defaultdict(lambda: {
@@ -144,11 +145,12 @@ jobs:
               "reason_functions": collections.defaultdict(set),
               "reason_example": collections.defaultdict(list),
               "places": collections.Counter(),
-              "place_example": {}, "program_tables": collections.Counter()})
+              "place_example": {}, "program_tables": collections.Counter(),
+              "normalizations": collections.Counter(), "first_normalized": {}})
           with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
-              futures = [pool.submit(run, job, mode) for mode in ([], ["--par"]) for job in jobs]
+              futures = [pool.submit(run, index, job, mode) for mode in ([], ["--par"]) for index, job in enumerate(jobs)]
               for future in concurrent.futures.as_completed(futures):
-                  (corpus, label, _, _), mode, code, stdout, stderr = future.result()
+                  index, (corpus, label, _, _), mode, code, stdout, stderr = future.result()
                   entry = summary[(corpus, "par" if mode else "plain")]
                   entry["programs"] += 1
                   if code != 0:
@@ -157,7 +159,7 @@ jobs:
                       entry["refused"][key] += 1
                       entry["refused_example"].setdefault(key, label)
                       continue
-                  for line in stdout.splitlines():
+                  for position, line in enumerate(stdout.splitlines()):
                       if line.startswith("totals: "):
                           continue
                       if line.startswith("program: "):
@@ -176,6 +178,15 @@ jobs:
                           examples = entry["reason_example"][reason]
                           if len(examples) < 6 and f"{label} {name}" not in examples:
                               examples.append(f"{label} {name}")
+                      elif kind == "equal under":
+                          # The first function in corpus order that needed
+                          # each normalization: the program's place in the
+                          # list of programs, then the function's line.
+                          for normalization in re.findall(r"[A-Z][A-Za-z]+", rest or ""):
+                              entry["normalizations"][normalization] += 1
+                              seen = entry["first_normalized"].get(normalization)
+                              if seen is None or (index, position) < seen[0]:
+                                  entry["first_normalized"][normalization] = ((index, position), f"{label} {name}")
                       elif kind == "failed":
                           place = re.sub(r"\d+", "#", rest.split(": lowering gives")[0])[:120]
                           entry["places"][place] += 1
@@ -187,6 +198,9 @@ jobs:
                   f"programs {entry['programs']}, refused {sum(entry['refused'].values())}",
                   "functions: " + ", ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())),
                   "program tables: " + "; ".join(f"{count}x {line}" for line, count in entry["program_tables"].most_common(5)),
+                  "normalizations: " + "; ".join(
+                      f"{normalization} {count} (first: {entry['first_normalized'][normalization][1]})"
+                      for normalization, count in sorted(entry["normalizations"].items())),
               ])))
               report.append((f"reasons {corpus} {mode}", "\n".join(
                   f"{count} ({len(entry['reason_functions'][reason])} distinct) {reason} | {'; '.join(entry['reason_example'][reason])}"

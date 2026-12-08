@@ -817,9 +817,9 @@ impl IrAnalysisInstruction {
     }
 
     /// Whether a function of `phase` may hold the instruction: a proof
-    /// instruction only before it is attached, a context or atomic
-    /// placeholder only once expanded, the other kinds in every phase that
-    /// keeps roots and places.
+    /// instruction only before it is attached, a placeholder of the
+    /// expanding step only once expanded, the other kinds in every phase
+    /// that keeps roots and places.
     pub(crate) const fn admitted_in(&self, phase: IrPhase) -> bool {
         match self {
             Self::Proof(_) => matches!(phase, IrPhase::Analysis),

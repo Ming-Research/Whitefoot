@@ -37,11 +37,15 @@ every admitted normalization.
 A compiler with debug assertions takes every program it lowers through the
 rewrites as well (`compiler/src/driver.rs`, `lower_selected`) and compares
 the two; the module it emits is always today's lowering's. A function whose
-rewrite stopped is *not rewritten*: today's lowering stands in for it, and
-for each helper its lowering synthesized, so that the other functions still
-see its calls and estimates as today's lowering gives them, and the report
-names the step that stopped. Under the criterion below a function not
-rewritten is a failure.
+rewrite stopped, a step's output the validator refused included, is *not
+rewritten*: today's lowering stands in for it, and for each helper its
+lowering synthesized, so that the other functions still see its calls and
+estimates as today's lowering gives them, and the report names the step that
+stopped. Under the criterion below a function not rewritten is a failure.
+The build stops with an internal lowering failure at the first function
+that failed or was not rewritten, naming it and the first difference, as the
+owner chose (#526, the question `comparison-in-debug-builds`); only the
+builds that report the comparison go on.
 
 `whitefootc --lowering-comparison [--par] (SOURCE... | --graph G --entry E)`
 builds the program as an ordinary build does, without a cache, links
@@ -125,8 +129,15 @@ output against the phase it produces
 6. The block-parameter, weight and call-grain passes of today's lowering,
    unchanged.
 
-Placeholders so far: `ContextStart`, `ContextAwait`, `ContextJoin`,
-`Atomic`, `ByteProbe` and `LoopSplit` (`compiler/src/ir/analysis.rs`).
+The placeholders are `ContextStart`, `ContextAwait`, `ContextJoin`,
+`Atomic`, `ByteProbe`, `LoopSplit` and `GuardedCall`
+(`IrAnalysisInstruction::admitted_in`, `compiler/src/ir/analysis.rs`): seven,
+not the fifteen or so the plan estimated from today's run-time operations,
+because one placeholder stands for each statement form an expansion
+replaces, and the run-time operations it becomes are chosen in the
+representing step. A loop split's placeholder lists every indexed family
+its chunk reaches, the families of an enclosing split's leaf included, with
+the place of each run and of the block a leaf is given a copy of.
 
 ## Coverage, by corpus and mode
 
@@ -140,4 +151,63 @@ Placeholders so far: `ContextStart`, `ContextAwait`, `ContextJoin`,
 
 ## Results
 
-None yet. This record is written before any corpus run.
+### The corpus survey
+
+The commit ffb16c4df of this work's branch, whose rewrites are those of the
+commit the work merges, `tmp-lowering-comparison.yml`, check run
+147094216310 (2026-12-07). A program is a source bundle or a graph entry;
+every one compiled, none refused. Halo-wf is at the commit
+`measure/compiler-compare` pins; Snowghost-wf is its main, which the
+compiler now accepts, so its functions are compared
+(the question `snowghost-coverage`).
+
+| Corpus | Mode | Programs | Functions | Equal | Equal under `UndefinedValueSlots` | Failed | Not rewritten |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| conformance run cases | plain | 873 | 61,189 | 58,969 | 2,220 | 0 | 0 |
+| conformance run cases | `--par` | 873 | 61,430 | 59,091 | 2,339 | 0 | 0 |
+| `tests/programs` | plain | 148 | 13,100 | 11,151 | 1,949 | 0 | 0 |
+| `tests/programs` | `--par` | 148 | 13,274 | 11,252 | 2,022 | 0 | 0 |
+| apps/firn | plain | 1 | 761 | 146 | 615 | 0 | 0 |
+| apps/firn | `--par` | 1 | 787 | 159 | 628 | 0 | 0 |
+| Halo-wf | plain | 5 | 5,493 | 712 | 4,781 | 0 | 0 |
+| Halo-wf | `--par` | 5 | 5,645 | 796 | 4,849 | 0 | 0 |
+| Snowghost-wf | plain | 26 | 11,020 | 1,964 | 9,056 | 0 | 0 |
+| Snowghost-wf | `--par` | 26 | 11,573 | 2,243 | 9,330 | 0 | 0 |
+
+`UndefinedValueSlots` is the one normalization admitted, and the only one
+any function needed. The criterion holds: no function failed or was not
+rewritten in any corpus or mode.
+
+Before the last constructs were ported (the commit 27c57252f, check run
+147073730952), the survey had no failed function and these not rewritten,
+each a construct, not a category: range splits whose indexed families calls
+update (conformance 8, programs 8, Halo-wf 5, Snowghost-wf 7, under
+`--par`), and splits inside splits with indexed families (programs 2,
+apps/firn 1, Snowghost-wf 7), with the helpers their lowering synthesized.
+
+### The gate's builds, with the stop
+
+The commit fc7320b3c, `tmp-debug-comparison.yml`: the gate's unit parts
+1/4 to 4/4 and corpus parts walk-1/3 to walk-3/3, receipts and rest, and the
+conformance run cases built under AddressSanitizer (`OnWithCallGrain`) in
+three parts, all passed with every build stopping at a disagreement. The
+gate and `sanitizers.yml` on the revision to merge are the record of that
+revision.
+
+### The control
+
+The commit 855f4afd3 swaps the operands of a counted loop's increment in
+the expanding step (`exact_increment`, `compiler/src/lowering/rewrite/expand/mod.rs`);
+the commit 76b998370 reverts it. On the control, fast run 47957858721:
+
+- `conformance/par2-pos-indexed-add-wrap` failed: `whitefootc: lowering
+  failure in Lowering`, `the rewrites from the analysis phase disagree with
+  the lowering: reduce: failed: block 5 instruction 1: lowering gives ...
+  arguments: [IrValueId(6), IrValueId(21)] ..., the rewrites give ...
+  arguments: [IrValueId(21), IrValueId(6)]`.
+- `programs::runs::a_run_of_store_backed_runs_is_a_block_pool` failed:
+  `CompilationFailure { stage: Lowering, kind: Lowering, ... the rewrites
+  from the analysis phase disagree with the lowering: pool_new: failed:
+  block 5 instruction 1: ...`.
+
+On the revert, fast run 47957863467, both passed.
