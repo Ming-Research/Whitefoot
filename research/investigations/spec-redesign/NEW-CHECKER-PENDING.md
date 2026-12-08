@@ -41,6 +41,11 @@ at the same rule and source span (fast run 48118630365), and
 `ent6-pos-field-image-call-result`, `type11-neg-received-value-keeps-debt` and
 `type11-pos-call-result-sealed-at-receiver` reached their targets, so their
 lines are back in `t1.jsonl` and `t3.jsonl` and their rows are gone from here.
+The three reach their targets on aa40dddf0 too, the commit before that change
+with only their lines back (fast run 48119944058), so the change of the
+contradiction questions did not bring them; what did was merged between
+50dade8b6 and 226cc71ea, main's invariant walk by a guess, since two of them are
+type invariants' cases.
 
 ## What the new checker does not derive
 
