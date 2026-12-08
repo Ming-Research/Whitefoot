@@ -952,21 +952,25 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
                 _ => None,
             })
             .expect("the call of fill after the borrow");
-        let read = |spelled: &str| {
+        // The body's one measure read, `window^.len`, and its one element
+        // read, `window^[0_u64]`, each by the last step of its place.
+        let read = |last: &dyn Fn(&crate::ir::IrStep) -> bool| {
             found
                 .iter()
                 .find_map(|(at, instruction)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) => {
-                        let node = kept.form.blocks[at.block.index()].origins[at.index].node;
-                        (kept.names.nodes[node.index()].as_deref() == Some(spelled)).then_some((*at, *result, *place))
+                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
+                        if kept.form.analysis.places[place.index()].steps.last().is_some_and(last) =>
+                    {
+                        Some((*at, *result, *place))
                     }
                     _ => None,
                 })
-                .unwrap_or_else(|| panic!("a read of {spelled}"))
+                .expect("the read")
         };
         let steps = |place: crate::ir::IrPlaceId| kept.form.analysis.places[place.index()].steps.len();
 
-        let (length_at, length, place) = read("window^.len");
+        let (length_at, length, place) =
+            read(&|step| matches!(step, crate::ir::IrStep::Measure(CheckedMeasure::Length)));
         let (root, mut path) = state
             .place_path(length_at, place, steps(place) - 1)
             .expect("the place resolves")
@@ -981,7 +985,7 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
         assert_eq!(after, before, "the call keeps the range's len");
         assert_eq!(state.class(length).expect("a class"), before, "window^.len reads that value");
 
-        let (element_at, element, place) = read("window^[0_u64]");
+        let (element_at, element, place) = read(&|step| matches!(step, crate::ir::IrStep::Index { .. }));
         let (root, path) = state
             .place_path(element_at, place, steps(place))
             .expect("the place resolves")
