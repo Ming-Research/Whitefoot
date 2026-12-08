@@ -4,8 +4,8 @@ Item 803 was to prove `DerChoiceFree`
 (`proof/Whitefoot/DerivationStatements.lean`): for a well-formed problem,
 `derive` gives one outcome under every strategy. [LEAN-L9.md](LEAN-L9.md)
 left open whether it holds. This note records what the item's research
-found: the statement is false of the model, in two ways, shown by four
-well-formed problems; the two causes; the readings of "near" that were
+found: the statement is false of the model, in three ways, shown by five
+well-formed problems; the three causes; the readings of "near" that were
 compared; and what a proof needs under the reading that keeps the rule's
 claim. It is a design record of a draft rule, not an implemented change, and
 it is deleted with `spec/next/` at the switch (C13).
@@ -24,12 +24,12 @@ parameter (`Strategy`), so the claim is `DerChoiceFree`.
   family of 138 problems.
 - **What rejects the claim.** One well-formed problem with two outcomes.
 - **What rejects a reading of near proposed in its place.** A problem of the
-  four, of the fixtures or of the family whose outcome differs between two
+  five, of the fixtures or of the families whose outcome differs between two
   of the strategies under that reading.
 
 ## What was run
 
-Two scratch files on the work's branch, neither for merge, each removed by a
+Three scratch files on the work's branch, none for merge, each removed by a
 later commit. Each ran the decision with the model's own functions
 (`probeEach`, `probeOne`, `assertPass`, `isOpen`, `itemCases`,
 `itemUniverse`, `elaborate`) and one function changed, which values make a
@@ -53,14 +53,19 @@ one value, at every solution, with a near one.
 | --- | --- | --- | --- | --- |
 | first | `ec1e914b6` | [47977596592](https://github.com/Ming-Research/Whitefoot/actions/runs/47977596592) | 0 to 3 | four: the first of every choice, the last of every choice, the last open item, the last choice probed; the named problems also the middle of every choice |
 | second | `a4071a173`, `3aa6e3265`, `9f2297429` | [47988890881](https://github.com/Ming-Research/Whitefoot/actions/runs/47988890881), [47989982926](https://github.com/Ming-Research/Whitefoot/actions/runs/47989982926), [47990542476](https://github.com/Ming-Research/Whitefoot/actions/runs/47990542476) | 0, 1, 4 to 7 | seven: those, the middle, and two that differ from the first only in the theory step: its last equality solved first, and the last of each of its orders |
+| third | `8f2857d35` | [47995693212](https://github.com/Ming-Research/Whitefoot/actions/runs/47995693212) | 0, 6, and 6 with a choice's names fixed when it is opened | the second probe's seven |
 
-In every run each `#guard` held: the build's only errors were the counts,
-which the file raises as errors so that the run shows them, and the check's
-summary lists each distinct Lean error (`.github/proof-summary.pl`).
+In the first two probes each `#guard` held: the build's only errors were the
+counts, which the file raises as errors so that the run shows them, and the
+check's summary lists each distinct Lean error (`.github/proof-summary.pl`).
+The third probe has no `#guard`: its predictions for `nearDropped` were
+written by the review of the plan before the run, and the run's counts are
+what it shows.
 
-## Four well-formed problems whose outcome the order changes
+## Five well-formed problems whose outcome the order changes
 
-Each is `Problem.WellFormed` (a `#guard`). Outcomes in the model, mode 0:
+Each is `Problem.WellFormed` (a `#guard`, for `nearDropped` a count of the
+run). Outcomes in the model, mode 0:
 
 | Problem | First of every choice | Another order | Modes 6 and 7, every order |
 | --- | --- | --- | --- |
@@ -68,9 +73,13 @@ Each is `Problem.WellFormed` (a `#guard`). Outcomes in the model, mode 0:
 | `nearProbe` | proved | the last of every choice: open, naming join 7 | proved |
 | `nearSubscript` | open, naming join 7 | the last of every choice: proved | proved |
 | `paramNear` | proved | the theory step's last equality solved first: open, naming join 7 | open, naming join 7 |
+| `nearDropped` | open, naming join 7 | the last of every choice: proved | mode 6 as mode 0; proved once a choice's names are fixed when it is opened |
 
-`contradictoryState` differs the same way on `nearBounds` and on
-`paramNear`: true under the first strategy and false under the other.
+`contradictoryState` differs the same way on `nearBounds`, on `paramNear`
+and on `nearDropped`: true under the strategy that proves and false under
+the other. Under the seven strategies `nearDropped` is proved under the last
+of every choice, the last choice probed and the middle, and open under the
+other four, in mode 0 and in mode 6 alike.
 
 ```lean
 -- Atoms: 0 join 7's selector, 1 its value x, 2 w, 3 r, 4 i, 5 p, 6 g,
@@ -114,6 +123,17 @@ def paramNear : Problem :=
     joins := [{ id := 7, sel := 6, cases := [[.le (20 - v 3)], [.le (20 - v 4)]],
                 values := [(5, [some (v 3), some (v 4)])] }],
     goal := .rel (ofCmp .le (v 2) 0), next := 7 }
+
+-- Atoms: 0 z, 1 w, 2 u, 3 g, 4 to 6 the values join 7's inputs pass, 7 its value x,
+-- 8 its selector, 9 join 8's selector, 10 its value y, 11 the value its inputs pass.
+def nearDropped : Problem :=
+  { facts := [([], .le (1 - v 0)), ([], ofCmp .le (v 10) 1000), ([.eq (v 8)], .le (v 7 - 100))],
+    bounds := [.le (v 1 - v 2)],
+    joins := [{ id := 7, sel := 8, cases := [[.le (v 0)], [.le (v 2)], [.le (v 2)]],
+                values := [(7, [some (v 4), some (v 5), some (v 6)])] },
+              { id := 8, sel := 9, cases := [[.le (1 - v 1)], [Lit.bot]],
+                values := [(10, [some (v 11), some (v 11)])] }],
+    goal := .rel (ofCmp .le (v 3) 0), next := 12 }
 ```
 
 - **`nearBounds`: the order of splits.** The join's bounds say `x <= -|w|`,
@@ -151,6 +171,21 @@ def paramNear : Problem :=
   stays undecided. Mode 1 keeps the difference; a value compared by the
   solutions only with values the literals and reads name (modes 4 and 7), or
   compared as an atom (modes 5 and 6), is not near in any order.
+- **`nearDropped`: a join of three cases, the order of probes alone.** Join
+  7's value `x` is named only by a fact under a condition, so its choice is
+  near only through `z`, which its first input's condition `z <= 0` names
+  and the fact `z >= 1` names. Its other two inputs hold `u <= 0`, the
+  join's bound says `w <= u`, and join 8's one consistent case holds
+  `w >= 1`. Probed first, join 7 loses its first case and keeps two; join 8
+  then adds `w >= 1`; in the next round the model takes the choice's names
+  from the two cases it has left, which name `u` and not `z`, nothing names
+  `u` (a join's bound makes nothing near), and the choice is not tried
+  again. Probed second, join 7 is tried against `w >= 1` while it still
+  names `z`, loses all three cases, and the branch is contradictory. The
+  state has no valuation, so proved is the sound outcome. Near values that
+  only grow do not help: what shrinks is the set of values the choice
+  names. With two cases this cannot happen, since a choice that loses one of
+  two is decided.
 
 ## The causes
 
@@ -175,6 +210,16 @@ def paramNear : Problem :=
    parameters are no values. Every other question the decision asks of a
    solution is over atoms of the literals and reads (`isOpen`, `pairDiffs`,
    `heldApart`, read from `Derivation.lean`).
+3. **A choice stops naming the values of a case probing dropped.** The rule
+   calls a choice near through "the value it defines, or a value that its
+   inputs' facts name", an input's condition counting as a fact of that
+   input. A join's inputs are the state's and do not change when probing
+   drops a case. The model's `probeOne` takes those values from the cases
+   the choice has left (`casesAtoms ch.cases`) and stores the choice with
+   the cases left, so a choice of three or more cases that loses one stops
+   being near through a value only that case named. This is the model's.
+   The remedy is to fix a choice's names when it is opened, from all of its
+   cases.
 
 Two further ways the order might matter were checked:
 
@@ -211,18 +256,37 @@ pairs only the first (`Run::open_pairs`), so it counts one read and its
 subscripts where mode 6 counts each. A join's choice is near when one of the
 values it names is in the set (`Run::near`): values are compared as atoms,
 and no solution is asked. Its reached values are therefore among mode 6's,
-and fixed at the root like them. Neither cause exists there, and by that
-reading the four problems, none of which has two reads at equal solved
-subscripts at its root, have one outcome in every order. The rule that item
-450 measured says the same of the first cause: the reached values "grow by the
-literals of each choice that saturation decides"
+and fixed at the root like them. The values a join's choice names are fixed
+when the problem is built (`JoinChoice.names`, `problem.rs`), and saturation
+tries every alternative of an undecided join each time and takes none out
+of the choice (`Run::saturate`). So none of the three causes exists there,
+and by that reading the five problems, none of which has two reads at equal
+solved subscripts at its root, have one outcome in every order. The rule
+that item 450 measured says the same of the first cause: the reached values
+"grow by the literals of each choice that saturation decides"
 ([derivation-ceiling DESIGN.md](../derivation-ceiling/DESIGN.md), "What is
 split and what is probed").
 
 So the first lapse is in DER-1 step 4's wording, "an open item", and in the
-model that follows it, and the second in the model's reading of "named",
-which LEAN-L9.md's "Three readings" records; neither the measured rule nor
-the compiler has them.
+model that follows it, the second in the model's reading of "named", which
+LEAN-L9.md's "Three readings" records, and the third in the model's
+`probeOne`; neither the measured rule nor the compiler has them.
+
+Two differences between the model's choices and the compiler's were read on
+the way and are no cause of an order dependence; neither was run:
+
+- The compiler's names of a join are the values the join defines and the
+  values that the facts under its condition name (`problem.rs`, where a
+  guarded fact and a joined value are added to `join_names`). The model's
+  choice also names the values its inputs pass, which the equality of each
+  case holds. A join near in the model only through a literal over a value
+  an input passes is not near in the compiler.
+- The compiler builds one choice for a join, whose alternatives hold the
+  equality of every value the join defines. The model opens one choice for
+  each joined value or read, each with the join's selector, which makes a
+  choice near through no literal. Where one of a join's choices is decided
+  and another names no near value, the model leaves the other undecided and
+  names the join; the compiler's one choice is decided whole.
 
 The compiler's shortcut (`derive/shortcut.rs`) gives the same sentence of
 DER-1 as its ground: the decision on a part of a problem's literals refutes
@@ -262,6 +326,35 @@ This is evidence for modes 1, 2 and 4 to 7, not a proof: seven strategies,
 one family. The family has no problem like `paramNear`, which is why mode 1
 shows no difference on it.
 
+Every join of the first four problems, of these fixtures and of this family has
+two cases, so none of these runs could show the third cause: a choice of
+two cases that loses one is decided, and its names are not read again. The
+third probe ran joins of three cases.
+
+- **A family of 348 problems with joins of three cases**, all well formed:
+  join 7 of three cases with one of three sets of conditions over `z`, `t`,
+  `u` and `w`, join 8 with one of two consistent cases, in every other
+  problem a second join of three cases, the bounds `w <= u` and `w <= t`,
+  and each set of at most two of seven facts (bounds, a disequality, a
+  truth row, two facts under join 8's condition). It has no read and no
+  written version.
+- **The fixtures again.** The 49 problems above (the hand-written ones under
+  no ceiling and the 25 join problems): none has a join of three cases or
+  more, and under mode 6 fixing the names changes the outcome of none, in
+  any of the seven strategies.
+
+| The family of 348 | Mode 0 | Mode 6 | Mode 6, a choice's names fixed when it is opened |
+| --- | --- | --- | --- |
+| problems whose outcome differs between two strategies | 12 | 12 | 0 |
+| proved under the first strategy | 136 | 136 | 144 |
+
+Modes 0 and 6 agree on every problem under the first strategy. With the
+names fixed the first strategy's outcome differs from mode 6's on 12
+problems, whose first five by index (12, 16, 28, 29, 96) are the first five
+of the 12 that the order changes; the run printed no more of either list.
+The first strategy proves 8 more, net, and they are among those 12, since
+no other problem's first outcome differs.
+
 ## The theory step over sets
 
 The proof below takes three things from the theory step that
@@ -280,9 +373,14 @@ contradictory set (`theoryNotMonotone`).
 
 ## The readings compared
 
+The first column is mode 6 with a choice's names fixed when it is opened,
+which the third cause needs and which is no choice of the rule's: the
+rule's words already name a join's inputs, not the cases left. Mode 2 does
+not read a choice's names.
+
 | | Near values only grow (mode 6) | Every choice is probed (mode 2) | Near as drafted, one order fixed by the rule |
 | --- | --- | --- | --- |
-| Outcome free of the order | in every problem run; provable (below) | in every problem run; provable, with less to prove | by decree: the model's strategy has nothing left to choose |
+| Outcome free of the order | in every problem run, the joins of three cases with the names fixed; provable (below) | in every problem run, none with a join of three cases; provable, with less to prove | by decree: the model's strategy has nothing left to choose |
 | What is proved | what the first order of the draft proves, on the family | more: 55 of 138 against 49 | whatever the fixed order reaches |
 | Probing work | the compiler's and item 450's | every undecided join of a problem in every round of every branch | as drafted |
 | Rule text | two sentences of step 4 | the nearness sentence goes | an order of items and of joins is added to the rule |
@@ -329,7 +427,7 @@ Of the other two columns:
   chain tests of `semantic::tests::kernel_derive::probes`, which the fast
   check refuses as over 10 s and a temporary workflow can run.
 - **A fixed order** makes a verdict depend on the order the rule names: the
-  four problems above then have one outcome each, and which one follows from
+  five problems above then have one outcome each, and which one follows from
   the order of the items, not from the facts.
 
 ## What a proof of `DerChoiceFree` needs under mode 6
@@ -343,14 +441,20 @@ decide (below).
    instances', the definitions', and the reads and subscripts of the pairs
    open at the root. Which pairs are open at the root does not depend on the
    theory step's order (step 4). So a branch whose literals are among
-   another's has its near values among the other's.
+   another's has its near values among the other's. The values a choice
+   names are fixed when it is opened, so a choice near in a branch is near
+   in every branch whose literals hold that branch's, whichever of its cases
+   probing has dropped.
 2. **Settling has one result.** Probing and asserting only add literals,
    drop cases and assert instances, each step allowed again after any other
    by step 1 and monotone contradiction, so `settle` reaches one fixed point
    whatever the order of probes: a round that changes nothing has tried
-   every near choice against the final literals. The joins `derive` names
-   come from settling the root, in either order the same set, and
-   `insertSorted` writes a set one way.
+   every near choice against the final literals. This needs the second half
+   of step 1: in the model before the fix a choice once near could stop
+   being near when it lost a case (`nearDropped`), and the rounds of two
+   orders then ended at different points. The joins `derive` names come from
+   settling the root, in either order the same set, and `insertSorted`
+   writes a set one way.
 3. **Splits: one order's open leaf gives the other's.** Let `L` be an open
    leaf of one order: settled, not contradictory, with no open item left.
    Walk the other order's tree from its root, keeping the branch's literals
@@ -406,15 +510,20 @@ decide (below).
 
 - No conformance case runs through the model's derivation yet
   ([LEAN-L9.md](LEAN-L9.md), "Which problems stand in for which cases"), so
-  whether a state the checker forms can be one of the four problems is not
+  whether a state the checker forms can be one of the five problems is not
   known. `Problem.WellFormed` does not tie a join's bounds to the facts of
   its inputs, which STATE-4 computes them from; a bound that excludes every
   case, as in `nearBounds`, comes from a state with no valuation.
-- The compiler's derivation was read, not run, on the four problems.
+- The compiler's derivation was read, not run, on the five problems.
+- The family with joins of three cases has no read and no written version,
+  and the family with them has no join of three cases; no problem run has
+  both. `contradictoryState` of `nearDropped` with the names fixed was not
+  run.
 - Where two reads of one version have equal solved subscripts at the root
   and a third read makes an open pair with them, the compiler counts the
   first of the two and the rule each, so it may leave unprobed a join the
   rule probes. No problem run here has such reads, so no run shows the
   difference.
-- Mode 6 was run on one family under seven strategies; that every problem
-  has one outcome under it is the argument above until it is proved.
+- Mode 6 was run on two families under seven strategies; that every problem
+  has one outcome under it, with a choice's names fixed, is the argument
+  above until it is proved.
