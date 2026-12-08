@@ -248,8 +248,6 @@ outside OP-15 53e87809fe712882 Rejection: none. states no behavior of the machin
 outside OP-13 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside OP-7 8ec2a320c847ce30 whether a read consumes an affine root is OWN-1's (part L4); a row's accesses are the construct table's (GRAM-13, part L2)
 outside OP-10 a0f488849f91a8b3 effect rows are PRE-1's (part L13), reference validity REF-2's (part L4) and parallel permission PAR-1's (part L12); the facts are the rows' Result facts, marked at each row
-outside OP-10 727a37d388482cd7 which references a clearing ends is REF-2's (part L4)
-outside OP-10 f0efeeb8cae78850 the bounds a reference into a window is formed under and how long it stays valid are REF-4's (part L4)
 outside OP-11 30a430cb0ba1ec50 an exchange against another statement is judged by PAR-1's pairwise rule (part L12) on the write paths EFF-5 gives (part L6)
 outside OP-12 c546d963e992b231 the spelling of p's class is OWN-1's (part L4)
 outside OP-12 39229e8d04ada262 overlap permission is PAR-1's and PAR-2's (part L12)

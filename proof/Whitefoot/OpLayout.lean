@@ -1,17 +1,19 @@
 import Whitefoot.Numeric
+import Whitefoot.TypeCells
 
 /-!
-# Where a window keeps its measures and slots (a parameter for TYPE-12, WIN-1)
+# Where a window keeps its measures and slots (TYPE-12, WIN-1)
 
 A window's content is an ordinary value of the machine (`Owned`): its length,
 its capacity, a ring's head and its slot storage are parts of it, or, for a
-form of constant capacity, its capacity is the form's const argument. The
-type property table (TYPE-12, part L3) says which parts, and WIN-1 (part L4)
-which slots the elements fill; neither says it of `Owned` yet, so
-`WindowLayout` is the parameter that says where they sit, one for each window
-type (`Layouts`), and `View` is a window as the window rows see it: its
-elements in logical order, its capacity and its head. A paged window's slots
-are its pages' slots in page order, the page-and-offset map being WIN-1's.
+form of constant capacity, its capacity is the form's const argument.
+`WindowLayout` says where they sit, one for each window type (`Layouts`), and
+`View` is a window as the window rows see it: its elements in logical order,
+its capacity and its head. The rows and the statements about them take any
+layout; the machine's is part L4's (`Layout` in `TypeCells.lean`), which
+`WindowLayout.machine` gives: `len`, `cap` and `head` as the content's parts
+0, 1 and 2, and the slots as its part 3. A paged window's slots are its
+pages' slots in page order, the page-and-offset map being WIN-1's.
 -/
 
 namespace Kernel
@@ -34,9 +36,17 @@ structure WindowLayout where
   slots : Path
   deriving DecidableEq, Repr
 
-/-- The layout of each window type, `none` for a type that is no window: the
-parameter that stands for TYPE-12's measures and WIN-1's slots. -/
+/-- The layout of each window type, `none` for a type that is no window. -/
 abbrev Layouts := Ty → Option WindowLayout
+
+-- spec WIN-1 a625e3ddc04d3723
+/-- The machine's layout of a window content, part L4's (`Layout`): `len` the
+runtime number stored as part 0, `cap` part 1 and the slots part 3; a ring's
+`head` is part 2, and a shape with no head stores 0 there, which no row reads
+or writes. -/
+def WindowLayout.machine (ring : Bool) : WindowLayout :=
+  { len := [Layout.len], cap := .path [Layout.cap], head := if ring then some [Layout.head] else none,
+    slots := [Layout.slots] }
 
 /-- A window as the window rows see it. -/
 structure View where

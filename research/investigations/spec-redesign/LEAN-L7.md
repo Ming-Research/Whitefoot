@@ -131,8 +131,8 @@ prefix, and keeps it across a write of the contents.
   `evalVal` passes `typesOf` of the arguments. L5's result facts are relations
   of this language, read by `evalRel` in `factSetting` (`OpMeaning.lean`),
   whose `hasMeasure` and `measure` read a window's `len`, `cap` and `head`
-  through the window layout parameter (`OpLayout.lean`) until L4 gives
-  WIN-1's storage.
+  through a window layout (`OpLayout.lean`); the machine's is L4's
+  (`WindowLayout.machine`, after `Layout` in `TypeCells.lean`).
 
 ## Readings the model makes
 
