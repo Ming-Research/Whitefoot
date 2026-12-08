@@ -84,11 +84,11 @@ theorem takeNthWhere_spec {α : Type} (p : α → Bool) (l : List α) :
   | cons a rest ih =>
     intro k x r h ht
     by_cases hc : (p a && k == 0) = true
-    · rw [takeNthWhere, if_pos hc] at ht
+    · rw [takeNthWhere, ite_eq_left hc] at ht
       simp only [Option.some.injEq, Prod.mk.injEq] at ht
       obtain ⟨rfl, -⟩ := ht
       exact (Bool.and_eq_true_iff.1 hc).1
-    · rw [takeNthWhere, if_neg hc] at ht
+    · rw [takeNthWhere, ite_eq_right hc] at ht
       rcases hr : takeNthWhere p (if p a then k - 1 else k) rest with _ | ⟨x', r', h'⟩
       · rw [hr] at ht
         simp at ht
@@ -102,10 +102,10 @@ theorem below_val {α : Type} {f : α → Nat} {a b : α} {x : {x : α // f x < 
     (h : below f a b = some x) : x.1 = a := by
   unfold below at h
   by_cases hf : f a < f b
-  · rw [dif_pos hf] at h
+  · rw [dite_eq_left hf] at h
     cases h
     rfl
-  · rw [dif_neg hf] at h
+  · rw [dite_eq_right hf] at h
     cases h
 
 /-! ## The invariant of the decision -/
@@ -336,7 +336,7 @@ def gapOf (e : Affine) (ab : Int × Int) : Option (List Lit) :=
 theorem gapOf_some (e : Affine) {a b : Int} (h : b - a ≥ 2) :
     gapOf e (a, b) = some [Lit.le (Affine.ofConst a - e + 1), Lit.le (e - Affine.ofConst b + 1)] := by
   unfold gapOf
-  exact if_pos h
+  exact ite_eq_left h
 
 theorem gaps_cons (e : Affine) (s0 : Int) (t : List Int) :
     gaps e (s0 :: t) = [[Lit.le (e - Affine.ofConst s0 + 1)]] ++
@@ -472,7 +472,7 @@ theorem decideBranch_false (hT : DerTheorySound) {c : Ctx} {I : Interp} (hc : Ct
       exact Bool.false_ne_true
     unfold Ctx.decideBranch
     try dsimp only
-    rw [if_neg hnc]
+    rw [ite_eq_right hnc]
     generalize hbdef : c.settle b0 = b
     rw [hbdef] at hs0
     rcases hsol : solve c.strat.theory c.reads (c.bounds ++ b.lits) with _ | sol
@@ -506,6 +506,14 @@ theorem grows_of_eq {base st st' : St} (h : Grows base st) (h1 : st'.reads = st.
     (h2 : st'.lits = st.lits) (h3 : st'.bounds = st.bounds) : Grows base st' := by
   obtain ⟨⟨rs, hrs⟩, hl, hb⟩ := h
   exact ⟨⟨rs, h1.trans hrs⟩, h2.trans hl, h3.trans hb⟩
+
+/-- A state built with the reads, literals and bounds of `s` grows from what
+`s` grows from. -/
+theorem grows_mk {base s : St} (h : Grows base s) (next : Atom) (facts insts : List Impl)
+    (defs : List Def) (choices : List Choice) (seen : List Atom)
+    (formed : List (Nat × List Affine)) :
+    Grows base ⟨s.reads, next, s.lits, s.bounds, facts, insts, defs, choices, seen, formed⟩ :=
+  grows_of_eq h rfl rfl rfl
 
 theorem register_grows {base st : St} (h : Grows base st) (ver : Nat) (path : List Step) :
     Grows base (st.register ver path).2 := by
@@ -559,17 +567,17 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
       | none => exact h
       | some jn =>
         try dsimp only
-        split
-        rename_i cs st1 hfold
-        have h1 : Grows base st1 := by
-          refine foldl_inv_eq (fun acc : List (List Lit) × St => Grows base acc.2) hfold h ?_
-          intro acc i ha
-          try dsimp only at ha ⊢
-          split
-          · rename_i v' _
-            exact grows_of_eq (register_grows ha v' r.path) rfl rfl rfl
-          · exact ha
-        exact grows_of_eq h1 rfl rfl rfl
+        refine grows_mk ?_ _ _ _ _ _ _ _
+        refine foldl_inv (fun acc : List (List Lit) × St => Grows base acc.2) _ ?_ _ _ h
+        intro acc i ha
+        try dsimp only at ha ⊢
+        cases hv : vers.getD i none with
+        | none =>
+          try dsimp only
+          exact ha
+        | some v' =>
+          try dsimp only
+          exact grows_of_eq (register_grows ha v' r.path) rfl rfl rfl
 
 theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     Grows base (openPass p st) := by
@@ -742,7 +750,7 @@ theorem decideBranch_true_of_closed {c : Ctx} {items : List Item} {b0 : Branch}
     (h : c.closed (c.settle b0) = true) : c.decideBranch items b0 = true := by
   unfold Ctx.decideBranch
   try dsimp only
-  rw [if_pos h]
+  rw [ite_eq_left h]
 
 /-- Where contradiction is monotone, a problem the basis decides is closed
 at the root of the derivation's decision. -/
