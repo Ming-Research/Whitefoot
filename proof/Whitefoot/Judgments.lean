@@ -1,4 +1,5 @@
 import Whitefoot.Constants
+import Whitefoot.CertSetting
 
 /-!
 # The judgments of TYPE-9, MSR-1 and CONST-2
@@ -38,13 +39,6 @@ inductive LookupOthers where
   | origins (modules : List String)
   | classes (classes : List String)
   deriving Repr
-
-/-- How an obligation the one derivation does not derive stands [DER-1]:
-refuted or unproved. -/
-inductive Disposition where
-  | refuted
-  | unproved
-  deriving DecidableEq, Repr
 
 /-- An obligation of an occurrence of an operation table row [OP-17]: its
 positive domain atom, the predicate, the selected type arguments and the
