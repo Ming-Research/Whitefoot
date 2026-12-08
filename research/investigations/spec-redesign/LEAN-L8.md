@@ -727,13 +727,15 @@ it (`Into.formedIn`: each act in the state the acts before it leave,
 `CallInfo.formedIn` at each continuation), and `State.WellFormed` of each
 point's state. A failure is reported as an uncovered arrival is.
 
-On run 48123602872 (the fast workflow at commit f1ec1ef88), the monitor ran
-91 of the 91 run and accept cases and decided 10,000,493 arrivals,
-9,999,992 of them by an earlier decision at their point, and decided the
-premises at 929 points; it found no uncovered arrival and three points whose
-transfer was not formed, which the next commit fixed (below), and the stage
-passed on run 48125376478 (commit f20d581d0). The roots' contents it
-compared, by the transfer that made the version:
+On run 48129845291 (the fast workflow at commit 9ceeafd22, a probe that
+prints the monitor's counts as a problem over commit 5449d8e5b, whose own
+run 48129837593 passed), the monitor ran 91 of the 91 run and accept cases
+and decided 10,000,493 arrivals, 9,999,992 of them by an earlier decision at
+their point, and decided the premises at 929 points in 20 ms, with no
+uncovered arrival and no premise failing. Run 48123602872 (commit
+f1ec1ef88) gave the same counts and three points whose transfer was not
+formed, which the next commit fixed (below). The roots' contents the
+monitor compared, by the transfer that made the version:
 
 | Transfer | Contents compared |
 | --- | --- |
@@ -848,11 +850,12 @@ for nearly all of the difference, 22,862 ms against 16,630 ms; the next,
 took more than 9 ms either way. On the long case the monitor costs about
 0.62 µs an arrival, against about 0.70 µs on the old fragment.
 
-The premises take little: their decision at the 929 points took about 19 to
-26 ms in the runs read. The fast workflow's whole `proof` job, which builds
-the library, the fixtures and the runs and runs every stage, took 100 s on
-run 48044784234, before item 510's corrections and lemmas, and 147 s on run
-48125376478, with them.
+The premises take little: their decision at the 929 points took 19 to 26 ms
+in the runs read, 20 ms on run 48129845291. The fast workflow's whole
+`proof` job, which builds the library, the fixtures and the runs and runs
+every stage, took 100 s on run 48044784234, before item 510's corrections
+and lemmas, and 147 s on run 48125376478 and 112 s on run 48129837593 with
+them; what made those two differ was not measured.
 
 ## Density
 
