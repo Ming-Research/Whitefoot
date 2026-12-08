@@ -133,22 +133,27 @@ model they were about 1.4 times its definitions.
 
 ## What EXEC-7 line 3 leaves out
 
-EXEC-7 line 3 says that two executions that receive the same inputs in the
+EXEC-7 line 3 said that two executions that receive the same inputs in the
 same order execute every context identically. As written it is false in
-three ways, and the statement `InputsDetermineContexts` states it with each
-gap closed:
+three ways, and the statement `InputsDetermineContexts` was written to close
+each gap:
 
 - Of an execution with a race it is false, since two writes of one place by
   different strands are ordered by no input; for an accepted program SAFE-3
-  excludes races. The statement takes the absence of a race in both
+  excludes races. The statement took the absence of a race in both
   executions as a premise.
-- Exhaustion is not among EXEC-7's inputs (SCOPE-3). The statement takes one
+- Exhaustion is not among EXEC-7's inputs (SCOPE-3). The statement took one
   and the same trusted base for both.
 - When one context ends the execution while another has steps left, how far
   the other has got is fixed by no input (EXEC-7 line 2, EXEC-8 line 2). The
   statement concludes that each context's steps in one execution are a prefix
   of its steps in the other, the same where it completed in both, and that
   the observable behavior is the same.
+
+The first two premises do not close their gaps, and the machine needed two
+changes before any premise could: `research/investigations/l1-determinism/`
+gives the scripts that show it and the statement and rules that replaced
+these premises.
 
 That last part holds because the step that ends the execution is a host
 execution event: it takes its turn in the order of host effects, so the
@@ -157,5 +162,5 @@ inputs fix where the end falls among other contexts' host calls (the script
 the interpreter may run past, so the statement also takes as a premise that
 the inputs name every ordered effect of both executions (`OrdersCover`).
 
-Whether the sentence should state these premises and the prefix is for the
-item that owns chapter 2; this work changes no rule.
+Whether the sentence should state these premises and the prefix was left to
+the item that owns chapter 2; this work changed no rule.
