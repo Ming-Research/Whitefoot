@@ -5,12 +5,13 @@ Item 497 (L9) models the one derivation of chapter 11 of
 `proof/`: `Whitefoot/Problem.lean` (the problem and its meaning),
 `Whitefoot/Theory.lean` (step 3), `Whitefoot/Derivation.lean` (steps 1, 2
 and 4, the outcome, the ceilings and the basis) and
-`Whitefoot/DerivationStatements.lean` (eleven statements in
-`Whitefoot/theorems.txt`: `DerCeilingIsProblemSize` proved, the other ten open
-for item 511 to prove). This note records the three
+`Whitefoot/DerivationStatements.lean` (fourteen statements in
+`Whitefoot/theorems.txt`: eleven of DER-1 to DER-3, and three joints between
+the pieces their proofs are split into). This note records the three
 readings the model takes where the rules leave something open, what the
-model hands to the parts that will form its problems, and which problems
-stand in for conformance cases until they can. It is a design record; it is
+model hands to the parts that will form its problems, which problems
+stand in for conformance cases until they can, and how the proofs of the
+statements are split and handed over. It is a design record; it is
 deleted with `spec/next/` at the switch (C13).
 
 ## The derivation as the model runs it
@@ -155,7 +156,8 @@ choice. Both are outside `Problem.WellFormed`, which `DerChoiceFree` and
 selector excludes all of that join's cases but one, and excluding the
 remaining case needs a literal over a value that case names, which makes the
 choice near; this is an argument, not a proof. `DerChoiceFree` states the
-rule's claim and stays open for item 511.
+rule's claim; item 803 proves it or finds a counterexample within
+`Problem.WellFormed` ("The pieces of the proofs").
 
 ## What the other parts hand to this one
 
@@ -268,3 +270,94 @@ tightening, no tightening after elimination), the exclusion gaps, DER-2's
 ceilings and the atom count of an exclusion, a join left undecided and one
 decided by probing, and one outcome under each of the six orders in which
 three open items can be split.
+
+## The pieces of the proofs
+
+The statements' proofs are split into pieces, each an item, so that the
+pieces can be written at the same time. Each piece proves its statements in
+its own file under `proof/Whitefoot/DerivationProof/`, and takes another
+piece's statement only as a premise, written as an implication
+(`DerSolveExact → DerFMDecidesRational → DerTheorySound`), so no piece waits
+for another to merge. A statement whose proof takes a premise stays `open` in
+`Whitefoot/theorems.txt` until item 797 composes the implications, so its row
+sits in item 797's group there; each group of rows is under a comment line
+naming its item and file, and only that item edits it.
+
+```mermaid
+graph LR
+  S[798 Solve] --> T[800 Theory]
+  F[799 FM] --> T
+  T --> H[803 Choice]
+  T --> Z[797 Compose]
+  S --> Z
+  F --> Z
+  E[801 Elaborate] --> Z
+  D[802 Decide] --> Z
+  T --> D
+  H --> Z
+```
+
+| Item | File | Proves | May take as premises | A route |
+| --- | --- | --- | --- | --- |
+| 798 | `Solve.lean` | `DerSolveEqsExact`, `DerSolveExact` | none | `reduceEq`'s remainders `c_j emod c` lie below the pivot `c`, the least coefficient in absolute value, so the sum it recurs on falls; a new parameter is `x + Σ q_j·x_j`, which is one to one; part (iv) holds of a run of `solveWork`, not of any end state: a link fired in the smaller run has its differences zero on every solution of the larger run, by induction along the run |
+| 799 | `FM.lean` | `DerFMDecidesRational` | none | completeness over one common denominator |
+| 800 | `Theory.lean` | `DerTheorySound`, `DerTheoryChoiceFree`, `DerContradictionMonotone`, each as an implication | `DerSolveExact`, `DerFMDecidesRational` | tightening is unchanged by a unimodular change of parameters; monotonicity by `k·⌊B/(g·k)⌋ <= ⌊B/g⌋` |
+| 801 | `Elaborate.lean` | `DerElaborationSound` | none | the valuation extended to each atom registered, a read by its version's content and a bound variable of a clause's negation by its witness |
+| 802 | `Decide.lean` | `DerDecisionSound`; `DerBasisWithinDerivation` as an implication | `DerTheorySound` (in `DerDecisionSound` itself), `DerContradictionMonotone` | the exclusion's gaps cover every value outside its set, sorted or not, by the first member above it |
+| 803 | `Choice.lean` | `DerChoiceFree` as an implication | `DerTheoryChoiceFree`, `DerContradictionMonotone`, and what it proves of `Lit.clos` | nearness is not monotone along a branch ("Three readings", the open question); a counterexample within `Problem.WellFormed` goes to the owner with an amendment of DER-1 step 4 |
+| 797 | `Compose.lean`, which it creates | `DerOutcomesHold`, `DerContradictoryStateSound`, `DerBasisSound`; every implication above composed; every L9 row `proved` | every statement above | `derive`'s outcome from `DerElaborationSound`, `DerDecisionSound` and `DerTheorySound` |
+
+The three joints, open in `theorems.txt`:
+
+- `DerSolveExact`, the solving with reads made one value, in four parts: a
+  valuation whose reads are their versions' contents and that makes the
+  equalities and the positive unchanged atoms true is one the solution
+  gives (`Sol.gives`); every parameter vector makes the equalities true and
+  each link whose differences are zero at every solution one value, and the
+  parameters are one to one; solving more finds no solution where solving
+  fewer found none; and otherwise it gives only valuations the fewer give.
+  The fixture `sameLits` in `Fixtures/DerivationStatementChecks.lean` shows
+  why the first part asks for the positive unchanged atoms.
+- `DerElaborationSound`: a valuation that makes a well-formed problem
+  (`Model`) and its obligation's use (`Use.Holds`) true extends, on the atoms
+  steps 1 and 2 introduce, to one that makes the completed problem true
+  (`St.Holds`). The fixture `oneEach` is a completed problem with a
+  valuation that makes it true and one that does not.
+- `DerDecisionSound`: where the theory step is sound, no valuation makes a
+  completed problem true whose every branch the decision closes.
+
+`proof/Whitefoot/DerivationProof/Affine.lean` holds the lemmas the pieces
+share: each operation's value (`eval_add`, `eval_bind`, `eval_substAtom`,
+`eval_divExact`, `evalScaled_one`); that `addTerm`, `scale`, `tighten`, and
+`divExact` by a divisor of every coefficient, keep an expression normal, that a
+sum or difference is normal when its left operand is (`add_normal`,
+`sub_normal`), and that `ofConst`, `var` and every substitution
+(`bind_normal`, `substAtom_normal`, `Sol.apply_normal`,
+`tighten_apply_normal`) give normal expressions; that a normal expression is determined by its values
+(`eval_ext`), so `sol.apply e == 0` and `isConst` decide facts about every
+parameter vector (`Sol.apply_beq_zero`, `Sol.apply_isConst`); and what a
+negation, a combination's ways and a substitution mean (`Lit.holds_neg`,
+`Lit.holds_iff_ways`, `Lit.holds_subst`).
+
+### Fixes to the shared statements
+
+The shared files are `Problem.lean`, `Theory.lean`, `Derivation.lean`,
+`DerivationStatements.lean` and `Fixtures/DerivationStatementChecks.lean`.
+A piece that finds one of their statements or definitions wrong commits the
+counterexample to the fixture file, makes the smallest fix in its own work
+as a commit of its own, adds the fix to this list, and reports it as an
+observation; the other pieces take it when they merge main.
+
+- `DerFMDecidesRational` spoke of every list of rows, while `fm` reads a
+  row's coefficient of an atom as its first entry for that atom. The row
+  `1 + x - x <= 0` has no rational solution and `fm` finds it satisfiable
+  (`repeatedAtomRow`). The statement now takes normal rows, as every row the
+  theory step hands `fm` is (`tighten_apply_normal`); the rule and the
+  algorithm are unchanged.
+- `Problem.WellFormed` admitted a range fact with two reads at one
+  placeholder atom. Its meaning gives the atom the first read's value and its
+  instance the last read, so the derivation proved an obligation false at a
+  model of the problem (`dupProblem`, `dupI_model`, `dup_goal_fails`), which
+  would make `DerOutcomesHold` false. A well-formed problem's range facts,
+  the goal's clause included, now have distinct placeholders; no state writes
+  one with a repeat.

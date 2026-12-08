@@ -52,6 +52,13 @@ import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
+import Whitefoot.DerivationProof.Affine
+import Whitefoot.DerivationProof.Solve
+import Whitefoot.DerivationProof.FM
+import Whitefoot.DerivationProof.Theory
+import Whitefoot.DerivationProof.Elaborate
+import Whitefoot.DerivationProof.Decide
+import Whitefoot.DerivationProof.Choice
 import Whitefoot.Modules.View
 import Whitefoot.Modules.Graph
 import Whitefoot.Modules.Inventory
@@ -75,9 +82,10 @@ sources, joins, loop headers and call continuations, whose facts are L7's
 relations and which fills L7's `Derivation` with its states and what they
 describe, with what other parts give it collected in `StateSetting`; part L9
 the one derivation of chapter 11, its ceilings and the redundancy basis
-(`Problem.lean`, `Theory.lean`, `Derivation.lean`); part L11 the invariants a
-type carries, which fill L7's `Carried` and `carries`; part L12 the judgments
-and statements of chapter 12, concurrency and overlap permission; part L13,
+(`Problem.lean`, `Theory.lean`, `Derivation.lean`), with the proofs of its
+statements under `DerivationProof/`; part L11 the invariants a type carries,
+which fill L7's `Carried` and `carries`; part L12 the judgments and
+statements of chapter 12, concurrency and overlap permission; part L13,
 under `Modules/`, chapter 5's module graph, packages, module verdicts and
 composition.
 `Whitefoot/coverage.txt` lists what each part covers, and
