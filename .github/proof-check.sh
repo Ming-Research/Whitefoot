@@ -151,6 +151,7 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
         # A wide build keeps its own label and the row of a build from nothing.
         if [ $((3 * rebuilt)) -gt "$modules" ]; then
             build_label=proof-build-cached-wide
+            build_row=proof-build
         fi
         echo "proof-check: $rebuilt of $modules modules to rebuild ($changed changed since the kept directory was built); the build runs as $build_label, held to ${build_row:-$build_label}"
     fi
