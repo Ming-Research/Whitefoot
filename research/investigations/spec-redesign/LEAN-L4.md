@@ -474,7 +474,7 @@ proposes, and the row is rewritten when one is made.
 | `misfitTransfer`: a self transfer writes a `u64` into the parameter `left: Box<u64>` | `GotoStepAgrees` and `FramesAgree`, at the entry after the transfer | the state after a transfer's node holds no parameter live, so `fitsAfter` reads none, and no clause says what a transfer writes into a value parameter | a clause of `stepLeaves`: after a transfer's step each parameter holds what its argument temporary held before it, as `entryHeld` says of the entry targets [FN-10] |
 | `reinit`: `init x`, `r = &x.0`, `init x` again | `RowEventsAgree` and `StaticValidityIsRefValid` | an event that initializes a binding (`init`, a binder, a call's destination, `pop`'s result, `share`) ends no reference in `evStep`, and its write of the whole binding ends by the trace every reference below it | the write of the binding an event initializes ends the references below it, as REF-2 says of a structural write of a proper ancestor; the transcribed cases' verdicts are to stay as they are, since a binding a lowering initializes is not live |
 | `valueIntoRefVar`: `r = &x`, then `.assign (B "r") …` | `RowEventsAgree` | the model has no rejection of an assignment whose target is a reference variable and whose right side forms no reference [TYPE-7], so the step writes a value into `r`'s binding and the analysis holds `r` valid | the rejection, at the assignment |
-| `pastLen`: `r = &a[5]` on an array of three | `RowEventsAgree` and `ValidReferenceExists` | chapter 7's judgments ask no bound of a subscript, which [OP-4] and [REF-4] owe, and no premise states it | a premise of `RealizesProgram` beside `callsTyped`: each place an event names is bounded where it is named (`boundedIn`); the part that models OP-4 discharges it |
+| `pastLen`: `r = &a[5]` on an array of three | `RowEventsAgree` and `ValidReferenceExists` | chapter 7's judgments ask no bound of a subscript, which [OP-4] and [REF-4] owe, and no premise states it | a reference one of its locations selects (`locHolds`), and a place an access is made at (`accessesMatch`), is selected with each subscript below its base's `len` and each range's end at most it, by the values the symbols have (`boundedIn` over `Query.holds`), so the formation's step does not realize its node and each reference the invariant holds valid is bounded; what the part that models OP-4 proves of a subscript gives it where the state's facts hold (`ProvesHolds`) |
 | `shareIntoWord`: a shared object's handle bound to `x: u64` | `CreateStepAgrees` | `evTyped` says nothing of a creation, and the place a creation's control writes is exempt from what its step leaves | `evTyped` of `.share x _ t`: `x` is an own-mode binding whose declared type holds a handle (`TypeCells.handle`) |
 
 `reinit` also overwrites a box that no step releases, which is
@@ -499,6 +499,15 @@ from is written would change REF-1.
 Item 819's research committed, on its own branch, instances of the same two
 defects of the valuation and the bound (a valuation that changes between two
 steps, a slot past `len` passed to a call).
+
+`OverlapSound` asks that the state at the node of the judgment prove each
+subscript of both places below its base's `len` (`boundedIn (R.pr fn j)`). A
+reference formed at an earlier node is compared with a write at a later one,
+where the state need not prove the bounds of the reference's subscripts any
+more, though their values are still below `len`. Block D's proofs need the
+statement with the bounds read from the store (`boundedIn` over
+`Query.holds`), which the statement as written follows from where the state's
+facts hold; this is read from the definitions and has no instance.
 
 ## The shared lemmas
 
