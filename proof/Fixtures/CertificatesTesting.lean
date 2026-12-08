@@ -294,7 +294,11 @@ def wrapFrame : RelFrame cs :=
 #guard !formedAt .headerInvariant
   (stepFact (.cmp .le (.row "widen" ["u64"] (.cons (.add (v "x") (l64 1)) .nil)) (l64 100)))
 -- A bound variable stays a value where REL-2 reads its mathematical value:
--- a side of a comparison, a term of an affine expression, a subscript.
+-- an end of a later range, a side of a comparison, a term of an affine
+-- expression, a subscript.
+#guard formedAt .requirement
+  { name := "tri", binders := [{ var := "r", lo := l64 0, hi := v "n" }, { var := "c", lo := .add (v "r") (l64 1), hi := v "n" }],
+    guards := [], concl := [.cmp .lt (v "r") (v "c")] }
 #guard formedAt .requirement boundedFact
 #guard formedAt .requirement (stepFact (.cmp .le (.index (v "values") (.add (v "x") (l64 1))) (l64 10)))
 #guard formedAt .headerInvariant (stepFact (.cmp .lt (.add (.mul (l64 2) (v "x")) (l64 1)) (v "n")))

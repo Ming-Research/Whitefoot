@@ -282,7 +282,7 @@ def Term.boundAffine (bound : List String) : Term → Bool
   | _ => false
 
 -- spec REL-5 6113ab28ba3f45c5
--- spec REL-3 fda94265b0eee089
+-- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 989d26092b0dd913
 -- spec REL-2 b170446c0ce6d27a
@@ -391,7 +391,7 @@ def termsFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
 end
 
 -- spec REL-5 716c0f9f7342771f
--- spec REL-3 fda94265b0eee089
+-- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 4b0e5a11f74f756c
 -- spec MSR-3 40c25f7548a22d8f
 /-- Conditions 1 and 2 on a relation: a truth row applied to as many

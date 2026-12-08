@@ -337,10 +337,10 @@ operation table takes its types from its operands or from its written type
 arguments [TYPE-5]: a row over a bound variable has no meaning, and the
 instance at a written value of one type can disagree with the fact. REL-3
 now states once that a bound variable is an integer with no integer type,
-appearing only where REL-2 reads a mathematical value, a comparison's side,
-an affine term or a subscript, and no operand of a row, whether its types
-are written or come from its operands. REL-5's condition 1 then rejects such
-a row with no condition added. The draft case
+appearing only where REL-2 reads a mathematical value, an end of a later
+range, a comparison's side, an affine term or a subscript, and no operand of
+a row, whether its types are written or come from its operands. REL-5's
+condition 1 then rejects such a row with no condition added. The draft case
 `rel5-neg-range-bound-variable-conversion-operand`, a conversion
 `cvt::<u8, u64>(k)` of a bound variable, is its witness in the T3 ledger.
 
@@ -375,7 +375,7 @@ library at eb2fa8316, LEAN-L1.md's figure.
 | counted lines of PRF-1 and PRF-2 | 17, none `Rejection: none.` |
 | Lean lines of definitions per counted line | 24.9 (33.9 with statements, 143.7 with proofs) |
 | statements of part L10 | 7, all proved |
-| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 160 |
+| fixture lines (`Fixtures/Certificates.lean`, `Fixtures/CertificatesTesting.lean`) | 495 + 163 |
 
 Per counted line the definitions are above chapter 10's 17.3 (LEAN-L7.md):
 PRF-1's lines are long, its multiplicity bullet alone carries the fold, the
