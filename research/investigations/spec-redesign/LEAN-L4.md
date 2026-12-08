@@ -298,9 +298,12 @@ statements read of code:
     read or consumed, written unchanged (`refBindsMatch`);
   - each reference variable an event of the node binds holds, after the
     step, a reference that one of the locations it is bound to selects in the
-    store before the step (`boundRefsHeld`): a step that writes a value in
-    place of the reference records none, so `refBindsMatch` alone does not
-    judge it;
+    store before the step, and that is exactly what the run-time resolution
+    of the place its last binding event forms selects there (`boundRefsHeld`,
+    `resolvePlace`, `formedAt`): a step that writes a value in place of the
+    reference records none, so `refBindsMatch` alone does not judge it, and a
+    loop head's cover selects every place under its anchor and no length, so
+    the location alone does not fix the reference;
   - a call's or an update's argument values are owned values that fit their
     parameters' types for its owned arguments, an update's target fitting the
     callee's first parameter, and references its reference arguments'
@@ -536,7 +539,12 @@ guard that a frame breaking conjunct 6 alone does not agree failed (run
 `rangeThroughCover`'s guards green: the premises hold, the head's
 description of `cur` at the formation's node is a cover alone, every step
 realizes its node, and `view` holds no element after the formation, where
-`hi - lo` is 1.
+`hi - lo` is 1. On commit `268bc512b` the check (run 48126217940) ran
+`rangeOutsideCover`'s guards green: the same formation writing a range of
+slot 7 of the four-slot `values`, which does not exist, every step realizes
+its node, and the first frame that does not agree is at node 5, after the
+formation. Their correction follows the recommendation of item 820's question
+`cover-formation` (option 1), to correct it before the work merges.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
@@ -544,7 +552,7 @@ realizes its node, and `view` holds no element after the formation, where
 | `ringHeadOne`: `w[a]` on a `Ring<u64>` of `head` 1, stepped as a `Slots<u64>` subscript | `NoHoleObserved` | a subscript step selects by its own type's subscript cell, which need not be the storage's, and the statement spoke of every place a resolution selects | the statement speaks of the subscripts a node's first event names (`resolvePlace`), where the state bounds every subscript and range (`boundedIn`), proves each payload step's variant (`variantsProved`), each step names its storage's type (`stepsTyped`) and no window part is named; invariant conjunct 6 fits what a reference variable selects (`no-hole-scope`, option 2), and `constantsHeld` a constant's (`constant-fit`, option 1) |
 | `mistypedFormation`: `r: &u64` formed to `x: Token` | `FramesAgree`, by conjunct 6 | no premise typed a formation, while a call's reference argument was typed | `callsTyped` types `.formRef`, `.formRange` and `.selectRef` (`formation-typed`, option 1) |
 | `twoDisplacements`, `twoCovers`: two displacing assignments, or two destructurings each covering field 0, in one node | `ReleaseFixedPerEdge`: the scope exit released one place twice, and `ReleasedExactlyOnce` a value no release reached | the temporaries were named by their kind and field alone, so the second event's overwrote the first's | each temporary is named by its event's index in the node as well (`tempName "old" k`, `coverName k i`) [WIN-4, OWN-13] |
-| `rangeThroughCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element | `RangeLenIsDifference` | a cover selects every place under its anchor and no length, so a formation through it is realized by any range under the anchor (`locHolds`) | not yet corrected; see "Block G's proofs" |
+| `rangeThroughCover`, `rangeOutsideCover`: `view = &cur^[0..1]` in a loop where `cur`'s description at the head is the cover `values.**`, writing a range of no element, or of a place under `values` that does not exist | `RangeLenIsDifference`; `RowEventsAgree`, and through it `FramesAgree` and `ValidReferenceExists`: the frame did not agree after the formation | a cover selects every place under its anchor and no length, and `boundRefsHeld` and `refBindMatches` judged a formation by its location alone (`locHolds`) | a reference variable a formation or a selection through a reference binds holds exactly what the run-time resolution of the formed place selects in the store before the step (`boundRefsHeld`, `resolvePlace`, `formedAt`) [REF-1] |
 
 ## Block G's proofs
 
@@ -565,14 +573,12 @@ Each statement left open needs a lemma none of the blocks has yet:
   (`stepStrand`, `applyControl`, the members', joins', pending and atomic
   steps) must be shown to keep `m.walks` but at a creation a running frame's
   row ends with, where `CreationsWalkTheirType` gives the walk.
-- `RangeLenIsDifference`: the instance `rangeThroughCover` is false of it as
-  written. A proposed correction (a proposal, not checked) is that the
-  reference a formation binds is what the run-time resolution of the formed
-  place (`resolvePlace`) selects in the store before the step [REF-1].
-  Through a path location over a range reference's elements, `hi` at most
-  their number then still needs the formation's `rangeRejection` to be none:
-  a lemma that the events of a node of an accepted program reject nothing in
-  the state on entry (`accepted`, `settle`, `runPass`).
+- `RangeLenIsDifference`: the formation binds what `resolvePlace` selects
+  (`boundRefsHeld`), so a range over one place has `hi - lo` elements by
+  `selStep`; over a range reference's elements, `hi` at most their number
+  needs the formation's `rangeRejection` to be none, which gives the state's
+  `leLen` fact: a lemma that the events of a node of an accepted program
+  reject nothing in the state on entry (`accepted`, `settle`, `runPass`).
 - `ResolveAgreesWithConcretize`: that lemma for the first event's places
   (`accessRejection`), an invariant of the analysis that every holder is a
   reference-declared variable, and lemmas of concretization over

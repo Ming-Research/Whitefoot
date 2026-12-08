@@ -189,16 +189,22 @@ def rangeAsValue : Lowered :=
 
 /-! ## A range formed through a loop head's cover
 
-`RangeLenIsDifference`. `cur = &values[0..4]` before a loop whose body forms
+`RangeLenIsDifference`, and `FramesAgree` through `RowEventsAgree`, with
+`ValidReferenceExists`. `cur = &values[0..4]` before a loop whose body forms
 `view = &cur^[0..1]` and then rebinds `cur = &values[1..3]`. The two shapes
 of `cur` that reach the loop's head share the root `values` and no step, so
 the head's description of `cur` is the cover `values.**`, and `view`'s one
 location is that cover extended by the range step. The step at the formation
-writes a range of no element. A cover's location selects every place under
-its anchor and no length (`locHolds`), so the step realizes its node, as does
-every other step of the run, and `view` holds no element where `hi - lo` is
-1. The facts the derivation lists hold at the nodes that read them, the three
-formations. Not yet corrected: see `LEAN-L4.md`, block G. -/
+writes a range of no element, or, in `rangeOutsideCover`, a range of a place
+under `values` that does not exist. A cover's location selects every place
+under its anchor and no length (`locHolds`), so the step realized its node,
+as did every other step of the run: `view` held no element where `hi - lo` is
+1, and in `rangeOutsideCover` the frame did not agree at the next node. The
+facts the derivation lists hold at the nodes that read them, the three
+formations. A reference variable a formation binds now holds exactly what the
+run-time resolution of the formed place selects (`boundRefsHeld`,
+`resolvePlace`), so the formation's step is the first that does not realize
+its node. -/
 
 /-- `cur = &values[0..4]`, then a loop that forms `view = &cur^[0..1]` and
 rebinds `cur = &values[1..3]`; the formation of `view` writes a range of no
@@ -240,7 +246,7 @@ def coveredAt (L : Lowered) (fn j : Nat) (x : String) : Bool :=
 
 #guard premisesHold rangeThroughCover
 #guard coveredAt rangeThroughCover 0 4 "cur"
-#guard realizedThroughout (checkRun rangeThroughCover)
+#guard firstUnrealized rangeThroughCover == some "function 0 node 4: what it leaves"
 #guard rangeLenAfter rangeThroughCover (0, 4) "view" == some 0
 
 /-- `rangeThroughCover`'s formation writing a range of one place under
@@ -253,7 +259,8 @@ def rangeOutsideCover : Lowered :=
       | v => v) id)] }
 
 #guard premisesHold rangeOutsideCover
-#eval expectEq "rangeOutsideCover's first unrealized step" (firstUnrealized rangeOutsideCover) none
+#eval expectEq "rangeOutsideCover's first unrealized step" (firstUnrealized rangeOutsideCover)
+  (some "function 0 node 4: what it leaves")
 #eval expectEq "rangeOutsideCover's first frame that does not agree"
   ((checkRun rangeOutsideCover).of "FrameAgrees").head? (some "function 0 node 5")
 

@@ -756,11 +756,56 @@ def refBindsMatch (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     | .refBind r ts base => refBindMatches c val st act st0 evs accs r ts base
     | .access _ => true
 
+/-- The run-time resolution of a written place [REF-1]: the referent step
+through a local reference variable is replaced by what the variable holds, a
+plain reference's place or a range reference's elements, captured when it was
+formed, so an index the formation read is never read again; every other step
+selects by the values its own symbols take in this step, `val`. -/
+def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace Ty) : Option Sel :=
+  match p.root, p.steps with
+  | .binding r, .deref :: rest =>
+    if b.isRef r then
+      let start : Option Sel :=
+        match st.root? (.binding act r) with
+        | some (.ref q) => some (.one q)
+        | some (.range b es) => some (.elems b es)
+        | _ => none
+      rest.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) start
+    else concretize tc val st act p
+  | _, _ => concretize tc val st act p
+
+/-- The place an event forms for reference variable `x` it binds: a
+formation's place, a range formation's base extended by its range step, or a
+selection's payload field. -/
+def Ev.formedPlace (c : Ctx Ty) (x : String) : Ev Ty → Option (RPlace Ty)
+  | .formRef r p => if r == x then some p else none
+  | .formRange r b lo hi =>
+    if r == x then (c.body.placeTy c.tc b).map fun t => b.extend [.range t lo hi] else none
+  | .selectRef p v bs => (bs.find? (·.1 == x)).map fun (_, i) => p.extend [.payload v i]
+  | _ => none
+
+/-- The place the last of a node's events that binds reference variable `x`
+forms (`Ev.formedPlace`). -/
+def formedAt (c : Ctx Ty) (x : String) (evs : List (Ev Ty)) : Option (RPlace Ty) :=
+  ((evs.filter (·.boundRefs.contains x)).getLast?).bind (Ev.formedPlace c x)
+
+/-- Whether a held reference is the selection `sel`: a plain reference its
+one place, a range reference its base and elements. -/
+def Held.selects : Held → Sel → Bool
+  | .ref q, .one p => q == p
+  | .range b es, .elems b' es' => b == b' && es == es'
+  | _, _ => false
+
 /-- Whether each reference variable an event of a node binds (`Ev.boundRefs`)
 holds, in the store `store` the step leaves, a reference that one of the
 locations it is bound to selects in the store `st` before the step, where the
-formation reads them [REF-1]. A step that writes a value in its place records
-no reference, so `refBindsMatch` alone does not judge it. -/
+formation reads them, and that is exactly what the run-time resolution of the
+place its last binding event forms selects there (`resolvePlace`,
+`formedAt`) [REF-1]. A step that writes a value in its place records no
+reference, so `refBindsMatch` alone does not judge it; and a location may be a
+loop head's cover, which selects every place under its anchor and no length,
+so the location alone does not fix the reference either. -/
 def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (store : Store) : Bool :=
   (evs.flatMap Ev.boundRefs).all fun x =>
@@ -768,7 +813,10 @@ def boundRefsHeld (c : Ctx Ty) (val : Valuation) (st : Store) (act : ActId) (st0
     | some h, some ls =>
       (match h.targets with
        | some ts => ls.any fun l => locHolds c.tc val st act l ts h.base
-       | none => false)
+       | none => false) &&
+      (match formedAt c x evs with
+       | some p => (resolvePlace c.tc c.body val st act p).any h.selects
+       | none => true)
     | _, _ => false
 
 /-- Whether a call's argument values are the event's arguments, against the
