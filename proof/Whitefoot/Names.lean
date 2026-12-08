@@ -811,7 +811,7 @@ def lookup (sc : Scope) (u : NameUse) : Except Miss Found :=
     | [x] => .ok x
     | _ => .error .qualified
   | some name =>
-    let mine := sc.locals.filter fun l => (u.domain == .label || l.name == name) && l.cls.domain == u.domain
+    let mine := sc.locals.filter fun l => l.name == name && l.cls.domain == u.domain
     let visible := mine.filter fun l => l.region.covers sc.d.stmts u.point
     if u.domain == .label then
       -- the nearest enclosing loop that carries the label: the last visible one
