@@ -925,6 +925,72 @@ fn range_formation_states_its_length_after_its_records() {
     }
 }
 
+/// [REF-4, OWN-7, STATE-3] a range's `len` is the difference of the
+/// endpoints its formation captured, so a call that writes through the
+/// range leaves it the value it had before the call, while the element the
+/// call writes is a value of its own.
+#[test]
+fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements() {
+    let items = "fn fill(destination: &[u64]) -> r: unit writes(destination) contract {\n  requires 1_u64 <= destination^.len;\n} {\n  set destination^[0_u64] = 7_u64;\n  return unit;\n}\n\nfn caller() -> r: u64 pure {\n  let a = array_filled::<u64, 8>(value: 1_u64);\n  let window = &a[2_u64..6_u64];\n  fill(destination: window);\n  let n = window^.len;\n  let x = window^[0_u64];\n  return x;\n}\n";
+    with_sources_of(items, "caller", &mut proved(), |kept, state, _| {
+        let found = instructions(&kept.form);
+        let borrow = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { .. }) => Some(*at),
+                _ => None,
+            })
+            .expect("a range borrow");
+        let call = found
+            .iter()
+            .find_map(|(at, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })
+                    if at.block == borrow.block && at.index > borrow.index =>
+                {
+                    Some(*at)
+                }
+                _ => None,
+            })
+            .expect("the call of fill after the borrow");
+        let read = |spelled: &str| {
+            found
+                .iter()
+                .find_map(|(at, instruction)| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) => {
+                        let node = kept.form.blocks[at.block.index()].origins[at.index].node;
+                        (kept.names.nodes[node.index()].as_deref() == Some(spelled)).then_some((*at, *result, *place))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("a read of {spelled}"))
+        };
+        let steps = |place: crate::ir::IrPlaceId| kept.form.analysis.places[place.index()].steps.len();
+
+        let (length_at, length, place) = read("window^.len");
+        let (root, mut path) = state
+            .place_path(length_at, place, steps(place) - 1)
+            .expect("the place resolves")
+            .expect("window names one place");
+        path.push(Step::Measure(CheckedMeasure::Length));
+        assert!(
+            matches!(path.as_slice(), [Step::Range { .. }, Step::Measure(CheckedMeasure::Length)]),
+            "{path:?}"
+        );
+        let before = state.value_at(call, root, &path).expect("a value").expect("a's length before the call");
+        let after = state.value_at(length_at, root, &path).expect("a value").expect("a's length after the call");
+        assert_eq!(after, before, "the call keeps the range's len");
+        assert_eq!(state.class(length).expect("a class"), before, "window^.len reads that value");
+
+        let (element_at, element, place) = read("window^[0_u64]");
+        let (root, path) = state
+            .place_path(element_at, place, steps(place))
+            .expect("the place resolves")
+            .expect("window names one place");
+        let old = state.value_at(call, root, &path).expect("a value").expect("the element before the call");
+        assert_ne!(state.class(element).expect("a class"), old, "the element the call writes is new");
+    });
+}
+
 /// [CONST-2] a read of a named constant lies between the least and
 /// greatest integer it holds there.
 #[test]
