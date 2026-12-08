@@ -972,7 +972,9 @@ def cases : List Case :=
 
 /-! ## The form of the cases' nodes -/
 
-/-- The cases whose nodes are not all formed (`programFormed`). -/
+/-- The cases whose programs are not of the construct table's form
+(`programFormed`): nodes formed, scopes that agree where edges meet, and
+results a control writes over places that own nothing. -/
 def unformed : List String :=
   (cases.filter fun c => !programFormed cells c.low.pr c.low.prog).map fun c => c.id.getD "probe"
 
@@ -1191,7 +1193,7 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
   match rootFrame m, c.low.prog[pt.1]? with
   | some (_, f), some b =>
     match ((analyzeBody cells (c.low.pr pt.1) b).pass.ins[pt.2]?).bind id with
-    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act [] a
+    | some a => f.point == pt && frameAgrees cells (valOf [] f.act) (edit f.act m.store) m.trace b f.act [] [] a
     | none => false
   | _, _ => false
 
@@ -1207,6 +1209,37 @@ it does not. -/
 #guard agreesAt selfTransfer (1, 5) fun _ s => s
 #guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "$arg1") (some (.owned (u 5)))
 
+/-- At the first step of `c`'s run at `pt`, whether the root frame agrees,
+after its row's events, with the analysis's state after its node, but at the
+place its control writes later and the places it releases (the conclusion of
+`RowEventsAgree`). -/
+def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
+  let m := (checkRunUntil c.low (· == pt)).machine
+  match rootFrame m, c.low.prog[pt.1]? with
+  | some (st, f), some b =>
+    match ((analyzeBody cells (c.low.pr pt.1) b).pass.outs[pt.2]?).bind id,
+        execRow st.reach (c.low.rowAt pt f.act) m.store [] with
+    | some o, .ok store evs ctl =>
+      f.point == pt && frameAgrees cells (valOf [] f.act) store (m.afterRow st.id store evs).trace b f.act
+        ctl.pendingDest.toList ctl.releasedPlaces o
+    | _, _ => false
+  | _, _ => false
+
+/- The transfer of `selfTransfer` writes the parameters `left` and `right`,
+boxes, which the state after its node holds dead, since the analysis's
+transfer changes no state: after its row the frame does not agree with that
+state, so `RowEventsAgree` leaves a transfer's node out, and the step goes on
+with the entry's state. The scope exit before it agrees after its row. -/
+#guard !afterRowAgreesAt selfTransfer (1, 5)
+#guard afterRowAgreesAt selfTransfer (1, 4)
+
+/- At the same point `spare`, which left scope at the node before, is dead:
+the frame still agrees with it rewritten to a `u64`, whose release does no
+work, and does not with it rewritten to a box, which only a live own-mode
+binding may own (`ownersLive`). -/
+#guard agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "spare") (some (.owned (u 5)))
+#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "spare") (some (.owned (boxed (u 5))))
+
 /- At the callee's entry in `disjointFields`, the frame agrees; with the
 caller's `object`, the target of `other`, which its row reaches, rewritten to
 a `u64`, which `Pair` does not take, it does not. -/
@@ -1218,7 +1251,7 @@ frames (`stackChecks`), in the machine's store with `edit` applied to it. -/
 def stackAt (c : Case) (pt : Pt) (edit : Store → Store) : List Finding :=
   let m := (checkRunUntil c.low (· == pt)).machine
   match m.strands with
-  | st :: _ => stackChecks c.low [] { m with store := edit m.store } st.frames [] none
+  | st :: _ => stackChecks c.low [] { m with store := edit m.store } st.frames [] [] none
   | [] => [("stackAt", "no strand")]
 
 /-- A store with the place `q` holding `v`, or the store where it cannot. -/
@@ -1247,6 +1280,17 @@ reach it, do not agree. -/
 #eval expectEq "updateThroughParam's frames with `o.1` rewritten"
   (stackAt updateThroughParam (2, 0) (putAt ⟨.binding ([], 0) "o", [1]⟩ (strct [u 9])))
   [("FrameAgrees", "function 1 node 1"), ("FrameAgrees", "function 0 node 2")]
+
+/- While the callee of `taken = take(move c)` runs in `loopRestores`, `main`
+waits with `taken`, live at the node it resumes at, as the place the return
+writes: its frame agrees with a `u64` written there, and does not with a
+handle, which the return would overwrite (`ownersLive`). -/
+#eval expectEq "loopRestores's frames in the call's callee" (stackAt loopRestores (1, 0) id) []
+#eval expectEq "loopRestores's frames with `taken` holding a u64"
+  (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (u 5)))) []
+#eval expectEq "loopRestores's frames with `taken` holding a handle"
+  (stackAt loopRestores (1, 0) fun s => s.setRoot (.binding ([], 0) "taken") (some (.owned (.handle ([], 0)))))
+  [("FrameAgrees", "function 0 node 5")]
 
 /-- Case `c` with function `fn`'s effect row removed, which the analysis
 does not read. -/
