@@ -28,11 +28,30 @@ def intTyNames : List (String × Whitefoot.IntTy) :=
   [("i8", .i8), ("i16", .i16), ("i32", .i32), ("i64", .i64),
    ("u8", .u8), ("u16", .u16), ("u32", .u32), ("u64", .u64)]
 
+/-- The older model's integer type of a width and signedness. -/
+def oldIntTy? (bits : Nat) (signed : Bool) : Option Whitefoot.IntTy :=
+  (intTyNames.find? fun (_, t) => t.bits == bits && t.signed == signed).map (·.2)
+
 /-- The type of a width and signedness. -/
 def oldInt (bits : Nat) (signed : Bool) : Whitefoot.Ty :=
-  match intTy? bits signed with
+  match oldIntTy? bits signed with
   | some t => .int t
   | none => .named ["int", toString bits, toString signed]
+
+/-- An integer type, `Bool` or `unit` of the older model as part L3's type,
+for the operation table's rows. -/
+def kernelTy? : Whitefoot.Ty → Option Ty
+  | .int t => some (.int t.bits t.signed)
+  | .bool => some Ty.bool
+  | .unit => some .unit
+  | _ => none
+
+/-- Part L3's integer type, `Bool` or `unit` as the older model's type. -/
+def oldTy? (t : Ty) : Option Whitefoot.Ty :=
+  match t with
+  | .int bits signed => (oldIntTy? bits signed).map Whitefoot.Ty.int
+  | .unit => some .unit
+  | _ => if t.beq Ty.bool then some .bool else none
 
 /-- The number of slots of an array value. -/
 def slotsOf : Owned → Option Nat
@@ -131,7 +150,7 @@ def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) : Option Whitefoot.T
   match a.kids with
   | [.leaf t] =>
     match literalValue t with
-    | .ok (.int bits signed _) => (intTy? bits signed).map Whitefoot.Ty.int
+    | .ok (.int bits signed _) => (oldIntTy? bits signed).map Whitefoot.Ty.int
     | .ok .unit => some .unit
     | _ => none
   | [p] =>
@@ -149,8 +168,9 @@ def atomTy (env : List (String × Whitefoot.Ty)) (a : Tree) : Option Whitefoot.T
 compute its value: a comparison or a `defined` row gives `Bool`, any other
 infix operation its left operand's type; a call its function's single
 result, the variants `True` and `False` `Bool`, `exit_status` an exit
-status, `array_filled::<T, N>` an array, and a table row its operand's type
-or `Bool`. -/
+status, `array_filled::<T, N>` an array, and a row of the operation table the
+Result type part L5's row gives at its written type arguments and operand
+types. -/
 def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List (String × Whitefoot.Ty))
     (e : Tree) : Option Whitefoot.Ty :=
   match e.kids with
@@ -178,11 +198,10 @@ def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List 
             | _, _ => none
           | _ => none
         | .operation row =>
-          match tableOpOf row, (callArgs k.kids).head? with
-          | some (.unary _ .defined), _ => some .bool
-          | some (.unary _ _), some (_, a) => atomTy env a
-          | some _, _ => some .bool
-          | none, _ => none
+          match (callTargs k.kids).mapM numTyNamed?,
+              (callArgs k.kids).mapM (fun (_, a) => (atomTy env a).bind kernelTy?) with
+          | some targs, some tys => (opRowType (Inventory.of []) [] row targs tys).bind oldTy?
+          | _, _ => none
         | _ => none
       | none => none
     else none
