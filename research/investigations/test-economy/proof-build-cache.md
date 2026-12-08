@@ -325,3 +325,52 @@ message):
 | the wide build not held to a row | the wide build's held-to line |
 | the record never written | the record of a build from nothing |
 | the lakefile counted as a module | the record of a build from nothing |
+
+### The control job (2026-12-08)
+
+The criterion was written before the run: with the table as set, (i) a theorem appended to a library module with few
+importers (`Whitefoot/CarriedProofs.lean`, 48 of 253 modules to rebuild) runs as `proof-build-cached` with no overrun;
+(ii) the same with `#eval IO.sleep 90000` runs as `proof-build-cached` with an enforced overrun and a failing verdict under
+a push to main; (iii) the replay of e41e8aa0b's merge over a build of 7d2b357c2's tree runs as `proof-build-cached-wide`
+held to `proof-build`, with no overrun; (iv) a `def` with code appended to every module runs as `proof-build-cached-wide`
+in at most 1.05 times the same job's build from nothing; (v) a `def` with code appended to the module with the most
+importers within a third (`Whitefoot/Segments.lean`, 83 of 253) runs as `proof-build-cached` with no overrun. Any other
+outcome rejects the values, the threshold or the bound.
+
+Two temporary versions of `.github/proof-check.sh` ran the branch's script (cut down to its build stage, so that the real
+labels, record and rows were exercised) through the fast workflow's check `proof` on GitHub's hosted machines; both are in
+the history of item 912's branch (baed94539 and 015c730c5) before the commit that takes them back. Each case ran
+`proof-check.sh` as a workflow would, over main's kept directory brought up to date and given its record (cases i, ii, v:
+the directory put back with `rsync` after each), then judged its budget record as a push to main does. Both jobs ran on
+an Intel Xeon Platinum 8573C (class xeon-8573c): run 48135207529 (cases i, ii, v and a build from nothing) and run
+48135213651 (cases iii and iv). Seconds of the build stage:
+
+| case | modules to rebuild | label, row | seconds | cell | verdict |
+|---|---|---|---|---|---|
+| i: theorem in `CarriedProofs.lean` | 48 of 253 | `proof-build-cached` | 35.9 | 100 | no overrun, exit 0 |
+| ii: i and a 90 s `#eval` | 48 of 253 | `proof-build-cached` | 126.4 | 100 | enforced overrun, exit 1 |
+| v: `def` with code in `Segments.lean` | 83 of 253 | `proof-build-cached` | 54.9 | 100 | no overrun, exit 0 |
+| build from nothing, 253 modules (job of i, ii, v) | | `proof-build` | 184.3 | 235 | no overrun |
+| iii: build from nothing of 7d2b357c2's `proof/` | | `proof-build` | 181.1 | 235 | no overrun |
+| iii: e41e8aa0b's merge over it | 167 of 233 (28 changed) | `proof-build-cached-wide`, held to `proof-build` | 123.4 | 235 | no overrun |
+| iv: build from nothing, 253 modules (job of iii, iv) | | `proof-build` | 222.8 | 235 | no overrun |
+| iv: `def` with code in every module | 253 of 253 (253 changed) | `proof-build-cached-wide`, held to `proof-build` | 223.0 | 235 | no overrun |
+
+Against the criterion: (i) holds; (ii) holds, at 26% over the cell; (iii) holds, at 53% of the cell and 68% of the
+7d2b357c2 tree's build from nothing in the same job; (iv) holds, 223.0 s against 222.8 s, 1.001 times, so a wide build that
+rebuilds everything costs what a build from nothing costs and the row of `proof-build` is the right bound for it; (v) holds,
+54.9 s, 30% of the 184.3 s build from nothing of the job of case v (25% of the other job's 222.8 s), so a change of compiled
+code that rebuilds just under a third took a smaller share of a build from nothing than part L2's change did (39.5% to
+43.5%), and the cell of 100 s leaves 45 s over it. The values, the threshold and the bound stand. The jobs also show:
+
+- The record of a directory restored from main's entry at the start did not exist, and case `setup` (a build with nothing
+  restored label, up to date) wrote it; the cases then counted from it. The count, 48 for `CarriedProofs.lean` and 83 for
+  `Segments.lean`, is the one this record's earlier table gives for those modules at 3912e4cc6 (48 and 83); Lake's own
+  `Built` lines also print the steps it replays, so their counts (216 and 266) do not say how many it rebuilt.
+- Case v built one more `c.o` than case i (1 against 0) and 50 more steps, as a def with code appended is expected to
+  (fact 4 of the plan).
+- A build from nothing of the same 253 modules took 184.3 s and 222.8 s on two hosted machines of one CPU model, 21% apart,
+  against the cell of 235 s of `proof-build` on that class; the second is 12 s under it. These two are not in the sample
+  the cells were computed from (the owner's choice not to run more jobs to set values), so a build from nothing on a slow
+  machine of that model is close to the cell, and with the earlier builds of that class (165.0 and 197.9 s at 233 modules)
+  the rule over all of them would give 285 s (265 s over the two builds of 253 modules alone).
