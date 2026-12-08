@@ -9,9 +9,9 @@ the lemmas the blocks share, stated the invariant thirteen statements rest on
 (`FramesAgree`) and proved it from one obligation per kind of step. Block H's
 item, 821, corrected `ReleasedExactlyOnce` and the shared definitions it rests
 on before any block had proved against them, and merged without block H's
-proofs, which are the item that continues 821 (item 821's question
-`land-shared-first`), so that blocks D, E and F prove against the corrected
-statements from their start. This note
+proofs, which item 942 writes (the owner's answer to item 821's question
+`land-shared-first`, option 1), so that blocks D, E and F prove against the
+corrected statements from their start. This note
 gives each block what it proves, what it may take as a premise and where it
 writes, and records the corrections and their instances. It is a design
 record of the day it names; it is deleted with `spec/next/` at the switch
@@ -37,7 +37,7 @@ other.
 | E | 818 | `Joins.lean` | `StartAgrees`, `EdgeKeepsAgreement`, `ScopeExitStepAgrees`, `OwedStepAgrees`, with `EdgeKeepsAgreement`'s text as item 821 changed it (below) | B's and C's; `ScopeExitStepAgrees` also D's `RowEventsAgree` and F's `SuspendedFramesAgree` |
 | F | 819 | `Calls.lean` | `SuspendedFramesAgree`, `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `EffectCover`, `CallAliasing` | `CallEntryAgrees` and `ReturnAgrees` D's `RowEventsAgree` and E's `EdgeKeepsAgreement`; `SuspendedFramesAgree` `EffectCover`; `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, part L6's (item 494) |
 | G | 820 | `Consequences.lean` | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's |
-| H | 821 corrected the statement; the item that continues 821 proves it | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
+| H | 942 (821 corrected the statement) | `Handles.lean` | `ReleasedExactlyOnce` | `FramesAgree`, D's `RowEventsAgree`, part L1's `ReachableWellFormed` (item 777) and E's |
 | Z | 814 | a closing file of its own | `FramesAgree`, then every statement above unconditionally | all of the above |
 
 The premises have no cycle. The three statements other blocks take from D, E
@@ -445,7 +445,8 @@ gives and the analysis does not judge:
 
 `ReleasedExactlyOnce` takes three premises of its own, also the construct
 table's to give, the owner's answer to item 821's question `handle-premise`
-(option 1), with the corrections of its question `release-premises-more`:
+(option 1), with the corrections of its question `release-premises-more`
+(option 1):
 
 - `RowsKeepHandles`: a row neither makes nor drops a handle (the store's
   handles after it, with those its control carries, are those before it, as
@@ -674,7 +675,7 @@ emptied node the release meets it ends the handle of an object no value gave
 up; `ExitsWalkTheirType`'s first clause excludes it. Each instance's
 correction is the construct table's to give; none changes `spec/next/`.
 
-## Block H's proofs: the method for the item that continues 821
+## Block H's proofs: the method for item 942
 
 What item 821 found the proofs need, from the model, before writing them:
 
@@ -716,7 +717,7 @@ What item 821 found the proofs need, from the model, before writing them:
   `LawfulSubscripts` with every window type's subscript injective. Every
   window form of the property table marks its subscript `injective`
   (`proof/Whitefoot/PropertyTable.lean`), so no instance shows the need yet;
-  the item that continues 821 settles it with one, or finds none.
+  item 942 settles it with one, or finds none.
 
 ## Block G's proofs
 
