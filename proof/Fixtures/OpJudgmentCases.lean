@@ -158,5 +158,8 @@ def keySite (offset : Ty) : SubscriptSite :=
 #guard match judgeOp4 inv0 deriveAll (keySite (Ty.prelude "KeySet")) with
   | .reject "OP-4" .semantic "offset" (.subscript (.offset _)) _ => true
   | _ => false
+-- A key-set place written as the complete place of a borrow is admitted and
+-- owes nothing [SHARE-2].
+#guard (judgeOp4 inv0 deriveNone { keySite (Ty.prelude "KeySet") with offsetBorrowed := true }).accepts
 
 end OpJudgmentCases

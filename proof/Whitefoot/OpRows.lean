@@ -216,8 +216,10 @@ def noPred (_o : Op) : Option Op := none
 /-- No result facts. -/
 def noFacts (_o : Op) (_c : FactCtx) : List ResultFact := []
 
-/-- The facts that read T's range, at a concrete T; a type parameter's range
-is no one type's, so they are published at its instances. -/
+/-- The facts that read T's width or range, K, m or M, at a concrete T: a
+type parameter's are no one type's, so these are published at its instances,
+while a fact that reads only operand values, operand intervals or a concrete
+Result type is published at the parameter too. -/
 def atIntTy (c : FactCtx) (k : IntTy → List ResultFact) : List ResultFact :=
   match c.intTy? with
   | some t => k t
@@ -398,9 +400,9 @@ def divRel (t : IntTy) : Rel :=
 
 /-- The facts of `/`. -/
 def divFacts (c : FactCtx) : List ResultFact :=
+  .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 0))) ::
   atIntTy c fun t =>
     hullFacts t (hull2 divValue [iv c 0] (splitDivisor (iv c 1))) ++
-    [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 0)))] ++
     (if t.signed then []
      else
        [.plain (rLe (.row "*" [] (.cons tR (.cons (tOpd 1) .nil))) (tOpd 0)),
@@ -441,13 +443,13 @@ def remD (b : Itv) : Int := max b.lo.natAbs b.hi.natAbs
 
 /-- The facts of `%`. -/
 def remFacts (c : FactCtx) : List ResultFact :=
+  [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rNonneg tR)),
+   .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 0))),
+   .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (.sub (tOpd 1) (tK 1))))] ++
   atIntTy c fun t =>
     let a := iv c 0
     let d := remD (iv c 1)
     itvFacts t (min 0 (max a.lo (1 - d))) (max 0 (min a.hi (d - 1))) ++
-    [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rNonneg tR)),
-     .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 0))),
-     .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (.sub (tOpd 1) (tK 1))))] ++
     (match t.signed, c.constInt? 1 with
      | false, some k =>
        let q : Term := .row "/" [] (.cons (tOpd 0) (.cons (tOpd 1) .nil))
@@ -553,8 +555,9 @@ def shrHull (t : IntTy) (c : FactCtx) : Option Itv :=
 with that row's facts, P being the value of `ishl` at (1_T, b) with that
 row's facts, so that 1 <= P <= 2^(K - 1). -/
 def shrFacts (c : FactCtx) : List ResultFact :=
+  .whenG (rNonneg (tOpd 0)) (.plain (rLe tR (tOpd 0))) ::
   atIntTy c fun t =>
-    hullFacts t (shrHull t c) ++ [.whenG (rNonneg (tOpd 0)) (.plain (rLe tR (tOpd 0)))] ++
+    hullFacts t (shrHull t c) ++
     (if t.signed then []
     else
       let p : Term := .row "ishl" [] (.cons (tOne t) (.cons (tOpd 1) .nil))
@@ -699,7 +702,7 @@ def rowIshlWrap : ScalarRow :=
 /-- `ishr.wrap`: floor(a / 2^(b mod K)). -/
 def rowIshrWrap : ScalarRow :=
   shiftTotal .ishrWrap (fun t a b => ishrValue a (b % t.bits)) fun c =>
-    atIntTy c fun t => hullFacts t (shrHull t c) ++ [.whenG (rNonneg (tOpd 0)) (.plain (rLe tR (tOpd 0)))]
+    (atIntTy c fun t => hullFacts t (shrHull t c)) ++ [.whenG (rNonneg (tOpd 0)) (.plain (rLe tR (tOpd 0)))]
 
 /-- The exact row a domain query names. -/
 def Op.exactOf : Op → Op
@@ -859,8 +862,7 @@ def rowChecked1 : ScalarRow where
 unsigned. -/
 def rowAddSat : ScalarRow :=
   int2Total .addSat (fun t a b => clampTo t (a + b))
-    (fun c => atIntTy c fun t =>
-      clampFacts t (hull2 (· + ·) [iv c 0] [iv c 1]) ++
+    (fun c => (atIntTy c fun t => clampFacts t (hull2 (· + ·) [iv c 0] [iv c 1])) ++
         [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe (tOpd 0) tR)),
          .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe (tOpd 1) tR))])
     (fun t => if t.signed then none else some 0)
@@ -869,8 +871,7 @@ def rowAddSat : ScalarRow :=
 /-- `-sat`: a - b clamped to [m, M]. -/
 def rowSubSat : ScalarRow :=
   int2Total .subSat (fun t a b => clampTo t (a - b))
-    (fun c => atIntTy c fun t =>
-      clampFacts t (hull2 (· - ·) [iv c 0] [iv c 1]) ++
+    (fun c => (atIntTy c fun t => clampFacts t (hull2 (· - ·) [iv c 0] [iv c 1])) ++
         [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 0)))])
     (fun _ => none)
 
@@ -878,8 +879,7 @@ def rowSubSat : ScalarRow :=
 /-- `*sat`: a * b clamped to [m, M]. -/
 def rowMulSat : ScalarRow :=
   int2Total .mulSat (fun t a b => clampTo t (a * b))
-    (fun c => atIntTy c fun t =>
-      clampFacts t (mulHull c) ++
+    (fun c => (atIntTy c fun t => clampFacts t (mulHull c)) ++
         [.whenG (rAnd (rNonneg (tOpd 0)) (rLe (tK 1) (tOpd 1))) (.plain (rLe (tOpd 0) tR)),
          .whenG (rAnd (rNonneg (tOpd 1)) (rLe (tK 1) (tOpd 0))) (.plain (rLe (tOpd 1) tR))])
     (fun _ => none)
@@ -909,8 +909,7 @@ def mulhiValue (t : IntTy) (a b : Int) : Int := fdivNat (a * b) (2 ^ t.bits)
 /-- `imulhi`: floor(a * b / 2^K), the high half of the double-width product. -/
 def rowImulhi : ScalarRow :=
   int2Total .imulhi mulhiValue
-    (fun c => atIntTy c fun t =>
-      hullFacts t (hull2 (mulhiValue t) [iv c 0] [iv c 1]) ++
+    (fun c => (atIntTy c fun t => hullFacts t (hull2 (mulhiValue t) [iv c 0] [iv c 1])) ++
         [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 0))),
          .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe tR (tOpd 1)))])
     (fun _ => none)
@@ -935,10 +934,8 @@ def rowIand : ScalarRow :=
       [.whenC (decide (0 ≤ a.lo) || decide (0 ≤ b.lo)) (.plain (rNonneg tR))] ++
         (if 0 ≤ a.lo then [.whenC true (.plain (rLe tR (tK a.hi)))] else []) ++
         (if 0 ≤ b.lo then [.whenC true (.plain (rLe tR (tK b.hi)))] else []) ++
-        [.whenC (decide (0 ≤ a.lo) || decide (0 ≤ b.lo))
-          (.whenG (rNonneg (tOpd 0)) (.plain (rAnd (rNonneg tR) (rLe tR (tOpd 0))))),
-         .whenC (decide (0 ≤ a.lo) || decide (0 ≤ b.lo))
-          (.whenG (rNonneg (tOpd 1)) (.plain (rAnd (rNonneg tR) (rLe tR (tOpd 1)))))])
+        [.whenG (rNonneg (tOpd 0)) (.plain (rAnd (rNonneg tR) (rLe tR (tOpd 0)))),
+         .whenG (rNonneg (tOpd 1)) (.plain (rAnd (rNonneg tR) (rLe tR (tOpd 1))))])
     (fun t => some (allOnes t))
 
 /-- 2^bitlen(max(a1, b1)) - 1. -/
@@ -948,13 +945,14 @@ def orCap (a b : Itv) : Int := 2 ^ (bitlen (max a.hi b.hi)).toNat - 1
 /-- `ior`: the bitwise or, with accumulation identity 0. -/
 def rowIor : ScalarRow :=
   int2Total .ior (bitValue (· || ·))
-    (fun c => atIntTy c fun t =>
-      let a := iv c 0
-      let b := iv c 1
-      let ok := decide (0 ≤ a.lo) && decide (0 ≤ b.lo)
-      (itvFacts t (max a.lo b.lo) (min (a.hi + b.hi) (orCap a b))).map (ResultFact.whenC ok ·) ++
-        [.whenC ok (.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe (tOpd 0) tR))),
-         .whenC ok (.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe (tOpd 1) tR)))])
+    (fun c =>
+      (atIntTy c fun t =>
+        let a := iv c 0
+        let b := iv c 1
+        let ok := decide (0 ≤ a.lo) && decide (0 ≤ b.lo)
+        (itvFacts t (max a.lo b.lo) (min (a.hi + b.hi) (orCap a b))).map (ResultFact.whenC ok ·)) ++
+        [.whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe (tOpd 0) tR)),
+         .whenG (rAnd (rNonneg (tOpd 0)) (rNonneg (tOpd 1))) (.plain (rLe (tOpd 1) tR))])
     (fun _ => some 0)
 
 -- spec TABLE.operation 45796755fa67d417
@@ -1020,10 +1018,10 @@ def u32V (n : Nat) : Owned := IntTy.u32.val n
 /-- `ipopcount`: the number of one bits among a's K bits. -/
 def rowIpopcount : ScalarRow :=
   int1Total .ipopcount (fun _ => Ty.u32) (fun t a => u32V (popcountK t.bits (twos t a)))
-    (fun c => atIntTy c fun t =>
+    (fun c =>
       let a := iv c 0
       (itvFacts .u32 (if 1 ≤ a.lo then 1 else 0) (bitlen a.hi)).map (ResultFact.whenC (decide (0 ≤ a.lo)) ·) ++
-        (itvFacts .u32 0 t.bits).map (ResultFact.whenC (decide (a.lo ≤ -1)) ·))
+        atIntTy c fun t => (itvFacts .u32 0 t.bits).map (ResultFact.whenC (decide (a.lo ≤ -1)) ·))
 
 -- spec TABLE.operation f9a305d8b92570f3
 /-- `iclz`: the number of zero bits above the highest one bit among a's K
@@ -1041,10 +1039,10 @@ def rowIclz : ScalarRow :=
 bits, and K when a is zero. -/
 def rowIctz : ScalarRow :=
   int1Total .ictz (fun _ => Ty.u32) (fun t a => u32V (ctzK t.bits (twos t a)))
-    (fun c => atIntTy c fun t =>
+    (fun c =>
       let a := iv c 0
       (itvFacts .u32 0 (bitlen a.hi - 1)).map (ResultFact.whenC (decide (1 ≤ a.lo)) ·) ++
-        (itvFacts .u32 0 t.bits).map (ResultFact.whenC (decide (a.lo ≤ 0)) ·))
+        atIntTy c fun t => (itvFacts .u32 0 t.bits).map (ResultFact.whenC (decide (a.lo ≤ 0)) ·))
 
 /-- (T), T integer of width 16 or more. -/
 def admitsBswap (_inv : Inventory) (ctx : List Bound) (_o : Op) : List Ty → List Ty → Option Ty

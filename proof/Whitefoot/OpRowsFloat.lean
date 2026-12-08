@@ -461,6 +461,13 @@ def convPairs (ctx : List Bound) (ts td : Ty) : List (NumTy × NumTy) :=
     else (endpointInstances ctx ts).flatMap fun x => (endpointInstances ctx td).map (x, ·)
   | _, _ => (endpointInstances ctx ts).flatMap fun x => (endpointInstances ctx td).map (x, ·)
 
+/-- Whether `cvt`'s Domain is always at a pair: between equal types and from
+`f32` to `f64`. -/
+def cvtAlways (s d : NumTy) : Bool :=
+  match convClass s d with
+  | .same | .f32f64 => true
+  | _ => false
+
 /-- A conversion's operand, at its written pair. -/
 def decodeConv (targs : List Ty) (vs : List Owned) : Option (NumTy × NumTy × Owned) :=
   match numPair? targs, vs with
@@ -499,7 +506,10 @@ def cvtValue (s d : NumTy) (a : Owned) : Owned :=
   | _, _, _, _ => a
 
 /-- The written pair's class selects the row: at a type parameter, some pair
-it stands for has the class. -/
+it stands for has the class. The row so selected gives the Result type, which
+every row of `cvt` gives alike; a conversion whose endpoints include a type
+parameter takes its Domain from every pair (`Op.totalAt`, `judgeOp17`), not
+from this row. -/
 def selectsClass (k : ConvClass) (ctx : List Bound) (_o : Op) : List Ty → Bool
   | [ts, td] => (convPairs ctx ts td).any fun (s, d) => convClass s d == k
   | _ => false
