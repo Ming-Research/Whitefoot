@@ -437,4 +437,32 @@ def factsHoldAt (L : Lowered) (ask : Nat → Bool) : Bool :=
 #eval expectEq "staleAlias: steps that do not realize their node" ((checkRun staleAlias).of "realizes")
   ["function 0 node 11"]
 
+/-! ## A binding in scope on one edge into a join
+
+The branch's true edge initializes `x` and reaches the join without a scope
+exit. `joinLive` keeps the bindings in scope on every edge and judges the
+liveness of those only, so the join holds `x` neither in scope nor live, no
+edge after it releases `x`, and the return leaves its allocation in the
+activation. -/
+
+/-- A branch on `c`, true, whose true edge initializes `x`, then the join. -/
+def leftInArm : Lowered :=
+  { prog := [{
+      locals := [("c", "bool", .own), ("x", "Box<u64>", .own)],
+      nodes := [
+        nd [.init "c" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "c")] [2, 3],
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [3],
+        nd [.scopeExit [["c"]]] [4],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "leftInArm: its rejections"
+  ((checkOwnership cells leftInArm.pr leftInArm.prog).map fun r => s!"{r.rule} at node {r.node}: {r.payload}") []
+#eval expectEq "leftInArm: the premises that judge the program alone" (premisesHold leftInArm) true
+#eval expectEq "leftInArm: steps that do not realize their node" ((checkRun leftInArm).of "realizes") []
+#eval expectEq "leftInArm: FrameAgrees" ((checkRun leftInArm).of "FrameAgrees") []
+#eval expectEq "leftInArm: the return leaves x's allocation"
+  (((checkRun leftInArm).of "ReleasedExactlyOnce").contains
+    "function 0 node 4: a return leaves an owner in its activation") true
+
 end OwnJoinProbe
