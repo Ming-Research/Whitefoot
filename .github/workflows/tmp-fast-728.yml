@@ -1,0 +1,162 @@
+# Temporary (item 728): the commands of the fast workflow that read the cargo settings file, run on the 14900K and on a
+# GitHub machine with this branch's .github/fast-state.sh and .github/fast-cargo.toml, before main holds them: the engine
+# runs the fast workflow only from main, so this is the one way to see fast.yml's own steps work on this branch. Each job
+# copies the script and the file beside it as fast.yml's step "Take the workflow's own script" does, takes the work's
+# build (the 14900K), selects, builds and runs one library test, shows the lto cargo gives the crate with and without the
+# file, and then removes the file and shows that the commands stop.
+# Removed before the full check. The engine pushes each run_tests commit to a branch wf-try/<work branch>/call/<n>; the
+# jobs run only for a head commit whose message holds the word fast-728-run.
+name: tmp-fast-728
+
+on:
+  push:
+    branches: ['wf-try/work-728-*/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  box:
+    if: contains(github.event.head_commit.message, 'fast-728-run')
+    runs-on: [self-hosted, 14900k]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          clean: false
+          persist-credentials: false
+      - name: Take the script and the settings file as the fast workflow does
+        run: |
+          set -euo pipefail
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          git show "$GITHUB_SHA:.github/fast-cargo.toml" > "$RUNNER_TEMP/fast-cargo.toml"
+          echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+          echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
+          bash "$RUNNER_TEMP/fast-state.sh" cargo-args | tee "$RUNNER_TEMP/cargo-args"
+          [ "$(sed -n 4p "$RUNNER_TEMP/cargo-args")" = "$RUNNER_TEMP/fast-cargo.toml" ]
+      # The lto cargo resolves for the crate, with the file and without it (the unit graph, no build).
+      - name: The crate's lto with the settings file and without it
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          graph() { RUSTC_BOOTSTRAP=1 cargo build --manifest-path compiler/Cargo.toml --lib --locked --offline -Z unstable-options --unit-graph "$@" |
+            python3 -c 'import json,sys; g=json.load(sys.stdin); print(sorted({(u["profile"]["name"], u["profile"]["lto"], u["profile"]["opt_level"]) for u in g["units"] if u["target"]["name"]=="whitefoot"}))'; }
+          with=$(graph "${cargo_args[@]}")
+          without=$(graph --profile gate)
+          echo "::notice title=lto of the crate, box machine::with the settings file: $with%0Awithout it: $without"
+          [[ $with == *"'off'"* ]]
+          [[ $without != *"'off'"* ]]
+      - name: Take the work's build
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if [ -d "$HOME/fast-state/Whitefoot/728" ]; then echo "existed=yes" >> "$GITHUB_ENV"; else echo "existed=no" >> "$GITHUB_ENV"; fi
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          bash "$FAST_SCRIPT" take 728 "$GITHUB_WORKSPACE"
+      - name: Select, build and run one library test in the work's box
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          names=(lexer::tests::lexical::recognizes_every_shape_without_keyword_or_operation_resolution)
+          printf '%s\n' "${names[@]}" > "$RUNNER_TEMP/names"
+          : > "$RUNNER_TEMP/cases"
+          mapfile -t selection < <(bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases")
+          printf 'selection: %s\n' "${selection[*]}"
+          start=$(date +%s)
+          bash "$FAST_SCRIPT" build "${selection[@]}"
+          built=$(($(date +%s) - start))
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          runner=(--config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']")
+          times=(-Z unstable-options --report-time)
+          cd "$FAST_STATE/src"
+          bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline "${runner[@]}" \
+            "${selection[@]}" --no-fail-fast -- "${times[@]}" --exact --include-ignored "${names[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          grep -q 'test result: ok. 1 passed' "$RUNNER_TEMP/tests.log"
+          echo "::notice title=the box run, work 728::built the selection in $built s; the test passed in the box with: ${cargo_args[*]}"
+      - name: With no settings file the commands stop
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rm -f "$RUNNER_TEMP/fast-cargo.toml"
+          cd "$FAST_STATE/src"
+          bash "$FAST_SCRIPT" cargo-args > "$RUNNER_TEMP/none.out" 2> "$RUNNER_TEMP/none.err"
+          args=$?
+          bash "$FAST_SCRIPT" build --lib > "$RUNNER_TEMP/none-build.out" 2> "$RUNNER_TEMP/none-build.err"
+          build=$?
+          echo "::notice title=no settings file, box machine::cargo-args exit $args, build exit $build%0A$(cat "$RUNNER_TEMP/none.err" "$RUNNER_TEMP/none-build.err" | cut -c1-240 | tr '\n' ' ')"
+          [ "$args" -ne 0 ] && [ "$build" -ne 0 ] && grep -q 'fast-cargo.toml' "$RUNNER_TEMP/none.err"
+      - name: Give back the work's build, and take the directory away where this run made it
+        if: always()
+        run: |
+          bash "$FAST_SCRIPT" release || true
+          if [ "${existed:-yes}" = no ]; then rm -rf "${HOME:?}/fast-state/Whitefoot/728" "${HOME:?}/fast-state/Whitefoot/728.lock"; fi
+
+  github:
+    if: contains(github.event.head_commit.message, 'fast-728-run')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up GitHub's machine as the fast workflow does, and take the script and the settings file
+        run: |
+          set -euo pipefail
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          rustup default stable
+          (cd compiler && rustc --version && cargo --version)
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+          git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          git show "$GITHUB_SHA:.github/fast-cargo.toml" > "$RUNNER_TEMP/fast-cargo.toml"
+          echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+          bash "$RUNNER_TEMP/fast-state.sh" cargo-args | tee "$RUNNER_TEMP/cargo-args"
+          [ "$(sed -n 4p "$RUNNER_TEMP/cargo-args")" = "$RUNNER_TEMP/fast-cargo.toml" ]
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: The crate's lto with the settings file and without it
+        run: |
+          set -euo pipefail
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          graph() { RUSTC_BOOTSTRAP=1 cargo build --manifest-path compiler/Cargo.toml --lib --locked --offline -Z unstable-options --unit-graph "$@" |
+            python3 -c 'import json,sys; g=json.load(sys.stdin); print(sorted({(u["profile"]["name"], u["profile"]["lto"], u["profile"]["opt_level"]) for u in g["units"] if u["target"]["name"]=="whitefoot"}))'; }
+          with=$(graph "${cargo_args[@]}")
+          without=$(graph --profile gate)
+          echo "::notice title=lto of the crate, GitHub machine::with the settings file: $with%0Awithout it: $without"
+          [[ $with == *"'off'"* ]]
+          [[ $without != *"'off'"* ]]
+      - name: Build and run one library test with the GitHub machine's commands
+        run: |
+          set -euo pipefail
+          names=(lexer::tests::lexical::recognizes_every_shape_without_keyword_or_operation_resolution)
+          printf '%s\n' "${names[@]}" > "$RUNNER_TEMP/names"
+          : > "$RUNNER_TEMP/cases"
+          mapfile -t selection < <(bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases")
+          printf 'selection: %s\n' "${selection[*]}"
+          mapfile -t cargo_args < <(bash "$FAST_SCRIPT" cargo-args)
+          [ ${#cargo_args[@]} -gt 0 ]
+          start=$(date +%s)
+          cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" "${selection[@]}" --no-run --locked --offline
+          built=$(($(date +%s) - start))
+          runner=(--config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']")
+          times=(-Z unstable-options --report-time)
+          cargo test --manifest-path compiler/Cargo.toml "${cargo_args[@]}" --locked --offline "${runner[@]}" \
+            "${selection[@]}" --no-fail-fast -- "${times[@]}" --exact --include-ignored "${names[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          grep -q 'test result: ok. 1 passed' "$RUNNER_TEMP/tests.log"
+          echo "::notice title=the GitHub machine's run::built the selection in $built s; the test passed with: ${cargo_args[*]}"
+      - name: With no settings file the commands stop
+        run: |
+          set -uo pipefail
+          rm -f "$RUNNER_TEMP/fast-cargo.toml"
+          bash "$FAST_SCRIPT" cargo-args > "$RUNNER_TEMP/none.out" 2> "$RUNNER_TEMP/none.err"
+          args=$?
+          echo "::notice title=no settings file, GitHub machine::cargo-args exit $args%0A$(cut -c1-240 "$RUNNER_TEMP/none.err" | tr '\n' ' ')"
+          [ "$args" -ne 0 ] && grep -q 'fast-cargo.toml' "$RUNNER_TEMP/none.err"
