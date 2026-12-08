@@ -710,7 +710,7 @@ corrections only, and block E's four statements are proved by two items
 after it, each in a file of its own and each reading the other's statement
 only as a premise: item 926 proves `EdgeKeepsAgreement` and `StartAgrees` in
 `OwnProofs/Joins.lean`, and item 927 `ScopeExitStepAgrees` and
-`OwedStepAgrees` in a new `OwnProofs/Exits.lean`. What follows is the argument item 818's research
+`OwedStepAgrees` in `OwnProofs/Exits.lean`, whose header item 818 wrote. What follows is the argument item 818's research
 reached for each. It is reasoned from the definitions and is no theorem; the
 proofs confirm it or correct it.
 
