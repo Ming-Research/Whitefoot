@@ -95,7 +95,7 @@ A work's fast-check directory is made only by the file system's clone of main's 
 
 ### decision fast-checks-never-run-a-whole-walk
 The fast workflow refuses, before any build, a named whole-corpus or whole-ledger walk or test over 10 s, and runs a part named `conformance/<id>` or `ledger/<id>`; the full check runs them whole.
-- rejected: an agent proposed only writing in the tests' naming text that the whole walks are not to be named; the owner rejected it, because the whole walks were still named in the engine's records of recent requests though that text said the corpus walk takes some minutes.
+- rejected: an agent proposed no list, only reported test times, the engine's one-test limit and the naming text; the owner rejected it, because a long test could still be named and seen only afterwards, as the whole walks were (data: `research/investigations/test-economy/fast-check.md`).
 
 ### decision one-make-inventory-drives-local-and-ci
 Local correctness checks and the hosted correctness jobs use one Makefile group inventory and its recipes; CI derives its matrix from it and keeps only host setup and scheduling.

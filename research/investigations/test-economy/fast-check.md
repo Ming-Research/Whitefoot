@@ -175,6 +175,10 @@ Whitefoot works only, `timed.source = 'fast'`, jobs created since 2026-12-06:
 - Job `tests` of requests that name no whole walk, median 22 to 43 s on 12-04 to 12-07; of those that name one of the
   walks (the corpus walk, the ledger walk, the new checker's whole-corpus tests), median 92 to 196 s, 90th
   percentile 509 to 769 s. That count was made by test-name prefix and is replaced below by one by exact name.
+- Named by exact test name, in the architect's query over the last 1,712 requests (2026-12-07, taken from the item's
+  background, not re-run here): the ledger walk 83 times and the corpus walk 49 times, although the tests' naming text
+  already said of the corpus walk that it "runs every case, which takes some minutes". Naming text alone did not stop
+  a whole walk from being named.
 - No fast run of these works was placed on GitHub's machines (`timed.picked_machine`: 412 `build_here`, 28 `first`,
   1,137 `only`, 23 `from_title`, all on the 14900K).
 - Whitefoot's results carry no per-test time: `timed_tests` has 5,541 fast and 292,145 full results of Whitefoot
