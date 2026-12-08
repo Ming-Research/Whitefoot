@@ -132,9 +132,7 @@ pub(crate) fn try_walk(
                     }
                 }
                 IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::SourceProof(proof))) => {
-                    let Some(goal) = posed(state, point, records, Site::LocalInvariant, &proof.node_path)
-                        .filter(|_| !proof.uses.is_empty())
-                    else {
+                    let Some(goal) = posed(state, point, records, Site::LocalInvariant, &proof.node_path) else {
                         walked.unposed += 1;
                         continue;
                     };
