@@ -1,0 +1,20 @@
+== START tmp/build (limit 7200s): cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --no-run ==
+   Compiling typenum v1.20.1
+   Compiling cfg-if v1.0.4
+   Compiling cpufeatures v0.3.0
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+   Compiling hybrid-array v0.4.14
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling digest v0.11.3
+   Compiling sha2 v0.11.0
+== RUNNING tmp/build: 30 s, child 2610, group 2610 ==
+== RUNNING tmp/build: 60 s, child 2610, group 2610 ==
+== RUNNING tmp/build: 90 s, child 2610, group 2610 ==
+== RUNNING tmp/build: 120 s, child 2610, group 2610 ==
+    Finished `gate` profile [optimized] target(s) in 2m 18s
+  Executable unittests src/lib.rs (compiler/target/gate/build/whitefoot/8ce2594e49a0c6ef/out/whitefoot-8ce2594e49a0c6ef)
+real 138.38
+user 331.38
+sys 6.07
+== END tmp/build: 138.38 s, exit 0 ==
