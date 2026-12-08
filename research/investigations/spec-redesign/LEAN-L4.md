@@ -528,7 +528,10 @@ arguments, a valuation or a selection made again in the current store:
 
 `coverHeld` and `protectHeld` hold at every machine of every accepted run of
 `proof/Fixtures/OwnershipCases.lean`, and refuse a store with one entry
-target rewritten (commit `18132635b`, run 48117262315).
+target rewritten (commit `18132635b`, run 48117262315). So does the third,
+`typedChecks`, of every frame of those machines, the running one included,
+and it refuses a store with an entry target at a path its binding's value
+has no part at (commit `f3ef4791a`, run 48121148686).
 
 ## The shared lemmas
 

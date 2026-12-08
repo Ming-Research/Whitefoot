@@ -1381,7 +1381,9 @@ two checks below read only the references the frames hold: each place a
 argument temporaries, is a place of the waiting frame's own activation or
 lies under such a place of the waiting frame's own row (`coverHeld`), and is
 no proper prefix of a place a reference the waiting frame holds valid selects
-(`protectHeld`). They hold at every machine of every accepted run. -/
+(`protectHeld`); and such a place of the waiting frame's own activation is
+rooted at a binding its state holds live (`liveHeld`). They hold at every
+machine of every accepted run. -/
 
 /-- The places the `writes` entries of `b`'s row select below the targets
 activation `act`'s entry bindings and argument temporaries hold. -/
@@ -1419,8 +1421,18 @@ def protectHeld (store : Store) (a : AState T) (actg : ActId) (ba : Body T) (act
               | none => true)
          | none => true)
 
-/-- The waiting frames of a machine that `coverHeld` or `protectHeld` does
-not hold of, each against the frame above it. -/
+/-- Whether each `writes` entry's place of the frame above that is a place of
+the waiting activation `actg` is rooted at a binding its state `a` holds
+live: a frame above writes no value into a binding the waiting frame holds
+dead. -/
+def liveHeld (store : Store) (a : AState T) (actg : ActId) (ba : Body T) (acta : ActId) : Bool :=
+  (writeEntryPlaces store ba acta).all fun e =>
+    match e.root with
+    | .binding act x => act != actg || a.live.contains x
+    | _ => true
+
+/-- The waiting frames of a machine that `coverHeld`, `protectHeld` or
+`liveHeld` does not hold of, each against the frame above it. -/
 def waitingChecks (L : Lowered) (m : Machine Pt) : List String :=
   m.strands.flatMap fun st =>
     (st.frames.zip (st.frames.drop 1)).flatMap fun (above, g) =>
@@ -1429,7 +1441,9 @@ def waitingChecks (L : Lowered) (m : Machine Pt) : List String :=
       | some bg, some ba =>
         (if coverHeld m.store bg g.act ba above.act then [] else [s!"cover: {here}"]) ++
           (match ((analyzeBody cells (L.pr g.point.1) bg).pass.ins[g.point.2]?).bind id with
-           | some a => if protectHeld m.store a g.act ba above.act then [] else [s!"protect: {here}"]
+           | some a =>
+             (if protectHeld m.store a g.act ba above.act then [] else [s!"protect: {here}"]) ++
+               (if liveHeld m.store a g.act ba above.act then [] else [s!"live: {here}"])
            | none => [s!"no state: {here}"])
       | _, _ => [s!"no body: {here}"]
 
@@ -1466,6 +1480,23 @@ only reads. -/
          coverHeld m.store bf g.act bg f.act &&
            !coverHeld (m.store.setRoot (.binding f.act (entryName "q")) (some (.ref (Place.binding ([], 0) "y"))))
              bf g.act bg f.act
+       | _ => false)
+    | _, _, _ => false
+  | none => false)
+
+/- `liveHeld` refuses a state that holds the written binding dead: in
+`delegatePair`, while `g` runs, `main`'s state with no binding live, against
+`f`, whose row writes `main`'s `x`. -/
+#guard (match stepAt delegatePair.low (2, 0) with
+  | some (m, _, _) =>
+    match m.strands.head?, delegatePair.low.prog[0]?, delegatePair.low.prog[1]? with
+    | some st, some bm, some bf =>
+      (match st.frames with
+       | _ :: f :: main :: _ =>
+         (match ((analyzeBody cells (delegatePair.low.pr 0) bm).pass.ins[main.point.2]?).bind id with
+          | some a =>
+            liveHeld m.store a main.act bf f.act && !liveHeld m.store { a with live := [] } main.act bf f.act
+          | none => false)
        | _ => false)
     | _, _, _ => false
   | none => false)
