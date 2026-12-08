@@ -309,22 +309,33 @@ does is a raise for the owner.
 label, the row and the printed line for nothing restored, a leaf change, a change under a third, a change that rebuilds
 exactly a third, one more than a third, a new module, a deleted module, no change, no record, a failed build, and a missing
 CPU file; `.github/test-run-check.sh` checks `--row` in its own group; `.github/recompute-time-budgets.py --self-test`
-checks that the wide label's lines parse and recompute neither row. Each of these was seen to fail under a deliberate fault
-of the script (run on 2026-12-08 on a copy of `.github/` with one change each; each exited non-zero with the named
-message):
+checks that the wide label's lines parse, each kind of line apart, and that the wide runs neither join another label's
+window nor get a row. Each case was seen to fail under a deliberate fault, as a temporary commit of the branch (taken back
+by the commit after it) through `run_tests` `static`, which stops at the first failing test script, so each fault ran as
+a commit of its own on the same code. The runs of 2026-12-08:
 
-| fault | the case that failed |
-|---|---|
-| the threshold `4k` instead of `3k` | exactly a third, which became wide |
-| the closure counted the direct importers only | the change of the module A, which became narrow |
-| the record kept after a failed build | the failed build |
-| no record labelled `proof-build-cached` | the directory with no record |
-| no CPU model line | the CPU model line |
-| `--row` ignored (the label's own row read) | `--row within other` |
-| the END line naming the row | `--row within other` |
-| the wide build not held to a row | the wide build's held-to line |
-| the record never written | the record of a build from nothing |
-| the lakefile counted as a module | the record of a build from nothing |
+| fault | the case that failed | run |
+|---|---|---|
+| the threshold `4k` instead of `3k` | `test-proof-check`: exactly a third (3 of 9) reported as wide | 48140155850 |
+| the closure counted the direct importers only | `test-proof-check`: the change of module A reported as narrow (3 of 9) | 48140082931 |
+| the record kept after a failed build | `test-proof-check`: a failed build left the record | 48140174152 |
+| no record labelled `proof-build-cached` | `test-proof-check`: a directory with no record not reported wide | 48140110046 |
+| no CPU model line | `test-proof-check`: the CPU model line missing | 48140127337 |
+| the wide build not held to a row | `test-proof-check`: a wide build not reported held to `proof-build` | 48140091704 |
+| the record never written | `test-proof-check`: the record of a build from nothing missing | 48140100829 |
+| the lakefile counted as a module | `test-proof-check`: the record holds a tenth line, `lakefile.lean` | 48140135620 |
+| `--row` ignored (the label's own row read) | `test-run-check`, group `row`: the BUDGET line of `--row within other` | 48138236785 |
+| the END line naming the row | `test-run-check`, group `row` (seen on a copy of `.github/` only, not through `run_tests`) | none |
+| the wide label's runs parsed into `proof-build` | `recompute-time-budgets --self-test`: the wide log's label read as `proof-build` | 48140166104 |
+| the BUDGET line parsed only without a held-to-row suffix | `recompute-time-budgets --self-test`: the wide log's budget read as none | 48140641326 |
+| the overrun line parsed only without a held-to-row suffix | `recompute-time-budgets --self-test`: the wide log's budget read as none | 48140626233 |
+| a label's window taken by prefix (`proof-build` over the cached and wide runs too) | `recompute-time-budgets --self-test`: `proof-build` 370 s and `proof-build-cached` 220 s instead of 55 and 25 | 48140634623 |
+
+The first form of the self-test case did not see the fault of the BUDGET-line parse: it gave one label both a BUDGET line
+and, later, an OVER line, and the tool takes a label's budget from the later of the two, so the fault passed `static`
+(the commit 6351148e4, run 48140118937). The case now reads the two kinds of line in logs of their own, and each fault of the
+two parses fails it (the last three runs above). The faults of `proof-check.sh` and `run-check.pl` were also run on copies of
+`.github/` on the same day; each exited non-zero with the message the CI run shows.
 
 ### The control job (2026-12-08)
 
