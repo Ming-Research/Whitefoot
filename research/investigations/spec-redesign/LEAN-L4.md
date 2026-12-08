@@ -532,7 +532,11 @@ temporaries were numbered, the check (run 48119626280) ran
 scope exit releasing `$old0`, and `$cov0`, twice. On commit `d8d170c9f` the
 guard that a frame breaking conjunct 6 alone does not agree failed (run
 48117745500), since the conjunct was not yet written; it passes from
-`ebbc29482` on.
+`ebbc29482` on. On commit `89e4be1ef` the check (run 48124251244) ran
+`rangeThroughCover`'s guards green: the premises hold, the head's
+description of `cur` at the formation's node is a cover alone, every step
+realizes its node, and `view` holds no element after the formation, where
+`hi - lo` is 1.
 
 | Instance | Statement it broke | Why | Correction |
 | --- | --- | --- | --- |
