@@ -16,7 +16,24 @@
 # One conformance case is named `conformance/<id>`, its id in
 # tests/conformance/manifest.jsonl: the corpus test then walks only the cases
 # named (WHITEFOOT_CONFORMANCE_CASES), after the other tests named, and each
-# is one test of the results.
+# is one test of the results. One entry of the verdict ledger is named
+# `ledger/<id>`, its id in tests/conformance/next/ledger/: the ledger test then
+# judges only the entries named (WHITEFOOT_LEDGER_ENTRIES), and each is one
+# test of the results. A test that walks the whole corpus or the whole ledger
+# is not run by this workflow: `fast-state.sh names` refuses it before
+# anything is built, from the list `.github/fast-whole-walks.txt` of main's
+# commit (decision fast-checks-never-run-a-whole-walk), and the results say of
+# the name that it failed, with the part to name instead; the full check runs
+# the whole walk. A `ledger/<id>` is refused for a commit whose ledger test
+# does not read the entries named.
+#
+# The tests run asking libtest for each test's seconds (`-Z unstable-options
+# --report-time`), which .github/junit.py writes as the testcase's time, so
+# that the engine judges a test by its time as it does for every other
+# project. libtest allows the option where RUSTC_BOOTSTRAP is set, which
+# cargo's target runner sets for the process that runs a test binary alone and
+# never for rustc, so the build stays a stable build and keeps its cache.
+#
 # The job `tests` builds only the compiler's test programs that hold a named
 # test: the library's tests, the CLI's or the corpus harness, each chosen by
 # the module its tests' names begin with, and the corpus harness for named
@@ -250,12 +267,19 @@ jobs:
           nproc
           grep -m 1 'model name' /proc/cpuinfo
 
-      # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT).
+      # This workflow's own copy of .github/fast-state.sh, main's (FAST_SCRIPT),
+      # of .github/junit.py (FAST_JUNIT), which reads the results, and of the
+      # list of whole walks the names are held to (FAST_WHOLE_WALKS): a commit
+      # older than a change to any of them is run, read and held as main has them.
       - name: Take the workflow's own script
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/fast-state.sh" > "$RUNNER_TEMP/fast-state.sh"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/junit.py"
+          git show "$GITHUB_SHA:.github/fast-whole-walks.txt" > "$RUNNER_TEMP/fast-whole-walks.txt"
           echo "FAST_SCRIPT=$RUNNER_TEMP/fast-state.sh" >> "$GITHUB_ENV"
+          echo "FAST_JUNIT=$RUNNER_TEMP/junit.py" >> "$GITHUB_ENV"
+          echo "FAST_WHOLE_WALKS=$RUNNER_TEMP/fast-whole-walks.txt" >> "$GITHUB_ENV"
 
       # `compiler/target` and `compiler/.scratch` are the jobs `static`'s and
       # `runtime`'s, which share the checkout.
@@ -294,11 +318,15 @@ jobs:
           esac
 
       # One name a line, or names apart by white space where the input holds no
-      # line break; each trimmed and listed in the log. A name that is the form
-      # of a libtest name, words of letters, digits and `_` joined by `::`, is
-      # given to cargo; one that is `conformance/` and a case's id, of
-      # lowercase letters, digits and `-`, is given to the corpus test. Any
-      # other is no test's name: it is said, and given to neither.
+      # line break; each trimmed and listed in the log, and sorted by
+      # `fast-state.sh names` from the commit's sources (the files `names`,
+      # `cases`, `ledger`, `named` and `refused` in $RUNNER_TEMP): a name that
+      # is the form of a libtest name, words of letters, digits and `_` joined
+      # by `::`, is given to cargo; `conformance/` and a case's id, of
+      # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
+      # entry's id to the ledger test; a name on the list of whole walks is
+      # refused with the part to name instead. Any other is no test's name: it
+      # is said, and given to none.
       - name: Read the names
         id: names
         env:
@@ -307,24 +335,8 @@ jobs:
         run: |
           set -f
           if [[ $TESTS == *$'\n'* ]]; then mapfile -t given <<< "$TESTS"; else read -ra given <<< "$TESTS"; fi
-          : > "$RUNNER_TEMP/names"
-          : > "$RUNNER_TEMP/cases"
-          : > "$RUNNER_TEMP/named"
-          for n in "${given[@]}"; do
-            n=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$n")
-            [ -n "$n" ] || continue
-            if [[ $n =~ ^[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*$ ]]; then
-              echo "Named: $n"
-              printf '%s\n' "$n" >> "$RUNNER_TEMP/names"
-            elif [[ $n =~ ^conformance/[a-z0-9][a-z0-9-]*$ ]]; then
-              echo "Named the case: $n"
-              printf '%s\n' "${n#conformance/}" >> "$RUNNER_TEMP/cases"
-            else
-              echo "No test is named $n: a test's name is words of letters, digits and _ joined by ::, or conformance/ and a case's id"
-              continue
-            fi
-            printf '%s\n' "$n" >> "$RUNNER_TEMP/named"
-          done
+          printf '%s\n' "${given[@]}" > "$RUNNER_TEMP/given"
+          bash "$FAST_SCRIPT" names "$RUNNER_TEMP/given" "$FAST_WHOLE_WALKS" "$RUNNER_TEMP"
           if [ -s "$RUNNER_TEMP/named" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "any=false" >> "$GITHUB_OUTPUT"; fi
           if [ -n "$BUDGET" ] && ! [[ $BUDGET =~ ^[0-9]+$ ]]; then
             echo "::error::budget_seconds is a whole number of seconds, not $BUDGET"
@@ -362,7 +374,7 @@ jobs:
           MACHINE: ${{ inputs.runner }}
         run: |
           set -o pipefail
-          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" > "$RUNNER_TEMP/selection"
+          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" "$RUNNER_TEMP/ledger" > "$RUNNER_TEMP/selection"
           echo "Built for the names: $(tr '\n' ' ' < "$RUNNER_TEMP/selection")"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           # With no program to build, fast-state.sh says so on either machine.
@@ -404,13 +416,17 @@ jobs:
           set -o pipefail
           mapfile -t names < "$RUNNER_TEMP/names"
           mapfile -t cases < "$RUNNER_TEMP/cases"
+          mapfile -t ledger < "$RUNNER_TEMP/ledger"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           # A name in no program built runs nothing; the engine says so.
           if [ ${#selection[@]} -eq 0 ]; then names=(); fi
           ulimit -c 0
-          tests=(bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline)
+          # Each test's seconds, with RUSTC_BOOTSTRAP for the test binary alone.
+          runner=(--config "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']")
+          times=(-Z unstable-options --report-time)
+          tests=(bash "$FAST_SCRIPT" box cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline "${runner[@]}")
           if [ "$MACHINE" = github ]; then
-            tests=(cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline)
+            tests=(cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline "${runner[@]}")
           fi
           : > "$RUNNER_TEMP/list.log"
           if [ ${#names[@]} -gt 0 ]; then
@@ -444,13 +460,22 @@ jobs:
           }
           if [ ${#names[@]} -gt 0 ]; then
             timed "$RUNNER_TEMP/tests.log" fast/tests "${tests[@]}" "${selection[@]}" \
-              --no-fail-fast -- --exact --include-ignored "${names[@]}"
+              --no-fail-fast -- "${times[@]}" --exact --include-ignored "${names[@]}"
           fi
+          # The corpus test walks only the cases named and the ledger test judges
+          # only the entries named, in one run of the corpus program.
+          walks=()
           if [ ${#cases[@]} -gt 0 ]; then
             export WHITEFOOT_CONFORMANCE_CASES="${cases[*]}"
+            walks+=(conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path)
+          fi
+          if [ ${#ledger[@]} -gt 0 ]; then
+            export WHITEFOOT_LEDGER_ENTRIES="${ledger[*]}"
+            walks+=(conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules)
+          fi
+          if [ ${#walks[@]} -gt 0 ]; then
             timed "$RUNNER_TEMP/cases.log" fast/cases \
-              "${tests[@]}" --test corpus -- --exact --nocapture \
-              conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
+              "${tests[@]}" --test corpus -- "${times[@]}" --exact --nocapture "${walks[@]}"
           fi
           exit "$failed"
 
@@ -459,7 +484,9 @@ jobs:
         run: bash "$FAST_SCRIPT" release
 
       # Where no name was the form of a test's, nothing ran and the file holds
-      # an empty suite: the engine says of each name that no test has it.
+      # an empty suite: the engine says of each name that no test has it. A name
+      # refused is a failed test of its name that says the part to name instead
+      # (`--refused`); the results are read by main's .github/junit.py.
       - name: Name the results
         if: ${{ !cancelled() }}
         env:
@@ -468,13 +495,14 @@ jobs:
           RUN: ${{ steps.run.outcome }}
         run: |
           if [ "$ANY" != true ]; then
-            python3 -B .github/junit.py job --job tests --out "$RUNNER_TEMP/junit/tests.xml"
+            python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
+              --refused "$RUNNER_TEMP/refused"
             exit 0
           fi
-          more=(--named "$RUNNER_TEMP/named" --listed "$RUNNER_TEMP/list.log")
-          if [ -s "$RUNNER_TEMP/cases" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
+          more=(--named "$RUNNER_TEMP/named" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
+          if [ -s "$RUNNER_TEMP/cases" ] || [ -s "$RUNNER_TEMP/ledger" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
           if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
-          python3 -B .github/junit.py job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
+          python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
             --log "$RUNNER_TEMP/tests.log" --tests-step "Run the named tests" \
             --step "$BUILD" "Build the tests" --step "$RUN" "Run the named tests" "${more[@]}"
 
