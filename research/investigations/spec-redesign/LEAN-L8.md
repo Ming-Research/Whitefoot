@@ -288,6 +288,16 @@ on different hosted runners. Within one run, the probe of run 47961147824
 timed the long case `inv1-pos-break-free-inner-continue-outer`, 10 million
 steps, at 17.5 s with the monitor and 12.8 s without it.
 
+With main at 51fa85d2d merged, `proof.yml` of the check before the merge
+(run 47974867054) took 35.0 s in the runs stage, over its 25 s budget. A
+probe on the fast workflow (run 47976156519, commit b0eb1819a, reverted by
+the commit after it) ran every case twice in one process: 24,488 ms with the
+state monitor and 17,414 ms without it, the rest of the stage 429 ms. The
+long case accounts for all of the difference, 24,419 ms against 17,391 ms;
+no other case took more than 9 ms either way. The monitor costs about 0.7 µs
+an arrival there, beside the machine's 1.7 µs a step; that runner was about
+1.4 times faster than the check's.
+
 ## Density
 
 Measured on 2026-12-07 over the branch's head, counted as LEAN-L1.md counts:
