@@ -1,0 +1,402 @@
+== START tmp/lint (limit 1800s): cargo clippy --all-targets --locked --offline -- -D warnings ==
+    Checking typenum v1.20.1
+   Compiling whitefoot v0.1.0 (/home/runner/work/Whitefoot/Whitefoot/compiler)
+    Checking cfg-if v1.0.4
+    Checking cpufeatures v0.3.0
+    Checking hybrid-array v0.4.14
+    Checking block-buffer v0.12.1
+    Checking crypto-common v0.2.2
+    Checking digest v0.11.3
+    Checking sha2 v0.11.0
+error: function `judge` is never used
+  --> src/semantic/kernel/derive.rs:75:15
+   |
+75 | pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
+   |               ^^^^^
+   |
+   = note: `-D dead-code` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`
+
+error: function `judge_with` is never used
+  --> src/semantic/kernel/derive.rs:81:15
+   |
+81 | pub(crate) fn judge_with(
+   |               ^^^^^^^^^^
+
+error: function `basis` is never used
+   --> src/semantic/kernel/derive.rs:404:15
+    |
+404 | pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
+    |               ^^^^^
+
+error: variants `Atom`, `Bound`, and `Read` are never constructed
+  --> src/semantic/kernel/derive/instances.rs:36:5
+   |
+35 | pub(crate) enum Key {
+   |                 --- variants in this enum
+36 |     Atom(AtomId),
+   |     ^^^^
+37 |     /// A bound variable, by position.
+38 |     Bound(u32),
+   |     ^^^^^
+39 |     /// A read of the version `base` names at the subscripts.
+40 |     Read { base: u32, subscripts: Vec<Template> },
+   |     ^^^^
+   |
+   = note: `Key` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: associated functions `key` and `constant` are never used
+  --> src/semantic/kernel/derive/instances.rs:51:19
+   |
+50 | impl Template {
+   | ------------- associated functions in this implementation
+51 |     pub(crate) fn key(key: Key) -> Self {
+   |                   ^^^
+...
+58 |     pub(crate) fn constant(value: Num) -> Self {
+   |                   ^^^^^^^^
+
+error: method `ranges` is never used
+   --> src/semantic/kernel/derive/problem.rs:696:19
+    |
+160 | impl<'s, 'f> Former<'s, 'f> {
+    | --------------------------- method in this implementation
+...
+696 |     pub(crate) fn ranges(&mut self) -> Result<(), StateFailure> {
+    |                   ^^^^^^
+
+error: enum `Verdict` is never used
+  --> src/semantic/kernel/derive/search.rs:81:17
+   |
+81 | pub(crate) enum Verdict {
+   |                 ^^^^^^^
+
+error: method `decide` is never used
+   --> src/semantic/kernel/derive/search.rs:135:19
+    |
+132 | impl Problem {
+    | ------------ method in this implementation
+...
+135 |     pub(crate) fn decide(&self) -> (Verdict, Work) {
+    |                   ^^^^^^
+
+error: variant `Off` is never constructed
+  --> src/semantic/kernel/derive/shortcut.rs:40:5
+   |
+38 | pub(crate) enum Shortcuts {
+   |                 --------- variant in this enum
+39 |     On,
+40 |     Off,
+   |     ^^^
+   |
+   = note: `Shortcuts` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: variant `Parameter` is never constructed
+   --> src/semantic/kernel/property.rs:412:5
+    |
+391 | pub(crate) enum Kind<T> {
+    |                 ---- variant in this enum
+...
+412 |     Parameter { copy: bool, drop: bool, equality: bool },
+    |     ^^^^^^^^^
+    |
+    = note: `Kind` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: methods `layout_ceiling` and `layout` are never used
+   --> src/semantic/kernel/property.rs:904:19
+    |
+428 | impl<V: Types> Resolver<'_, V> {
+    | ------------------------------ methods in this implementation
+...
+904 |     pub(crate) fn layout_ceiling(&self, ty: V::Ty) -> Option<(u64, u64)> {
+    |                   ^^^^^^^^^^^^^^
+...
+908 |     fn layout(&self, ty: V::Ty, visiting: &mut Vec<V::Ty>) -> Option<(u64, u64)> {
+    |        ^^^^^^
+
+error: function `round_up` is never used
+   --> src/semantic/kernel/property.rs:986:4
+    |
+986 | fn round_up(value: u64, align: u64) -> Option<u64> {
+    |    ^^^^^^^^
+
+error: function `sequence` is never used
+   --> src/semantic/kernel/property.rs:991:15
+    |
+991 | pub(crate) fn sequence(pairs: &[(u64, u64)]) -> Option<(u64, u64)> {
+    |               ^^^^^^^^
+
+error: function `repeated` is never used
+    --> src/semantic/kernel/property.rs:1003:4
+     |
+1003 | fn repeated(element: (u64, u64), count: u64) -> Option<(u64, u64)> {
+     |    ^^^^^^^^
+
+error: method `rules` is never used
+  --> src/semantic/kernel/property/recording.rs:46:19
+   |
+44 | impl Question {
+   | ------------- method in this implementation
+45 |     /// The rules whose rejection this property decides.
+46 |     pub(crate) fn rules(self) -> &'static [&'static str] {
+   |                   ^^^^^
+
+error: multiple fields are never read
+  --> src/semantic/kernel/property/recording.rs:64:16
+   |
+63 | pub(crate) struct Record {
+   |                   ------ fields in this struct
+64 |     pub(crate) question: Question,
+   |                ^^^^^^^^
+65 |     /// The type as the active checker names it.
+66 |     pub(crate) ty: String,
+   |                ^^
+...
+69 |     pub(crate) site: Option<String>,
+   |                ^^^^
+...
+72 |     pub(crate) refused: Option<(String, Place)>,
+   |                ^^^^^^^
+73 |     pub(crate) old: bool,
+   |                ^^^
+74 |     /// The table's answer; `None` where it cannot read the type.
+75 |     pub(crate) new: Option<bool>,
+   |                ^^^
+...
+79 |     pub(crate) under: Vec<Option<bool>>,
+   |                ^^^^^
+   |
+   = note: `Record` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: fields `name` and `ground` are never read
+  --> src/semantic/kernel/property/recording.rs:85:16
+   |
+84 | pub(crate) struct Expected {
+   |                   -------- fields in this struct
+85 |     pub(crate) name: &'static str,
+   |                ^^^^
+86 |     /// The draft rule and the decision that changed it.
+87 |     pub(crate) ground: &'static str,
+   |                ^^^^^^
+
+error: fields `question`, `type_prefix`, and `admitted` are never read
+   --> src/semantic/kernel/property/recording.rs:101:9
+    |
+100 |     Site {
+    |     ---- fields in this variant
+101 |         question: Question,
+    |         ^^^^^^^^
+102 |         type_prefix: &'static str,
+    |         ^^^^^^^^^^^
+103 |         admitted: &'static [Place],
+    |         ^^^^^^^^
+
+error: struct `Recording` is never constructed
+   --> src/semantic/kernel/property/recording.rs:182:19
+    |
+182 | pub(crate) struct Recording(Sink);
+    |                   ^^^^^^^^^
+
+error: associated items `start` and `finish` are never used
+   --> src/semantic/kernel/property/recording.rs:185:19
+    |
+184 | impl Recording {
+    | -------------- associated items in this implementation
+185 |     pub(crate) fn start() -> Self {
+    |                   ^^^^^
+...
+191 |     pub(crate) fn finish(self) -> Vec<Record> {
+    |                   ^^^^^^
+
+error: function `join` is never used
+   --> src/semantic/kernel/property/recording.rs:210:15
+    |
+210 | pub(crate) fn join(sink: Option<Sink>) {
+    |               ^^^^
+
+error: method `map_keys` is never used
+   --> src/semantic/kernel/relation.rs:353:19
+    |
+350 | impl<K: Ord + Clone> Formed<K> {
+    | ------------------------------ method in this implementation
+...
+353 |     pub(crate) fn map_keys<L: Ord + Clone>(
+    |                   ^^^^^^^^
+
+error: multiple fields are never read
+  --> src/semantic/kernel/relation/recording.rs:53:16
+   |
+52 | pub(crate) struct FormationRecord {
+   |                   --------------- fields in this struct
+53 |     pub(crate) site: Site,
+   |                ^^^^
+...
+56 |     pub(crate) home: Option<(String, String)>,
+   |                ^^^^
+57 |     /// Whether the relation is a range clause.
+58 |     pub(crate) range: bool,
+   |                ^^^^^
+59 |     pub(crate) spelling: String,
+   |                ^^^^^^^^
+60 |     /// The node the relation is formed at.
+61 |     pub(crate) node: Option<NodePath>,
+   |                ^^^^
+62 |     pub(crate) old: OldOutcome,
+   |                ^^^
+63 |     pub(crate) new: Result<Formed<Read>, FormationFailure>,
+   |                ^^^
+...
+66 |     pub(crate) elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
+   |                ^^^^^^^^^
+   |
+   = note: `FormationRecord` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: struct `Recording` is never constructed
+  --> src/semantic/kernel/relation/recording.rs:85:19
+   |
+85 | pub(crate) struct Recording(Sink);
+   |                   ^^^^^^^^^
+
+error: associated items `start` and `finish` are never used
+  --> src/semantic/kernel/relation/recording.rs:88:19
+   |
+87 | impl Recording {
+   | -------------- associated items in this implementation
+88 |     pub(crate) fn start() -> Self {
+   |                   ^^^^^
+...
+94 |     pub(crate) fn finish(self) -> Vec<FormationRecord> {
+   |                   ^^^^^^
+
+error: function `join` is never used
+   --> src/semantic/kernel/relation/recording.rs:113:15
+    |
+113 | pub(crate) fn join(sink: Option<Sink>) {
+    |               ^^^^
+
+error: function `formed_at` is never used
+   --> src/semantic/kernel/relation/recording.rs:140:15
+    |
+140 | pub(crate) fn formed_at(site: Site, node: &NodePath) -> Option<Formed<Read>> {
+    |               ^^^^^^^^^
+
+error: fields `goal` and `contradictory` are never read
+  --> src/semantic/kernel/sources.rs:92:16
+   |
+91 | pub(crate) struct Answer {
+   |                   ------ fields in this struct
+92 |     pub(crate) goal: Goal,
+   |                ^^^^
+93 |     pub(crate) outcome: Outcome,
+94 |     pub(crate) contradictory: bool,
+   |                ^^^^^^^^^^^^^
+   |
+   = note: `Answer` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: field `point` is never read
+   --> src/semantic/kernel/sources.rs:161:16
+    |
+159 | pub(crate) struct Drafted {
+    |                   ------- field in this struct
+160 |     pub(crate) kind: DraftKind,
+161 |     pub(crate) point: Point,
+    |                ^^^^^
+    |
+    = note: `Drafted` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: field `keys` is never read
+   --> src/semantic/kernel/sources.rs:173:16
+    |
+169 | pub(crate) struct Sources {
+    |                   ------- field in this struct
+...
+173 |     pub(crate) keys: Vec<ObligationKey>,
+    |                ^^^^
+    |
+    = note: `Sources` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+error: associated function `whole` is never used
+  --> src/semantic/kernel/sources/derivation.rs:35:19
+   |
+32 | impl Judged {
+   | ----------- associated function in this implementation
+...
+35 |     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
+   |                   ^^^^^
+
+error: method `interned` is never used
+   --> src/semantic/kernel/state.rs:170:19
+    |
+112 | impl<'f> State<'f> {
+    | ------------------ method in this implementation
+...
+170 |     pub(crate) fn interned(&self, value: ValueId) -> bool {
+    |                   ^^^^^^^^
+
+error: methods `entry_builds` and `entry_facts` are never used
+   --> src/semantic/kernel/state/facts.rs:222:25
+    |
+175 | impl State<'_> {
+    | -------------- methods in this implementation
+...
+222 |     pub(crate) const fn entry_builds(&self) -> usize {
+    |                         ^^^^^^^^^^^^
+...
+232 |     pub(super) fn entry_facts(&mut self) -> Result<Vec<Vec<Fact>>, StateFailure> {
+    |                   ^^^^^^^^^^^
+
+error: method `place_roots` is never used
+  --> src/semantic/kernel/state/point.rs:84:19
+   |
+30 | impl State<'_> {
+   | -------------- method in this implementation
+...
+84 |     pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
+   |                   ^^^^^^^^^^^
+
+error: enum `Anchor` is never used
+  --> src/semantic/kernel/state/validate.rs:17:6
+   |
+17 | enum Anchor {
+   |      ^^^^^^
+
+error: enum `At` is never used
+  --> src/semantic/kernel/state/validate.rs:25:6
+   |
+25 | enum At {
+   |      ^^
+
+error: methods `validate`, `check_fact`, `anchors`, and `anchored` are never used
+   --> src/semantic/kernel/state/validate.rs:32:19
+    |
+ 30 | impl State<'_> {
+    | -------------- methods in this implementation
+ 31 |     /// Checks the state formed so far and every block's entry facts.
+ 32 |     pub(crate) fn validate(&mut self) -> Result<(), StateFailure> {
+    |                   ^^^^^^^^
+...
+ 78 |     fn check_fact(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
+    |        ^^^^^^^^^^
+...
+106 |     fn anchors(&self, value: ValueId, anchors: &mut Vec<Anchor>) {
+    |        ^^^^^^^
+...
+166 |     fn anchored(&self, anchor: Anchor, at: At) -> bool {
+    |        ^^^^^^^^
+
+error: method `nodes` is never used
+   --> src/semantic/kernel/state/values.rs:179:19
+    |
+163 | impl Values {
+    | ----------- method in this implementation
+...
+179 |     pub(super) fn nodes(&self) -> &[Node] {
+    |                   ^^^^^
+
+error: could not compile `whitefoot` (lib) due to 38 previous errors
+warning: build failed, waiting for other jobs to finish...
+== RUNNING tmp/lint: 30 s, child 2656, group 2656 ==
+real 36.45
+user 45.79
+sys 2.24
+== END tmp/lint: 36.45 s, exit 101 ==
