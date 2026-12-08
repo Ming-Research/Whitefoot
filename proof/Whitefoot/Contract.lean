@@ -275,7 +275,7 @@ def readRootFailure {σ : RelSetting} (ctx : PlaceCtx σ) (k : PlaceKind) (bound
 -- spec REL-2 fee7e61072dbcb5d
 -- spec REL-2 989d26092b0dd913
 -- spec REL-2 b170446c0ce6d27a
--- spec REL-1 43778037fd105b7e
+-- spec REL-1 696d6c627e770c37
 -- spec MSR-3 3c4ed22c0a4ef3ad
 mutual
 /-- Conditions 1 and 2 on a term, at its smallest failing node: each form is

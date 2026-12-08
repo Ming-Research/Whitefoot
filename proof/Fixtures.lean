@@ -1,5 +1,5 @@
-import Fixtures.OldFragment
-import Fixtures.OldRelations
+import Fixtures.Provisional
+import Fixtures.FragmentRelations
 import Fixtures.Examples
 import Fixtures.Orders
 import Fixtures.Determinism
@@ -9,6 +9,9 @@ import Fixtures.Relations
 import Fixtures.RelationCorners
 import Fixtures.Certificates
 import Fixtures.CertificatesTesting
+import Fixtures.RelRead
+import Fixtures.Syntax
+import Fixtures.Rows
 import Fixtures.Invariants
 import Fixtures.Types
 import Fixtures.TypesTesting

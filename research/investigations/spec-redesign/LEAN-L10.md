@@ -133,8 +133,13 @@ REL-3's type sites; the lookup reads none of them.
   .certified l`, which ties the site its places are read at to the loop
   whose certificate holds. The L12 statements stay open.
 - **Part L2.** `ProofUse` is the tree chapter 4's `proof_use` production
-  yields; which token sequences derive it is L2's, and the map from L2's node
-  to this tree is written by whichever of L2 and L10 merges second.
+  yields; which token sequences derive it is L2's. L2 merged first, reading a
+  local invariant's certificate off its node as the text of each step; this
+  work reads each `proof_use` node as a `ProofUse` instead (`RelRead.proofUse`,
+  used by `RelRead.localInvariant`): a name applied to atoms, a comparison by
+  its `compare_op`, or a multiplicity, `times` and a comparison.
+  `Fixtures/RelRead.lean` reads one step of each kind off the front end's
+  tree.
 
 ## Readings the model makes
 

@@ -17,7 +17,7 @@ namespace Kernel
 -- spec REL-1 3a88dc8bd023d0a0
 -- spec REL-1 31248b662b8487dc
 -- spec REL-1 d0ee6f5382b5318f
--- spec REL-1 43778037fd105b7e
+-- spec REL-1 696d6c627e770c37
 -- spec REL-2 b170446c0ce6d27a
 mutual
 /-- A term of a relation: an `affine_expr`, `affine_term` or
@@ -59,8 +59,8 @@ inductive TruthRow where
   | bnot
   deriving DecidableEq, Repr
 
--- spec REL-1 857c075720909e71
-/-- The comparisons of `clause_op`. -/
+-- spec REL-1 73284a0531e82de7
+/-- The comparisons of `compare_op`, chapter 4's, which `clause_op` admits. -/
 inductive Cmp where
   | eq
   | ne
@@ -84,7 +84,7 @@ def Cmp.eval : Cmp → Int → Int → Bool
 -- spec REL-1 193d41a5db697d50
 -- spec REL-1 e4f1d3156e0fea38
 -- spec REL-1 70d548a9d7d52d27
--- spec REL-1 74c2564af53a1bfc
+-- spec REL-1 73284a0531e82de7
 /-- A `relation`: a Boolean combination of atoms. `truth1` and `truth2` are a
 `truth_call` with one or two relations, which formation holds to the row's
 arity; `cmp` is a comparison; `defined` is one infix `defined` row between two
