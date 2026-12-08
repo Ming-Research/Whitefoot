@@ -154,15 +154,14 @@ pub(crate) enum Unsupported {
     RangeClause,
 }
 
-/// A goal the walk formed with no checker record: the construct that poses
-/// it, and the record whose goal reached it, where one did.
+/// A goal the walk formed with no checker record, where it is posed and how
+/// the derivation answered it. It decides no verdict: the corpus audit and
+/// the report of goals proved in a contradictory state read it.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed and its answer"))]
 pub(crate) struct Drafted {
     pub(crate) kind: DraftKind,
-    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed"))]
     pub(crate) point: Point,
-    pub(crate) site: Option<NodePath>,
-    pub(crate) record: Option<u32>,
     pub(crate) answer: Answer,
 }
 
@@ -573,7 +572,7 @@ impl<'c> Walk<'c> {
                     order: self.next_order(),
                 }));
                 for (draft, drafted) in formed.drafts {
-                    self.draft(state, derivation, point, draft, drafted, Some(record))?;
+                    self.draft(state, derivation, point, draft, drafted)?;
                 }
             }
             Err(unsupported) => {
@@ -589,8 +588,7 @@ impl<'c> Walk<'c> {
         self.judged
     }
 
-    /// Judges a goal the walk formed with no record, which `record`'s goal
-    /// reached where one did, and lists it.
+    /// Judges a goal the walk formed with no record, and lists it.
     pub(crate) fn draft(
         &mut self,
         state: &mut State<'_>,
@@ -598,7 +596,6 @@ impl<'c> Walk<'c> {
         point: Point,
         kind: DraftKind,
         drafted: obligations::Formed,
-        record: Option<u32>,
     ) -> Result<Outcome, StateFailure> {
         let judged = derivation.judge(state, point, &drafted.goal)?.ok_or_else(|| {
             StateFailure(format!("the derivation declines the drafted goal {:?}", drafted.goal))
@@ -609,8 +606,6 @@ impl<'c> Walk<'c> {
         let entry = Drafted {
             kind,
             point,
-            site: drafted.site,
-            record,
             answer: Answer {
                 goal: drafted.goal,
                 outcome: outcome.clone(),
@@ -899,7 +894,6 @@ impl<'c> Walk<'c> {
                 clause: None,
                 drafts: Vec::new(),
             },
-            None,
         )?;
         Ok(outcome == Outcome::Proved)
     }
