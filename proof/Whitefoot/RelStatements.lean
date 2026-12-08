@@ -45,6 +45,15 @@ relation only where no measure tells their widths apart. -/
 def RelSetting.IntsHaveNoMeasure (σ : RelSetting) : Prop :=
   ∀ ty m b s z, σ.measure ty m (.int b s z) = none
 
+/-- No integer type has parts in the setting: no field, payload field,
+variants, referent, element or measure, as TYPE-12 gives parts only to types
+with them. A range clause's bound variable is an integer [REL-3], so formation
+then admits no read with a step from it and no variant atom of it. -/
+def RelSetting.IntsHaveNoParts (σ : RelSetting) : Prop :=
+  ∀ b s, (∀ fl, σ.field (σ.int b s) fl = none) ∧ (∀ v fl, σ.payloadField (σ.int b s) v fl = none) ∧
+    σ.variants (σ.int b s) = none ∧ σ.referent (σ.int b s) = none ∧ σ.element (σ.int b s) = none ∧
+    ∀ m, σ.hasMeasure (σ.int b s) m = false
+
 /-- REL-3, an instance's substitution: binding a root to the value a read
 gives gives a relation the meaning of the relation with that read in place of
 the root, for a relation with no entry former and a root that is no bound

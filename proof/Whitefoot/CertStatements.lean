@@ -1,4 +1,5 @@
 import Whitefoot.Certificate
+import Whitefoot.RelStatements
 
 /-!
 # The statements of part L10
@@ -101,11 +102,25 @@ def RedundancyReadsOnlyBasis : Prop :=
     (∃ r, judgeProofSteps (StepJudge.at C sc st) b steps = .error r ∧ r.condition = .redundant) ↔
       ((∃ formed, formSteps C sc steps = .ok formed) ∧ steps ≠ [] ∧ b = true)
 
-/-- A range fact that holds in a frame gives, at written values that have
-integer values there, an instance that holds there. A type invariant's
-instance is the same with its binder substituted by the first value first. -/
+/-- A range fact that the lexical lookup finds gives, at written values that
+have integer values there, an instance that holds wherever the fact holds.
+The premises are the rules' own: the fact is a range requirement or a loop
+header's range invariant, which PRF-2's lexical lookup reads, formed there
+[REL-5], in a setting whose integer types have no parts [TYPE-12], its bound
+variables having distinct names [TYPE-6]. Without them it is false
+(`research/investigations/spec-redesign/LEAN-L10.md`, "NamedInstanceSound"):
+a read with a step from a bound variable, or a variant atom of one, has no
+value in the clause and may have one at a written value; an entry former of a
+bound variable, which a postcondition forms, is no read in the clause; and a
+row over a bound variable takes the bound variable's type in the clause and
+the written value's in the instance. -/
 def NamedInstanceSound : Prop :=
-  ∀ (σ : RelSetting) (f : RelFrame σ) (c : RangeClause) (vals : List Term),
+  ∀ (σ : RelSetting) (f : RelFrame σ) (ctx : PlaceCtx σ) (k : PlaceKind) (c : RangeClause)
+    (vals : List Term),
+    (k = .requirement ∨ k = .headerInvariant) →
+    rangeFailure σ ctx k [] c = none →
+    σ.IntsHaveNoParts →
+    (c.binders.map (·.var)).Nodup →
     vals.length = c.binders.length →
     (∀ v ∈ vals, ∃ z, evalInt σ f v = some z) →
     holdsRange σ f c → Holds σ f (rangeInstance c [] vals)
