@@ -943,9 +943,10 @@ impl<'unit> DeclarationInventory<'unit> {
                 },
             })
         };
-        // Dropped from the receipt, to show the receipt test turns red.
-        let _ = members;
-        let members = BTreeMap::new();
+        let members = members
+            .iter()
+            .map(|(node, rests)| Some((path(node)?, reliance(rests)?)))
+            .collect::<Option<BTreeMap<_, _>>>()?;
         let separation_reliance = separation_reliance
             .iter()
             .map(|rests| match rests {
