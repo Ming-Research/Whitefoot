@@ -247,7 +247,7 @@ fn a_routed_postcondition_is_judged_under_its_variant() {
 /// flag `second`.
 fn relayed_disjunction(second: &str) -> String {
     format!(
-        "struct Marks {{\n  low: Bool;\n  high: Bool;\n  other: Bool;\n}}\n\nenum Marked {{\n  Nothing();\n  Kept(marks: Marks);\n}}\n\nfn made() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.{second});\n}} {{\n  let yes = True();\n  let no = False();\n  return Marked::Kept(marks: Marks(low: yes, high: no, other: no));\n}}\n\nfn relay() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.high);\n}} {{\n  let o = made();\n  return o;\n}}\n"
+        "struct Marks {{\n  low: Bool;\n  high: Bool;\n  other: Bool;\n}}\n\nenum Marked {{\n  Nothing();\n  Kept(marks: Marks);\n}}\n\nfn made() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.{second});\n}} {{\n  let yes = True();\n  let no = False();\n  let marks = Marks(low: yes, high: no, other: no);\n  return Marked::Kept(marks: marks);\n}}\n\nfn relay() -> m: Marked pure contract {{\n  ensures when Kept(marks: f): bor(f.low, f.high);\n}} {{\n  let o = made();\n  return o;\n}}\n"
     )
 }
 
