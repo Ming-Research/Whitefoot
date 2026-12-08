@@ -175,6 +175,33 @@ Expected, inferred and not measured:
   has a kept form over its join's own values alone;
 - the criterion as for R.
 
+## Probe `q_reread_far`: a kept form over a value no join joins
+
+Written before its runs. The plan review of #787 traced a counterexample to
+the inference `kept-own-values` option 1 rests on, that a kept form naming
+another fork value is rebuilt through that value:
+
+- `x0 >= 3`, `x0 + 3 <= w`, `w <= 1000`.
+- k joins each take `x` down by one or keep it.
+- Two later joins each give `w - x` or 3, as `y` and `z`, and the goal is
+  `y + z >= 6`.
+
+R-own records nothing at the k joins, because the form `x - w` names `w`,
+which no join joins. A later supremum reaches `x0` through `x0 + 3 <= w`, and
+takes a join's movement bound only where that bound names a reached value.
+With k = 3, the middle join's bound `x2 - x1 <= 0` names neither `x0` nor
+`x3`, so the chain from `x3` back to `x0` breaks.
+
+Expected, from the review's hand trace and not measured:
+
+| Probe | B0 | B4 | R | R-own |
+| --- | --- | --- | --- | --- |
+| `q_reread_far_k2` | proved | open | proved | proved |
+| `q_reread_far_k3` | proved | open | proved | open |
+
+If R-own leaves `q_reread_far_k3` open, the ground of `kept-own-values`
+option 1 is refuted, and the choice goes back to the owner with this run.
+
 ## Expected growth
 
 Inferred, not measured. On q-guarded at join j:
